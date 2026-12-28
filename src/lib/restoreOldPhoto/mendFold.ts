@@ -7,8 +7,15 @@ import { evenly } from './lineHole';
 import { cutOut, layPatches, patchesWhereChanged, type Patch } from './patches';
 import type { RestoreImage } from './restoreTypes';
 
-/** Mends a rim-to-rim fold in disjoint along-fold tiles: lifts pale/shade bands, bridges core with jump, protects eyes/mouths. */
+/** Mends a rim-to-rim fold in disjoint along-fold tiles: lifts pale/shade bands, bridges the core, protects eyes/mouths. */
 export interface MendedFold { readonly image: RestoreImage; readonly patches: Patch[]; readonly hasUnfilledFaceFeature: boolean }
+
+/** Tones from here on may be cut off: how light they were is not known. Ground this much darker than such a tone shows a white thing, not paper light. */
+const WHITE = 249;
+const NEARLY = 20;
+/** How much lighter than their share the darkest tones beside a fold are under a gray veil, in levels, and how far tones must reach to tell. */
+const VEILED = 5;
+const TELLING = 24;
 
 const smooth = (v: number) => { const t = clamp(v, 0, 1); return t * t * (3 - 2 * t); };
 
@@ -83,7 +90,7 @@ function measureCore(strip: Float32Array, valid: Uint8Array, mid: Float32Array, 
   return { coreL, coreR };
 }
 
-interface BandModel { readonly bins: number; readonly binStep: number; readonly alpha: readonly [Float32Array, Float32Array]; readonly beta: readonly [Float32Array, Float32Array]; readonly str: readonly [Float64Array, Float64Array]; readonly hasBand: boolean }
+interface BandModel { readonly bins: number; readonly binStep: number; readonly alpha: readonly [Float32Array, Float32Array]; readonly beta: readonly [Float32Array, Float32Array]; readonly str: readonly [Float64Array, Float64Array]; readonly hasBand: boolean; readonly ground: readonly [Float32Array, Float32Array]; readonly rowStep: number }
 
 /** Band fitter: pure multiplicative on shade-only folds, affine (`a * g + bv`) on pale/mixed folds (or when dark tones are veiled). */
 function fitBand(strip: Float32Array, valid: Uint8Array, mid: Float32Array, coreL: Float32Array, coreR: Float32Array, rows: number, out: number, maxB: number, unit: number, bandKind: 'pale' | 'shade' | 'mixed'): BandModel {
@@ -102,6 +109,25 @@ function fitBand(strip: Float32Array, valid: Uint8Array, mid: Float32Array, core
     for (let c = 0; c < 3; c += 1) { gL[sr * 3 + c] = sL[c]! / nL; gR[sr * 3 + c] = sR[c]! / nR; step = Math.max(step, Math.abs(gL[sr * 3 + c]! - gR[sr * 3 + c]!)); }
     if (step < 44) calm[sr] = 1;
   }
+
+  /**
+   * Whether a gray veil lies on both sides, and not only light and shade: a veil lifts the darkest tones more than their share. Told by how many tones there are of
+   * each kind, near the fold and behind the band: to pick the dark places by the ground behind them makes every lively ground look veiled. Null where the ground is too calm to tell.
+   */
+  const lifted = [-1, 1].flatMap((sgn) => {
+    const near: number[] = [], far: number[] = [];
+    for (let row = 0; row < rows; row += rStep) {
+      const m = Math.round(mid[row]!), from = Math.ceil((sgn < 0 ? coreL[row]! : coreR[row]!) + unit);
+      for (let d = from; d <= out; d += 1) {
+        if (d > maxB * 0.5 && d < maxB) continue;
+        const a = row * across + out + clamp(m + sgn * d, -out, out);
+        if (valid[a]) (d < maxB ? near : far).push(0.2126 * strip[a * 3]! + 0.7152 * strip[a * 3 + 1]! + 0.0722 * strip[a * 3 + 2]!);
+      }
+    }
+    if (near.length < 60 || far.length < 60) return [];
+    const [n, f] = [near, far].map((tones) => { const all = Float32Array.from(tones).sort(); return { dark: all[Math.floor(all.length * 0.05)]!, middle: all[all.length >> 1]! }; }) as [{ dark: number; middle: number }, { dark: number; middle: number }];
+    return f.middle - f.dark < TELLING ? [] : [n.dark - f.dark * Math.max(1, n.middle / Math.max(1, f.middle))];
+  }), isVeiled = lifted.length ? lifted.reduce((sum, value) => sum + value, 0) / lifted.length > VEILED : null;
 
   const binStep = Math.max(1, Math.round(unit * 0.5)), bins = Math.ceil(maxB / binStep) + 1, gSpan = 2 * maxB + (out - maxB);
   const alpha: [Float32Array, Float32Array] = [new Float32Array(bins * 3).fill(1), new Float32Array(bins * 3).fill(1)];
@@ -123,9 +149,9 @@ function fitBand(strip: Float32Array, valid: Uint8Array, mid: Float32Array, core
           if (gv >= 6 && gv <= 246 && iv >= 4 && iv <= 250) { gs[cnt] = gv; is[cnt] = iv; sD += iv - gv; sG += gv; cnt += 1; if (gv < 110) { dkD += iv - gv; dkN += 1; } }
         }
         if (cnt < 20) continue;
-        const mD = sD / cnt, mG = sG / cnt, pureShade = bandKind === 'shade' && !(dkN >= 8 && dkD / dkN > 3);
-        let a = pureShade ? clamp((mG + 6 + mD) / Math.max(20, mG + 6), 0.38, aHi) : clamp(1 - mD / Math.max(38, 215 - mG), 0.36, aHi);
-        let bv = pureShade ? 0 : clamp((1 - Math.min(1, a)) * 215, 0, 145);
+        const mD = sD / cnt, mG = sG / cnt, pureShade = bandKind === 'shade' && !(isVeiled ?? (dkN >= 8 && dkD / dkN > 3));
+        let a = pureShade || mD < 0 ? clamp((mG + 6 + mD) / Math.max(20, mG + 6), 0.38, aHi) : clamp(1 - mD / Math.max(38, 215 - mG), 0.36, aHi);
+        let bv = pureShade || mD < 0 ? 0 : clamp((1 - Math.min(1, a)) * 215, 0, 145);
         const aPrior = a;
         for (let it = 0; it < 2; it += 1) {
           let wS = 0, wg = 0, wi = 0, sxx = 0, sxy = 0, num = 0, den = 0;
@@ -139,6 +165,8 @@ function fitBand(strip: Float32Array, valid: Uint8Array, mid: Float32Array, core
             const gB = wg / wS, iB = wi / wS;
             for (let k = 0; k < cnt; k += 1) { const w = Math.min(1, 7 / Math.max(1, Math.abs(a * gs[k]! + bv - is[k]!))), dg = gs[k]! - gB; sxx += w * dg * dg; sxy += w * dg * (is[k]! - iB); }
             a = clamp((sxy + wS * 28 * aPrior) / (sxx + wS * 28), 0.36, aHi); bv = clamp(iB - a * gB, 0, 145);
+            // Less than no veil there is not: then it is light or shade alone, which leaves black as it is.
+            if (iB < a * gB) a = clamp(iB / Math.max(1, gB), 0.36, aHi);
           }
         }
         alpha[s]![b * 3 + c] = 1 + (a - 1) * taper; beta[s]![b * 3 + c] = bv * taper;
@@ -159,7 +187,7 @@ function fitBand(strip: Float32Array, valid: Uint8Array, mid: Float32Array, core
   }
   let maxMag = 0;
   for (let s = 0; s < 2; s += 1) for (let i = 0; i < bins * 3; i += 1) maxMag = Math.max(maxMag, Math.abs((alpha[s]![i]! - 1) * 128 + beta[s]![i]!));
-  if (maxMag < 1.0) return { bins, binStep, alpha, beta, str: [new Float64Array(rows), new Float64Array(rows)], hasBand: false };
+  if (maxMag < 1.0) return { bins, binStep, alpha, beta, str: [new Float64Array(rows), new Float64Array(rows)], hasBand: false, ground: [gL, gR], rowStep: rStep };
 
   const fitStr = (s: 0 | 1) => {
     const sgn = s ? 1 : -1, found = new Float64Array(sRows).fill(1), sure = new Float64Array(sRows);
@@ -185,44 +213,18 @@ function fitBand(strip: Float32Array, valid: Uint8Array, mid: Float32Array, core
     sm = smoothSlowly(found, sure.map((w, sr) => w / (1 + ((found[sr]! - sm[sr]!) / 0.25) ** 2)), stiff);
     return Float64Array.from({ length: rows }, (_, r) => { const f = r / rStep, i0 = Math.min(sRows - 1, Math.floor(f)), i1 = Math.min(sRows - 1, i0 + 1), v = sm[i0]! * (1 - f + i0) + sm[i1]! * (f - i0); return Number.isFinite(v) ? clamp(v, 0.35, 1.5) : 1; });
   };
-  return { bins, binStep, alpha, beta, str: [fitStr(0), fitStr(1)], hasBand: true };
+  return { bins, binStep, alpha, beta, str: [fitStr(0), fitStr(1)], hasBand: true, ground: [gL, gR], rowStep: rStep };
 }
 
 function liftCh(band: BandModel, row: number, s: 0 | 1, far: number, c: number, orig: number): number {
   const f = far / band.binStep, b0 = Math.min(band.bins - 1, Math.floor(f)), b1 = Math.min(band.bins - 1, b0 + 1), fr = f - b0, str = band.str[s][row]!;
   const a = clamp(1 + str * (band.alpha[s][b0 * 3 + c]! * (1 - fr) + band.alpha[s][b1 * 3 + c]! * fr - 1), 0.36, 1.65);
   const bv = str * (band.beta[s][b0 * 3 + c]! * (1 - fr) + band.beta[s][b1 * 3 + c]! * fr);
-  if (orig >= 249 && a * orig + bv > 251) return orig;
-  return clamp(bv < 0.5 ? (orig + 6) / a - 6 : (orig - bv) / a, 0, 255);
-}
-
-function estimateJump(strip: Float32Array, valid: Uint8Array, mid: Float32Array, coreL: Float32Array, coreR: Float32Array, rows: number, out: number, unit: number): number {
-  const across = 2 * out + 1, maxSh = Math.round(3.2 * unit), offD = Math.max(2, Math.round(2 * unit)), step = Math.max(1, Math.round(unit)), gs = Math.max(1, Math.round(2 * unit));
-  const lB = new Float32Array(rows * 3), rB = new Float32Array(rows * 3), ok = new Uint8Array(rows), gw = new Float32Array(rows);
-  for (let i = 0; i < rows; i += 1) {
-    const aL = i * across + out + clamp(Math.round(mid[i]! - coreL[i]! - offD), -out, out), aR = i * across + out + clamp(Math.round(mid[i]! + coreR[i]! + offD), -out, out);
-    if (valid[aL] && valid[aR]) { ok[i] = 1; for (let c = 0; c < 3; c += 1) { lB[i * 3 + c] = strip[aL * 3 + c]!; rB[i * 3 + c] = strip[aR * 3 + c]!; } }
-  }
-  for (let i = gs; i < rows - gs; i += 1) if (ok[i - gs] && ok[i + gs]) {
-    let d = 0; for (let c = 0; c < 3; c += 1) d += Math.abs(lB[(i + gs) * 3 + c]! - lB[(i - gs) * 3 + c]!) + Math.abs(rB[(i + gs) * 3 + c]! - rB[(i - gs) * 3 + c]!);
-    gw[i] = Math.min(40, d / 6);
-  }
-  const sad = (sh: number, r0: number, r1: number) => {
-    let sum = 0, ws = 0; const sI = Math.floor(sh), fr = sh - sI;
-    for (let i = r0; i < r1; i += step) {
-      const j0 = i + sI; if (j0 < 0 || j0 + 1 >= rows || !ok[i] || !ok[j0] || !ok[j0 + 1]) continue;
-      let d = 0; for (let c = 0; c < 3; c += 1) d += Math.abs(lB[i * 3 + c]! - (rB[j0 * 3 + c]! * (1 - fr) + rB[(j0 + 1) * 3 + c]! * fr));
-      sum += (0.5 + gw[i]!) * d; ws += 0.5 + gw[i]!;
-    }
-    return ws > 10 ? sum / ws : Infinity;
-  };
-  const mar = maxSh + 4, half = rows >> 1, zSad = sad(0, mar, rows - mar);
-  let best = 0, bSad = zSad, bT = 0, bTS = Infinity, bB = 0, bBS = Infinity;
-  for (let sh = -maxSh; sh <= maxSh + 1e-6; sh += Math.max(0.5, 0.5 * unit)) {
-    const a = sad(sh, mar, rows - mar), t = sad(sh, mar, half), b = sad(sh, half, rows - mar);
-    if (a < bSad) { bSad = a; best = sh; } if (t < bTS) { bTS = t; bT = sh; } if (b < bBS) { bBS = b; bB = sh; }
-  }
-  return Math.abs(best) >= 0.6 * unit && bSad <= zSad * 0.91 && Math.sign(bT) === Math.sign(best) && Math.sign(bB) === Math.sign(best) && Math.abs(bT - bB) <= 2.2 * unit ? clamp(best, -2.8 * unit, 2.8 * unit) : 0;
+  const now = clamp(bv < 0.5 ? (orig + 6) / a - 6 : (orig - bv) / a, 0, 255);
+  if (orig < WHITE || now >= orig) return now;
+  // Paper light on white ground is cut off: it is as white as the ground behind it. On darker ground it is a white thing in the photo.
+  const behind = band.ground[s][Math.min(band.ground[s].length / 3 - 1, Math.round(row / band.rowStep)) * 3 + c]!;
+  return behind < now - NEARLY ? orig : Math.max(now, Math.min(orig, behind));
 }
 
 /** Detects eye/mouth crossings via smooth skin halo + paired eye geometry. */
@@ -354,7 +356,6 @@ export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longE
   const post = measureCore(strip, valid, mid, rows, out, maxCore, Math.max(1.5 * unit, fold.halfWidth), unit, 1.0, true);
   const coreL = Float32Array.from({ length: rows }, (_, i) => Math.max(pre.coreL[i]!, post.coreL[i]!));
   const coreR = Float32Array.from({ length: rows }, (_, i) => Math.max(pre.coreR[i]!, post.coreR[i]!));
-  const jump = estimateJump(strip, valid, mid, coreL, coreR, rows, out, unit);
   const { protect: faceProtect, hasFaceFeature } = detectFace(photo, way, side, mid, coreL, coreR, unit);
   onProgress?.(0.28);
 
@@ -392,7 +393,7 @@ export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longE
     }
 
     const hole: LineHole = { width: tw, height: th, cover, way: tWay, side: tSide, left: tL, right: tR, white: null, unit: unit2500 };
-    const bridged = anyCore ? bridgeLine({ width: tw, height: th, data: tileLifted }, hole, () => false, jump) : { width: tw, height: th, data: tileLifted };
+    const bridged = anyCore ? bridgeLine({ width: tw, height: th, data: tileLifted }, hole, () => false) : { width: tw, height: th, data: tileLifted };
     const tileOut = new Uint8Array(tileBefore.data);
     for (let a = 0; a < placed.length; a += 1) { const k = placed[a]!; if (k >= 0 && s0 + k >= r0 && s0 + k < r1) for (let c = 0; c < 3; c += 1) tileOut[a * 4 + c] = bridged.data[a * 4 + c]!; }
     allPatches.push(...patchesWhereChanged(tileBefore, { width: tw, height: th, data: tileOut }, tx0, ty0));

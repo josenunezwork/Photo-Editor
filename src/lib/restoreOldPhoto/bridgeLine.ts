@@ -41,7 +41,7 @@ const MOST_GRAIN = 14;
  * place the direction is looked for in which both sides go on into each other, the light fades from one side to the other
  * along it, and the grain is that of the photo right beside. `isDamage` tells of other lines, which are not read.
  */
-export function bridgeLine(picture: RestoreImage, hole: LineHole, isDamage: (x: number, y: number) => boolean, jump = 0): RestoreImage {
+export function bridgeLine(picture: RestoreImage, hole: LineHole, isDamage: (x: number, y: number) => boolean): RestoreImage {
   const { width, height, data } = picture, { way, side, left, right, cover, unit } = hole, count = way.length;
   const deep = Math.max(4, Math.round(DEEP * unit)), stride = Math.max(1, Math.round(unit)), blur = Math.max(2, Math.round(2 * unit)), widest = Math.ceil(Math.max(...left, ...right)) + 1;
   const out = 2 * widest + deep + blur + 1, across = 2 * out + 1, strip = new Float32Array(count * across * 3), sound = new Uint8Array(count * across);
@@ -52,7 +52,7 @@ export function bridgeLine(picture: RestoreImage, hole: LineHole, isDamage: (x: 
     sound[at] = 1;
     for (let c = 0; c < 3; c += 1) strip[at * 3 + c] = (data[from + c]! * (1 - u) + data[from + 4 + c]! * u) * (1 - v) + (data[below + c]! * (1 - u) + data[below + 4 + c]! * u) * v;
   }
-  const weigh = directions({ strip, sound, across, out, count, left, right, deep, stride, long: LONG, jump });
+  const weigh = directions({ strip, sound, across, out, count, left, right, deep, stride, long: LONG });
   const grain = grainOf(strip, sound, count, across, blur);
 
   const placed = nearestOf(hole, widest + 2), result = new Uint8Array(data), light = [0, 0, 0], other = [0, 0, 0];
@@ -62,7 +62,7 @@ export function bridgeLine(picture: RestoreImage, hole: LineHole, isDamage: (x: 
     let n = 0;
     const row0 = Math.max(0, Math.min(count - 1, Math.round(at))), start = to < 0 ? -left[row0]! : right[row0]!;
     for (let t = 0; t < deep + widest && n < 2 * stride; t += 1) {
-      const o = Math.round(start) + to * t, along = at + (to > 0 ? jump : 0) + slope * (o - off), row = Math.floor(along), share = along - row;
+      const o = Math.round(start) + to * t, along = at + slope * (o - off), row = Math.floor(along), share = along - row;
       if (row < 0 || row + 1 >= count || Math.abs(o) > out) { if (n) break; continue; }
       const a = row * across + o + out, b = a + across;
       if (!sound[a] || !sound[b]) continue;
@@ -89,7 +89,7 @@ export function bridgeLine(picture: RestoreImage, hole: LineHole, isDamage: (x: 
       all += weights[k]!;
     }
     if (!all) continue;
-    const mirrored = share < 0.5 ? -2 * left[i]! - off : 2 * right[i]! - off, seedRow = Math.max(0, Math.min(count - 1, Math.round(i + (share < 0.5 ? 0 : jump)))), seed = seedRow * across + Math.max(0, Math.min(across - 1, Math.round(mirrored) + out));
+    const mirrored = share < 0.5 ? -2 * left[i]! - off : 2 * right[i]! - off, seed = i * across + Math.max(0, Math.min(across - 1, Math.round(mirrored) + out));
     for (let c = 0; c < 3; c += 1) {
       const value = sum[c]! / all + grain[seed * 3 + c]!;
       result[p * 4 + c] = Math.max(0, Math.min(255, Math.round(data[p * 4 + c]! + (value - data[p * 4 + c]!) * cover[p]!)));
@@ -128,10 +128,10 @@ export function calmBeside({ width, height, data }: RestoreImage, { way, side, w
   return own.map((_, i) => { const some = own.slice(Math.max(0, i - near), i + near + 1); return some.reduce((sum, value) => sum + value, 0) / some.length; });
 }
 
-interface Strip { readonly strip: Float32Array; readonly sound: Uint8Array; readonly across: number; readonly out: number; readonly count: number; readonly left: readonly number[]; readonly right: readonly number[]; readonly deep: number; readonly stride: number; readonly long: number; readonly jump: number }
+interface Strip { readonly strip: Float32Array; readonly sound: Uint8Array; readonly across: number; readonly out: number; readonly count: number; readonly left: readonly number[]; readonly right: readonly number[]; readonly deep: number; readonly stride: number; readonly long: number }
 
 /** For each place of the way what every direction costs, with its neighbors before and after taken into account. */
-function directions({ strip, sound, across, out, count, left, right, deep, stride, long, jump }: Strip): (at: number, off: number, middle: number, weights: Float32Array) => void {
+function directions({ strip, sound, across, out, count, left, right, deep, stride, long }: Strip): (at: number, off: number, middle: number, weights: Float32Array) => void {
   const rows = Math.ceil(count / stride), cost = new Float32Array(rows * TURNS), steps = Math.max(1, Math.round(deep / stride));
   const unlike = (a: number, b: number): number => Math.min(MOST_UNLIKE, (Math.abs(strip[a * 3]! - strip[b * 3]!) + Math.abs(strip[a * 3 + 1]! - strip[b * 3 + 1]!) + Math.abs(strip[a * 3 + 2]! - strip[b * 3 + 2]!)) / 3);
   for (let r = 0; r < rows; r += 1) for (let k = 0; k < TURNS; k += 1) {
@@ -141,7 +141,7 @@ function directions({ strip, sound, across, out, count, left, right, deep, strid
       const base = i + j * stride;
       let first = -1, second = -1;
       for (let t = 0; t <= steps; t += 1) {
-        const a = -Math.round(left[i]!) - t * stride, b = Math.round(right[i]!) + t * stride, rowA = Math.round(base + slope * (a - middle)), rowB = Math.round(base + jump + slope * (b - middle));
+        const a = -Math.round(left[i]!) - t * stride, b = Math.round(right[i]!) + t * stride, rowA = Math.round(base + slope * (a - middle)), rowB = Math.round(base + slope * (b - middle));
         const hasA = rowA >= 0 && rowA < count && Boolean(sound[rowA * across + a + out]), hasB = rowB >= 0 && rowB < count && Boolean(sound[rowB * across + b + out]);
         const p = rowA * across + a + out, q = rowB * across + b + out;
         if (hasA && hasB) { sum += unlike(p, q); n += 1; }
