@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-locks",
+  "files": [
+    "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The face grid carries one more field, `hair`, from the same model answer. The grid, the letterbox and the portrait evidence are computed as before, and so is personMatteShareV1, the only part catalogueLayerRunner reads. Only the live canvas reads `hair` (Select Subject, Replace Background, Put Behind and Ask); no saved Look, role method or recorded automation does."
+}

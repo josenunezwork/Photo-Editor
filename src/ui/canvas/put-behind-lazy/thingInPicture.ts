@@ -3,6 +3,7 @@ import type { SubjectBackgroundCutoutResult, SubjectBackgroundSource } from '@/l
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { createSubjectSelection } from '@/lib/selection/subjectSelection';
+import type { HairMap } from '@/lib/selection/hairMap';
 import type { Selection } from '@/model/Selection';
 
 /** Long side of the picture a press is looked at in. */
@@ -32,7 +33,7 @@ export interface CoarseThing { readonly width: number; readonly height: number; 
 export type FinderUse = 'used' | 'cannot-run' | 'not-here' | 'offline' | 'download-failed';
 export interface FinderDownload { readonly loaded: number; readonly total: number }
 
-interface Subject { readonly selection: Selection | null; readonly face: number }
+interface Subject { readonly selection: Selection | null; readonly face: number; readonly hair: HairMap | null }
 type OnCoarse = (subject: CoarseThing, face: number) => void;
 
 /** Above this the parts of a mask are told apart, and its area is counted, on a grid: the page must not stand still. */
@@ -48,7 +49,7 @@ export async function findSubjectInPicture(picture: PressedPicture, pressed: Pre
   const { height, width } = picture, edge = Math.max(width, height);
   const source: SubjectBackgroundSource = { identity: picture, width, height, revision: 0, sourceTier: 'S0' };
   const sample = (longest: number) => signal.aborted ? Promise.resolve(null) : picture.readAsync(longest, signal);
-  let found: Selection | null = null, face = 0;
+  let found: Selection | null = null, face = 0, hair: HairMap | null = null;
   const finder = createSubjectSelection({
     read: () => signal.aborted ? null : source,
     capture: () => picture.read(edge).data,
@@ -61,7 +62,7 @@ export async function findSubjectInPicture(picture: PressedPicture, pressed: Pre
       const computeQuick = async (): Promise<SubjectBackgroundCutoutResult | null> => {
         const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
         let refusalReason: SubjectCutoutRefusalReason | null = null;
-        const quick = await runSubjectCutoutWorker({ width: working.width, height: working.height, rgba, documentId: picture.id, ...(pressed ? { hint: { point: { x: pressed.x / width, y: pressed.y / height } } } : {}) }, signal, (seen) => { face = seen ? seen.grid.reduce((sum, cell) => sum + cell, 0) / (seen.preprocess.resizedWidth * seen.preprocess.resizedHeight) : 0; }, (reason) => { refusalReason = reason; }, undefined, undefined, true);
+        const quick = await runSubjectCutoutWorker({ width: working.width, height: working.height, rgba, documentId: picture.id, ...(pressed ? { hint: { point: { x: pressed.x / width, y: pressed.y / height } } } : {}) }, signal, (seen) => { hair = seen?.hair ?? null; face = seen ? seen.grid.reduce((sum, cell) => sum + cell, 0) / (seen.preprocess.resizedWidth * seen.preprocess.resizedHeight) : 0; }, (reason) => { refusalReason = reason; }, undefined, undefined, true);
         return quick ?? (refusalReason ? { alpha: null, refusalReason } : null);
       };
       const outcome = asksFinder && !pressed
@@ -92,10 +93,10 @@ export async function findSubjectInPicture(picture: PressedPicture, pressed: Pre
     notify: () => undefined,
   });
   try { await finder.select('subject', 'replace', signal); } finally { finder.dispose(); }
-  return { selection: found, face };
+  return { selection: found, face, hair };
 }
 
-const NOBODY: Subject = { selection: null, face: 0 };
+const NOBODY: Subject = { selection: null, face: 0, hair: null };
 interface Ahead { readonly subject: Promise<Subject>; readonly coarse: Promise<Parameters<OnCoarse> | null> }
 const subjectsAhead = new WeakMap<PressedPicture, Ahead>();
 
@@ -178,15 +179,15 @@ export function shareInside(part: Float32Array, whole: Float32Array): number {
  * It is looked for with the object finder where this device has it (or the person has just said yes to its download),
  * then as the picture's subject, then, with `guess`, by what is round the press. `part` asks for only what lies right at
  * the press: the plate, not the candle on it. `byFinder`: the finder can read the outline again up close (`refineAskObject`).
- * `isPerson`: it is somebody, hair and all. `onCoarse` hears once of the subject under the press, before it is read at the picture's own size.
+ * `isPerson`: it is somebody, hair and all, and `hair` says where that is. `onCoarse` hears once of the subject under the press, before it is read at the picture's own size.
  */
 export async function thingInPicture(
   picture: PressedPicture, point: PressPoint, signal: AbortSignal,
   { guess = false, onCoarse, onDownload, part = false }: { readonly guess?: boolean; readonly onCoarse?: (thing: CoarseThing) => void; readonly onDownload?: (progress: FinderDownload) => void; readonly part?: boolean } = {},
-): Promise<{ readonly thing: Float32Array | null; readonly finder: FinderUse; readonly byFinder: boolean; readonly isPerson: boolean }> {
+): Promise<{ readonly thing: Float32Array | null; readonly finder: FinderUse; readonly byFinder: boolean; readonly isPerson: boolean; readonly hair: HairMap | null }> {
   const { height, sampleKey, width } = picture;
   let finder: FinderUse = 'used';
-  const answered = (thing: Float32Array | null, byFinder = false, somebody = false) => ({ thing, finder, byFinder, isPerson: somebody });
+  const answered = (thing: Float32Array | null, byFinder = false, somebody: Subject | null = null) => ({ thing, finder, byFinder, isPerson: somebody !== null, hair: somebody?.hair ?? null });
   const ahead = part ? undefined : subjectsAhead.get(picture);
   const showCoarse: OnCoarse = ({ data, height: h, width: w }, face) => {
     const small = signal.aborted ? null : partAt({ data, height: h, width: w }, { x: (point.x * w) / width, y: (point.y * h) / height });
@@ -216,8 +217,8 @@ export async function thingInPicture(
   if (signal.aborted) return answered(null);
   const subject = whole.selection && partAt(whole.selection, point), person = subject && isPerson(subject, whole.face);
   // A press on a face or a sleeve means the person, hair and all; the finder answers it with the face.
-  if (marked) return person && shareInside(marked, subject) >= PART_OF_PERSON ? answered(subject, false, true) : answered(marked, true);
-  if (subject && (person || !reachesSides(subject, width, height, 2))) return answered(subject, false, person ?? false);
+  if (marked) return person && shareInside(marked, subject) >= PART_OF_PERSON ? answered(subject, false, whole) : answered(marked, true);
+  if (subject && (person || !reachesSides(subject, width, height, 2))) return answered(subject, false, person ? whole : null);
   // What is left is a guess that takes a patch of sand or wall as readily as a thing, so the finder is offered before it.
   if (finder === 'used' || (finder !== 'cannot-run' && !guess)) return answered(null);
   const near = part ? NOBODY : await findSubjectInPicture(picture, point, signal);

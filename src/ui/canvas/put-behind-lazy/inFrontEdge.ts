@@ -1,4 +1,5 @@
 import { srgbToLinear } from '@/lib/color/color';
+import type { HairMap } from '@/lib/selection/hairMap';
 import { keepStrands } from '@/lib/selection/softStrands';
 import { openGaps } from '@/lib/selection/strandEdge';
 
@@ -19,6 +20,8 @@ export interface EdgeToRead {
   readonly letters: LinearColor | null;
   /** Read twice: the second time from the first answer, which leaves less of the old ground between hairs. */
   readonly twice: boolean;
+  /** Where the people model saw hair. */
+  readonly hair?: HairMap | null;
 }
 
 export const LINEAR = /* @__PURE__ */ Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
@@ -157,7 +160,7 @@ function dropLoose(covered: Float32Array, kind: Uint8Array, width: number, heigh
  * a mask can hide the photo but not change its colour, so an outline pixel is hidden by as much as brings it nearest to
  * the thing's own colour over the letters, and the ground it still carries drops out.
  */
-export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letters: LinearColor | null, signal: AbortSignal): Promise<Float32Array> {
+export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letters: LinearColor | null, signal: AbortSignal, hair: HairMap | null = null): Promise<Float32Array> {
   const { width: fullWidth, height: fullHeight, data: full } = photo;
   if (full.length !== mask.length * 4) return mask;
   const reach = Math.max(3, Math.min(24, Math.round(Math.max(fullWidth, fullHeight) * REACH)));
@@ -314,8 +317,8 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
   // Single hairs, told on the whole photo: how fine a hair is goes by its size.
   const drawn = new Uint8Array(mask.length);
   for (let y = 0, i = 0; y < height; y += 1) for (let x = 0, to = (y + top) * fullWidth + left; x < width; x += 1, i += 1, to += 1) drawn[to] = Math.round(covered[i]! * 255);
-  const hair = keepStrands(drawn, photo);
-  if (hair !== drawn) for (let y = 0, i = 0; y < height; y += 1) for (let x = 0, to = (y + top) * fullWidth + left; x < width; x += 1, i += 1, to += 1) if (hair[to] !== drawn[to]) covered[i] = hair[to]! / 255;
+  const single = keepStrands(drawn, photo, hair);
+  if (single !== drawn) for (let y = 0, i = 0; y < height; y += 1) for (let x = 0, to = (y + top) * fullWidth + left; x < width; x += 1, i += 1, to += 1) if (single[to] !== drawn[to]) covered[i] = single[to]! / 255;
   await breathe();
 
   const out = new Float32Array(mask.length);

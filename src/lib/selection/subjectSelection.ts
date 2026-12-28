@@ -142,7 +142,7 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
     if ((alpha || (!person && preparation.getStatus() === 'no-subject')) && ports.finish && !signal.aborted) {
       const finished = await ports.finish(
         source,
-        alpha && { alpha, unsure: isUnsure, person, byContrast: fromFinder ? undefined : working?.byContrast === true, ...(fromFinder ? { fromObjectFinder: true } : {}) },
+        alpha && { alpha, unsure: isUnsure, person, ...(person ? { hair: preparation.getHair() } : {}), byContrast: fromFinder ? undefined : working?.byContrast === true, ...(fromFinder ? { fromObjectFinder: true } : {}) },
         signal,
       );
       if (finished) { alpha = finished.alpha; isUnsure = finished.unsure; }
