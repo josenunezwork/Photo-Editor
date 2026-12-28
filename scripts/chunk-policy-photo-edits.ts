@@ -210,6 +210,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-photo-mask': ['src/lib/selection/cutoutEdgeColor.ts', 'src/ui/canvas/photoMask.ts'],
   // Which layers show the photo: the tools above and All Photos, Smooth Skin and the hand ask it.
   'menu-rare-photo-layers': ['src/lib/selection/photoLayers.ts'],
+  // How the finder's outline is held against the photo's ground; the cut-out worker reads it, Ask's workers never do.
+  'menu-rare-ground-around': ['src/lib/selection/betweenCells.ts', 'src/lib/selection/groundAround.ts', 'src/lib/selection/piecesBeside.ts'],
   // Loose hair strand by strand. The finder's edge and the color of a cut-out's edge read it, and neither needs the other.
   'menu-rare-soft-strands': ['src/lib/selection/softStrands.ts'],
   // How soft a photo is, read from parts of it: for "make it sharp" in Ask and for Recover Detail.

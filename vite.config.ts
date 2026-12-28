@@ -600,9 +600,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2PromptEncode.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2MaskSelection.ts' },
   // Read by the page beside the finder and by the cutout worker.
-  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/betweenCells.ts' },
-  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/groundAround.ts' },
-  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/piecesBeside.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ZoomSelection.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2EdgeRefine.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ClickNudge.ts' },

@@ -120,10 +120,6 @@ const WORKER_ONLY_SEGMENTATION_SOURCES = [
   // The object selector hands its marks to the mask worker through this; pinned beside it in vite.config.ts.
   'src/lib/selection/areaMaskWorkerClient.ts',
   'src/lib/selection/contactShadowRoi.ts',
-  // The finder's answer is held against the photo's ground with these, in the page and in the cutout worker.
-  'src/lib/selection/betweenCells.ts',
-  'src/lib/selection/groundAround.ts',
-  'src/lib/selection/piecesBeside.ts',
   // busySceneCutout joins the parts of a pointed object here; pinned beside it in vite.config.ts.
   'src/lib/marketplace/pointObjectParts.ts',
   // Its two small helpers serve the cutout refinement above and Ask's rules, which already load this chunk.
