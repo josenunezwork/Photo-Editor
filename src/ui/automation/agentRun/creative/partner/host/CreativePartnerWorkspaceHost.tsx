@@ -146,6 +146,7 @@ import { ASK_UNREADABLE_REPLY, askCompoundHandoffs, askNoChangeReply, hardlyANew
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { scheduleAskFirstRequestWarmupV1 } from '@/ui/automation/agentRun/creative/partner/askWordReaderWarmup';
 import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
@@ -1234,21 +1235,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // draw with. The first draft of a session otherwise waits on those compiles. Opening is never held for it.
   useEffect(() => {
     if (!active || !session?.warmAudition || currentDocumentId === null) return;
-    const warm = () => {
-      const document = useEditorStore.getState().document;
-      if (!document || document.id !== currentDocumentId) return;
-      const photo = { documentId: document.id, width: document.width, height: document.height };
-      for (const words of FIRST_REQUEST_WARM_WORDS) {
-        const graph = askOnDeviceGraphV1(words, photo, session.peekPhotoStatistics?.() ?? null);
-        if (graph) session.warmAudition?.(graph);
-      }
-    };
-    if (typeof requestIdleCallback !== 'function') {
-      const timer = window.setTimeout(warm, 600);
-      return () => window.clearTimeout(timer);
-    }
-    const idle = requestIdleCallback(warm, { timeout: 3000 });
-    return () => cancelIdleCallback(idle);
+    return scheduleAskFirstRequestWarmupV1(
+      FIRST_REQUEST_WARM_WORDS,
+      () => {
+        const document = useEditorStore.getState().document;
+        return document && document.id === currentDocumentId ? { documentId: document.id, width: document.width, height: document.height } : null;
+      },
+      () => session.peekPhotoStatistics?.() ?? null,
+      askOnDeviceGraphV1,
+      graph => session.warmAudition?.(graph),
+    );
   }, [active, currentDocumentId, session]);
   const readPhotoStatistics = useCallback(() => session?.peekPhotoStatistics?.() ?? null, [session]);
   // Rendered off-screen on this device for the engine panel's stand-in; nothing is sent, kept or recorded.
