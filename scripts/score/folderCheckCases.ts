@@ -31,7 +31,8 @@ const GOOD: Readonly<Record<Half, readonly string[]>> = {
   // Leaning on purpose, a soft background, a dark mood, a warm evening, plain product photos, a room, people, a landscape.
   count: ['coral-shoe', 'cat-cushion', 'watch-desk', 'green-mug', 'skin/freckles-fair-skin', 'dark-headphones', 'city-rain', 'desk-lamp2', 'beach-dog', 'alpine-lake',
     'brunch', 'candle-fur', 'cat-bowl', 'cat-sneaker', 'cream-headphones', 'blue-candle', 'navy-backpack', 'portrait-curls', 'ribbed-vase', 'green-sofa'],
-  work: ['B01-01', 'B01-02', 'B03-05', 'B03-06', 'B03-11', 'B03-12', 'B13-01', 'B13-03', 'B13-05', 'B13-06', 'B15-01', 'B15-07', 'B15-12', 'B17-01', 'B17-03', 'B17-08', 'B17-10', 'B19-03', 'B19-06', 'B19-11', 'B21-08'],
+  work: ['B01-01', 'B01-02', 'B03-05', 'B03-06', 'B03-11', 'B03-12', 'B13-01', 'B13-03', 'B13-05', 'B13-06', 'B15-01', 'B15-07', 'B15-12', 'B17-01', 'B17-03', 'B17-08', 'B17-10', 'B19-03', 'B19-06', 'B19-11', 'B21-08',
+    'B07-02', 'B07-04', 'B09-06', 'B09-07', 'B15-02', 'B15-08', 'B17-05', 'B19-09', 'B21-06', 'B25-04', 'B25-12', 'B05-10'],
 };
 const SPOILED: Readonly<Record<Half, readonly Row[]>> = {
   count: [
@@ -55,6 +56,10 @@ const SPOILED: Readonly<Record<Half, readonly Row[]>> = {
     ['B03-05', 'cut off', { keep: [0, 0, 1, 0.75] }], ['B19-11', 'cut off', { keep: [0, 0, 0.7, 1] }], ['B15-12', 'cut off', { keep: [0.4, 0, 1, 1] }],
     ['B13-04', 'too small', { long: 700 }], ['B01-11', 'too small', { long: 420 }], ['B03-12', 'twice', { again: 1300 }], ['B17-01', 'twice', { again: 'bytes' }],
     ['prices', 'not a photo', { page: 'prices' }], ['window', 'not a photo', { page: 'window' }], ['B17-11', 'not a photo', {}], ['B13-12', 'not a photo', {}], ['B25-11', 'not a photo', {}],
+    ['B15-09', 'crooked', { turn: 3 }], ['B21-06', 'crooked', { turn: -2 }], ['B25-12', 'crooked', { turn: 4 }], ['B19-09', 'crooked', { turn: -5.5 }], ['B17-05', 'crooked', { turn: 6 }], ['B15-08', 'crooked', { turn: -3.5 }],
+    ['B25-12', 'cut off', { keep: [0, 0, 1, 0.75] }], ['B19-09', 'cut off', { keep: [0, 0, 0.7, 1] }], ['B09-07', 'cut off', { keep: [0.45, 0, 1, 1] }], ['B15-08', 'cut off', { keep: [0, 0, 1, 0.7] }],
+    ['B25-12', 'blurred', { disk: 0.002 }], ['B19-09', 'blurred', { disk: 0.003 }], ['B07-02', 'blurred', { shake: 0.006 }], ['B15-08', 'blurred', { disk: 0.0045 }], ['B09-06', 'blurred', { disk: 0.0035 }],
+    ['B25-12', 'too dark', even(0.35)], ['B15-08', 'too dark', even(0.3)], ['B09-07', 'too bright', even(2)], ['B25-12', 'too bright', even(1.9)], ['B19-09', 'tinted', { gain: YELLOW[0] }], ['B25-04', 'tinted', { gain: BLUE[1] }], ['B15-02', 'tinted', { gain: GREEN[0] }],
   ],
 };
 /** Nearly the same picture: never in one folder, or they would rightly be called twice. */

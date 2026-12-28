@@ -110,8 +110,8 @@ async function pageOf(kind: 'prices' | 'window'): Promise<Uint8Array> {
 const WORK_LONG = 2400;
 
 export interface Made { readonly folder: string; readonly file: string; readonly case: Case }
-/** Writes the folders of one half under `out`; a picture that is there already is kept. */
-export async function makeFolders(half: Half, photos: string, out: string): Promise<Made[]> {
+/** Writes the folders of one half under `out`; a picture that is there already is kept. `part` of `parts`: every so many only, to make them side by side. */
+export async function makeFolders(half: Half, photos: string, out: string, [part, parts]: readonly [number, number] = [0, 1]): Promise<Made[]> {
   const made: Made[] = [];
   let number = 0;
   for (const [index, cases] of dealIntoFolders(folderCheckCases(half)).entries()) {
@@ -120,7 +120,7 @@ export async function makeFolders(half: Half, photos: string, out: string): Prom
     for (const one of cases) {
       const file = `IMG_${String(number += 1).padStart(4, '0')}.jpg`, path = join(folder, file);
       made.push({ folder, file, case: one });
-      if (existsSync(path)) continue;
+      if (existsSync(path) || number % parts !== part) continue;
       if (one.fault.page) { writeFileSync(path, await pageOf(one.fault.page)); continue; }
       const source = ['.jpg', '.png'].map((end) => join(photos, one.photo + end)).find((name) => existsSync(name));
       if (!source) throw new Error(`There is no ${one.photo} in ${photos}.`);
