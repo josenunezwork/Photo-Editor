@@ -9,7 +9,7 @@ import { CONSISTENCY_DATABASE, deleteProjectConsistency } from './projectConsist
 
 const measurement: ConsistencyMeasurement = {
   width: 1800, height: 1200, kind: 'plain', backdrop: [246, 246, 245], uneven: 0.02, mean: 0.7, highlight: 0.97, shadow: 0.1,
-  neutral: { warm: 0.01, green: 0 }, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: null,
+  neutral: { warm: 0.01, green: 0 }, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: null, glint: [246, 244, 238],
 };
 const project = { id: 'p1', createdAt: 10 };
 const row = (refId: string) => ({ refId, sourceKey: `${refId}-v1`, measurement });

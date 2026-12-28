@@ -1,5 +1,4 @@
 import { PHOTO_MEND_METHOD, photoMendParams } from '@/lib/photoBlurShape';
-import { graphicsCaughtUp } from '@/ui/canvas/hooks/graphicsCaughtUp';
 import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
@@ -32,10 +31,11 @@ import { resampleBilinear } from '@/lib/bilinearResample';
 import { srgbToLinear } from '@/lib/color/color';
 import { addSubjectContactShadow, buildRebuiltShadowField, encodeLinearFrameFast, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
-import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { layerWithMappedAreas } from '@/lib/layer/layerSetTransform';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
 import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
+import { noteFullFrame } from '@/ui/canvas/keptPixelBounds';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 import { hasLocalizedJpegRoi, jpegRepairPlanStrength } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 
@@ -644,6 +644,9 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
       selection: null,
       layers: [{ ...baseLayer, effects: [], offset: { x: 0, y: 0 }, size: { w: width, h: height }, rotation: 0, quad: undefined }],
     };
+    // The picture is asked for once the card has drawn what it was given before, and the window lives until then.
+    await renderer.whenGpuIdle?.(signal);
+    if (signal.aborted) return null;
     renderer.invalidate();
     // What a blur took is finer than a reduced picture can show, so that draft is made of every pixel, as Keep reads them.
     const sample = deblur ? held ?? await renderer.readLayerPixelsSrgbAsync(baseLayer, signal)
@@ -663,10 +666,11 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
     if (!denoised || signal.aborted || denoised.length !== sample.width * sample.height * 4) return null;
   }
 
+  // In parts, and checked behind a fence: put on whole, a large photo holds the window until the card has taken it.
   const previewLayerId = createId('cp-denoise-preview');
-  renderer.uploadPixelsToLayer(previewLayerId, previewWidth, previewHeight, denoised);
-  // The first question to the graphics card after this would hold the window until all of it has arrived.
-  if (deblur) await graphicsCaughtUp(renderer, signal);
+  const previewLayer = createRasterLayer({ id: previewLayerId, name: baseLayer.name, width: previewWidth, height: previewHeight });
+  if (!(await renderer.installLayerPixelsCheckedAsync(previewLayer, previewWidth, previewHeight, denoised, { signal }))) return null;
+  noteFullFrame(renderer, previewLayerId, { width: previewWidth, height: previewHeight, data: denoised });
   const previewDocument: Document = {
     ...compiledDocument,
     activeLayerId: compiledDocument.activeLayerId === baseLayer.id ? previewLayerId : compiledDocument.activeLayerId,
@@ -1024,6 +1028,8 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     selection: null,
     layers: [{ ...baseLayer, effects: [] }],
   };
+  await renderer.whenGpuIdle?.(signal);
+  if (signal.aborted) return null;
   renderer.invalidate();
   const sample = renderer.captureCompositeSample(plainBase, SUBJECT_FRAME_PREVIEW_MAX_EDGE);
   if (signal.aborted || sample.width < 1 || sample.height < 1 || sample.data.length !== sample.width * sample.height * 4) {

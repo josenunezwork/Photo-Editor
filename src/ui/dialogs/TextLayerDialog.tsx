@@ -3,7 +3,8 @@ import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Italic, Type } 
 
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolOptionControls';
-import { startingTextFontSize, type TextContent } from '@/model/Layer';
+import type { TextContent } from '@/model/Layer';
+import { textFontSizeOnPhoto } from '@/state/textFontSizeOnPhoto';
 import { useEditorStore } from '@/state/editorStore';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { ColorSwatch, Dialog, DraftNumberInput, ToggleGroup, Tooltip } from '@/ui/primitives';
@@ -156,10 +157,10 @@ export function TextLayerDialog({
   // instead of adding a layer at a size never on screen; the next Enter adds.
   const [clampNotice, setClampNotice] = useState<string | null>(null);
   useEffect(() => setClampNotice(null), [open]);
-  // Until the person picks a size, words start at the Text tool's size for this photo; the remembered one is for a small canvas.
+  // Words start at the Text tool's size for this photo; a remembered one may be for a small canvas.
   useLayoutEffect(() => {
-    const { document, textFontSizeAutomatic } = useEditorStore.getState();
-    if (open && document && textFontSizeAutomatic) onFontSizeChange(startingTextFontSize(document.width, document.height));
+    const state = useEditorStore.getState();
+    if (open && state.document) onFontSizeChange(textFontSizeOnPhoto(state, state.document));
   }, [onFontSizeChange, open]);
   const commitWith = (commit: (value: number) => void) => (value: number) => {
     setClampNotice(null);

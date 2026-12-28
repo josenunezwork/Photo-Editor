@@ -21,7 +21,7 @@ import { roughMark, sceneOf, type Box, type RemoveCase, type Scene } from './rem
 import { takeOut } from './removeWays.testkit';
 
 /** The bar, set by looking at twenty results from bad to good before the first count (see `faultsOf`). */
-const BAR: { readonly [K in keyof Faults]: number } = { light: 11, scrap: 22, left: 7, broken: 0.34, invented: 0.45, seam: 9, texture: 1, repeated: 0.12 };
+const BAR: { readonly [K in keyof Faults]: number } = { light: 11, scrap: 22, left: 7, broken: 0.34, invented: 0.45, seam: 9, texture: 1, repeated: 0.12, outside: 0.01 };
 
 /** What a careless mark can give at best: the ground where it was marked, and outside of it no more than what was left out. */
 function bestOf({ truth, damaged }: Scene, result: HandPhoto, hole: Uint8Array): HandPhoto {
@@ -35,7 +35,8 @@ interface Outcome { readonly n: number; readonly one: RemoveCase; readonly verdi
 async function run(n: number, one: RemoveCase, pictures: string | null): Promise<Outcome> {
   const scene = await sceneOf(one, n), { hole, box } = roughMark(scene, n), start = performance.now();
   const done = await takeOut(one, scene, hole, n);
-  const ms = Math.round(performance.now() - start), faults = done.photo && faultsOf(one.leaves ? bestOf(scene, done.photo, hole) : scene.truth, done.photo, hole, box);
+  const checkOutside = one.thing === 'cable' || one.thing === 'scratch' || one.thing === 'dust';
+  const ms = Math.round(performance.now() - start), faults = done.photo && faultsOf(one.leaves ? bestOf(scene, done.photo, hole) : scene.truth, done.photo, hole, box, checkOutside);
   const over = faults ? (Object.keys(BAR) as (keyof Faults)[]).filter((key) => Math.abs(faults[key]) > BAR[key]) : [];
   if (pictures) await picture(join(pictures, `${String(n).padStart(2, '0')}.jpg`), scene, done.photo ?? scene.damaged, hole, box);
   return { n, one, verdict: !faults ? 'stopped' : over.length ? 'wrong' : 'right', how: done.how, faults, over, ms };

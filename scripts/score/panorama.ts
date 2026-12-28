@@ -321,7 +321,11 @@ async function main(): Promise<void> {
 
   const allCases = panoramaCases()
     .map((one, index) => ({ one, index }))
-    .filter(({ one }) => (!half || one.half === half) && (!only || new RegExp(only, 'iu').test(`${one.id} ${one.photo} ${one.kind}`)));
+    .filter(({ one }) => {
+      if (half === 'old' && one.half === 'new') return false;
+      if (half && half !== 'old' && one.half !== half) return false;
+      return !only || new RegExp(only, 'iu').test(`${one.id} ${one.photo} ${one.kind}`);
+    });
 
   const t0 = Date.now();
   // Pre-build/cache all view JPEGs sequentially first (each large case writes to tmpdir once).

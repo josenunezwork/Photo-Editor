@@ -20,7 +20,8 @@ import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { adjustmentUnavailable, type AdjustmentNode } from '@/model/AdjustmentNode';
 import { flattenAllLayersTopDown, type Document } from '@/model/Document';
 import type { CanvasAnchor, LayerFill } from '@/model/EditorValueTypes';
-import { createTextContent, findLayerById, startingTextFontSize, type Layer, type TextAlign, type TextBendStyle, type TextContent } from '@/model/Layer';
+import { textFontSizeOnPhoto } from '@/state/textFontSizeOnPhoto';
+import { createTextContent, findLayerById, type Layer, type TextAlign, type TextBendStyle, type TextContent } from '@/model/Layer';
 import type { BlendMode, Size } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import { placeLayer } from '@/state/sharpLayerScale';
@@ -80,8 +81,8 @@ interface AddTextValues {
 
 async function addText(document: Document, { align, bend, color, edge: wanted, font, place, size: given, words }: AddTextValues, actions: RunActions): Promise<Refusal> {
   const { height, width } = document;
-  const { addTextLayer, textFontSizeAutomatic, toolOptions } = useEditorStore.getState();
-  const size = given ?? (textFontSizeAutomatic ? startingTextFontSize(width, height) : toolOptions.textFontSize);
+  const state = useEditorStore.getState(), { addTextLayer, toolOptions } = state;
+  const size = given ?? textFontSizeOnPhoto(state, document);
   // What has no value here starts as it does in the window.
   const style = {
     align: align ?? toolOptions.textAlign, bold: toolOptions.textBold, color: color ?? '#ffffff', content: words,

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { History, Layers, Palette } from 'lucide-react';
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY, askEntryStateLine } from '@/lib/shell/askEntryCopy';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
+import { documentRedoEndedSnapshot, subscribeCanvasDraftUndo, visibleDocumentRedoStack } from '@/lib/shell/canvasDraftUndo';
 import { ESSENTIAL_PANEL_DOCK_PANEL_IDS, essentialPanelDockPanelLabel } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -80,6 +81,10 @@ function useKeptLanded(): readonly [boolean, () => void] {
 /** A temporary seat: opening a panel uses the dock's normal selection and focus handoff. */
 export function AskPanelRail() {
   const [keptLanded, clearKeptLanded] = useKeptLanded();
+  const undoCount = useEditorStore(state => state.history.undoStack.length);
+  const redoStack = useEditorStore(state => state.history.redoStack);
+  const endedRedoVersion = useSyncExternalStore(subscribeCanvasDraftUndo, documentRedoEndedSnapshot);
+  const hasVisibleHistory = undoCount > 0 || (endedRedoVersion >= 0 && visibleDocumentRedoStack(redoStack).length > 0);
   return <aside aria-label="Panels" id="editor-panel-dock" data-ask-panel-rail="true" tabIndex={-1}
     className="col-span-2 flex min-h-0 flex-col items-center gap-1 border-l border-strong bg-panel py-2">
     <AskLaunch />
@@ -88,7 +93,7 @@ export function AskPanelRail() {
     {ESSENTIAL_PANEL_DOCK_PANEL_IDS.map(panel => {
       const Icon = ICONS[panel];
       const label = essentialPanelDockPanelLabel(panel);
-      const isNew = panel === 'history' && keptLanded;
+      const isNew = panel === 'history' && keptLanded && hasVisibleHistory;
       return <Tooltip key={panel} content={label} side="left">
         <button type="button" aria-label={isNew ? label + ASK_ENTRY_COPY.historyNew : label} data-ask-panel-rail-button={panel}
           data-ask-panel-rail-new={isNew ? 'true' : undefined}

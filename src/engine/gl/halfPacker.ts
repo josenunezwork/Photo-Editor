@@ -1,3 +1,6 @@
+
+import { isStillThere, rememberedParameter } from './rememberedGlState';
+
 /**
  * Shared GPU RGBA16F -> packed binary16 (`RGBA32UI` + `packHalf2x16`) packer.
  *
@@ -177,7 +180,7 @@ function acquireOrCreatePacker(gl: WebGL2RenderingContext): CachedHalfPacker | n
     return null;
   }
   let packer = cachedHalfPackers.get(gl);
-  if (packer && typeof maybeGl.isProgram === 'function' && !gl.isProgram(packer.program)) {
+  if (packer && typeof maybeGl.isProgram === 'function' && !isStillThere(gl, packer.program, () => gl.isProgram(packer!.program))) {
     // The handles belong to a previous context generation (context restore). Deleting them on the
     // restored context raises INVALID_OPERATION, so just forget them; the old objects died with it.
     cachedHalfPackers.delete(gl);
@@ -265,8 +268,8 @@ function isTargetHandleValid(
 ): boolean {
   if (!texture || !framebuffer) return false;
   const maybeGl = gl as Partial<WebGL2RenderingContext>;
-  if (typeof maybeGl.isTexture === 'function' && !gl.isTexture(texture)) return false;
-  if (typeof maybeGl.isFramebuffer === 'function' && !gl.isFramebuffer(framebuffer)) return false;
+  if (typeof maybeGl.isTexture === 'function' && !isStillThere(gl, texture, () => gl.isTexture(texture))) return false;
+  if (typeof maybeGl.isFramebuffer === 'function' && !isStillThere(gl, framebuffer, () => gl.isFramebuffer(framebuffer))) return false;
   return true;
 }
 
@@ -407,12 +410,12 @@ export function withHalfPackStripPass<T>(
   const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
   const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
   const prevViewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-  const prevScissorBox = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
+  const prevScissorBox = rememberedParameter(gl, gl.SCISSOR_BOX) as Int32Array;
   const prevScissor = gl.isEnabled(gl.SCISSOR_TEST);
   const prevBlend = gl.isEnabled(gl.BLEND);
   const prevCull = maybeGl.CULL_FACE !== undefined ? gl.isEnabled(maybeGl.CULL_FACE) : false;
   const prevColorMask = maybeGl.COLOR_WRITEMASK !== undefined && typeof maybeGl.colorMask === 'function'
-    ? (gl.getParameter(maybeGl.COLOR_WRITEMASK) as readonly [boolean, boolean, boolean, boolean] | null)
+    ? (rememberedParameter(gl, maybeGl.COLOR_WRITEMASK) as readonly [boolean, boolean, boolean, boolean] | null)
     : null;
   const needsColorMaskReset = prevColorMask !== null
     && (!prevColorMask[0] || !prevColorMask[1] || !prevColorMask[2] || !prevColorMask[3]);

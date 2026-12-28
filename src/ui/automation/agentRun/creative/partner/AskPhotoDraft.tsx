@@ -5,6 +5,7 @@ import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/a
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { signedPercentText } from '@/lib/shell/copyFormat';
+import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
 import { AskTip } from './AskTip';
@@ -176,6 +177,7 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
       aria-hidden={presence.leaving || undefined}
       className={`absolute bottom-full left-3 z-[12] mb-2 origin-bottom-left ${open ? 'grid animate-pop-in' : presence.leaving ? 'pointer-events-none grid animate-pop-out' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded-floating border border-border bg-panel-raised p-2 shadow-xl`}
       onKeyDown={event => {
+        if (documentHistoryShortcut(event.nativeEvent) === 'redo') return;
         event.stopPropagation();
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
           event.preventDefault();
@@ -311,6 +313,8 @@ export interface AskDraftBarProps {
   readonly barRef?: Ref<HTMLElement>;
   /** The open 1:1 loupe, which Esc closes before it can discard the draft. */
   readonly seamLoupeRef?: Ref<AskSeamLoupeHandle>;
+  /** Lets Shift+Cmd+Z / Ctrl+Y from the draft bar route through the editor keymap while a draft stands open. */
+  readonly shareRedoShortcut?: boolean;
 }
 
 function withoutKeptOperations(graph: CreativeAssignmentGraphV1 | null, kept: ReadonlySet<string> | null): CreativeAssignmentGraphV1 | null {
@@ -323,7 +327,7 @@ function withoutKeptOperations(graph: CreativeAssignmentGraphV1 | null, kept: Re
  * floats in the canvas's bottom-centre seat, which `useCanvasFitInsets` places beside or just above the view bar and
  * the bell and reserves only when the bar would otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, graph = null, keep, keptOperations = null, keptBefore = null, onDiscard, discardDisabled, seatHeld = false, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+export function AskDraftBar({ name, graph = null, keep, keptOperations = null, keptBefore = null, onDiscard, discardDisabled, seatHeld = false, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef, shareRedoShortcut = false }: AskDraftBarProps) {
   const unkeptGraph = withoutKeptOperations(graph, keptOperations);
   const draftParts = keep.samePhoto ? [] : askDraftParts(unkeptGraph);
   const state = askDraftState(unkeptGraph, name, keptBefore);
@@ -485,7 +489,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, k
   // Ask's own chrome over the photo, so the editor's keymap leaves its keys to Ask (H is not the Hand tool here).
   return createPortal(<AskResultAmountContext.Provider value={amountNamed ? signedPercentText(statePercent) : null}>
     <AskResultBar rootRef={sectionRef} label={ASK_COPY.draftBar} name={displayName} status={status}
-      rootProps={{ 'data-ask-draft-bar': 'true', 'data-automation-workspace-host': 'true' }}
+      rootProps={{ 'data-ask-draft-bar': 'true', 'data-automation-workspace-host': 'true', ...(shareRedoShortcut ? { 'data-ask-redo-shortcut': 'true' } : {}) }}
       className="absolute z-[9] -translate-x-1/2"
       style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)',
         width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: 640 } as CSSProperties}

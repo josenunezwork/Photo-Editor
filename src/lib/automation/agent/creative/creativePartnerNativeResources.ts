@@ -255,10 +255,21 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     const upload = buildCreativeRegionMaskResourceV1(currentMask, id, maximumPixels);
     if (!upload) throw new Error('cp-mask-upload-unavailable');
     bridge.uploadMask(id, width, height, upload.data);
-    if (!safe(sourceCurrent) || !bridge.readMaskPixels || !creativeMaskReadbackMatchesRegionV1(currentMask, bridge.readMaskPixels(layer), maximumPixels)
-      || !safe(sourceCurrent)) throw new Error('cp-mask-readback-mismatch');
+    // The card compares every pixel itself where it can: reading a large mask back stood the window still for up to half a second.
+    const matches = bridge.layerMaskMatchesAlpha8?.(id, width, height, bytes)
+      ?? (!!bridge.readMaskPixels && creativeMaskReadbackMatchesRegionV1(currentMask, bridge.readMaskPixels(layer), maximumPixels));
+    if (!matches || !safe(sourceCurrent)) throw new Error('cp-mask-readback-mismatch');
     proveInstallation();
     phase = 'installed';
+  };
+  /** The very mask the Undo took away; it was proved before that, and nothing has had its id since. */
+  const takeBack = () => {
+    if (!renderer.resources?.takeBack?.(id)) return false;
+    ownsAllocation = true;
+    renderer.bumpLayerSourceRevision(id);
+    proveInstallation();
+    phase = 'installed';
+    return true;
   };
   const rollback = () => {
     if (!clean() || !safe(() => bridgeIsCurrent() && sourceIsCurrent())) { block(); return false; }
@@ -288,7 +299,9 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     undo() {
       if (!verifyInstalled()) { block(); throw new Error('cp-mask-undo-unavailable'); }
       let disposalFailed = false;
-      try { bridge.disposeLayer(id); } catch { disposalFailed = true; }
+      // A mask stays on the graphics card for its Redo: building and comparing a large one again stood the window still.
+      const setsAside = reference === null && typeof renderer.resources?.takeBack === 'function';
+      try { if (setsAside) renderer.disposeLayerResource(id, true); else bridge.disposeLayer(id); } catch { disposalFailed = true; }
       if (!disposalFailed && absent() && safe(sourceCurrent)) { ownsAllocation = false; installedProof = null; phase = 'absent'; return; }
       // Failed native Undo restores the exact after resource before History may retain its cursor.
       if (clean() && safe(sourceCurrent)) { try { install(); } catch { block(); } } else block();
@@ -296,9 +309,9 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     },
     redo() {
       if (retired || phase !== 'absent' || !absent() || !safe(sourceCurrent)) { block(); throw new Error('cp-mask-redo-unavailable'); }
-      try { install(); } catch { rollback(); throw new Error('cp-mask-redo-compensated-or-blocked'); }
+      try { if (!takeBack()) install(); } catch { rollback(); throw new Error('cp-mask-redo-compensated-or-blocked'); }
     },
-    disposeRetainedData() { retired = true; bytes = null; reference = null; },
+    disposeRetainedData() { retired = true; bytes = null; reference = null; renderer.resources?.letGoOfSetAside?.(id); },
     isBlocked: () => phase === 'blocked',
   });
 }

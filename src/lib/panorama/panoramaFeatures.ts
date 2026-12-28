@@ -1012,3 +1012,146 @@ export function matchFeaturePair(
     rejectReason,
   };
 }
+
+function makeSmoothGradPlane(gray: GrayFloatImage, maxEdge: number, smoothPasses: number, normF: number) {
+  const s = Math.min(1, maxEdge / Math.max(gray.width, gray.height));
+  const w = Math.max(24, Math.round(gray.width * s)), h = Math.max(24, Math.round(gray.height * s));
+  const small = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const sRow = Math.min(gray.height - 1, Math.floor(((y + 0.5) * gray.height) / h)) * gray.width;
+    for (let x = 0; x < w; x += 1) small[y * w + x] = gray.data[sRow + Math.min(gray.width - 1, Math.floor(((x + 0.5) * gray.width) / w))]!;
+  }
+  let cur: GrayFloatImage = { data: small, width: w, height: h };
+  for (let p = 0; p < smoothPasses; p += 1) cur = blur5(cur);
+  const d = cur.data, gx = new Float32Array(w * h), gy = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y += 1) {
+    const r = y * w;
+    for (let x = 1; x < w - 1; x += 1) { gx[r + x] = (d[r + x + 1]! - d[r + x - 1]!) * 0.5; gy[r + x] = (d[r + w + x]! - d[r - w + x]!) * 0.5; }
+  }
+  return { w, h, gx, gy, f: normF * Math.max(w, h), cx: w * 0.5, cy: h * 0.5 };
+}
+
+function rotYPR(yaw: number, pitch: number, roll: number): Homography {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+  return [cy * cr + sy * sp * sr, -cy * sr + sy * sp * cr, sy * cp, cp * sr, cp * cr, -sp, -sy * cr + cy * sp * sr, sy * sr + cy * sp * cr, cy * cp];
+}
+
+/**
+ * Coarse-to-fine direct 3-DOF (yaw, pitch, roll) signed-gradient fallback matcher for low-texture or shallow-DOF
+ * end shots that lacked enough Harris corners. Only invoked for shots disconnected after pass 1; strict signed-gradient
+ * correlation (`>= 0.54`) rejects unrelated stranger photos while recovering smooth-wall / bokeh overlaps.
+ */
+export function matchPairDenseFallback(
+  idxI: number,
+  idxJ: number,
+  featI: FeatureSet,
+  featJ: FeatureSet,
+  grayI: GrayFloatImage,
+  grayJ: GrayFloatImage,
+  normFI: number,
+  normFJ: number,
+): PairwiseMatchResult {
+  const empty: PairwiseMatchResult = { i: idxI, j: idxJ, matched: false, hIJ: null, inliers: [], rejectReason: 'unrelated' };
+  type GPlane = ReturnType<typeof makeSmoothGradPlane>;
+  const pI88 = makeSmoothGradPlane(grayI, 88, 2, normFI), pJ88 = makeSmoothGradPlane(grayJ, 88, 2, normFJ);
+  const pI220 = makeSmoothGradPlane(grayI, 220, 1, normFI), pJ220 = makeSmoothGradPlane(grayJ, 220, 1, normFJ);
+
+  const proj = (R: Homography, dx: number, dy: number, pJ: GPlane, pad: number): readonly [number, number] | null => {
+    const qz = R[6] * dx + R[7] * dy + R[8];
+    if (qz <= 0.15) return null;
+    const u = ((R[0] * dx + R[1] * dy + R[2]) / qz) * pJ.f + pJ.cx;
+    const v = ((R[3] * dx + R[4] * dy + R[5]) / qz) * pJ.f + pJ.cy;
+    return u >= pad && v >= pad && u < pJ.w - pad - 1 && v < pJ.h - pad - 1 ? [u, v] : null;
+  };
+
+  const evalR = (pI: GPlane, pJ: GPlane, yaw: number, pitch: number, roll: number, step: number) => {
+    const R = rotYPR(yaw, pitch, roll);
+    let n = 0, total = 0, ab = 0, aa = 0, bb = 0;
+    for (let y = 2; y < pI.h - 2; y += step) {
+      const dy = (y - pI.cy) / pI.f, row = y * pI.w;
+      for (let x = 2; x < pI.w - 2; x += step) {
+        total += 1;
+        const uv = proj(R, (x - pI.cx) / pI.f, dy, pJ, 2);
+        if (!uv) continue;
+        const ax = pI.gx[row + x]!, ay = pI.gy[row + x]!;
+        const bx = sampleBilinear(pJ.gx, pJ.w, pJ.h, uv[0], uv[1]), by = sampleBilinear(pJ.gy, pJ.w, pJ.h, uv[0], uv[1]);
+        n += 1; ab += ax * bx + ay * by; aa += ax * ax + ay * ay; bb += bx * bx + by * by;
+      }
+    }
+    const ov = n / Math.max(1, total);
+    return ov < 0.15 || ov > 0.65 || n < 60 || aa < 1e-6 || bb < 1e-6
+      ? { ncc: -1, ov, gScale: 1 }
+      : { ncc: ab / Math.sqrt(aa * bb), ov, gScale: Math.max(0.4, Math.min(2.5, ab / bb)) };
+  };
+
+  const hfovI = 2 * Math.atan(pI88.cx / pI88.f), vfovI = 2 * Math.atan(pI88.cy / pI88.f);
+  const starts: { yaw: number; pitch: number; roll: number; ncc: number; ov: number }[] = [];
+  for (const sign of [-1, 1]) {
+    for (const vertical of [false, true]) {
+      const fov = vertical ? vfovI : hfovI;
+      for (let frac = vertical ? 0.48 : 0.40; frac <= (vertical ? 0.82 : 0.86); frac += vertical ? 0.08 : 0.04) {
+        for (const off of [-0.07, 0, 0.07]) {
+          const yaw = vertical ? off : sign * fov * frac, pitch = vertical ? sign * fov * frac : off;
+          const r = evalR(pI88, pJ88, yaw, pitch, 0, 2);
+          if (r.ncc > 0.25) starts.push({ yaw, pitch, roll: 0, ncc: r.ncc, ov: r.ov });
+        }
+      }
+    }
+  }
+  starts.sort((a, b) => b.ncc - a.ncc);
+  if (starts.length === 0) return empty;
+
+  const refine = (pI: GPlane, pJ: GPlane, st: { yaw: number; pitch: number; roll: number }, step: number, d0: number) => {
+    const p = [st.yaw, st.pitch, st.roll];
+    let best = evalR(pI, pJ, p[0]!, p[1]!, p[2]!, step);
+    for (let d = d0; d >= 0.0005; d *= 0.5) {
+      for (let k = 0; k < 3; k += 1) {
+        for (const sgn of [-1, 1]) {
+          const prev = p[k]!;
+          const next = k === 2 ? Math.max(-0.18, Math.min(0.18, prev + sgn * d * 0.7)) : prev + sgn * d;
+          p[k] = next;
+          const ev = evalR(pI, pJ, p[0]!, p[1]!, p[2]!, step);
+          if (ev.ncc > best.ncc) { best = ev; break; }
+          p[k] = prev;
+        }
+      }
+    }
+    return { yaw: p[0]!, pitch: p[1]!, roll: p[2]!, ncc: best.ncc, ov: best.ov };
+  };
+
+  const picked: typeof starts = [];
+  for (const s of starts) {
+    if (picked.every((p) => Math.hypot(p.yaw - s.yaw, p.pitch - s.pitch) > 0.12)) picked.push(s);
+    if (picked.length >= 3) break;
+  }
+  let best = { yaw: 0, pitch: 0, roll: 0, ncc: -1, ov: 0 };
+  for (const s of picked) {
+    const r220 = refine(pI220, pJ220, refine(pI88, pJ88, s, 1, 0.04), 2, 0.008);
+    if (r220.ncc > best.ncc) best = r220;
+  }
+  if (best.ncc < 0.54 || best.ov < 0.15 || best.ov > 0.65) return empty;
+
+  const fI = normFI * Math.max(featI.width, featI.height);
+  const fJ = normFJ * Math.max(featJ.width, featJ.height);
+  const rawH = multiply3x3(
+    [fJ, 0, featJ.width * 0.5, 0, fJ, featJ.height * 0.5, 0, 0, 1],
+    multiply3x3(rotYPR(best.yaw, best.pitch, best.roll), [1 / fI, 0, -(featI.width * 0.5) / fI, 0, 1 / fI, -(featI.height * 0.5) / fI, 0, 0, 1]),
+  );
+  const sc = Math.abs(rawH[8]) > 1e-10 ? 1 / rawH[8] : 1;
+  const hIJ = rawH.map((v) => v * sc) as unknown as Homography;
+  if (!isSaneHomography(hIJ, featI.width, featI.height, featJ.width, featJ.height)) return empty;
+
+  const { overlapFraction, zncc, hpZncc } = measureOverlapAndZncc(grayI, grayJ, featI.width, featI.height, featJ.width, featJ.height, hIJ);
+  if (overlapFraction < 0.14 || Math.max(zncc, hpZncc) < 0.45) return empty;
+
+  const inliers: PointMatch[] = [];
+  for (let gy = 0; gy < 8; gy += 1) {
+    const y1 = ((gy + 0.5) / 8) * featI.height;
+    for (let gx = 0; gx < 10; gx += 1) {
+      const x1 = ((gx + 0.5) / 10) * featI.width;
+      const p2 = applyHomography(hIJ, { x: x1, y: y1 });
+      if (p2 && p2.x >= 4 && p2.y >= 4 && p2.x < featJ.width - 4 && p2.y < featJ.height - 4) inliers.push({ x1, y1, x2: p2.x, y2: p2.y });
+    }
+  }
+  return inliers.length < 16 ? empty : { i: idxI, j: idxJ, matched: true, hIJ, inliers, rejectReason: 'none' };
+}

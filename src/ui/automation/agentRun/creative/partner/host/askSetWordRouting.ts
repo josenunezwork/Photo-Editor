@@ -1,5 +1,6 @@
 import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { usableAskSetRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSetProjectScope';
 import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
@@ -15,6 +16,11 @@ export interface AskSetRoutingView {
     onAccepted?: () => AskSetReplyHandler | void,
     singlePhotoOpen?: boolean,
   ) => Promise<boolean>;
+}
+
+/** A set request, unless its words name nothing the image engine could change ("blargle florp"). */
+export function usableSetRequest(compiled: AskSetCompiledIntent | null, text: string): AskSetCompiledIntent | null {
+  return usableAskSetRequest(compiled, text, setWordsReshapePhotos);
 }
 
 /** Whether the live set claims these words instead of letting a fresh request or the open photo run. */
@@ -34,10 +40,10 @@ export function askSetAsksOverDrafts(input: {
 }): boolean {
   const { askSet, text, hasOpenDocument, singlePhotoInEditor, availableSetCount } = input;
   if (!askSet.view.open || askSet.view.settled || askSet.draftCounts().drafts === 0) return false;
-  const compiled = readAskSetRequest(text, { hasOpenDocument, availableSetCount });
+  const compiled = usableSetRequest(readAskSetRequest(text, { hasOpenDocument, availableSetCount }), text);
   if (!startsNewAskSet(compiled) && askSet.takesWords(text, singlePhotoInEditor)) return false;
   const request = compiled
-    ?? (singlePhotoInEditor ? null : readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: Math.max(1, availableSetCount) }));
+    ?? (singlePhotoInEditor ? null : usableSetRequest(readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: Math.max(1, availableSetCount) }), text));
   return request !== null && request.engineStepWords !== null;
 }
 
@@ -73,7 +79,7 @@ export function routeWordsOverOpenSet(input: {
     text, askSet, hasOpenDocument, singlePhotoInEditor, availableSetCount,
     generalImageTasksAvailable, isMounted, recordSetSubmission, startSetOverDrafts,
   } = input;
-  const explicitCompiled = readAskSetRequest(text, { hasOpenDocument, availableSetCount });
+  const explicitCompiled = usableSetRequest(readAskSetRequest(text, { hasOpenDocument, availableSetCount }), text);
   if (singlePhotoInEditor) {
     if (startsNewAskSet(explicitCompiled)) {
       startSetOverDrafts(text, explicitCompiled);
@@ -100,10 +106,10 @@ export function routeWordsOverOpenSet(input: {
   }
   void askSet.handleFollowUp(text, () => recordSetSubmission(text, askSet.ranOnDevice === true), false).then(handled => {
     if (handled || !isMounted()) return;
-    const fallbackCompiled = explicitCompiled ?? readAskSetRequest(text, {
+    const fallbackCompiled = usableSetRequest(explicitCompiled ?? readAskSetRequest(text, {
       hasOpenDocument: false,
       availableSetCount: Math.max(1, availableSetCount),
-    });
+    }), text);
     // Without the image engine these words can only fail, and starting them would drop the drafts on the grid. A crop
     // is refused by the set itself, which says so and keeps them.
     const wouldOnlyDropDrafts = !generalImageTasksAvailable && fallbackCompiled?.engineStepWords

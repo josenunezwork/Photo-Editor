@@ -3,7 +3,7 @@ import { withoutAdjustmentArea } from '@/model/AdjustmentArea';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import { replaceLayers, updateLayer, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, findLayerById, type Layer } from '@/model/Layer';
-import { clippingBaseForLayer } from '@/model/LayerClipping';
+import { clippingBaseForLayer, insertionIndexAboveClippingRun } from '@/model/LayerClipping';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest } from '@/model/LutAsset';
 import type { CopiedAdjustment, CopiedAdjustments, PhotoBoundReason } from '@/state/adjustmentClipboardStore';
 import { insertionIndexAboveActive } from '@/state/layerStateHelpers';
@@ -105,6 +105,24 @@ function isEarlierPaste(layer: Layer, pasted: Layer): boolean {
     && layer.effects.every(coversWholeLayer) && layer.effects.map(({ type }) => type).join() === pasted.effects.map(({ type }) => type).join();
 }
 
+/** An adjustment layer that changes the light or the color of everything under it. One that lays a white background is none. */
+function correctsWholePhoto(layer: Layer): boolean {
+  return layer.type === 'adjustment' && layer.visible && !layer.hasMask && !layer.clipToBelow && layer.effects.length > 0
+    && layer.effects.every((node) => coversWholeLayer(node) && hasOp(node.type) && !opFindsItsArea(node.type) && ['light', 'color'].includes(adjustmentPartOf(node.type)));
+}
+
+/**
+ * Where pasted layers go: over the corrections the photo already has. Under them, bright paper would clip first, and a
+ * correction measured on the photo as it was, such as the one that matches a set, would tint what is left of it.
+ */
+function indexOverCorrections(document: Document, parentId: string | null): number {
+  let index = insertionIndexAboveActive(document, parentId);
+  for (let next = document.layers[index]; next && next.parentId === parentId && correctsWholePhoto(next); next = document.layers[index]) {
+    index = insertionIndexAboveClippingRun(document.layers, next.id, parentId);
+  }
+  return index;
+}
+
 export type AdjustmentsPasted =
   /** `nodes`: each item as it stands in the document. */
   | { readonly ok: true; readonly document: Document; readonly nodes: ReadonlyMap<CopiedAdjustment, AdjustmentNode> }
@@ -158,7 +176,7 @@ export function documentWithAdjustments(document: Document, items: readonly Copi
     : { ...layer, effects: [...layer.effects.filter((node) => !givesWay(node)), ...own] }));
   if (layers.length > 0) {
     const stack = next.layers.filter((layer) => !earlier.some(({ id }) => id === layer.id));
-    stack.splice(insertionIndexAboveActive({ ...next, layers: stack, activeLayerId: target.id }, target.parentId), 0, ...layers);
+    stack.splice(indexOverCorrections({ ...next, layers: stack, activeLayerId: target.id }, target.parentId), 0, ...layers);
     next = replaceLayers({ ...next, lutAssets }, stack, stack.some(({ id }) => id === document.activeLayerId) ? document.activeLayerId : target.id);
   }
   return { ok: true, document: next, nodes };

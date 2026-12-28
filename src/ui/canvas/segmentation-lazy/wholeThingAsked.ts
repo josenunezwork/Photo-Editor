@@ -51,8 +51,10 @@ function join(whole: Uint8Array, piece: Uint8Array, { width, height }: Size, sea
 }
 
 /** `mark` with everything that belongs to it, 0 or 1 at `width` by `height`, the finder's own size; null where the finder sees nothing larger. The finder must hold the photo already, so nothing is encoded or downloaded here. */
-export async function wholeThingAsked({ mark, width, height, pixels, sampleKey, signal, client = promptSegmentationClient() }: Size & {
+export async function wholeThingAsked({ mark, width, height, pixels, within, sampleKey, signal, client = promptSegmentationClient() }: Size & {
   readonly mark: Uint8Array;
+  /** Where the whole thing is known to lie, on a grid of its own over the photo. */
+  readonly within?: Size & { readonly mask: Uint8Array };
   /** The photo as the finder holds it, under `sampleKey`. */
   readonly pixels: PixelBuffer;
   readonly sampleKey: string;
@@ -65,7 +67,7 @@ export async function wholeThingAsked({ mark, width, height, pixels, sampleKey, 
     const answer = await client.decode({ sampleKey, mode: 'stroke', points: [{ x: ((x + 0.5) * output.width) / grid.width, y: ((y + 0.5) * output.height) / grid.height }], output, signal });
     return answer.ok ? answer.value.alpha : null;
   };
-  const thing = await wholeThing({ ...grid, rgba: readColors(pixels, grid), mark: marked, ask: (x, y) => (signal.aborted ? Promise.resolve(null) : pieceAt(x, y, grid)) });
+  const thing = await wholeThing({ ...grid, rgba: readColors(pixels, grid), mark: marked, ...(within ? { within: readMask(within.mask, within.width, within.height, grid) } : {}), ask: (x, y) => (signal.aborted ? Promise.resolve(null) : pieceAt(x, y, grid)) });
   if (!thing || signal.aborted) return null;
   // The answer again at the finder's own size, joined to the outline that is on the photo now.
   const whole = mark.slice();

@@ -210,6 +210,7 @@ class StubHTMLElement {
 }
 class StubHTMLInputElement extends StubHTMLElement {
   tagName = 'INPUT';
+  type = 'text';
 }
 class StubHTMLTextAreaElement extends StubHTMLElement {
   tagName = 'TEXTAREA';
@@ -872,6 +873,72 @@ describe('isEditableTarget', () => {
       altKey: false,
       target: studioButton as unknown as EventTarget,
     } as KeyboardEvent)).toBe(true);
+
+    // An Ask draft bar or column with `data-ask-redo-shortcut` routes Redo (Shift+Cmd+Z / Ctrl+Y)
+    // through the global keymap—including from a range slider—while keeping Undo blocked and honoring
+    // every keymap guard (IME keyCode 229, tab busy, isolation).
+    const beforeDoc = useEditorStore.getState().document;
+    const beforeHub = useEditorStore.getState().hubOpen;
+    useEditorStore.setState({ document: createBlankDocument(8, 8, 'Ask redo'), hubOpen: false });
+    try {
+      const redoHost = new StubHTMLElement();
+      redoHost.setAttribute('data-ask-redo-shortcut', 'true');
+      const draftBarButton = new StubHTMLElement();
+      draftBarButton.closestResolver = (selector) => (
+        selector.includes('data-automation-workspace-host') ? redoHost : null
+      );
+      const draftSlider = new StubHTMLInputElement();
+      draftSlider.type = 'range';
+      draftSlider.closestResolver = draftBarButton.closestResolver;
+
+      expect(shouldIgnoreGlobalEditorKeymapEvent({
+        key: 'z',
+        shiftKey: true,
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        target: draftBarButton as unknown as EventTarget,
+      } as KeyboardEvent)).toBe(false);
+      expect(shouldIgnoreGlobalEditorKeymapEvent({
+        key: 'y',
+        shiftKey: false,
+        metaKey: false,
+        ctrlKey: true,
+        altKey: false,
+        target: draftSlider as unknown as EventTarget,
+      } as KeyboardEvent)).toBe(false);
+      // Undo stays blocked while a draft stands open (no data-ask-document-shortcuts).
+      expect(shouldIgnoreGlobalEditorKeymapEvent({
+        key: 'z',
+        shiftKey: false,
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        target: draftBarButton as unknown as EventTarget,
+      } as KeyboardEvent)).toBe(true);
+      // IME composition (keyCode 229) and document isolation still block Redo.
+      expect(shouldIgnoreGlobalEditorKeymapEvent({
+        key: 'z',
+        shiftKey: true,
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        keyCode: 229,
+        target: draftBarButton as unknown as EventTarget,
+      } as KeyboardEvent)).toBe(true);
+      useEditorStore.setState({ automationDocumentIsolationActive: true });
+      expect(shouldIgnoreGlobalEditorKeymapEvent({
+        key: 'z',
+        shiftKey: true,
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        target: draftBarButton as unknown as EventTarget,
+      } as KeyboardEvent)).toBe(true);
+      useEditorStore.setState({ automationDocumentIsolationActive: false });
+    } finally {
+      useEditorStore.setState({ document: beforeDoc, hubOpen: beforeHub });
+    }
   });
 
   it('returns false for null', () => {

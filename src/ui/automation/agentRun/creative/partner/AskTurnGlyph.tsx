@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { documentRedoEndedSnapshot, subscribeCanvasDraftUndo, visibleDocumentRedoStack } from '@/lib/shell/canvasDraftUndo';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { readAskKeepStanding, type AskKeepSightings, type AskKeepStanding, type AskTurnFate } from './askTurnFate';
@@ -103,13 +104,17 @@ export function AskTurnGlyph({ kind, size, drawn = false, label, className }: As
 export function useAskKeepStanding(): AskKeepStanding {
   const undoStack = useEditorStore(state => state.history.undoStack);
   const redoStack = useEditorStore(state => state.history.redoStack);
+  const endedRedoVersion = useSyncExternalStore(subscribeCanvasDraftUndo, documentRedoEndedSnapshot);
   const receipts = useSyncExternalStore(subscribeAskKeepReceipts, askKeepReceiptsVersion, askKeepReceiptsVersion);
   // Where each turn's Keep was last seen, so a Keep whose Redo is cleared reads as gone (see `readAskKeepStanding`).
   const sightings = useRef<AskKeepSightings>(new Map());
-  return useMemo(() => readAskKeepStanding(undoStack, redoStack, command => askKeepReceipt(command)?.turns, sightings.current),
+  return useMemo(() => {
+    void endedRedoVersion;
+    return readAskKeepStanding(undoStack, visibleDocumentRedoStack(redoStack), command => askKeepReceipt(command)?.turns, sightings.current);
+  },
     // A Keep's receipt may be written after its command enters History, so `receipts` re-reads the WeakMap when it lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `receipts` re-runs the read; its value is not used.
-    [undoStack, redoStack, receipts]);
+    [undoStack, redoStack, endedRedoVersion, receipts]);
 }
 
 /** Shows the History panel, as the rail's History button does. It changes nothing in History. */

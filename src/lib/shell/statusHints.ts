@@ -45,6 +45,8 @@ export interface StatusHintContext {
   transformMode?: TransformMode;
   /** Free Transform holds a group or several selected layers; `pressRefusal` answers when none of them can move. */
   transformsSet?: boolean;
+  /** The active layer is a photo in a frame, or the frame around one. */
+  photoInFrame?: boolean;
   /** Select > Transform Selection has the canvas, whatever the tool. */
   transformingSelection?: boolean;
   findingSpecks?: boolean;

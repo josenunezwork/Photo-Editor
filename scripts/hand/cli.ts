@@ -5,6 +5,7 @@ import { HAND_FAULTS, parseHandSeen, readHandPlan, type HandSeen, type HandStrok
 import { drawPlaces } from '@/lib/hand/drawPlaces';
 import { changedPlaces, compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
 import { isMeasured, lookAgain } from '@/lib/hand/lookAgain';
+import { isLineLeft } from '@/lib/hand/lineLeft';
 import { offerPlaces } from '@/lib/hand/offerPlaces';
 import { layPatch, type HandPatch } from '@/lib/hand/patch';
 import { isClosed, strokePicked } from '@/lib/hand/pickPlace';
@@ -29,6 +30,8 @@ const USAGE = [
   '  play PHOTO PLAN.json --out RESULT [--sheet=FILE] [--paint FILE.png]     PLAN.json or the plan itself; always writes RESULT.sheet.jpg, before beside after',
   '  adjust RESULT --stroke N (--strength 0..1 | --off | --on | --redo PART.json) [--sheet=FILE] [--paint FILE.png]',
 ].join('\n');
+
+const LINE_LEFT = 'A line like this one is still there: you are not done. Run look on RESULT with --find "thin line" and take those numbers too. If it lies in a tangle, heal the whole tangle with "area": true.';
 
 interface SidecarState {
   readonly version: 1;
@@ -292,10 +295,12 @@ async function replayEntries(
       }));
     },
   });
+  const lines = parsed.plan.strokes.some((stroke) => stroke.tool === 'heal' && !stroke.area) ? await offerPlaces(now, 'thin line', faces) : [];
+  const left = parsed.plan.strokes.map((stroke, i) => works[i]!.report.done && isLineLeft(photo, now, stroke, lines));
   works.forEach((work, i) => {
     if (!work.report.done || (onlyReportIndex !== undefined ? onlyReportIndex !== i : i < reportFromIndex)) return;
-    const check = lookAgain(photo, now, parsed.plan.strokes[i]!, work);
-    log(JSON.stringify({ stroke: i + 1, check: check.length ? check : isMeasured(parsed.plan.strokes[i]!) ? 'Nothing stands out. Right place in the sheet? Then you are done.' : 'This tool is not measured. Look at the sheet: right place, strong enough, nothing else touched?' }));
+    const check = [...left[i] ? [LINE_LEFT] : [], ...lookAgain(photo, now, parsed.plan.strokes[i]!, work)];
+    log(JSON.stringify({ stroke: i + 1, check: check.length ? check : isMeasured(parsed.plan.strokes[i]!) ? left.includes(true) ? 'Nothing stands out in this stroke.' : 'Nothing stands out. Right place in the sheet? Then you are done.' : 'This tool is not measured. Look at the sheet: right place, strong enough, nothing else touched?' }));
   });
   return { now, strokes: parsed.plan.strokes, works, strengths };
 }

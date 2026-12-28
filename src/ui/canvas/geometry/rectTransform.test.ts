@@ -13,6 +13,7 @@ import {
   hitTransformHandle,
   pointInQuad,
   quadCentroid,
+  shapeDragRect,
   transformCorners,
   transformEdgeMidpoints,
   transformRotateHandles,
@@ -213,5 +214,14 @@ describe('scale and stretch gestures', () => {
     expect(Math.hypot(next[1].x - next[0].x, next[1].y - next[0].y)).toBeCloseTo(300);
     const warped = cornersWithMovedCorner(BOX, 0, { x: 120, y: 60 });
     expect(isRenderableQuad(cornersScaledFromHandle(warped, 'corner', 2, 40, 20, true, false))).toBe(true);
+  });
+});
+
+describe('a line drawn by hand', () => {
+  const drawn = (x: number, y: number) => shapeDragRect('line', { x: 0, y: 0 }, { x, y }, false, false);
+  it('is exactly level or upright when it was nearly so, and keeps every slope that was meant', () => {
+    expect(drawn(400, 6)).toMatchObject({ w: 400, h: 0 });
+    expect(drawn(-5, 400)).toMatchObject({ w: 0, h: 400 });
+    expect(drawn(400, 16)).toMatchObject({ w: 400, h: 16 });
   });
 });

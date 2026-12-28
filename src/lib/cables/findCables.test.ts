@@ -378,6 +378,40 @@ describe('Find Cables and Wires', () => {
     expect(Math.abs(found[0]!.width - 32)).toBeLessThanOrEqual(2);
   });
 
+  it('finds a pale round cable on a pale wall above the default certainty threshold', () => {
+    const W = 960, H = 480;
+    const wall = makeImage(W, H, () => [210, 210, 210]);
+    const sagY = (x: number) => 170 + 48 * Math.sin((x / W) * Math.PI);
+    for (let x = 0; x < W; x += 1) {
+      const cy = sagY(x), k0 = Math.hypot(1, sagY(x + 1) - cy);
+      for (let y = Math.floor(cy - 10 * k0); y <= Math.ceil(cy + 10 * k0); y += 1) {
+        const o = Math.abs(y - cy) / k0;
+        if (o > 8 || y < 0 || y >= H) continue;
+        const v = Math.round(216 - 35 * (o / 8) ** 2), q = (y * W + x) * 4;
+        wall.data[q] = v; wall.data[q + 1] = v; wall.data[q + 2] = v;
+      }
+    }
+    const found = findCables(wall).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.width).toBeGreaterThan(14);
+    expect(found[0]!.length).toBeGreaterThan(W * 0.85);
+
+    // An interior pale round cable (not touching either border) must still be paired instead of dropped as single-rim clutter.
+    const inner = makeImage(W, H, () => [214, 212, 204]);
+    for (let x = 50; x < W - 50; x += 1) {
+      const cy = sagY(x), k0 = Math.hypot(1, sagY(x + 1) - cy);
+      for (let y = Math.floor(cy - 10 * k0); y <= Math.ceil(cy + 10 * k0); y += 1) {
+        const o = Math.abs(y - cy) / k0;
+        if (o > 8.5 || y < 0 || y >= H) continue;
+        const v = Math.round(216 - 35 * (o / 8.5) ** 3), q = (y * W + x) * 4;
+        inner.data[q] = v; inner.data[q + 1] = v; inner.data[q + 2] = v;
+      }
+    }
+    const innerFound = findCables(inner).finds;
+    expect(innerFound).toHaveLength(1);
+    expect(innerFound[0]!.width).toBeGreaterThan(14);
+  });
+
   it('deduplicates straddling cables across passes, caps width at 49 px, and keeps a thick cable beside a thin wire', () => {
     const minShowable = leastCableScore(100);
     // Straddling 27 px interior cable: Pass 1 and Pass 2 must collapse to one find even below default threshold.
