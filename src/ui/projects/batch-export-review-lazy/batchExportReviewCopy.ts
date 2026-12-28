@@ -220,7 +220,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     const shown = names.slice(0, 5).map(name => `“${name}”`);
     const more = names.length - shown.length;
     const list = more > 0 ? `${shown.join(', ')} and ${countNoun(more, 'other')}` : shown.join(', ');
-    return `${names.length === 1 ? '1 photo was exported as it was saved, because its look' : `${countText(names.length)} photos were exported as they were saved, because their look`} could not be drawn again: ${list}. The colors or edges can differ slightly.`;
+    return `${countNoun(names.length, 'photo was exported as it was saved, because its look', 'photos were exported as they were saved, because their look')} could not be drawn again: ${list}. The colors or edges can differ slightly.`;
   },
   fileMetadata: {
     authorLabel: 'Author in each file',
