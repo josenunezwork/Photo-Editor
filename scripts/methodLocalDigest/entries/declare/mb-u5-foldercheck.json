@@ -1,0 +1,6 @@
+{
+  "lane": "mb-u5-foldercheck",
+  "files": ["src/lib/marketplace/wordsAndPictures.ts"],
+  "kind": "equivalent",
+  "reason": "Only the word export was added to wordsOnGround, so photos:check can read the same rows; no statement and no constant changed, so isWordsAndPictures answers as before."
+}

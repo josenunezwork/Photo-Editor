@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useModelQuestion } from '@/lib/shell/modelQuestion';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
+import { rememberMadeStep, type AnsweredMessage } from '@/lib/command/commandFollowUp';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -37,12 +38,15 @@ export interface AskTakeOutByClickProps {
   readonly messageKey: string;
   /** What the person named, in order; '' where only a click says what is meant. */
   readonly things: readonly string[];
+  /** The whole message, and what it is in the record of what became of it. */
+  readonly words: string;
+  readonly answers?: AnsweredMessage | undefined;
   /** After a change, so that Ask reads the photo again. */
   readonly onChanged?: () => void;
 }
 
 /** "Take the lamp out": Ask says "Click the lamp", and the click takes it out of the photo. */
-export function AskTakeOutByClick({ messageKey, things, onChanged }: AskTakeOutByClickProps) {
+export function AskTakeOutByClick({ messageKey, things, words, answers, onChanged }: AskTakeOutByClickProps) {
   const actions = useCanvasActions();
   const [progress, setProgress] = useState<Progress>(() => (latest?.key === messageKey ? latest.progress : { left: things, taken: [], next: 'thing' }));
   const [stage, setStage] = useState<TakeOutStage>('aim');
@@ -57,6 +61,8 @@ export function AskTakeOutByClick({ messageKey, things, onChanged }: AskTakeOutB
     const rests = () => goRef.current({ ...progress, next: null });
     const release = armTakeOutByClick(actions, next === 'rest' ? last?.place ?? null : null, setStage, (step, place) => {
       const open = next === 'rest' ? left : left.slice(1);
+      // `words` and `answers` are the message's, as `messageKey` is: they do not change while this stands.
+      if (answers) rememberMadeStep(step, words, answers, (next === 'rest' ? last?.left : left)?.[0] || undefined);
       goRef.current({ left: open, taken: [...taken, { step, place, left }], next: open.length > 0 ? 'thing' : null });
       changed.current?.();
     }, rests);

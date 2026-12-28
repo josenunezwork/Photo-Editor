@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { createBlankDocument } from '@/model/Document';
-import { forgetPressedCommands, rememberPressedCommand } from '@/lib/command/commandFollowUp';
+import { forgetPressedCommands, rememberMadeStep, rememberPressedCommand } from '@/lib/command/commandFollowUp';
 import { ASK_TAKE_BACK_COPY } from '@/lib/command/steps/takeBackFollowUp';
 import { useEditorStore } from '@/state/editorStore';
 import { pushCommand } from '@/state/history';
 import { decideAskEnginePrompt } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askTurnSummary } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
 import { askRequestParts } from '@/ui/automation/agentRun/creative/partner/askRequestParts';
-import { runAskTakeBackAction, tryAskTakeBackTurn } from './askTakeBackAction';
+import { goBackInHistory, hasDraftOnPhoto, runAskTakeBackAction, tryAskTakeBackTurn } from './askTakeBackAction';
 
 const store = () => useEditorStore.getState();
 
@@ -64,6 +64,38 @@ describe('askTakeBackAction', () => {
       showUndoHistory: true,
     });
     expect(store().history.undoStack).toHaveLength(1);
+  });
+
+  it('takes a kept draft for no open one once a button has changed the photo after it', () => {
+    const view = { currentDraft: {}, publication: 'none', sourceStatus: 'changed' };
+    expect(hasDraftOnPhoto(view, [{ id: 'm1', role: 'user', text: 'make it warmer', unkept: false }])).toBe(false);
+    expect(hasDraftOnPhoto(view, [{ id: 'm1', role: 'user', text: 'make it warmer', unkept: true }])).toBe(true);
+    expect(hasDraftOnPhoto({ ...view, sourceStatus: 'current' }, [])).toBe(true);
+  });
+
+  it('goes back to a step under others only by its own press, and never once the photo has changed since', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    const input = { text: 'put the stranger back', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false };
+    const steps = () => store().history.undoStack.length;
+    store().addEffectToActiveLayer('black-white');
+    expect(runAskTakeBackAction(input)).toBeNull();
+    rememberMadeStep(store().history.undoStack.at(-1)!, 'take the stranger out', { turnKey: 'one', wishes: 1 }, 'stranger');
+    store().addEffectToActiveLayer('sepia');
+    const asked = runAskTakeBackAction(input);
+    expect(asked).toMatchObject({ kind: 'go-back', atOnce: false, reply: 'Going back to the stranger also takes back Sepia.' });
+    expect(steps()).toBe(2);
+    if (asked?.kind !== 'go-back') return;
+    const settled = vi.fn();
+    store().addEffectToActiveLayer('vignette');
+    goBackInHistory(asked.goBack, settled);
+    expect(settled).toHaveBeenLastCalledWith(false);
+    expect(steps()).toBe(3);
+    store().undo();
+    goBackInHistory(asked.goBack, settled);
+    expect(settled).toHaveBeenLastCalledWith(true);
+    expect(steps()).toBe(0);
+    expect(store().history.redoStack).toHaveLength(3);
   });
 
   it('drops an open draft without touching History, handles two-wish take-back, and reports failure if dismiss is refused', () => {

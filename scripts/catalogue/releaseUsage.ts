@@ -5,6 +5,7 @@ const CHOICE = QUALITY_CHOICE_ON;
 export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--baseline FRACTION] [--concurrency N] [--jobs N] [--dry-run] [--recursive] [--no-smaller]
     [--brand-marks FILE | --save-brand-marks FILE] [--paid-outline --spend-cap USD [--paid-outline-max N]]${CHOICE ? ' [--quality ask|mac]' : ''}
 Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given${CHOICE ? ' or a person\n  chose Best quality for this folder' : ''}.
+Which photos are blurred, crooked, dark, cut off or no photo is not looked at here: npm run photos:check -- --in DIR says it.
 Input is a flat folder of PNG, JPEG, WebP, HEIC or DNG originals. --recursive also reads subfolders: each folder that holds
   originals is released into the same relative folder under --out (with its own report.json), all with one canvas
   size, and release-tree.json sums them up. --recursive cannot be combined with --paid-outline. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,

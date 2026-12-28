@@ -1,3 +1,4 @@
+import type { HairMap } from './hairMap';
 import { fitDarkOutline, outlineLiesInTheDark } from './darkOutline';
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
 import { between } from './betweenCells';
@@ -17,6 +18,7 @@ import { lookCloser, lookInRing } from './thingCloser';
 import { lookIn, sharperStretches, takeLooks, thingIn, type PhotoPart } from './thingFromCloseLook';
 import { closeFinderHoles } from './finderHoles';
 import { thingUnderClick } from './thingUnderClick';
+import { withoutShadeDrawnIn, withoutThrownShade } from './thrownShade';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray; readonly long?: number }
 
@@ -29,6 +31,8 @@ export interface FoundSubject {
   readonly byContrast?: boolean;
   /** A face was seen in it, or something the finder took for one. */
   readonly person?: boolean;
+  /** Where the look that saw the face saw hair. */
+  readonly hair?: HairMap | null;
   /** Told by an outline that lies on the photo's edges all round, not by colour alone. */
   readonly byEdges?: boolean;
   /** Asked: only a pale product on pale paper is looked for, for Ask. Answered: that is how it was told. */
@@ -149,7 +153,7 @@ export async function finishFoundSubject(
     if (inTheDark) return result;
   }
   if (found?.person && result === found) {
-    if (!found.unsure) return { ...found, alpha: await withHair(found.alpha, width, height, small, full) };
+    if (!found.unsure) return { ...found, alpha: await withHair(found, found.alpha, width, height, small, full) };
     const person = completePerson(found.alpha, width, height, small);
     const anew = person && await atFullSize(person.seed, person.width, person.height);
     let alpha = found.alpha;
@@ -164,7 +168,7 @@ export async function finishFoundSubject(
     // In front of a plain ground the whole outline is read anew: a bitten sleeve comes back, and hair ends in its own strands.
     const photo = width * height <= WHOLE && small.width !== width ? await full() : small, own = photo?.width === width && photo.height === height;
     const read = own ? settlePersonEdge(alpha, photo) : settlePersonEdge(sampled(alpha, width, height, small.width, small.height), small);
-    return { ...(read || alpha !== found.alpha ? {} : found), alpha: await withHair(!read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), width, height, small, full), unsure: true };
+    return { ...(read || alpha !== found.alpha ? {} : found), alpha: await withHair(found, !read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), width, height, small, full), unsure: true };
   }
   if (result === found && (!found || found.byContrast)) {
     const whole = findSubjectAcrossSurfaces(small);
@@ -201,14 +205,25 @@ export async function finishFoundSubject(
     }
   }
   if (!result || (found?.person && result === found)) return result;
-  const last = await drawnAnew(result.alpha, width, height, small, full, outline);
-  return last ? { alpha: last.alpha, unsure: result.unsure || last.doubtful, byEdges: result.byEdges } : result;
+  const shade = withoutThrownShade(result.alpha, width, height, small), alpha = shade?.alpha ?? result.alpha, unsure = result.unsure || shade?.doubtful === true;
+  const last = await drawnAnew(alpha, width, height, small, full, outline && holds(outline, result.alpha, alpha, width, height) ? null : outline);
+  return last ? { alpha: withoutShadeDrawnIn(last.alpha, alpha, result.alpha, width, height, small), unsure: unsure || last.doubtful, byEdges: result.byEdges } : shade ? { ...result, alpha, unsure } : result;
+}
+
+/** Whether an outline was told with most of the shade in it that has gone since: it is no help for the edge then. */
+function holds({ height: h, seed, width: w }: SubjectByOutline, was: Uint8Array, now: Uint8Array, width: number, height: number): boolean {
+  let gone = 0, within = 0;
+  if (was !== now) for (let i = 0; i < seed.length; i += 1) {
+    const at = Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w);
+    if (was[at]! >= 128 && now[at]! < 128) { gone += 1; within += Number(seed[i]! > 0); }
+  }
+  return within * 2 > gone;
 }
 
 /** A person's outline with the single hairs that stand out from it. */
-async function withHair(alpha: Uint8Array, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
+async function withHair({ hair }: FoundSubject, alpha: Uint8Array, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
   const photo = small.width === width && small.height === height ? small : await full();
-  return photo?.width === width && photo.height === height ? (await import('./softStrands')).keepStrands(alpha, photo) : alpha;
+  return photo?.width === width && photo.height === height ? (await import('./softStrands')).keepStrands(alpha, photo, hair) : alpha;
 }
 
 /** An answer with the old backdrop out of its openings and its edge drawn from the photo at its own size; null where that cannot be read. */
@@ -243,9 +258,12 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
   const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
     const closer = seed === found.seed ? lookCloser(small, found, x, y) : null, outlined = closer ?? fitSubjectOutline(seed, found.width, found.height, small);
     // The closer look has its line where the thing ends; fitted once more it goes to the nearest strong edge, which may be one inside the thing.
-    const alpha = small.width === width && small.height === height ? outlined : closer ? enlarged(closer, small.width, small.height, width, height) : await ports.refine(outlined, { width: small.width, height: small.height });
+    const drawn = small.width === width && small.height === height ? outlined : closer ? enlarged(closer, small.width, small.height, width, height) : await ports.refine(outlined, { width: small.width, height: small.height });
     // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
-    return alpha?.length === width * height ? (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha : null;
+    if (drawn?.length !== width * height) return null;
+    const alpha = (seed === found.seed && withoutThrownShade(drawn, width, height, small)?.alpha) || drawn;
+    const last = await drawnAnew(alpha, width, height, small, ports.full, null);
+    return last ? withoutShadeDrawnIn(last.alpha, alpha, drawn, width, height, small) : alpha;
   };
   const thing = await cut(found.seed);
   return thing && {

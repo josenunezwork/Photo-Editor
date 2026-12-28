@@ -3,6 +3,7 @@ import { documentRedoEndedSnapshot, subscribeCanvasDraftUndo, visibleDocumentRed
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { readAskKeepStanding, type AskKeepSightings, type AskKeepStanding, type AskTurnFate } from './askTurnFate';
+import { pressedCommandsVersion, readStepsByTurn, subscribePressedCommands } from '@/lib/command/commandFollowUp';
 import { askKeepReceipt, askKeepReceiptsVersion, subscribeAskKeepReceipts } from './host/askDocumentConversations';
 import { ASK_TURN_MARKS_COPY } from './askTurnMarksCopy';
 import { MOTION_EASE, MOTION_MS, MOTION_SCALE } from '@/ui/primitives/motion';
@@ -102,6 +103,8 @@ export function AskTurnGlyph({ kind, size, drawn = false, label, className }: As
 
 /** The turns the Ask Keeps in the photo's Undo and Redo stacks settled, read from History and never written. */
 export function useAskKeepStanding(): AskKeepStanding {
+  const documentId = useEditorStore(state => state.document?.id ?? null);
+  const presses = useSyncExternalStore(subscribePressedCommands, pressedCommandsVersion, pressedCommandsVersion);
   const undoStack = useEditorStore(state => state.history.undoStack);
   const redoStack = useEditorStore(state => state.history.redoStack);
   const endedRedoVersion = useSyncExternalStore(subscribeCanvasDraftUndo, documentRedoEndedSnapshot);
@@ -110,11 +113,13 @@ export function useAskKeepStanding(): AskKeepStanding {
   const sightings = useRef<AskKeepSightings>(new Map());
   return useMemo(() => {
     void endedRedoVersion;
-    return readAskKeepStanding(undoStack, visibleDocumentRedoStack(redoStack), command => askKeepReceipt(command)?.turns, sightings.current);
+    const redone = visibleDocumentRedoStack(redoStack);
+    return { ...readAskKeepStanding(undoStack, redone, command => askKeepReceipt(command)?.turns, sightings.current),
+      steps: readStepsByTurn(documentId, undoStack, redone, command => askKeepReceipt(command) !== undefined) };
   },
     // A Keep's receipt may be written after its command enters History, so `receipts` re-reads the WeakMap when it lands.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `receipts` re-runs the read; its value is not used.
-    [undoStack, redoStack, endedRedoVersion, receipts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `receipts` and `presses` re-run the read; their values are not used.
+    [undoStack, redoStack, endedRedoVersion, receipts, presses, documentId]);
 }
 
 /** Shows the History panel, as the rail's History button does. It changes nothing in History. */

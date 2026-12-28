@@ -174,7 +174,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
 
       paletteCommands.push({
         ...(automation ? { automation } : {}),
-        ...(item.humanOnly ? { humanOnly: true } : {}),
+        ...(item.humanOnly ? { humanOnly: true, ...(item.opensDialog ? { opensWindow: true as const } : {}) } : {}),
         ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
         id,
         title,

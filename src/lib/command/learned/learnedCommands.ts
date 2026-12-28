@@ -61,7 +61,7 @@ export const ONLY_BY_NAME: Readonly<Record<string, RegExp>> = {
 const mayOffer = (id: string, words: string): boolean => ONLY_BY_NAME[id]?.test(words) ?? true;
 
 /** Tools and presets carry no catalog id of their own; it is their id, spelled the catalog's way. */
-const catalogId = (command: PaletteCommand): string => command.automation?.id ?? `editor.${command.id.replaceAll(':', '.').toLowerCase()}`;
+export const catalogId = (command: PaletteCommand): string => command.automation?.id ?? `editor.${command.id.replaceAll(':', '.').toLowerCase()}`;
 const isNone = (id: string): boolean => id.startsWith('none.');
 
 /** A sentence is read once, though Ask asks about it on every render. */
@@ -106,6 +106,8 @@ export const isHeardIn = (sentence: string, command: PaletteCommand): boolean =>
 export function likeliestCommand(sentence: string): CommandGuess | null {
   return reader && (read(reader, sentence).find(({ id }) => !isNone(id)) ?? null);
 }
+/** How likely each reading of the words is, jobs and `none.` alike; nothing without the reader's file, and no job that has to be named. */
+export const readShares = (sentence: string): readonly CommandGuess[] => (reader ? read(reader, sentence).filter(({ id }) => mayOffer(id, sentence)) : []);
 /** Talk, a question or something no photo editor does, and hardly a new picture: "everything is in a different place" in a complaint about the program. No reason to ask for money. */
 export function hardlyANewPicture(sentence: string): boolean {
   const guesses = reader ? read(reader, sentence) : [], [first] = guesses;

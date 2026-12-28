@@ -5,6 +5,7 @@ import { isPhotoBackdropRequest } from '@/lib/command/recentToolWords';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { namedLayerCommands, readLayerCommandId } from '@/lib/command/layerNames';
+import { readNamedTakeBack } from '@/lib/command/steps/namedTakeBack';
 import { readTextLayerEdits } from '@/lib/command/values/textLayerWishes';
 import { forgetOfferedCommand, lastCommand, rememberOfferedCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
 import type { Document } from '@/model/Document';
@@ -28,10 +29,39 @@ export function hasNamedLayerAskOffer(document: Document | null, commands: reado
   return offer.followsUp === true && offer.commands.some(command => readLayerCommandId(command.id).layerId !== null);
 }
 
+let lastRead: Readonly<{ commands: readonly PaletteCommand[]; text: string; comesFirst: boolean }> | null = null;
+/** A free tool or window of this app comes close to the wish, so it is shown before the engine's Send card. Read on every keystroke, so the last answer is kept. */
+export function hasFreeToolBeforeCard(commands: readonly PaletteCommand[], text: string): boolean {
+  if (lastRead?.commands !== commands || lastRead.text !== text) {
+    const { nearest, commands: found } = readAskToolOffer(commands, [text], text, false, null);
+    lastRead = { commands, text, comesFirst: nearest === true || found[0]?.opensWindow === true };
+  }
+  return lastRead.comesFirst;
+}
+
+/** The tools that only come closest, or a window: they stand before the paid way, under a line that says they are free. */
+export function readFreeTools(offer: AskToolOffer | null, commands: readonly PaletteCommand[]) {
+  const areNearest = offer?.nearest === true, opensWindow = commands[0]?.opensWindow === true, areFree = areNearest || opensWindow;
+  return { areNearest, opensWindow, areFree, line: offer?.numbered ? ASK_COPY.editorToolsInOrder : areFree ? ASK_COPY.freeTools(commands.length) : ASK_COPY.editorTools };
+}
+
+/** Null where a plan with the image engine names no tool: the ones that come closest are then looked for as for any other wish. */
+export function retouchOrFallbackTools(commands: readonly PaletteCommand[], words: string, message: string, isRetouch: boolean): readonly PaletteCommand[] | null {
+  const tools = askToolsFor(commands, words, message);
+  return !isRetouch && tools.length === 0 ? null : tools;
+}
+
 /** Ask has made nothing to undo: the session says so in its hint, or the host at once, on the message itself. */
 export function hasNothingOfAsksToUndo(view: AskExperienceProps['view'], reply: string | null | undefined): boolean {
   return view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;
 }
+
+/** "Put the stranger back" names a step. Where none answers to the name, Undo would take back another one. */
+export function withoutOtherUndo<T extends AskToolOffer | null>(offer: T, words: string): T {
+  if (!offer?.commands.some(command => UNDO.test(command.id)) || !readNamedTakeBack(words)) return offer;
+  return { ...offer, commands: offer.commands.filter(command => !UNDO.test(command.id)) };
+}
+const UNDO = /^editor\.edit\.(?:undo|step-back\w*)$/u;
 
 /** Buttons that account for every part of the sentence answer it; only without them (null) does Ask ask back. */
 export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: string | null | undefined, commands: readonly PaletteCommand[], words: string, last: PressedCommand | null): AskToolOffer | null {
@@ -43,7 +73,8 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
   // A command pressed here or in a menu may have made something to undo.
   const nothingOfAsks = hasNothingOfAsksToUndo(view, reply);
   if (view.currentDraft || view.decision?.kind === 'constraint' || !(nothingOfAsks || notUnderstood || view.refusal !== null || asksBack || needsArea || reply === ASK_COPY.photoEditsOnly)) return null;
-  const offer = readAskToolOffer(commands, [words], words, false, last);
+  const offer = withoutOtherUndo(readAskToolOffer(commands, [words], words, false, last), words);
+  if (offer.commands.some(command => command.opensWindow)) return offer;
   // With nothing to undo, a gray Undo button says less than Ask's own hint.
   if (nothingOfAsks) return offer.complete && offer.commands.some(command => command.enabled) ? offer : null;
   if (needsArea && (
@@ -83,8 +114,10 @@ export function useAskToolOffer(read: AskToolOffer | null, messageId: string | u
     if (messageId !== undefined && command) rememberOfferedCommand(`${useEditorStore.getState().document?.id ?? ''}:${messageId}`, readLayerCommandId(first!.id).layerId ? first! : command, read?.words.get(first!.id) ?? command.title);
   }, [read, messageId, commands]);
   const shown = useRef<{ messageId: string | undefined; offer: AskToolOffer } | null>(null);
-  if (read && read.commands.length > 0) shown.current = { messageId, offer: read };
-  else if (takenUp && messageId !== undefined && shown.current?.messageId === messageId) {
+  const isTakenUpAgain = takenUp && messageId !== undefined && shown.current?.messageId === messageId;
+  // A guess is made where nothing answered. After the first press the answer is still there, with the click that takes a thing out and its Undo.
+  if (read && read.commands.length > 0 && !(isTakenUpAgain && read.nearest)) shown.current = { messageId, offer: read };
+  else if (isTakenUpAgain && shown.current) {
     const { offer } = shown.current;
     return { held: true, offer: withPhotoBackdropOffer({ ...offer, commands: [...offer.words].flatMap(([id, words]) =>
       // A button for a named layer is in no menu; its words are read again, for the layer as it is now.

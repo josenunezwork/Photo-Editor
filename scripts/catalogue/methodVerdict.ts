@@ -73,11 +73,21 @@ export function shadowsLeftOutNote(rows: readonly MethodRunRow[]): string | null
   return count ? `${count === 1 ? '1 photo was' : `${count} photos were`} finished without a shadow: the one in the photo could not be kept cleanly. A look made with --shadow add gives every product a light, soft one.` : null;
 }
 
-/** A Look that takes logos away holds every photo when the set shares none. One line says so, as no single photo can. */
+/** What a Look that takes logos away found in photos that share none, and in photos of a shared one that show something else. */
 export function noSharedLogoNote(rows: readonly MethodRunRow[], brandMarks: unknown): string | null {
   const learned = brandMarks as { readonly mode?: string; readonly templates?: number } | 'off';
+  if (learned === 'off' || learned?.templates === undefined) return null;
+  const seen = (row: MethodRunRow) => (row.execution as { logoSeen?: string } | undefined)?.logoSeen;
+  const photos = (count: number, one: string, many: string) => count === 1 ? `1 photo ${one}` : `${count} photos ${many}`;
+  if (learned.templates > 0) {
+    const other = rows.filter(row => row.status === 'written' && seen(row) && seen(row) !== 'none').map(row => row.source);
+    return other.length ? `Look at ${other.slice(0, 10).join(', ')}${other.length > 10 ? ` and ${other.length - 10} more` : ''}: something like a logo is there that is not the one these photos share, and it was not taken off.` : null;
+  }
+  const clean = rows.filter(row => row.status === 'written' && seen(row) === 'none').length;
   const held = rows.filter(row => row.status === 'needs-check' && row.failures.includes('logo-uncertain')).length;
-  if (!held || learned === 'off' || learned?.templates !== 0) return null;
-  return `The look takes a shared logo away, but no logo was found that these photos share, so ${held === 1 ? '1 photo is' : `${held} photos are`} held. If they carry no old logo, use a look made without --remove-logo and --replace-logo, `
-    + 'and a new output folder. If they do, learn it from a larger folder with --save-brand-marks and give it here with --brand-marks.';
+  return [
+    ...(clean ? [`No logo found in ${photos(clean, 'that is', 'that are')} finished, so nothing was taken off. Print on the product itself counts as its own.`] : []),
+    ...(held ? [`${photos(held, 'is', 'are')} held: something like a logo is there, and these photos share none that could be learned. `
+      + 'Learn it from a larger folder with --save-brand-marks and give it here with --brand-marks. If it is no logo, use a look made without --remove-logo and --replace-logo, and a new output folder.'] : []),
+  ].join(' ') || null;
 }
