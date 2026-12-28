@@ -279,6 +279,7 @@ import {
 import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
+import { keepMaskBounds } from '@/ui/canvas/keptMaskBounds';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { EDIT_AFTER_LOST_CLICK_NOTICE, holdKeyForNextPhoto, isEditAfterLostClick, isPasteChord, notePhotoLeaving, PRESS_REFUSED_POLICY, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
 import { graphicsCaughtUp, noteEngineCanvas } from '@/ui/canvas/hooks/graphicsCaughtUp';
@@ -2629,6 +2630,7 @@ export function CanvasView() {
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixelBounds: keepPixelBounds(compositor, () => tabOperationBusyRef.current),
+        readLayerMaskBounds: keepMaskBounds(compositor, sourceDocumentEditIsActive),
         readLayerAlphaNear: (layer, point, reach, maskOnly) => compositor.readLayerAlphaNear(layer, point, reach, maskOnly),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readLayerPixelsAsync: async (layer) => {

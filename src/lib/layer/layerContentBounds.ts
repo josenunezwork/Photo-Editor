@@ -32,6 +32,13 @@ export function setLayerPixelBoundsReader(reader: LayerPixelBoundsReader | null)
   readPixelBounds = reader;
 }
 
+let readMaskBounds: LayerPixelBoundsReader | null = null;
+
+/** The canvas host also answers with the box of what a layer's mask leaves of it, in the same pixels; null when it cannot say. */
+export function setLayerMaskBoundsReader(reader: LayerPixelBoundsReader | null): void {
+  readMaskBounds = reader;
+}
+
 type LayerAlphaReader = (layer: Layer, point: Point, reach: number, maskOnly?: boolean) => number | null;
 let readAlphaNear: LayerAlphaReader | null = null;
 
@@ -119,7 +126,9 @@ export function layerContentSourceBox(layer: Layer): ContentBox | null {
   const frame = { x: 0, y: 0, w: source.w, h: source.h };
   const measured = layer.vector ? boxOf(vectorPaintHull(layer.vector))
     : layer.text ? textSourceBox(layer.text) : readPixelBounds?.(layer) ?? null;
-  const box = measured && overlap(wholePixels(measured), frame);
+  const left = measured && !layer.vector && !layer.text && layerMaskInEffect(layer) ? readMaskBounds?.(layer) : null;
+  const shown = measured && left ? overlap(measured, left) ?? measured : measured;
+  const box = shown && overlap(wholePixels(shown), frame);
   return box && (box.w < source.w || box.h < source.h) ? box : null;
 }
 

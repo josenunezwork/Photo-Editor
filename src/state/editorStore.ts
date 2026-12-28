@@ -200,7 +200,7 @@ import { codeLayerNameAfterEdit } from '@/model/VectorCode';
 import { fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
-import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerMaskBoundsReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
 import { documentSelectionToSource, layerDocumentCorners, layerHasLockedAncestry, layerRotationCenter, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
@@ -6016,6 +6016,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         flushPendingRasterCommit();
       }
       setLayerPixelBoundsReader(bridge?.readLayerPixelBounds ?? null);
+      setLayerMaskBoundsReader(bridge?.readLayerMaskBounds ?? null);
       setLayerAlphaReader(bridge?.readLayerAlphaNear ?? null);
       set({ resourceBridge: bridge });
       refreshMaskTokens(get().document, bridge);
