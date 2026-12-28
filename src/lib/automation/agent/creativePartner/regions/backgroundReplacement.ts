@@ -43,6 +43,10 @@ export function sizedProductFrameOnWhiteV1(graph: CreativeAssignmentGraphV1): bo
 const PRODUCT_NOUN = `(?:(?:(?:the|my|this|our) )?(?:subject|${SUBJECT_PRODUCT_NOUN_SOURCE})|it)`;
 /** “Some space around it” is the even margin said another way. */
 const ROOM = `(?:(?:some|a (?:bit|little)(?: of)?|(?:a bit |a little )?more|enough|even|equal) )?(?:breathing )?(?:space|room) (?:a?round|on all sides(?: of)?)(?: ${PRODUCT_NOUN})?`;
+const CENTRE_PATTERN = new RegExp(
+  `^(?:(?:leave|give (?:it|${PRODUCT_NOUN})|add) ${ROOM}|(?:neatly |evenly )?cent(?:er|re) ${PRODUCT_NOUN} (?:and |with )(?:leave |leaving |add |give it )?${ROOM}|(?:neatly |evenly )?cent(?:er|re) ${PRODUCT_NOUN}(?: (?:with|on) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%)(?: margins?)?)?|(?:give|add) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%) margins?(?: around ${PRODUCT_NOUN})?|(?:even|equal|uniform) margins?(?: around ${PRODUCT_NOUN})?|cent(?:er|re) ${PRODUCT_NOUN} and (?:give|add) (?:an? )?(?:even|equal|uniform) margins?)$`,
+  'u',
+);
 
 /** Recognizes single-photo product centring, even-margin framing, and 1:1 backdrop extension requests. */
 export function readProductFramingRequestV1(wording: string): ProductFramingIntentV1 | null {
@@ -71,11 +75,7 @@ export function readProductFramingRequestV1(wording: string): ProductFramingInte
     return Object.freeze({ kind: 'frame-subject', marginPermille: explicitMargin ?? 75, square: 1 });
   }
 
-  const centrePattern = new RegExp(
-    `^(?:(?:leave|give (?:it|${PRODUCT_NOUN})|add) ${ROOM}|(?:neatly |evenly )?cent(?:er|re) ${PRODUCT_NOUN} (?:and |with )(?:leave |leaving |add |give it )?${ROOM}|(?:neatly |evenly )?cent(?:er|re) ${PRODUCT_NOUN}(?: (?:with|on) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%)(?: margins?)?)?|(?:give|add) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%) margins?(?: around ${PRODUCT_NOUN})?|(?:even|equal|uniform) margins?(?: around ${PRODUCT_NOUN})?|cent(?:er|re) ${PRODUCT_NOUN} and (?:give|add) (?:an? )?(?:even|equal|uniform) margins?)$`,
-    'u',
-  );
-  if (centrePattern.test(text)) {
+  if (CENTRE_PATTERN.test(text)) {
     return Object.freeze({ kind: 'frame-subject', marginPermille: explicitMargin ?? 75, square: 0 });
   }
 

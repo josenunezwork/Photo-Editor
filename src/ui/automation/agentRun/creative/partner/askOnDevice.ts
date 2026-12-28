@@ -15,6 +15,13 @@ import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/pho
 import { canDraftCreativeAssignmentInRegionV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { isAskEditStep } from './askEditStep';
+import {
+  isAskWordReaderWarmV1,
+  markAskWordReaderWarmV1,
+  runAskWordReaderWarmupSliceV1,
+  scheduleAskAfterWordReaderWarmV1,
+  type AskIdleDeadline,
+} from './askWordReaderWarmup';
 
 /** What the on-device planner reads about the photo: the admitted source when there is one, else the open document's size. */
 export type AskOnDevicePhotoV1 = Readonly<{ source: CreativeAssignmentSourceV1 }> | Readonly<{ documentId: string; width: number; height: number }>;
@@ -35,13 +42,15 @@ function interpretOnDevice(text: string, photo: AskOnDevicePhotoV1, photoStatist
   if (!Number.isSafeInteger(source.width) || !Number.isSafeInteger(source.height) || source.width < 1 || source.height < 1) return null;
   const assignmentId = 'ask-on-device-reading';
   try {
-    return interpretCreativeAssignmentLocallyV1({
+    const result = interpretCreativeAssignmentLocallyV1({
       attempt: { sessionId: assignmentId, assignmentId, intentRevision: 1, workEpoch: 1, attemptId: assignmentId, source, parentBranchId: null, origin: 'local' },
       brief: { version: 'creative-assignment-v1', assignmentId, originalText: words, intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
       graph: { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null },
       currentDraft: null, scope: { kind: 'whole-photo' }, text: words, photoStatistics,
       conversation: earlierKeep ? { lastChange: null, lastStep: null, earlierKeep } : null,
     });
+    markAskWordReaderWarmV1();
+    return result;
   } catch { return null; }
 }
 
@@ -153,21 +162,7 @@ export function askNamesUnreadObjectV1(text: string): boolean {
 }
 
 /** Schedules `run` for idle time and returns its canceller, so a cancel always undoes the very mechanism that scheduled it. */
-type IdleScheduler = Readonly<{ request: (run: () => void) => () => void }>;
-
-// Looked up on each call, not at module load, so a test that stubs requestIdleCallback controls when idle comes.
-// The canceller is chosen with the request: a timer started while no requestIdleCallback existed must be cleared
-// with clearTimeout even if one is defined by the time it is cancelled, or the timer outlives its owner.
-const browserIdle: IdleScheduler = {
-  request: run => {
-    if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
-      const id = requestIdleCallback(run, { timeout: 500 });
-      return () => cancelIdleCallback(id);
-    }
-    const timer = setTimeout(run, 50);
-    return () => clearTimeout(timer);
-  },
-};
+type IdleScheduler = Readonly<{ request: (run: (deadline?: AskIdleDeadline) => void) => () => void }>;
 
 type AskOnDeviceRequest = Readonly<{ text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null }>;
 
@@ -180,7 +175,7 @@ type AskOnDeviceRequest = Readonly<{ text: string; photo: AskOnDevicePhotoV1; st
  * `readNow` reads at once, cancelling a pending idle reading, for a caller that needs the answer before idle comes.
  * `dispose` cancels whatever is pending, and a callback scheduled before it can never settle.
  */
-export function createDeferredAskOnDeviceGraphCacheV1(onSettled: () => void, idle: IdleScheduler = browserIdle) {
+export function createDeferredAskOnDeviceGraphCacheV1(onSettled: () => void, idle?: IdleScheduler) {
   const cache = createAskOnDeviceGraphCacheV1();
   let settled = null as (AskOnDeviceRequest & Readonly<{ graph: CreativeAssignmentGraphV1 | null }>) | null;
   // `token` is this request's own identity: a scheduler may reuse ids, so a late callback is matched by object, not id.
@@ -201,13 +196,32 @@ export function createDeferredAskOnDeviceGraphCacheV1(onSettled: () => void, idl
     if (matches(settled, text, photo, statistics) || matches(pending, text, photo, statistics)) return;
     cancel();
     const token = {};
-    const cancelIdle = idle.request(() => {
-      if (pending?.token !== token) return;
-      pending = null;
-      readNow(text, photo, statistics);
-      onSettled();
-    });
-    pending = { text, photo, statistics, cancel: cancelIdle, token };
+    if (!idle) {
+      const cancelShared = scheduleAskAfterWordReaderWarmV1(() => {
+        if (pending?.token !== token) return false;
+        pending = null;
+        readNow(text, photo, statistics);
+        onSettled();
+        return false;
+      });
+      pending = { text, photo, statistics, cancel: cancelShared, token };
+      return;
+    }
+    const schedule = () => {
+      const cancelIdle = idle.request(deadline => {
+        if (pending?.token !== token) return;
+        if (!isAskWordReaderWarmV1()) {
+          runAskWordReaderWarmupSliceV1(deadline);
+          schedule();
+          return;
+        }
+        pending = null;
+        readNow(text, photo, statistics);
+        onSettled();
+      });
+      pending = { text, photo, statistics, cancel: cancelIdle, token };
+    };
+    schedule();
   };
   return { read, request, readNow, dispose: cancel };
 }

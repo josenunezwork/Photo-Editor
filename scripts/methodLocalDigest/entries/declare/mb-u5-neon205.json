@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-neon205",
+  "files": [
+    "src/lib/automation/agent/creativePartner/colorTreatments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Hoisted constant-template RegExp KEPT_COLOR_FULL_RE in readKeptColorV1 to module scope; identical pattern and flags, ask-exam 1402/1313/37/30/22 unchanged."
+}

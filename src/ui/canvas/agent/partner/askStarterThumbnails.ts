@@ -34,6 +34,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { Document } from '@/model/Document';
 import { askOnDeviceGraphV1, askOnDeviceServesV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { isAskWordReaderWarmV1, waitForAskWordReaderWarmV1 } from '@/ui/automation/agentRun/creative/partner/askWordReaderWarmup';
 import {
   createCreativePartnerSelectionNeutralCompilerV1,
   creativePartnerDocumentWithoutSelectionV1,
@@ -1043,6 +1044,9 @@ export async function renderAskStarterThumbnailsBatchV1(
       lightMask = lightReference ? lightBackgroundLookMaskV1(plainPixels, lightReference, input.peekSubjectCutout?.()) : null;
     }
     need = measureAskStarterNeed(plainPixels, lightMask !== null);
+    if (!isAskWordReaderWarmV1()) {
+      if (!(await waitForAskWordReaderWarmV1(input.signal)) || !stillCurrent()) return;
+    }
 
     sliceStart = performance.now();
     for (let index = 0; index < input.starters.length; index += 1) {
