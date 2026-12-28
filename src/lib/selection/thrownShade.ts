@@ -72,11 +72,11 @@ function groundUnder(rgb: Float32Array, mark: Uint8Array, w: number, h: number):
   }
   for (let i = 0; i < held.length; i += 1) for (let c = 0; c < 3; c += 1) light[c]![i] = logOf(light[c]![i]! / count[i]!);
   const free = Uint8Array.from(held, k => k ? 0 : 1), rx = Math.max(2, Math.round(Math.max(cw, ch) * ALONG)), ry = Math.max(1, Math.round(Math.max(cw, ch) * UPRIGHT));
-  let ground = light;
+  let ground: Float32Array[] = light;
   for (let round = 0; round <= ROUNDS; round += 1) {
     ground = light.map(plane => {
       // Where a wide thing leaves no ground beside it, that further off counts.
-      let out = meanAround(plane, free, cw, ch, rx, ry);
+      let out: Float32Array = meanAround(plane, free, cw, ch, rx, ry);
       for (let more = 2; more <= 16 && out.some(Number.isNaN); more *= 2) { const wider = meanAround(plane, free, cw, ch, rx * more, ry * more); out = out.map((v, i) => Number.isNaN(v) ? wider[i]! : v); }
       return out;
     });
