@@ -128,6 +128,7 @@ Ask tells you when it cannot do something, and does not do something else instea
   **Gaussian Blur 40 px**. What the tool cannot take is said above its button.
   You can also say what bothers you, "I look tired here", or ask for the way, "how do I save this for my sister".
   When two or three tools could be meant, Ask shows them side by side, the likeliest first.
+  A collage, a calendar, a film or the same photo in another size has a window of its own; Ask shows the button that opens it.
 - **A place to mark.** If Ask does not know where something is, such as "the napkin on the right", it names the thing and
   asks you to drag over it. Then only that place changes.
   In a message with several wishes Ask does the others first and asks "Where is the marble? Tap it.": one tap on the

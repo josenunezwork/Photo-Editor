@@ -155,7 +155,10 @@ export function AskEditorTools({
               setAppliedLater(newest);
             }
             if (named) spotCompleteRef.current?.();
-          }, () => setFailed(true));
+          }, () => {
+            // The app cannot tell what stands before the backdrop: its own window asks the person for a click on it.
+            if (values && commandId === 'editor.select.replace-background') void command.run(); else setFailed(true);
+          });
         }
       };
       const before = useEditorStore.getState().document;
