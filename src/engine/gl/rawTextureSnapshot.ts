@@ -1,3 +1,4 @@
+import { exactGray, exactGrayAsync, expandGrayToRgba } from './grayMaskBytes';
 import type { Texture } from './texture';
 import { glErrorsSeen, glPerCallErrorChecksEnabled, throwOnGlBatchError, throwOnGlCallError } from './glErrorPolicy';
 import {
@@ -11,6 +12,20 @@ import { waitGpuFenceAsync, whenGpuCaughtUp } from './waitGpuFence';
 import { rememberedParameter } from './rememberedGlState';
 
 export { MAX_RAW_TEXTURE_SNAPSHOT_BYTES };
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Storage Forms — What a snapshot, a checkpoint and a history tile hold.
+//   2. Sizes and Validation — Byte budgets, format checks, and refusal of a damaged snapshot.
+//   3. Half Bits and 8-Bit Codes — Exact conversions between the forms.
+//   4. Capture — Whole textures, blocking and with fences.
+//   5. Region Refresh — One changed rectangle written into an earlier snapshot.
+//   6. Rectangle Readback — Blocking and fenced reads in bounded strips.
+//   7. Restore and Compare — Exact upload into the same native storage.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Storage Forms ─────────────────────────────────────────────────────────
+
 export const RAW_TEXTURE_SNAPSHOT_VERSION = 1 as const;
 export const RAW_TEXTURE_SNAPSHOT_ORIGIN = 'webgl-lower-left' as const;
 
@@ -127,6 +142,8 @@ export function allocateRawStorage(storage: RawStorage, values: number): Float32
       ? new Uint16Array(values)
       : new Uint8Array(values);
 }
+
+// ── 2. Sizes and Validation ──────────────────────────────────────────────────
 
 function validatePositiveInteger(value: number, label: string): number {
   if (!Number.isFinite(value) || !Number.isSafeInteger(value) || value <= 0) {
@@ -356,6 +373,8 @@ function transferStorageFor(gl: WebGL2RenderingContext, texture: SnapshotTexture
   if (storage !== 'rgba16f-half') return storage;
   return halfColorReadsNatively(gl, texture) ? 'rgba16f-half' : 'rgba16f-float32';
 }
+
+// ── 3. Half Bits and 8-Bit Codes ─────────────────────────────────────────────
 
 /**
  * IEEE binary32 bits -> binary16 bits, round to nearest even. Every value that
@@ -612,47 +631,7 @@ export function expandBytesToHalfBits(bytes: Uint8Array): Uint16Array {
   return halfBits;
 }
 
-/** Writes the gray value of `rgba[start..end)` (pixels) into `target`; false at the first pixel that is not (v, v, v, 255). */
-function writeExactGray(rgba: Uint8Array, target: Uint8Array, start: number, end: number): boolean {
-  for (let pixel = start, at = start * 4; pixel < end; pixel += 1, at += 4) {
-    const value = rgba[at]!;
-    if (rgba[at + 1] !== value || rgba[at + 2] !== value || rgba[at + 3] !== 255) return false;
-    target[pixel] = value;
-  }
-  return true;
-}
-
-/** The gray values of `rgba` when every pixel is exactly (v, v, v, 255); otherwise null. */
-function exactGray(rgba: Uint8Array): Uint8Array | null {
-  const gray = new Uint8Array(rgba.length / 4);
-  return writeExactGray(rgba, gray, 0, gray.length) ? gray : null;
-}
-
-/** As {@link exactGray}, yielding to the event loop every few milliseconds. */
-async function exactGrayAsync(rgba: Uint8Array, signal?: AbortSignal): Promise<Uint8Array | null> {
-  const gray = new Uint8Array(rgba.length / 4);
-  let sliceStart = performance.now();
-  for (let start = 0; start < gray.length; start += DOWNGRADE_CHUNK_VALUES) {
-    const end = Math.min(gray.length, start + DOWNGRADE_CHUNK_VALUES);
-    if (!writeExactGray(rgba, gray, start, end)) return null;
-    if (end < gray.length && performance.now() - sliceStart >= 3.5) {
-      await new Promise<void>(resolve => setTimeout(resolve, 0));
-      if (signal?.aborted) throw new Error('Raw texture capture aborted.');
-      sliceStart = performance.now();
-    }
-  }
-  return gray;
-}
-
-/** Gray values -> the RGBA8 pixels they stand for (the inverse of {@link exactGray}). */
-export function expandGrayToRgba(gray: Uint8Array): Uint8Array {
-  const rgba = new Uint8Array(gray.length * 4);
-  for (let pixel = 0, at = 0; pixel < gray.length; pixel += 1, at += 4) {
-    rgba[at] = rgba[at + 1] = rgba[at + 2] = gray[pixel]!;
-    rgba[at + 3] = 255;
-  }
-  return rgba;
-}
+// ── 4. Capture ───────────────────────────────────────────────────────────────
 
 /** Rows per conversion or GPU half-pack strip: bounds scratch and strip FBO to 8 MiB whatever the texture size. */
 const CONVERSION_STRIP_BYTES = MAX_HALF_PACK_STRIP_BYTES;
@@ -899,6 +878,8 @@ async function captureTextureSnapshotAsync(
     : capturedSnapshot(texture, role, storage, data, maxBytes);
 }
 
+// ── 5. Region Refresh ────────────────────────────────────────────────────────
+
 /**
  * Re-reads one rectangle of `texture` into a snapshot captured from it earlier,
  * so the snapshot again equals what a full capture would return when nothing
@@ -1053,6 +1034,8 @@ async function exactPatchedHalfAsBytesAsync(
   }
   return bytes;
 }
+
+// ── 6. Rectangle Readback ────────────────────────────────────────────────────
 
 /** Blocking rectangle read for contexts without fence sync; `y` is WebGL lower-left. */
 function readRawTextureRect(
@@ -1455,6 +1438,8 @@ async function readRawTextureRectAsync(
     }
   }
 }
+
+// ── 7. Restore and Compare ───────────────────────────────────────────────────
 
 /**
  * Uploads a snapshot only into the same native storage class. Recovery never
