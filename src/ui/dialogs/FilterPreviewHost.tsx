@@ -775,8 +775,10 @@ export function FilterPreviewHost({
   // One row whatever the filter, so Before stands in the same place in every dialog.
   const canCompare = previewState.ready && previewError === null;
   const heading = (
-    <div className="flex h-7 items-center justify-between">
-      <span className="text-[12px] leading-4 text-secondary">{presets.length > 0 ? 'Presets' : ''}</span>
+    <div className="flex h-7 items-center justify-between gap-2">
+      {!previewError && previewNotice
+        ? <span className="truncate text-[12px] leading-4 text-secondary" role="status">{previewNotice}</span>
+        : <span className="text-[12px] leading-4 text-secondary">{presets.length > 0 ? 'Presets' : ''}</span>}
       <Tooltip content={comparingOriginal ? BEFORE_COPY.backTip : onPhoto ? 'Click to compare. Or hold the photo' : BEFORE_COPY.tip} side="top"><button
         aria-pressed={comparingOriginal}
         className={
@@ -854,7 +856,6 @@ export function FilterPreviewHost({
       {onPhoto ? null : main}
       {detail}
       {onPhoto && previewError ? <p className="text-[12px] leading-4 text-secondary" role="status">{previewError}</p> : null}
-      {!previewError && previewNotice ? <p className="text-[12px] leading-4 text-secondary" role="status">{previewNotice}</p> : null}
       {heading}
       {presetRow}
     </div>

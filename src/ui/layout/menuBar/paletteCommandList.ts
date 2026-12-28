@@ -69,6 +69,16 @@ const pickerPaletteOptions = [
   { id: 'sample-5x5', title: 'Color Picker: 5×5 Average', options: { pickerSampleSize: 5 } },
 ] as const;
 
+/** Returns why Save Look is unavailable, or null when the active layer has saveable adjustments. */
+export function saveLookDisabledReason(document: Document | null, hasActiveLayer: boolean): string | null {
+  if (!document) return menuCommandsCopy.openOrCreateDocument;
+  const activeLayer = activeLayerOf(document);
+  if (!hasActiveLayer || !activeLayer) return 'Select a layer to save a look';
+  const seen = effectsSeenOn(document, activeLayer.id);
+  const meta = effectPresetSaveMeta(seen.length, seen.filter(isSupportedOpPresetNode).length, activeLayer.type === 'group');
+  return meta.disabled ? meta.tooltip : null;
+}
+
 export interface PaletteCommandListContext extends Pick<EditorState,
   'applyTextStylePreset' | 'customLayerStylePresets' | 'customPresets' | 'customTextStylePresets' |
   'setActiveTool' | 'updateToolOptions'
@@ -79,7 +89,6 @@ export interface PaletteCommandListContext extends Pick<EditorState,
   canApplyLookPreset: boolean;
   canApplyTextStylePreset: boolean;
   commandAliasKeywords: CommandAliasLookup | null;
-  document: Document | null;
   hasActiveLayer: boolean;
   hasDocument: boolean;
   layerStylePresetRefusal: string | null;
@@ -87,6 +96,7 @@ export interface PaletteCommandListContext extends Pick<EditorState,
   openHistogram: () => void;
   openLooks: () => void;
   openSaveLook: () => void;
+  saveLookDisabledReason: string | null;
 }
 
 /** The commands Search Commands and Ask read, in the order they list them. */
@@ -94,8 +104,8 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
   const {
     actions, applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    document, hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
-    openSaveLook, setActiveTool, updateToolOptions,
+    hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
+    openSaveLook, saveLookDisabledReason: saveLookRefusal, setActiveTool, updateToolOptions,
   } = context;
   const paletteCommands: PaletteCommand[] = [];
   const { runEdit } = inlineTextDraftAdmission(actions);
@@ -212,14 +222,6 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     run: openLooks,
   });
 
-  const activeLayer = activeLayerOf(document);
-  const seenEffects = document && activeLayer ? effectsSeenOn(document, activeLayer.id) : [];
-  const saveLookMeta = effectPresetSaveMeta(
-    seenEffects.length,
-    seenEffects.filter(isSupportedOpPresetNode).length,
-    activeLayer?.type === 'group',
-  );
-  const canSaveLook = hasActiveLayer && !saveLookMeta.disabled;
   paletteCommands.push({
     id: 'human:inspector:save-look',
     title: 'Save Look',
@@ -227,14 +229,8 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     keywords: 'save look save preset save style save effects custom look reusable look',
     humanOnly: true,
     managesFocusOnClose: true,
-    enabled: canSaveLook,
-    ...(canSaveLook ? {} : {
-      disabledReason: !hasDocument
-        ? menuCommandsCopy.openOrCreateDocument
-        : !hasActiveLayer
-        ? 'Select a layer to save a look'
-        : saveLookMeta.tooltip,
-    }),
+    enabled: saveLookRefusal === null,
+    ...(saveLookRefusal === null ? {} : { disabledReason: saveLookRefusal }),
     run: openSaveLook,
   });
 

@@ -11,5 +11,5 @@ export { filterMenu } from '@/ui/layout/menuBar/filterMenu';
 export { imageMenu } from '@/ui/layout/menuBar/imageMenu';
 export { layerMenu, layerShareDetailRows } from '@/ui/layout/menuBar/layerMenu';
 export { buildLookMenuRows } from '@/ui/layout/menuBar/lookMenuRows';
-export { paletteCommandList } from '@/ui/layout/menuBar/paletteCommandList';
+export { paletteCommandList, saveLookDisabledReason } from '@/ui/layout/menuBar/paletteCommandList';
 export { selectMenu } from '@/ui/layout/menuBar/selectMenu';

@@ -89,13 +89,10 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
 
   const effectRow = (type: AdjustmentOpType): DropdownItem => {
     const def = getOpDefinition(type);
-    const invertOnAdjustment = type === 'invert-perceptual' && activeLayer?.type === 'adjustment';
     const onApply = type === 'invert-perceptual'
       ? () => invertActiveTarget(useEditorStore.getState(), actions?.showToast)
       : () => addEffectToActiveLayer(type);
-    const binding = invertOnAdjustment
-      ? { onSelect: onApply }
-      : menuEffectPreview({ type }, def.label, onApply);
+    const binding = menuEffectPreview({ type }, def.label, onApply);
     const findsPhoto = opFindsItsArea(type), refused = findsPhoto ? !hasPhoto : !canAddEffect;
     const base: DropdownItem = {
       label: def.label,
@@ -108,7 +105,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
       ...base,
       managesFocusOnClose: true,
       onSelect: adjustmentValueCommand(type, 'effect', () => {
-        if ('preview' in binding && untouchedTopEffectId(useEditorStore.getState().document, type)) binding.preview.hide();
+        if (untouchedTopEffectId(useEditorStore.getState().document, type)) binding.preview.hide();
         openToneAdjustmentOfType(type, binding.onSelect, true);
       }),
     };
