@@ -22,7 +22,7 @@ const CLEAR = 7;
 const FADES = 1.3, FADES_MORE = 1;
 /** A stretch the cut-out calls soft is drawn hard only where a hard line explains the photo's colors this much better than the cut-out does. */
 const HARD_FITS = 0.7;
-/** A cut-out that covers less than this well inside its edge lets the ground through there: glass, gauze. */
+/** A cut-out that covers less than this well inside its edge lets the ground through there: glass, gauze. One that covers more than the rest of it as far outside as the line reaches fades on beyond it, and a line would leave a gap in it. */
 const SOLID = 0.9;
 
 /** A closed walk round one part or opening: x, y, x, y, along the sides of the pixels. `area` is negative for an opening. */
@@ -170,7 +170,7 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
     const u = Math.floor(x[i]! + nx[i]! * (j - mid) * FINE), v = Math.floor(y[i]! + ny[i]! * (j - mid) * FINE);
     return u < 0 || v < 0 || u >= photo.width || v >= photo.height ? 0 : mask[v * photo.width + u]! / 255;
   };
-  const fade = new Float32Array(n), asLine = new Float32Array(n), asCover = new Float32Array(n), within = new Float32Array(n);
+  const fade = new Float32Array(n), asLine = new Float32Array(n), asCover = new Float32Array(n), within = new Float32Array(n), beyond = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const inner = [0, 1, 2].map(c => product[c]![i]!), way = inner.map((v, c) => v - ground[c]![i]!), long = way.reduce((sum, v) => sum + v * v, 0), line = even[i]! / FINE + mid;
     for (let j = 0; j < m; j++) {
@@ -182,10 +182,10 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
       asLine[i] = asLine[i]! + Math.abs(shows - Math.max(0, Math.min(1, (line - j) * FINE + 0.5))); asCover[i] = asCover[i]! + Math.abs(shows - have);
     }
     const depth = Math.min(m - 1 - mid + deep, thick[i]! * 0.5);
-    within[i] = cover(i, Math.round(was[i]! - depth));
+    within[i] = cover(i, Math.round(was[i]! - depth)); beyond[i] = (cover(i, m - 1) + cover(i, m - 1 + Math.round(cell / FINE))) / 2;
   }
-  const fades = smoothed(fade, 4), lineOff = smoothed(asLine, 4), coverOff = smoothed(asCover, 4), solid = smoothed(within, 4);
-  const hard = smoothed(Float32Array.from(x, (_, i) => fades[i]! <= cell * FADES + FADES_MORE || solid[i]! >= SOLID && lineOff[i]! < coverOff[i]! * HARD_FITS ? 1 : 0), 4);
+  const fades = smoothed(fade, 4), lineOff = smoothed(asLine, 4), coverOff = smoothed(asCover, 4), solid = smoothed(within, 4), left = smoothed(beyond, 4);
+  const hard = smoothed(Float32Array.from(x, (_, i) => fades[i]! <= cell * FADES + FADES_MORE || solid[i]! >= SOLID && left[i]! <= 1 - SOLID && lineOff[i]! < coverOff[i]! * HARD_FITS ? 1 : 0), 4);
   // Where the colors still speak against the line the outline stays as it was, from one crossing of the two to the next.
   const is = off.map(v => Math.round(v / FINE) + mid), speaks = is.map((j, i) => -votes[i * m + j]!), said = smoothed(speaks, 4);
   // Only the hard stretches are asked: what lies across a soft one is neither side's color.
