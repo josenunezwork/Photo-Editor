@@ -18,11 +18,23 @@ const YELLOWEST_LAMP = 0.4;
 const LINE: Readonly<Record<LightCast, Light>> = { yellow: [0.36, -1], blue: [-0.95, 1], green: [-0.75, -1] };
 /** Most things are warm and hide a part of the shade they stand in, so who sees blue sees at least this much of it. */
 const LEAST_BLUE = 0.06;
+/** How much more than the things the haze is heard; and about how light is encoded. */
+const HAZE_HEARD = 0.7, GAMMA = 2.3;
 /** The lightest things say what color the light has, for they are seldom painted; the edges are heard where those may be. */
 const LIGHTEST_HEARD = 0.75, LIGHTEST_HEARD_GREEN = 0.9;
 
 /** The color of the light that made a photo look yellow, blue or green; 1 is neutral. Null for a part of a photo. */
 export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly [red: number, blue: number] | null {
+  const read = lightOfThings(stats, cast), veil = stats.coloredVeil;
+  if (!read || !veil) return read;
+  // The haze hangs in the same light, and nothing in it is painted.
+  const [r, b] = LINE[cast], length = r * r + b * b, things = (Math.log(read[0]) * r + Math.log(read[1]) * b) / length;
+  const haze = Math.max(0, (odds(veil[0]) - odds(veil[1])) * r + (odds(veil[2]) - odds(veil[1])) * b) / length / GAMMA, much = things * (1 - HAZE_HEARD) + haze * HAZE_HEARD;
+  return [Math.exp(r * much), Math.exp(b * much)];
+}
+/** Each channel is stretched once its own veil is off, the more the more it loses. */
+const odds = (veil: number) => Math.log(veil / (1 - veil));
+function lightOfThings(stats: PhotoStatistics, cast: LightCast): readonly [red: number, blue: number] | null {
   const seen = witnessesOf(stats);
   if (!seen) return null;
   let [red, blue] = seen.lightest;

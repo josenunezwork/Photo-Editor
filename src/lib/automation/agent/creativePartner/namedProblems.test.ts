@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
+import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { castNobodyNamed } from './colorOfLight';
 import { besideOtherFaults, inMendingOrder } from './faultsTogether';
 import { measuredEnhancement } from './measuredEnhancement';
@@ -102,6 +104,22 @@ describe('what a person says is wrong is measured on the photo', () => {
     const curve = measuredEnhancement(hazy, wish).find(op => op.kind === 'curves');
     expect(curve?.kind === 'curves' && curve.blackPermille).toBeLessThan(-50);
     expect(measuredEnhancement({ ...hazy, draftBendsTones: true }, wish).some(op => op.kind === 'curves' && op.blackPermille < 0)).toBe(false);
+  });
+
+  it('takes haze with a color of its own off each channel, so that black, gray and white lose the color', () => {
+    const lamp = [1.2, 1, 0.65], hazy = (v: number) => lamp.map(c => toByte(Math.min(1, c * (0.6 * toLight(v / 255) + 0.14))));
+    const data = new Uint8Array(96 * 96 * 4);
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) data.set([...hazy(Math.floor(x / 12) * 34), 255], (y * 96 + x) * 4);
+    const size = { width: 96, height: 96 }, stats = withExposureEvidence(analysePhotoStatistics(data, undefined, size), data, undefined, size)!, words = ['it’s hazy', 'it’s yellow'];
+    const [curve] = measuredEnhancement(besideOtherFaults(stats, words[0]!, words), 'vitality'), balance = colourCastOperations(besideOtherFaults(stats, words[1]!, words), 'yellow').find(op => op.kind === 'temperature')!;
+    const mended = [0, 102, 170, 238].map(v => [...applyOperationsPreviewRgba(new Uint8Array([...hazy(v), 255]), 1, 1, [curve!, balance]).subarray(0, 3)]);
+    expect(Math.max(...mended[0]!)).toBeLessThan(8);
+    for (const gray of mended) expect(Math.max(...gray) - Math.min(...gray), gray.join()).toBeLessThan(10);
+    // Haze alone, and the numbers of a batch, keep the one black point.
+    const plain = measuredEnhancement(besideOtherFaults(stats, words[0]!, [words[0]!]), 'vitality')[0]!, batch = measuredEnhancement(besideOtherFaults({ ...stats, faultEvidence: undefined }, words[0]!, words), 'vitality')[0]!;
+    for (const step of [plain, batch]) expect(Object.keys(step).some(field => /^(?:red|blue)/u.test(field))).toBe(false);
+    // Who has no such color writes the step as before.
+    expect(parseCreativeAssignmentOperationValueV1({ ...plain, redBlackPermille: 0, blueBlackPermille: 0 })).toEqual(plain);
   });
 
   it('leaves the white ground white when a photo is too bright, and only softens a cut-off window', () => {
