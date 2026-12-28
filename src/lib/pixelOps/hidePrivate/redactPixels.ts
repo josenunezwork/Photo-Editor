@@ -364,16 +364,17 @@ function renderRegionIntoPatch(
   const docH = Math.max(1, Math.ceil(region.rect.h));
   let cols: number;
   let rows: number;
+  const stripH = (region.kind === 'text' || region.kind === 'plate') && region.mask
+    ? effectiveMaskThickness(region)
+    : null;
+  const effectiveH = stripH ?? docH;
   if (options.blockSizeOverride !== undefined) {
     const bs = Math.max(1, Math.round(options.blockSizeOverride));
     cols = Math.max(1, Math.ceil(rw / bs));
     rows = Math.max(1, Math.ceil(rh / bs));
   } else {
-    const stripH = (region.kind === 'text' || region.kind === 'plate') && region.mask
-      ? effectiveMaskThickness(region)
-      : null;
     const docBlock = stripH !== null
-      ? Math.max(4, Math.ceil(stripH * 0.68))
+      ? Math.max(4, stripH <= 36 ? Math.ceil(stripH * 0.92) : Math.ceil(stripH * 0.68))
       : blockSizeForRegion(region.rect, region.kind);
     cols = Math.max(1, Math.min(rw, Math.ceil(docW / docBlock)));
     rows = Math.max(1, Math.min(rh, Math.ceil(docH / docBlock)));
@@ -469,12 +470,21 @@ function renderRegionIntoPatch(
       let g = meanG[bi]!;
       let b = meanB[bi]!;
 
+      const isSmallTextStrip = (region.kind === 'text' || region.kind === 'plate') && effectiveH <= 36;
+      if (isSmallTextStrip) {
+        // Pull narrow tilted/small text strips strongly toward the whole-region block average so axis-aligned
+        // edge-vs-center cells never leave a bright-middle text-band correlation after sharpening.
+        const flat = effectiveH <= 32 ? 0.76 : 0.58;
+        r = r * (1 - flat) + fallbackR * flat;
+        g = g * (1 - flat) + fallbackG * flat;
+        b = b * (1 - flat) + fallbackB * flat;
+      }
       if (blockCount > 1) {
         const dir = Math.floor(rng() * 4);
         const nx = dir === 0 ? Math.max(0, bx - 1) : dir === 1 ? Math.min(cols - 1, bx + 1) : bx;
         const ny = dir === 2 ? Math.max(0, by - 1) : dir === 3 ? Math.min(rows - 1, by + 1) : by;
         const ni = ny * cols + nx;
-        const mix = rng() * (rows <= 2 && (region.kind === 'text' || region.kind === 'plate') && docH <= 24 ? 0.28 : 0.14);
+        const mix = rng() * (isSmallTextStrip ? (effectiveH <= 32 ? 0.22 : 0.42) : 0.14);
         r = r * (1 - mix) + meanR[ni]! * mix;
         g = g * (1 - mix) + meanG[ni]! * mix;
         b = b * (1 - mix) + meanB[ni]! * mix;
@@ -482,7 +492,7 @@ function renderRegionIntoPatch(
 
       // Luminance disorder plus chroma-scaled color jitter so neutral white labels and screens stay calm neutral
       // gray/cream instead of picking up artificial green/magenta blocks, while staying strictly a function of block means.
-      const dl = (rng() * 2 - 1) * 12;
+      const dl = (rng() * 2 - 1) * (isSmallTextStrip ? 18 : 12);
       const chroma = Math.max(r, g, b) - Math.min(r, g, b);
       const chromaScale = Math.min(1, chroma / 42);
       const dr = (rng() * 2 - 1) * 6 * chromaScale;

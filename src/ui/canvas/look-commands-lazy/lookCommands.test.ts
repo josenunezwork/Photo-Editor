@@ -74,11 +74,14 @@ describe('look commands with their values given', () => {
   });
 
   it.each([
-    ['editor.select.replace-background', 'replace-background', { background: 'color', color: '#ffffff' }, 'editor.select.color-range'],
-    ['editor.filter.background-blur', 'background-blur', { blur: 50, ground: 'none', groundHeight: 0 }, 'editor.select.color-range'],
+    ['editor.select.replace-background', 'replace-background', { background: 'color', color: '#ffffff' }, 'editor.select.subject'],
+    ['editor.filter.background-blur', 'background-blur', { blur: 50, ground: 'none', groundHeight: 0 }, 'editor.select.subject'],
+    ['editor.edit.move-a-thing', 'move-thing', { right: -40, down: 0 }, 'editor.select.subject'],
+    ['editor.filter.recover-detail', 'recover-detail', { strength: 0 }, 'strength of 0'],
     ['editor.image.quiet-a-thing', 'quiet-a-thing', { quiet: 60 }, 'Nothing is selected'],
     ['editor.image.add-light', 'add-light', light, 'Send light 1'],
     ['editor.image.match-color-to-reference', 'match-color', { reference: 9, strength: 50 }, 'no photo 9'],
+    ['editor.image.learn-from-pair', 'learn-from-pair', { before: 8, after: 9 }, 'no photo 8'],
     ['editor.edit.change-words-in-photo', 'change-words', words, 'too small'],
     ['editor.layer.turn-into-shapes', 'turn-into-shapes', print, 'at least'],
   ] as const)('%s says what it needs and leaves the photo alone', async (id, command, values, reason) => {

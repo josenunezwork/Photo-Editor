@@ -1,6 +1,6 @@
 import { thingAfter } from '@/lib/command/commandFollowUp';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { meansOneCommand } from '@/lib/command/learned/learnedCommands';
+import { areSeveralJobs, meansOneCommand } from '@/lib/command/learned/learnedCommands';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { hasOwnVerb, splitWishes } from '@/lib/command/steps/splitWishes';
 import { aboutTheThing } from '@/lib/command/steps/thingBefore';
@@ -16,9 +16,10 @@ const MAX_PARTS = 4, MAX_JOBS = 6;
 /**
  * Splits one sentence that asks for several changes ("warm golden hour glow with a soft vignette") into the changes it
  * names, in order. Returns null for a single change, so a caller asks its ordinary question. Reading only: nothing here
- * decides whether a part can be drafted.
+ * decides whether a part can be drafted. The pieces Ask already found `unclear` stand as they are, where they are several jobs.
  */
-export function askRequestParts(words: string): readonly string[] | null {
+export function askRequestParts(words: string, unclear: readonly string[] = []): readonly string[] | null {
+  if (unclear.length >= 2 && areSeveralJobs(words, unclear)) return unclear;
   const spoken = stripConversationalEdgesV1(words).trim().replace(/[.!?]+$/u, '');
   // "Mix the red and blue channels" is one job of the app, whatever joins its words.
   if (!spoken || meansOneCommand(words)) return null;
@@ -29,15 +30,18 @@ export function askRequestParts(words: string): readonly string[] | null {
   const parts = pieces
     .map(part => part.replace(/\u0000(\d+)\u0000/gu, (_match, index: string) => kept[Number(index)] ?? '').trim())
     .filter(part => part.length > 0 && !FILLER.test(part.toLowerCase()));
-  return parts.length < 2 ? null : parts;
+  return parts.length < 2 || !areSeveralJobs(words, parts) ? null : parts;
 }
 
 /** "Make the colors warmer" is said of the photo. */
 const COLORS_OF_ALL = /^make (?:the|all the|its) colou?rs(?= \p{L}+er\b)/u;
 /** The search by names knows this verb from Free Transform. */
 const LEVELS_THE_PHOTO = /^(?:straighten|level) (?:it|(?:the|this|my) (?:photo|picture|image|shot|horizon))(?: out| up)?$/u;
+/** "A border around it, 14 pixels, navy" and "write SALE at the top, in white": the color is that of the thing before it. */
+const HAS_A_COLOR = /\b(?:borders?|frame|outline)\b|^(?:write|type)\b/u;
+const COLOR_ALONE = /^(?:in )?(?:(?:a|the color) )?(?:(?:dark|light|pale|deep|bright|navy|sky|royal|soft) )*(?:#[\da-f]{3,8}|white|black|red|orange|yellow|green|blue|navy|teal|purple|pink|brown|gr[ae]y|beige|cream|gold|silver|maroon|burgundy|coral|turquoise|olive|ivory)$/iu;
 /** "Unsharp mask 120%, radius 1.5" is one wish, and so are "export webp quality 82, 1600 wide" and "a black border, 50 px wide". */
-const isPartOfWishBefore = (before: string, piece: string): boolean => saysOnlyAnAmount(piece) || /^(?:save|export|download)\b|\b(?:borders?|frame|margins?|outline|padding)\b/u.test(before.toLowerCase()) && /^\d[\d,.]*k? ?(?:px |pixels? )?(?:wide|high|tall|across)$/u.test(piece);
+const isPartOfWishBefore = (before: string, piece: string): boolean => saysOnlyAnAmount(piece) || HAS_A_COLOR.test(before) && COLOR_ALONE.test(piece) || /^(?:save|export|download)\b|\b(?:borders?|frame|margins?|outline|padding)\b/u.test(before.toLowerCase()) && /^\d[\d,.]*k? ?(?:px |pixels? )?(?:wide|high|tall|across)$/u.test(piece);
 const WHERE_IT_IS = / (?:in|from|at|on) the (?:back|background|front|corner|left|right|sky|wall|floor|street)$/iu;
 const TAKES_A_THING_AWAY = /^(?:remove|erase|delete|take out|take away|get rid of) (?:the|that|those|this|a|an|all)? ?(?!.*\b(?:layers?|selection|mask|text|background|guides?|group|effects?|styles?|label|color)\b)\p{L}/iu;
 const STARTS_WITH_A_THING = /^(?:the|a|an|my|our|its|some|all)\b/u;

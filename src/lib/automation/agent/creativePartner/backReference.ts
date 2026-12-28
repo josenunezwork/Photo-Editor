@@ -1,9 +1,11 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
+import { sayNextPlainly } from '@/lib/command/steps/plainFollowUp';
+import { isWrapped, sayPlainly } from '@/lib/command/steps/plainWish';
 import { sayEachWishInFull } from '@/lib/command/steps/splitWishes';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
-import { creativeAssignmentFollowUpV1 } from './intentCompiler';
+import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from './intentCompiler';
 import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1 } from './regions/subjectBackgroundRequest';
 import { repairAskSpellingV1 } from './spellingRepair';
@@ -97,11 +99,23 @@ function applyToSide(earlier: readonly string[], targetSide: string): string | n
  * and “undo that but keep the X” / “only the X part” keeps one step of the last unkept compound wish.
  * `earlier` is newest first. Words that say what to do themselves come back unchanged.
  */
-export function resolveAskBackReferenceV1(
-  text: string,
-  earlier: readonly string[],
-  options?: Readonly<{ unkeptCount?: number }>,
-): string {
+export function resolveAskBackReferenceV1(text: string, earlier: readonly string[], options?: Readonly<{ unkeptCount?: number }>): string {
+  // What Ask drafts whole as it stands needs nobody to say it more plainly: "brighter but not too bright" would lose its limit.
+  if (draftsWhole(text)) return resolvePointingWords(text, earlier, options);
+  // A sentence with reasons and asides is taken out of its wrapping first; in what is left, "it" and "that" are few.
+  const next = earlier[0] && isWrapped(text) ? sayNextPlainly(text, earlier[0]) : null;
+  if (next) return next;
+  const said = resolvePointingWords(text, earlier, options);
+  return said !== text ? said : (earlier[0] ? sayNextPlainly(text, earlier[0]) : null) ?? sayPlainly(text, earlier.length > 0) ?? text;
+}
+
+function draftsWhole(text: string): boolean {
+  if (text.length > 200) return false;
+  const { steps, unboundProtection } = readCreativeAssignmentCompoundStepsV1(text);
+  return unboundProtection === null && steps.length > 0 && steps.every(step => canDraftCreativeAssignmentInRegionV1(step));
+}
+
+function resolvePointingWords(text: string, earlier: readonly string[], options?: Readonly<{ unkeptCount?: number }>): string {
   const each = sayEachWishInFull(text);
   if (each) return each;
   const repaired = repairAskSpellingV1(text).text;

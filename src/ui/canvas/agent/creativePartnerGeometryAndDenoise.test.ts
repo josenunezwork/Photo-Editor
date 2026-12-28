@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { photoMendParams } from '@/lib/photoBlurShape';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -13,6 +12,7 @@ const filterRuns = vi.hoisted(() => [] as { method: string; params: object; widt
 vi.mock('@/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory', () => ({
   createWholeLayerFilterWorkerHost: () => ({
     busy: false, dispose: () => {}, nextIdentity: () => ({}),
+    measurePhotoDenoise: async ({ pixels }: { pixels: Uint8ClampedArray }) => ({ noise: '', jpegRepair: '', pixels }),
     run: async ({ method, params, width, height, pixels }: { method: string; params: object; width: number; height: number; pixels: Uint8ClampedArray }) => {
       filterRuns.push({ method, params, width, height });
       return { kind: 'ok', width, height, data: pixels };
@@ -28,7 +28,7 @@ describe('Ask noise reduction', () => {
     const kept = await computeFullSizeDenoiseV1(source, 500, signal, runner.run);
     runner.dispose();
 
-    const filter = { method: 'mendPhoto', params: photoMendParams(1, undefined) };
+    const filter = { method: 'denoiseImage', params: { patchRadius: 4, searchRadius: 7, grainWindow: 1, h: 32, noise: '', jpegRepair: '' } };
     expect(filterRuns).toEqual([{ ...filter, width: 1792, height: 2 }, { ...filter, width: 4000, height: 3 }]);
     expect(kept).toEqual(source.data);
   });

@@ -7,6 +7,7 @@ import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorComm
 import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
 import { BADGE_DESIGNS } from '@/lib/badge/badgeDesigns';
 import { layerContentPosition, layerContentSize } from '@/lib/layer/layerContentGeometry';
+import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import { LONGEST_WORDS, WORDS_ARRANGEMENTS, WORDS_SIZE } from '@/lib/text/wordsOnPhoto/arrangements';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
@@ -26,7 +27,7 @@ const run = async (
   name: LayerCommandName,
   id: string,
   values: object,
-  actions?: { hasInlineTextDraft?: (documentId: string) => boolean },
+  actions?: Parameters<typeof runLayerCommand>[3],
 ) => {
   const parsed = read(id, values);
   if (!parsed.ok) throw new Error(parsed.code);
@@ -95,6 +96,21 @@ describe('the text value', () => {
     const parsed = read('add-text-layer', { words, color: '#ffffff', place: 'top' });
     expect(parsed).toMatchObject({ ok: true, value: { words } });
   });
+});
+
+it.each([[255, '#000000'], [20, '#ffffff']])('words without a color show up on a photo of brightness %i, over the white laid around the thing', async (light, color) => {
+  state().setDocument(createDocument({ ...size, name: 'Bag', activeLayerId: 'photo', layers: [
+    createRasterLayer({ ...size, id: 'photo', name: 'Bag' }), createAdjustmentLayer({ ...size, id: 'ground', name: 'White', effects: [] }),
+  ] }));
+  const picture = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4).fill(light).map((value, at) => at % 4 === 3 ? 255 : value) };
+  // There are no letters to measure here: each is as wide as its size, and as tall.
+  const measureText = (word: string) => ({ width: word.length * 150, actualBoundingBoxAscent: 110, actualBoundingBoxDescent: 0, actualBoundingBoxLeft: 0, actualBoundingBoxRight: word.length * 150, fontBoundingBoxAscent: 120, fontBoundingBoxDescent: 30 });
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ measureText }) }) });
+  const smallPhotoSource = () => ({ renderer: { captureCompositeSample: () => picture } }) as unknown as SmallPhotoSource;
+  expect(await run('addText', 'add-text-layer', { words: 'SALE', size: 150, place: 'top' }, { smallPhotoSource })).toMatchObject({ status: 'applied' });
+  expect(state().document!.layers.map(({ name }) => name)).toEqual(['Bag', 'White', 'SALE']);
+  expect(state().document!.layers.at(-1)!.text).toMatchObject({ color });
+  vi.unstubAllGlobals();
 });
 
 it('offers what the windows have', () => {

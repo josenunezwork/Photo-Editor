@@ -13,13 +13,24 @@ export function isBrightEnough(stats: PhotoStatistics): boolean {
     && (stats.subjectMedianLuminance ?? stats.medianLuminance) >= 0.5 && (stats.darkFraction ?? 1) < 0.2;
 }
 
+/** So many stops brighter, and the brightest things of a photo are as white as in a well lit one. */
+export const stopsToWhite = (brightest: number): number => Math.log2(0.882 / Math.max(0.01, linear(brightest)));
+
+/** How light a well lit thing is where it is light, in linear light; the most that one is lifted; and below this it is black by nature, or may be. */
+const LIT_THING = 0.6, MOST_FOR_A_THING = 2.2, BLACK_THING = 0.06;
+/** "The mug is too dark": a thing has seldom something white, but most of it tells how much light it lacks, not a lit rim. */
+function thingLacks(lightest: number): number {
+  const light = Math.max(0.001, linear(lightest));
+  return Math.min(MOST_FOR_A_THING, Math.log2(LIT_THING / light)) * Math.min(1, light / BLACK_THING);
+}
+
 /**
  * "It's too dark": nearly every well lit photo, and every well lit face or thing in one, has something close to white, so the
  * brightest things say how much light is missing. Where they are bright already only the rest is lifted.
  */
 function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
   const drafted = stats.draftExposureMilliEv ?? 0;
-  const missing = Math.round(Math.log2(0.92 / Math.max(0.01, linear(stats.highlightChannel))) * 1000) - drafted;
+  const missing = Math.round((stats.thingsLight === undefined ? stopsToWhite(stats.highlightChannel) : thingLacks(stats.thingsLight)) * 1000) - drafted;
   if (missing >= LIGHT_STEP) return [{ kind: 'exposure', exposureMilliEv: Math.min(4000, missing) }];
   // The draft has given it already, and the person wants more.
   if (drafted > 0) return [{ kind: 'exposure', exposureMilliEv: LIGHT_STEP }];
@@ -45,7 +56,9 @@ function lessLight(stats: PhotoStatistics): readonly CreativeAssignmentOperation
   }
   // Curves are for whole photos, and only they have a `brightColor`.
   if (stats.highlightChannel >= 0.99 && stats.brightColor && !stats.draftBendsTones) {
-    return [{ kind: 'curves', blackPermille: 0, toePermille: -55, midPermille: -110, shoulderPermille: -165, whitePermille: -124 }];
+    // The more of it is cut off, the more light there was.
+    const much = stats.faultEvidence ? Math.min(1.7, 0.85 + 1.6 * stats.faultEvidence.cutOffShare) : 1;
+    return [{ kind: 'curves', blackPermille: 0, toePermille: Math.round(-55 * much), midPermille: Math.round(-86 * much), shoulderPermille: Math.round(-107 * much), whitePermille: Math.round(-124 * Math.min(1.3, much)) }];
   }
   return [{ kind: 'exposure', exposureMilliEv: Math.min(-60, safeNegativeExposureMilliEv(stats.safeShadowByte, -LIGHT_STEP)) }];
 }
@@ -54,7 +67,7 @@ function lessLight(stats: PhotoStatistics): readonly CreativeAssignmentOperation
  * Light that haze, or a fading print, has laid over everything, in linear light: without it the darkest color of the darkest
  * things would be near black. Where the darkest is lighter than `most`, it is a pale thing in its own color, and keeps most of it.
  */
-function veilOf(stats: PhotoStatistics, most: number): number {
+export function veilOf(stats: PhotoStatistics, most = 1): number {
   const darkest = linear(Math.max(0, (stats.safeShadowByte ?? 0) - 1) / 255);
   return darkest > most ? most * most / darkest : darkest;
 }
@@ -62,7 +75,7 @@ function veilOf(stats: PhotoStatistics, most: number): number {
 const LEAST_VEIL = 0.02;
 /** Takes the veil away and lets the brightest things be white again. A photo with nothing near white in it is stretched only so far. */
 function withoutVeil(stats: PhotoStatistics, veil: number, middle = 0): CreativeAssignmentOperationValueV1 {
-  const white = Math.max(0.72, Math.min(1, linear(stats.highlightChannel) / 0.92));
+  const white = Math.max(0.69, Math.min(1, linear(stats.highlightChannel) / 0.92));
   return { kind: 'curves', blackPermille: Math.round(veil * -1000) || 0, toePermille: Math.round(middle * 0.7), midPermille: middle,
     shoulderPermille: Math.round(middle * 0.6), whitePermille: Math.round((1 - white) * 1000) };
 }
@@ -93,8 +106,9 @@ export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish):
   if (wish === 'even') return [{ kind: 'shadows-highlights', shadowsPermille: SHADE_LIFT, highlightsPermille: 0 }];
   // Curves and `brightColor` are for whole photos.
   if (wish === 'vitality' && stats.brightColor && !stats.draftBendsTones) {
-    const veil = veilOf(stats, 0.22);
-    if (veil >= LEAST_VEIL) return [withoutVeil(stats, veil)];
+    const veil = veilOf(stats, 0.265);
+    // Haze leaves the colors duller than its light alone explains.
+    if (veil >= LEAST_VEIL) return [withoutVeil(stats, veil), ...((stats.meanChroma ?? 0) > 0.015 ? [{ kind: 'vibrance', vibrancePermille: 60, saturationPermille: 0 } as const] : [])];
   }
   const studio = isStudioLightBackground(stats);
   const range = linearToSrgbUnit(stats.highLuminance) - linearToSrgbUnit(stats.lowLuminance);
@@ -147,3 +161,7 @@ export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish):
   }
   return out;
 }
+
+/** With the light the draft already gives this thing, so that the same words twice do not give all of it twice. */
+export const withDraftedLight = (statistics: PhotoStatistics, drafted: CreativeAssignmentOperationValueV1 | null | undefined): PhotoStatistics =>
+  drafted?.kind === 'exposure' ? { ...statistics, draftExposureMilliEv: drafted.exposureMilliEv } : statistics;

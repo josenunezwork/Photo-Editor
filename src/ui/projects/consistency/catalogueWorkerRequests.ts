@@ -3,7 +3,7 @@ import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import type { ConsistencyMeasurement } from '@/lib/library/projectConsistencyStore';
 import { measureCataloguePhoto } from './catalogueMeasurement';
-import { measureConsistencyPhoto } from './consistencyMeasurement';
+import { measureConsistencyPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
 import type { CatalogueMeasurement } from './catalogueFindings';
 
 const ANALYSIS_EDGE = 320;

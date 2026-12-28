@@ -4,6 +4,9 @@ import type { SelectionEditCoverage } from './coverage';
 import { enforceLockedTransparency } from './lockedTransparency';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 import {
+  isJpegRepairParamActive,
+  jpegPlanNeedsOrigin,
+  JPEG_REPAIR_HALO_PX,
   NEWER_KERNELS,
   NOISE_GUIDED_METHODS,
   PHOTO_NOISE_METHOD,
@@ -67,6 +70,8 @@ export interface WholeLayerFilterWorkerRunInput {
   readonly coverage?: WholeLayerFilterCoverage;
   /** Lock Transparent Pixels: preserve every pixel's alpha byte and leave alpha-0 pixels untouched. */
   readonly preserveAlpha?: boolean;
+  /** Optional post-filter bilinear downsample target for multi-band worker runs (e.g. native-grid JPEG preview). */
+  readonly resampleTo?: Readonly<{ readonly width: number; readonly height: number }>;
 }
 
 export type WholeLayerFilterWorkerOutcome =
@@ -100,6 +105,8 @@ const MIN_WORKING_EDGE = 16;
 export interface LocalBandFilterSpec {
   readonly workingEdge?: number;
   readonly halo: (params: Readonly<Record<string, boolean | number | string>>) => number;
+  /** When > 1, each band's `srcRowStart` rounds down to a multiple of this (8 for JPEG's 8×8 grid). */
+  readonly rowAlign?: number;
 }
 
 function finiteNumberParam(
@@ -222,8 +229,17 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
     halo: matchWindowHalo,
   },
   [PHOTO_NOISE_METHOD]: {
-    // Color is cleaned in two passes (photoDenoise.ts), the second from the first one's rows.
-    halo: (params) => 2 * matchWindowHalo(params),
+    // Color is cleaned in two passes (photoDenoise.ts), the second from the first one's rows;
+    // when JPEG block repair runs in series before it, their support radii add on the 8×8 grid.
+    halo: (params) => {
+      const jpegActive = isJpegRepairParamActive(params.jpegRepair);
+      if (params.jpegOnly === 1 || params.jpegOnly === true) {
+        return jpegActive ? JPEG_REPAIR_HALO_PX : 0;
+      }
+      const denoiseHalo = 2 * matchWindowHalo(params);
+      return jpegActive ? denoiseHalo + JPEG_REPAIR_HALO_PX : denoiseHalo;
+    },
+    rowAlign: 8,
   },
   [PHOTO_MEND_METHOD]: { halo: photoMendHalo },
   inkSketch: {
@@ -260,7 +276,8 @@ export interface RowBandSlice {
   readonly trimTop: number;
 }
 
-export function planFilterBands(height: number, bandCount: number, halo: number): RowBandSlice[] {
+export function planFilterBands(height: number, bandCount: number, halo: number, rowAlign = 1): RowBandSlice[] {
+  const align = Math.max(1, Math.floor(rowAlign));
   const bands: RowBandSlice[] = [];
   const base = Math.floor(height / bandCount);
   const rem = height % bandCount;
@@ -268,7 +285,8 @@ export function planFilterBands(height: number, bandCount: number, halo: number)
   for (let i = 0; i < bandCount; i += 1) {
     const rowCount = base + (i < rem ? 1 : 0);
     const y1 = y0 + rowCount;
-    const srcRowStart = Math.max(0, y0 - halo);
+    const rawStart = Math.max(0, y0 - halo);
+    const srcRowStart = align > 1 ? Math.floor(rawStart / align) * align : rawStart;
     const srcRowEnd = Math.min(height, y1 + halo);
     bands.push({
       bandIndex: i,
@@ -383,7 +401,9 @@ function isWorkerResponse(value: unknown): value is WholeLayerFilterWorkerRespon
   if (candidate.kind === 'failed') return typeof candidate.reason === 'string';
   if (candidate.kind === 'noise-ok') {
     const noiseOk = candidate as Partial<WholeLayerFilterMeasureNoiseSuccess>;
-    return typeof noiseOk.noise === 'string' && noiseOk.pixels instanceof ArrayBuffer;
+    return typeof noiseOk.noise === 'string'
+      && (noiseOk.jpegRepair === undefined || typeof noiseOk.jpegRepair === 'string')
+      && noiseOk.pixels instanceof ArrayBuffer;
   }
   if (candidate.kind === 'band-ok') {
     const band = candidate as Partial<WholeLayerFilterBandSuccess>;
@@ -432,7 +452,7 @@ interface PendingBandJob {
   readonly settle: (outcome: WholeLayerFilterWorkerOutcome) => void;
   detach: () => void;
   settled: boolean;
-  awaitingNoise: ((noise: string, pixels: ArrayBuffer) => void) | null;
+  awaitingNoise: ((noise: string, jpegRepair: string, pixels: ArrayBuffer) => void) | null;
   stage: BandStageState;
 }
 
@@ -556,7 +576,8 @@ export class WholeLayerFilterWorkerHost {
         workerKind,
         bandPlan,
         activeCoverage,
-        NOISE_GUIDED_METHODS.has(input.method) && typeof input.params.noise !== 'string',
+        (NOISE_GUIDED_METHODS.has(input.method) && typeof input.params.noise !== 'string')
+          || (input.method === PHOTO_NOISE_METHOD && input.params.jpegRepair === undefined),
         signal,
       );
     }
@@ -583,22 +604,26 @@ export class WholeLayerFilterWorkerHost {
   }
 
   /**
-   * The encoded noise of a whole photo, for `params.noise` when only a crop of it is then denoised. Transfers
-   * `pixels`. Null when the host is busy or stopped, or the worker failed.
+   * Whole-photo noise profile and JPEG repair plan, returning the transferred-back pixel buffer
+   * without copying. Null when the host is busy or stopped, or the worker failed.
    */
-  measureNoise(input: {
-    readonly identity: WholeLayerFilterJobIdentity;
-    readonly width: number;
-    readonly height: number;
-    readonly pixels: Uint8ClampedArray;
-  }): Promise<string | null> {
-    if (this.#checkAdmission(input.identity)) return Promise.resolve(null);
+  measurePhotoDenoise(
+    input: {
+      readonly identity: WholeLayerFilterJobIdentity;
+      readonly width: number;
+      readonly height: number;
+      readonly pixels: Uint8ClampedArray;
+    },
+    signal?: AbortSignal,
+  ): Promise<{ readonly noise: string; readonly jpegRepair: string; readonly pixels: Uint8ClampedArray } | null> {
+    if (this.#checkAdmission(input.identity, signal)) return Promise.resolve(null);
     this.#clearIdleTimer();
-    const worker = this.#ensureWorkers(1, 'photo')?.[0];
+    const worker = this.#ensureWorkers(1, 'noise')?.[0];
     if (!worker) return Promise.resolve(null);
     return new Promise((resolve) => {
       const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
       const onError = (): void => { this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed); };
+      const onAbort = (): void => { this.cancel(PIXEL_EDIT_FAILURE_COPY.cancelled); };
       const pending: PendingBandJob = {
         kind: 'band',
         identity: input.identity,
@@ -610,13 +635,14 @@ export class WholeLayerFilterWorkerHost {
           worker.removeEventListener('message', onMessage);
           worker.removeEventListener('error', onError);
           worker.removeEventListener('messageerror', onError);
+          signal?.removeEventListener('abort', onAbort);
         },
-        awaitingNoise: (noise) => {
+        awaitingNoise: (noise, jpegRepair, returnedPixels) => {
           pending.settled = true;
           pending.detach();
           this.#pending = null;
           this.#scheduleIdleRetirement();
-          resolve(noise);
+          resolve({ noise, jpegRepair, pixels: new Uint8ClampedArray(returnedPixels) });
         },
         stage: IDLE_STAGE,
       };
@@ -624,6 +650,7 @@ export class WholeLayerFilterWorkerHost {
       worker.addEventListener('message', onMessage);
       worker.addEventListener('error', onError);
       worker.addEventListener('messageerror', onError);
+      signal?.addEventListener('abort', onAbort, { once: true });
       const buffer = input.pixels.buffer as ArrayBuffer;
       const message: WholeLayerFilterMeasureNoiseRequest = {
         kind: 'measure-noise', identity: input.identity, width: input.width, height: input.height, pixels: buffer,
@@ -636,12 +663,26 @@ export class WholeLayerFilterWorkerHost {
     });
   }
 
+  /**
+   * The encoded noise of a whole photo, for `params.noise` when only a crop of it is then denoised. Transfers
+   * `pixels`. Null when the host is busy or stopped, or the worker failed.
+   */
+  measureNoise(input: {
+    readonly identity: WholeLayerFilterJobIdentity;
+    readonly width: number;
+    readonly height: number;
+    readonly pixels: Uint8ClampedArray;
+  }): Promise<string | null> {
+    return this.measurePhotoDenoise(input).then((result) => (result ? result.noise : null));
+  }
+
   #planBandDispatch(input: WholeLayerFilterWorkerRunInput): {
     readonly workWidth: number;
     readonly workHeight: number;
     readonly resampled: boolean;
     readonly halo: number;
     readonly bandCount: number;
+    readonly rowAlign: number;
   } | null {
     if (this.#maxBandWorkers < 2) return null;
     const localSpec = LOCAL_BAND_FILTERS[input.method];
@@ -663,7 +704,7 @@ export class WholeLayerFilterWorkerHost {
     const bandCount = Math.min(this.#maxBandWorkers, maxUsefulBands);
     if (bandCount < 2) return null;
 
-    return { workWidth, workHeight, resampled, halo, bandCount };
+    return { workWidth, workHeight, resampled, halo, bandCount, rowAlign: localSpec.rowAlign ?? 1 };
   }
 
   #checkAdmission(
@@ -850,6 +891,7 @@ export class WholeLayerFilterWorkerHost {
       readonly resampled: boolean;
       readonly halo: number;
       readonly bandCount: number;
+      readonly rowAlign: number;
     },
     coverage: SelectionEditCoverage | null,
     needsMeasureNoise: boolean,
@@ -860,9 +902,9 @@ export class WholeLayerFilterWorkerHost {
 
     this.#clearIdleTimer();
 
-    const desiredBandWorkerCount = (): number => {
-      if (plan.resampled || !coverage) return plan.bandCount;
-      const planned = planFilterBands(input.height, plan.bandCount, plan.halo);
+    const desiredBandWorkerCount = (bandCount = plan.bandCount, halo = plan.halo): number => {
+      if (plan.resampled || !coverage) return bandCount;
+      const planned = planFilterBands(input.height, bandCount, halo, plan.rowAlign);
       let intersecting = 0;
       for (const band of planned) {
         if (sliceCoverageForBand(coverage, band.rowStart, band.rowCount) !== null) intersecting += 1;
@@ -927,13 +969,13 @@ export class WholeLayerFilterWorkerHost {
         signal?.removeEventListener('abort', onAbort);
       };
 
-      const finishOk = (data: Uint8ClampedArray): void => {
+      const finishOk = (data: Uint8ClampedArray, outWidth = input.width, outHeight = input.height): void => {
         if (pending.settled) return;
         pending.settled = true;
         pending.detach();
         this.#pending = null;
         this.#scheduleIdleRetirement();
-        pending.settle({ kind: 'ok', width: input.width, height: input.height, data });
+        pending.settle({ kind: 'ok', width: outWidth, height: outHeight, data });
       };
 
       const postFilterStage = (
@@ -945,6 +987,8 @@ export class WholeLayerFilterWorkerHost {
         workers: readonly Worker[],
         stageCoverage: SelectionEditCoverage | null,
         onComplete: (filtered: Uint8ClampedArray) => void,
+        stageHalo = plan.halo,
+        stageBandCount = plan.bandCount,
       ): void => {
         type PlannedBandEntry = {
           readonly band: RowBandSlice;
@@ -952,7 +996,7 @@ export class WholeLayerFilterWorkerHost {
         };
         const collectBandEntries = (bandCount: number): PlannedBandEntry[] => {
           const entries: PlannedBandEntry[] = [];
-          for (const band of planFilterBands(height, bandCount, plan.halo)) {
+          for (const band of planFilterBands(height, bandCount, stageHalo, plan.rowAlign)) {
             if (!stageCoverage) {
               entries.push({ band, bandCoverage: null });
             } else {
@@ -962,7 +1006,7 @@ export class WholeLayerFilterWorkerHost {
           }
           return entries;
         };
-        const activeEntries = collectBandEntries(plan.bandCount);
+        const activeEntries = collectBandEntries(stageBandCount);
         // When `workers` has fewer threads than planned bands (e.g. a capped pool), re-plan directly
         // against `workers.length` so every active entry gets its own worker.
         const plannedEntries = activeEntries.length <= workers.length
@@ -977,12 +1021,14 @@ export class WholeLayerFilterWorkerHost {
           readonly transfer: Transferable[];
         }[] = [];
         const slots: ExpectedBandSlot[] = [];
+        const localizedJpeg = input.method === PHOTO_NOISE_METHOD && jpegPlanNeedsOrigin(params.jpegRepair);
         for (let i = 0; i < plannedEntries.length; i += 1) {
           const { band, bandCoverage } = plannedEntries[i]!;
           const pixels = sliceRowBand(source, width, band.srcRowStart, band.srcRowCount);
           const transfer: Transferable[] = [pixels];
           if (bandCoverage?.bytes) transfer.push(bandCoverage.bytes);
           const lock = input.preserveAlpha ? { preserveAlpha: true } : {};
+          const bandParams = localizedJpeg ? { ...params, jpegOriginY: band.srcRowStart } : params;
           const message: WholeLayerFilterBandRequest = bandCoverage
             ? {
                 kind: 'run-band',
@@ -990,7 +1036,7 @@ export class WholeLayerFilterWorkerHost {
                 stage: stageIndex,
                 bandIndex: i,
                 method: input.method,
-                params,
+                params: bandParams,
                 width,
                 height: band.srcRowCount,
                 trimTop: band.trimTop,
@@ -1005,7 +1051,7 @@ export class WholeLayerFilterWorkerHost {
                 stage: stageIndex,
                 bandIndex: i,
                 method: input.method,
-                params,
+                params: bandParams,
                 width,
                 height: band.srcRowCount,
                 trimTop: band.trimTop,
@@ -1160,19 +1206,48 @@ export class WholeLayerFilterWorkerHost {
       attachWorkers(initialWorkers);
       signal?.addEventListener('abort', onAbort, { once: true });
 
+      const completeOrResample = (workers: readonly Worker[]) => (filtered: Uint8ClampedArray): void => {
+        const target = input.resampleTo;
+        if (!target || coverage || (target.width === input.width && target.height === input.height)) {
+          finishOk(filtered);
+          return;
+        }
+        postResampleStage(
+          1,
+          filtered,
+          input.width,
+          input.height,
+          target.width,
+          target.height,
+          workers,
+          null,
+          null,
+          (resized) => finishOk(resized, target.width, target.height),
+        );
+      };
+
       if (needsMeasureNoise) {
-        pending.awaitingNoise = (noise, returnedPixels) => {
+        pending.awaitingNoise = (noise, jpegRepair, returnedPixels) => {
           if (pending.settled) return;
           const measuredPixels = new Uint8ClampedArray(returnedPixels);
-          const measuredParams = { ...input.params, noise };
-          const needed = desiredBandWorkerCount();
+          const measuredParams = {
+            ...input.params,
+            noise: typeof input.params.noise === 'string' ? input.params.noise : noise,
+            jpegRepair: input.params.jpegRepair === undefined ? jpegRepair : input.params.jpegRepair,
+          };
+          const effectiveHalo = LOCAL_BAND_FILTERS[input.method]?.halo(measuredParams) ?? plan.halo;
+          const effectiveBandCount = Math.min(
+            plan.bandCount,
+            Math.floor(input.height / Math.max(2, effectiveHalo * 2)),
+          );
+          const needed = effectiveBandCount >= 2 ? desiredBandWorkerCount(effectiveBandCount, effectiveHalo) : 1;
           const pool = this.#ensureWorkers(needed, workerKind);
           if (!pool || pool.length === 0) {
             this.#failPending(PIXEL_EDIT_FAILURE_COPY.couldNotStart);
             return;
           }
-          if (needed >= 2 && pool.length < 2) {
-            // Extra workers could not start; transition seamlessly to single-worker execution on Worker 0.
+          if (effectiveBandCount < 2 || (needed >= 2 && pool.length < 2)) {
+            // Extra workers could not start (or the wider repair halo leaves one band); run on Worker 0.
             pending.settled = true;
             pending.detach();
             this.#pending = null;
@@ -1199,7 +1274,7 @@ export class WholeLayerFilterWorkerHost {
             return;
           }
           attachWorkers(pool);
-          postFilterStage(0, measuredPixels, input.width, input.height, measuredParams, pool, coverage, finishOk);
+          postFilterStage(0, measuredPixels, input.width, input.height, measuredParams, pool, coverage, completeOrResample(pool), effectiveHalo, effectiveBandCount);
         };
         const buffer = input.pixels.buffer as ArrayBuffer;
         const measureMsg: WholeLayerFilterMeasureNoiseRequest = {
@@ -1218,7 +1293,7 @@ export class WholeLayerFilterWorkerHost {
       }
 
       if (!plan.resampled) {
-        postFilterStage(0, input.pixels, input.width, input.height, input.params, initialWorkers, coverage, finishOk);
+        postFilterStage(0, input.pixels, input.width, input.height, input.params, initialWorkers, coverage, completeOrResample(initialWorkers));
       } else {
         postResampleStage(
           0,
@@ -1375,7 +1450,7 @@ export class WholeLayerFilterWorkerHost {
       }
       const resume = pending.awaitingNoise;
       pending.awaitingNoise = null;
-      resume(response.noise, response.pixels);
+      resume(response.noise, typeof response.jpegRepair === 'string' ? response.jpegRepair : '', response.pixels);
       return;
     }
     if (response.kind !== 'band-ok') return;

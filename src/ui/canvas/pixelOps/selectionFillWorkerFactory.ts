@@ -83,3 +83,4 @@ export const stageSelectionFillBackup = (
 
 export { applySelectionFill, enlargedFillCoverage, runInteractiveSelectionFill };
 export { runSelectionFillWorker } from './selectionFillWorkerHost';
+export { tellOfFill } from './fillVersions';

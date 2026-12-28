@@ -5,7 +5,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, remapImportedDocumentIds, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { COLOR_RANGES } from './colorTreatments';
+import { COLOR_RANGES } from './colorRanges';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { cloneLayerForest } from '@/state/layerStateHelpers';

@@ -16,6 +16,12 @@ export interface FoundLine {
   readonly among: number;
   /** Whether light and shade lie along it, as beside the crack of a fold. */
   readonly isFold?: boolean;
+  /** Whether it shows what no wire or mast has: a dark rim pushed up on both sides of white paper, or the shade of a fold along a line from edge to edge. */
+  readonly isPlain?: boolean;
+  /** Whether its width changes all along as that of torn paper does. */
+  readonly isFrayed?: boolean;
+  /** Whether it looks like a deep scratch where the print is known to have one: white paper between dark rims, however lively the ground. */
+  readonly isDeep?: boolean;
 }
 
 /** Slopes tried on each side of straight down and of straight across. */
@@ -367,6 +373,10 @@ const changeOf = (values: readonly number[], near: number, apart: number): numbe
   const calm = values.map((_, i) => meanOf(values.slice(Math.max(0, i - near), i + near + 1)));
   return middleOf(calm.slice(apart).map((value, i) => Math.abs(value - calm[i]!)));
 };
+/** The least fraying of a scratch: a drawn or a stretched line has half of it. */
+const FRAYED = 0.25;
+/** The fraying of a wire from edge to edge, which is no fold whatever lies above and below it. */
+const SMOOTH_EDGE = 0.18;
 /** The stretch of the way over which the shade of a fold is averaged: hair and stripes hide it from place to place. */
 const STRETCH = 20;
 /** The part of its places that may be fainter than what counts as the faintest of a line. */
@@ -381,6 +391,8 @@ function lookOf(places: readonly Place[], halfWidth: number, longEdge: number, s
   const far = places.map((place) => Math.log((place.farLeft + 8) / (place.farRight + 8))), bends = places.map((place, i) => Math.log((place.left + 8) / (place.right + 8)) - far[i]!);
   const middle = middleOf(bends), bend = Math.abs(middle), way = Math.sign(middle);
   const stretches = Array.from({ length: Math.max(1, Math.floor(bends.length / STRETCH)) }, (_, i) => way * meanOf(bends.slice(i * STRETCH, (i + 1) * STRETCH))).sort((a, b) => a - b);
+  // A frayed white line from edge to edge is no edge of a thing, so that its shade may be deeper.
+  const fray = changeOf(places.map(({ wide }) => wide), 2, 8), isTorn = span > 0.98 && fray > FRAYED && white >= 0.7;
   const isThrough = ramp(span, 0.7, 0.85), chord = Math.hypot(places[0]!.x - places.at(-1)!.x, places[0]!.y - places.at(-1)!.y), isAllAlong = Math.max(ramp(stretches[Math.floor(stretches.length / 4)]!, 0, 0.2), isThrough);
   return {
     length, contrast, halfWidth, white, bend, bendLeft: middle, steady: Math.max(-1, clear[Math.floor(clear.length * FAINTEST)]! / Math.max(4, contrast)), bow: Math.min(0.2, 1 - chord / lengthOf(places)),
@@ -388,10 +400,10 @@ function lookOf(places: readonly Place[], halfWidth: number, longEdge: number, s
     across: Math.min(2.5, Math.log((grounds[Math.floor(grounds.length * 0.9)]! + 8) / (grounds[Math.floor(grounds.length * 0.1)]! + 8))),
     uneven: Math.min(step, farStep) / Math.max(4, contrast),
     rough: middleOf(places.slice(2).map((place, i) => (Math.abs(place.left - places[i]!.left) + Math.abs(place.right - places[i]!.right)) / 2)),
-    flicker: changeOf(places.map(({ most }) => most), 1, 6), fray: changeOf(places.map(({ wide }) => wide), 2, 8),
+    flicker: changeOf(places.map(({ most }) => most), 1, 6), fray,
     rim: ramp(Math.min(middleOf(places.map(({ rimLeft }) => rimLeft)), middleOf(places.map(({ rimRight }) => rimRight))), 0, 8),
     // Paper folds in a straight line.
-    fold: isAllAlong * ramp(chord / lengthOf(places), 0.9, 0.97) * ramp(bend, 0.1, 0.25) * (1 - ramp(bend, 0.55, 0.75)) * ramp(length, 0.12, 0.35) * (1 - ramp(Math.abs(middleOf(far)), 0.12 + 0.15 * isThrough, 0.35 + 0.15 * isThrough)) * ramp(white, 0.6, 0.75),
+    fold: isAllAlong * ramp(fray, SMOOTH_EDGE, FRAYED) * ramp(chord / lengthOf(places), 0.9, 0.97) * ramp(bend, 0.1, 0.25) * (isTorn ? 1 - ramp(bend, 1.05, 1.25) : 1 - ramp(bend, 0.55, 0.75)) * ramp(length, 0.12, 0.35) * (1 - (isTorn ? ramp(Math.abs(middleOf(far)), 0.7, 1) : ramp(Math.abs(middleOf(far)), 0.12 + 0.15 * isThrough, 0.35 + 0.15 * isThrough))) * ramp(white, 0.6, 0.75),
   };
 }
 
@@ -406,7 +418,7 @@ function lookOf(places: readonly Place[], halfWidth: number, longEdge: number, s
 function certaintyOf(look: LineLook, company: number): number {
   const wide = look.halfWidth - 1.5, flicker = Math.log((1 + look.flicker) / 4);
   const damage = 0.26 + 1.26 * Math.log(look.length / 0.1) + 0.92 * Math.log(Math.max(1, look.contrast) / (5 + 5 * look.rough)) - 1.2 * Math.min(3, company)
-    - 1.6 * wide + 1.01 * wide * look.rim - 4.23 * Math.min(2, look.uneven) * (1 - look.fold) - 1.6 * Math.max(0, 0.7 - look.white) + 0.82 * flicker + 2.11 * look.fold - 2.17 * ramp(look.bend, 0.5, 0.9);
+    - 1.6 * wide + 1.01 * wide * look.rim - 4.23 * Math.min(2, look.uneven) * (1 - look.fold) - 1.6 * Math.max(0, 0.7 - look.white) + 0.82 * flicker + 2.11 * look.fold - 2.17 * ramp(look.bend, 0.5, 0.9) * (1 - look.fold);
   const paper = 1.18 + 0.63 * Math.log(0.1 + look.fray) + 2.36 * flicker - 1.44 * Math.log(Math.max(8, look.contrast) / 40) + 8 * look.fold;
   return 1 / (1 + Math.exp(-Math.min(damage, paper)));
 }
@@ -419,7 +431,7 @@ function certaintyOf(look: LineLook, company: number): number {
 function amongOf(look: LineLook, company: number): number {
   const wide = look.halfWidth - 1.5;
   const sum = -1.38 - 1.83 * Math.min(3, company) - 2.15 * wide + 1.9 * wide * look.rim - 6.69 * Math.min(2, look.uneven) * (1 - look.fold) - 3 * Math.max(0, 0.7 - look.white)
-    + 2.11 * Math.log((1 + look.flicker) / 4) + 4.84 * look.fold - 2.66 * ramp(look.bend, 0.5, 0.9) - 1.38 * Math.log(Math.max(8, look.contrast) / 40)
+    + 2.11 * Math.log((1 + look.flicker) / 4) + 4.84 * look.fold - 2.66 * ramp(look.bend, 0.5, 0.9) * (1 - look.fold) - 1.38 * Math.log(Math.max(8, look.contrast) / 40)
     + 0.78 * look.across + 2.62 * look.there + 3.99 * look.steady - 57.8 * look.bow - 43.6 * Math.max(0, 0.15 - look.length);
   return 1 / (1 + Math.exp(-sum));
 }
@@ -430,6 +442,9 @@ function amongShort(look: LineLook): number {
     + 0.55 * Math.log((1 + look.flicker) / 4) - 1.02 * Math.log(Math.max(8, look.contrast) / 40) + 0.72 * look.steady + 11.55 * look.bow;
   return 1 / (1 + Math.exp(-sum));
 }
+
+/** Of 84 clean photos, some with wires and masts drawn in, none has such a line, and half of the prints with deep scratches have one. */
+const isPlain = (look: LineLook, among: number): boolean => look.rim >= 0.95 && look.white >= 0.8 && look.steady > 0.4 && look.length >= 0.3 && among >= 0.75;
 
 /** A line that ends right before the edge of the picture goes on to it: there was no evidence left to sum up. */
 function toTheEdge(points: readonly Point[], width: number, height: number): Point[] {
@@ -477,7 +492,7 @@ export function thinLines(image: RestoreImage): FoundLine[] {
   const short = seenLines.filter(isShort).map(({ points, look }) => ({ look, points, certainty: 0, among: amongShort(look) })).filter(({ among }) => among >= 0.5);
   return [...long, ...short]
     .map(({ look, points, certainty, among }) => ({ points: Math.max(certainty, among) < 0.5 || isThrough(points) ? points : withEnds(points, look.contrast), certainty, among, look }))
-    .map(({ points, look, certainty, among }) => ({ points, halfWidth: look.halfWidth, certainty, among, isFold: look.fold > 0.3 && isThrough(points) }));
+    .map(({ points, look, certainty, among }) => ({ points, halfWidth: look.halfWidth, certainty, among, isFold: look.fold > 0.3 && isThrough(points), isPlain: isPlain(look, among), isFrayed: look.fray >= FRAYED, isDeep: look.rim >= 0.95 && look.white >= 0.75 && look.length >= 0.2 && look.fray >= FRAYED && look.uneven < 0.5 }));
 }
 
 /** Everything from one eighth of a line to another, at least two of them and `least` long. */
@@ -516,9 +531,10 @@ function linesBeside(lines: readonly { readonly points: readonly Point[]; readon
  * Lines that may be damage on the print, most certain first. Of two that run along each other only the surer one stays, and
  * the other keeps what of its way is its own: scratches run into each other.
  */
-export function findLines(image: RestoreImage, least = 0.5): FoundLine[] {
+export function findLines(image: RestoreImage, least = 0.5, withDeep = false): FoundLine[] {
   const sure = ({ certainty, among }: FoundLine): number => Math.max(certainty, among), longEdge = Math.max(image.width, image.height), kept: FoundLine[] = [];
-  for (const line of thinLines(image).filter((one) => sure(one) > least).sort((a, b) => sure(b) - sure(a))) {
+  const all = thinLines(image), isDeep = withDeep && all.some(({ isPlain }) => isPlain);
+  for (const line of all.filter((one) => sure(one) > least || (isDeep && one.isDeep)).sort((a, b) => sure(b) - sure(a))) {
     let own: readonly Point[] = line.points;
     for (const other of kept) {
       // A wide line and a fold have flanks. Thin scratches lie side by side.
@@ -545,9 +561,9 @@ const SEVERAL = { lines: 3, among: 0.82, long: 0.1 } as const;
 /** Half the width of a thin line. */
 export const THIN = 2;
 
-/** Whether the lines, each at least `besideDamage` certain, tell by themselves that a print is scratched. */
+/** Whether the lines, each at least `besideDamage` certain, tell by themselves that a print is scratched. One alone with smooth edges is a wire. */
 export const showsScratches = (seen: readonly FoundLine[], longEdge: number): boolean =>
-  seen.some(({ certainty, points, isFold }) => certainty >= (isFold ? LINE.fold : LINE.alone) && lengthOf(points) >= LINE.long * longEdge)
+  seen.some(({ certainty, points, isFold, isFrayed }) => (isFold || isFrayed) && certainty >= (isFold ? LINE.fold : LINE.alone) && lengthOf(points) >= LINE.long * longEdge)
   || seen.reduce((sum, { certainty }) => sum + certainty - LINE.besideDamage, 0) >= LINE.together
   || seen.filter(({ among, points }) => among >= SEVERAL.among && lengthOf(points) >= SEVERAL.long * longEdge).length >= SEVERAL.lines;
 

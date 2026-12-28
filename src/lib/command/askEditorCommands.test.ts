@@ -4,7 +4,7 @@ import { TOOL_LABELS } from '@/model/toolRegistry';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { askEditorCommands } from './askEditorCommands';
 import { commandPaletteToolTitle } from './commandPaletteCore';
-import { commandAliasKeywords } from './commandAliases';
+import { commandAliasKeywords, isJpegRepairRequest } from './commandAliases';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
 // The words are matched against the menu commands MenuBar really registers, as the catalog pin records them.
@@ -348,4 +348,28 @@ it.each([
   ['make a new one', 'editor.file.new'],
 ])('does not hijack “%s” to %s', (words, wrongId) => {
   expect(askEditorCommands(commands, words, true).map(command => command.id)).not.toContain(wrongId);
+});
+
+describe('JPEG square repair phrases and tool fallback', () => {
+  it.each([
+    'remove the jpeg artifacts',
+    'fix the jpeg squares',
+    'compression artifacts',
+    "it's pixelated",
+    'blocky',
+  ])('offers Denoise (not Pixel Art) for “%s”', (words) => {
+    const offered = askEditorCommands(commands, words).map((command) => command.title);
+    expect(offered).toEqual(['Denoise (Non-Local Means)']);
+  });
+
+  it.each([
+    'remove the square',
+    'remove the squares',
+    'hide the square',
+    'remove the block',
+    'hide the blocks',
+    'pixelate this',
+  ])('does not match ordinary object-removal or mosaic wording “%s” as JPEG repair', (words) => {
+    expect(isJpegRepairRequest(words)).toBe(false);
+  });
 });

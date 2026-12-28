@@ -1,4 +1,4 @@
-import { isEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { commandWithValues } from '@/ui/layout/menuBar/commandWithValues';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { create } from 'zustand';
 import { useEditorStore } from '@/state/editorStore';
@@ -25,35 +25,36 @@ export function maskCopyDestinations(document: Document, sourceId: string): Docu
 
 /** A parsed scalar request uses the same store command as the dialog's Keep. */
 export function runMaskCommand(kind: MaskCommandKind, layerId: string, parameters?: unknown): unknown {
-  if (!isEditorCommandParameters(parameters)) { openMaskCommand(kind, layerId); return; }
-  const state = useEditorStore.getState();
-  const before = state.document;
-  const layer = before?.layers.find(layer => layer.id === layerId);
-  if (!before || !layer?.hasMask) {
-    return { status: 'no-op', code: 'command-disabled', reason: 'Select a layer with a mask first.' } as const;
-  }
-  if (kind === 'copyTo') {
-    // 1 is the top row in the Layers panel with every group open, matching `getStatus().layers` and `choose-layer`.
-    const rows = flattenAllLayersTopDown(before);
-    const index = parameters.destinationIndex as number;
-    const target = rows[index - 1];
-    if (!target) {
-      return {
-        status: 'no-op',
-        code: 'run-no-op',
-        reason: `There is no layer ${index.toString()}: this photo has ${rows.length.toString()}, and 1 is the top one.`,
-      } as const;
+  return commandWithValues(() => { openMaskCommand(kind, layerId); }, (values) => {
+    const state = useEditorStore.getState();
+    const before = state.document;
+    const layer = before?.layers.find(layer => layer.id === layerId);
+    if (!before || !layer?.hasMask) {
+      return { status: 'no-op', code: 'command-disabled', reason: 'Select a layer with a mask first.' } as const;
     }
-    if (target.id === layerId) {
-      return { status: 'no-op', code: 'run-no-op', reason: 'Choose a different destination layer from the source mask layer.' } as const;
-    }
-    const lockedReason = layerMaskEditLockedReason(before, target);
-    if (lockedReason) {
-      return { status: 'no-op', code: 'run-no-op', reason: lockedReason } as const;
-    }
-    state.copyLayerMask(layerId, target.id);
-  } else state.setLayerMaskProperties(layerId, kind === 'density' ? { density: (parameters.density as number) / 100 } : { feather: parameters.feather as number });
-  const after = useEditorStore.getState().document;
-  return after && after !== before ? { status: 'applied', sideEffect: 'document', documentRevisionBefore: before.revision, documentRevisionAfter: after.revision }
-    : { status: 'no-op', code: 'run-result-unverified', reason: 'Could not update the layer mask.' };
+    if (kind === 'copyTo') {
+      // 1 is the top row in the Layers panel with every group open, matching `getStatus().layers` and `choose-layer`.
+      const rows = flattenAllLayersTopDown(before);
+      const index = values.destinationIndex as number;
+      const target = rows[index - 1];
+      if (!target) {
+        return {
+          status: 'no-op',
+          code: 'run-no-op',
+          reason: `There is no layer ${index.toString()}: this photo has ${rows.length.toString()}, and 1 is the top one.`,
+        } as const;
+      }
+      if (target.id === layerId) {
+        return { status: 'no-op', code: 'run-no-op', reason: 'Choose a different destination layer from the source mask layer.' } as const;
+      }
+      const lockedReason = layerMaskEditLockedReason(before, target);
+      if (lockedReason) {
+        return { status: 'no-op', code: 'run-no-op', reason: lockedReason } as const;
+      }
+      state.copyLayerMask(layerId, target.id);
+    } else state.setLayerMaskProperties(layerId, kind === 'density' ? { density: (values.density as number) / 100 } : { feather: values.feather as number });
+    const after = useEditorStore.getState().document;
+    return after && after !== before ? { status: 'applied', sideEffect: 'document', documentRevisionBefore: before.revision, documentRevisionAfter: after.revision }
+      : { status: 'no-op', code: 'run-result-unverified', reason: 'Could not update the layer mask.' };
+  })(parameters);
 }

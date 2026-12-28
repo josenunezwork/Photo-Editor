@@ -3,7 +3,7 @@ import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { Layer } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import type { LiftedThing, PlaceToFill } from '@/ui/canvas/move-thing-lazy/liftWork';
+import type { FilledPlace, LiftedThing, PlaceToFill } from '@/ui/canvas/move-thing-lazy/liftWork';
 import type { PressedPicture } from '@/ui/canvas/put-behind-lazy/thingInPicture';
 
 import OtherPhotoWorker from './otherPhoto.worker?worker';
@@ -24,7 +24,7 @@ export interface OtherPhoto extends PressedPicture {
   /** Cuts out what `mark` covers. Null when it covers nothing. */
   readonly cut: (mark: Float32Array) => Promise<CutThing | null>;
   /** Takes what `mark` covers off the photo, completed where it was `guessed` without the object finder; `fill` draws what stood behind it. Null when it cannot be done. */
-  readonly lift: (mark: Float32Array, guessed: boolean, fill: (place: PlaceToFill) => Promise<Uint8ClampedArray | null>) => Promise<LiftedThing | null>;
+  readonly lift: (mark: Float32Array, guessed: boolean, fill: (place: PlaceToFill) => Promise<FilledPlace | null>) => Promise<LiftedThing | null>;
   readonly close: () => void;
 }
 
@@ -86,8 +86,8 @@ export async function holdPhoto(given: ImageBitmap | PhotoPixels, facts: Pick<Ot
       lift: async (mark, guessed, fill) => {
         let step = await ask<PlaceToFill | LiftedThing | null>({ kind: 'lift', mark, guessed, width, height });
         while (step && 'fill' in step) {
-          const pixels = await fill(step);
-          step = await ask({ kind: 'filled', pixels }, pixels ? [pixels.buffer as ArrayBuffer] : []);
+          const filled = await fill(step);
+          step = await ask({ kind: 'filled', filled }, filled ? [filled.pixels.buffer as ArrayBuffer, ...(filled.other ? [filled.other.buffer as ArrayBuffer] : [])] : []);
         }
         return step;
       },

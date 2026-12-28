@@ -36,8 +36,11 @@ import type { MutableRefObject } from 'react';
 const REFERENCE_ORDINAL_REPLY = /^(?:(?:photo|tile|number)\s*)?#?(\d{1,4})[.!]?$/iu;
 /** Set-level Keep All confirmations (`keep all`, `keep them`, `keep the drafts`), alongside single-draft `keep it`. */
 const SET_KEEP_ALL_REPLY = /^keep (?:all|them(?: all)?|these(?: all)?|the (?:set|drafts))$/u;
-const isSetKeepConfirmation = (text: string) =>
-  isAskKeepConfirmation(text) || SET_KEEP_ALL_REPLY.test(stripConversationalEdgesV1(text));
+const isSetKeepConfirmation = (text: string, singlePhotoOpen = false) =>
+  SET_KEEP_ALL_REPLY.test(stripConversationalEdgesV1(text)) || (!singlePhotoOpen && isAskKeepConfirmation(text));
+/** Whole-set phrasing that explicitly names the set (so it still reaches the set even beside an open photo). */
+const EXPLICIT_SET_WHOLE_RE = /\b(?:all(?: of (?:them|these|those|the (?:photos|drafts)))?|them(?: all)?|these(?: (?:photos|drafts|images))?|everything|every ?one|every (?:photo|draft|image)|each(?: (?:one|photo|draft))?|the (?:whole )?(?:set|project|lot))\b/iu;
+const SINGLE_PHOTO_TARGET_RE = /^(?:that|this)(?:\s+(?:one|photo|tile|image|draft))?$/iu;
 
 interface AskSetFollowUpsNeeds {
   readonly tilesRef: MutableRefObject<readonly AskSetTileView[]>;
@@ -70,6 +73,7 @@ interface AskSetFollowUpsNeeds {
   readonly setBusy: (engineKeep?: boolean) => 'new-set' | 'change' | null;
   readonly refuseWhileBusy: (engineKeep?: boolean) => boolean;
   readonly captureReply: () => AskSetReplyHandler | undefined;
+  readonly isSettled: () => boolean;
 }
 
 /**
@@ -85,7 +89,7 @@ function wholeSetReshape(text: string, intent: AskSetCompiledIntent): SetFollowU
 }
 
 export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
-  const { tilesRef, internalMapRef, engineRunActiveRef, unskipTiles, recordSkipToggle, isTileFrozen, commitTiles, skipTogglesRef, reviewRevisionRef, preparingRef, pendingReferenceRef, followUpStateRef, followUpLogRef, undoSingleTileInternal, syncTileWords, setWordsReach, scope, runPreparation, open, keepAllNow, isAwaitingRetry, intent, engineStarted, engineHeld, draftNote, followUpTurnRef, followUpSeqRef, setBusy, refuseWhileBusy, captureReply } = needs;
+  const { tilesRef, internalMapRef, engineRunActiveRef, unskipTiles, recordSkipToggle, isTileFrozen, commitTiles, skipTogglesRef, reviewRevisionRef, preparingRef, pendingReferenceRef, followUpStateRef, followUpLogRef, undoSingleTileInternal, syncTileWords, setWordsReach, scope, runPreparation, open, keepAllNow, isAwaitingRetry, intent, engineStarted, engineHeld, draftNote, followUpTurnRef, followUpSeqRef, setBusy, refuseWhileBusy, captureReply, isSettled } = needs;
   const isEngineLockedTile = useCallback(
     (tile: AskSetTileView) =>
       tile.status === 'needs-engine' && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController)),
@@ -520,18 +524,33 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
    * handles it), silently swallowed (a non-number while a reference photo is awaited), or a set message to run.
    */
   const classifyFollowUp = useCallback(
-    (text: string): 'unhandled' | 'silent' | 'run' => {
+    (text: string, singlePhotoOpen = false): 'unhandled' | 'silent' | 'run' => {
       if (!open || !intent || tilesRef.current.length === 0) return 'unhandled';
-      if (isSetKeepConfirmation(text)) return 'run';
+      const settled = isSettled();
+      if (isSetKeepConfirmation(text, singlePhotoOpen)) return settled ? 'unhandled' : 'run';
       if (pendingReferenceRef.current?.referenceLook) return REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'run' : 'silent';
       const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current) ?? wholeSetReshape(text, intent);
       if (!resolved) return 'unhandled';
+      // Once every draft is kept, only an explicit Undo belongs to that set; any new wish starts fresh.
+      if (settled) {
+        if (resolved.kind !== 'resolved' || resolved.action.type !== 'undo') return 'unhandled';
+        if (singlePhotoOpen && (resolved.action.last || resolved.targetedBy === 'focus')) return 'unhandled';
+        return 'run';
+      }
+      // With one photo open in the editor, "it", "this", "the photo" and a wish without a "what" mean that photo.
+      if (singlePhotoOpen) {
+        if (resolved.kind === 'photo-area') return 'unhandled';
+        if (resolved.kind === 'no-matching-tiles' && resolved.reason === 'no-prior-focus') return 'unhandled';
+        if (resolved.kind === 'whole-set-adjust' && !EXPLICIT_SET_WHOLE_RE.test(text)) return 'unhandled';
+        if (resolved.kind === 'clarify-once' && SINGLE_PHOTO_TARGET_RE.test(resolved.targetPhrase)) return 'unhandled';
+        if (resolved.kind === 'resolved' && (resolved.targetedBy === 'focus' || (resolved.action.type === 'undo' && resolved.action.last))) return 'unhandled';
+      }
       // On an engine-only set, a standalone whole-set request ("make these brighter") still starts a new on-device set,
       // while relative steering ("a bit less") and per-tile changes stay inside the set with a plain refusal.
       if (isEngineOnlySetIntent(intent) && resolved.kind === 'whole-set-adjust' && creativeAssignmentFollowUpV1(resolved.words) === null) return 'unhandled';
       return 'run';
     },
-    [describeTiles, intent, open, followUpStateRef, pendingReferenceRef, tilesRef],
+    [describeTiles, intent, isSettled, open, followUpStateRef, pendingReferenceRef, tilesRef],
   );
   const runFollowUpRef = useRef(runFollowUp);
   runFollowUpRef.current = runFollowUp;
@@ -545,8 +564,8 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
    * starts a new set from it.
    */
   const handleFollowUp = useCallback(
-    (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
-      const sorted = classifyFollowUpRef.current(text);
+    (text: string, onAccepted?: () => AskSetReplyHandler | void, singlePhotoOpen = false): Promise<boolean> => {
+      const sorted = classifyFollowUpRef.current(text, singlePhotoOpen);
       if (sorted === 'unhandled') return Promise.resolve(false);
       // A new set or scope is being prepared: the tiles on screen are the old set's, and so are the ordinals the
       // person read. The message is refused, never applied to the old tiles nor held for the new set.
@@ -571,6 +590,6 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
     [captureReply, refuseWhileBusy, setBusy, followUpSeqRef, followUpTurnRef],
   );
   /** Whether words change this set's drafts; false for words the host would start a new set from. */
-  const takesWords = useCallback((text: string) => classifyFollowUpRef.current(text) !== 'unhandled', []);
+  const takesWords = useCallback((text: string, singlePhotoOpen = false) => classifyFollowUpRef.current(text, singlePhotoOpen) !== 'unhandled', []);
   return { handleFollowUp, takesWords };
 }

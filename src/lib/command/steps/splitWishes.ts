@@ -1,4 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { NEXT_LINE, saysWordsToWrite } from '@/lib/command/values/spokenWords';
 
 /** One wish, whatever joins its words. */
 const ONE_WISH = /\b(?:black (?:and|&|n) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal|cut (?:and|&) paste|copy (?:and|&) paste|before (?:and|&) after|shadows (?:and|&) highlights|highlights (?:and|&) shadows|(?:(?:red|green|blue),? )+(?:and|&) (?:red|green|blue)(?: channels?)?|\w+ and an? (?:half|quarter))\b/giu;
@@ -165,7 +166,7 @@ export function sayEachWishInFull(message: string): string | null {
 /** The wishes of a message, each in its own words and in the order in which they are to be done. One wish comes back as one. */
 export function splitWishes(message: string): string[] {
   const spoken = inTheOrderDone(stripConversationalEdgesV1(message.replace(/\b(can|could|would|will) u\b/giu, '$1 you')).replace(/\bb ?[&/]? ?w\b|\bblack white\b/giu, 'black and white').replace(TYPED_AND, ' and '));
-  const said = spoken.replace(QUOTED, (_all, words: string) => ` ${words.replaceAll(' ', '\u0001').replaceAll(',', '\u0002')}`).replace(ONE_WISH, wish => wish.replaceAll(' ', '\u0001')).split(JOINERS)
+  const said = spoken.replace(QUOTED, (_all, words: string) => ` ${words.replaceAll(' ', '\u0001').replaceAll(',', '\u0002')}`).replace(ONE_WISH, wish => wish.replaceAll(' ', '\u0001')).replace(NEXT_LINE, join => saysWordsToWrite(spoken) ? join.replaceAll(' ', '\u0001').replaceAll(',', '\u0002') : join).split(JOINERS)
     .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' ').replaceAll('\u0002', ',').replace(LEAD, '')))
     .filter(piece => piece.length > 0 && !FILLER.test(piece));
   const isSquare = said.some(piece => /\bsquare\b/iu.test(piece));

@@ -6,7 +6,7 @@ import type { Desktop, Preparation } from './bench';
 import { adjustments, apart, changedBox, cropFrom, detail, hasSetting, isUntouched, look, saying, shareOfTopColors, turnedFrom, type Box, type Pixels, type SavedFile, type Seen } from './measure';
 
 export type Kind = 'one step' | 'several steps' | 'layers' | 'going back' | 'not possible'
-  | 'a part of the photo' | 'several layers' | 'words' | 'a series' | 'a finished file' | 'repair' | 'traps';
+  | 'a part of the photo' | 'a place in the photo' | 'several layers' | 'words' | 'a series' | 'a finished file' | 'repair' | 'traps';
 /** What a check may read besides the open photo. `photos`: every photo of a series by its name, as it came and as often as it is open now. */
 export type Rest = Readonly<{ said: string; files: readonly SavedFile[]; photos: ReadonlyMap<string, Readonly<{ before: Seen; after: readonly Seen[] }>> }>;
 export type Task = Readonly<{

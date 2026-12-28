@@ -21,8 +21,9 @@ export interface Distance {
 }
 
 const STEP = 4;
+export type Patches = Readonly<{ across: number; down: number; labs: readonly CieLab[] }>;
 /** Means of 4 by 4 pixels, so that one edge or grain says nothing. */
-function patches(picture: Picture): { across: number; down: number; labs: CieLab[] } {
+export function patches(picture: Picture): Patches {
   const across = Math.floor(picture.width / STEP), down = Math.floor(picture.height / STEP), labs: CieLab[] = [];
   for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) {
     let r = 0, g = 0, b = 0;
@@ -50,9 +51,10 @@ function nearOutline(outline: readonly Point[], [x, y]: Point): boolean {
   });
 }
 
-export function distance(one: Case, was: Picture, now: Picture): Distance {
+/** `known` are the patches of `was`, for a caller that compares many results with one photo. */
+export function distance(one: Case, was: Picture, now: Picture, known: Patches = patches(was)): Distance {
   if (was.width !== now.width || was.height !== now.height) throw new Error(`${one.photo}: ${was.width}x${was.height} against ${now.width}x${now.height}`);
-  const { across, down, labs: truth } = patches(was), { labs } = patches(now);
+  const { across, down, labs: truth } = known, { labs } = patches(now);
   const apart: number[] = [], light: number[] = [], tones: [number[], number[], number[]] = [[], [], []];
   const grayA: number[] = [], grayB: number[] = [], tintA: number[] = [], tintB: number[] = [], skinA: number[] = [], skinB: number[] = [], skinLight: number[] = [];
   let color = 0, colorWas = 0;
@@ -87,6 +89,13 @@ export function distance(one: Case, was: Picture, now: Picture): Distance {
  */
 const MENDED = { light: 8, tones: 11, gray: 4, tint: 5.5, skinColor: 7, skinLight: 9, dull: 0.78, gaudy: 1.25 };
 const LEFT_ALONE = { light: 4.5, tones: 7, gray: 2, tint: 2.5, skinColor: 4, skinLight: 5, dull: 0.9, gaudy: 1.15 };
+/** How near the result is to the first complaint, for a search that needs a slope: below 1 nobody complains, and no single number decides alone. */
+export function strain(one: Case, d: Distance): number {
+  const bar = one.kind === 'nothing wrong' ? LEFT_ALONE : MENDED;
+  const shares = [d.gray / bar.gray, d.tint / bar.tint, (d.skinColor ?? 0) / bar.skinColor, (d.skinLight ?? 0) / bar.skinLight, d.light / bar.light,
+    ...[d.darks, d.middle, d.lights].map(tone => tone / bar.tones), d.colorful < 1 ? (1 - d.colorful) / (1 - bar.dull) : (d.colorful - 1) / (bar.gaudy - 1)];
+  return shares.reduce((sum, share) => sum + Math.abs(share) ** 6, 0) ** (1 / 6);
+}
 /** The first thing a person would say of it, or null when it is right. */
 export function complaint(one: Case, d: Distance): string | null {
   const bar = one.kind === 'nothing wrong' ? LEFT_ALONE : MENDED;

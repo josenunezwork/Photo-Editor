@@ -26,7 +26,8 @@ import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/pa
 import { peekAskVagueReadings } from '@/ui/automation/agentRun/creative/partner/askNextWordsChoiceReadings';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { buildGeometryKeepOperationV1, cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
-import { proposeSureStraighten, straightenTenths } from '@/tools/sureStraighten';
+import { proposeSureAutoLevel } from '@/tools/surePerspective';
+import { straightenTenths } from '@/tools/sureStraighten';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
@@ -838,7 +839,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const lift = light();
     await ask.say('Make it brighter');
     const brighter = light();
-    expect([lift, brighter]).toEqual([1000, 1350]);
+    expect([lift, brighter]).toEqual([2600, 2950]);
     for (const words of ['fix this', 'something is off', 'fix this and make it warmer']) {
       await ask.say(words);
       expect(light(), words).toBe(brighter);
@@ -872,7 +873,9 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   });
 
   it('notes what it saw when a complaint changes nothing: a photo that may be too dark, or an open draft', async () => {
+    // The glint on the product is as bright as white would be, so the photo cannot tell gray from dim paper.
     const dim = standing(160, [70, 48, 38]);
+    for (let y = 100; y < 130; y++) for (let x = 180; x < 220; x++) dim.set([245, 245, 245], (y * 400 + x) * 4);
     for (const words of ['it looks bad', 'something is off']) expect((await talk(dim, words)).noted, words).toMatchObject({ readings: ['brighter'], seen: 'dim' });
     const dark = standing(80, [70, 48, 38]), { made, noted } = await talk(dark, 'fix this');
     expect([made.length > 0, noted.seen]).toEqual([true, null]);
@@ -1199,7 +1202,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const pixels = createTiltedHorizonPixels(400, 300, 2.6);
     const ask = await conversing(pixels);
     await ask.say('straighten it');
-    const found = proposeSureStraighten({ width: 400, height: 300, data: pixels })!;
+    const found = proposeSureAutoLevel({ width: 400, height: 300, data: pixels })!;
     expect(ask.operation('straighten')).toMatchObject({ angleMillidegrees: straightenTenths(found.angle) * 100 });
   });
 

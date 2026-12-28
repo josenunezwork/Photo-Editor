@@ -167,6 +167,7 @@ scope.onmessage = ({ data: req }) => {
         scale: Math.max(1, Math.max(photo.width, photo.height) / 1024),
         softEdges: false,
         bounceLight: true,
+        specularRollOff: true,
       });
       scope.postMessage(
         { id: req.id, kind: 'rendered-thing', patch },
@@ -218,6 +219,7 @@ scope.onmessage = ({ data: req }) => {
           scale: fullScale,
           softEdges: false,
           bounceLight: true,
+          specularRollOff: true,
         });
         thingPatches.push({ id: thing.id, patch });
         if (patch) transfers.push(patch.data.buffer as ArrayBuffer);

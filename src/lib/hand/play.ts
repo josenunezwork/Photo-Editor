@@ -3,6 +3,9 @@ import type { FoundFold } from '@/tools/paint/healAlong';
 import type { HandPlan, HandStroke, HandTool } from './contract';
 import { formatIgnoredFieldsNote, ignoredStrokeFields } from './ignoredFields';
 import type { ExactAsk } from './exactRun';
+import { withoutBurning } from './burnt';
+import { playColorBack } from './colorBack';
+import { sayTakenBack, spoiledBy } from './neverWorse';
 import { playFocus } from './playFocus';
 import { playHeal } from './playHeal';
 import { playLevel } from './level';
@@ -31,6 +34,8 @@ export interface HandReport {
   readonly path: readonly HandPoint[];
   /** Lengths are in pixels of the picture the program saw, light in stops. */
   readonly numbers: Readonly<Record<string, number>>;
+  /** What still stands out where it worked, measured in the photo before and after (`lookAgain.ts`). */
+  readonly check?: readonly string[];
   /** Fields supplied on this stroke that did nothing for this tool or shape. */
   readonly ignored?: readonly string[];
 }
@@ -75,9 +80,10 @@ const playPush = async ({ photo, stroke, scale, ports, signal }: HandTask): Prom
 const LENGTHS: ReadonlySet<string> = new Set(['moved', 'width', 'thingWide', 'thingHigh']);
 
 const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promise<HandAnswer>>> = {
-  heal: playHeal, lighten: playLight, darken: playLight, level: playLevel, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush, select: playSelect, exact: playExact,
+  heal: playHeal, lighten: (task) => withoutBurning(task, playLight), darken: playLight, level: playLevel, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: (task) => (task.stroke.even ? playColorBack(task) : playPen(task)), clone: playPen, push: playPush, select: playSelect, exact: playExact,
 };
 
+const NO_PART = 'This number is not on the photo\'s map, or the photo has no map yet: editor.select.photo-map makes it.';
 const NO_THING = 'The app could not find what "thing" or "not" touches. Leave them out and draw the outline of the place instead: "path" around it with "area": true and "hold": "edge".';
 
 /** Plays every stroke of `plan`. `photo` stays as it is; `things` are what its strokes touch, by their numbers; `onStroke` hears of each stroke as it is done. */
@@ -110,12 +116,13 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
     const tint = stroke.tool === 'tint' ? `${stroke.color.join()} ${stroke.natural ?? ''}` : null;
     // Overlapping strokes of one tint read the photo from before them, or the overlap would be dyed twice.
     if (place && pending.some((one) => rectsOverlap(one.patch.rect, place) && (!tint || one.tint !== tint))) flush();
-    const { say: did, patch: all, path, numbers = {}, spotFound, lineFound } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
+    const { say: did, patch: all, path, numbers = {}, spotFound, lineFound } = !found && stroke.part ? { say: NO_PART, patch: null, path: [] } : !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
       : !place ? { say: OUTSIDE, patch: null, path: stroke.path }
       : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing: whole || stroke.tool === 'level' ? found : null });
-    const patch = all && found && !whole ? await confined(now, all, found, stroke, ports, signal) : all;
+    const laid = all && found && !whole ? await confined(now, all, found, stroke, ports, signal) : all;
+    const spoiled = laid && spoiledBy(now, laid, stroke), patch = spoiled ? null : laid;
     const ignored = ignoredStrokeFields(stroke, { spotFound, lineFound });
-    const baseSay = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;
+    const baseSay = spoiled ? sayTakenBack(spoiled, stroke) : all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;
     const report: HandReport = {
       tool: stroke.tool, done: patch !== null, say: baseSay + formatIgnoredFieldsNote(ignored), path,
       // Lengths come back in the pixels the program counts in.

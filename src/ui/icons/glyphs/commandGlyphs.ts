@@ -48,6 +48,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.filter.all-filters': g.Look,
   'editor.filter.touch-up-portrait': g.SelectSubject,
   'editor.filter.background-blur': g.SelectBackground,
+  'editor.filter.recover-detail': g.Sharpen,
 
   'editor.image.crop-to-selection': g.CropToSelection,
   'editor.image.auto-levels': g.AutoLevels,

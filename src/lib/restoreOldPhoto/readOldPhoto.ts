@@ -4,14 +4,18 @@ import { findSpecks, type SpeckFind } from '@/lib/specks/findSpecks';
 import { USUAL_SPECK_AMOUNT, leastSpeckScore } from '@/lib/specks/speckAmount';
 
 import { findFading } from './findFading';
+import { findHairs } from './findHairs';
 import { findLines, isDoubtful, lengthOf, LINE, showsScratches, THIN, type FoundLine } from './findLines';
 import { findPrint, straighten } from './findPrint';
 import { findSoftness } from './findSoftness';
 import { findStains } from './findStains';
+import { findWaterStains } from './findWaterStains';
 import { findTorn, mendTorn } from './findTorn';
 import { mendLines } from './mendLines';
+import { mendStainRims } from './mendStainRims';
 import { mendSpecks } from './mendSpecks';
-import type { OldPhoto, RestoreFault, RestoreFaultId, RestoreImage, RestoreMarks } from './restoreTypes';
+import { layPatches } from './patches';
+import type { OldPhoto, RestoreFault, RestoreFaultId, RestoreImage, RestoreMarks, Stain } from './restoreTypes';
 
 /** Long edge of the picture that lines and colors are looked for in, and of the small pictures the window shows. */
 export const LOOK_EDGE = 1600;
@@ -27,11 +31,19 @@ const DUSTY = { alone: 20, besideDamage: 8, perhaps: 12 } as const;
 /** Lashes and threads look much like hairs on the print, so only the plainest hairs are cleaned, and more of the light ones from a print that is both dusty and scratched. */
 const PLAIN_HAIR = { usual: 0.75, onScratched: 0.6 } as const;
 
+/** Fainter ones than those of `showsScratches` count when there are more of them and all are frayed. */
+const MANY = { lines: 4, among: 0.65, long: 0.1 } as const;
 /** On a print that is dusty, faded, stained or crooked as well, two are enough: wires are seldom on one, and scratches often. */
 const PAIR = { lines: 2, among: 0.8, certainty: 0.2, long: 0.08 } as const;
 
 /** The most faint lines that are offered: what is found beyond them is the pattern of a cloth. */
 const MOST_FAINT = 6;
+/** A hair this near to a line is a part of it. */
+const NEAR = 8;
+/** Half the width of a line as frayed as torn paper, where `THIN` is that of any other. */
+const DEEP = 3;
+/** The rim of dried water is lifted by a gain of blue below this. What needs more is a thing with a color of its own, as syrup is. */
+const RIM_BLUE = 1.7;
 
 export interface OldPhotoOptions {
   readonly native: TextureFillNative | null;
@@ -75,6 +87,9 @@ function isLight({ width, data }: RestoreImage, { left, top, width: w, height: h
   return on * (w * h - marked) > off * marked;
 }
 
+/** Whether the middle of a stain lies on another. */
+const isOver = (stain: Stain, other: Stain): boolean => { const x = stain.x + stain.width / 2, y = stain.y + stain.height / 2; return x > other.x && x < other.x + other.width && y > other.y && y < other.y + other.height; };
+
 /** The page after a repair, small, and see-through where it is as before. */
 function changedPart(before: RestoreImage, after: RestoreImage): RestoreImage {
   const data = new Uint8Array(after.data);
@@ -86,8 +101,8 @@ function changedPart(before: RestoreImage, after: RestoreImage): RestoreImage {
 export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onProgress = () => undefined }: OldPhotoOptions): OldPhoto {
   const { width, height } = photo, smallPhoto = shrink(photo, SMALL_EDGE), sizes = { photo: { width, height } };
   const nothing: OldPhoto = {
-    ...sizes, page: { width, height }, corners: null, straight: null, faults: [], dust: [], lines: [], faintLines: [], torn: [], stains: [], contrast: null, faded: null, yellowing: null, soft: null,
-    small: { photo: smallPhoto, angle: null, dust: null, lines: null, faintLines: null, torn: null },
+    ...sizes, page: { width, height }, corners: null, straight: null, faults: [], dust: [], lines: [], faintLines: [], torn: [], stains: [], stainRims: [], contrast: null, faded: null, yellowing: null, soft: null,
+    small: { photo: smallPhoto, angle: null, dust: null, lines: null, faintLines: null, torn: null, stainRims: null },
   };
   if (Math.min(width, height) < LEAST_EDGE) return nothing;
 
@@ -99,25 +114,30 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
 
   const specks = findSpecks(page).finds, plain = specks.filter((find) => find.score >= PLAIN_SPECK).length;
   onProgress(0.2);
-  const all = findLines(look, LINE.faint), seen = all.filter(({ certainty }) => certainty >= LINE.besideDamage);
-  const speaks = showsScratches(seen, Math.max(look.width, look.height));
+  const all = findLines(look, LINE.faint, true), seen = all.filter(({ certainty }) => certainty >= LINE.besideDamage);
+  const speaks = showsScratches(seen, Math.max(look.width, look.height))
+    || all.some(({ isPlain }) => isPlain) || all.filter(({ among, isFrayed, points }) => isFrayed && among >= MANY.among && lengthOf(points) >= MANY.long * Math.max(look.width, look.height)).length >= MANY.lines;
   onProgress(0.35);
-  const stains = findStains(page), faded = findFading(look), hasFaded = Boolean(faded.contrast ?? faded.faded ?? faded.yellowing);
+  const water = findWaterStains(page), stains: Stain[] = [...water.map(({ far: _, ...stain }) => stain), ...findStains(page).filter((stain) => !water.some((other) => isOver(stain, other)))], faded = findFading(look), hasFaded = Boolean(faded.contrast ?? faded.faded ?? faded.yellowing);
   const soft = findSoftness(page), tornAreas = findTorn(page);
   onProgress(0.4);
 
-  const others = [print !== null, hasFaded, stains.length > 0].some(Boolean);
+  // A warm patch without a rim is as often the light of a lamp: it is lifted only from a print that is damaged as well.
+  const hasRing = stains.some(({ extra }) => (extra?.length ?? 0) > 1 && extra!.every(({ gains }) => gains[2] < RIM_BLUE)), others = [print !== null, hasFaded, hasRing].some(Boolean);
   const isDusty = plain >= DUSTY.alone || (plain >= DUSTY.besideDamage && (others || speaks));
   const isPair = all.filter(({ certainty, among, isFold, points }) => !isFold && certainty >= PAIR.certainty && among >= PAIR.among && lengthOf(points) >= PAIR.long * Math.max(look.width, look.height)).length >= PAIR.lines;
   const isScratched = speaks || ((seen.length > 0 || isPair) && (others || isDusty));
   const isDamaged = others || isDusty || isScratched;
   // A fold says nothing about hairs: beside it the joint of a floor stays what it is.
-  const hasScratch = (speaks && seen.some(({ isFold }) => !isFold)) || ((others || isDusty) && isPair);
+  const hasScratch = (speaks && all.some(({ isFold, isPlain, certainty, among }) => !isFold && (certainty >= LINE.besideDamage || isPlain || among >= MANY.among))) || ((others || isDusty) && isPair);
   const onPage = (line: FoundLine): FoundLine => ({ ...line, halfWidth: line.halfWidth * up, points: line.points.map(({ x, y }) => ({ x: (x + 0.5) * up, y: (y + 0.5) * up })) });
   // Where nothing speaks for damage they are shown and offered, not mended. On a damaged print that goes for the unsure ones.
   // One that is known to have scratches has fainter ones as well, and a line that looks unlike them is a cable.
-  const isTaken = (line: FoundLine): boolean => (line.certainty >= LINE.besideDamage && !(isDamaged && isDoubtful(line)) && !(hasScratch && line.among < LINE.atOdds)) || (hasScratch && line.among >= LINE.among && line.halfWidth <= THIN);
-  const taken = all.filter(isTaken), found = taken.map(onPage);
+  const isDeep = all.some(({ isPlain }) => isPlain);
+  const isTaken = (line: FoundLine): boolean => (line.certainty >= LINE.besideDamage && !(isDamaged && isDoubtful(line)) && !(hasScratch && line.among < LINE.atOdds)) || (isDeep && Boolean(line.isDeep)) || (hasScratch && line.among >= LINE.among && line.halfWidth <= (line.isFrayed ? DEEP : THIN));
+  const taken = all.filter(isTaken);
+  // Its hairs are found by another look, and what is known already is left out.
+  const hairs = hasScratch && isDusty ? findHairs(look).filter(({ points }) => !taken.some((line) => points.some((p) => line.points.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < NEAR)))) : [], found = [...taken, ...hairs].map(onPage);
   const faint = isScratched ? all.filter((line) => !taken.includes(line)).sort((a, b) => Math.max(b.certainty, b.among) - Math.max(a.certainty, a.among)).slice(0, MOST_FAINT).map(onPage) : [];
   const cleaned = isDusty || plain >= DUSTY.perhaps
     ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? (isDusty && hasScratch && isLight(page, find) ? PLAIN_HAIR.onScratched : PLAIN_HAIR.usual) : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
@@ -132,6 +152,10 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const faintLines = mendLines(page, faint, native, (share) => onProgress(linesEnd + 0.1 * share)), withoutFaint = faintLines.length ? shrink(page, smallEdge) : withoutLines;
   const torn = mendTorn(page, tornAreas, native, (share) => onProgress(0.8 + 0.2 * share));
 
+  const stainRims = mendStainRims(page, water, native), withoutTorn = torn.length ? shrink(page, smallEdge) : withoutFaint;
+  layPatches(page, stainRims);
+  const rimsSmall = stainRims.length ? shrink(page, smallEdge) : withoutTorn;
+
   const faults: RestoreFault[] = [];
   const add = (id: RestoreFaultId, isSure: boolean, count?: number, marks?: Partial<RestoreMarks>): void => { faults.push({ id, isSure, count, marks: marks && { spots: [], lines: [], ...marks } }); };
   if (print) add('angle', true);
@@ -141,21 +165,22 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   if (faintLines.length) add('faintLines', false, faint.length, along(faint));
   if (tornAreas.length) add('torn', true, tornAreas.length, { areas: tornAreas.map(({ outline }) => outline) });
   if (stains.length) {
-    add('stains', true, stains.length, { spots: stains.map((stain) => ({ x: (stain.x + stain.width / 2) / page.width, y: (stain.y + stain.height / 2) / page.height, radius: Math.min(stain.width, stain.height) / 2 / page.width })) });
+    add('stains', isDamaged, stains.length, { spots: stains.map((stain) => ({ x: (stain.x + stain.width / 2) / page.width, y: (stain.y + stain.height / 2) / page.height, radius: Math.min(stain.width, stain.height) / 2 / page.width })) });
   }
   for (const id of ['contrast', 'faded', 'yellowing'] as const) if (colors[id]) add(id, colors.isSure);
   if (soft) add('soft', isDamaged);
   if (faults.length && colors.isMonochrome) add('toning', false);
 
   return {
-    ...sizes, page: { width: page.width, height: page.height }, corners: print?.corners ?? null, straight, faults, dust, lines, faintLines, torn, stains, soft,
+    ...sizes, page: { width: page.width, height: page.height }, corners: print?.corners ?? null, straight, faults, dust, lines, faintLines, torn, stains, stainRims, soft,
     contrast: colors.contrast, faded: colors.faded, yellowing: colors.yellowing,
     small: {
       photo: smallPhoto, angle: print ? smallPage : null,
       dust: dust.length ? changedPart(smallPage, withoutDust) : null,
       lines: lines.length ? changedPart(withoutDust, withoutLines) : null,
       faintLines: faintLines.length ? changedPart(withoutLines, withoutFaint) : null,
-      torn: torn.length ? changedPart(withoutFaint, shrink(page, smallEdge)) : null,
+      torn: torn.length ? changedPart(withoutFaint, withoutTorn) : null,
+      stainRims: stainRims.length ? changedPart(withoutTorn, rimsSmall) : null,
     },
   };
 }

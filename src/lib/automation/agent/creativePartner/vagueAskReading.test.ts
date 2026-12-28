@@ -21,7 +21,7 @@ function measured(backdrop: number | Rgb, product: Rgb = BROWN, wide = 0.375, hi
   }
   return analyseLookPhoto({ ...dimensions, data }, withExposureEvidence(analysePhotoStatistics(data, undefined, dimensions), data, undefined, dimensions))!;
 }
-/** A photo dark all over is lifted; a dim backdrop alone may be white paper or a grey wall, so its light stays. */
+/** A photo with nothing white in it lacks light, whether it is dark all over or stands on dim paper. */
 const LIGHT = measured(234), DIM = measured(160), DIM_PALE = measured(160, PALE), DARK = measured(80);
 const { exposureEvidence: _evidence, ...BATCH } = DIM;
 
@@ -142,10 +142,10 @@ describe('vague words on the photo open in Ask', () => {
 
 describe('what else a vague request may have meant', () => {
   const lean = (angleMillidegrees: number) => ({ confident: true, angleMillidegrees }) as const;
-  it('offers Brighter where the light was left alone and there is room for it', () => {
+  it('lifts dim paper, and offers Brighter where the light was left alone and there is room for it', () => {
     for (const dim of [DIM, DIM_PALE]) {
-      expect(kinds(read('fix this', dim))).not.toContain('exposure');
-      expect(otherVagueReadingsV1(dim, read('fix this', dim).made, null)).toEqual(['brighter']);
+      expect(kinds(read('fix this', dim))).toContain('exposure');
+      expect(otherVagueReadingsV1(dim, [], null)).toEqual(['brighter']);
     }
     expect(otherVagueReadingsV1(DARK, read('fix this', DARK).made, null)).toEqual([]);
     expect(otherVagueReadingsV1(LIGHT, read('fix this', LIGHT).made, null)).toEqual([]);

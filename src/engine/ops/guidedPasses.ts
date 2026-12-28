@@ -4,12 +4,12 @@ import type { Program } from '@/engine/gl/program';
 import type { Texture } from '@/engine/gl/texture';
 import { edgeSafeGuideCoefficientsFragmentShader, edgeSafeGuidePackFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
 import {
-  smoothSkinCoefficientsFragmentShader, smoothSkinFragmentShader, smoothSkinPackFragmentShader, smoothSkinToneJoinFragmentShader, smoothSkinTonePackFragmentShader,
+  smoothSkinBloodFragmentShader, smoothSkinBloodJoinFragmentShader, smoothSkinBloodPackFragmentShader, smoothSkinCoefficientsFragmentShader, smoothSkinFragmentShader, smoothSkinPackFragmentShader, smoothSkinToneJoinFragmentShader, smoothSkinTonePackFragmentShader,
 } from '@/engine/shaders/ops/smoothSkin';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
-import { smoothSkinAmount, smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma } from './smoothSkin';
+import { smoothSkinAmount, smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma, usesBloodIndex } from './smoothSkin';
 
 /** What a pass needs from the executor, for one size of picture. */
 export interface PassTools {
@@ -75,12 +75,13 @@ export interface PassArea { readonly texture: Texture; readonly map: Homography 
 export function smoothSkinCoefficients(tools: PassTools, source: Texture, node: AdjustmentNode, area: PassArea | null): Framebuffer {
   const coefficients = guidedCoefficients(tools, source, smoothSkinSpotSigma(node), SMOOTH_SKIN_GUIDE);
   if (!area) return coefficients;
+  const hasBlood = usesBloodIndex(node);
   let packed: Framebuffer | null = null;
   let tone: Framebuffer | null = null;
   let soft: Framebuffer | null = null;
   try {
     packed = tools.lease((target) => {
-      const program = tools.program('smooth-skin-tone-pack', smoothSkinTonePackFragmentShader);
+      const program = hasBlood ? tools.program('smooth-skin-blood-pack', smoothSkinBloodPackFragmentShader) : tools.program('smooth-skin-tone-pack', smoothSkinTonePackFragmentShader);
       target.bind();
       program.use();
       source.bind(0);
@@ -97,7 +98,7 @@ export function smoothSkinCoefficients(tools: PassTools, source: Texture, node: 
     const toneTexture = tone.texture;
     const softTexture = soft.texture;
     return tools.lease((target) => {
-      const program = tools.program('smooth-skin-tone-join', smoothSkinToneJoinFragmentShader);
+      const program = hasBlood ? tools.program('smooth-skin-blood-join', smoothSkinBloodJoinFragmentShader) : tools.program('smooth-skin-tone-join', smoothSkinToneJoinFragmentShader);
       target.bind();
       program.use();
       coefficients.texture.bind(0);
@@ -121,7 +122,8 @@ export function smoothSkinPass(tools: PassTools, source: Texture, coefficients: 
   const fine = tools.blur(source, smoothSkinFineSigma(node));
   try {
     return tools.lease((target) => {
-      const program = tools.program('smooth-skin', smoothSkinFragmentShader);
+      // Without an area there is no tone to measure an excess from, so the older rule serves a step for the whole photo.
+      const program = hasTone && usesBloodIndex(node) ? tools.program('smooth-skin-blood', smoothSkinBloodFragmentShader) : tools.program('smooth-skin', smoothSkinFragmentShader);
       target.bind();
       program.use();
       source.bind(0);

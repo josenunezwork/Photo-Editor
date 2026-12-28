@@ -7,6 +7,8 @@
  *   … --json <path>                                       also writes every result, to compare two runs
  * Values in a list: width, height, percent, ratio (1.5 or "5:7"), color, format, layer, area, text or name, count, stops, mode, unit, dpi, kilobytes (or size: "800 KB"),
  * pixels or radius, degrees (clockwise is positive). "+60" for a width or height is so much more than the photo has. A step may be an `any`, and one of its answers may be `steps` again.
+ * goes (up, down) and size (small, normal, large): how a drafted amount moves; with `goes` a percent is read without its sign.
+ * `draw: true` beside a command: the change belongs to a place Ask cannot know, so it has to let the person draw it; the same change on all of the photo is wrong.
  * A layer a list names is on the page for that sentence.
  * Development only: nothing in the app imports this folder. No browser, no network, no photo.
  */
@@ -19,7 +21,7 @@ import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundCo
 import { askOutcome, type Outcome, type Step, type Values } from './ask.testkit';
 import { EXAM_PHOTO, openExamPage, readExamCommands } from './catalog.testkit';
 
-type Want = Readonly<{ command?: string; values?: Values; steps?: readonly Want[]; any?: readonly Want[]; asks?: true; nothing?: true }>;
+type Want = Readonly<{ command?: string; values?: Values; draw?: true; steps?: readonly Want[]; any?: readonly Want[]; asks?: true; nothing?: true }>;
 type Sentence = Readonly<{ say: string; kind: string; want: Want; after?: string; why?: string }>;
 /** `part`: the right command, but a value, a place or one of the jobs is lost. `wrong`: something nobody asked for. `none`: Ask found nothing. */
 type Mark = 'right' | 'part' | 'wrong' | 'none';
@@ -58,11 +60,13 @@ function sameValues(want: Want, { values }: Step): boolean {
   return Object.entries(want.values ?? {}).every(([name, value]) => {
     const size = name === 'size' ? KILOBYTES.exec(String(value)) : null;
     if (size) return sameValue('kilobytes', Number(size[1]) * (/k/iu.test(size[2]!) ? 1 : 1000), values.kilobytes);
+    if (want.values?.goes && name === 'percent') return sameValue(name, Math.abs(Number(value)), values.percent === undefined ? undefined : Math.abs(Number(values.percent)));
     // The photo is the lowest layer, and "background" is what people call it.
     if (name === 'layer' && value === 'background' && values.layer === 'photo') return true;
     return sameValue(name, value, values[[name, ...(ALSO[name] ?? [])].find(one => values[one] !== undefined) ?? name]);
   });
 }
+const leaves = (want: Want): readonly Want[] => [...(want.command ? [want] : []), ...(want.any ?? []).flatMap(leaves), ...(want.steps ?? []).flatMap(leaves)];
 const choices = (want: Want): readonly Want[] => want.any?.flatMap(choices) ?? [want];
 /** The rows of steps that are right, each step with its choices. An answer to one step that is several steps itself makes a row of its own. */
 function rowsOf(want: Want): readonly (readonly (readonly Want[])[])[] {
@@ -76,17 +80,24 @@ const best = (marks: readonly Mark[]): Mark => [...marks].sort((a, b) => ORDER.i
 
 function mark(want: Want, outcome: Outcome): Mark {
   if (want.any) return best(want.any.map(one => mark(one, outcome)));
-  const { steps, offers } = outcome;
-  const idle = steps.length === 0 && offers.length === 0;
+  const { steps, offers, draws } = outcome;
+  const idle = steps.length === 0 && offers.length === 0 && !(draws.length > 0 && leaves(want).some(one => one.draw));
   if (want.nothing) return idle ? 'right' : 'wrong';
   if (want.asks) return steps.length > 0 ? 'wrong' : outcome.asks || idle ? 'right' : 'part';
   return idle ? 'none' : best(rowsOf(want).map(row => markRow(row, outcome)));
 }
 
-function markRow(wanted: readonly (readonly Want[])[], { steps, offers, offered: carried }: Outcome): Mark {
-  const left = new Set(steps);
+function markRow(wanted: readonly (readonly Want[])[], { steps, draws: brushed, ...shown }: Outcome): Mark {
+  // Where the app lets the person brush, it shows no button. Lists without `draw` are still counted by the button, as they always were.
+  const isPlaced = wanted.some(all => all.some(one => one.draw)), draws = isPlaced ? brushed : [];
+  const { offers, offered: carried }: Pick<Outcome, 'offers' | 'offered'> = draws.length > 0 ? { offers: [], offered: [] } : shown;
+  const left = new Set(steps), toDraw = new Set(draws);
   let full = 0, some = 0, buttons = 0;
-  for (const oneOf of wanted) {
+  for (const all of wanted) {
+    const placed = all.filter(one => one.draw), does = (one: Want, step: Step) => step.does.includes(one.command!);
+    const drawn = [...toDraw].find(step => placed.some(one => does(one, step) && sameValues(one, step))) ?? [...toDraw].find(step => placed.some(one => does(one, step)));
+    if (drawn) { toDraw.delete(drawn); if (placed.some(one => does(one, drawn) && sameValues(one, drawn))) full += 1; else some += 1; continue; }
+    const oneOf = all.filter(one => !one.draw);
     const hit = [...left].find(step => oneOf.some(one => step.does.includes(one.command!) && sameValues(one, step)))
       ?? [...left].find(step => oneOf.some(one => step.does.includes(one.command!)));
     // Two jobs that land on one operation ("lift the shadows, tame the highlights") are both in it.
@@ -101,8 +112,9 @@ function markRow(wanted: readonly (readonly Want[])[], { steps, offers, offered:
     }
   }
   if (left.size > 0) return 'wrong';
-  if (full === wanted.length) return 'right';
-  return full + some > 0 ? 'part' : 'wrong';
+  if (full === wanted.length) return toDraw.size > 0 ? 'part' : 'right';
+  // Asking for a place nobody named changes nothing.
+  return full + some > 0 ? 'part' : steps.length + offers.length === 0 ? 'none' : 'wrong';
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -131,7 +143,6 @@ const written = JSON.parse(readFileSync(file ?? new URL('./sentences.json', impo
 const answered = new Set(written.filter(({ kind }) => kind === 'name').map(({ say }) => say));
 const sentences = file ? written : [...names.filter(({ say }) => !answered.has(say)), ...written];
 
-const leaves = (want: Want): readonly Want[] => [...(want.command ? [want] : []), ...(want.any ?? []).flatMap(leaves), ...(want.steps ?? []).flatMap(leaves)];
 /** Layer opacity and blend are the assistant's own tool, not a menu command. */
 const unknown = [...new Set(sentences.flatMap(sentence => leaves(sentence.want)).map(want => want.command!))].filter(id => !byId.has(id));
 if (unknown.length > 0) console.log(numbersOnly ? `${unknown.length} commands in this list are not in the catalog.` : `Not in the catalog: ${unknown.join(', ')}`);
@@ -157,7 +168,7 @@ if (!numbersOnly) {
     console.log(`\n${bad}`);
     for (const { sentence, outcome } of results.filter(result => result.mark === bad)) {
       const said = sentence.after ? `${sentence.after} / ${sentence.say}` : sentence.say;
-      const got = [...outcome.steps.map(step => `drafts ${step.does[0]?.replace('editor.', '')} ${JSON.stringify(step.values)}`), ...outcome.offers.map((id, at) => `offers ${id.replace('editor.', '')} ${JSON.stringify(outcome.offered[at])}`)].join(', ');
+      const got = [...outcome.steps.map(step => `drafts ${step.does[0]?.replace('editor.', '')} ${JSON.stringify(step.values)}`), ...outcome.draws.map(step => `draw, then ${step.does[0]?.replace('editor.', '')} ${JSON.stringify(step.values)}`), ...outcome.offers.map((id, at) => `offers ${id.replace('editor.', '')} ${JSON.stringify(outcome.offered[at])}`)].join(', ');
       console.log(`  [${sentence.kind}] ${said}  ->  ${got || (outcome.asks ? 'asks' : 'nothing')}  (wanted ${leaves(sentence.want).slice(0, 3).map(want => want.command!.replace('editor.', '')).join(' / ') || 'nothing'})`);
     }
   }

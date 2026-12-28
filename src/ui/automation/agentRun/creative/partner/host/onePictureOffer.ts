@@ -1,6 +1,7 @@
 import { directPictureHoldMicros, isDirectPictureService } from '@/lib/automation/generalImage/directPicture';
 import { asksForNewPicture, continuesRequest, onePictureAnswers } from '@/lib/automation/generalImage/newPictureRequest';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { hardlyANewPicture } from '@/lib/command/learned/learnedCommands';
 import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
@@ -46,7 +47,7 @@ export function onePictureWords(goal: string, document: Pick<Document, 'id' | 'l
   const before = document === null ? undefined : lastKept.get(document.id);
   // After its Undo that picture is not on the photo, so nothing is done yet.
   const stands = before !== undefined && findLayerById(document?.layers, before.layerId) !== undefined;
-  const sent = (engineChosen ? onePictureAnswers(words) : asksForNewPicture(words)) ? words
+  const sent = (engineChosen ? onePictureAnswers(words) : asksForNewPicture(words) && !hardlyANewPicture(words)) ? words
     : stands && continuesRequest(words) ? `${sentence(before.words)} That is done. ${sentence(words)}` : null;
   return sent !== null && sent.length <= GENERAL_IMAGE_LIMITS.maxGoalCharacters ? sent : null;
 }

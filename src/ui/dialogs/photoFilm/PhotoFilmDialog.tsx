@@ -1014,7 +1014,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
             {!launch.project ? (
               <input
                 accept={PHOTO_ACCEPT}
-                aria-label={COPY.addMore}
+                aria-label="Add Photos"
                 className="hidden"
                 multiple
                 onChange={(event) => {
@@ -1139,7 +1139,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
               ) : null}
               <input
                 accept="audio/*"
-                aria-label={COPY.addSound}
+                aria-label="Add sound…"
                 className="hidden"
                 onChange={(event) => {
                   void handlePickAudio(event.target.files?.[0]);

@@ -16,7 +16,7 @@ export const COMBINE_GROUP_COPY = {
   aligning: 'Lining up photos…',
   preparingPhoto: (index: number, total: number) => `Preparing photo ${index.toString()} of ${total.toString()}…`,
   changePhotos: 'Change Photos',
-  createPhoto: 'Create Photo',
+  createPhoto: 'Create',
   creatingPhoto: 'Creating photo…',
   cancel: 'Cancel',
   undo: 'Undo',

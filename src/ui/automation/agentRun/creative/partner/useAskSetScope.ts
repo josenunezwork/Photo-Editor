@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { readAskScopeFacts, useAskScopeFacts } from './scope/askScopeFacts';
-import { askActiveScope, judgeAskSet, type AskActiveScope, type AskScopeFacts, type AskSetBinding, type AskSetCloseReason, type AskSetReader } from './scope/askSetScope';
+import { askActiveScope, judgeAskSet, type AskActiveScope, type AskScopeFacts, type AskSetBinding, type AskSetCloseReason, type AskSetReader, type AskSetSettledPlace } from './scope/askSetScope';
 
 type AskSettledPlace = NonNullable<AskScopeFacts['settled']>;
 
@@ -21,9 +21,34 @@ function placeOf(facts: AskScopeFacts): AskSettledPlace {
 }
 
 /** The store facts plus the set's own work: the controller's lease depth always, the review's busy view when given. */
-function withSetWork(store: AskScopeFacts, ownWork: boolean, settled: AskScopeFacts['settled'], viewWork?: boolean): AskScopeFacts {
-  const facts: AskScopeFacts = { ...store, transient: store.transient || ownWork, settled };
+function withSetWork(
+  store: AskScopeFacts,
+  ownWork: boolean,
+  settled: AskScopeFacts['settled'],
+  viewWork?: boolean,
+  setSettledAt?: AskSetSettledPlace | null,
+): AskScopeFacts {
+  const facts: AskScopeFacts = {
+    ...store,
+    transient: store.transient || ownWork,
+    settled,
+    ...(setSettledAt !== undefined ? { setSettledAt } : {}),
+  };
   return viewWork === undefined ? facts : { ...facts, runtimeTransient: store.transient || viewWork };
+}
+
+/** Tracks where a settled set finished: on the project page (`hub`), or beside the open photo it settled on. */
+function nextSettledPlace(
+  settled: boolean | undefined,
+  facts: AskScopeFacts,
+  previous: AskSetSettledPlace | null,
+): AskSetSettledPlace | null {
+  if (!settled) return null;
+  if (facts.transient) return previous;
+  if (facts.hubOpen && facts.hubPageProjectId !== null) return { kind: 'hub' };
+  if (previous !== null) return previous;
+  if (!facts.hubOpen && facts.shown.kind === 'photo') return { kind: 'photo', documentId: facts.shown.documentId };
+  return { kind: 'hub' };
 }
 
 export interface AskSetScopeBinding {
@@ -90,18 +115,23 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
   readonly intent: object | null;
   /** The review's own busy work: Keep All, a 100% view loading, a busy photo. */
   readonly viewWork: boolean;
-  readonly retire: (reason: AskSetCloseReason) => void;
+  /** Every draft was kept and nothing unresolved remains; leaving the project page or photo for another photo retires the set. */
+  readonly settled?: boolean;
+  readonly retire: (reason?: AskSetCloseReason) => void;
   readonly scopeRef: MutableRefObject<AskActiveScope>;
   readonly setScope: (scope: AskActiveScope) => void;
 }): { readonly outOfScope: boolean } {
   const { bindingRef, settledRef, ownWorkDepthRef, ownWorkEndedRef } = scope;
-  const { open, intent, viewWork, retire, scopeRef, setScope } = options;
+  const { open, intent, viewWork, settled, retire, scopeRef, setScope } = options;
+  const settledAtRef = useRef<AskSetSettledPlace | null>(null);
   const storeFacts = useAskScopeFacts();
   const reviewShown = open || intent !== null;
   const readerFor = (binding: AskSetBinding): AskSetReader => (binding.kind === 'project' && !reviewShown ? 'unshown' : 'live');
   const renderBinding = bindingRef.current;
-  const outOfScope = renderBinding === null || judgeAskSet(renderBinding,
-    withSetWork(storeFacts, ownWorkDepthRef.current > 0, settledRef.current, viewWork), readerFor(renderBinding)).action === 'close';
+  const baseRenderFacts = withSetWork(storeFacts, ownWorkDepthRef.current > 0, settledRef.current, viewWork);
+  const renderSettledAt = nextSettledPlace(settled, baseRenderFacts, settledAtRef.current);
+  const renderFacts = withSetWork(storeFacts, ownWorkDepthRef.current > 0, settledRef.current, viewWork, renderSettledAt);
+  const outOfScope = renderBinding === null || judgeAskSet(renderBinding, renderFacts, readerFor(renderBinding)).action === 'close';
   useLayoutEffect(() => {
     const judge = (store: AskScopeFacts) => {
       let facts = withSetWork(store, ownWorkDepthRef.current > 0, settledRef.current, viewWork);
@@ -112,13 +142,22 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
       const binding = bindingRef.current;
       const shown = open || intent !== null;
       if (binding !== null && (binding.kind === 'project' || shown)) {
+        const nextPlace = nextSettledPlace(settled, facts, settledAtRef.current);
+        settledAtRef.current = nextPlace;
+        facts = { ...facts, setSettledAt: nextPlace };
         const verdict = judgeAskSet(binding, facts, binding.kind === 'project' && !shown ? 'unshown' : 'live');
-        if (verdict.action === 'close') retire(verdict.reason);
-      } else if (!shown && !facts.transient) {
-        const idleScope = askActiveScope(facts, null);
-        if (scopeRef.current !== idleScope) {
-          scopeRef.current = idleScope;
-          setScope(idleScope);
+        if (verdict.action === 'close') {
+          settledAtRef.current = null;
+          retire(verdict.reason);
+        }
+      } else {
+        settledAtRef.current = null;
+        if (!shown && !facts.transient) {
+          const idleScope = askActiveScope(facts, null);
+          if (scopeRef.current !== idleScope) {
+            scopeRef.current = idleScope;
+            setScope(idleScope);
+          }
         }
       }
     };
@@ -126,6 +165,6 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
     // Ask's own work letting go of the editor changes no store fact: judge again then, on the stores as they are.
     ownWorkEndedRef.current = () => { judge(readAskScopeFacts()); };
     return () => { ownWorkEndedRef.current = null; };
-  }, [bindingRef, intent, open, ownWorkDepthRef, ownWorkEndedRef, retire, scopeRef, setScope, settledRef, storeFacts, viewWork]);
+  }, [bindingRef, intent, open, ownWorkDepthRef, ownWorkEndedRef, retire, scopeRef, setScope, settled, settledRef, storeFacts, viewWork]);
   return { outOfScope };
 }

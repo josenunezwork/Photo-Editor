@@ -2,8 +2,8 @@
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { SetMatchRequest } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import type { LibraryProject } from '@/lib/library/types';
-import type { ConsistencyPhoto } from './consistencyFindings';
-import { matchSet, type SetMatch } from './consistencyMatch';
+import type { ConsistencyPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyFindings';
+import { matchSet, type SetMatch } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMatch';
 import { consistencyCheckState, startConsistencyCheck, subscribeConsistencyCheck } from './consistencySession';
 import { SET_MATCH_COPY as COPY } from './setMatchCopy';
 

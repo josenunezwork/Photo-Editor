@@ -149,6 +149,7 @@ src/
     marketplace/     # marketplace main-image batch core: profiles, layout, composite, checker, report schema
     movingPicture/   # frames, MP4 and GIF files, and the worker that writes them for Export Moving Picture
     panorama/        # feature matching, bundle adjustment, seam finding, multiband blending, and worker client for Join into a Panorama
+    photoMap/        # the numbered map of a photo for programs, and selecting by a sum over its numbers
     pixelOps/        # lazy whole-image and whole-layer pixel algorithms
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs

@@ -23,7 +23,7 @@ export const PROJECT_RENAME_COPY = {
   missing: 'This project could not be found.',
   missingNotice: 'It may have been deleted. Your new name is kept here.',
   unreadable: 'The stored name could not be checked.',
-  unreadableNotice: 'The name could not be checked. Your new name is kept here.',
+  unreadableNotice: 'Your new name is kept here. Choose Check Project Name to try again.',
   requested: (name: string) => `Requested name: “${name}”`,
   stored: (name: string) => `Current name: “${name}”`,
   saved: (name: string) => `Renamed to “${name}”.`,

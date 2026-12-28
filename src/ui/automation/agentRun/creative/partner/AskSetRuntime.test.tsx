@@ -106,7 +106,7 @@ describe('AskSetRuntime project binding', () => {
       await new Promise(resolve => setTimeout(resolve, 20));
     });
     expect(document.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
-    expect(onOpenChange).toHaveBeenLastCalledWith(true, false);
+    expect(onOpenChange).toHaveBeenLastCalledWith(true, false, false);
     const localUnload = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(localUnload);
     expect(localUnload.defaultPrevented).toBe(false);
@@ -149,7 +149,7 @@ describe('AskSetRuntime project binding', () => {
     );
 
     expect(document.querySelector('[data-ask-set-review="true"]')).toBeNull();
-    expect(onOpenChange).toHaveBeenLastCalledWith(false, false);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, false, false);
   });
 });
 
@@ -185,6 +185,6 @@ describe('AskSetRuntime: a repeat that starts nothing', () => {
     // The runtime stays mounted for the next press; the host has marked the set open again as it asked.
     onOpenChange.mockClear();
     mounted.rerender(runtime(missing(2)));
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false, false));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false, false, false));
   });
 });

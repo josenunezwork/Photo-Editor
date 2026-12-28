@@ -7,6 +7,7 @@ import { LIFESTYLE_SOURCE_HOLD } from '../lifestyleSource';
 import type { MethodRunRow } from '../methodRun';
 import { readReleaseDecisions, releaseReviewMarks, standingDecision, type DecidableRow } from '../releaseDecisions';
 import { refuseWorkingRelease, releaseForm, releaseRoot } from '../releaseState';
+import { readShownProducts, shownFiles } from '../showProduct/record';
 import { lookCandidates, readSecondOutlines, releaseCandidates } from './candidates';
 
 export interface ReviewFile { readonly path: string; readonly sha256: string }
@@ -113,12 +114,12 @@ async function lookPhotos(root: string): Promise<ReviewRun> {
   // A receipt from before a stopped second run is older than the photos beside it.
   const record = await readJson(join(root, 'run-v1', 'run.json')).catch(error => { if (missing(error)) return null; throw error; });
   if (isRecord(record) && record.state !== 'finished') throw new Error(NOT_FINISHED);
-  const input = refuseHeldOutPath(run.input), second = await readSecondOutlines(root);
+  const input = refuseHeldOutPath(run.input), second = await readSecondOutlines(root), shown = await readShownProducts(root);
   return { kind: 'look', root, inputs: [input], photos: (receipt.rows as MethodRunRow[]).map((row): ReviewPhoto => {
     const reasons = [...(row.holdReason ? [row.holdReason] : []), ...row.failures];
     return { source: row.source.split(sep).join('/'), sourceSha256: row.sourceSha256, original: join(input, row.source), folder: root,
       state: row.status !== 'written' ? 'stuck' : row.verdict === 'look' ? 'marked' : 'ready',
-      candidates: lookCandidates(row, second), sound: soundOutline(row), why: reasons, personOrRoom: showsPersonOrRoom(reasons), onlyUnsure: onlyUnsure(reasons) };
+      candidates: lookCandidates(row, second, shownFiles(shown, row, receipt.methodDigest)), sound: soundOutline(row), why: reasons, personOrRoom: showsPersonOrRoom(reasons), onlyUnsure: onlyUnsure(reasons) };
   }) };
 }
 

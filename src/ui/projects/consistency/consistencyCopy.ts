@@ -1,6 +1,6 @@
 import type { ConsistencySettings } from '@/lib/library/projectConsistencyStore';
 import { countNoun } from '@/lib/shell/copyFormat';
-import type { ConsistencyKind } from './consistencyFindings';
+import type { ConsistencyKind } from '@/lib/automation/agent/creativePartner/photoSet/consistencyFindings';
 
 const photos = (count: number) => countNoun(count, 'photo');
 const products = (count: number) => countNoun(count, 'product');
@@ -74,6 +74,8 @@ export const CONSISTENCY_COPY = {
   measuringNote: 'You can close this and carry on working. The check continues.',
   score: (score: number) => `${score.toString()}% match`,
   allMatch: 'Every photo matches',
+  noSharedLook: 'No shared look yet',
+  noSharedLookHint: 'Background and light differ from photo to photo. Under Compare with, choose the photo the others should match.',
   explain: (matching: number, checked: number, target: Target) => {
     const like = target === 'photo' ? 'the chosen photo' : 'the set';
     return `${matching.toLocaleString('en-US')} of ${photos(checked)} ${matching === 1 ? 'matches' : 'match'} ${like} on every check below.`;

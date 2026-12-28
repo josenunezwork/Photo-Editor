@@ -44,8 +44,10 @@ export interface SubjectBackgroundCutoutResult {
   readonly quickOnly?: boolean;
 }
 export interface SubjectBackgroundCutoutOptions {
-  /** True for background warming and starter thumbnails, which must never download or run the heavy object finder. */
+  /** True for starter thumbnails, which must never download or run the heavy object finder. */
   readonly quickOnly?: boolean;
+  /** True while a photo is prepared before anybody asks: only a finder stored on this device, and no answer rather than a poorer one. */
+  readonly storedOnly?: boolean;
 }
 export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
@@ -130,12 +132,21 @@ export function subjectCandidateBoxesV1(alpha: Uint8Array, width: number, height
     .map(({ x, y, width: w, height: h }) => Object.freeze({ x, y, width: w, height: h })));
 }
 
+type BackgroundDraft = Readonly<{ width: number; height: number; alpha: Uint8Array; floorShadow: FloorShadowParams | null }>;
+const stopped = (signal: AbortSignal) => new Promise<void>(resolve => { if (signal.aborted) resolve(); else signal.addEventListener('abort', () => resolve(), { once: true }); });
 type ReplacementMatteDetails = Readonly<{ tightened: Uint8Array; shadow: Uint8Array | null; floorShadow: FloorShadowParams | null; most: Uint8Array | null; least: Uint8Array | 'unsure' | null }>;
 /** By the working matte, which belongs to one version of one photo: trying a second colour then costs no second search. */
 const replacementDetails = new WeakMap<Uint8Array, ReplacementMatteDetails>();
 
 /** The cut-out after its last look, by the working matte as well. */
 const finishedCutouts = new WeakMap<Uint8Array, WorkingSubjectCutout>();
+/** Last looks and full cut-outs being worked out now. Whoever wants the same one waits for it instead of working it out beside it. */
+const finishing = new WeakMap<Uint8Array, Promise<unknown>>();
+interface CuttingNow { readonly done: Promise<void>; readonly signal: AbortSignal }
+const cutting = new WeakMap<object, Map<string, CuttingNow>>();
+let drafts = 0;
+/** Whether Ask is making a new background right now: nothing is prepared beside it. */
+export const isBackgroundDraftUnderWay = (): boolean => drafts > 0;
 /** The same with Ask's corrections, for framing. One object each, because a draft's measurements are kept by it. */
 const productCutouts = new WeakMap<Uint8Array, WorkingSubjectCutout>();
 
@@ -415,6 +426,17 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     }
 
     const held = source, abort = new AbortController(); controller = abort; preparedQuickOnly = quickOnly; status = 'preparing'; offlineStart = false;
+    const key = quickOnly ? undefined : held.versionKey, others = cutting.get(scope) ?? new Map<string, CuttingNow>();
+    const other = key === undefined ? undefined : others.get(key);
+    if (other && !other.signal.aborted) {
+      pending = Promise.race([other.done, stopped(other.signal)]).then(async () => {
+        if (disposed || controller !== abort) return;
+        // From the cache now, or, where the other one was stopped, by its own work.
+        source = null; prepare();
+        await pending;
+      });
+      return;
+    }
     const isCurrent = () => !disposed && controller === abort && !abort.signal.aborted && matches(held, ports.read());
     pending = new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
       try {
@@ -621,8 +643,12 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         status = 'ready';
       } catch (error) { if (isCurrent()) { status = 'unavailable'; offlineStart = needsConnection(error); } }
-      finally { if (controller === abort && !matches(held, ports.read())) invalidate(); }
+      finally {
+        if (key !== undefined && others.get(key)?.signal === abort.signal) others.delete(key);
+        if (controller === abort && !matches(held, ports.read())) invalidate();
+      }
     });
+    if (key !== undefined) { others.set(key, { done: pending, signal: abort.signal }); cutting.set(scope, others); }
   }
 
   /** Runs or reuses preparation, upgrading a `quickOnly` or pre-download cache entry only when the stronger finder is ready. */
@@ -661,15 +687,23 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     const work = await preparation.getWorking(signal, quickOnly);
     const expected = source;
     if (!work || !expected || !ports.lastLook || work.byContrast || work.guidedByRegion || work.sourceAlphaCutout) return work;
+    await Promise.race([finishing.get(work.alpha), stopped(signal)]);
+    if (signal.aborted || !matches(expected, source)) return null;
     const known = finishedCutouts.get(work.alpha);
     if (known) return known;
+    const making = finishWork(work, expected, signal);
+    finishing.set(work.alpha, making.catch(() => null).finally(() => { finishing.delete(work.alpha); }));
+    return making;
+  }
+
+  async function finishWork(work: WorkingSubjectCutout, expected: SubjectBackgroundSource, signal: AbortSignal): Promise<WorkingSubjectCutout | null> {
     const small = work.width !== expected.width || work.height !== expected.height;
     const preview = small ? await (ports.capturePreviewAsync?.(expected, signal) ?? ports.capturePreview?.(expected)) : null;
     const pixels = small ? preview?.width === work.width && preview.height === work.height ? preview.data : null
       : await (ports.captureAsync?.(expected, signal) ?? ports.capture(expected));
     if (signal.aborted || !matches(expected, source) || !matches(expected, ports.read())) return null;
     if (pixels?.length !== work.width * work.height * 4) return work;
-    const alpha = await ports.lastLook(work, pixels, faceGrid !== null && !work.fromObjectFinder, signal).catch(() => null);
+    const alpha = await ports.lastLook!(work, pixels, faceGrid !== null && !work.fromObjectFinder, signal).catch(() => null);
     if (signal.aborted || !matches(expected, source) || !matches(expected, ports.read())) return null;
     const finished = alpha && regionMaskIsAdmittedV1(alpha, work.width, work.height) ? { ...work, alpha } : work;
     finishedCutouts.set(work.alpha, finished);
@@ -778,7 +812,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       }
       return target === 'subject' ? mask.slice() : regionComplementMaskV1(mask);
     },
-    async forKeep(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
+    /** Without `share` the full-size subject stays with this preparation: a draft in Ask is made from the small one until a person has asked for the full one. */
+    async forKeep(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal, share = true): Promise<Uint8Array | null> {
       if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background' && target !== 'face') return null;
       const expected = source;
       if (!expected || !matches(expected, ports.read())) return null;
@@ -801,7 +836,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           if (regionMaskIsAdmittedV1(result, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) {
             fullMask = result;
             mask = result;
-            if (expected.versionKey !== undefined) {
+            if (share && expected.versionKey !== undefined) {
               const scope = expected.cacheScope ?? instanceScope;
               const cached = readVersionCache(scope, expected.versionKey);
               if (cached?.kind === 'ready' && cached.width === expected.width && cached.height === expected.height) {
@@ -839,7 +874,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           if (hasInside && hasOutside) {
             fullMask = result;
             mask = result;
-            if (expected.versionKey !== undefined) {
+            if (share && expected.versionKey !== undefined) {
               const scope = expected.cacheScope ?? instanceScope;
               const cached = readVersionCache(scope, expected.versionKey);
               if (cached?.kind === 'ready' && cached.width === expected.width && cached.height === expected.height) {
@@ -858,12 +893,27 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read()) || !fullMask) return null;
       return target === 'subject' ? fullMask.slice() : regionComplementMaskV1(fullMask);
     },
+    /** Shares a full-size subject that was prepared before anybody asked for it, as `forKeep` does with one it has just made. */
+    shareFull(full: Uint8Array): void {
+      const current = ports.read();
+      if (!current || current.versionKey === undefined || full.length !== current.width * current.height) return;
+      const scope = current.cacheScope ?? instanceScope, cached = readVersionCache(scope, current.versionKey);
+      if (cached?.kind !== 'ready' || cached.fullSubjectMask || cached.width !== current.width || cached.height !== current.height) return;
+      for (const prior of versionCacheByScope.get(scope)?.values() ?? []) releaseExpandedCacheMasks(prior);
+      cached.fullSubjectMask = full;
+    },
     async getRefined(target: SubjectBackgroundTarget, signal: AbortSignal): Promise<Uint8Array | null> {
       await preparation.getWorking(signal);
       if (signal.aborted || disposed) return null;
       return preparation.forKeep(target, 'local', signal);
     },
-    async getReplacementBackgroundDraft(signal: AbortSignal, transparent = false, quickOnly = false): Promise<Readonly<{ width: number; height: number; alpha: Uint8Array; floorShadow: FloorShadowParams | null }> | null> {
+    async getReplacementBackgroundDraft(signal: AbortSignal, transparent = false, quickOnly = false): Promise<BackgroundDraft | null> {
+      if (quickOnly) return preparation.draftBackground(signal, transparent, true);
+      drafts += 1;
+      try { return await preparation.draftBackground(signal, transparent, false); } finally { drafts -= 1; }
+    },
+    /** The same, not counted. */
+    async draftBackground(signal: AbortSignal, transparent: boolean, quickOnly: boolean): Promise<BackgroundDraft | null> {
       const work = await getFinished(signal, quickOnly);
       const expected = source;
       const current = () => !signal.aborted && !disposed && matches(expected, source) && matches(expected, ports.read());

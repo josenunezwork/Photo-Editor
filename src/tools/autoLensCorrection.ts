@@ -1,7 +1,7 @@
 /**
  * Lens Correction's Auto: fits one radial bend (Main, Edge only when it clearly straightens further, and minimum Zoom
- * to keep borders filled) from long smooth edges on opposite sides of the photo, in `lensCorrectionFragmentShader`
- * coordinates. Returns null ("No bend found.") on straight photos, single-sided scenes, and rounded objects.
+ * to keep borders filled) from smooth edges that all ask for it, in `lensCorrectionFragmentShader`
+ * coordinates. Returns null ("No bend found.") on straight photos and rounded objects.
  */
 
 export interface LensCorrectionSample {
@@ -28,7 +28,7 @@ interface PhotoCurve {
   readonly points: Float64Array; readonly radii: Float64Array; readonly e0: number; readonly bow0: number;
 }
 
-const MAX_MAIN = 60, MIN_MAIN = 2.5, MAX_EDGE = 40, SQRT12 = Math.sqrt(12), BOW_SCALE = 0.16, CAUCHY_SCALE = 0.35;
+const MAX_MAIN = 60, MIN_MAIN = 2.5, MAX_EDGE = 40, SQRT12 = Math.sqrt(12), CAUCHY_SCALE = 0.35;
 const scratchUx = new Float64Array(64), scratchUy = new Float64Array(64);
 const bowOf = (e: number, qRms: number) => Math.sqrt(Math.max(0, e * e - qRms * qRms));
 
@@ -192,7 +192,7 @@ function traceCurves(soft: Float32Array, w: number, h: number, axis: 'horizontal
 
     const combined = members.flatMap(p => p.u.map((uu, idx) => ({ u: uu, v: p.v[idx]!, s: p.strength[idx]! }))).sort((a, b) => a.u - b.u);
     const span = combined[combined.length - 1]!.u - combined[0]!.u;
-    if (span < w / 3 || combined.length < Math.max(24, w * 0.22) || combined.length < span * 0.48) continue;
+    if (span < w * 0.16 || combined.length < Math.max(24, w * 0.11) || combined.length < span * 0.48) continue;
 
     const midU = (combined[0]!.u + combined[combined.length - 1]!.u) / 2;
     let sLeft = 0, nLeft = 0, sRight = 0, nRight = 0, sAll = 0;
@@ -240,26 +240,43 @@ function goldenMin(lo: number, hi: number, f: (x: number) => number, rounds = 18
   return fc <= fd && fc <= fMid ? { x: c, value: fc } : fd <= fc && fd <= fMid ? { x: d, value: fd } : { x: mid, value: fMid };
 }
 
-/** Rejects lone opposite-polarity pairs that can be one symmetric oval, vase or hourglass silhouette. */
-function hasOppositeSides(curves: readonly PhotoCurve[]): boolean {
-  const bands = (list: PhotoCurve[]) => {
-    const kept: PhotoCurve[] = [];
-    for (const c of list.sort((a, b) => a.crossPos - b.crossPos)) if (!kept.length || c.crossPos - kept[kept.length - 1]!.crossPos > 0.05) kept.push(c);
-    return kept;
-  };
-  const byAxis = (axis: 'horizontal' | 'vertical') => {
-    const neg = bands(curves.filter(c => c.axis === axis && c.side === -1)), pos = bands(curves.filter(c => c.axis === axis && c.side === 1));
-    return { neg, pos, ok: neg.length > 0 && pos.length > 0 && pos[pos.length - 1]!.crossPos - neg[0]!.crossPos >= 0.4 };
-  };
-  const h = byAxis('horizontal'), v = byAxis('vertical');
-  if (!h.ok && !v.ok) return false;
-  if (h.ok && v.ok) return true;
-  const active = h.ok ? h : v, other = h.ok ? v : h;
-  if (other.neg.length + other.pos.length > 0 || active.neg.length > 1 || active.pos.length > 1) return true;
-  const a = active.neg[0]!, b = active.pos[0]!;
-  if (a.sign !== -b.sign) return true;
-  if (Math.abs(a.crossPos + b.crossPos) < 0.12) return false;
-  return !(Math.max(Math.abs(a.crossPos), Math.abs(b.crossPos)) < 0.4 && Math.abs(a.innerLum - b.innerLum) < 35 && Math.abs(a.outerLum - b.outerLum) < 35);
+/** How many pixels its middle may stay off its ends for an edge to count for a bend, or which share of what it was. */
+const VOTE_REACH = 0.6, VOTE_SHARE = 0.16;
+/** Pixels the middle of an edge lies off its ends once Main is taken out: a parabola through all of it, so that grain evens out. */
+function bowAfter(curve: PhotoCurve, main: number): number {
+  if (!Number.isFinite(curveError(curve, main / 200, 0))) return Number.POSITIVE_INFINITY;
+  const n = curve.radii.length, dx = scratchUx[n - 1]! - scratchUx[0]!, dy = scratchUy[n - 1]! - scratchUy[0]!, length = Math.hypot(dx, dy);
+  const along: number[] = [], off: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const x = scratchUx[i]! - scratchUx[0]!, y = scratchUy[i]! - scratchUy[0]!;
+    along.push((x * dx + y * dy) / length); off.push((y * dx - x * dy) / length);
+  }
+  return Math.abs(fitQuadratic(along, off).a) * (length / 2) ** 2;
+}
+/** Pixels its middle moves off its ends for each unit of Main: long and far out, an edge says much; through the middle, nothing. */
+const pullOf = (curve: PhotoCurve, width: number, height: number): number =>
+  curve.crossPos * (curve.axis === 'horizontal' ? height : width) * (curve.span / 2) ** 2 * 4 / (width * width + height * height) / 200;
+
+/**
+ * The one bend that the straight edges of a scene ask for together. The rim of a plate or the side of a vase bows too,
+ * but asks for another bend at every place. Null where the edges ask for none, or for different ones.
+ */
+function voteForBend(curves: readonly PhotoCurve[], width: number, height: number, scale: number): { readonly main: number; readonly voters: PhotoCurve[] } | null {
+  const said = curves.map(curve => ({ curve, pull: Math.abs(pullOf(curve, width, height)) * 200 })).filter(({ pull }) => pull >= 4 * scale)
+    .map(one => ({ ...one, weight: Math.min(40 * scale, one.pull), reach: Math.max(VOTE_REACH * scale, VOTE_SHARE * bowAfter(one.curve, 0)) }));
+  const all = said.reduce((sum, { weight }) => sum + weight, 0);
+  const offBy = ({ curve, reach }: (typeof said)[number], main: number) => bowAfter(curve, main) / reach;
+  const votes = (main: number) => said.reduce((sum, one) => sum + one.weight * Math.max(0, 1 - offBy(one, main) ** 2), 0);
+  let best = 0, most = votes(0);
+  for (let main = -MAX_MAIN; main <= MAX_MAIN; main += 1) { const found = votes(main); if (found > most) { most = found; best = main; } }
+  if (Math.abs(best) < MIN_MAIN || most < 0.35 * all || most - votes(0) < 0.22 * all) return null;
+  const agree = said.filter(one => offBy(one, best) < 1), voters = agree.map(({ curve }) => curve);
+  // One of them long and far out: near the middle the ribs of a vase would do.
+  if (!agree.some(({ pull }) => pull >= 30 * scale)) return null;
+  const places = voters.map(({ axis, crossPos }) => (axis === 'horizontal' ? 2 : 0) + crossPos).sort((a, b) => a - b);
+  let apart = 0, last = -Infinity;
+  for (const place of places) if (place - last > 0.03) { apart += 1; last = place; }
+  return apart >= 3 ? { main: best, voters } : null;
 }
 
 function scoreCurves(curves: readonly PhotoCurve[], k1: number, k2: number, mode: 'cauchy' | 'rms' | 'bow'): number {
@@ -272,16 +289,6 @@ function scoreCurves(curves: readonly PhotoCurve[], k1: number, k2: number, mode
     den += c.span;
   }
   return den > 0 ? (mode === 'cauchy' ? num / den : Math.sqrt(num / den)) : Number.POSITIVE_INFINITY;
-}
-
-function supportFor(curves: readonly PhotoCurve[], main: number, edge: number, scale: number, maxErr = 0.65): PhotoCurve[] {
-  const k1 = main / 200, k2 = edge / 200;
-  if (!isValidWarp(k1, k2)) return [];
-  return curves.filter(c => {
-    if (c.side === 0 || c.bow0 < 0.18 * scale || main * c.side * c.quadA <= 0) return false;
-    const e = curveError(c, k1, k2), b = bowOf(e, c.qRms);
-    return e <= maxErr && b <= Math.max(0.26 * scale, c.bow0 * 0.48) && c.bow0 - b >= 0.12 * scale;
-  });
 }
 
 function contradictedSpan(curves: readonly PhotoCurve[], main: number, edge: number): number {
@@ -303,31 +310,15 @@ export function proposeAutoLensCorrection(sample: LensCorrectionSample): AutoLen
   ];
   if (curves.length < 2) return null;
 
-  let bestCoarse = 0, bestScore = 0;
-  for (let m = -MAX_MAIN; m <= MAX_MAIN; m += 2) {
-    if (Math.abs(m) < MIN_MAIN) continue;
-    const supporters = supportFor(curves, m, 0, scale, 0.72);
-    if (!hasOppositeSides(supporters)) continue;
-    let score = 0, span = 0;
-    for (const c of supporters) {
-      const b = bowOf(curveError(c, m / 200, 0), c.qRms);
-      score += c.span * (1 / (1 + (b / BOW_SCALE) ** 2)) * Math.min(1, (c.bow0 - b) / 0.35);
-      span += c.span;
-    }
-    const bad = contradictedSpan(curves, m, 0);
-    if (bad < span * 0.65 && score - bad * 0.6 > bestScore) { bestScore = score - bad * 0.6; bestCoarse = m; }
-  }
-  if (bestScore <= 0) return null;
-
-  const initial = supportFor(curves, bestCoarse, 0, scale, 0.72);
+  const vote = voteForBend(curves, width, height, scale);
+  if (!vote) return null;
+  const bestCoarse = vote.main, supporters = vote.voters;
   const mainOnly = goldenMin(
     Math.max(-MAX_MAIN, bestCoarse - 6), Math.min(MAX_MAIN, bestCoarse + 6),
-    m => (isValidWarp(m / 200, 0) ? scoreCurves(initial, m / 200, 0, 'cauchy') : Number.POSITIVE_INFINITY),
+    m => (isValidWarp(m / 200, 0) ? scoreCurves(supporters, m / 200, 0, 'cauchy') : Number.POSITIVE_INFINITY),
   ).x;
   if (Math.abs(mainOnly) < MIN_MAIN) return null;
 
-  const supporters = supportFor(curves, mainOnly, 0, scale);
-  if (!hasOppositeSides(supporters)) return null;
   const supporterSpan = supporters.reduce((sum, c) => sum + c.span, 0);
   if (contradictedSpan(curves, mainOnly, 0) >= supporterSpan * 0.65) return null;
 

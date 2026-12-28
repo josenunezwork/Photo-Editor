@@ -172,7 +172,7 @@ function loadPhoto(name: string, large: boolean, seed: number): RgbaImage {
   const fullPath = join(PHOTOS_DIR, `${name}.jpg`);
   assertAllowedPath(fullPath);
   const raw = loadHandImage(fullPath).photo;
-  const img: RgbaImage = { width: raw.width, height: raw.height, data: raw.data };
+  const img: RgbaImage = { width: raw.width, height: raw.height, data: new Uint8ClampedArray(raw.data) };
   return large ? enlargeTo24Mp(img, seed) : img;
 }
 

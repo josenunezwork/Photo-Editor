@@ -1,0 +1,89 @@
+import { useEffect, useRef, useState } from 'react';
+import { useModelQuestion } from '@/lib/shell/modelQuestion';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
+import type { Selection } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
+import { armTakeOutByClick, type TakeOutStage } from './armTakeOutByClick';
+import { useAskAreaFinderQuestion } from './area/askAreaFinderQuestion';
+
+const the = (thing: string | undefined): string => (thing ? `the ${thing}` : 'what should go');
+const COPY = {
+  click: (thing: string | undefined) => `Click ${the(thing)}.`,
+  clickRest: 'Click what is left of it.',
+  unclear: 'I can’t tell what stands there from what is around it. Click another part of it, or draw around it.',
+  looking: 'Looking at it…',
+  filling: 'Filling in what is behind it…',
+  refused: 'Nothing was changed. Click it again to try once more.',
+  asks: 'Answer the question over the photo first.',
+  asksFinder: 'Answer the question below first.',
+  taken: 'Filled in from around it. If you still see some of it, click that too.',
+  rest: 'Click What Is Left',
+  draw: 'Draw Around It',
+  cancel: 'Cancel',
+};
+
+/** One click's step. `left`: the things still to click before it. */
+interface TakenOut { readonly step: Command; readonly place: Selection; readonly left: readonly string[] }
+/** How far the clicks for one message have come. `next`: the thing the next click is for, or what is left of the last one; null while no click is waited for. */
+interface Progress { readonly left: readonly string[]; readonly taken: readonly TakenOut[]; readonly next: 'thing' | 'rest' | null }
+/** Ask draws a message anew when the photo has changed, and the clicks go on where they were. Only the newest message has any. */
+let latest: { readonly key: string; readonly progress: Progress } | null = null;
+
+export interface AskTakeOutByClickProps {
+  /** The message these clicks answer. */
+  readonly messageKey: string;
+  /** What the person named, in order; '' where only a click says what is meant. */
+  readonly things: readonly string[];
+  /** After a change, so that Ask reads the photo again. */
+  readonly onChanged?: () => void;
+}
+
+/** "Take the lamp out": Ask says "Click the lamp", and the click takes it out of the photo. */
+export function AskTakeOutByClick({ messageKey, things, onChanged }: AskTakeOutByClickProps) {
+  const actions = useCanvasActions();
+  const [progress, setProgress] = useState<Progress>(() => (latest?.key === messageKey ? latest.progress : { left: things, taken: [], next: 'thing' }));
+  const [stage, setStage] = useState<TakeOutStage>('aim');
+  const { left, taken, next } = progress, last = taken.at(-1) ?? null;
+  const isNewestStep = useEditorStore(state => last !== null && state.history.undoStack.at(-1) === last.step);
+  const changed = useRef(onChanged); changed.current = onChanged;
+  const go = (to: Progress) => { latest = { key: messageKey, progress: to }; setProgress(to); };
+  const goRef = useRef(go); goRef.current = go;
+  useEffect(() => {
+    if (next === null || !actions) return undefined;
+    setStage('aim');
+    const rests = () => goRef.current({ ...progress, next: null });
+    const release = armTakeOutByClick(actions, next === 'rest' ? last?.place ?? null : null, setStage, (step, place) => {
+      const open = next === 'rest' ? left : left.slice(1);
+      goRef.current({ left: open, taken: [...taken, { step, place, left }], next: open.length > 0 ? 'thing' : null });
+      changed.current?.();
+    }, rests);
+    if (!release) rests();
+    return release ?? undefined;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `last`, `left` and `taken` are parts of `progress`.
+  }, [actions, progress]);
+  // Taken back here or anywhere else: the thing is there again, and can be clicked again.
+  useEffect(() => (last ? useEditorStore.subscribe(({ history }, { history: earlier }) => {
+    if (history === earlier || earlier.undoStack.at(-1) !== last.step || history.redoStack.at(-1) !== last.step) return;
+    goRef.current({ left: last.left, taken: taken.slice(0, -1), next: null });
+    changed.current?.();
+  }) : undefined), [last, taken]);
+  const undo = () => { if (isNewestStep && !openTextEditRefusesUndo()) useEditorStore.getState().undo(); };
+  const asks = useModelQuestion()?.model === 'fill';
+  const asksFinder = useAskAreaFinderQuestion() === 'ask';
+  const waits = next !== null, busy = waits && (stage === 'looking' || stage === 'filling');
+  return <div className="grid min-w-0 gap-2" data-ask-take-out={waits ? stage : 'rests'}>
+    {waits ? <p role="status" className="text-[13px] leading-5 text-primary">
+      {stage === 'looking' ? (asksFinder ? COPY.asksFinder : COPY.looking) : stage === 'filling' ? (asks ? COPY.asks : COPY.filling) : stage === 'unclear' ? COPY.unclear : stage === 'refused' ? COPY.refused : next === 'rest' ? COPY.clickRest : COPY.click(left[0])}
+    </p> : isNewestStep ? <p role="status" className="text-[13px] leading-5 text-primary">{COPY.taken}</p> : null}
+    <div className="flex min-w-0 flex-wrap gap-2">
+      {waits && stage === 'unclear' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => useEditorStore.getState().setActiveTool('lasso')}>{COPY.draw}</button> : null}
+      {isNewestStep && !busy ? <button type="button" className={ASK_CONTROL_CLASS} onClick={undo}>{ASK_COPY.undoKeep}</button> : null}
+      {isNewestStep && next !== 'rest' && !busy ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => go({ ...progress, next: 'rest' })}>{COPY.rest}</button> : null}
+      {waits ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => go({ ...progress, next: null })}>{COPY.cancel}</button>
+        : !isNewestStep || left.length > 0 ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => go({ left: left.length > 0 ? left : things.slice(-1), taken: isNewestStep ? taken : [], next: 'thing' })}>{COPY.click(left[0] ?? things.at(-1)).slice(0, -1)}</button> : null}
+    </div>
+  </div>;
+}

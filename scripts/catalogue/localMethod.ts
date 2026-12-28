@@ -21,12 +21,14 @@ import { answerSmallPhoto, CATALOGUE_RELEASE_MIN_EDGE, finishSmallReleasePhoto, 
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import {
-  admitSuppliedOutline, methodRequiresSubject,
+  admitSuppliedOutline, methodRequiresSubject, PERSON_OUTLINE_ROUTE,
   type LocalMethodMarkEvidence,
 } from '@/lib/automation/generalImage/methodLocalSubject';
 import { buildLocalMethodMarkEvidence, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { resolveMethodSubject, type MethodSamPort, type SubjectAdmissionRecord } from '@/lib/automation/generalImage/methodLocalSam';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
+import { shownOutlineEvidence } from '@/lib/automation/project/jobs/shownOutlineEvidence';
+import type { ShownOutline } from '@/lib/library/shownOutlineStore';
 import { SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import {
@@ -52,6 +54,8 @@ export interface CatalogueSubjectSupport {
   readonly segmenter?: MethodSamPort;
   /** A directory of agent-supplied mattes, each named `<sha256 of the original file bytes>.png`. */
   readonly matteDirectory?: string;
+  /** The outline shown for one photo (`method show`), by the sha256 of the original file. It is judged as one shown in Review. */
+  readonly shown?: { readonly sourceSha256: string; readonly outline: ShownOutline };
   /** The on-device object model, used after the classical routes and any applicable SAM 3.1 attempt. */
   readonly objectModel?: LocalObjectModelPorts;
 }
@@ -121,6 +125,10 @@ export async function resolveCatalogueSubject(
   if (!methodRequiresSubject(artifact)) return null;
   if (subjectOverride !== undefined && !isProductSubjectPrompt(subjectOverride)) throw new Error('Invalid product noun override.');
 
+  if (support.shown?.sourceSha256 === originalByteDigest) {
+    const evidence = shownOutlineEvidence(source, await sha256Bytes(source.rgba), support.shown.outline), route = PERSON_OUTLINE_ROUTE;
+    return { evidence, record: { route, classicalReason: null, attempts: [{ route, reason: evidence.refusalReason ?? null }] } };
+  }
   if (support.matteDirectory) {
     const supplied = await suppliedMatte(support.matteDirectory, originalByteDigest, source.width, source.height);
     if (supplied) {

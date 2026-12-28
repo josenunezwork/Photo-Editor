@@ -48,7 +48,7 @@ export function reviewedPhotoIds(project: Pick<LibraryProject, 'id' | 'createdAt
  * Which photos a set request runs on. `runPreparation` drafts exactly these and Ask's scope line names exactly these:
  * both must call this, since a second copy of the rule is how the line would come to name photos the request skips.
  */
-export function resolveAskSetTargets({ words, onDevice, facts, via, remembered, override, only = null }: {
+export function resolveAskSetTargets({ words, onDevice, facts, via, remembered, override, only = null, excludeCurrentPhoto = false }: {
   /** The request runs wholly on this device, so its photos are numbered as the grid shows them. Engine work keeps project order. */
   readonly onDevice: boolean;
   readonly words: AskSetCompiledIntent['scope'];
@@ -57,6 +57,8 @@ export function resolveAskSetTargets({ words, onDevice, facts, via, remembered, 
   readonly remembered: AskSetRememberedScope | null;
   readonly override?: AskSetResolvedScope;
   readonly only?: AskSetExactPhotos | null;
+  /** Exclude the currently open photo (e.g., "now the others too", "make the others brighter"). */
+  readonly excludeCurrentPhoto?: boolean;
 }): AskSetTargets {
   const openDoc = useEditorStore.getState().document;
   const linkedProjectRefId = openDoc ? getProjectDocumentLink(openDoc.id)?.refId ?? null : null;
@@ -71,6 +73,7 @@ export function resolveAskSetTargets({ words, onDevice, facts, via, remembered, 
   const selectedIds = only ? new Set(only.refIds) : reviewed ? listed : project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
   const tabsState = useDocumentTabsStore.getState();
   const tabs = tabsState.tabs.flatMap(tab => {
+    if (excludeCurrentPhoto && tab.id === tabsState.activeTabId) return [];
     const doc = tab.id === tabsState.activeTabId ? openDoc : tab.session?.document;
     return doc ? [{ tabId: tab.id, name: tab.title, doc }] : [];
   });
@@ -104,6 +107,7 @@ export function resolveAskSetTargets({ words, onDevice, facts, via, remembered, 
 
   const covered = scope !== 'tabs' && project
     ? project.documents.filter(ref => ref.source.kind !== 'placeholder'
+      && !(excludeCurrentPhoto && linkedProjectRefId !== null && ref.id === linkedProjectRefId)
       && (only ? selectedIds.has(ref.id) : scope === 'project' || selectedIds.has(ref.id)))
     : [];
   const photos = onDevice && project ? inShownGridOrder(covered, shownGridPhotos(project.id)) : covered;

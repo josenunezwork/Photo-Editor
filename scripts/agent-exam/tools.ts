@@ -36,7 +36,7 @@ async function call(tool: string, input: Record<string, unknown>): Promise<unkno
   writeFileSync(`${name}.part`, JSON.stringify({ tool, input })); renameSync(`${name}.part`, `${name}.call.json`);
   while (!existsSync(answered)) await new Promise((later) => { setTimeout(later, 15); });
   const { text: said, jpeg, refused } = JSON.parse(readFileSync(answered, 'utf8')) as { text?: string; jpeg?: string; refused?: string };
-  if (jpeg) return { content: [{ type: 'image', data: jpeg, mimeType: 'image/jpeg' }] };
+  if (jpeg) return { content: [...(said ? [{ type: 'text', text: said }] : []), { type: 'image', data: jpeg, mimeType: 'image/jpeg' }] };
   return { content: [{ type: 'text', text: refused ?? said ?? '' }], ...(refused ? { isError: true } : {}) };
 }
 

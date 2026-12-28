@@ -31,6 +31,7 @@ import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { pictureChange, type PictureChange } from '@/automationRuntime/pictureChange';
+import { openToolStateSnapshot } from './openToolStateSnapshot';
 
 /**
  * The sole editor-mutation entry point for the browser bridge. Public methods
@@ -187,6 +188,7 @@ export class AutomationMutationExecutor {
     // may have changed while this command waited in the queue.
     const prepared = prepareEditorCommandExecution(this.deps.getEditorCommands(), request);
     const statusBefore = this.deps.getStatus();
+    const toolStateBefore = openToolStateSnapshot();
     let declined: string | undefined;
     const stopListening = useEditorStore.subscribe(({ documentByteAdmissionWarning: said }, { documentByteAdmissionWarning: before }) => {
       if (said && said !== before) declined = said.message.trim();
@@ -195,7 +197,9 @@ export class AutomationMutationExecutor {
     if (!prepared.descriptor) throw new Error('Editor command descriptor is unavailable.');
     const status = this.deps.getStatus();
     const documentChanged = status.document?.id !== statusBefore.document?.id
-      || status.document?.revision !== statusBefore.document?.revision;
+      || status.document?.revision !== statusBefore.document?.revision
+      || status.document?.width !== statusBefore.document?.width
+      || status.document?.height !== statusBefore.document?.height;
     const receipt = execution.result;
     const nothingDone = isNothingDone(receipt) && !documentChanged;
     if (prepared.parameters !== null && !nothingDone && !isReceiptBesideDocument(prepared.descriptor.sideEffect, receipt) && (!documentChanged
@@ -206,7 +210,8 @@ export class AutomationMutationExecutor {
       throw new EditorCommandRefusalError('run-result-unverified', prepared.descriptor.title + ' did not publish the requested document change.');
     }
     const openedUi = prepared.descriptor.requiresInput && prepared.parameters === null;
-    const changed = JSON.stringify(statusBefore) !== JSON.stringify(status);
+    const changed = JSON.stringify(statusBefore) !== JSON.stringify(status)
+      || toolStateBefore !== openToolStateSnapshot();
     const mutationExpected = prepared.descriptor.sideEffect === 'reversible-edit' || prepared.descriptor.sideEffect === 'destructive';
     const outcome: EditorCommandOutcomeV1 = openedUi ? 'opened-ui'
       : nothingDone ? 'unverified'

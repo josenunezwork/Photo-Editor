@@ -1,3 +1,4 @@
+import type { AskSetFrame, cutAskSetFrame } from './askSetFrame';
 import {
   analyseLightBackground,
   type LightBackgroundMask,
@@ -101,7 +102,8 @@ export type AskPreparationWorkerRequest =
   | AskPrepPersonPieceRequest
   | AskPrepSetTileAnalyzeRequest
   | AskPrepSetTileRenderRequest
-  | Readonly<{ id: number; kind: 'mark-removal'; source: BrandMarkRaster; target: MarkRemovalRequest; markedArea?: Uint8Array | null }>;
+  | Readonly<{ id: number; kind: 'mark-removal'; source: BrandMarkRaster; target: MarkRemovalRequest; markedArea?: Uint8Array | null }>
+  | Readonly<{ id: number; kind: 'set-frame'; rgba: Uint8Array; size: Readonly<{ width: number; height: number }>; frame: AskSetFrame }>;
 
 export interface AskPrepPhotoStatisticsResponse {
   readonly id: number;
@@ -184,6 +186,7 @@ export type AskPreparationWorkerResponse =
   | AskPrepSetTileAnalyzeResponse
   | AskPrepSetTileRenderResponse
   | Readonly<{ id: number; ok: true; kind: 'mark-removal'; patch: MarkRemovalPatch | null }>
+  | Readonly<{ id: number; ok: true; kind: 'set-frame'; cut: ReturnType<typeof cutAskSetFrame> }>
   | AskPrepErrorResponse;
 
 const ALPHA8_TO_UNIT_FLOAT = new Float32Array(256);
@@ -345,6 +348,11 @@ export async function executeAskPreparationRequest(
       const pieces = cutPersonPiece(request.photo, request.view, request.wish);
       return { response: { id: request.id, ok: true, kind: request.kind, pieces }, transfer: [pieces.piece, pieces.keepOut].flatMap(one => one?.buffer instanceof ArrayBuffer ? [one.buffer] : []) };
     }
+    if (request.kind === 'set-frame') {
+      const cut = (await import('./askSetFrame')).cutAskSetFrame(request.rgba, request.size, request.frame);
+      return { response: { id: request.id, ok: true, kind: request.kind, cut }, transfer: cut.data.buffer instanceof ArrayBuffer ? [cut.data.buffer] : [] };
+    }
+
     if (request.kind === 'mark-removal') {
       const { prepareMarkRemovalPatch } = await import('@/lib/automation/agent/creativePartner/markRemovalPatch');
       const patch = prepareMarkRemovalPatch(request.source, request.target, request.markedArea ?? null);

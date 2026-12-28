@@ -6,7 +6,7 @@ import { revealAllOperation } from '@/lib/document/pastEdgesFrame';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { canApplyCropTip, documentHasMaskIncompatibleWithTip, proposeStraightenForDocument } from '@/tools/cropGeometry';
-import { sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
+import { printKeepsItsShape, sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CanvasInteractionResult } from '@/ui/canvas/hooks/canvasInteractionPorts';
 import type { CanvasInteraction, RectInteraction } from '@/ui/canvas/hooks/interactionTypes';
@@ -134,7 +134,7 @@ export function CropActionStripSeat({
             setInteraction(original);
             dirtyRef.current = true;
           }
-          const [{ proposeSureStraighten, straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE }, { proposeSureAutoLevel }, { findPrintOnBed, frameInPrint, PRINT_SAMPLE_EDGE }]
+          const [{ straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE }, { proposeSureAutoLevel }, { findPrintOnBed, frameInPrint, PRINT_SAMPLE_EDGE }]
             = await Promise.all([import('@/tools/sureStraighten'), import('@/tools/surePerspective'), import('@/tools/printOnBed')]);
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
           const look = <Found,>(edge: number, find: (sample: ReadbackPixels) => Found | null) => proposeStraightenForDocument(source, shown => {
@@ -148,18 +148,16 @@ export function CropActionStripSeat({
           // The sample comes back empty where the graphics card had no room, which says nothing about the photo.
           if (!proposal && graphicsMemoryJustRefused()) throw new Error('No graphics memory to read the photo.');
           if (!proposal) return 'unsure';
-          let angle = straightenTenths(proposal.angle) * Math.PI / 1800;
+          const angle = straightenTenths(proposal.angle) * Math.PI / 1800;
           let tip = straightenTenths(proposal.tip) * Math.PI / 1800;
-          if (tip !== 0 && !canApplyCropTip(source, angle, tip)) {
-            const roll = look(SURE_STRAIGHTEN_SAMPLE_EDGE, proposeSureStraighten);
-            if (!roll) return 'unsure';
-            angle = straightenTenths(roll.angle) * Math.PI / 1800;
-            tip = 0;
-          }
+          if (tip !== 0 && !canApplyCropTip(source, angle, tip)) tip = 0;
           // A frame that the person has drawn stays as it is.
           const framed = print !== null && cropFrameAtRest({ ...original, angle: 0, tip: undefined }, source);
-          const rect = framed ? frameInPrint(print, source, angle, sessionCropRatio(useEditorStore.getState().toolOptions.cropAspectRatio, source)) : original.rect;
+          const { toolOptions: { cropAspectRatio }, updateToolOptions } = useEditorStore.getState();
+          const ownShape = framed && printKeepsItsShape(cropAspectRatio);
+          const rect = framed ? frameInPrint(print, source, angle, ownShape ? null : sessionCropRatio(cropAspectRatio, source)) : original.rect;
           setInteraction(current => current === original ? { ...original, angle, tip: tip || undefined, rect } : current);
+          if (ownShape) updateToolOptions({ cropAspectRatio: 'free' });
           return framed ? 'framed' : tip !== 0 ? 'upright' : angle === 0 ? 'level' : 'turned';
         }}
         onWholePhoto={() => {

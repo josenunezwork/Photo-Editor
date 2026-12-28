@@ -39,9 +39,11 @@ export function useDeferredAskSet(options: {
 }) {
   const controllerRef = useRef<Controller | null>(null);
   const [request, setRequest] = useState<AskSetRequest | null>(null);
-  // `open`: a set is live, and Ask's words go to it. `onGrid`: it paints on the project grid, so its panel review stands aside.
-  const [{ open, onGrid }, setState] = useState({ open: false, onGrid: false });
-  const onOpenChange = useCallback((next: boolean, nextOnGrid: boolean) => { setState({ open: next, onGrid: next && nextOnGrid }); }, []);
+  // `open`: a set is live, and Ask's words go to it. `onGrid`: it paints on the project grid, so its panel review stands aside. `settled`: every draft was kept and no work remains.
+  const [{ open, onGrid, settled }, setState] = useState({ open: false, onGrid: false, settled: false });
+  const onOpenChange = useCallback((next: boolean, nextOnGrid: boolean, nextSettled = false) => {
+    setState({ open: next, onGrid: next && nextOnGrid, settled: next && nextSettled });
+  }, []);
   const [scopeLabel, setScopeLabel] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ status: string; preparing: boolean } | null>(null);
   const onStatusChange = useCallback((status: string, preparing: boolean) => { setProgress({ status, preparing }); }, []);
@@ -50,7 +52,7 @@ export function useDeferredAskSet(options: {
   const [sample, setSample] = useState<AskSetSampleView | null>(null);
   /** `firstOnly` drafts one photo of the set, which `finishSample` then carries to the rest. */
   const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean) => {
-    setState({ open: true, onGrid: false });
+    setState({ open: true, onGrid: false, settled: false });
     setProgress(null);
     setScopeLabel(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply, ...(firstOnly ? { firstOnly } : {}) }));
@@ -60,24 +62,24 @@ export function useDeferredAskSet(options: {
    * approval. Resolves false when the press started nothing (the set says why), so the offer can be pressed again.
    */
   const repeatKeptFix = useCallback((plan: AskProjectRepeatPlan, onReply?: AskSetReplyHandler) => new Promise<boolean>(settle => {
-    setState({ open: true, onGrid: false });
+    setState({ open: true, onGrid: false, settled: false });
     setProgress(null);
     setScopeLabel(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, repeat: plan, settle, ...(onReply ? { onReply } : {}) }));
     // Set code that cannot load starts nothing: the surface's boundary says so, and the offer comes back.
-    loadRuntime().catch(() => { setState({ open: false, onGrid: false }); settle(false); });
+    loadRuntime().catch(() => { setState({ open: false, onGrid: false, settled: false }); settle(false); });
   }), []);
-  const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void) =>
-    controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);
+  const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void, singlePhotoOpen = false) =>
+    controllerRef.current?.handleFollowUp(text, onAccepted, singlePhotoOpen) ?? false, []);
   const bind = useCallback((controller: Controller | null) => { controllerRef.current = controller; }, []);
   // Until a first request loads the controller nothing is remembered, so a plain request follows the selection.
   const rememberedScope = useCallback(() => controllerRef.current?.rememberedScope() ?? null, []);
   const forgetScope = useCallback(() => { controllerRef.current?.forgetScope(); }, []);
-  const takesWords = useCallback((text: string) => controllerRef.current?.takesWords(text) ?? false, []);
+  const takesWords = useCallback((text: string, singlePhotoOpen = false) => controllerRef.current?.takesWords(text, singlePhotoOpen) ?? false, []);
   const draftCounts = useCallback(() => controllerRef.current?.draftCounts() ?? { drafts: 0, kept: 0 }, []);
   const finishSample = useCallback(() => { controllerRef.current?.finishSample(); }, []);
   return {
-    askSet: { view: { open, onGrid }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
+    askSet: { view: { open, onGrid, settled }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
       sample, ranOnDevice, takesWords, draftCounts, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
     surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} onSampleChange={setSample} onRanOnDeviceChange={setRanOnDevice} /></Suspense> : null,
   };

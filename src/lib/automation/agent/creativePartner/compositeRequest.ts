@@ -1,3 +1,5 @@
+import { readPlacedWish } from '@/lib/command/steps/plainWish';
+
 // On-device Ask adjusts global or masked tone and colour and can synthesize grounded floor/contact
 // shadows under isolated products; scene-compositing requests (matching elements to a scene,
 // casting directional wall/scene shadows, or blending/defringing cut-out edges) need the image
@@ -52,6 +54,8 @@ export function isCompositeIntegrationRequestV1(text: string): boolean {
   const cleaned = text.trim().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ');
   if (!cleaned || cleaned.length > 2000) return false;
   if (GROUNDED_PRODUCT_SHADOW_RE.test(cleaned)) return false;
+  // "Make the shadow under the chair brighter": that shadow is there already.
+  if (cleaned.split(', ').every(part => readPlacedWish(part) !== null)) return false;
   const hasShadowComposite = COMPOSITE_SHADOW_ACTION_RE.test(cleaned)
     || (COMPOSITE_SHADOW_PLACEMENT_RE.test(cleaned) && !TONE_SHADOW_EDIT_RE.test(cleaned));
   return COMPOSITE_MATCH_RE.test(cleaned)

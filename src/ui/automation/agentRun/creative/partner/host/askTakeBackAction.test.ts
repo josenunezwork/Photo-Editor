@@ -122,6 +122,18 @@ describe('askTakeBackAction', () => {
     expect(store().history.undoStack).toHaveLength(0);
   });
 
+  it('leaves "too much" after an offered button to the button when it has an amount, said in figures or in words', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    const after = (words: string) => runAskTakeBackAction({
+      text: 'way too much, bring it back a bit', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false,
+      lastPressed: { id: 'editor.filter.brightness-contrast', title: 'Brightness-Contrast', group: 'Filter', words, offeredUnder: 'message' },
+    });
+    expect(after('a third brighter')).toBeNull();
+    expect(after('brightness 33%')).toBeNull();
+    expect(after('flip it')).toMatchObject({ kind: 'plain-reply' });
+  });
+
   it('delegates live Ask/Engine Keep take-back through keptUndo.undoOutcome and never falsely claims Undo on a spilled refusal', () => {
     store().setDocument(createBlankDocument(40, 30, 'Photo'));
     store().clearHistory();

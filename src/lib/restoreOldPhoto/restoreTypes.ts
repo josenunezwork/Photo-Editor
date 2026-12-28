@@ -94,6 +94,7 @@ export interface SmallPictures {
   readonly lines: RestoreImage | null;
   readonly faintLines: RestoreImage | null;
   readonly torn: RestoreImage | null;
+  readonly stainRims: RestoreImage | null;
 }
 
 /**
@@ -113,6 +114,8 @@ export interface OldPhoto {
   readonly faintLines: readonly Patch[];
   readonly torn: readonly Patch[];
   readonly stains: readonly Stain[];
+  /** The line along the outline of a water stain, filled under the adjustment that lifts it. */
+  readonly stainRims: readonly Patch[];
   readonly contrast: ContrastParams | null;
   readonly faded: FadedColorParams | null;
   readonly yellowing: YellowingParams | null;

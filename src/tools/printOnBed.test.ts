@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { rotatePointAround } from '@/lib/layer/layerTransform';
 import type { PointShape } from '@/model/Selection';
+import { printKeepsItsShape } from './cropSession';
 import { findPrintOnBed, frameInPrint } from './printOnBed';
 
 const SIZE = { width: 640, height: 448 };
@@ -42,6 +43,8 @@ describe('a print on a scanner bed', () => {
       expect(Math.abs(corner.x)).toBeLessThan(230);
       expect(Math.abs(corner.y)).toBeLessThan(150);
     }
+    // A print of another shape than the glass keeps its sides, unless a shape was chosen.
+    expect([printKeepsItsShape('original'), printKeepsItsShape('1:1')]).toEqual([true, false]);
     const square = frameInPrint(print, SIZE, -print.lean, 1);
     expect([square.w, square.h]).toEqual([frame.h, frame.h]);
   });
