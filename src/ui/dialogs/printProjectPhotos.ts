@@ -1,3 +1,4 @@
+import { openDocumentTabs } from '@/lib/document/documentTabLabels';
 import type { PrintPhotoItem } from '@/lib/export/printPlan';
 import { runPrintWorker } from '@/lib/export/printRenderClient';
 import { isLibraryThumbnailReference, storedThumbnailMimeType } from '@/lib/library/documentThumbnailStore';
@@ -6,8 +7,10 @@ import { isAnyLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 export interface OpenProjectLinkRef { readonly projectId: string; readonly refId: string; readonly projectCreatedAt?: number; }
 export interface PrintableProjectContext {
@@ -40,6 +43,46 @@ export function resolvePrintableProjectContext(openDocLink?: OpenProjectLinkRef 
 
 export const projectRefsToPrintItems = (refs: readonly LibraryDocumentRef[]): readonly PrintPhotoItem[] =>
   refs.map((r) => ({ id: r.id, name: r.title, widthPx: Math.max(1, r.width), heightPx: Math.max(1, r.height) }));
+
+export interface OpenTabPrintEntry {
+  readonly item: PrintPhotoItem;
+  readonly tabId: string;
+  readonly documentId: string;
+  readonly preview: string | null;
+}
+
+/** Every open document tab in strip order, ready for multi-page Print and Save PDF. */
+export function openTabPrintEntries(): readonly OpenTabPrintEntry[] {
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const activeDoc = useEditorStore.getState().document;
+  const tabById = new Map(tabs.map((tab) => [tab.id, tab] as const));
+  return openDocumentTabs(tabs, activeTabId, activeDoc).map(({ document, tabId, title }) => {
+    const tab = tabById.get(tabId);
+    const preview = tab?.preview && (tab.previewRevision === undefined || tab.previewRevision === document.revision) ? tab.preview : null;
+    return {
+      tabId,
+      documentId: document.id,
+      preview,
+      item: { id: document.id, name: title, widthPx: Math.max(1, document.width), heightPx: Math.max(1, document.height) },
+    };
+  });
+}
+
+/** Reads an inactive open tab's composited picture at the requested print/preview cap, honoring Cancel. */
+export async function resolveOpenTabPhotoBlob(
+  tabId: string,
+  actions: CanvasActions | null,
+  options: { readonly maxEdge?: number; readonly format?: 'png' | 'jpeg'; readonly quality?: number; readonly signal?: AbortSignal } = {},
+): Promise<Blob | null> {
+  if (!actions?.photoLayouts || options.signal?.aborted) return null;
+  const read = await actions.photoLayouts.readPhotos([tabId], options.signal, {
+    ...(options.maxEdge !== undefined ? { maxEdge: options.maxEdge } : {}),
+    ...(options.format !== undefined ? { format: options.format } : {}),
+    ...(options.quality !== undefined ? { quality: options.quality } : {}),
+  });
+  if (options.signal?.aborted) return null;
+  return read.files[0] ?? null;
+}
 
 /** Decodes a local `data:` URL in memory (zero network). */
 export function dataUrlToBlob(dataUrl: string): Blob | null {

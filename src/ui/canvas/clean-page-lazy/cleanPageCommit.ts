@@ -12,7 +12,7 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { addLayer, type Document as EditorDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createId, createRasterLayer } from '@/model/Layer';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import {
   commitWithPixels, dropPixels, freeLayerName, installPixels, noRoomFor, type KeptPixels,
@@ -66,8 +66,10 @@ export async function readOpenDocumentRgba(
  */
 function withPage(document: EditorDocument, { width, height }: RgbaImage) {
   const offset = { x: Math.round((document.width - width) / 2), y: Math.round((document.height - height) / 2) };
-  const layer = createRasterLayer({ name: freeLayerName(document, COPY.layerBaseName), width, height, offset, aiMade: aiMadeIn(document) });
-  const laid = addLayer(document, layer);
+  const layer = createRasterLayer({ id: createId('cleaned-page'), name: freeLayerName(document, COPY.layerBaseName), width, height, offset, aiMade: aiMadeIn(document) });
+  // Hide the raw tilted layers underneath so moving the cleaned page does not reveal the desk photo and destructive redaction can identify them.
+  const hidden = { ...document, layers: document.layers.map((existing) => (existing.visible ? { ...existing, visible: false } : existing)) };
+  const laid = addLayer(hidden, layer);
   const crop = planDocumentGeometry(laid, { kind: 'crop', ...offset, width, height, pastEdges: true });
   const plan = crop.kind === 'planned' && planDocumentGeometryResources(crop).beforePlan.length === 0 ? crop : null;
   const cropped = plan && materializeDocumentGeometryPlan(plan, laid);

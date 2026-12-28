@@ -74,7 +74,7 @@ describe('photosAsFiles', () => {
     const result = await photosAsFiles(ports, ['tab-1'], controller.signal);
 
     expect(flushPendingRasterCommitMock).toHaveBeenCalledTimes(1);
-    expect(readCompositePixelsSrgbAsync).toHaveBeenCalledWith(doc);
+    expect(readCompositePixelsSrgbAsync).toHaveBeenCalledWith(doc, controller.signal);
     expect(encodePixelsToBlobMock).toHaveBeenCalledWith(pixels, { format: 'png' }, true, controller.signal);
     expect(result.missed).toEqual([]);
     expect(result.files).toHaveLength(1);
@@ -101,5 +101,31 @@ describe('photosAsFiles', () => {
 
     expect(encodePixelsToBlobMock).not.toHaveBeenCalled();
     expect(result).toEqual({ files: [], missed: [] });
+  });
+
+  it('downscales oversized inactive tabs via captureCompositeSampleAsync when maxEdge and jpeg are requested', async () => {
+    const largeLayer = createRasterLayer({ name: 'Big', width: 4000, height: 3000 });
+    const largeDoc = createDocument({ name: 'Big', width: 4000, height: 3000, layers: [largeLayer], activeLayerId: largeLayer.id });
+    useDocumentTabsStore.setState({ activeTabId: 'tab-other', tabs: [makeTab('tab-big', largeDoc)] });
+    useEditorStore.setState({ document: makeDoc('Active') });
+
+    const samplePixels = { width: 1200, height: 900, data: new Uint8Array(1200 * 900 * 4) };
+    const captureCompositeSampleAsync = vi.fn(async () => samplePixels);
+    const readCompositePixelsSrgbAsync = vi.fn();
+    const ports: OtherPhotoPorts = {
+      readRenderer: () => ({ captureCompositeSampleAsync, readCompositePixelsSrgbAsync } as unknown as Compositor),
+      isChangingTab: () => false,
+      refreshTabBytes: async () => undefined,
+    };
+    const controller = new AbortController();
+
+    const result = await photosAsFiles(ports, ['tab-big'], controller.signal, { maxEdge: 1200, format: 'jpeg', quality: 0.98 });
+
+    expect(captureCompositeSampleAsync).toHaveBeenCalledWith(largeDoc, 1200, controller.signal, undefined, true);
+    expect(readCompositePixelsSrgbAsync).not.toHaveBeenCalled();
+    expect(encodePixelsToBlobMock).toHaveBeenCalledWith(samplePixels, { format: 'jpeg', quality: 0.98, matte: [255, 255, 255] }, true, controller.signal);
+    expect(result.files).toHaveLength(1);
+    expect(result.files[0]!.name).toBe('Big.jpg');
+    expect(result.files[0]!.type).toBe('image/jpeg');
   });
 });
