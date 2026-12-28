@@ -32,6 +32,8 @@ export interface PhotoStatistics {
   readonly draftBendsTones?: boolean;
   /** Haze whose color the person has named: what it adds to red, green and blue, in linear light. */
   readonly coloredVeil?: readonly [red: number, green: number, blue: number];
+  /** Beside it: how much of their light the brightest things keep once that color goes. */
+  readonly keepsLight?: number;
   /** The open draft already lights the side that lay in shade. */
   readonly draftLightsSide?: boolean;
   /** A large white ground runs out of the frame, and no drawing is left in it: it is meant to be white. Only for whole photos. */

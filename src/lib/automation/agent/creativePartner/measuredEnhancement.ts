@@ -88,9 +88,8 @@ function ownBlacks([red, green, blue]: readonly [number, number, number]): Reado
 const LEAST_VEIL = 0.02, MOST_VEIL = 0.265;
 /** Takes the veil away and lets the brightest things be white again. A photo with nothing near white in it is stretched only so far. */
 function withoutVeil(stats: PhotoStatistics, veil: number, middle = 0): Extract<CreativeAssignmentOperationValueV1, { kind: 'curves' }> {
-  // The white balance that follows takes a part of the lamp's brightest channel away again, so white is looked for a little lower.
-  const lightest = stats.coloredVeil && stats.brightColor ? stats.highlightChannel / Math.sqrt(Math.max(1, ...stats.brightColor)) : stats.highlightChannel;
-  const white = Math.max(0.69, Math.min(1, linear(lightest) / 0.92));
+  // The white balance that follows takes light away. Half of it is given back here; with all of it the lamp's brightest channel is cut off.
+  const white = Math.max(0.69, Math.min(1, linear(stats.highlightChannel * Math.sqrt(stats.keepsLight ?? 1)) / 0.92));
   return { kind: 'curves', blackPermille: Math.round(veil * -1000) || 0, toePermille: Math.round(middle * 0.7), midPermille: middle,
     shoulderPermille: Math.round(middle * 0.6), whitePermille: Math.round((1 - white) * 1000) };
 }
@@ -123,7 +122,7 @@ export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish):
   if (wish === 'vitality' && stats.brightColor && !stats.draftBendsTones) {
     const own = stats.coloredVeil, veil = own ? own[1] : veilOf(stats, MOST_VEIL);
     // Haze leaves the colors duller than its light alone explains.
-    if (own || veil >= LEAST_VEIL) return [{ ...withoutVeil(stats, veil), ...(own ? ownBlacks(own) : {}) }, ...((stats.meanChroma ?? 0) > 0.015 ? [{ kind: 'vibrance', vibrancePermille: 60, saturationPermille: 0 } as const] : [])];
+    if (own || veil >= LEAST_VEIL) return [{ ...withoutVeil(stats, veil), ...(own ? ownBlacks(own) : {}) }, ...(!own && (stats.meanChroma ?? 0) > 0.015 ? [{ kind: 'vibrance', vibrancePermille: 60, saturationPermille: 0 } as const] : [])];
   }
   const studio = isStudioLightBackground(stats);
   const range = linearToSrgbUnit(stats.highLuminance) - linearToSrgbUnit(stats.lowLuminance);

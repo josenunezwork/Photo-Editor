@@ -44,12 +44,13 @@ export function withoutCast(brightest: number, light: Light): number {
 export function besideOtherFaults(stats: PhotoStatistics, own: string, words: readonly string[]): PhotoStatistics {
   const fault = faultIn(own), others = words.filter(word => word !== own);
   if (!stats.lightColor || !fault) return stats;
-  const named = others.map(readColourCastRequest).find(cast => cast !== null) ?? null;
+  const named = [...words, own].map(readColourCastRequest).find(cast => cast !== null) ?? null;
   const cast: LightCast | null = named === 'orange' ? 'yellow' : named === 'yellow' || named === 'blue' || named === 'green' ? named : null;
   if (fault === 'bright') return named ? { ...stats, faultEvidence: undefined } : stats;
   const isHazy = fault === 'haze' || others.some(word => faultIn(word) === 'haze');
   // Haze in the light of a lamp has its color, and adds more of it to one channel than to another.
-  const veil = isHazy && (named ?? readColourCastRequest(own)) ? coloredVeilOf(stats) : null, hazy = veil ? { ...stats, coloredVeil: veil } : stats;
+  const veil = isHazy && named ? coloredVeilOf(stats) : null, veiled = veil ? { ...stats, coloredVeil: veil } : stats;
+  const hazy = veil ? { ...veiled, keepsLight: withoutCast(1, cast && colorOfLight(veiled, cast) || stats.lightColor) } : stats;
   if (fault === 'haze') return hazy;
   const clear = isHazy ? withoutHaze(hazy) : stats;
   if (fault === 'cast') return others.some(word => faultIn(word) === 'bright') ? { ...clear, safeHighlightByte: 0, safeRedHighlightByte: 0, safeBlueHighlightByte: 0 } : clear;

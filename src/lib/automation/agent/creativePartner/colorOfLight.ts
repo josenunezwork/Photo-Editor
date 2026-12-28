@@ -19,7 +19,7 @@ const LINE: Readonly<Record<LightCast, Light>> = { yellow: [0.36, -1], blue: [-0
 /** Most things are warm and hide a part of the shade they stand in, so who sees blue sees at least this much of it. */
 const LEAST_BLUE = 0.06;
 /** How much more than the things the haze is heard; and about how light is encoded. */
-const HAZE_HEARD = 0.7, GAMMA = 2.3;
+const HAZE_HEARD = 0.9, GAMMA = 2.3;
 /** The lightest things say what color the light has, for they are seldom painted; the edges are heard where those may be. */
 const LIGHTEST_HEARD = 0.75, LIGHTEST_HEARD_GREEN = 0.9;
 
