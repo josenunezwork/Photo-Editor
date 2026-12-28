@@ -86,7 +86,7 @@ it('reads a glint from the product, never from a strip of paper along its rim', 
 
 it('believes in tinted light where a product shows nothing only while two others show it and none a colored paper', () => {
   const product = (glint: Rgb) => ({ spots: new Uint8Array(360), outline: Uint8Array.from({ length: 120 }, (_, i) => 100 + glint[0] % 7 * (i % 9)), reach: 0.4, x: 0.5, y: 0.5 });
-  const photo = (backdrop: Rgb, glint: Rgb, i: number): ConsistencyPhoto => ({ refId: `p${i}`, sourceKey: `k${i}`, measurement: { width: 1500, height: 1500, kind: 'plain', backdrop, uneven: 0, mean: 0.8, highlight: 0.94, shadow: 0.1, neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: product(glint), glint } });
+  const photo = (backdrop: Rgb, glint: Rgb, i: number): ConsistencyPhoto => ({ refId: `p${i}`, sourceKey: `k${i}`, measurement: { width: 1500, height: 1500, kind: 'plain', backdrop, uneven: 0, mean: 0.8, highlight: 0.94, shadow: 0.1, neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: product(glint), glint, lights: glint, text: false } });
   const kinds = (...glints: Rgb[]) => {
     const papers: Rgb[] = [[240, 240, 240], [240, 240, 240], [252, 240, 222], [228, 240, 252], [251, 240, 224]];
     const plan = (matchSet(papers.map((paper, i) => photo(paper, glints[i]!, i)), { kind: 'set' }, new Set(['light', 'background']), 'x', 'x') as SetMatch).intent.photoOperations!;
