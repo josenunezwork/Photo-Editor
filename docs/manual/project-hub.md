@@ -104,7 +104,8 @@ listed photo to open it ready to mend and step through the rest with **Save & Ne
 **Check Consistency** measures background, light, size, position and shape, and names the photos that differ from the rest
 of the set. For each you can say **Fine, Leave It** or **Draft the Fix**. **Match All** drafts light, tint, background and size
 for the whole set at once, and leaves the products' own colors alone. In Ask, "make them all look the same" does it too, and
-"match them to the first photo" follows one photo.
+"match them to the first photo" follows one photo. A pale thing never gets so much light that it turns plain white: its background is
+changed instead, or the photo stays a little darker and the answer names it.
 
 ## Pick the best photos
 
