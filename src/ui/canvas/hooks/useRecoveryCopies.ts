@@ -4,20 +4,16 @@ import type { Compositor } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { reportLateRecoveryCopies } from '@/lib/platform/autosaveStatus';
-import { recoveryCopyIsStored } from '@/lib/platform/lazySessionRecovery';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import type { Document } from '@/model/Document';
-import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, useEditorStore } from '@/state/editorStore';
+import { hasActiveMaskPropertiesDraft, useEditorStore } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
-import { contextCheckpointDeferMs, contextRestoreStoreBusy } from '../contextRestorePlan';
-import { reportLostMasks } from '../missingLayerMasks';
-import { checkpointPixels, RecoveryCopyWaits, writeRecoveryCheckpointTabs } from '../recoveryCheckpointWriter';
-import { createRecoveryCopySchedule, type UnstoredPhoto } from '../recoveryCopySchedule';
-import { recoveryProjectLinkCopy } from '../recoveryProjectLink';
+import { contextCheckpointDeferMs, contextRestoreStoreBusy } from '@/ui/canvas/contextRestorePlan';
+import { reportLostMasks } from '@/ui/canvas/missingLayerMasks';
+import { checkpointPixels, copiedState, copyHoldsPhoto, RecoveryCopyWaits, writeRecoveryCheckpointTabs } from '@/ui/canvas/recoveryCheckpointWriter';
+import { createRecoveryCopySchedule, type UnstoredPhoto } from '@/ui/canvas/recoveryCopySchedule';
 import { graphicsCaughtUp } from './graphicsCaughtUp';
 
 interface RecoveryCopyPorts {
@@ -37,11 +33,6 @@ interface RecoveryCopyPorts {
   readonly onTabsSaved: (tabIds: string[]) => void;
   readonly showToast: ShowNotification;
 }
-
-const storedNow = (tabId: string, document: Document): boolean => recoveryCopyIsStored(
-  tabId, document, (captured) => recoveryCopyHoldsDocument(document, captured),
-  useEditorStore.getState().savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS, recoveryProjectLinkCopy(getProjectDocumentLink(document.id)),
-);
 
 /** Keeps a copy of every changed photo on this device, and knows which photos have one. */
 export function useRecoveryCopies(ports: RecoveryCopyPorts) {
@@ -76,7 +67,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
           onTabSaved: (tabId) => { saved.push(tabId); },
           onTabStored: (tabId) => { stored.add(tabId); },
           mustGiveWay: () => tabTransitionRef.current,
-          takePicture: async (tab, document) => (await import('../snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, document),
+          takePicture: async (tab, document) => (await import('@/ui/canvas/snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, document),
           prepareDocument: async (document) => {
             visit = await paging.acquireDocumentResourceVisit(compositor);
             if (!port.rendererIsWhole()) throw new RecoveryCopyWaits();
@@ -111,8 +102,8 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
         const isLive = inFront && !tabTransitionRef.current;
         const document = isLive ? live.document : tab.session?.document;
         const dirty = isLive ? live.dirty : tab.session?.dirty;
-        if (!document || !(dirty || recoveryCopyIsHeld(tab.id)) || storedNow(tab.id, document)) return [];
-        return [{ tabId: tab.id, inFront, state: [document, live.savedSelections[document.id], getProjectDocumentLink(document.id)] }];
+        if (!document || !(dirty || recoveryCopyIsHeld(tab.id)) || copyHoldsPhoto(tab.id, document)) return [];
+        return [{ tabId: tab.id, inFront, state: copiedState(document) }];
       });
     };
     const schedule = createRecoveryCopySchedule({
@@ -156,7 +147,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
   }, [writeCopies]);
 
   /** Whether a copy on this device holds this photo as it is now. */
-  const isStored = useCallback((tabId: string, document: Document | null | undefined): boolean => !!document && storedNow(tabId, document), []);
+  const isStored = useCallback((tabId: string, document: Document | null | undefined): boolean => !!document && copyHoldsPhoto(tabId, document), []);
 
   return { writeCopies, isStored };
 }

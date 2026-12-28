@@ -5,13 +5,13 @@ import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import {
-  clearRecoverySession, confirmUnchangedRecoveryCheckpoint, keepRecoveryPicture, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
+  clearRecoverySession, confirmUnchangedRecoveryCheckpoint, keepRecoveryPicture, recoveryCopyIsStored, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
   type TiledRecoverySaveStatus,
 } from '@/lib/platform/lazySessionRecovery';
 import { storedAdjustmentAreas } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
-import { useEditorStore } from '@/state/editorStore';
+import { recoveryCopyHoldsDocument, useEditorStore } from '@/state/editorStore';
 import { viewportToSave } from '@/state/slices/viewportSlice';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { settleMissingMasks, type LayerMaskStore, type SettledMasks } from './missingLayerMasks';
@@ -64,6 +64,15 @@ export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMa
 
 type ReadSession = (id: string) => DocumentTabSession['session'];
 
+const savedSelectionsOf = (document: Document) => useEditorStore.getState().savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
+
+/** All that a copy of this photo holds. Every link change replaces the entry, so each part can be compared by identity. */
+export const copiedState = (document: Document): readonly unknown[] => [document, savedSelectionsOf(document), getProjectDocumentLink(document.id)];
+
+/** Whether a copy on this device, or a save, holds this photo as it is now. */
+export const copyHoldsPhoto = (tabId: string, document: Document): boolean => recoveryCopyIsStored(tabId, document,
+  (captured) => recoveryCopyHoldsDocument(document, captured), savedSelectionsOf(document), recoveryProjectLinkCopy(getProjectDocumentLink(document.id)));
+
 /** The renderer holds no whole photo just now. Nothing failed: the copy is written once it does. */
 export class RecoveryCopyWaits extends Error {}
 
@@ -85,7 +94,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
     return { tab, saved: false, current: () => !readSession(tab.id)?.dirty };
   }
   const document = session.document;
-  const selections = () => useEditorStore.getState().savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
+  const selections = () => savedSelectionsOf(document);
   const savedSelections = selections();
   // Every link change replaces the entry, so identity tells whether the stored copy is still the live link.
   const link = getProjectDocumentLink(document.id);

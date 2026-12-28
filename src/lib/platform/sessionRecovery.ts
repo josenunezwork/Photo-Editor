@@ -30,6 +30,8 @@ import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
 import { isQuotaExceededError } from './errorLog';
 import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
 import { recoveryCopyIsHeld } from './recoveryHold';
+import { createRecoveryCaptureTurn } from './recoveryCaptureTurn';
+import { carriedLayer, carryCapture, dropCarriedCapture } from './recoveryCarriedCapture';
 import { recoverySavepoint, recoverySavepointCovers, savepointHolds, savepointStored } from './recoverySavepoints';
 import { recoveryCheckpointWitnessFromOffer, recoveryTileDocumentId, TILED_PAYLOAD_KIND } from './recoverySessionOffer';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
@@ -379,22 +381,6 @@ interface RecoveryCaptureIdentity {
   savedSelections: WeakRef<readonly SavedSelection[]>;
   projectLink?: RecoveryProjectLink;
 }
-
-/**
- * Layers a capture had read and compressed when it had to stop. The next capture of the same tab takes those whose pixels
- * did not change, so a large photo gets its copy however often a person interrupts it. One tab at a time, in memory only.
- */
-interface CarriedCapture {
-  readonly tabId: string;
-  readonly layers: ReadonlyMap<string, {
-    readonly refs: RecoveryLayerTileReferences;
-    readonly deep: boolean;
-    readonly sourceRevision: string | null;
-    readonly maskRevision: string | null;
-  }>;
-  readonly writes: ReadonlyMap<string, StoredRecoveryResourceRecord>;
-}
-let carriedCapture: CarriedCapture | null = null;
 
 interface SavedTabResourceState extends RecoveryCaptureIdentity {
   layerMaskRevisions: ReadonlyMap<string, string>;
@@ -917,10 +903,7 @@ async function runTiledRecoverySave({
         document: storedDocument,
         savedAt,
         tabId,
-        isCurrent,
-        isStillWanted,
-        mayReadNextLayer,
-        onPixelsRead,
+        turn: { isCurrent, isStillWanted, mayReadNextLayer, onPixelsRead },
         readLayerPixels,
         readLayerPixelsRegion,
         ...(storedDocument.bitDepth === 16 ? { readLayerDeepPixels } : {}),
@@ -1023,7 +1006,7 @@ async function runTiledRecoverySave({
         };
         await tileStore.commitResourceDocument(record, requiredHashes, deepHashes);
         committed = true;
-        if (carriedCapture?.tabId === tabId) carriedCapture = null;
+        dropCarriedCapture(tabId);
         writtenBytes += metadataRecordBytes;
       } finally {
         unpin();
@@ -2232,7 +2215,7 @@ export async function cleanupRecoveryCheckpoint(
 export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
   if (recoveryCopyIsHeld(tabId)) return false;
   clearGenerationByTab.set(tabId, tabClearGeneration(tabId) + 1);
-  if (carriedCapture?.tabId === tabId) carriedCapture = null;
+  dropCarriedCapture(tabId);
   // A clean or closed tab has nothing left to protect, so its last checkpoint
   // outcome stops describing anything the user needs to see.
   forgetAutosaveTab(tabId);
@@ -2458,10 +2441,7 @@ async function captureContentAddressedResources({
   document,
   savedAt,
   tabId,
-  isCurrent,
-  isStillWanted,
-  mayReadNextLayer,
-  onPixelsRead,
+  turn,
   readLayerPixels,
   readLayerPixelsRegion,
   readLayerDeepPixels,
@@ -2476,10 +2456,7 @@ async function captureContentAddressedResources({
   document: Document;
   savedAt: number;
   tabId: string;
-  isCurrent?: () => boolean;
-  isStillWanted?: () => boolean;
-  mayReadNextLayer?: () => boolean;
-  onPixelsRead?: () => void;
+  turn: Pick<SaveTiledRecoverySessionOptions, 'isCurrent' | 'isStillWanted' | 'mayReadNextLayer' | 'onPixelsRead'>;
   readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   readLayerPixelsRegion?: (
     layer: Layer,
@@ -2626,61 +2603,33 @@ async function captureContentAddressedResources({
   };
 
   // Every layer's own pixels, their 16-bit values and its mask are one read each.
-  let readsLeft = document.layers.reduce((count, layer) => count + (layer.type === 'raster' ? (readLayerDeepPixels && deepSourceSize(layer) ? 2 : 1) : 0)
-    + (layer.hasMask ? 1 : 0), 0);
-  let rendererReleased = false;
-  const releaseRenderer = (): void => {
-    if (rendererReleased) return;
-    rendererReleased = true;
-    onPixelsRead?.();
-  };
-  /** After the check that follows a read, never before it: a photo changed during its last read is not one moment. */
-  const noteRead = (): void => {
-    readsLeft -= 1;
-    if (readsLeft === 0) releaseRenderer();
-  };
-  const goesOn = (): boolean => {
-    const ask = readsLeft > 0 ? isCurrent : isStillWanted;
-    return !ask || ask();
-  };
+  const { goesOn, noteRead, release: releaseRenderer } = createRecoveryCaptureTurn({ ...turn,
+    reads: document.layers.reduce((count, layer) => count + (layer.type === 'raster' ? (readLayerDeepPixels && deepSourceSize(layer) ? 2 : 1) : 0) + (layer.hasMask ? 1 : 0), 0) });
   const layersRead = new Set<string>();
   /** One layer at least is read each time, so that a capture which is always interrupted still ends one day. */
   let readHere = false;
-  const carried = carriedCapture?.tabId === tabId ? carriedCapture : null;
 
   const abortCapture = async () => {
     releaseRenderer();
     // What was read is compressed to the end and kept for the next try.
     if (layersRead.size > 0) {
       await drainAllSlots();
-      carriedCapture = { tabId, writes: pendingWrites, layers: new Map([...layersRead].map((id) => [id, {
+      carryCapture({ tabId, writes: pendingWrites, layers: new Map([...layersRead].map((id) => [id, {
         refs: layerResources.find((refs) => refs.layerId === id)!, deep: readLayerDeepPixels !== undefined,
         sourceRevision: layerSourceRevisions.get(id) ?? null, maskRevision: layerMaskRevisions.get(id) ?? null,
-      }] as const)) };
+      }] as const)) });
     }
     silencePendingSlots();
     return aborted();
   };
 
-  /** Takes a layer from the capture that was stopped, when none of its pixels changed since. */
   const takeCarried = (layer: Layer, entry: RecoveryLayerTileReferences, sourceRevision: string | null): boolean => {
-    const kept = carried?.layers.get(layer.id);
-    if (!carried || !kept || kept.deep !== (readLayerDeepPixels !== undefined)
-      || (layer.type === 'raster' && (sourceRevision === null || kept.sourceRevision !== sourceRevision))) return false;
     const maskRevision = layer.hasMask ? readMaskPixelRevision?.(layer) ?? null : null;
-    if (layer.hasMask !== (kept.refs.mask !== null) || (layer.hasMask && (maskRevision === null || kept.maskRevision !== maskRevision))) return false;
-    const references = [kept.refs.source, kept.refs.deepSource, kept.refs.mask].filter((reference) => !!reference);
-    const hashes = new Set<string>();
-    for (const reference of references) addReferenceHashes(reference, hashes);
-    if (hashes.size === 0 || [...hashes].some((hash) => !carried.writes.has(hash) && !knownHashes.has(hash))) return false;
-    for (const hash of hashes) {
-      const write = carried.writes.get(hash);
-      if (!write || knownHashes.has(hash)) continue;
-      pendingWrites.set(hash, write);
-      knownHashes.add(hash);
-    }
+    const kept = carriedLayer(tabId, layer, { deep: readLayerDeepPixels !== undefined, sourceRevision, maskRevision }, knownHashes);
+    if (!kept) return false;
+    for (const [hash, write] of kept.writes) { pendingWrites.set(hash, write); knownHashes.add(hash); }
     Object.assign(entry, kept.refs);
-    for (const reference of references) { resourceIds.push(reference.resourceId); reusedResources += 1; }
+    for (const reference of kept.references) { resourceIds.push(reference.resourceId); reusedResources += 1; }
     if (sourceRevision !== null) layerSourceRevisions.set(layer.id, sourceRevision);
     if (maskRevision !== null) layerMaskRevisions.set(layer.id, maskRevision);
     return true;
@@ -2792,7 +2741,6 @@ async function captureContentAddressedResources({
   };
 
   let selectionResource: RecoveryTileReference | null = null;
-  if (readsLeft === 0) releaseRenderer();
   try {
     for (const layer of document.layers) {
       const sourceSize = layerSourceSize(layer);
@@ -2809,11 +2757,11 @@ async function captureContentAddressedResources({
       const previousSourceRevision = committedState?.state.layerSourceRevisions.get(layer.id);
       const planes = rasterPlanes(layer, layerEntry, previousRefs);
       if (takeCarried(layer, layerEntry, sourceRevision)) {
-        for (let read = planes.length + (layer.hasMask ? 1 : 0); read > 0; read -= 1) noteRead();
+        noteRead(planes.length + (layer.hasMask ? 1 : 0));
         layersRead.add(layer.id);
         continue;
       }
-      if (readHere && mayReadNextLayer?.() === false) return abortCapture();
+      if (readHere && turn.mayReadNextLayer?.() === false) return abortCapture();
       readHere = true;
       for (const plane of planes) {
         const { resourceId, size: planeSize, previous: previousSource } = plane;
