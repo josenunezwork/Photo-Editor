@@ -137,6 +137,8 @@ export function preferProjectSampleOptions<T extends ProjectSampleOption>(
   return preferModalSizeProjectMethodOptions(options, allSizes);
 }
 
+const NONE_TRIED: ReadonlySet<string> = new Set();
+
 /** Picks a replacement for a failed suggested sample: untouched photos first, then non-rejected, then any remaining candidate. */
 export function chooseSubstituteSample(
   options: readonly ProjectSampleOption[],
@@ -480,6 +482,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     return watched;
   }, [project, markSet, watchPreview, startPreview, finishPreview]);
   const trialNeed = useObjectModelNeed();
+  const [samplesSearched, setSamplesSearched] = useState<{ readonly version: GeneralImageMethodVersion; readonly ids: ReadonlySet<string> } | null>(null);
   const hasUserSelection = !fixedScope && !reproof && selectedRunIds.length >= 3;
   const markScopeIsUserSelection = hasUserSelection && (sizeChoice === null || scopeIds.length === baseScopeIds.length);
   const markScopeLabel = useMemo(() => {
@@ -863,20 +866,22 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   };
   // Offered only when picking by hand is the sole way on: too few passed, the look model is here, and other photos are left.
   const keptPassing = trials.filter(trial => samplePassed(trial) && !previousTrials.includes(trial.refId) && decisions.get(trial.refId) !== 'rejected');
+  const triedBefore: ReadonlySet<string> = samplesSearched?.version === version ? samplesSearched?.ids ?? NONE_TRIED : NONE_TRIED;
   const canFindSamples = view === 'proof' && Boolean(version) && !reproof && trialProgress === null && trials.length > 0 && keptPassing.length < 3
-    && trialNeed.photos === 0 && nextSampleCandidates(usableOptions, new Set(trials.map(trial => trial.refId)), 1, undefined).length > 0;
+    && trialNeed.photos === 0 && nextSampleCandidates(usableOptions, new Set([...triedBefore, ...trials.map(trial => trial.refId)]), 1, undefined).length > 0;
   const findSamples = async () => {
     if (!version || !canFindSamples || acceptingNow.current || savingNow.current) return;
     const look = version, spend = engineSpend;
     const found = await findPassingSamples({
-      options: usableOptions, size: methodSize(look),
+      options: usableOptions, size: methodSize(look), triedBefore,
       trials, leaveOut: new Set(trials.filter(trial => !keptPassing.includes(trial)).map(trial => trial.refId)),
       tryPhotos: (ids, kept) => { setManualSamples([...ids]); return tryVersion(look, ids, readSource, spend, kept, []); },
     });
     if (!found || !live.current) return;
     setManualSamples(found.trials.map(trial => trial.refId));
     setTrials([...found.trials]);
-    setMessage(COPY.samplesFound(found.passed, found.tried));
+    setSamplesSearched({ version: look, ids: found.triedIds });
+    setMessage(COPY.samplesFound(found.passed, found.triedIds.size));
   };
   /** After a sample swap: tries only the newcomers and keeps the results that already arrived. */
   const tryNewSamples = () => {

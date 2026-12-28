@@ -28,8 +28,8 @@ export interface PassingSamples {
   /** What stays on screen: the photos that passed, or, when fewer than three did, those and the last ones that did not. */
   readonly trials: readonly ProjectSampleTrial[];
   readonly passed: number;
-  /** All photos the look was tried on, the first samples included. */
-  readonly tried: number;
+  /** Every photo the look was tried on, the first samples included, so a second search goes on instead of repeating. */
+  readonly triedIds: ReadonlySet<string>;
 }
 
 /**
@@ -41,18 +41,19 @@ export async function findPassingSamples(input: {
   readonly trials: readonly ProjectSampleTrial[];
   /** Photos that never count as passed, such as one the person rejected. */
   readonly leaveOut: ReadonlySet<string>;
+  readonly triedBefore: ReadonlySet<string>;
   readonly size: Size | undefined;
   /** Tries the photos of `ids` that are not in `kept`, and answers with all their trials; null when stopped. */
   readonly tryPhotos: (ids: readonly string[], kept: readonly ProjectSampleTrial[]) => Promise<readonly ProjectSampleTrial[] | null>;
 }): Promise<PassingSamples | null> {
-  const used = new Set(input.trials.map(trial => trial.refId));
+  const used = new Set([...input.triedBefore, ...input.trials.map(trial => trial.refId)]);
   const first = used.size;
   let shown = input.trials;
   for (;;) {
     const passing = shown.filter(trial => samplePassed(trial) && !input.leaveOut.has(trial.refId));
     const left = MAX_EXTRA_SAMPLE_TRIES - (used.size - first);
     const next = passing.length >= SHOWN_SAMPLES ? [] : nextSampleCandidates(input.options, used, Math.min(SHOWN_SAMPLES - passing.length, left), input.size);
-    if (!next.length) return { trials: passing.length >= NEEDED_SAMPLES ? passing : shown, passed: passing.length, tried: used.size };
+    if (!next.length) return { trials: passing.length >= NEEDED_SAMPLES ? passing : shown, passed: passing.length, triedIds: used };
     next.forEach(id => used.add(id));
     const tried = await input.tryPhotos([...passing.map(trial => trial.refId), ...next], passing);
     if (!tried) return null;
