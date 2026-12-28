@@ -1,4 +1,4 @@
-import { getPlatformHost, webPlatformHost } from './host/platformHost';
+import { hostKeepsStorage } from './host/platformHost';
 
 let promised = false;
 
@@ -8,4 +8,4 @@ export async function lookWhetherStorageIsKept(): Promise<void> {
 }
 
 /** False in a private window, and wherever the browser has not promised it: what is stored may be gone with the window. */
-export const storageOutlivesWindow = (): boolean => promised || getPlatformHost() !== webPlatformHost;
+export const storageOutlivesWindow = (): boolean => promised || hostKeepsStorage();

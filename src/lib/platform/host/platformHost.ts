@@ -207,6 +207,9 @@ export function getPlatformHost(): PlatformHost {
   return current;
 }
 
+/** Whether the host itself keeps what the page stores after the window closes. A browser may not: it has to promise it. */
+export const hostKeepsStorage = (): boolean => current !== webPlatformHost;
+
 export function installPlatformHost(host: PlatformHost): void {
   current = host;
 }
