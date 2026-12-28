@@ -129,6 +129,10 @@ it('adds a horizontal soft shadow under an angled shoe (even when straightened),
     }
   }
   expect(planFor(pendantData, pendantMask, { square: true })?.shadow).toBeNull();
+  // A bottle that stands on its base keeps its shadow, though its top is cut off by the frame.
+  const bottle = { data: new Uint8Array(width * height * 4), mask: new Float32Array(width * height) };
+  for (let y = 0; y < 170; y += 1) for (let x = 80; x < 120; x += 1) { const at = y * width + x; bottle.data.set([90, 120, 90, 255], at * 4); bottle.mask[at] = 1; }
+  expect(planFor(bottle.data, bottle.mask, { square: true })?.shadow).not.toBeNull();
   // Under Straighten rotation, the shadow stays horizontal in document space (top anchors share one y).
   const turned = planFor(normal.data, normal.mask, { square: true, turn: 0.25, straighten: true });
   const anchors = turned?.shadow?.vector?.shapes[0]?.path.subpaths[0]?.anchors ?? [];

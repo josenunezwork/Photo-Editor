@@ -133,8 +133,9 @@ function groundShadow(layer: Layer, { data, height, width }: ShopReadySample, ca
   const product = components.find(({ pixels }) => pixels === maxPixels);
   const base = product && byComponentId.get(product.id);
   if (!product || !base?.segments.length) return null;
-  // Skip bottom-clipped subjects (even when square padding adds white below) and objects hanging from the top edge.
-  if (base.deepest >= height - 2 || product.box.y <= 1) return null;
+  // A lamp hangs from the top edge and ends in a tip. A bottle whose top is cut off stands on most of its width.
+  const left = Math.min(...base.segments.map(({ start }) => start)), right = Math.max(...base.segments.map(({ end }) => end));
+  if (product.box.y <= 1 && right - left < product.box.width / 2) return null;
   const narrowest = Math.min(...base.segments.map(({ end, start }) => end - start));
   // Between legs, a wide part that ends higher up is the underside, not a foot.
   const feet = base.segments.filter(({ bottom, columns, end, start }) => bottom - columns.reduce((least, y) => Math.min(least, y), bottom) <= product.box.height * MOST_RISE
@@ -145,6 +146,8 @@ function groundShadow(layer: Layer, { data, height, width }: ShopReadySample, ca
   const ground: Point[] = [];
   let deepest = 0;
   if (!feet.length) {
+    // Cut off below: the ground it lies on is not in the photo.
+    if (base.deepest >= height - 2) return null;
     // Map base columns into document space first so a Straighten rotation still casts a horizontal ground shadow.
     const docBase: Point[] = [];
     let docDeepest = -Infinity, docLeft = Infinity, docRight = -Infinity;
