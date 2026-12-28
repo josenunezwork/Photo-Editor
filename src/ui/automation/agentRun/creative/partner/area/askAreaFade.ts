@@ -1,6 +1,5 @@
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import { FADE_EDGE, withFadeAround, withSoftRim } from '@/ui/canvas/segmentation-lazy/fadeAroundThing';
 import { askAreaPickPoints, isAskAreaPointPick, noteAskAreaPointPick } from './askAreaHideCover';
 import { readAskAreaPhoto } from './askAreaPhotoRead';
 import { refineAskMarkedArea, resolveActiveAskArea } from './askAreaState';
@@ -13,6 +12,7 @@ export async function showAskAreaFade(signal: AbortSignal): Promise<void> {
   const document = useEditorStore.getState().document, mark = resolveActiveAskArea(document), from = mark.source === 'ask' ? mark.featheredMask : null;
   if (!document || !from || !isAskAreaPointPick(from)) return;
   const { height, id, revision, width } = document;
+  const { FADE_EDGE, withFadeAround, withSoftRim } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
   const small = await readAskAreaPhoto({ documentId: id, revision }, FADE_EDGE, () => null);
   if (!small || signal.aborted) return;
   const thing = withSoftRim(createSelectionFromNormalizedMask(width, height, from));

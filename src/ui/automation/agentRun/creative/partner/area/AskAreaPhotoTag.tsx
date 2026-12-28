@@ -8,6 +8,7 @@ import { ASK_AREA_TAG_HEIGHT, ASK_AREA_TAG_STEM, askAreaTagAnchor, askAreaTagPla
 import { AskAreaCrossGlyph } from './AskAreaChip';
 import { askAreaMarkCoverage } from './askAreaClickedPart';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { showAskAreaFade } from './askAreaFade';
 import { isAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import { cutOutMarked, layerOnPhoto, putBehindMarked } from './askAreaLayerJobs';
 import { setAskAreaLinked, useAskAreaLinked, useAskAreaLinkSection } from './askAreaLink';
@@ -308,7 +309,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
               <button key={row.job.id} type="button" data-ask-area-tag-row={row.job.id} title={paid ? ASK_AREA_COPY.menuPaidTooltip : undefined} aria-disabled={off} className={ITEM}
                 onClick={act(() => {
                   // The request waits for the outline. The paid way draws the place anew and gets the mark as it is.
-                  if (row.job.id === 'remove' && !paid && liveMask && isAskAreaPointPick(liveMask)) startAskAreaRefinement(liveMask, async signal => (await import('./askAreaFade')).showAskAreaFade(signal));
+                  if (row.job.id === 'remove' && !paid && liveMask && isAskAreaPointPick(liveMask)) startAskAreaRefinement(liveMask, showAskAreaFade);
                   chooseJob?.(row.job);
                 })}>
                 {row.job.label}
