@@ -301,6 +301,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   undoPhotosGone: 'Nothing to undo: these photos are no longer in this project.',
   undoNewerFirst: 'Nothing undone: something newer was saved first. Undo takes back the newest change.',
   undoWhileFlagging: 'Nothing undone: Ask is still saving its flags. Try again in a moment.',
+  undoWhileKeeping: 'Nothing undone: photos are still being kept or put back. Try again in a moment.',
   undoLimit: 'Older changes can no longer be undone.',
   /** Cmd+Z after Keep on a look's results: the page's Undo never takes a Keep back, Review does. */
   undoKeepInReview: 'To undo Keep, open Looks… and then Review Results.',

@@ -13,9 +13,9 @@ const LONGEST_TURN_MS = 5_000;
 /**
  * Every saved change to a photo's rating, flag, name, product details or grouping, to the project's name, and every
  * Use the Original or Leave Out pressed on the project page or in Full Review, newest first, for all projects. `recordedWrite` is the only way in. Kept in memory
- * for this tab, until the person leaves the project (`clearProjectChanges`). Keep, archive, delete, export and anything a
- * run does never go in: each has its own way back, or none. Make Shop-Ready on many photos does: it is one press, and one
- * Undo takes all of it back. Removing photos goes in through `recordProjectRemoval`, as a step nothing takes back.
+ * for this tab, until the person leaves the project (`clearProjectChanges`). Archive, delete, export and anything a
+ * run does never go in: each has its own way back, or none. Make Shop-Ready on many photos and Keep on a look's results
+ * do (`keepAsUndoStep`): each is one press, and one Undo takes all of it back. Removing photos goes in through `recordProjectRemoval`, as a step nothing takes back.
  */
 const useOrder = create<readonly ProjectChange[]>(() => []);
 /** Changes taken back whole, the last one first, until the project's next new change. */

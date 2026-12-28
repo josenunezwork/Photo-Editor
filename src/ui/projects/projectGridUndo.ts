@@ -41,10 +41,11 @@ export async function undoProjectGridChange(change: ProjectChange): Promise<stri
     return before ? COPY.removalNotUndoneThen(projectChangeName(before)) : COPY.removalNotUndone;
   }
   const outcome = change.kept ? await change.kept.undo() : await useLibraryStore.getState().undoProjectChange(change);
+  if (outcome.staysNewest) return outcome.said ?? projectUndoMessage(change.field, outcome);
   if (outcome.status === 'done' && outcome.restored === 0 && newestProjectChange(change.projectId, change.createdAt) !== change) return COPY.undoNewerFirst;
   if (outcome.restored > 0 && outcome.changedSince + outcome.missing === 0) takeBackProjectChange(change);
   else if (outcome.status !== 'deleted') retireProjectChange(change);
-  return projectUndoMessage(change.field, outcome);
+  return outcome.said ?? projectUndoMessage(change.field, outcome);
 }
 
 /** Makes a taken-back change again, whole or not at all, and returns what to tell the person. The caller holds the project's turn. */
@@ -52,7 +53,7 @@ export async function redoProjectGridChange(change: ProjectChange): Promise<stri
   if (change.kept) {
     const again = await change.kept.redo();
     settleProjectRedo(change, again ?? undefined);
-    return again ? COPY.redone(projectChangeName(change)) : COPY.redoChanged;
+    return again ? COPY.redone(projectChangeName(change)) : change.kept.noRedo ?? COPY.redoChanged;
   }
   const outcome = await useLibraryStore.getState().undoProjectChange(invertedChange(change), true);
   if (outcome.status === 'deleted') return COPY.undoProjectDeleted;

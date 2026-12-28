@@ -74,6 +74,7 @@ import { useProjectMethodAutoResumeNote } from './projectMethodAutoResumeNote';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import { useProjectMethodStorageRelease } from './projectMethodStorageRelease';
 import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
+import { keepAsUndoStep, retireUndoneKeeps } from '@/ui/projects/catalogue-flow/keepUndoStep';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
@@ -1645,10 +1646,10 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
       // the editor have different ways back, so each card names its own.
       const staleReasons = new Map<number, ProjectMethodStaleLookReason>();
       const onStaleLook = (ordinal: number, reason: ProjectMethodStaleLookReason) => { staleReasons.set(ordinal, reason); };
-      const outcomes = ordinals.length > 1
-        ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
+      const outcomes = await keepAsUndoStep(actions, project, jobId, ordinals, () => ordinals.length > 1
+        ? measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
           ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal, onStaleLook }, onResult, mode, signal, onProgress), () => warmKeep.current?.take()))
-        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal, onStaleLook }, onResult, mode, signal, onProgress);
+        : keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal, onStaleLook }, onResult, mode, signal, onProgress));
       const earlierLook = (ordinal: number, outcome: ProjectMethodKeepOutcome | undefined) => outcome === 'stale-look' && staleReasons.get(ordinal) === 'look-changed';
       if (outcomes.some((outcome, index) => earlierLook(ordinals[index]!, outcome))) setEarlierLookRefused(true);
       keptSingle = outcomes[0] === 'kept' || outcomes[0] === 'already-kept';
@@ -1723,6 +1724,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
         return next;
       });
     } finally {
+      void retireUndoneKeeps(jobId);
       keepRequests.current.delete(ordinal);
       setKeepChecks(current => { const next = new Map(current); next.delete(ordinal); return next; });
       await refresh();
@@ -1783,6 +1785,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
       setUndoAllSummary({ ordinals, leftKept: new Set(ordinals.filter(ordinal => outcomes.get(ordinal) !== 'undone')),
         stopped: !dialog && notTried > 0 });
       setUndoAllPhase(null);
+      void retireUndoneKeeps(jobId);
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
       const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
       lastRefresh.current = { terminal: Boolean(latest && !projectMethodReviewIsLive(latest)), updatedAt: latest?.updatedAt };
@@ -2947,7 +2950,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
           const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
             disabled={busy || bandKeeping !== null || checkingLookVersion || keepPassingCount === 0 || awaitingBulkCapacity}
             {...busyRefusal(footerHeld, event => keepAllReady(event.currentTarget))} type="button">
-            {bandKeeping && !busy ? PROJECT_STATUS_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
+            {bandKeeping && !busy ? PROJECT_STATUS_BAND_COPY[bandKeeping.undoing ? 'undoingKeep' : 'keeping'](bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
           </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
         })() : showKeepAgain ? <button className={exportKeptPrimary ? BUTTON : PRIMARY} disabled={busy || checkingLookVersion}

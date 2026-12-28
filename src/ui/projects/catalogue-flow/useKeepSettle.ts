@@ -32,7 +32,8 @@ export function useKeepSettle(live: CatalogueStageInputs, pending: boolean): Cat
   if (held) {
     const key = askProjectStandingKey(live, catalogueStage(live));
     if (key !== held.key) { held.key = key; held.keyAt = now; }
-    if ((!pending && now - held.keyAt >= KEEP_SETTLE_QUIET_MS) || now - held.since >= KEEP_SETTLE_MAX_MS) hold.current = null;
+    // Photos whose Keep was undone read ready for good: nothing to wait for but the quiet.
+    if (((!pending || held.inputs.keeping?.undoing) && now - held.keyAt >= KEEP_SETTLE_QUIET_MS) || now - held.since >= KEEP_SETTLE_MAX_MS) hold.current = null;
   }
   const holding = hold.current !== null;
   useEffect(() => {
