@@ -1119,11 +1119,10 @@ describe('lossless local photo paging', () => {
       const writes = vi.mocked(gl.texSubImage2D).mock.calls.length;
 
       const refused = expect(resources.hydrateLayerResource('photo')).rejects.toThrow('The photo changed');
-      await vi.waitFor(() => { expect(reads).toHaveLength(1); });
+      // The mask's strip is read beside the photo's. An unhandled rejection of it would fail this run.
+      await vi.waitFor(() => { expect(reads).toHaveLength(2); });
       reads[0]!.end();
       resources.dispose('photo');
-      // The mask's strip is being read by now. An unhandled rejection of it would fail this run.
-      await vi.waitFor(() => { expect(reads).toHaveLength(2); });
       reads[1]!.fail();
       await refused;
       expect(vi.mocked(gl.texSubImage2D).mock.calls.length).toBe(writes);
