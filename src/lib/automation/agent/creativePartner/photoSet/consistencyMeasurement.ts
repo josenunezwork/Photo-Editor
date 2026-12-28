@@ -135,8 +135,6 @@ function inOneLight(photo: Pixels, backdrop: Rgb): Pixels {
 
 /** Past this the paper is not one surface: a wall and a floor, or light falling through a window. */
 const SMOOTH_NOISE = 0.016;
-/** So much of a product's outline may lie on no edge: a pale rim does in places, a shadow taken along does for a quarter of it. */
-const MOST_RUN_OUT = 0.18;
 
 /** `fine` is the photo at up to 640 px, for its edges; `coarse` the same photo at up to 320 px, for everything else. */
 export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidth: number, sourceHeight: number): ConsistencyMeasurement {
@@ -150,9 +148,7 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
   const cropped = subject?.evidence.reason === 'cropped-at-source-frame' || (litBackdrop !== null && touchesFrame(lit, litBackdrop));
   const alpha = subject?.evidence.alpha && !subject.busy ? subject.evidence.alpha : null;
   const cut = alpha && wholeProductBounds(alpha, lit);
-  const paper = backdrop ? paperOfPhoto(coarse, backdrop.rgb) : null, even = paper !== null && paper.surface.noise <= SMOOTH_NOISE, standing = even && !cropped ? readProduct(paper, data) : null;
-  // Lit by itself, paper leaves a shadow that was taken for the product behind, as a torn patch of the old color.
-  const smooth = even && paper.runsOut <= MOST_RUN_OUT;
+  const paper = backdrop ? paperOfPhoto(coarse, backdrop.rgb) : null, smooth = paper !== null && paper.surface.noise <= SMOOTH_NOISE, standing = smooth && !cropped ? readProduct(paper, data) : null;
   const box = (standing && outlineBox(paper!)) ?? (litBackdrop && (cut || backdrop!.uneven <= 0.1) ? bodyBox(lit, litBackdrop) : null) ?? cut ?? (litBackdrop && backdrop!.uneven <= 0.1 ? contrastBox(lit, litBackdrop) : null);
 
   const histogram = new Uint32Array(256), product = new Uint32Array(256), warm: number[] = [], green: number[] = [];

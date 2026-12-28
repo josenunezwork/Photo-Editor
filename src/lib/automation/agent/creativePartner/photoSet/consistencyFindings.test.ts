@@ -136,21 +136,6 @@ describe('Check Consistency findings', () => {
     for (const kind of ['cropped', 'soft', 'low-pixels', 'flat', 'scene'] as const) expect(consistencyFix(kind, [small], normals, 'words')).toBeNull();
   });
 
-  it('never lights the paper alone where a shadow in the color of the product was taken for the product', () => {
-    const cup = (glow: number) => {
-      const raster = draw({ seed: 3, backdrop: [232, 222, 206], product: [176, 84, 48], fill: 0.5, center: [0.4, 0.5] });
-      for (let y = 0; y < 600; y++) for (let x = 0; x < 600; x++) {
-        const i = (y * 600 + x) * 4, dx = (x - 390) / 190, dy = (y - 400) / 100;
-        if (x < 391 || dx * dx + dy * dy >= 1) continue;
-        const shade = glow * (1 - dx * dx - dy * dy);
-        raster.data[i] = raster.data[i]! * (1 - shade * 0.25); raster.data[i + 1] = raster.data[i + 1]! * (1 - shade * 0.5); raster.data[i + 2] = raster.data[i + 2]! * (1 - shade * 0.8);
-      }
-      return measured('cup', raster).measurement.smooth;
-    };
-    expect(cup(0)).toBe(true);
-    expect(cup(0.5)).toBe(false);
-  });
-
   it('never plans more photos than one set takes', () => {
     expect(MAX_FIX_PHOTOS).toBe(MAX_ASK_SET_PHOTOS);
     const odd = photo('odd', { ...CLEAN[0]!, light: -0.7 }).measurement;

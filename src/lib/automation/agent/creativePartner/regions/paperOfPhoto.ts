@@ -19,8 +19,6 @@ export interface PhotoPaper {
   readonly band: Uint8Array;
   /** `product`, and the sharp edges that belong to it where it is as pale as the paper: a white sole, a white cup. */
   readonly outline: Uint8Array;
-  /** The share of the product's outline where nothing ends: there a shadow of another color than the paper's was taken along. */
-  readonly runsOut: number;
 }
 
 /** A shadow is the paper with less light: relative to the paper its color stays gray. Past these it is something else. */
@@ -327,18 +325,6 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   return out;
 }
 
-/** How much of the outline lies where the photo shows no edge at all, only a slow change: a product ends, a shadow runs out. */
-function outlineWithoutEdge(silhouette: Uint8Array, edge: Uint8Array, width: number, height: number): number {
-  const near = widened(edge, 2, width, height);
-  let rim = 0, soft = 0;
-  for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) {
-    const i = y * width + x;
-    if (!silhouette[i] || silhouette[i - 1] && silhouette[i + 1] && silhouette[i - width] && silhouette[i + width]) continue;
-    rim += 1; if (!near[i]) soft += 1;
-  }
-  return soft / Math.max(1, rim);
-}
-
 /** The share of a product further than this in color, or darker, than its paper: a red mug is, a cream lampshade on tinted paper is not. */
 function shareOf(silhouette: Uint8Array, { level, tint }: Beside, otherTint: number, darker: number): number {
   let inside = 0, strong = 0;
@@ -424,7 +410,7 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
   const fringe = widened(shadow, 4, width, height);
   // The product as the paper's color tells it apart, with the pale edges that hang on it; a faint one past the band is its shadow's.
   const apart = product.map((on, i) => on && (tint[i]! > otherTint || level[i]! < OTHER_DARKER || level[i]! > 1.1 || level[i]! > PALE && !sharp[i]) ? 1 : 0);
-  return { width, height, surface, product, silhouette, band, runsOut: outlineWithoutEdge(silhouette, edges, width, height), outline: joined(apart, i => edges[i] === 1 && (!fringe[i] || silhouette[i] === 1) && level[i]! > PALE && (strong || band[i] === 1), width, height) };
+  return { width, height, surface, product, silhouette, band, outline: joined(apart, i => edges[i] === 1 && (!fringe[i] || silhouette[i] === 1) && level[i]! > PALE && (strong || band[i] === 1), width, height) };
 }
 
 /** `product` widened (+) or narrowed (-) by whole pixels, as shares of 0 to 1 that run over one pixel. */
