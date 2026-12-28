@@ -2,7 +2,7 @@ import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
-import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { outlineAfterTouch, outlineInBox, withThingAt, type FindObject, type ShownBox, type ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
 import { thingsLeftOut } from '@/lib/automation/generalImage/thingsLeftOut';
 import { isMethodOutlineFailure } from '@/lib/automation/project/jobs/heldOutlineReceipt';
@@ -27,7 +27,7 @@ import { AGENTS_MAY_ACCEPT } from '../reviewPack/trust';
 import { directory, inside, json, outputPath, shellQuote } from '../storage';
 import { draftPicture, finishedPicture, numberedPicture } from './pictures';
 import { placesToName } from './places';
-import { readShownProducts, SHOWN_FOLDER, SHOWN_PRODUCTS, shownProductsRecord, type ShownPhotoRecord } from './record';
+import { readReleaseLookDigest, readShownProducts, SHOWN_FOLDER, SHOWN_PRODUCTS, shownProductsRecord, type ShownPhotoRecord } from './record';
 
 /** As in the app's window: the longer side of the copy that outlines are drawn on. */
 const EDGE = 1536;
@@ -262,7 +262,7 @@ async function makeAgain(run: ReviewRun, photo: ReviewPhoto, out: string, execut
   const read = async (name: string) => { const value: unknown = JSON.parse((await batchRead(join(methodDir, name))).toString('utf8')); if (!isRecord(value)) throw new Error(`${name} of this run cannot be read.`); return value; };
   const [binding, receipt] = [await read('run.json'), await read('receipt.json')], marks = receipt.brandMarks, captions = binding.recurringCaptions;
   const found = isRecord(marks) && marks.mode === 'auto' && Number(marks.templates) > 0 || isRecord(captions) && captions.digest != null;
-  const input = typeof binding.input === 'string' ? binding.input : run.inputs[0]!;
+  const input = typeof binding.input === 'string' ? binding.input : dirname(photo.original);
   const witnessSources = run.photos.filter(item => item.folder === photo.folder).map(item => localSourceOf(run, item));
   const { rows } = await runMethodFiles({
     method, input, out, sources: [localSource], parameters: binding.parameters as Parameters<typeof runMethodFiles>[0]['parameters'], execute,
@@ -285,9 +285,9 @@ async function current(now: ReviewRun, photo: ReviewPhoto, reviewer: Reviewer) {
   if (reviewer.kind === 'agent' && (await standingAnswers(now, rounds)).get(photo.source)?.by.kind === 'person') throw new Error('A person has answered for this photo, and that answer stays.');
   let methodDigest: string;
   if (now.kind === 'release') {
-    const parsedLook = parseStoredGeneralImageMethodDefinition(await lookForPhoto(now, held));
-    if (!parsedLook) throw new Error('The look of this release cannot be read.');
-    methodDigest = await digestGeneralImageMethodDefinition(parsedLook);
+    const digest = await readReleaseLookDigest(held.folder);
+    if (!digest) throw new Error('The look of this release cannot be read.');
+    methodDigest = digest;
   } else {
     ({ methodDigest } = JSON.parse((await batchRead(join(now.root, 'receipt.json'))).toString('utf8')) as { methodDigest: string });
   }

@@ -334,7 +334,7 @@ async function card(root: string, photo: TriagePhoto, getBrowserDecoder?: () => 
       if (!after) {
         after = candidate.path;
         overviewAfter = preview.overview;
-        if (variant.draft) afterLabel = 'Draft, not released';
+        if (variant.draft) afterLabel = 'Draft';
         if (variants.length > 1) afterLabel += ' · ' + variant.size;
       }
       if (detail && preview.detail) evidence = await detailPair(detail, candidate.path, preview.detail, variant.size);
@@ -402,9 +402,9 @@ function stageTimes(rows: readonly TriagePhoto[]) {
 }
 
 const ANSWER_STYLE = `.answer{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px}.answer button{margin:0;padding:6px 14px;font-weight:600}
-.answer button[aria-pressed=true]{background:#15605a;border-color:#114b47;color:#fff}.answer button[data-decision=reject][aria-pressed=true]{background:#8a3324;border-color:#6d281c}
-.answer-state{font-size:13px;color:#394f4d}#answers{position:sticky;top:0;z-index:1;margin:0 0 12px;padding:10px 12px;background:#fff;border:1px solid #8ba6a3;border-radius:6px}
-#answers p{margin:0 0 6px}#answers code{display:block;margin:6px 0;padding:8px;background:#f1f5f4;border-radius:4px;overflow-wrap:anywhere;user-select:all}
+.answer button[aria-pressed=true]{background:var(--action);border-color:var(--action);color:var(--on-action)}.answer button[data-decision=reject][aria-pressed=true]{background:#bd3028;border-color:#99241e;color:#fff}
+.answer-state{font-size:13px;color:var(--muted)}#answers{position:sticky;top:0;z-index:1;margin:0 0 12px;padding:10px 12px;background:var(--surface);border:1px solid var(--border-strong);border-radius:6px}
+#answers p{margin:0 0 6px}#answers code{display:block;margin:6px 0;padding:8px;background:var(--subtle);border-radius:4px;overflow-wrap:anywhere;user-select:all}
 `;
 const ANSWER_BAR = `<section id="answers" aria-label="Your answers" hidden><p id="answers-count" aria-live="polite"></p><button type="button" class="export-action" id="save-answers">Save answers</button><div id="answers-next" hidden><p>Your answers are in your downloads. To record them, run:</p><code id="answers-command"></code></div></section>
 `;
@@ -540,28 +540,31 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>${escape(title)} · Batch triage</title>
 <style>
-:root{font:15px system-ui,sans-serif;color:#14272b;background:#eef3f3}*{box-sizing:border-box}body{margin:0}
+:root{--bg:#f5f5f7;--surface:#fff;--subtle:#ececf0;--border:#d4d4d8;--border-strong:#96969b;--ink:#1c1c1e;--muted:#525258;--action:#1c1c1e;--action-hover:#3a3a3c;--on-action:#fff;--focus:#ff6a5c;font:15px system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--surface:#242426;--subtle:#2c2c2e;--border:#3a3a3e;--border-strong:#636368;--ink:#f5f5f7;--muted:#b4b4ba;--action:#e5e5ea;--action-hover:#fff;--on-action:#1c1c1e}}
+*{box-sizing:border-box}body{margin:0}
 main{max-width:1510px;margin:auto;padding:26px clamp(14px,3vw,42px) 56px}header{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap}
 h1{margin:0 0 4px;font-size:clamp(28px,3vw,43px);letter-spacing:-.04em}p{margin:8px 0;line-height:1.4}
-nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}a{color:#15605a}a:focus-visible,summary:focus-visible,input:focus-visible,button:focus-visible,textarea:focus-visible{outline:3px solid #077b72;outline-offset:3px}
-nav a{background:#fff;border:1px solid #b9cdcb;border-radius:5px;padding:8px 12px;text-decoration:none;max-width:100%;overflow-wrap:anywhere}nav strong{margin-left:4px}
-label{display:grid;gap:5px;font-size:14px;font-weight:600}input{font:inherit;padding:8px 12px;border:1px solid #8ba6a3;border-radius:5px;width:min(32ch,100%)}
-details{margin:14px 0;border-top:1px solid #adc4c1}summary{padding:11px 0;cursor:pointer;font-size:20px;font-weight:650;overflow-wrap:anywhere}summary span{margin-left:6px;color:#47615f;font-size:.8em}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:11px}article{min-width:0;padding:10px;background:#fff;border:1px solid #cad8d6;border-radius:6px;overflow-wrap:anywhere}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}a{color:var(--ink);text-underline-offset:2px}a:focus-visible,summary:focus-visible,input:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+nav a{background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:8px 12px;text-decoration:none;max-width:100%;overflow-wrap:anywhere}nav strong{margin-left:4px}
+label{display:grid;gap:5px;font-size:14px;font-weight:600;width:min(28ch,100%)}input{font:inherit;padding:8px 12px;border:1px solid var(--border-strong);border-radius:5px;width:100%;background:var(--surface);color:var(--ink)}
+details{margin:14px 0;border-top:1px solid var(--border)}summary{padding:11px 0;cursor:pointer;font-size:20px;font-weight:650;overflow-wrap:anywhere}summary span{margin-left:6px;color:var(--muted);font-size:.8em}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:11px}article{min-width:0;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;overflow-wrap:anywhere}
 h3{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 0 9px}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.preview{display:block;font-size:12px;min-width:0}.preview img,.empty{display:block;width:100%;height:auto;aspect-ratio:4/3;background:#f1f5f4;border:1px solid #e0e6e5}
+.preview{display:block;font-size:12px;min-width:0}.preview img,.empty{display:block;width:100%;height:auto;aspect-ratio:4/3;background:var(--subtle);border:1px solid var(--border)}
 .detail{margin-top:7px}.detail img{object-fit:contain}
 .detail:not(.pair) .preview{max-width:192px}
-.empty{display:grid;place-items:center;color:#425b58}.preview span{display:block;margin-top:3px}.preview span.empty{display:grid}
-ul{padding-left:17px;margin:5px 0 0;font-size:13px;color:#394f4d}button{font:inherit;padding:4px 8px;margin:0 3px 3px 0;background:#f8fbfb;color:#23413e;border:1px solid #b9cdcb;border-radius:4px;cursor:pointer}
-.variants{list-style:none;padding:0;overflow-wrap:anywhere}.variants>li{border-top:1px solid #e0e6e5;padding:7px 0}.variant-status{margin-left:4px}
-.listing-meta{margin:0 0 8px;padding:6px 8px;background:#f6faf9;border:1px solid #dce7e5;border-radius:4px;font-size:12px;display:grid;gap:4px}
-.listing-meta>div{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.listing-meta dt{font-weight:600;color:#355250;margin:0}.listing-meta dd{margin:0;min-width:0;overflow-wrap:anywhere}.listing-meta code{font-size:11px;word-break:break-all}
-.tiers{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 4px;font-size:12px}.tier{padding:2px 7px;border-radius:4px;border:1px solid #b9cdcb;background:#f5f9f9}.tier-pass{border-color:#74a89d;background:#e6f5f1;color:#114a3e}.tier-held{border-color:#c9a684;background:#fbf3ea;color:#633912}
+.empty{display:grid;place-items:center;color:var(--muted)}.preview span{display:block;margin-top:3px}.preview span.empty{display:grid}
+ul{padding-left:17px;margin:5px 0 0;font-size:13px;color:var(--muted)}button{font:inherit;padding:4px 8px;margin:0 3px 3px 0;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:4px;cursor:pointer}
+.reasons button[aria-pressed=true]{background:var(--action);border-color:var(--action);color:var(--on-action)}
+.variants{list-style:none;padding:0;overflow-wrap:anywhere}.variants>li{border-top:1px solid var(--border);padding:7px 0}.variant-status{margin-left:4px;color:var(--muted)}
+.listing-meta{margin:0 0 8px;padding:6px 8px;background:var(--subtle);border:1px solid var(--border);border-radius:4px;font-size:12px;display:grid;gap:4px}
+.listing-meta>div{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.listing-meta dt{font-weight:600;color:var(--muted);margin:0}.listing-meta dd{margin:0;min-width:0;overflow-wrap:anywhere}.listing-meta code{font-size:11px;word-break:break-all}
+.tiers{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 4px;font-size:12px}.tier{padding:2px 7px;border-radius:4px;border:1px solid var(--border);background:var(--subtle)}.tier-pass{border-color:var(--border-strong);color:var(--ink)}.tier-held{border-color:#bd3028;color:var(--ink)}
 .clean-source-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 10px}
-.export-action{display:inline-block;font:inherit;font-size:14px;font-weight:600;padding:7px 12px;margin:0;background:#15605a;color:#fff;border:1px solid #114b47;border-radius:5px;text-decoration:none;cursor:pointer}
-.export-action:hover{background:#114b47}.export-status{font-size:13px;color:#23413e}
-.copy-fallback{width:100%;min-height:96px;margin:0 0 10px;padding:8px;font:12px/1.4 ui-monospace,monospace;border:1px solid #8ba6a3;border-radius:5px;background:#fff;color:#14272b}
+.export-action{display:inline-block;font:inherit;font-size:14px;font-weight:600;padding:7px 12px;margin:0;background:var(--action);color:var(--on-action);border:1px solid var(--action);border-radius:5px;text-decoration:none;cursor:pointer}
+.export-action:hover{background:var(--action-hover)}.export-status{font-size:13px;color:var(--muted)}
+.copy-fallback{width:100%;min-height:96px;margin:0 0 10px;padding:8px;font:12px/1.4 ui-monospace,monospace;border:1px solid var(--border-strong);border-radius:5px;background:var(--surface);color:var(--ink)}
 ${answers ? ANSWER_STYLE : ''}</style>
 <main><header><div><h1>${escape(title)}</h1><p>${rows.length} photos · Worst first within each group</p></div><label>Find a photo or issue<input id="search" type="search" placeholder="Filename, SKU, or reason"></label></header>
 <nav aria-label="Result groups">${groups.filter(group => group.rows.length).map(group => `<a href="#${group.status}">${group.name} <strong>${group.rows.length}</strong></a>`).join('')}${cleanSourceCsv !== null ? `<a href="./clean-source-requests.csv" download="clean-source-requests.csv">Vendor re-shoot CSV</a>` : ''}<a href="./${fileStem}.json">Download JSON</a></nav>
@@ -590,10 +593,11 @@ function filter() {
     visible += matches;
   }
   document.querySelector('#count').textContent = text ? visible + ' matching photos' : '';
+  document.querySelectorAll('[data-reason]').forEach(button => button.setAttribute('aria-pressed', String(text !== '' && button.dataset.reason.toLowerCase() === text)));
 }
 search.addEventListener('input', filter);
 document.querySelectorAll('[data-reason]').forEach(button => button.addEventListener('click', () => {
-  search.value = button.dataset.reason;
+  search.value = search.value.trim().toLowerCase() === button.dataset.reason.toLowerCase() ? '' : button.dataset.reason;
   filter();
   search.focus();
 }));

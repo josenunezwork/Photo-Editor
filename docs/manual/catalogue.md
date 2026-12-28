@@ -96,9 +96,10 @@ To correct a set without the full process, see [Even out a catalog](catalogue-co
 
 ## When an outline cannot be found
 
-Some products cannot be outlined on your computer: glass, chrome, white on white. Two extra tries exist. Their pictures are
+Some products cannot be outlined on your computer: glass, chrome, white on white. Three extra tries exist. Their pictures are
 always drafts that you must accept.
 
+- Show the product yourself from the command line: `npm run method -- show --out release` lists held outlines you can fix and review on `review.html`.
 - A [second outline model](../OUTLINE_LOCAL_SETUP.md) on your computer.
 - `--paid-outline --spend-cap 2`: sends a small copy of each such photo to Google and uses only the outline that comes
   back. **This costs money and sends photos out.** It says first how many photos and at most how much, and never goes

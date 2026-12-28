@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { isRecord } from '@/lib/guards';
 import { batchRead, missing } from '../batchJournal';
 
@@ -42,4 +43,17 @@ export const shownProductsRecord = (photos: ShownProducts) => ({ schema: SCHEMA,
 export function shownFiles(photos: ShownProducts, row: { readonly source: string; readonly sourceSha256: string | null }, methodDigest: unknown): ShownPicture['files'] | undefined {
   const last = photos[row.source]?.kept.at(-1);
   return last && last.sourceSha256 === row.sourceSha256 && last.methodDigest === methodDigest ? last.files : undefined;
+}
+
+/** The digest of a release folder's saved Look, or undefined when missing/unreadable. */
+export async function readReleaseLookDigest(folder: string): Promise<string | undefined> {
+  const raw = await batchRead(join(folder, 'remove-logo.look.json')).then(bytes => JSON.parse(bytes.toString('utf8')) as unknown, () => null);
+  const parsed = parseStoredGeneralImageMethodDefinition(raw);
+  return parsed ? digestGeneralImageMethodDefinition(parsed) : undefined;
+}
+
+/** Shown products kept in one release folder alongside its Look digest (skips the Look when nothing was kept). */
+export async function readReleaseShown(folder: string): Promise<Readonly<{ photos: ShownProducts; methodDigest: string | undefined }>> {
+  const photos = await readShownProducts(folder);
+  return { photos, methodDigest: Object.keys(photos).length ? await readReleaseLookDigest(folder) : undefined };
 }

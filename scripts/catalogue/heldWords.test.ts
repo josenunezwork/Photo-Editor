@@ -11,6 +11,8 @@ it('says in words what holds a photo, and which file to look at', () => {
   expect(heldWords({ source: 'broken.jpg', status: 'held', reasons: ['Unable to decode image "source.jpg".'] })).toContain('cannot be read as a picture');
   expect(heldWords({ source: 'b.jpg', status: 'held', reasons: ['run-incomplete'] })).toContain('did not finish');
   expect(heldWords({ source: 'c.jpg', status: 'held', reasons: ['paid-outline-refused: budget'] })).toContain('refused');
+  expect(heldWords({ source: 'e.jpg', status: 'held', reasons: ['low-contrast'] })).toContain('contrast');
+  expect(heldWords({ source: 'f.jpg', status: 'held', reasons: ['render:outline-soft-patch(share=0.05)'] })).toContain('uncertain');
   expect(heldLabels({ source: 'd.jpg', status: 'held', reasons: ['room-scene:lifestyle-source', 'vendor-mark-present', 'low-contrast', 'render:outline-soft-patch(x=1)', 'components:warn', 'qualification:framing(fill=0.8,outputClipped=0)'] }))
     .toEqual(['Scene or person, not one product', 'Logo or mark could not be removed', 'Low contrast against background', 'Uncertain product outline', 'Detached pieces outside product', 'Framing check failed']);
 });

@@ -5,11 +5,12 @@ import { afterAll, expect, it } from 'vitest';
 import type { FindObject } from '@/lib/automation/generalImage/shownOutline';
 import { encodeOutput } from '../../marketplaceBatch/exportImage';
 import { packageCatalogueRelease } from '../cataloguePackage';
+import { answerRelease, writeReleaseReview } from '../catalogueReleaseReview';
 import { hash } from '../identity';
 import { createMethodFile } from '../methodCreate';
 import { RELEASE_WORK } from '../releaseReuse';
 import { openReviewRun } from '../reviewPack/runs';
-import { namedAnswers } from '../reviewPack/report';
+import { namedAnswers, refreshNamed } from '../reviewPack/report';
 import { doubtOf, readGesture } from './command';
 import { leavePhoto, openShow, photosToShow, undoKept } from './session';
 
@@ -81,10 +82,14 @@ it('supports keep, package, undo, and leave against a catalogue:release folder (
   await mkdir(input); await mkdir(updateDir, { recursive: true }); await writeFile(join(input, 'a.png'), bytes);
   const { methodDigest } = await createMethodFile({ file: join(release, 'remove-logo.look.json'), name: 'White', size: '240x240', whenTooSmall: 'keep-size', keepSizeMinFill: '0.1', shadow: 'remove' } as Parameters<typeof createMethodFile>[0]);
   await writeFile(join(release, 'release-run.json'), JSON.stringify({ input }));
+  await writeFile(join(release, 'spec.json'), JSON.stringify({ version: 1, background: '#ffffff', shadow: 'none', sizes: [{ name: 'square', width: 240, height: 240 }], format: 'png', quality: 95, framing: { rule: 'centre', margin: 0.075 }, mark: null, filename: '{sku}-{n}.{ext}', blockingQc: ['segmentation'], stages: { separation: 'editor', tone: 'match' } }));
+  const oldDraft = encodeOutput(rgba.map((_, i) => i % 4 === 3 ? 255 : 180), side, side, 'png', 100).bytes;
+  await mkdir(join(release, 'prepared'), { recursive: true });
+  await writeFile(join(release, 'prepared', 'old-draft.png'), oldDraft);
   await writeFile(join(release, RELEASE_WORK), JSON.stringify({ schema: 'catalogue-release-work-v1', engine: 'test', method: [{ folder: 'method-updates/1', inputs: 'x', sources: ['a.png'], done: true }], people: {} }));
   await writeFile(join(release, 'report.json'), JSON.stringify({
-    schema: 'catalogue-release-v1', complete: true, count: 1, released: 0, held: 1, skippedPhotos: 0, skipped: [],
-    rows: [{ source: 'a.png', sourceSha256: hash(bytes), status: 'held', route: null, outputs: [], reasons: ['qualification:framing(fill=0.8)', 'not-separated'], prepareReasons: ['qualification:framing(fill=0.8)'], methodReasons: ['not-separated'] }],
+    schema: 'catalogue-release-v1', complete: true, count: 1, released: 0, held: 1, skippedPhotos: 0, skipped: [], providerRequests: 0, providerSpend: 0,
+    rows: [{ source: 'a.png', sourceSha256: hash(bytes), status: 'held', route: null, outputs: [], draft: { stage: 'prepare', outputs: [{ path: 'prepared/old-draft.png', sha256: hash(oldDraft) }] }, reasons: ['qualification:framing(fill=0.8)', 'not-separated'], prepareReasons: ['qualification:framing(fill=0.8)'], methodReasons: ['not-separated'] }],
   }));
   const rows = [{ source: 'a.png', sourceSha256: hash(bytes), originalUnchanged: true, status: 'needs-check', failures: ['not-separated'], outputs: [] }];
   await writeFile(join(updateDir, 'run.json'), JSON.stringify({ schema: 'local-method-journal-v1', methodDigest, input, parameters: { margin: 0.075 } }));
@@ -94,9 +99,29 @@ it('supports keep, package, undo, and leave against a catalogue:release folder (
   expect((await photosToShow(release)).photos.map(p => p.source)).toEqual(['a.png']);
 
   const person = { name: 'Sam', kind: 'person' as const };
+  const agent = { name: 'helper', kind: 'agent' as const };
   const session = await openShow({ out: release, source: 'a.png', pictures: join(root, 'look'), find, seesPerson: async () => false });
   await session.show({ kind: 'number', number: 1 });
   expect(await session.finish()).toMatchObject({ held: [] });
+
+  // Agent suggestion -> review.html shows the shown-products PNG (not the old Prepare draft) -> owner accepts -> package uses it.
+  const keptAgent = await session.keep(agent, 'fix outline');
+  expect(keptAgent.effect).toBe('suggested');
+  expect(keptAgent.picture).toContain(join(release, 'shown-products'));
+  const shownSha = hash(await readFile(keptAgent.picture));
+  await writeReleaseReview(release);
+  const revRow = JSON.parse(await readFile(join(release, 'review.json'), 'utf8')).rows[0];
+  expect(revRow.after).toContain('shown-products/');
+  expect(revRow.answer.pictures).toEqual([shownSha]);
+  expect((await answerRelease(release, { accept: ['a.png'] })).recorded).toEqual(['a.png']);
+  await refreshNamed(release);
+  const packedAccepted = await packageCatalogueRelease({ release, dir: join(root, 'pkg-accepted') });
+  expect(packedAccepted).toMatchObject({ packagedPhotos: 1, accepted: 1, exitCode: 0 });
+  expect(hash(await readFile(join(root, 'pkg-accepted', 'a.png')))).toBe(shownSha);
+
+  // Undo agent suggestion (after clearing on-page decision), then person keep -> package under accepted-by-sam -> undo -> leave.
+  await rm(join(release, 'review-decisions.json'));
+  expect((await undoKept(release, 'a.png', agent)).picture).toBeNull();
   const { effect, picture } = await session.keep(person);
   await session.close();
   expect(effect).toBe('accepted');

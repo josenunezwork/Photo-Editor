@@ -22,9 +22,14 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^(?:vendor-mark|mark-|logo|source-mark)/u, 'A logo in it could not be taken off cleanly.'],
   [/overlay-text|margin-text|text-or-marks/u, 'There is writing in the photo.'],
   [/cropped-at-source-frame|clipped/u, 'The photo cuts the product off.'],
+  [/low-contrast/u, 'The product has too little contrast against the background.'],
+  [/outline-soft-patch|outline-uncertain|model-unsure|matte-confidence/u, 'The outline of the product is uncertain.'],
   [/^not-separated|no-subject|empty-subject|split-subject/u, 'The product could not be told from what is behind it.'],
+  [/^components:|detached-ink-islands/u, 'Detached pieces were left outside the product.'],
   [/edge-disagreement/u, 'The outline does not follow the edge of the product. A part of it may be missing.'],
   [/background-residual/u, 'Some of the old background is left at the edge or in the shadow of the product.'],
+  [/^segmentation:fail/u, 'The product could not be told from what is behind it.'],
+  [/^qualification:framing/u, 'The product did not pass the framing check.'],
 ];
 
 /** Short labels (no trailing period) for review cards and filter pills, keeping every distinct hold reason visible. */

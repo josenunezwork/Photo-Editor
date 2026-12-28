@@ -1,6 +1,5 @@
 import { lstat, rmdir } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { isRecord } from '@/lib/guards';
 import { reasonCodeOf } from '@/lib/run/contract';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from '../batchJournal';
@@ -8,7 +7,7 @@ import { LIFESTYLE_SOURCE_HOLD } from '../lifestyleSource';
 import type { MethodRunRow } from '../methodRun';
 import { readReleaseDecisions, releaseReviewMarks, standingDecision, type DecidableRow } from '../releaseDecisions';
 import { refuseWorkingRelease, releaseForm, releaseRoot } from '../releaseState';
-import { readShownProducts, shownFiles } from '../showProduct/record';
+import { readReleaseShown, readShownProducts, shownFiles } from '../showProduct/record';
 import { lookCandidates, readSecondOutlines, releaseCandidates } from './candidates';
 
 export interface ReviewFile { readonly path: string; readonly sha256: string }
@@ -98,18 +97,14 @@ async function releasePhotos(root: string): Promise<ReviewRun> {
     const input = refuseHeldOutPath(run.input);
     inputs.push(input);
     const sound = await soundPictures(folder, report.rows as ReleaseRow[]);
-    const shown = await readShownProducts(folder);
-    let methodDigest: string | undefined;
-    if (Object.keys(shown).length) {
-      const parsedLook = parseStoredGeneralImageMethodDefinition(await readJson(join(folder, 'remove-logo.look.json')).catch(() => null));
-      if (parsedLook) methodDigest = await digestGeneralImageMethodDefinition(parsedLook);
-    }
+    const shown = await readReleaseShown(folder);
     for (const item of report.rows as ReleaseRow[]) {
+      const shownOut = item.status === 'held' ? shownFiles(shown.photos, { source: item.source, sourceSha256: item.sourceSha256 ?? null }, shown.methodDigest) : undefined;
       const row = name ? { ...item, source: `${name}/${item.source}` } : item;
-      const answered = standingDecision(row, decisions);
+      const answered = standingDecision(shownOut ? { ...row, shownOutputs: shownOut } : row, decisions);
       photos.push({ source: row.source, sourceSha256: row.sourceSha256 ?? null, original: join(input, item.source), folder,
         state: row.status === 'held' ? 'stuck' : releaseReviewMarks(row).length ? 'marked' : 'ready',
-        candidates: releaseCandidates(row, shownFiles(shown, item, methodDigest)), sound: row.outputs.some(({ sha256 }) => sound.has(sha256)), why: row.reasons,
+        candidates: releaseCandidates(row, shownOut), sound: row.outputs.some(({ sha256 }) => sound.has(sha256)), why: row.reasons,
         ...(Array.isArray(item.methodReasons) ? { methodReasons: item.methodReasons } : {}),
         personOrRoom: showsPersonOrRoom(row.reasons) || row.personCheck?.verdict === 'person', onlyUnsure: onlyUnsure(row.reasons),
         ...(answered && answered !== 'changed' ? { answeredOnPage: answered.decision } : {}) });
