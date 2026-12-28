@@ -27,6 +27,7 @@ import {
 } from '@/lib/selection/areaMaskFeather';
 import { createLatestAreaMaskGeometry } from '@/lib/selection/areaMaskOffMain';
 import type { Selection } from '@/model/Selection';
+import { textLayerAtDocumentPoint } from '@/ui/canvas/hooks/gestureGeometry';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
 import { forgetAskAreaPickPhoto, isAskAreaPhotoOpen, readAskAreaPhoto, readAskAreaPickPhoto, type AskAreaPhotoRevision } from './askAreaPhotoRead';
@@ -1260,7 +1261,7 @@ export function AskAreaCanvasOverlay({
         return;
       }
       const pt = cur.clientToDocument(event, false);
-      if (pt.x < 0 || pt.y < 0 || pt.x >= doc.width || pt.y >= doc.height) {
+      if (pt.x < 0 || pt.y < 0 || pt.x >= doc.width || pt.y >= doc.height || textLayerAtDocumentPoint(doc, pt)) {
         clearHover();
         return;
       }
@@ -1334,6 +1335,8 @@ export function AskAreaCanvasOverlay({
         if (resolveActiveAskArea(doc).hasArea) clearAskMarkedArea(doc);
         return;
       }
+      // Words are a layer: a click takes hold of them and a double-click edits them. There is no thing to outline in them.
+      if (textLayerAtDocumentPoint(doc, outcome.point)) return;
       const mark = resolveActiveAskArea(doc);
       if (outcome.combine === 'remove' && !mark.hasArea) return;
       // The lit outline is what a click marks. On a thing that is marked already a click takes the part of it there; of
