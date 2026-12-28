@@ -38,6 +38,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/hand/shape.ts',
     'src/lib/hand/signs.ts',
     'src/lib/hand/snapLine.ts',
+    'src/lib/hand/softLight.ts',
     'src/lib/hand/snapPath.ts',
     'src/lib/hand/strokePieces.ts',
     'src/lib/hand/write.ts',
