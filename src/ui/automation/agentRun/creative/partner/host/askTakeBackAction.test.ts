@@ -1,3 +1,4 @@
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { createBlankDocument } from '@/model/Document';
@@ -98,6 +99,21 @@ describe('askTakeBackAction', () => {
     expect(store().history.redoStack).toHaveLength(3);
   });
 
+  it('takes one named wish out of a draft of several, and says when no step changed the background', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    const ask = (openDraftPendingSteps: readonly string[], text = 'put the old background back') =>
+      runAskTakeBackAction({ text, hasOpenDraft: openDraftPendingSteps.length > 0, openDraftPendingSteps, keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false });
+    expect(ask(['make the background blue', 'make it warmer'])).toMatchObject({ kind: 'redraft', requests: ['make it warmer'] });
+    expect(ask(['make it warmer', 'make the background blue'])).toMatchObject({ kind: 'redraft', requests: ['make it warmer'] });
+    expect(ask(['make the background blue'])).toMatchObject({ kind: 'drop-draft' });
+    // "A bit more" spoke of the background: without it the words would mean something else.
+    expect(ask(['make the background blue', 'a bit more'])).toBeNull();
+    for (const steps of [[], ['make it warmer']]) expect(ask(steps)).toMatchObject({ kind: 'plain-reply' });
+    expect(ask([], 'put the white background back')).toBeNull();
+    expect(store().history.undoStack).toHaveLength(0);
+  });
+
   it('drops an open draft without touching History, handles two-wish take-back, and reports failure if dismiss is refused', () => {
     store().setDocument(createBlankDocument(40, 30, 'Photo'));
     store().clearHistory();
@@ -120,7 +136,7 @@ describe('askTakeBackAction', () => {
     const attachReply = vi.fn();
     expect(tryAskTakeBackTurn(
       { text: 'I liked it before', hasOpenDraft: true, openDraftPendingSteps: ['make it warmer'], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false },
-      { isMounted: () => true, dropDraft: () => true, startKeepUndo: () => null, onKeepUndone: () => undefined, setFailure: () => undefined, recordTurn, attachReply },
+      { isMounted: () => true, dropDraft: () => true, redraft: () => undefined, startKeepUndo: () => null, onKeepUndone: () => undefined, setFailure: () => undefined, recordTurn, attachReply },
     )).toBe(true);
     expect(recordTurn).toHaveBeenCalledWith(true);
     expect(attachReply).toHaveBeenCalledWith(ASK_TAKE_BACK_COPY.droppedDraft, false, 'dropped-draft');
@@ -128,7 +144,7 @@ describe('askTakeBackAction', () => {
     attachReply.mockClear();
     expect(tryAskTakeBackTurn(
       { text: 'I liked it before', hasOpenDraft: true, openDraftPendingSteps: ['make it warmer'], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false },
-      { isMounted: () => true, dropDraft: () => false, startKeepUndo: () => null, onKeepUndone: () => undefined, setFailure: () => undefined, recordTurn: () => undefined, attachReply },
+      { isMounted: () => true, dropDraft: () => false, redraft: () => undefined, startKeepUndo: () => null, onKeepUndone: () => undefined, setFailure: () => undefined, recordTurn: () => undefined, attachReply },
     )).toBe(true);
     expect(attachReply).toHaveBeenCalledWith(ASK_TAKE_BACK_COPY.dropDraftFailed, false, 'no-change');
 
@@ -196,7 +212,7 @@ describe('askTakeBackAction', () => {
       { text: 'no wait, the blue was right', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: true, hasEarlierKeep: false, hasBuriedAskKeep: false },
       {
         isMounted: () => true,
-        dropDraft: () => false,
+        dropDraft: () => false, redraft: () => undefined,
         startKeepUndo: () => ({ code: 'undone', preimage: store().document, payload: undefined }),
         onKeepUndone,
         setFailure: () => undefined,
@@ -248,6 +264,9 @@ describe('askTakeBackAction', () => {
       hasBuriedAskKeep: false,
     });
     expect(empty).toEqual({ kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.nothingToTakeBack });
+
+    const calm = runAskTakeBackAction({ text: 'never mind', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false });
+    expect(calm).toEqual({ kind: 'plain-reply', reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.leftAsIs });
 
     // Remember a numeric Ask button, then add Black & White + Vignette and select Black & White.
     rememberPressedCommand({ id: 'editor.filter.gaussian-blur', title: 'Gaussian Blur', group: 'Filter', enabled: true, run: () => undefined }, 'gaussian blur 40 px');

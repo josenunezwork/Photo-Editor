@@ -8,7 +8,7 @@ import { readColor } from './tableValues';
 
 /**
  * Everyday words for a text layer already on the photo ("the words", "the date", "the numbers", "the title"),
- * and direct edits to its color, size, weight, and letters. Inactive whenever the page has no text layer.
+ * and direct edits to its color, size, weight, and letters (spelling, lowercase, capitals). Inactive whenever the page has no text layer.
  */
 
 type Page = Pick<Document, 'layers' | 'activeLayerId' | 'width' | 'height'>;
@@ -548,8 +548,29 @@ function readTextSize(page: Page, spoken: string): readonly TextLayerEdit[] | nu
   return null;
 }
 
+const LOWER_LETTERS = '(?:all\\s+)?(?:lower[- ]?case|small\\s+(?=letters))|(?:no|without(?:\\s+any)?|not(?:\\s+in)?(?:\\s+all)?)\\s+(?:caps|capitals?|upper[- ]?case)';
+const UPPER_LETTERS = '(?:all\\s+)?(?:upper[- ]?case|caps|capitals?)';
+const LETTERS_CASE = `(?:(?:to|into|in|with)\\s+)?(?:(${LOWER_LETTERS})|${UPPER_LETTERS})(?:\\s*letters?)?`;
+
+/** "Make the title lowercase", "all caps": the same words in other letters. A photo has none, so "it" is the words. */
+function readTextCase(page: Page, spoken: string): readonly TextLayerEdit[] | null {
+  const build = (targets: readonly Layer[], isLower: boolean): readonly TextLayerEdit[] | null => targets.length === 0 ? null : targets.map(layer => {
+    const content = layer.text!.content, next = isLower ? content.toLocaleLowerCase() : content.toLocaleUpperCase(), descriptor = isLower ? 'lowercase' : 'uppercase';
+    return styleEdit(layer, `Make ${previewAmong(layer, targets)} ${descriptor}`, { content: next }, { text: next },
+      { descriptor, already: next === content ? `It is ${descriptor} already.` : undefined });
+  });
+  const named = new RegExp(`^(?:(?:make|set|change|turn|put|convert)\\s+)?(?:all\\s+)?${DET}\\s+(${TEXT_NOUN_SOURCE})(?:\\s+layer)?\\s+(?:should\\s+be\\s+)?${LETTERS_CASE}$`, 'u').exec(spoken);
+  if (named) return build(textLayersCalled(page, named[1]!), Boolean(named[2]));
+  const verb = new RegExp(`^(lower|upper)[- ]?case\\s+${DET}\\s+(${TEXT_NOUN_SOURCE})(?:\\s+layer)?$`, 'u').exec(spoken);
+  if (verb) return build(textLayersCalled(page, verb[2]!), verb[1] === 'lower');
+  const bare = new RegExp(`^(?:(?:(?:make|set|change|turn|put|convert)\\s+)?(?:it|that|this|them)\\s+(?:all\\s+)?(?:should\\s+be\\s+)?)?${LETTERS_CASE}$`, 'u').exec(spoken);
+  if (!bare) return null;
+  const active = page.layers.find(layer => layer.id === page.activeLayerId);
+  return build(active?.text ? [active] : textLayersOn(page), Boolean(bare[1]));
+}
+
 function readSingleTextStyleEdit(page: Page, spoken: string): readonly TextLayerEdit[] | null {
-  return readTextColor(page, spoken) ?? readTextWeight(page, spoken) ?? readTextSize(page, spoken);
+  return readTextColor(page, spoken) ?? readTextWeight(page, spoken) ?? readTextSize(page, spoken) ?? readTextCase(page, spoken);
 }
 
 /** Merges compatible text-layer style wishes ("make the words black and bigger", "make the words black and make the words bold") into one Undo step. */
@@ -579,7 +600,7 @@ function readCompoundTextStyle(page: Page, spoken: string): readonly TextLayerEd
   for (let index = 0; index < targetLayers.length; index += 1) {
     const layer = targetLayers[index]!;
     const layerEdits = groups.map(group => group[index]!);
-    const seenKinds = new Set<'color' | 'weight' | 'size'>();
+    const seenKinds = new Set<'color' | 'weight' | 'size' | 'letters'>();
     const combinedPatch: Record<string, unknown> = {};
     const combinedSaid: Record<string, string | number> = {};
     const descriptors: string[] = [];
@@ -591,6 +612,7 @@ function readCompoundTextStyle(page: Page, spoken: string): readonly TextLayerEd
       if (hasColor) { if (seenKinds.has('color')) return null; seenKinds.add('color'); }
       if (hasWeight) { if (seenKinds.has('weight')) return null; seenKinds.add('weight'); }
       if (hasSize) { if (seenKinds.has('size')) return null; seenKinds.add('size'); }
+      if (patch.content !== undefined || 'text' in edit.said) { if (seenKinds.has('letters')) return null; seenKinds.add('letters'); }
       if (!edit.already && !edit.blocked) Object.assign(combinedPatch, patch);
       Object.assign(combinedSaid, edit.said);
       if (edit.descriptor) descriptors.push(edit.descriptor);

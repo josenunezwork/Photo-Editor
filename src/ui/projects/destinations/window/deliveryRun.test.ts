@@ -69,7 +69,7 @@ describe('deliveryRun', () => {
     ]);
     const [first, second] = reports[0]!.sections;
     expect(first!.rows).toEqual([
-      { photo: 'Photo a', outcome: 'exported', file: 'Web Shop/1.jpg', reason: 'Larger than the file size limit' },
+      { photo: 'Photo a', photoId: 'a', outcome: 'exported', file: 'Web Shop/1.jpg', reason: 'Larger than the file size limit' },
       { photo: 'Photo b', outcome: 'problem', reason: 'Could not be read.' },
       { photo: 'Photo d', outcome: 'left-out', reason: 'Has a result you have not kept or put back' },
       { photo: 'Photo c', outcome: 'left-out', reason: 'Rejected' },
@@ -82,7 +82,7 @@ describe('deliveryRun', () => {
     expect(run!.review.documents.map(ref => ref.id)).toEqual(['a']);
     run!.review.parts!.onPartsSettled!([{ index: 0, delivered: ['a'], names: new Map([['a', '1.jpg']]), problems: new Map(), overCap: new Set() }]);
     expect(reports[0]!.sections[0]!.rows).toEqual([
-      { photo: 'Photo a', outcome: 'exported', file: '1.jpg', reason: 'Original, as you chose' },
+      { photo: 'Photo a', photoId: 'a', outcome: 'exported', file: '1.jpg', reason: 'Original, as you chose' },
       { photo: 'Photo b', outcome: 'left-out', reason: 'Has a result you have not kept or put back' },
       { photo: 'Photo c', outcome: 'left-out', reason: 'Rejected' },
       { photo: 'Photo d', outcome: 'left-out', reason: 'Left out of the project by you' },

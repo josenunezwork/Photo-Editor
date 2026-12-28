@@ -255,6 +255,8 @@ export interface CreateProjectArchiveOptions {
   savedSelections?: readonly SavedSelection[];
   /** Test/host seam; browser saves use the production PNG encoder by default. */
   encodePixels?: (pixels: ReadbackPixels) => Promise<Uint8Array>;
+  /** Leaves the time of saving out, so the same document packs into the same bytes and can be named by them. */
+  sameBytesEachTime?: boolean;
 }
 
 export interface ParsedGimpshopProject {
@@ -286,6 +288,7 @@ export async function createGimpshopArchive({
   compositePixels,
   savedSelections = [],
   encodePixels = encodeProjectPixels,
+  sameBytesEachTime = false,
 }: CreateProjectArchiveOptions): Promise<Uint8Array> {
   if (Object.keys(document.lutAssets).length > DOCUMENT_LUT_MAX_ASSETS || documentLutAssetBytes(document.lutAssets) > DOCUMENT_LUT_MAX_BYTES) {
     throw new Error('Document 3D LUT assets exceed the local archive safety limit.');
@@ -454,7 +457,7 @@ export async function createGimpshopArchive({
           : carriesParagraphTypography
             ? PARAGRAPH_TEXT_PROJECT_VERSION
             : carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
-      savedAt: new Date().toISOString(),
+      savedAt: (sameBytesEachTime ? new Date(0) : new Date()).toISOString(),
       document: {
         id: document.id,
         name: document.name,
@@ -495,7 +498,7 @@ export async function createGimpshopArchive({
     return manifestBytes;
   };
 
-  const zip = (entries: Zippable): Uint8Array => zipSync(entries, { level: 6 });
+  const zip = (entries: Zippable): Uint8Array => zipSync(entries, { level: 6, ...(sameBytesEachTime ? { mtime: new Date(1980, 0, 1) } : {}) });
   // The reader's own limits and manifest admission decide what may be saved: a file it would refuse is refused here,
   // while the document is still open and nothing has been written.
   const manifestBytes = encodeManifest();

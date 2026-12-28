@@ -88,7 +88,9 @@ A cutout whose edge is ragged where the photo shows none, or that has a torn or 
 The window shows the place in coral; add or take away what is wrong, or press **Use It Anyway** if it is right.
 
 **Looks…** is the same with more choice: pick your own samples, try the look on them, save it under a name, and use it
-again in this or another project. A look can also be saved to a file and
+again in this or another project. A project without a look of its own lists the ones from your other projects. When fewer
+than three samples pass, **Find Photos That Work** tries up to 15 more and shows those that do; you still accept them
+yourself. Close the window during a run and it goes on when you open the app again. A look can also be saved to a file and
 [run on a folder from the command line](saved-look-cli.md).
 
 ### Make a whole project shop-ready
@@ -163,6 +165,10 @@ Location and camera details are always removed. After a change, **Export Again**
 **Project options ▸ Destinations…** remembers where the photos go, such as a web shop, a marketplace and social media, each
 with its own size, and shows what each one still needs.
 
+After such an export, **See Report ▸ Shop List…** saves a product list (CSV) in the form Shopify imports, with the new pictures. Choose
+the list you exported from the shop, and everything else in it stays as it is. Shopify takes pictures only from web addresses, so
+upload the files there first and paste the address of one of them. Nothing is sent.
+
 ## Brand kits
 
 A brand kit holds a shop's logo (one for light and one for dark backgrounds), up to eight colors, two fonts and a saved
@@ -195,8 +201,22 @@ The file holds the photos with their layers, your original files where they can 
 looks. It does not hold earlier versions, export history, brand kits or conversations with Ask. If a photo could not be
 read, the app says so before it saves. Whoever gets the file can read everything in it.
 
-Do this from time to time. Projects live in the browser's storage, and clearing that deletes them. **Storage** on the
-Projects screen shows how much they take and can ask the browser not to clear them.
+## Keep safety copies in a folder
+
+Projects live in the browser's storage, and clearing that deletes them. **Storage ▸ Safety Copies…** on the Projects screen (also
+in Settings) lets you pick a folder once. While the app is open, every changed project is copied there by itself. A line on the
+Projects screen says when that last happened, or what is in the way. The app also looks at the copies again when it starts and in
+quiet times, and copies again what is missing or damaged. If a photo is empty, cannot be read or does not open any more, its earlier
+copy stays, and the line says so. Several computers can use one folder; each keeps copies of its own.
+A photo changed in another app is copied when this app may read it. If the app is closed in the middle, copying goes on later where
+it stopped. If the drive does not answer, the line says so after a few seconds, and copying is tried again later.
+
+**Bring Back Projects…** in the same window adds the projects from that folder again, also on another Mac or after the browser's
+data was cleared. They come in beside the projects you have; nothing is replaced. A deleted project's copy stays in the folder until
+you delete it there. Copies hold the same things as a backup file. Browsers that cannot write into a folder, such as Safari and
+Firefox, need **Back Up Project** from time to time.
+
+**Storage** also shows how much the projects take, and can ask the browser not to clear them.
 
 ## In the desktop app
 

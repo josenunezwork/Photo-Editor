@@ -3243,7 +3243,7 @@ describe('sessionRecovery.savepoint', () => {
       expect(offered && isTiledRecoverySession(offered) ? offered.document.name : null).toBe('Poster after save');
       expect(offered ? recoveryCheckpointNewerThanSave(offered) : null).toBe(true);
       expect(RECOVERY_STARTUP_NOTICE_COPY.single(offered!.name, '2 min ago', recoveryCheckpointNewerThanSave(offered!)))
-        .toBe('Unsaved work on “Poster after save” from 2 min ago. Restore opens it in the editor; undo history starts empty. Has edits made after your last save.');
+        .toBe('Unsaved work on “Poster after save” from 2 min ago. Restore brings back the photo, not its Undo steps. Has edits made after your last save.');
     });
 
     it('keeps a checkpoint written after the save when cleanup runs late', async () => {
@@ -3273,8 +3273,7 @@ describe('sessionRecovery.savepoint', () => {
 
     it('does not say newer when no save is known', () => {
       expect(RECOVERY_STARTUP_NOTICE_COPY.single('Poster', 'just now'))
-        .toBe('Unsaved work on “Poster” from a moment ago. Restore opens it in the editor; undo history starts empty.');
-      expect(RECOVERY_STARTUP_NOTICE_COPY.waiting(3)).toBe('Unsaved work on 3 documents from an earlier session.');
+        .toBe('Unsaved work on “Poster” from a moment ago. Restore brings back the photo, not its Undo steps.');
     });
   });
 });

@@ -63,6 +63,7 @@ import { prepareProjectLookReproof } from './projectMethodReproof';
 import { ProjectMethodBackupLooksBar } from './ProjectMethodBackupLooksBar';
 import { ProjectMethodBrandKitBar } from './ProjectMethodBrandKitBar';
 import { hasOtherProjectMethods, importOtherProjectLook, openProjectLookFile, projectLookFileName, readOtherProjectMethods, readProjectStartLook, serializeProjectLookFile, type ImportedProjectLook, type OtherProjectSavedLook } from './projectMethodShare';
+import { LooksFromOtherProjects } from './LooksFromOtherProjects';
 import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './ProjectMethodShareList';
 import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from './ProjectMethodProof';
 import { LookResultsReview } from './LookResultsReview';
@@ -464,6 +465,8 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
     continueFromSamples,
     trySubstitute,
     tryNewSamples,
+    canFindSamples,
+    findSamples,
     save,
     startWithGroup,
     chooseOneSizeForAll,
@@ -1527,6 +1530,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
       <p className="focus-ring rounded text-[12px] tabular-nums text-primary" ref={proofAcceptedCount} role="status" tabIndex={-1}>{COPY.acceptedCount(acceptedCount, samples.length)}</p>
       <button aria-describedby="project-method-accept-help" className={BUTTON} disabled={proofBusy || !remaining.length}
         onClick={event => { focusAcceptedCount(event.currentTarget); void acceptSamples(remaining); }} type="button">{COPY.acceptRemaining}</button>
+      {canFindSamples ? <button className={PRIMARY} disabled={proofBusy} onClick={() => void findSamples()} type="button">{COPY.findSamples}</button> : null}
       <span className={remaining.length || proofBusy ? 'sr-only' : 'text-[11px] text-secondary'} id="project-method-accept-help">
         {proofBusy ? proofStatus : remaining.length ? COPY.acceptRemainingHelp : COPY.acceptRemainingNone}
       </span>
@@ -1690,7 +1694,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
         {loadMessage ? <p className="text-[12px] text-primary" role="status">{loadMessage}</p> : null}
         {unavailableCount > 0 ? <p className="text-[12px] text-primary" role="status">{COPY.newerVersionLooks(unavailableCount)}</p> : null}
         {unreadableCount > 0 ? <p className="text-[12px] text-primary" role="status">{COPY.unreadableLooks(unreadableCount)}</p> : null}
-        {saved && !saved.length && !unavailableCount && !unreadableCount && !loadMessage ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
+        {saved && !saved.length && !unavailableCount && !unreadableCount && !loadMessage ? <LooksFromOtherProjects offered={!newPhotoLimit && !fixedScope} busy={proofBusy} onSelect={look => void chooseOtherProjectLook(look)} projectId={project.id} /> : null}
         <DeletedLooks offered={!newPhotoLimit && !fixedScope} onRestored={async () => { onLooksChanged?.(); await rereadSaved(true); }}
           onUndoDone={() => setUndoDeletion(null)} projectId={project.id} savedLook={savedLookMenuTrigger} undoDeletion={undoDeletion}>
         {unavailableCount + unreadableCount > 0 && !newPhotoLimit && !fixedScope ? <UnreadableLooks project={project}

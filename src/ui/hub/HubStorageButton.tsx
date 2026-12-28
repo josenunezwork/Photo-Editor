@@ -10,6 +10,7 @@ import { Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST, BUTTON_ICON, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { SAFETY_COPIES_COMMAND, showSafetyCopies } from '@/lib/shell/safetyCopiesOpen';
 import { projectLocalStorageBytes } from '@/ui/projects/browserModel';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { HUB_STORAGE_COPY as COPY } from './hubStorageCopy';
@@ -44,6 +45,7 @@ export function HubStorageButton(props: HubStorageButtonProps) {
         className="z-dialog max-h-[var(--radix-popover-content-available-height)] w-[288px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary shadow-floating">
         <StorageDetails {...props} onKeep={props.onKeep && close(props.onKeep)} onSortBySize={close(props.onSortBySize)}
           onShowDeleted={close(props.onShowDeleted)} />
+        <div className="border-t border-hairline p-1"><button className={ROW} data-safety-copies-open="true" onClick={close(() => showSafetyCopies('folder'))} type="button">{SAFETY_COPIES_COMMAND}</button></div>
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;

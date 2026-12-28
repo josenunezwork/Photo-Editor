@@ -10,6 +10,8 @@ export type ReportOutcome = 'exported' | 'problem' | 'not-reached' | 'left-out';
 
 export interface ReportRow {
   readonly photo: string;
+  /** For a list made from the report later: the exported photo in the project. */
+  readonly photoId?: string;
   readonly outcome: ReportOutcome;
   /** The written file name, with its folder when the run made one per destination. */
   readonly file?: string;
