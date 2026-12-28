@@ -1,4 +1,4 @@
-# Draft ADR (`neon175`): De-ghosted linear-radiance Exposure Fusion and 12-shot sharpest-anchor Less Noise
+# ADR 2152 — Draft ADR (`neon175`): De-ghosted linear-radiance Exposure Fusion and 12-shot sharpest-anchor Less Noise
 
 - **Status:** Draft (decided by `neon175`, 2026-12-27)
 - **Context:** Scoring Photographic Merge across 42 real-photo stacks (`scripts/score/stacks.ts`) showed two dominant failures:

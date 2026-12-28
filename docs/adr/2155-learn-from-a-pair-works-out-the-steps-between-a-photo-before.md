@@ -1,4 +1,4 @@
-# Learn From a Pair works out the steps between a photo before and after its edit
+# ADR 2155 — Learn From a Pair works out the steps between a photo before and after its edit
 
 - Status: accepted, 2026-12-27
 - Decided by: the owner, who asked for it as "show it one finished photo, and it works out the steps"

@@ -1,4 +1,4 @@
-# ADR draft (u5-lightcolor3): "Fix this photo" looks for the fault itself, and leaves a good photo alone
+# ADR 2157 — ADR draft (u5-lightcolor3): "Fix this photo" looks for the fault itself, and leaves a good photo alone
 
 - Status: accepted (decided by lane u5-lightcolor3 under the owner's delegation of product decisions)
 - Date: 2026-12-27
