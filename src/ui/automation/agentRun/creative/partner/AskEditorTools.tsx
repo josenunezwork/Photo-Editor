@@ -233,7 +233,7 @@ export function AskEditorTools({
     </> : uniqueCommands.length > 0 ? <>
       {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : areFree ? ASK_COPY.freeTools(tools.length) : numbered || tools[0]?.command.id !== uniqueCommands[0]?.id && tools[0]?.values?.parameters ? ASK_COPY.editorToolsInOrder
         : tools.length === 1 && (tools[0]!.values?.parameters || tools[0]!.values?.textPatch) ? ASK_COPY.editorToolAtOnce : ASK_COPY.editorTools}</p> : null}
-      {note ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
+      {note && !areFree ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
         {tools.map(({ command, values }, index) => {
           // A button just applied shows its own receipt below; repeating "It is … already." right above it sounds broken.

@@ -579,7 +579,7 @@ export function AskExperience(props: AskExperienceProps) {
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : requestParts ? [] : toolOffer?.commands ?? retouchTools ?? [];
   // The tools that only come closest stand before the paid way, which stays below them.
-  const areNearest = toolOffer?.nearest === true, areFree = areNearest || toolCommands[0]?.opensWindow === true;
+  const areNearest = toolOffer?.nearest === true, opensWindow = toolCommands[0]?.opensWindow === true, areFree = areNearest || opensWindow;
   const editorToolsLine = toolOffer?.numbered ? ASK_COPY.editorToolsInOrder : areFree ? ASK_COPY.freeTools(toolCommands.length) : ASK_COPY.editorTools;
   const protectionQuestion = view.refusal === 'needs-clarification'
     ? view.brief?.clauses.find(clause => clause.clauseId.endsWith('-protection'))?.wording : null;
@@ -1116,7 +1116,7 @@ export function AskExperience(props: AskExperienceProps) {
   const layerLine = hasTools && !toolOffer?.numbered ? layerCommandLine(toolCommands, heldOffer) : null;
   const engineFallbackReply = layerLine === null && !areNearest && !engineRouted && withoutAnEdit === null && !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
   // The one thing that does the job, said by name, beats a general “can’t” beside its button.
-  const nearestReply = layerLine === null && !engineRouted && !toolOffer?.numbered && currentFailure === ASK_REFUSAL_COPY.unsupported && view.reply?.kind === 'hint' && isNearestToolReplyV1(view.reply.text) ? view.reply.text : null;
+  const nearestReply = layerLine === null && !opensWindow && !engineRouted && !toolOffer?.numbered && currentFailure === ASK_REFUSAL_COPY.unsupported && view.reply?.kind === 'hint' && isNearestToolReplyV1(view.reply.text) ? view.reply.text : null;
   const toolOnlyReply = !nearestReply && !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
   // "I can't do this" over the button that does it would contradict itself.
   const toolAnswers = toolOnlyReply && causeLine === null && currentFailure === ASK_REFUSAL_COPY.unsupported;
