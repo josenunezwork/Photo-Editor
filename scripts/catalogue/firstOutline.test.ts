@@ -21,15 +21,15 @@ const square = (x: number, y: number) => x >= 20 && x < 44 && y >= 20 && y < 44;
 const finder = () => vi.fn<FindObject>(async piece => ({ width: piece.width, height: piece.height,
   alpha: Uint8Array.from({ length: piece.width * piece.height }, (_, i) => piece.rgba[i * 4]! < 128 ? 255 : 0) }));
 
-/** Prepare releases `ready`; the others are held, `words` for its text and not its outline. A person stands in `hand`. */
-async function shop() {
+/** Prepare releases `ready`; the others are held, `words` for its text and not its outline. A person stands in `hand`. `cutOff`: the photo's left side cuts through the mug. */
+async function shop(cutOff = false) {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/first-outline-test-')); roots.push(root);
   const input = join(root, 'input'), out = join(root, 'out'), sha = new Map<string, string>();
   await mkdir(input);
   for (const [n, name] of NAMES.entries()) {
-    const bytes = encodeRgba8Png({ width: SIDE, height: SIDE, data: Uint8Array.from({ length: SIDE * SIDE * 4 }, (_, i) => i % 4 === 3 ? 255 : square((i >> 2) % SIDE, Math.floor((i >> 2) / SIDE)) ? 40 + n : 240) });
+    const bytes = encodeRgba8Png({ width: SIDE, height: SIDE, data: Uint8Array.from({ length: SIDE * SIDE * 4 }, (_, i) => i % 4 === 3 ? 255 : square((i >> 2) % SIDE + (cutOff && name === 'mug.png' ? 20 : 0), Math.floor((i >> 2) / SIDE)) ? 40 + n : 240) });
     await writeFile(join(input, name), bytes); sha.set(name, hash(bytes));
   }
   const picture = async (folder: string, name: string, text: string) => { await mkdir(folder, { recursive: true }); await writeFile(join(folder, name), text); return { path: name, sha256: hash(text) }; };
@@ -62,6 +62,13 @@ it('gives a photo held for its outline a picture to look at, keeps it held, and 
   expect(method.mock.lastCall![0]).toMatchObject({ sources: ['mug.png'], brandMarks: 'off' });
   expect(await packageCatalogueRelease({ release: out, dir: join(root, 'package') })).toMatchObject({ packagedPhotos: 1 });
   expect((await releaseReviewRows(out)).rows.find(({ photo }) => photo === 'mug.png')).toMatchObject({ status: 'review', otherwise: { command: expect.stringContaining('--photo mug.png') as string } });
+});
+
+it('gives no picture of a thing that the photo cuts off, as of lockers along a wall', async () => {
+  const { run } = await shop(true);
+  const report = await run();
+  expect(report).toMatchObject({ released: 1, held: 3, firstOutline: { asked: 1, shown: 0 } });
+  expect(rowOf(report, 'mug.png').draft?.stage).toBe('prepare');
 });
 
 it('gives no picture of somebody found only in the piece that would be cut out', async () => {

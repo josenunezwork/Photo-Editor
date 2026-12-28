@@ -35,6 +35,10 @@ const AIR = 0.08;
 export const firstOutlineAnswers = (row: MethodRunRow): boolean => row.status === 'needs-check' && row.sourceSha256 !== null && !row.outputs.length
   && isMethodOutlineFailure(row.failures.filter(failure => !failure.startsWith('room-scene:')));
 
+/** The photo cuts it off, so no picture of it can show the whole product: in a room it is a strip of what fills the wall. */
+const runsOutOfPhoto = (alpha: Uint8Array, { width, height }: { readonly width: number; readonly height: number }): boolean =>
+  alpha.some((v, i) => v >= 128 && (i < width || i >= width * (height - 1) || i % width === 0 || i % width === width - 1));
+
 /** Tries every photo once. Never throws: what goes wrong is told in the summary, and each photo keeps what it had. */
 export async function runFirstOutlines(options: {
   readonly input: string; readonly out: string; readonly look: unknown; readonly rows: readonly ReleaseMethodRow[];
@@ -94,7 +98,7 @@ export async function runFirstOutlines(options: {
       const before = await readOutline(saved, sha);
       if (before !== undefined) { if (before) outlines.set(sha, before); return; }
       const photo = await copy(), alpha = photo && await outlineInBox(photo.small, boxes.get(sha)!, find);
-      if (!alpha) { await atomic(saved, sha + '.json', { nothing: true }); return; }
+      if (!alpha || runsOutOfPhoto(alpha, photo.small)) { await atomic(saved, sha + '.json', { nothing: true }); return; }
       const { width, height } = photo.small, outline = { width, height, alpha, places: lookCloser(photo.full, photo.small, { width, height, alpha }, background).places };
       await writeFile(join(saved, sha + '.gz'), gzipSync(alpha, { level: 1 }), { mode: 0o600 });
       await atomic(saved, sha + '.json', { width, height, places: outline.places, alphaSha256: hash(alpha) });
