@@ -32,7 +32,6 @@ export function mendLines(
   found: readonly FoundLine[],
   _native: TextureFillNative | null,
   onProgress?: (share: number) => void,
-  onManualFoldHint?: () => void,
 ): Patch[] {
   const longEdge = Math.max(photo.width, photo.height), radius = Math.max(LEAST_RING, longEdge * RING), room = Math.ceil(radius * 2 + SURROUND);
   // Scratches first: a fold reads the ground beside it along its whole way, and a scratch still there would count as a part of it.
@@ -54,10 +53,9 @@ export function mendLines(
   const linePatches = lines.flatMap((line, index) => {
     const report = (share: number): void => onProgress?.(baseProgress + (1 - baseProgress) * ((index + share) / lines.length));
     if (line.isFold) {
-      const mended = mendFold(photo, line, longEdge, report, true);
-      if (mended.hasUnfilledFaceFeature) onManualFoldHint?.();
+      const { patches } = mendFold(photo, line, longEdge, report, true);
       report(1);
-      return mended.patches;
+      return patches;
     }
     const ready = prepared?.lines.get(index), item = ready ? null : measure(line);
     const { rect, own, whole, shape } = ready ?? item!, { x, y } = rect, before = item ? item.before : cutOut(photo, rect);

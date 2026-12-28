@@ -1,4 +1,3 @@
-import type { Point } from '@/model/types';
 
 import { bridgeLine, nearestOf, type LineHole } from './bridgeLine';
 import { clampNum as clamp, medianOf as med, trackPath, type FoundFold } from './findFolds';
@@ -7,8 +6,8 @@ import { evenly } from './lineHole';
 import { cutOut, layPatches, patchesWhereChanged, type Patch } from './patches';
 import type { RestoreImage } from './restoreTypes';
 
-/** Mends a rim-to-rim fold in disjoint along-fold tiles: lifts pale/shade bands, bridges the core, protects eyes/mouths. */
-export interface MendedFold { readonly image: RestoreImage; readonly patches: Patch[]; readonly hasUnfilledFaceFeature: boolean }
+/** Mends a rim-to-rim fold in disjoint along-fold tiles: lifts pale/shade bands, bridges the core. */
+export interface MendedFold { readonly image: RestoreImage; readonly patches: Patch[] }
 
 /** Tones from here on may be cut off: how light they were is not known. Ground this much darker than such a tone shows a white thing, not paper light. */
 const WHITE = 249;
@@ -125,8 +124,8 @@ function fitBand(strip: Float32Array, valid: Uint8Array, mid: Float32Array, core
       }
     }
     if (near.length < 60 || far.length < 60) return [];
-    const [n, f] = [near, far].map((tones) => { const all = Float32Array.from(tones).sort(); return { dark: all[Math.floor(all.length * 0.05)]!, middle: all[all.length >> 1]! }; }) as [{ dark: number; middle: number }, { dark: number; middle: number }];
-    return f.middle - f.dark < TELLING ? [] : [n.dark - f.dark * Math.max(1, n.middle / Math.max(1, f.middle))];
+    const [n, f] = [near, far].map((tones) => { const all = Float32Array.from(tones).sort(); return { dark: all[Math.floor(all.length * 0.05)]!, middle: all[all.length >> 1]!, light: all[Math.floor(all.length * 0.95)]! }; }) as [Record<'dark' | 'middle' | 'light', number>, Record<'dark' | 'middle' | 'light', number>];
+    return f.light - f.dark < TELLING ? [] : [n.dark - f.dark * Math.max(1, n.middle / Math.max(1, f.middle))];
   }), isVeiled = lifted.length ? lifted.reduce((sum, value) => sum + value, 0) / lifted.length > VEILED : null;
 
   const binStep = Math.max(1, Math.round(unit * 0.5)), bins = Math.ceil(maxB / binStep) + 1, gSpan = 2 * maxB + (out - maxB);
@@ -227,102 +226,10 @@ function liftCh(band: BandModel, row: number, s: 0 | 1, far: number, c: number, 
   return behind < now - NEARLY ? orig : Math.max(now, Math.min(orig, behind));
 }
 
-/** Detects eye/mouth crossings via smooth skin halo + paired eye geometry. */
-function detectFace({ width, height, data }: RestoreImage, way: readonly Point[], side: readonly Point[], mid: Float32Array, coreL: Float32Array, coreR: Float32Array, unit: number) {
-  const rows = way.length, protect = new Float32Array(rows);
-  if (rows < 40 * unit) return { protect, hasFaceFeature: false };
-  const at = (x: number, y: number) => (clamp(Math.round(y), 0, height - 1) * width + clamp(Math.round(x), 0, width - 1)) * 4;
-  const lum = (a: number) => 0.2126 * data[a]! + 0.7152 * data[a + 1]! + 0.0722 * data[a + 2]!;
-  const isSkin = (a: number) => {
-    const r = data[a]!, g = data[a + 1]!, b = data[a + 2]!;
-    if (r < 28 || r <= g || g < b - 3) return false;
-    const cb = 128 - 0.1687 * r - 0.3313 * g + 0.5 * b, cr = 128 + 0.5 * r - 0.4187 * g - 0.0813 * b;
-    return cb >= 77 && cb <= 130 && cr >= 131 && cr <= 176 && r - b >= 10 && (r > 60 ? g > b : (r - b) / r >= 0.16);
-  };
-  const isEyeAt = (ex: number, ey: number, sL: number, sSat: number) => {
-    if (ex < 26 * unit || ey < 44 * unit || ex >= width - 26 * unit || ey >= height - 30 * unit) return false;
-    const rx = Math.round(18 * unit), ry = Math.round(10 * unit), st = Math.max(2, Math.round(3 * unit));
-    let dk = 0, br = 0, tot = 0, skB = 0, skF = 0, ck = 0;
-    for (let oy = -ry; oy <= ry; oy += st) for (let ox = -rx; ox <= rx; ox += st) {
-      const a = at(ex + ox, ey + oy), l = lum(a), sat = Math.max(data[a]!, data[a + 1]!, data[a + 2]!) - Math.min(data[a]!, data[a + 1]!, data[a + 2]!);
-      tot += 1;
-      if (l < Math.min(68, Math.max(18, sL * 0.58))) dk += 1;
-      if (sat < Math.min(24, sSat * 0.65) && l > Math.max(56, Math.min(sL * 1.12, sL + 18))) br += 1;
-    }
-    if (tot < 12 || dk < 2 || br < 1 || dk > tot * 0.54) return false;
-    for (let ox = -rx; ox <= rx; ox += st * 2) {
-      ck += 1;
-      if (isSkin(at(ex + ox, ey + 24 * unit))) skB += 1;
-      if (isSkin(at(ex + ox, ey - 44 * unit))) skF += 1;
-    }
-    return skB >= ck * 0.5 && skF >= ck * 0.35;
-  };
-  const hasPartner = (px: number, py: number, sL: number, sSat: number, mouth: boolean) => {
-    const dy0 = mouth ? -Math.round(300 * unit) : -Math.round(24 * unit), dy1 = mouth ? -Math.round(52 * unit) : Math.round(24 * unit);
-    const dxMax = Math.round(300 * unit), dxMin = mouth ? 0 : Math.round(48 * unit), st = Math.max(8, Math.round(14 * unit));
-    let lHit = false, rHit = false;
-    for (let dy = dy0; dy <= dy1; dy += st) for (let dx = -dxMax; dx <= dxMax; dx += st) {
-      if (Math.abs(dx) < dxMin || !isEyeAt(px + dx, py + dy, sL, sSat)) continue;
-      if (!mouth) { if (isSkin(at(px + dx * 0.5, py + dy * 0.5))) return true; }
-      else { if (dx < -15 * unit) lHit = true; else if (dx > 15 * unit) rHit = true; if (lHit && rHit) return true; }
-    }
-    return false;
-  };
-
-  const bStep = Math.max(4, Math.round(6 * unit)), blocks = Math.ceil(rows / bStep), raw = new Uint8Array(blocks);
-  const rad = Math.round(48 * unit), hSt = Math.max(5, Math.round(7 * unit)), pr = Math.max(3, Math.round(5 * unit)), pSt = Math.max(1, Math.round(1.5 * unit));
-  for (let b = 0; b < blocks; b += 1) {
-    const row = Math.min(rows - 1, b * bStep);
-    if (coreL[row]! + coreR[row]! < 2.4 * unit) continue;
-    const px = way[row]!.x + side[row]!.x * mid[row]!, py = way[row]!.y + side[row]!.y * mid[row]!;
-    let n = 0, dS = 0, sL = 0, sCb = 0, sCr = 0, sCb2 = 0, sCr2 = 0, sSat = 0, lS = 0, lT = 0, rS = 0, rT = 0, tS = 0, tT = 0, bS = 0, bT = 0;
-    for (let dy = -rad; dy <= rad; dy += hSt) for (let dx = -rad; dx <= rad; dx += hSt) {
-      if (Math.hypot(dx, dy) < 12 * unit || px + dx < 2 || py + dy < 2 || px + dx >= width - 2 || py + dy >= height - 2) continue;
-      const a = at(px + dx, py + dy), ok = isSkin(a);
-      if (dx < 0) { lT += 1; if (ok) lS += 1; } else { rT += 1; if (ok) rS += 1; }
-      if (dy < 0) { tT += 1; if (ok) tS += 1; } else { bT += 1; if (ok) bS += 1; }
-      if (!ok) continue;
-      const r = data[a]!, g = data[a + 1]!, bl = data[a + 2]!, l0 = lum(a), cb = 128 - 0.1687 * r - 0.3313 * g + 0.5 * bl, cr = 128 + 0.5 * r - 0.4187 * g - 0.0813 * bl;
-      n += 1; dS += Math.abs(l0 - lum(at(px + dx + 2, py + dy))) + Math.abs(l0 - lum(at(px + dx, py + dy + 2))); sL += l0; sCb += cb; sCr += cr; sCb2 += cb * cb; sCr2 += cr * cr; sSat += Math.max(r, g, bl) - Math.min(r, g, bl);
-    }
-    if (n < 12 || !lT || !rT || !tT || !bT || dS / (2 * n) >= 10) continue;
-    const tSh = tS / tT, bSh = bS / bT, mL = sL / n, mCr = sCr / n, mSat = sSat / n;
-    if (!((tSh >= 0.28 && bSh >= 0.28) || (Math.max(lS / lT, rS / rT) >= 0.36 && Math.min(tSh, bSh) >= 0.14))) continue;
-    if (Math.sqrt(Math.max(0, sCb2 / n - (sCb / n) ** 2)) >= 6.0 || Math.sqrt(Math.max(0, sCr2 / n - mCr * mCr)) >= 6.5) continue;
-
-    let dk = 0, sc = 0, lR = 0, lD = 0, sk = 0, tot = 0;
-    for (let ds = -pr; ds <= pr; ds += pSt) {
-      const rI = clamp(row + ds, 0, rows - 1);
-      for (const sgn of [-1, 1] as const) for (let d = 1; d <= Math.round(4.5 * unit); d += pSt) {
-        const t = mid[rI]! + sgn * ((sgn < 0 ? coreL[row]! : coreR[row]!) + d), a = at(way[rI]!.x + side[rI]!.x * t, way[rI]!.y + side[rI]!.y * t);
-        const r = data[a]!, g = data[a + 1]!, bl = data[a + 2]!, l = lum(a), sat = Math.max(r, g, bl) - Math.min(r, g, bl), cr = 128 + 0.5 * r - 0.4187 * g - 0.0813 * bl;
-        tot += 1;
-        if (isSkin(a)) sk += 1;
-        if (l < Math.min(68, Math.max(18, mL * 0.58))) dk += 1;
-        if (sat < Math.min(24, mSat * 0.65) && l > Math.max(56, Math.min(mL * 1.12, mL + 18))) sc += 1;
-        if (cr > mCr + 4.5 && l < mL + 15 && l > 35) lR += 1;
-        if (l < mL - 16 && l > mL * 0.25 && cr >= mCr - 2) lD += 1;
-      }
-    }
-    if (tot < 16 || sk < tot * 0.12) continue;
-    if ((dk >= Math.max(3, tot * 0.06) && sc >= Math.max(1, tot * 0.02) && hasPartner(px, py, mL, mSat, false))
-      || (lR >= Math.max(5, tot * 0.10) && (lD >= 3 || sc >= 2) && hasPartner(px, py, mL, mSat, true))) raw[b] = 1;
-  }
-  let any = false;
-  const hit = new Uint8Array(blocks);
-  for (let b = 0; b < blocks; b += 1) if (raw[b] && ((b > 0 && raw[b - 1]) || (b + 1 < blocks && raw[b + 1]))) { hit[b] = 1; any = true; }
-  if (!any) return { protect, hasFaceFeature: false };
-  for (let b = 0; b < blocks; b += 1) {
-    const near = hit[b] ? 1 : ((b > 0 && hit[b - 1]) || (b + 1 < blocks && hit[b + 1])) ? 0.35 : 0;
-    for (let r = b * bStep; r < Math.min(rows, (b + 1) * bStep); r += 1) protect[r] = smooth(near);
-  }
-  return { protect, hasFaceFeature: true };
-}
-
 export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longEdge: number, onProgress?: (share: number) => void, inPlace = false): MendedFold {
   const { width, height, data } = photo, unit = Math.max(0.5, longEdge / 1500);
   const way = evenly(fold.points, Math.max(2, Math.round(3 * unit))), rows = way.length;
-  if (rows < 12) return { image: photo, patches: [], hasUnfilledFaceFeature: false };
+  if (rows < 12) return { image: photo, patches: [] };
   const span = Math.max(6, Math.round(14 * unit));
   const side = way.map((_, i) => { const a = way[Math.max(0, i - span)]!, b = way[Math.min(rows - 1, i + span)]!, f = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (a.y - b.y) / f, y: (b.x - a.x) / f }; });
 
@@ -356,7 +263,6 @@ export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longE
   const post = measureCore(strip, valid, mid, rows, out, maxCore, Math.max(1.5 * unit, fold.halfWidth), unit, 1.0, true);
   const coreL = Float32Array.from({ length: rows }, (_, i) => Math.max(pre.coreL[i]!, post.coreL[i]!));
   const coreR = Float32Array.from({ length: rows }, (_, i) => Math.max(pre.coreR[i]!, post.coreR[i]!));
-  const { protect: faceProtect, hasFaceFeature } = detectFace(photo, way, side, mid, coreL, coreR, unit);
   onProgress?.(0.28);
 
   const reachMap = maxB + stray + 2, feather = Math.max(1, 0.85 * unit), bridgePad = feather;
@@ -386,9 +292,7 @@ export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longE
       const cL = coreL[gi]!, cR = coreR[gi]!;
       if (gi < r0 || gi >= r1 || t < -cL - feather || t > cR + feather) continue;
       const outD = t < -cL ? -cL - t : t > cR ? t - cR : 0;
-      let cov = outD > 0 ? smooth(1 - outD / feather) : 1;
-      const fp = faceProtect[gi]!;
-      if (fp > 0.01) { const u = clamp((t + cL) / Math.max(1, cL + cR), 0, 1); cov *= 1 - fp + fp * (Math.min(u, 1 - u) < 0.28 ? 1 : 0.56); }
+      const cov = outD > 0 ? smooth(1 - outD / feather) : 1;
       if (cov > 0.005) { cover[a] = cov; anyCore = true; }
     }
 
@@ -402,5 +306,5 @@ export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longE
 
   const target: RestoreImage = inPlace ? photo : { width, height, data: new Uint8Array(data) };
   layPatches(target, allPatches);
-  return { image: target, patches: allPatches, hasUnfilledFaceFeature: hasFaceFeature };
+  return { image: target, patches: allPatches };
 }

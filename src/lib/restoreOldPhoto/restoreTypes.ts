@@ -110,8 +110,6 @@ export interface OldPhoto {
   readonly faults: readonly RestoreFault[];
   /** Whether something was seen that may be damage and may be the photo's own: then nobody can say that the photo needs no repair. */
   readonly isDoubtful: boolean;
-  /** True when a fold crossed an eye or mouth and was left thinner and calmer so the Healing Brush can be offered. */
-  readonly hasManualFoldHint?: boolean;
   readonly dust: readonly Patch[];
   readonly lines: readonly Patch[];
   /** Lines of a damaged print that may as well belong to the photo, mended over the others. */

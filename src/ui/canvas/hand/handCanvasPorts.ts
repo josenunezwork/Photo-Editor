@@ -396,8 +396,8 @@ function ensureHandWorker(): Worker | null {
     }
     if (data.kind === 'fold') {
       const pixels = ownBuffer(data.pixels) ?? data.pixels.slice().buffer;
-      void import('@/ui/canvas/restore-old-photo-lazy/restoreWorkerHost')
-        .then(({ findFoldInWorker }) => findFoldInWorker({ kind: 'fold', width: data.width, height: data.height, pixels, way: data.way, radius: data.radius }, job.over.signal))
+      void import('@/ui/canvas/find-cables-lazy/cableWorkerHost')
+        .then(({ findFoldInWorker }) => findFoldInWorker({ width: data.width, height: data.height, pixels, way: data.way, radius: data.radius }, job.over.signal))
         .catch(() => null)
         .then((fold) => {
           const transfer: Transferable[] = [];

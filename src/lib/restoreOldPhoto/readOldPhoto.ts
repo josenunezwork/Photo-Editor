@@ -208,8 +208,7 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const smallPage = print ? shrink(page, smallEdge) : smallPhoto;
   const dust = mendSpecks(page, cleaned, native, (share) => onProgress(0.4 + 0.12 * share)), withoutDust = dust.length ? shrink(page, smallEdge) : smallPage;
   const linesEnd = 1 - (faint.length ? 0.1 : 0) - (tornAreas.length ? 0.2 : 0);
-  let hasManualFoldHint = false;
-  const lines = mendLines(page, found, native, (share) => onProgress(0.52 + (linesEnd - 0.52) * share), () => { hasManualFoldHint = true; }), withoutLines = lines.length ? shrink(page, smallEdge) : withoutDust;
+  const lines = mendLines(page, found, native, (share) => onProgress(0.52 + (linesEnd - 0.52) * share)), withoutLines = lines.length ? shrink(page, smallEdge) : withoutDust;
   const faintLines = mendLines(page, faint, native, (share) => onProgress(linesEnd + 0.1 * share)), withoutFaint = faintLines.length ? shrink(page, smallEdge) : withoutLines;
   const torn = mendTorn(page, tornAreas, native, (share) => onProgress(0.8 + 0.2 * share));
 
@@ -234,7 +233,7 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
 
   const hasDoubt = faults.some(({ id, isSure }) => !isSure && DAMAGE.includes(id)) || all.some((line) => !taken.includes(line) && Math.max(line.certainty, line.among, line.weighed) >= MAYBE.like && isAsLong(line, MAYBE.long));
   return {
-    ...sizes, isDoubtful: hasDoubt, ...(hasManualFoldHint ? { hasManualFoldHint: true } : {}), page: { width: page.width, height: page.height }, corners: print?.corners ?? null, straight, faults, dust, lines, faintLines, torn, stains, stainRims, soft,
+    ...sizes, isDoubtful: hasDoubt, page: { width: page.width, height: page.height }, corners: print?.corners ?? null, straight, faults, dust, lines, faintLines, torn, stains, stainRims, soft,
     contrast: colors.contrast, faded: colors.faded, yellowing: colors.yellowing,
     small: {
       photo: smallPhoto, angle: print ? smallPage : null,

@@ -17,7 +17,6 @@ const buffersOf = ({ straight, dust, lines, faintLines, torn, stains, stainRims,
 
 scope.onmessage = async ({ data }) => {
   try {
-    if ('kind' in data && data.kind === 'fold') { scope.postMessage({ kind: 'folded', fold: null }); return; }
     const native = await loadTextureFillWasm(), { width, height, pixels } = data;
     if (data.kind === 'named-folds') {
       const mended = mendNamedFolds({ width, height, data: new Uint8Array(pixels) }, data.box, native);

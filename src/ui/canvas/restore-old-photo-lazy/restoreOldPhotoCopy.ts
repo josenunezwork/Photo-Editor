@@ -9,7 +9,6 @@ export const RESTORE_OLD_PHOTO_COPY = {
   keeping: 'Adding the repairs…',
   noneNeeded: 'This photo needs no repair.',
   noneSure: 'No sure damage found. If you see a scratch, paint over it.',
-  foldOnFace: 'A fold crosses an eye or mouth and was left lighter. Finish it with the Healing Brush.',
   paintOver: 'Use the Healing Brush',
   tryAnyway: 'You can still try:',
   keep: 'Keep',

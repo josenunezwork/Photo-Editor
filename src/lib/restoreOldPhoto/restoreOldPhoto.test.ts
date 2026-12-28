@@ -375,3 +375,27 @@ it('lifts pale bands around a rim-to-rim fold while keeping grain, carries an ed
   const belowCore = mended.data[(233 * width + 300) * 4]!;
   expect(aboveCore - belowCore).toBeGreaterThan(70);
 });
+
+it('leaves no white streak of a fold on bright sky, and no tint in the dark gaps of a weave', () => {
+  const width = 600, height = 450, clean = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const grain = ((x * 7919 + y * 104729) % 7) - 3, weave = (x + (y >> 1)) & 1 ? 150 : 24;
+    clean.set(y < 220 ? [236 + grain, 235 + grain, 232 + grain, 255] : [weave * 1.1 + grain, weave * 0.85 + grain, weave * 0.6 + grain, 255], (y * width + x) * 4);
+  }
+  // Only light on one side and shade on the other: the light is cut off at white on the sky.
+  const damaged = new Uint8Array(clean);
+  for (let y = 0; y < height; y += 1) for (let x = 280; x <= 320; x += 1) {
+    const side = x - 300, far = Math.abs(side), light = side < 0 ? 1 + 0.16 * Math.exp(-((far / 7) ** 2)) : 1 - 0.38 * Math.exp(-((far / 8) ** 2)), core = Math.max(0, Math.min(1, 1.6 - far));
+    for (let c = 0; c < 3; c += 1) { const at = (y * width + x) * 4 + c; damaged[at] = Math.min(255, Math.round(clean[at]! * light * (1 - core) + [238, 233, 222][c]! * core)); }
+  }
+  const fold = { points: [{ x: 300.5, y: 0 }, { x: 300.5, y: 449 }], halfWidth: 1.5, isFold: true, bandLeft: 14, bandRight: 14, bandKind: 'shade' } as unknown as Parameters<typeof mendFold>[1];
+  const { data } = mendFold({ width, height, data: damaged }, fold, 1000).image;
+  const meanOf = (of: ArrayLike<number>, c: number, y0: number, y1: number, isIn: (at: number) => boolean): number => {
+    let sum = 0, n = 0;
+    for (let y = y0; y < y1; y += 1) for (let x = 292; x < 297; x += 1) { const at = (y * width + x) * 4; if (isIn(at)) { sum += of[at + c]!; n += 1; } }
+    return sum / n;
+  };
+  expect(meanOf(data, 0, 20, 200, () => true) - meanOf(clean, 0, 20, 200, () => true)).toBeLessThan(4);
+  const isGap = (at: number): boolean => clean[at]! < 40;
+  for (const c of [0, 1, 2]) expect(Math.abs(meanOf(data, c, 240, 430, isGap) - meanOf(clean, c, 240, 430, isGap))).toBeLessThan(5);
+});
