@@ -58,4 +58,61 @@ describe('a print on a scanner bed', () => {
     expect(findPrintOnBed(onWhite(0))).toBeNull();
     expect(findPrintOnBed(onWhite(LEAN))).not.toBeNull();
   });
+
+  it('steps past a soft drop shadow on a dark table to find the print edge', () => {
+    const print = findPrintOnBed(scan((point) => {
+      const at = onPrint(point);
+      if (Math.abs(at.x) < 210 && Math.abs(at.y) < 140) return Math.abs(at.x) > 200 || Math.abs(at.y) > 130 ? 236 : picture(at);
+      // Soft drop shadow offset down-right by 10 px, darker than the dark wood table (74).
+      const sh = onPrint({ x: point.x - 10, y: point.y - 10 });
+      const out = Math.max(0, Math.abs(sh.x) - 210, Math.abs(sh.y) - 140);
+      const dark = out < 18 ? 44 * (1 - out / 18) : 0;
+      return 74 - dark + grain(point);
+    }))!;
+    expect(print).not.toBeNull();
+    expect(Math.abs(print.lean - LEAN)).toBeLessThan(0.2 * Math.PI / 180);
+    const frame = frameInPrint(print, SIZE, -print.lean, null);
+    for (const [x, y] of [[0, 0], [frame.w, 0], [frame.w, frame.h], [0, frame.h]] as const) {
+      const corner = onPrint(rotatePointAround({ x: frame.x + x, y: frame.y + y }, MIDDLE, print.lean));
+      expect(Math.abs(corner.x)).toBeLessThan(210);
+      expect(Math.abs(corner.y)).toBeLessThan(140);
+    }
+  });
+
+  it('does not over-crop borderless prints or dark frames on light and mid-gray beds', () => {
+    const cases = [
+      // Smooth light edge on white scanner bed with dark interior 22 px inside.
+      (pt: PointShape) => {
+        const at = onPrint(pt), d = Math.min(210 - Math.abs(at.x), 140 - Math.abs(at.y));
+        return d < 0 ? 245 + grain(pt) : d < 22 ? 195 : 50;
+      },
+      // Soft 4 px edge on white bed with dark interior 25 px inside.
+      (pt: PointShape) => {
+        const at = onPrint(pt), d = Math.min(210 - Math.abs(at.x), 140 - Math.abs(at.y));
+        return d < 0 ? 245 + grain(pt) : d < 4 ? 245 - 70 * (d / 4) : d < 25 ? 175 : 40;
+      },
+      // Dark-edged borderless photo on mid-gray bed with bright interior 20 px inside.
+      (pt: PointShape) => {
+        const at = onPrint(pt), d = Math.min(210 - Math.abs(at.x), 140 - Math.abs(at.y));
+        return d < 0 ? 120 + grain(pt) : d < 20 ? 45 : 210;
+      },
+      // Print with a 15 px dark frame on a light bed.
+      (pt: PointShape) => {
+        const at = onPrint(pt), d = Math.min(210 - Math.abs(at.x), 140 - Math.abs(at.y));
+        return d < 0 ? 220 + grain(pt) : d < 15 ? 40 : 250;
+      },
+      // Borderless print on white bed with a wavy interior edge 15-35 px inside.
+      (pt: PointShape) => {
+        const at = onPrint(pt), d = Math.min(210 - Math.abs(at.x), 140 - Math.abs(at.y));
+        return d < 0 ? 245 + grain(pt) : d < 25 + 10 * Math.sin(at.x / 20) * Math.cos(at.y / 20) ? 195 : 40;
+      },
+    ];
+    for (const tone of cases) {
+      const print = findPrintOnBed(scan(tone));
+      expect(print).not.toBeNull();
+      const frame = frameInPrint(print!, SIZE, -print!.lean, null);
+      expect(frame.w).toBeGreaterThan(408);
+      expect(frame.h).toBeGreaterThan(268);
+    }
+  });
 });
