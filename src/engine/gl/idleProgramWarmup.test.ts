@@ -95,8 +95,9 @@ describe('IdleProgramWarmup & ProgramCache', () => {
     expect(warmed.indexOf('box-blur')).toBeGreaterThan(tritoneIndex);
     expect(warmed.indexOf('box-blur-strided')).toBeGreaterThan(tritoneIndex);
     expect(warmed.indexOf('high-pass')).toBeGreaterThan(tritoneIndex);
-    expect(warmed.indexOf('smooth-skin')).toBeGreaterThan(tritoneIndex);
-    expect(warmed.indexOf('smooth-skin-tone-join')).toBeGreaterThan(tritoneIndex);
+    // What a new Smooth Skin draws with: it reads redness by the blood index, on its own and inside an area.
+    expect(warmed.indexOf('smooth-skin-blood')).toBeGreaterThan(tritoneIndex);
+    expect(warmed.indexOf('smooth-skin-blood-join')).toBeGreaterThan(tritoneIndex);
     // Niche filters stay on-demand rather than bloating every photo open.
     expect(warmed).not.toContain('glitch');
     expect(warmed).not.toContain('kaleidoscope');
