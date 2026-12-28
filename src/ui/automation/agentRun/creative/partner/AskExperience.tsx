@@ -90,7 +90,7 @@ import { AskEngineDoorPopover } from './AskEngineDoorPopover';
 import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askOptionGlyphs';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts, wordingsOfLatest } from './askRequestParts';
-import { askClarificationOptions, askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, askRefusalStartersFor, askUnclearWish, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
+import { askClarificationOptions, askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, askRefusalStartersFor, askUnclearWish, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations, ASK_OPTION_GROUP_CLASS, ASK_OPTION_GROUP_LABEL_CLASS } from './askExperienceHelpers';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
@@ -124,7 +124,6 @@ import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 // ── 1. Constants and Lazy Parts ──────────────────────────────────────────────────────────────────
 
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
-const ASK_OPTION_GROUP_CLASS = 'grid gap-0.5 border-t border-border pt-2', ASK_OPTION_GROUP_LABEL_CLASS = 'px-2 pb-0.5 text-[11px] font-medium leading-4 text-secondary';
 /** The phases in which a request is being worked on, so Ask narrates them under the request. */
 const ASK_RUNNING_PHASES: readonly CreativeAssignmentViewV1['execution'][] = ['interpreting', 'proposing', 'rendering', 'evaluating', 'pause-requested', 'stopping'];
 
