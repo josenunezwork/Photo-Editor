@@ -42,16 +42,18 @@ export async function findPointedStain(at: HandPoint, signal: AbortSignal): Prom
 }
 
 /** How a click on a place is to be done: `size` counts presses of Larger, or below nothing of Smaller. */
-export interface NumberedMend { readonly place: OfferedPlace; readonly size: number; readonly lightFrom: HandLightFrom }
+export interface NumberedMend { readonly place: OfferedPlace; readonly size: number; readonly lightFrom: HandLightFrom; readonly strengthen?: boolean }
 
 /** Mends one place, as one step in History. Null when nothing changed. */
-export async function mendNumberedPlace(what: HandFault, { place, size, lightFrom }: NumberedMend, name: string, signal: AbortSignal): Promise<Command | null> {
+export async function mendNumberedPlace(what: HandFault, { place, size, lightFrom, strengthen }: NumberedMend, name: string, signal: AbortSignal): Promise<Command | null> {
   const photo = useEditorStore.getState().document, canvas = photo && openCanvas(name);
   if (!photo || !canvas) return null;
   const n = place.outline.length, mx = place.outline.reduce((sum, p) => sum + p.x, 0) / n, my = place.outline.reduce((sum, p) => sum + p.y, 0) / n, by = 1.15 ** size, foot = what === 'missing shadow';
-  const own = { ...place, outline: place.outline.map((p) => ({ x: mx + (p.x - mx) * by, y: foot ? p.y : my + (p.y - my) * by })) };
-  const picked = strokePicked([own], { what, pick: 1, ...(foot ? { lightFrom } : {}) }, photo);
-  const played = 'wrong' in picked ? null : await canvas.play({ strokes: [picked.stroke] }, signal);
+  const own = strengthen ? place : { ...place, outline: place.outline.map((p) => ({ x: mx + (p.x - mx) * by, y: foot ? p.y : my + (p.y - my) * by })) };
+  const picked = strokePicked([own], { what, pick: 1, ...(foot ? { lightFrom } : {}), ...(strengthen ? { keep: 'shadow' } : {}) }, photo);
+  // Map the full [-MOST..MOST] range cleanly within contract.ts's [0.4..3.0] amount bounds (1.5 * 1.15^5 ≈ 3.0).
+  const stroke = 'wrong' in picked ? null : strengthen ? { ...picked.stroke, keep: 'shadow', hold: 'none', amount: Math.min(3, Math.max(0.4, Math.round(1.5 * by * 100) / 100)) } : picked.stroke;
+  const played = !stroke ? null : await canvas.play({ strokes: [stroke] }, signal);
   const command = played && !('wrong' in played) && played.shown && !signal.aborted ? canvas.keep() : null;
   if (!command) canvas.release();
   return command;

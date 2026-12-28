@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { faultIn, withPicked } from '@/lib/automation/agent/creativePartner/hand/handOffer';
+import { faultIn, offerWords, withPicked } from '@/lib/automation/agent/creativePartner/hand/handOffer';
 import { readHandPlan } from './contract';
 import { offerPlaces } from './offerPlaces';
 import { middleOf, strokePicked } from './pickPlace';
@@ -50,5 +50,13 @@ describe('places that the app finds and a model picks by number', () => {
 
   it('looks for something only when the wish says it plainly', () => {
     expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Take the scratch off the wall', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', null, 'missing shadow', null, null, 'thin line', null]);
+  });
+
+  it('accepts keep:"shadow" through withPicked and notes existing shadows in offerWords', () => {
+    const places = [{ outline: [{ x: 100, y: 200 }, { x: 200, y: 200 }], soft: 0, score: 0.7, hasShadow: true, lightFrom: 'left' as const }];
+    expect(offerWords({ what: 'missing shadow', places })).toContain('already has a shadow');
+    const answer = withPicked({ action: 'strokes', strokes: [{ what: 'missing shadow', pick: 1, keep: 'shadow' }] }, { what: 'missing shadow', places }, photo);
+    const read = 'raw' in answer ? readHandPlan({ strokes: (answer.raw as { strokes: unknown }).strokes }, photo) : answer;
+    expect(read).toMatchObject({ plan: { strokes: [{ tool: 'darken', keep: 'shadow', hold: 'none', lightFrom: 'left', amount: 1.5 }] } });
   });
 });
