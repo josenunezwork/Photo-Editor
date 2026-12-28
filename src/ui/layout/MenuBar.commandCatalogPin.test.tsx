@@ -100,6 +100,7 @@ import { closeLayerUngroupQuestion, useLayerUngroupQuestion } from '@/ui/dialogs
 import { PINNED_EDITOR_COMMANDS, type PinnedEditorCommand } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import { useEditorStore } from '@/state/editorStore';
+import { personCommands } from '@/ui/layout/menuBar/personCommands';
 
 const PIN_MODULE = 'src/lib/automation/recipe/editorCommandCatalogPin.ts';
 const REGENERATE_ENV = 'UPDATE_EDITOR_COMMAND_PIN';
@@ -320,6 +321,15 @@ describe('editor command catalog pin', () => {
     const collisions = [...seen.entries()].filter(([, commands]) => commands.length > 1);
 
     expect(collisions.map(([id, commands]) => id + ' <- ' + commands.map((command) => command.group + ' / ' + command.title).join(', '))).toEqual([]);
+  });
+
+  it('registers none of the windows Ask may show a person, and marks no command that acts at once as one', () => {
+    const registered = new Set(renderBaselineSurface().map((command) => command.id));
+    const windows = personCommands.get().filter((command) => command.opensWindow);
+
+    expect(windows.map((command) => command.id)).toContain('editor.file.new-from-photos');
+    expect(windows.filter((command) => registered.has(command.id) || !command.humanOnly || command.automation)).toEqual([]);
+    expect(windows.some((command) => /save-all|close-all|revert-to-saved|make-shop-ready/u.test(command.id))).toBe(false);
   });
 
   it('covers the whole registered surface rather than a sampled subset', () => {

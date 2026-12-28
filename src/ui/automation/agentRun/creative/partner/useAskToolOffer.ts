@@ -24,6 +24,16 @@ export function hasNamedLayerAskOffer(document: Document | null, commands: reado
   return offer.followsUp === true && offer.commands.some(command => readLayerCommandId(command.id).layerId !== null);
 }
 
+let lastRead: Readonly<{ commands: readonly PaletteCommand[]; text: string; comesFirst: boolean }> | null = null;
+/** A free tool or window of this app comes close to the wish, so it is shown before the engine's Send card. Read on every keystroke, so the last answer is kept. */
+export function hasFreeToolBeforeCard(commands: readonly PaletteCommand[], text: string): boolean {
+  if (lastRead?.commands !== commands || lastRead.text !== text) {
+    const { nearest, commands: found } = readAskToolOffer(commands, [text], text, false, null);
+    lastRead = { commands, text, comesFirst: nearest === true || found[0]?.opensWindow === true };
+  }
+  return lastRead.comesFirst;
+}
+
 /** Ask has made nothing to undo: the session says so in its hint, or the host at once, on the message itself. */
 export function hasNothingOfAsksToUndo(view: AskExperienceProps['view'], reply: string | null | undefined): boolean {
   return view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;

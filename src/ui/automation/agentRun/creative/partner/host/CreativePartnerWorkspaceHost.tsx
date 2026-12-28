@@ -146,7 +146,7 @@ import { ASK_UNREADABLE_REPLY, askCompoundHandoffs, askNoChangeReply, hardlyANew
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
-import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
+import { hasFreeToolBeforeCard, hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewControllers';
@@ -2847,7 +2847,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
     && !onDeviceServes(text) && imageEngineFallbackKind(text) !== 'extension'
     // Retouch starts on the device. The optional engine gets its own explicit send review.
-    && !readRetouchRemoveTarget(text);
+    && !readRetouchRemoveTarget(text)
+    // Free tools stand before the Send card, which opens from the button below them. A press that sends at once still does.
+    && !(!liveEngineKeep && askEngineOpenTarget(engineHandOffFor(text).sink, () => false, allowsPaidImages(generalImageSessionSetup.get())) === 'review' && hasFreeToolBeforeCard(commandCatalog.getCommands(), text));
   // Ask's box sends a steer, not a submit, exactly when AskExperience's `action` says so.
   const draftSteers = !setPanelOpen && view?.actions.steer.enabled === true && draft.context !== null;
   /**

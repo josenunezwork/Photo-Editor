@@ -21,6 +21,7 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { ASK_NUMBERS_COPY } from '@/ui/automation/agentRun/creative/partner/askNumbersCopy';
 import { registerCableProbe } from '@/ui/canvas/findSpecksState';
+import { personCommands } from '@/ui/layout/menuBar/personCommands';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 import '@/test/askLateModules';
@@ -217,6 +218,30 @@ describe('Ask explicit image-engine send', () => {
     await waitFor(() => expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull(), { timeout: 10_000 });
     await waitFor(() => expect(document.querySelector('[data-general-image-send-primary]')).not.toBeNull(), { timeout: 10_000 });
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('shows a window only a person opens before the Send card, opens it by the press alone, and keeps it from programs', async () => {
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    generalImageSessionSetup.set(setup(true));
+    const open = vi.fn(), registered: { current: () => readonly { id: string }[] } = { current: () => [] };
+    const Registry = () => { registered.current = useEditorCommandRegistry().getCommands; return <Repairs />; };
+    personCommands.publish([
+      { id: 'editor.file.new-from-photos', title: 'New Collage from Photos', group: 'File', enabled: true, humanOnly: true, opensWindow: true, run: open },
+      { id: 'editor.file.save-all', title: 'Save All', group: 'File', enabled: true, humanOnly: true, run: open },
+    ]);
+    const { composer, dispatch } = await renderAskHost(undefined, <Registry />);
+    fireEvent.change(composer, { target: { value: 'make a collage of these' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    const button = await screen.findByRole('button', { name: /New Collage from Photos/u });
+    expect(document.querySelector('[data-general-image-send-card="true"]')).toBeNull();
+    // The paid way stays one press away, below the window.
+    expect(button.compareDocumentPosition(document.querySelector('[data-ask-help="engine"]')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(open).not.toHaveBeenCalled();
+    expect(registered.current().map(({ id }) => id)).toEqual(['tool:heal', 'tool:clone', 'editor.image.restore-old-photo']);
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'keep' }));
+    personCommands.publish([]);
   });
 
   it('opens the Send card on one click when the engine is paired by offer without a remembered setup', async () => {
