@@ -3,8 +3,8 @@ import { brightestIsPainted, castNobodyNamed, colorOfLight, leansToAColor } from
 import { withoutCast } from './faultsTogether';
 import { measuredEnhancement, stopsToWhite, veilOf } from './measuredEnhancement';
 import { castOperation } from './namedProblems';
-import { autoCorrection } from './photoCorrection';
-import type { AutoCorrectionKind, PhotoStatistics } from './photoStatistics';
+import { autoCorrection, linearToSrgbUnit } from './photoCorrection';
+import { linear, type AutoCorrectionKind, type PhotoStatistics } from './photoStatistics';
 
 /** So many stops short of white, and a well lit photo lacks light. Beyond the second it is black yarn or a night, not a dark photo. */
 const LACKS_LIGHT = [0.5, 3.6] as const;
@@ -14,8 +14,16 @@ const MOST_LIGHT = 2.6;
 const SPREAD = 0.42;
 /** A veil this light over the darkest things, with nothing white in the photo, is haze. The same without white by more stops is a dark photo of pale things. */
 const HAZE = 0.06, HAZE_STOPS = [0.18, 0.83] as const;
+/** In a photo that lacks light the haze shows once the light is there. Pale things without a dark one among them come near it. */
+const HAZE_IN_THE_DARK = 0.09;
 /** So much of the photo is cut off when too much light fell on it. */
 const TOO_MUCH_LIGHT = 0.09;
+
+/** The darkest and the lightest things as they are with so much more light: Ask gives light before it bends the tones. */
+function withLight(stats: PhotoStatistics, stops: number): PhotoStatistics {
+  const lighter = (value: number) => linearToSrgbUnit(Math.min(1, linear(value) * 2 ** stops));
+  return { ...stats, highlightChannel: lighter(stats.highlightChannel), safeShadowByte: Math.round(lighter((stats.safeShadowByte ?? 0) / 255) * 255) };
+}
 
 /**
  * “Fix this photo” without a word about what is wrong: looks for haze, missing light, too much light and a lamp's color, and
@@ -34,7 +42,9 @@ function cureUnnamedFaults(stats: PhotoStatistics, kind: AutoCorrectionKind): re
   // A side in shade that Ask has lit has its light.
   if (missing > LACKS_LIGHT[0] && missing < LACKS_LIGHT[1] && seen.upperLight > SPREAD && !stats.draftLightsSide && !(cast === null && brightestIsPainted(stats))) {
     // The lamp's color goes first: more light would cut its red off.
-    return [...color, { kind: 'exposure', exposureMilliEv: Math.round(Math.min(MOST_LIGHT, missing) * 1000) }];
+    const stops = Math.min(MOST_LIGHT, missing), lit = withLight(stats, stops);
+    const haze = !cast && !stats.draftBendsTones && veilOf(lit) > HAZE_IN_THE_DARK ? measuredEnhancement(lit, 'vitality') : [];
+    return [...color, { kind: 'exposure', exposureMilliEv: Math.round(stops * 1000) }, ...haze];
   }
   // White that runs out of the frame may be meant: a backdrop, a page, snow. Only the person can say that it is too bright.
   if (!cast && seen.cutOffShare > TOO_MUCH_LIGHT && !stats.standsOnWhite && !stats.draftBendsTones && !leansToAColor(stats)) return measuredEnhancement(stats, 'dim');

@@ -42,6 +42,8 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(fix([1.2, 1, 0.55])).toMatchObject([{ kind: 'temperature' }]);
     expect(fix([0.36, 0.3, 0.165]).map(op => op.kind)).toEqual(['temperature', 'exposure']);
     expect(fix([0.7, 0.7, 0.7], 0.15)[0]).toMatchObject({ kind: 'curves' });
+    // Haze in a dark photo goes too, not only the dark.
+    expect(fix([0.3, 0.3, 0.3], 0.05).slice(0, 2).map(op => op.kind)).toEqual(['exposure', 'curves']);
     expect(fix([1, 1, 1])).toEqual([]);
     expect(fix([1.05, 1, 0.85])).toEqual([]);
   });
