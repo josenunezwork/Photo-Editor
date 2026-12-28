@@ -154,8 +154,8 @@ export function readTableValues(specs: readonly Spec[], start: Start, title: str
     parameters[spec.name] = value; said.text = value.toLowerCase(); labels.push(`“${value.length > 28 ? `${value.slice(0, 27).trimEnd()}…` : value}”`);
   }
 
-  // "30% OFF" on a badge is what it says, no strength of it.
-  const told = said.text === undefined ? text : amountsInFigures(words.around);
+  // "30% OFF" on a badge or "14 Oak Lane" on a sign is what it says, no numeric setting of it.
+  const told = words.text === undefined ? text : amountsInFigures(words.around);
   let rest = told;
   for (const figure of figuresOf(told)) {
     if (titled.includes(String(figure.value))) continue;

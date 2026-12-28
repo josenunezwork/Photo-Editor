@@ -112,7 +112,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [
-    'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks', 'bleed', 'full bleed', 'print bleed', 'soft proof', 'paper proof', 'print proof', 'print pdf']],
+    'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'a4 page', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks', 'bleed', 'full bleed', 'print bleed', 'soft proof', 'paper proof', 'print proof', 'print pdf']],
   [['File > Export Moving Picture'], [
     'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'soft wipe', 'slow zoom', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
   [['File > Export Before and After'], [
@@ -192,7 +192,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'black and white to color', 'add color to old photo', 'grandparents photo', 'hand color', 'hand tint']],
   [['Tools > History Brush', 'File > Revert to Saved', 'Tools > Healing Brush'], ['restore']],
   [['Window > Go to History Panel', 'Tools > History Brush', 'File > Revert to Saved'], ['earlier', 'earlier version', 'previous version', 'older version']],
-  [['Image > Color Temperature', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
+  [['Image > Color Temperature', 'Image > Auto White Balance', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
   [['Image > Auto Color', 'Image > Auto White Balance', 'Image > Color Temperature'], ['neutral', 'neutral colors', 'neutral tones', 'faded colors', 'faded photo']],
   // What the years took, not the look of it: that is "faded" alone.
   [['Image > Restore Old Photo', 'Image > Auto Color'], ['less faded', 'not faded', 'is faded', 'looks faded', 'has faded', 'too faded', 'fix faded']],
@@ -204,7 +204,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'remove shadow from paper', 'save as pdf', 'multi page pdf']],
   [['File > Export Image', 'Tool Options > Crop: 13 × 18 cm (18:13)'], ['13×18', '18×13', '13×18 cm']],
   [['File > Export Image', 'Tool Options > Crop: 3:2'], ['10×15', '10×15 cm', '4×6']],
-  [['File > Export Image', 'Tools > Crop'], ['5×7', '8×10', 'a4', 'a3', 'paper', 'print size']],
+  [['File > Print', 'File > New Collage from Photos', 'File > Export Image', 'Tools > Crop'], ['5×7', '8×10', 'a4', 'a3', 'paper', 'print size']],
   // The marks on a picture that explains something: a numbered step, a pointer, a frame round the place.
   [['Layer > Add Badge', 'Tool Options > Draw Arrow', 'Layer > Add Text Layer'], [
     'number', 'step', 'step number', 'numbered step', 'add number', 'numbered circle', 'circle with number', 'number in circle',
@@ -228,7 +228,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Screenshot'], [
     'screenshot', 'make it presentable', 'presentable', 'mockup', 'browser frame', 'window frame', 'phone frame', 'laptop frame',
     'screenshot frame', 'frame screenshot', 'clean screenshot']],
-  [['Tool Options > Straighten', 'Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines', 'fix perspective', 'vertical perspective']],
+  [['Tool Options > Straighten', 'Edit > Free Transform'], ['walls', 'perspective', 'tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines', 'fix perspective', 'vertical perspective']],
   [['Edit > Free Transform'], ['scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text']],
   [['Image > Rotate Image by Angle', 'Tool Options > Straighten'], ['rotate little', 'rotate bit', 'rotate slightly', 'rotate by angle', 'rotate degrees', 'turn by angle', 'turn degrees']],
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
@@ -302,7 +302,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Help > Keyboard Shortcuts', 'Help > What’s New', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support', 'manual', 'user guide', 'documentation']],
   [['Tools > Lasso', 'Select > Subject', 'Tools > Crop', 'Edit > Cut Pixels', 'Layer > Layer via Cut'], ['cut piece out', 'cut out piece', 'cut a piece out', 'cut out a piece', 'cut part out']],
   [['Image > Channel Mixer', 'Window > Go to Color Panel', 'Image > Color Balance', 'Tools > Gradient'], ['mix colors', 'mix color', 'color mixer', 'blend colors', 'blend color']],
-  [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page']],
+  [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page', 'a4 collage', 'a4 layout', 'print a4 page']],
   [['Window > Project Hub', 'File > Open Recent'], ['where are my files', 'find my photos', 'my photos']],
   [['File > Export Image', 'Window > Project Hub', 'File > Prepare Image Sizes'], ['export all', 'export all open photos', 'export all photos', 'export open photos', 'export every photo', 'save all as jpeg', 'save all as jpg']],
   [['Layer > Put on a Surface', 'File > Place as Layer', 'Edit > Free Transform'], ['mockup', 'mock up', 'logo on mug', 'design on mug', 'design on bag', 'logo on bag', 'logo on shirt', 'design on shirt', 'put design on bag', 'put on surface', 'wrap around']],

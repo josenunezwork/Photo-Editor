@@ -348,7 +348,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
     open: true,
     hasWork: photos.length > 0 && !allSaved && !saving && !openReading,
     title: LEAVE_QUESTION_COPY.saveTitle,
-    body: LEAVE_QUESTION_COPY.body([countNoun(photos.length, 'photo')]),
+    body: COPY.leaveUnsaved(photos.length),
     onLeave: onClose,
   });
 

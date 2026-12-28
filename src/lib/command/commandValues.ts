@@ -351,14 +351,15 @@ const placeName = ({ name }: Place): string => (/ (?:half|third|quarter)$/u.test
 
 /** The values of the command's own table, the place beside it, and in a note whatever it leaves out. */
 function fromTable(command: PaletteCommand, sentence: string, text: string, photo: PhotoSize, commands: readonly PaletteCommand[], { specs, start = {}, staysInSelection }: CommandTable): CommandValues | null {
-  const { parameters, said: figures, labels, limits, rest, place } = readTableValues(specs, start, command.title, text, readSaidWords(sentence, command.title));
+  const saidWords = readSaidWords(sentence, command.title);
+  const { parameters, said: figures, labels, limits, rest, place } = readTableValues(specs, start, command.title, text, saidWords);
   const needed = NEEDED[readLayerCommandId(command.id).commandId], isComplete = labels.length > 0 && (needed === undefined || needed in parameters);
   // "To the right" is the way something moves, no part of the photo.
   const part = place && (place.isPart || /^(?:in|at|on|along|across) /u.test(place.said)) && EDITS.test(command.id) ? place : null;
   const selects = part && staysInSelection ? selectionOf(commands, part, photo) : null;
   const only = EDITS.test(command.id) && !part ? ONLY.exec(text)?.[1] : undefined;
   const leftOut = part && !selects ? part.said : only && !/\b(?:photo|picture|image)$/u.test(only) ? `only ${only}` : null;
-  const set = leftover(isComplete ? rest : text, command.title);
+  const set = leftover(isComplete ? rest : saidWords.words !== undefined ? saidWords.around : text, command.title);
   const note = [...limits, ...(limits.length === 0 && set ? [set] : []), ...(selects ? [`Select the ${placeName(part!)} first, then this changes only that part.`] : []), ...(leftOut ? [`Left out: ${leftOut.startsWith('only') ? leftOut : quoted(leftOut)}.`] : [])].join(' ');
   if (!isComplete && !selects && !note) return null;
   return { said: { ...(isComplete ? figures : {}), ...(selects ? { area: part!.name } : {}) }, ...(isComplete ? { parameters, label: labels.join(', ') } : {}), ...selects, ...(note ? { note } : {}) };

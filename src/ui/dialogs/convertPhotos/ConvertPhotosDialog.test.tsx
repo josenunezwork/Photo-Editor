@@ -166,3 +166,24 @@ it('shows live Reading N of M progress with a Stop button that cancels reading m
     expect(screen.getByRole('button', { name: 'Add 2 Open Photos' })).toBeTruthy();
   });
 });
+
+it('asks before closing an unsaved open-tab batch with plain converted-files copy', async () => {
+  readPhotosMock.mockImplementation(async (ids: readonly string[]) => ({
+    files: [new File([new Uint8Array(1024)], `${ids[0]}.jpg.png`, { type: 'image/png' })],
+    missed: [],
+  }));
+  const onClose = vi.fn();
+  render(<ConvertPhotosDialog onClose={onClose} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Use 3 Open Photos' }));
+  await waitFor(() => { expect(screen.getByText('holiday.jpg')).toBeTruthy(); });
+
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => {
+    expect(screen.getByText('Close without saving?')).toBeTruthy();
+    expect(screen.getByText('The converted files have not been saved yet.')).toBeTruthy();
+  });
+  expect(onClose).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

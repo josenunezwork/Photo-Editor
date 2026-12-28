@@ -90,6 +90,8 @@ describe('askUnreadWords and non-edit replies', () => {
       'save all 12 photos as jpg',
       'save all photos without the place where they were taken',
       'save all open photos small enough to email without location',
+      'resize all open photos to 1600 pixels wide',
+      'resize all photos to 1600 pixels wide',
     ]) {
       expect(sureToolIdForAsk(batchPhrase), batchPhrase).toBe('editor.file.convert-photos');
     }
@@ -98,11 +100,22 @@ describe('askUnreadWords and non-edit replies', () => {
 
     const noPlace = 'save all photos without the place where they were taken';
     expect(usableAskSetRequest(readAskSetRequest(noPlace, { hasOpenDocument: true, availableSetCount: 6 }), noPlace, () => false)).toBeNull();
+    const batchResize = 'resize all open photos to 1600 pixels wide';
+    const rawResize = readAskSetRequest(batchResize, { hasOpenDocument: true, availableSetCount: 6 });
+    expect(rawResize).not.toBeNull();
+    expect(usableAskSetRequest(rawResize, batchResize, () => false)).toBeNull();
 
     const cmd = (id: string, title: string, group: string): PaletteCommand => ({ id, title, group, enabled: true, run: () => undefined });
-    const commands = [cmd('editor.file.convert-photos', 'Convert Photos', 'File'), cmd('editor.image.vignette', 'Vignette', 'Image')];
+    const commands = [
+      cmd('editor.file.convert-photos', 'Convert Photos', 'File'),
+      cmd('editor.image.vignette', 'Vignette', 'Image'),
+      cmd('editor.image.sky', 'Sky', 'Filter'),
+    ];
     const genericNotUnderstood = { currentDraft: null, decision: null, refusal: null, reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood } } as never;
     expect(offerThatAnswersAll(genericNotUnderstood, null, commands, noPlace, null)?.commands.map(c => c.id)).toEqual(['editor.file.convert-photos']);
+    expect(offerThatAnswersAll({ currentDraft: null, decision: null, refusal: null, reply: null } as never, ASK_UNREADABLE_REPLY, commands, batchResize, null)?.commands.map(c => c.id)).toEqual(['editor.file.convert-photos']);
+    const needsAreaSky = { currentDraft: null, decision: null, refusal: 'needs-target', reply: { kind: 'hint', reason: 'needs-area', text: 'Which part?' } } as never;
+    expect(offerThatAnswersAll(needsAreaSky, null, commands, 'replace the gray sky with a clear blue sky', null)?.commands.map(c => c.id)).toEqual(['editor.image.sky']);
 
     const specificExplanation = { currentDraft: null, decision: null, refusal: null, reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.vignetteWholePhoto } } as never;
     expect(offerThatAnswersAll(specificExplanation, null, commands, 'vignette', null)).toBeNull();

@@ -32,7 +32,9 @@ export interface SkyMoodChoice {
   readonly landLight: number;
 }
 
-export const FIRST_SKY_MOOD: SkyMoodChoice = { mood: 'evening', strength: 0.75, landLight: 0.45 };
+export const FIRST_SKY_MOOD: SkyMoodChoice = { mood: 'clear', strength: 0.75, landLight: 0.45 };
+/** Fallback mood for legacy saved Sky groups whose layer group was renamed before choices were encoded in the horizon area id. */
+const LEGACY_SKY_MOOD: SkyMoodId = 'evening';
 
 export interface SkyMoodLayerIds {
   readonly groupId: string;
@@ -137,7 +139,7 @@ export function keptSkyMood(document: Document | null): KeptSkyMood | null {
   if (!sky || !group?.visible) return null;
   const horizonId = horizonOf(sky)!;
   const land = shown.find((layer) => layer.parentId === group.id && layer.name === LAND_NAME);
-  const fallbackMood = moodNamed(group.name) ?? FIRST_SKY_MOOD.mood;
+  const fallbackMood = moodNamed(group.name) ?? LEGACY_SKY_MOOD;
   return {
     groupId: group.id,
     skyLayerId: sky.id,

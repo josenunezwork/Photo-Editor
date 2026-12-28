@@ -208,13 +208,13 @@ const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(?:straighten|square)(?: out| up)? (?:the|this|that|my|our|a) (?:\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard)$/u, 'editor.image.clean-up-page'],
   [/^(?:move|bring|send|put) (?:the |this |my |that )?(?:group|layer) (?:all the way )?to (?:the )?(?:top|front)$/u, 'editor.layer.move-layer-to-top'],
   [/^(?:move|bring|send|put) (?:the |this |my |that )?(?:group|layer) (?:all the way )?to (?:the )?(?:bottom|back)$/u, 'editor.layer.move-layer-to-bottom'],
-  [/^(?:straighten|fix) (?:up )?(?:the |these |those )?(?:walls?|buildings?|house|verticals|vertical lines)$/u, 'editor.filter.lens-correction'],
+  [/^(?:straighten|fix) (?:up )?(?:the |these |those )?(?:walls?|buildings?|house|verticals|vertical lines)$/u, 'tool-options:crop:straighten'],
   [/^crop (?:(?:it|this|the (?:photo|picture|image)) )?for (?:insta|instagram|ig|facebook|tiktok|a story|social media)$/u, 'tool:crop'],
   [/^(?:rotate|turn|tilt) (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:(?:just )?a (?:little|bit|touch|tiny bit)|slightly)(?: (?:to the )?(?:left|right|clockwise|counterclockwise))?$/u, 'tool-options:crop:straighten'],
   [/^make (?:it|this|(?:the|this|my) (?:photo|picture|image)) (?:a )?(?:vertical|portrait|landscape|horizontal)(?: format| orientation)?$/u, 'tool:crop'],
   [/^make (?:the |this |my )?(?:photo|picture|image) (?:small|smaller|less big)$/u, 'editor.image.image-size'],
   [/^(?:send|share|mail|e-?mail) (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:by|via|through|over|as an?|in an?) (?:e-?mail|mail|whatsapp|message|text message)$/u, 'editor.file.export-as'],
-  [/^make (?:the |those |these )?(?:vertical lines|verticals|walls|buildings?|lines) straight$/u, 'editor.filter.lens-correction'],
+  [/^make (?:the |those |these )?(?:vertical lines|verticals|walls|buildings?|lines) straight$/u, 'tool-options:crop:straighten'],
   // Things in the photo itself are healed away; a layer of that name is not meant.
   [/^(?:remove|erase|delete|take (?:out|away|off)|get rid of|clean (?:up|off)) (?:the |that |those |this |an? |all (?:the )?)?(?:(?:date|time) ?stamps?|date|price ?tags?|tags?|stickers?|trash(?: can)?|bin|garbage|sign|cars?|people|strangers?|tourists?|crumbs?|stains?|fingerprints?|smudges?|reflections?|(?:man|woman|person|guy|people|strangers?) (?:behind|beside|next to|in|on|from|at) .+)$/u, 'tool:heal'],
   [/^(?:put|write|add|type) (?:my name|our name|the name|the price|a price|the date|a date)(?: (?:on|in|at|over|under) .+)?$|^sign (?:it|the (?:photo|picture))$/u, 'editor.layer.words-on-photo'],
@@ -234,12 +234,28 @@ const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^invert (?:the |this )?(?:layer )?mask$/u, 'editor.layer.invert-mask'],
   // "Our logo on it" is a file to bring in, though a layer may be called logo.
   [/^(?:put|place|add|stick) (?:my|our|a|your) (?:\p{L}+ )?logo (?:on|onto|over) (?:it|this|that|(?:the|this|my) (?:photo|picture|image))$/u, 'editor.file.place-as-layer'],
-  // Batch saving multiple or open photos (small enough to send, renamed, format change, or without location).
-  [/^(?:save|export) (?:(?:all|both|every) )?(?:(?:the|my|these|those|our) )?(?:(?:[2-9]|[1-9]\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|many) )?(?:open )?(?:photos|pictures|images|shots)(?:$|\b.*(?:small|email|mail|send|zip|folder|name|rename|place|location|gps|metadata|exif|resize|compress|jp(?:e)?g|png|webp|avif|pdf).*)$/u, 'editor.file.convert-photos'],
+  // Batch saving or resizing multiple or open photos (small enough to send, renamed, format change, one size, or without location).
+  [/^(?:save|export|convert|resize|scale) (?:(?:all|both|every) )?(?:(?:the|my|these|those|our) )?(?:(?:[2-9]|[1-9]\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|many) )?(?:open )?(?:photos|pictures|images|shots)(?:$|\b.*(?:small|email|mail|send|zip|folder|name|rename|place|location|gps|metadata|exif|resize|compress|width|wide|height|tall|px|pixels?|long edge|same size|one size|jp(?:e)?g|png|webp|avif|pdf).*)$/u, 'editor.file.convert-photos'],
+  [/^(?:remove|fix|neutrali[sz]e|get rid of|take out) (?:the )?(?:yellow|orange|warm|blue|cold|cool|green) (?:lamp |bulb |room |indoor |fluorescent |tungsten )?(?:light|cast|tint)(?: (?:from|in|on) (?:the |this |my )?(?:photo|picture|image|room|bathroom|kitchen|bedroom|living room|hallway|office|study|shot))?(?:$|\b.*(?:daylight|natural|neutral|white|balanced|normal).*)$/u, 'editor.image.auto-white-balance'],
 ];
 
+const ON_DEVICE_SKY_MOOD_RE =
+  /^(?:(?:replace|turn|swap|change)\s+(?:the\s+)?(?:(?:dull|overcast|pale|flat|washed[- ]out|gr[ae]y)\s+)?sky(?:\s+above\s+(?:the|this|my)\s+(?:house|building|roof|trees|mountains|city|horizon))?\s+(?:with|to|into)\s+(?:a\s+)?(?:(?:believable|natural|clear|clearer|blue|bluer|bright|brighter|sunny|soft|softer|warm|warmer|golden|evening|dramatic|better|nicer)\s+)+(?:sky|one)|make\s+(?:the\s+)?(?:(?:dull|gr[ae]y|overcast|pale|flat|washed[- ]out)\s+)?sky\s+(?:clear|clearer|blue|bluer|bright|brighter|better|nicer|soft|softer|warm|warmer|golden|dramatic))$/u;
+
+/** True when a sky request asks for a natural sky-mood shift handled on device by Filter > Light > Sky (never invented objects like stars, sunsets or fireworks). */
+export function isOnDeviceSkyMoodRequest(spoken: string): boolean {
+  const cleaned = spoken
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:please|can you|could you|would you)\s+/u, '')
+    .replace(/[.!?]+$/u, '');
+  return ON_DEVICE_SKY_MOOD_RE.test(cleaned);
+}
+
 export const sureToolIdForAsk = (spoken: string): string | null =>
-  (isPhotoBackdropRequest(spoken) ? 'editor.select.replace-background' : SURE_ASK_PATTERNS.find(([pattern]) => pattern.test(spoken))?.[1] ?? null);
+  (isPhotoBackdropRequest(spoken) ? 'editor.select.replace-background'
+    : isOnDeviceSkyMoodRequest(spoken) ? 'editor.image.sky'
+    : SURE_ASK_PATTERNS.find(([pattern]) => pattern.test(spoken))?.[1] ?? null);
 
 /**
  * Anchored everyday Ask sentences for the recently added on-device tools where the person names an arbitrary
@@ -268,12 +284,13 @@ const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(?:(?:make|add|create|write|put) (?:a |some )?)?(?:(?:curved|curve|bend|arc|arched|circular|wavy) text|text (?:in (?:a )?circle|on (?:a )?curve))$/u, 'tool:text'],
   [/^(?:(?:put|add|type|write) )?text (?:on|along) (?:a |this |the )?path$/u, 'tool:pen'],
   [/^(?:(?:add|put) (?:a )?(?:title|headline|quote(?: on (?:the |this |my )?photo)?)|(?:make a )?(?:magazine cover(?: headline)?|poster title))$/u, 'editor.layer.words-on-photo'],
-  [/^(?:(?:change|improve|fix) (?:the )?sky|(?:better|fix dull gray|dramatic|golden hour) sky|make (?:the )?sky dramatic)$/u, 'editor.image.sky'],
+  [/^(?:(?:change|improve|fix) (?:the )?sky|(?:better|fix dull gr[ae]y|dramatic|golden hour) sky|make (?:the )?sky dramatic)$/u, 'editor.image.sky'],
   [/^(?:(?:draw|add|put|insert|make) (?:a |an )?)?(?:speech bubble|thought bubble|callout bubble|heart|ready shapes?)$/u, 'tool:shape'],
 ];
 
 export function recentToolIdForAsk(spoken: string): string | null {
   if (isPhotoBackdropRequest(spoken)) return 'editor.select.replace-background';
+  if (isOnDeviceSkyMoodRequest(spoken)) return 'editor.image.sky';
   for (const [pattern, id] of RECENT_ASK_PATTERNS) {
     if (pattern.test(spoken)) return id;
   }

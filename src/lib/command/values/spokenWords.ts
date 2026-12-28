@@ -16,10 +16,12 @@ const SAYING = new RegExp(String.raw`\b(?:that\s+(?:says|reads)|saying|reading|w
 const WRITTEN = new RegExp(String.raw`\b(?:write|wite|type|add|put|place|insert)\s+(?:down\s+)?(?:the\s+|a\s+|some\s+)?(?:words?|text|title|headline|caption)\s+(?!layer\b|box\b|in\b|on\b|at\b|to\b|above\b|below\b|behind\b|over\b|around\b|under\b)(.+?)${TAIL}`, 'iu');
 const WRITE = new RegExp(String.raw`^\W*(?:.{0,60}\s)?(?:write|wite)\s+(?:on\s+(?:it|this|that|here|(?:the|my|this)\s+(?:photo|picture|image|pic))[:,]?\s+)?(?!(?:something|some|a|the|text|words?|on|in|over|here|my|it)\b)(.+?)${TAIL}`, 'iu');
 /**
- * "Put POV in the middle", "put Happy Birthday big in the middle": capitals, or two words and more that begin with one, are
- * somebody's words; "put the logo in the middle" and "put Layer 2 on top" are not.
+ * "Put POV in the middle", "put Happy Birthday big in the middle", "put 14 Oak Lane at the bottom": capitals, or two
+ * words and more that begin with one (optionally after a street number), are somebody's words; "put the logo in the middle"
+ * and "put Layer 2 on top" are not.
  */
-const CAPITALS = /\b(?:put|add|place)\s+((?:\p{Lu}[\p{Lu}\d!&'’-]+)(?:\s+[\p{Lu}\d!&'’%-]+)*|(?!(?:Layer|Group|Frame|Photo|Picture|Image|Shape|Rectangle|Ellipse|Line|Badge|Backdrop|Contact Shadow)\b)\p{Lu}[\p{L}\d!&'’-]*(?:\s+(?:(?:of|the|and|for|to|till|at|in|with)\s+)?[\p{Lu}\d][\p{L}\d!&'’%-]*)+)(?=\s+(?:(?:(?:very\s+)?(?:big|large|huge|small|bold|white|black|red)\s+(?:and\s+)?)*)(?:in|on|at|across|over|to)\s)/u;
+const CAPITALS = /\b(?:put|add|place)\s+((?:\p{Lu}[\p{Lu}\d!&'’-]+)(?:\s+[\p{Lu}\d!&'’%-]+)*|(?:\d+[A-Za-z]?\s+)?(?!(?:Layers?|Groups?|Frames?|Photos?|Pictures?|Images?|Shapes?|Rectangles?|Ellipses?|Lines?|Badges?|Backdrops?|Contact Shadow)\b)\p{Lu}[\p{L}\d!&'’-]*(?:\s+(?:(?:of|the|and|for|to|till|at|in|with)\s+)?[\p{Lu}\d][\p{L}\d!&'’%-]*)+)(?=\s+(?:(?:(?:very\s+)?(?:big|large|huge|small|bold|white|black|red)\s+(?:and\s+)?)*)(?:in|on|at|across|over|to)\s)/u;
+const CHANGED_TO = new RegExp(String.raw`\b(?:change|replace|update|edit)\s+(?:the\s+|this\s+|my\s+)?(?:sign|text|words?|label|caption|title|headline)\s+to\s+(?!\d+(?:\.\d+)?\s*(?:px|pixels?|pt|%|percent)\b|(?:white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|gold|bold|italic|bigger|smaller|larger)\s*(?:[.!?]|$))(.+?)${TAIL}`, 'iu');
 const NAMED = /\b(?:rename\s+(?:it|(?:the|this|my)\s+(?:.+?\s+)?(?:layer|group))\s+(?:to|as|into)|rename\s+.+?\s+to|(?:call|name)\s+(?:it|(?:the|this|my)\s+(?:.+?\s+)?(?:layer|group))|(?:layer|group)\s+(?:called|named|with\s+the\s+name))\s+(.+?)\s*[.!]?$/iu;
 const ADDRESS = /\b(?:https?:\/\/\S+|(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?|[\w.+-]+@[\w-]+\.\w+)/iu;
 const BADGE = /\bbadge\s+(?:with\s+|for\s+)?(.+?)\s*[.!]?$/iu;
@@ -54,7 +56,7 @@ export function readSaidWords(sentence: string, title: string): SaidWords {
   if (/\bcode\b/iu.test(title)) return found(ADDRESS.exec(plain)?.[0]);
   if (/\bbadge\b/iu.test(title)) return found(SAYING.exec(plain)?.[1] ?? BADGE.exec(plain)?.[1]);
   if (!/\b(?:text|words)\b/iu.test(title)) return found(undefined);
-  return found([SAYING, WRITTEN, CAPITALS, WRITE].map(pattern => pattern.exec(plain)?.[1]).find(Boolean));
+  return found([SAYING, WRITTEN, CHANGED_TO, CAPITALS, WRITE].map(pattern => pattern.exec(plain)?.[1]).find(Boolean));
 }
 
 /** A part of a message with the capitals it was typed with; the parts are read in small letters, but what stands on a button or a photo is the person's own. */
