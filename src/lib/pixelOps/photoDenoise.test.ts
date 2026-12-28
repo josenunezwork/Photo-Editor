@@ -3,7 +3,7 @@ import { resampleBilinearUncached } from '@/lib/bilinearResample';
 import { filters2WasmCallCount, resetFilters2WasmForTests, setFilters2WasmEnabled } from './filters2Wasm';
 import { nonLocalMeans } from './nlm';
 import { photoDenoise } from './photoDenoise';
-import { decodeNoiseProfile, encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
+import { decodeNoiseProfile, encodeNoiseProfile, isGrainyPhoto, measurePhotoNoise } from '@/lib/photoNoise';
 import type { RgbaImage } from './rgbaImage';
 
 const DEFAULTS = { patchRadius: 2, searchRadius: 5, strength: 1 } as const;
@@ -223,5 +223,22 @@ describe('measurePhotoNoise', () => {
     expect(Math.sqrt(middle / 6)).toBeLessThan(9.5);
     expect([...decodeNoiseProfile(encodeNoiseProfile(profile))!].map(value => Math.round(value))).toEqual([...profile].map(value => Math.round(value)));
     expect(decodeNoiseProfile('1,2,nonsense')).toBeNull();
+  });
+
+  it('attenuates photo-wide blurred 2D weave instead of reading it as heavy luma grain', () => {
+    const w = 192, h = 192, data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        // 7-px isotropic 2D weave (passes 1D anisotropy `even`, positive lag-1 and negative lag-3 residual correlation).
+        const weave = Math.round(12 * Math.sin((2 * Math.PI * x) / 7) * Math.sin((2 * Math.PI * y) / 7));
+        const v = Math.max(0, Math.min(255, 130 + weave));
+        data.set([v, v, v, 255], (y * w + x) * 4);
+      }
+    }
+    const weaveProfile = measurePhotoNoise({ width: w, height: h, data });
+    expect(isGrainyPhoto(weaveProfile)).toBe(false);
+    // Pure heavy noise of similar energy must still count as grainy.
+    const heavyNoiseProfile = measurePhotoNoise(withNoise(scene(w, h), 16, 13));
+    expect(isGrainyPhoto(heavyNoiseProfile)).toBe(true);
   });
 });
