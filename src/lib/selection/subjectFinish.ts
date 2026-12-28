@@ -203,10 +203,19 @@ export async function finishFoundSubject(
     }
   }
   if (!result || (found?.person && result === found)) return result;
-  // An outline that was told with the shade in it is no help any more.
   const shade = withoutThrownShade(result.alpha, width, height, small), alpha = shade?.alpha ?? result.alpha, unsure = result.unsure || shade?.doubtful === true;
-  const last = await drawnAnew(alpha, width, height, small, full, alpha === result.alpha ? outline : null);
+  const last = await drawnAnew(alpha, width, height, small, full, outline && holds(outline, result.alpha, alpha, width, height) ? null : outline);
   return last ? { alpha: last.alpha, unsure: unsure || last.doubtful, byEdges: result.byEdges } : shade ? { ...result, alpha, unsure } : result;
+}
+
+/** Whether an outline was told with most of the shade in it that has gone since: it is no help for the edge then. */
+function holds({ height: h, seed, width: w }: SubjectByOutline, was: Uint8Array, now: Uint8Array, width: number, height: number): boolean {
+  let gone = 0, within = 0;
+  if (was !== now) for (let i = 0; i < seed.length; i += 1) {
+    const at = Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w);
+    if (was[at]! >= 128 && now[at]! < 128) { gone += 1; within += Number(seed[i]! > 0); }
+  }
+  return within * 2 > gone;
 }
 
 /** A person's outline with the single hairs that stand out from it. */
