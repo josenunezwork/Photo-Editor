@@ -1,4 +1,4 @@
-import { listJsonKeepingUnreadable, readStoredList, type StoredList } from '@/lib/library/unreadableStoredRows';
+import { listJsonKeepingUnreadable, readStoredList, type StoredList } from '@/lib/platform/storedList';
 import { createAdjustmentNode, defaultCurveMap, hasOp, opFindsItsArea, SMOOTH_HUE_RANGES_PARAM } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 

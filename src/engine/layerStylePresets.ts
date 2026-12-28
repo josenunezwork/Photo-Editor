@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/guards';
-import { listJsonKeepingUnreadable, readStoredList, type StoredList } from '@/lib/library/unreadableStoredRows';
+import { listJsonKeepingUnreadable, readStoredList, type StoredList } from '@/lib/platform/storedList';
 import { createId, type LayerStyle, type LayerStyleType } from '@/model/Layer';
 
 export interface LayerStylePreset {

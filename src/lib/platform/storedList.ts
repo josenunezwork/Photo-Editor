@@ -1,6 +1,7 @@
 /**
- * For a list kept as one JSON array, where each row is checked alone: a row this build cannot read is left out of the
- * list, and every later save writes it back as it was stored. A newer version of the editor may still read it.
+ * Lists kept as one JSON array in the browser's storage, which every open window shares. One row is changed at a time, in
+ * the list as it is stored now. Each row is checked alone: one this build cannot read is left out of the list, and every
+ * later save writes it back as it was stored. A newer version of the editor may still read it.
  */
 
 const JSON_SPACE = new Set([' ', '\t', '\n', '\r']);

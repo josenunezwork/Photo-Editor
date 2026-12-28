@@ -681,6 +681,7 @@ export function AutomationPanel() {
   ]);
 
 
+  // Every save above starts from the stored recipes, not from this copy: another window may have saved one since.
   useEffect(() => {
     const refreshCustomRecipes = () => setCustomRecipes(loadCustomAutomationRecipes());
 
@@ -1410,8 +1411,9 @@ export function AutomationPanel() {
         return;
       }
 
-      const recipe = automationRecipeWithUniqueId(validation.recipe, recipes);
-      const nextCustomRecipes = [...customRecipes, recipe];
+      const storedRecipes = loadCustomAutomationRecipes();
+      const recipe = automationRecipeWithUniqueId(validation.recipe, [...BUILT_IN_AUTOMATION_RECIPES, ...storedRecipes]);
+      const nextCustomRecipes = [...storedRecipes, recipe];
 
       if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
         const message = customRecipeStorageFailure('save', recipe.name);
@@ -1427,12 +1429,13 @@ export function AutomationPanel() {
     }
 
     if (command.command === 'delete-custom-recipe') {
-      const nextCustomRecipes = customRecipes.filter((recipe) => recipe.id !== command.id);
-      const deleted = nextCustomRecipes.length !== customRecipes.length;
+      const storedRecipes = loadCustomAutomationRecipes();
+      const nextCustomRecipes = storedRecipes.filter((recipe) => recipe.id !== command.id);
+      const deleted = nextCustomRecipes.length !== storedRecipes.length;
 
       if (deleted) {
         if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
-          const message = customRecipeStorageFailure('delete', customRecipes.find((recipe) => recipe.id === command.id)?.name ?? command.id);
+          const message = customRecipeStorageFailure('delete', storedRecipes.find((recipe) => recipe.id === command.id)?.name ?? command.id);
           setAgentCommandErrors([message]);
           actions?.showToast(message, 'error');
           return;
@@ -2049,8 +2052,9 @@ export function AutomationPanel() {
       return;
     }
 
-    const recipe = automationRecipeWithUniqueId(parsed.recipe, recipes);
-    const nextCustomRecipes = [...customRecipes, recipe];
+    const storedRecipes = loadCustomAutomationRecipes();
+    const recipe = automationRecipeWithUniqueId(parsed.recipe, [...BUILT_IN_AUTOMATION_RECIPES, ...storedRecipes]);
+    const nextCustomRecipes = [...storedRecipes, recipe];
 
     if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
       const message = customRecipeStorageFailure('save', recipe.name);
@@ -2069,7 +2073,7 @@ export function AutomationPanel() {
       return;
     }
 
-    const nextCustomRecipes = customRecipes.filter((recipe) => recipe.id !== selectedRecipe.id);
+    const nextCustomRecipes = loadCustomAutomationRecipes().filter((recipe) => recipe.id !== selectedRecipe.id);
 
     if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
       actions?.showToast(customRecipeStorageFailure('delete', selectedRecipe.name), 'error');
