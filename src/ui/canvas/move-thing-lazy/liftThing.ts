@@ -1,3 +1,4 @@
+import { liftedStep, MOVED_STEP } from '@/lib/history/liftedStep';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
@@ -14,7 +15,7 @@ import { holdPhoto, type OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/oth
 
 import type { LiftedPart, LiftedThing } from './liftWork';
 
-const COPY = { behind: 'Filled Place', step: 'Take a thing off the photo', thing: 'Moved Thing' } as const;
+const COPY = { behind: 'Filled Place', thing: 'Moved Thing' } as const;
 
 /** The open photo, held so that things can be found in it and cut out of it. */
 export interface PhotoHere {
@@ -61,9 +62,13 @@ export async function liftThing({ at, document, parentId, photo }: PhotoHere, ma
   if (!lifted || signal.aborted) return null;
   const layer = (name: string, { box, data }: LiftedPart): DrawnLayer =>
     ({ data, layer: createRasterLayer({ ...photo.origin, name, parentId, width: box.w, height: box.h, offset: { x: box.x, y: box.y } }) });
-  const { ground, otherGround } = lifted, { box } = lifted.thing, thing = { ...lifted.thing, box: { ...box, x: box.x + (by?.x ?? 0), y: box.y + (by?.y ?? 0) } };
-  const layOn = (source: Document | null, behind: LiftedPart): Command | null =>
-    (source && useEditorStore.getState().addDrawnLayers(source, COPY.step, [layer(COPY.behind, behind), layer(COPY.thing, thing)], at) ? useEditorStore.getState().history.undoStack.at(-1) ?? null : null);
+  const { ground, otherGround } = lifted, { box } = lifted.thing, moved = { ...lifted.thing, box: { ...box, x: box.x + (by?.x ?? 0), y: box.y + (by?.y ?? 0) } };
+  const layOn = (source: Document | null, ground: LiftedPart): Command | null => {
+    const behind = layer(COPY.behind, ground), thing = layer(COPY.thing, moved);
+    // What a program has moved already is a finished step: the next move is one of its own.
+    const step = by ? MOVED_STEP : liftedStep(thing.layer.id);
+    return source && useEditorStore.getState().addDrawnLayers(source, step, [behind, thing], at) ? useEditorStore.getState().history.undoStack.at(-1) ?? null : null;
+  };
   const again = (behind: LiftedPart) => (): Command | null => layOn(useEditorStore.getState().document, behind);
   return layOn(document, ground) ? { ...lifted, ways: [again(ground), otherGround && again(otherGround)] } : null;
 }

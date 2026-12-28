@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { madeByPlacedLight, matchColorLutTitle, PLACED_LIGHT_LUT_ID } from '@/lib/effect/effectName';
-import { createDocument } from '@/model/Document';
+import { firstMoveOfLifted, liftedStep } from '@/lib/history/liftedStep';
+import { createDocument, updateLayer } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { createLutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
@@ -89,7 +90,7 @@ describe('a thing from another photo', () => {
   it('lets a thing be taken off the photo in one step, which Undo gives back with the selection', () => {
     editor().selectAll();
     const before = editor().document!, drawn = ['Filled Place', 'Moved Thing'].map((name, at) => ({ layer: createRasterLayer({ name, width: 4, height: 4 }), data: new Uint8Array(64).fill(7 + at) }));
-    expect(editor().addDrawnLayers(before, 'Take a thing off the photo', drawn, 1)).toBe(true);
+    expect(editor().addDrawnLayers(before, liftedStep(drawn[1]!.layer.id), drawn, 1)).toBe(true);
     const names = ['Room', 'Filled Place', 'Moved Thing', 'Contact Shadow 1', 'Dog'], pixels = () => drawn.map(({ layer }) => held.get(layer.id));
     expect(layers().map(({ name }) => name)).toEqual(names);
     expect([editor().document!.activeLayerId, editor().document!.selection]).toEqual([drawn[1]!.layer.id, null]);
@@ -100,8 +101,25 @@ describe('a thing from another photo', () => {
     editor().redo();
     expect(layers().map(({ name }) => name)).toEqual(names);
     expect(pixels()).toEqual([7, 8]);
+    // Its first move is part of that step, the next one is not.
+    const top = () => editor().history.undoStack.at(-1), moveTo = (x: number) => {
+      const from = editor().document!, id = drawn[1]!.layer.id, first = firstMoveOfLifted(top(), [id]);
+      editor().commitDocumentChange(first?.label ?? 'Move layer', from, updateLayer(from, id, (layer) => ({ ...layer, offset: { x, y: 0 } })),
+        first ? { coalesceKey: first.coalesceKey, undoDocument: from } : undefined);
+    };
+    const steps = editor().history.undoStack.length, bytes = top()!.memoryBytes;
+    moveTo(30);
+    expect([editor().history.undoStack.length, top()!.memoryBytes]).toEqual([steps, bytes]);
+    moveTo(50);
+    expect(editor().history.undoStack).toHaveLength(steps + 1);
+    editor().undo();
+    expect(layers()[2]!.offset.x).toBe(30);
+    editor().undo();
+    expect([editor().document!.layers, ...pixels()]).toEqual([before.layers, undefined, undefined]);
+    editor().redo();
+    expect([layers()[2]!.offset.x, ...pixels()]).toEqual([30, 7, 8]);
     // A photo that has changed since is left alone.
-    expect(editor().addDrawnLayers(before, 'Take a thing off the photo', drawn, 1)).toBe(false);
+    expect(editor().addDrawnLayers(before, liftedStep(drawn[1]!.layer.id), drawn, 1)).toBe(false);
   });
 
   it('refuses to add a cut-out whose pixels are all transparent', async () => {
