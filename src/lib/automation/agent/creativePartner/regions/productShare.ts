@@ -8,12 +8,16 @@ interface Pixels { readonly width: number; readonly height: number; readonly dat
 
 /** A step in light from pixel to pixel that a soft shadow does not make. */
 const SOFT_STEP = 0.028;
+/** No soft shadow is steeper than this from pixel to pixel, and this far before and behind it is nearly as steep. */
+const STEEP = 0.09, RUN = 3;
 /** Further than this from the color of the paper's own shadow a spot is the product's, whatever else speaks against it. */
 const OWN_COLOR = 0.16;
 /** The colors of product and shadow lie this far apart before color alone decides. */
 const TOLD_APART = 0.035;
 /** Two neighbors no further apart in color than this can be one paper on both sides of a shadow's edge. */
 const SAME_COLOR = 0.015;
+/** How far a shadow goes on by its color where only the foot of the product has another, in pixels. */
+const FOOT = 10;
 /** The least rim a shadow has to the paper, in pixels, for the root of its size. */
 const OPEN = 1.7;
 /** A shadow that was taken along with the product is at least this dark somewhere. */
@@ -28,7 +32,7 @@ const GAP = 3;
 const ramp = (value: number, from: number, to: number) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 const rank = (values: number[], share: number) => values.sort((a, b) => a - b)[Math.floor((values.length - 1) * share)] ?? 0;
 
-export function productShare({ width, height, data }: Pixels, { surface, product: read, silhouette, edges }: PhotoPaper): Float32Array {
+export function productShare({ width, height, data }: Pixels, { surface, product: read, silhouette, edges: lines }: PhotoPaper): Float32Array {
   const product = withoutStrips(read, width, height);
   const count = width * height, roots = new Float32Array(count * 3), level = new Float32Array(count), step = new Float32Array(count);
   for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
@@ -42,6 +46,16 @@ export function productShare({ width, height, data }: Pixels, { surface, product
   /** The largest change of any channel between two pixels. */
   const between = (i: number, j: number) => Math.max(Math.abs(roots[i * 3]! - roots[j * 3]!), Math.abs(roots[i * 3 + 1]! - roots[j * 3 + 1]!), Math.abs(roots[i * 3 + 2]! - roots[j * 3 + 2]!));
   for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) { const i = y * width + x; step[i] = Math.max(between(i - 1, i + 1), between(i - width, i + width)) / 2; }
+
+  // An edge is steep in one place. Where the light falls as fast a few pixels before and behind, it is a deep, soft shadow.
+  const edges = lines.map((on, i) => {
+    const x = i % width, y = (i - x) / width;
+    if (!on || x < 4 || y < 4 || x > width - 5 || y > height - 5) return on;
+    const across = level[i + 1]! - level[i - 1]!, down = level[i + width]! - level[i - width]!, long = Math.hypot(across, down) || 1;
+    const way = Math.round(across / long * RUN) + Math.round(down / long * RUN) * width;
+    return step[i]! < STEEP && step[i]! < 1.7 * Math.min(step[i - way]!, step[i + way]!) ? 0 : on;
+  });
+  const isSoft = (i: number, most: number) => step[i]! < most || lines[i]! > edges[i]!;
 
   // Color beside the paper's, over a few pixels on the same side of every edge: grain is as large as what is looked for.
   const red = new Float32Array(count), green = new Float32Array(count);
@@ -72,7 +86,7 @@ export function productShare({ width, height, data }: Pixels, { surface, product
   // From the paper inward a shadow only gets darker; what is lighter again behind its darkest part stands in it.
   const darkest = Float32Array.from(level);
   flood((i, from) => {
-    if (wall[i] || step[i]! >= SOFT_STEP || level[i]! > 1.05 || !isPaper(i) && level[i]! > darkest[from]! + 0.04 || Math.hypot(red[i]!, green[i]!, red[i]! + green[i]!) >= OWN_COLOR) return false;
+    if (wall[i] || !isSoft(i, SOFT_STEP) || level[i]! > 1.05 || !isPaper(i) && level[i]! > darkest[from]! + 0.04 || Math.hypot(red[i]!, green[i]!, red[i]! + green[i]!) >= OWN_COLOR) return false;
     if (!isPaper(i)) darkest[i] = Math.min(level[i]!, darkest[from]!);
     return true;
   });
@@ -90,7 +104,7 @@ export function productShare({ width, height, data }: Pixels, { surface, product
   keepShadows();
   // The walls were wider than the edges in them: a shadow goes on up to the edge itself.
   const grown = new Uint8Array(count);
-  flood((i, from) => { if (isPaper(from) || edges[i] || step[i]! >= SOFT_STEP * 1.5 || level[i]! > darkest[from]! + 0.04 || grown[from]! > GAP) return false; grown[i] = grown[from]! + 1; darkest[i] = Math.min(level[i]!, darkest[from]!); return true; });
+  flood((i, from) => { if (isPaper(from) || edges[i] || !isSoft(i, SOFT_STEP * 1.5) || level[i]! > darkest[from]! + 0.04 || grown[from]! > GAP) return false; grown[i] = grown[from]! + 1; darkest[i] = Math.min(level[i]!, darkest[from]!); return true; });
 
   // A shadow takes on a little color as it gets darker, from the product beside it or the room: read from the shadow itself.
   const off = new Float32Array(count), measure = () => {
@@ -98,13 +112,20 @@ export function productShare({ width, height, data }: Pixels, { surface, product
     for (let i = 0; i < count; i += 1) { const dark = Math.max(0, 1 - level[i]!), r = red[i]! - lean[0]! * dark, g = green[i]! - lean[1]! * dark; off[i] = Math.hypot(r, g, r + g) * Math.min(1, level[i]! * 3); }
   };
   measure();
-  // The upper part of a product holds no shadow, so its colors are its own.
-  const body: number[] = [];
-  for (let i = 0; i < count; i += 1) if (product[i] && !soft[i] && high(i) < 0.5) body.push(off[i]!);
-  const told = rank(body, 0.2), byColor = ramp(told, TOLD_APART, TOLD_APART * 2), near = told * 0.55, far = Math.max(0.1, told * 0.8);
+  // The upper part of a product holds no shadow, so its colors are its own. Lower down some of it is shadow still.
+  const told = [0.2, 0.45].map((least, low) => { const body: number[] = []; for (let i = 0; i < count; i += 1) if (product[i] && !soft[i] && high(i) >= 0.5 === low > 0) body.push(off[i]!); return rank(body, least); });
+  told[1] = Math.max(told[0]!, told[1]!);
+  const byColor = told.map(apart => ramp(apart, TOLD_APART, TOLD_APART * 2)), near = told.map(apart => apart * 0.55), far = told.map(apart => Math.max(0.1, apart * 0.8)), part = (i: number) => high(i) < 0.75 ? 0 : 1;
   // Where color tells them apart, a shadow may begin as sharply as it likes: it is darker, and of the paper's color still.
-  if (byColor > 0) {
-    flood((i, from) => off[i]! < Math.min(near, 0.2) && level[i]! < 0.97 && level[i]! < level[from]! + 0.03 && Math.max(Math.abs(red[i]! - red[from]!), Math.abs(green[i]! - green[from]!), Math.abs(red[i]! + green[i]! - red[from]! - green[from]!)) < SAME_COLOR);
+  if (byColor[1]! > 0) {
+    const gone = new Uint8Array(count);
+    flood((i, from) => {
+      const k = part(i), alone = byColor[0] === 0;
+      if (byColor[k] === 0 || alone && (isPaper(from) || gone[from]! >= FOOT) || off[i]! >= Math.min(near[k]!, 0.2) || level[i]! >= 0.97 || level[i]! >= level[from]! + 0.03) return false;
+      if (Math.max(Math.abs(red[i]! - red[from]!), Math.abs(green[i]! - green[from]!), Math.abs(red[i]! + green[i]! - red[from]! - green[from]!)) >= SAME_COLOR) return false;
+      gone[i] = Math.min(FOOT, gone[from]! + 1);
+      return true;
+    });
     keepShadows();
     measure();
   }
@@ -119,10 +140,11 @@ export function productShare({ width, height, data }: Pixels, { surface, product
   for (let i = 0; i < count; i += 1) {
     if (isPaper(i)) { sure[i] = 1e3; continue; }
     share[i] = product[i]!;
-    const own = Math.max(soft[i] ? 0 : ramp(off[i]!, Math.max(near, 0.06), far), ramp(level[i]!, 1.06, 1.14));
+    const k = part(i), color = byColor[k]!;
+    const own = Math.max(soft[i] ? 0 : ramp(off[i]!, Math.max(near[k]!, 0.06), far[k]!), ramp(level[i]!, 1.06, 1.14));
     if (own > 0.5) { share[i] = 1; sure[i] = own; }
-    else if (soft[i] && (byColor > 0 || hasStrip || high(i) > 0.5)) { share[i] = 0; sure[i] = 0.06 + 0.5 * byColor * (1 - ramp(off[i]!, near * 0.6, near)); }
-    else sure[i] = 0.004 + 0.05 * (1 - byColor) + 0.1 * (1 - ramp(high(i), 0.45, 0.7));
+    else if (soft[i] && (color > 0 || hasStrip || high(i) > 0.5)) { share[i] = 0; sure[i] = 0.06 + 0.5 * color * (1 - ramp(off[i]!, near[k]! * 0.6, near[k]!)); }
+    else sure[i] = 0.004 + 0.05 * (1 - color) + 0.1 * (1 - ramp(high(i), 0.45, 0.7));
   }
   return settled(share, sure, between, width, height);
 }
@@ -154,5 +176,6 @@ function settled(wanted: Float32Array, sure: Float32Array, between: (i: number, 
     if (y < height - 1) { sum += down[i]! * share[i + width]!; weight += down[i]!; }
     share[i] = Math.max(0, Math.min(1, share[i]! + 1.7 * (sum / weight - share[i]!)));
   }
-  return share;
+  // A spot that is nearly all product, or all paper, is so: the rest is what leaked where the photo shows no edge.
+  return share.map(part => Math.max(0, Math.min(1, (part - 0.04) / 0.8)));
 }
