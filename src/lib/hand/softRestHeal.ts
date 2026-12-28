@@ -119,6 +119,7 @@ function extendEnd(
   dir: -1 | 1,
   maxExt: number,
   shortExt: number,
+  wEff: number,
   fine: number,
   ground: GroundRef | null,
 ): HandPoint[] {
@@ -133,7 +134,7 @@ function extendEnd(
   }
   const lookSteps = Math.max(1, Math.ceil((3 * fine) / stepPx));
   const maxSteps = Math.floor(maxExt / stepPx), shortSteps = Math.ceil(shortExt / stepPx);
-  const rad = Math.max(1.5, fine), tmp = new Float32Array(3);
+  const rad = Math.max(1.5, fine), far = Math.max(wEff * 0.85, anchor.halfWidth * 2.0), tmp = new Float32Array(3);
   const out: HandPoint[] = [];
   for (let s = 1; s <= maxSteps; s += 1) {
     const idx = bestI + dir * s;
@@ -147,7 +148,16 @@ function extendEnd(
     if (!isRunGround(photo, overlays, lx, ly, ground, tmp, rad)) break;
     if (s > shortSteps) {
       if (!sampleLWC(photo, px, py, tmp, 0, overlays)) break;
-      if (ground.l - tmp[0]! < 0.04) break;
+      const cL = tmp[0]!;
+      let localDip = ground.l - cL;
+      if (sampleLWC(photo, px - nm.x * far, py - nm.y * far, tmp, 0, overlays)) {
+        const aL = tmp[0]!;
+        if (sampleLWC(photo, px + nm.x * far, py + nm.y * far, tmp, 0, overlays)) {
+          const bL = tmp[0]!;
+          localDip = Math.max(localDip, Math.min(aL - cL, bL - cL));
+        }
+      }
+      if (localDip < 0.035) break;
     }
     out.push({ x: px, y: py });
   }
@@ -306,7 +316,7 @@ export async function healSoftRest(
     isInteriorStart: options?.isInteriorStart,
     isInteriorEnd: options?.isInteriorEnd,
   };
-  const rest1 = findSoftRest(before, before, way, wEff, scale, { ...checkOpts, overlays: [first] });
+  const rest1 = findSoftRest(before, way, wEff, scale, { ...checkOpts, overlays: [first] });
   if (signal?.aborted) return null;
   if (!rest1) return first;
 
@@ -332,7 +342,7 @@ export async function healSoftRest(
 
     const pts: PressedPoint[] = [];
     const ptGrounds: (GroundRef | null)[] = [];
-    const extStart = extendEnd(before, overlays, a0, wayStations, wayNormals, stepPx, -1, maxExt, shortExt, fine, grounds[0]!);
+    const extStart = extendEnd(before, overlays, a0, wayStations, wayNormals, stepPx, -1, maxExt, shortExt, wEff, fine, grounds[0]!);
     for (let k = extStart.length - 1; k >= 0; k -= 1) {
       pts.push({ x: extStart[k]!.x, y: extStart[k]!.y, press: sStart * 0.95 });
       ptGrounds.push(grounds[0]!);
@@ -342,7 +352,7 @@ export async function healSoftRest(
       pts.push({ x: pt.x, y: pt.y, press: sizeOf(pt.halfWidth) });
       ptGrounds.push(grounds[k]!);
     }
-    const extEnd = extendEnd(before, overlays, b1, wayStations, wayNormals, stepPx, 1, maxExt, shortExt, fine, grounds.at(-1)!);
+    const extEnd = extendEnd(before, overlays, b1, wayStations, wayNormals, stepPx, 1, maxExt, shortExt, wEff, fine, grounds.at(-1)!);
     for (const ep of extEnd) {
       pts.push({ x: ep.x, y: ep.y, press: sEnd * 0.95 });
       ptGrounds.push(grounds.at(-1)!);
@@ -401,9 +411,9 @@ export async function healSoftRest(
   if (signal?.aborted) return null;
   if (pass2Patches.length === 0) return first;
 
-  const rest2 = findSoftRest(before, before, way, wEff, scale, { ...checkOpts, overlays });
+  const rest2 = findSoftRest(before, way, wEff, scale, { ...checkOpts, overlays });
   if (signal?.aborted) return null;
-  if (rest2 && rest2.score >= rest1.score * CLEARLY_BETTER) return first;
+  if (rest2 && rest2.sideWord === rest1.sideWord && rest2.score >= rest1.score * CLEARLY_BETTER) return first;
 
   return mergePatches(before, first, pass2Patches) ?? first;
 }

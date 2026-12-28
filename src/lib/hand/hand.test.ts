@@ -5,6 +5,7 @@ import { feelFor } from './feel';
 import { lookAt } from './look';
 import { applyLight } from './applyLight';
 import { strokeLike } from './likePlace';
+import { healSoftRest } from './softRestHeal';
 import { lookAgain } from './lookAgain';
 import { matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
@@ -950,5 +951,16 @@ describe('what a program may ask', () => {
     expect(works[0]!.report.done).toBe(true);
     expect(healed.data[(114 * W + 160) * 4]!).toBeGreaterThan(base.data[(114 * W + 160) * 4]! - 10);
     expect(lookAgain(beforeCable, healed, read.strokes[0]!, works[0]!)).toEqual([]);
+
+    // 3) Transparent cutout borders do not hide a soft shadow, and an abort during healSoftRest returns null.
+    const withCutout = { width: W, height: H, data: withShadow.data.slice() };
+    for (let y = 132; y < H; y += 1) for (let x = 0; x < W; x += 1) withCutout.data.set([0, 0, 0, 0], (y * W + x) * 4);
+    expect(lookAgain(beforeCable, withCutout, read.strokes[0]!, fakeWork).join(' ')).toMatch(/soft dark line is left below the path/i);
+    const ac = new AbortController();
+    const aborted = await healSoftRest(withShadow, fakeWork.patch, fakeWork.report.path, 8, 1, async (pixels, state, w, h) => {
+      ac.abort();
+      return fillVert.fill(pixels, state, w, h, ac.signal);
+    }, { signal: ac.signal });
+    expect(aborted).toBeNull();
   });
 });

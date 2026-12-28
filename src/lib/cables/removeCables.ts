@@ -104,10 +104,10 @@ export async function removeCables(
   const coverScale = Math.max(1, Math.min(3, Math.max(width, height) / 1024));
   for (let idx = 0; idx < chunks.length; idx += 1) {
     if (signal.aborted) return null;
-    const chunk = chunks[idx]!, wide = chunk.width * 1.18 + 2.5;
+    const chunk = chunks[idx]!, wide = chunk.width * 1.18 + 2.5, coverWide = Math.min(wide, chunk.width + 3.5);
     const chunkStrength = (x: number, y: number) => (pastCut(chunk.startCut, x + 0.5, y + 0.5) || pastCut(chunk.endCut, x + 0.5, y + 0.5) ? 0 : strengthAt(x, y));
     let ox = 0, oy = 0;
-    const covers = coversOfCable(photo, chunk.points, wide, coverScale, { isInteriorStart: chunk.isInteriorStart, isInteriorEnd: chunk.isInteriorEnd }), found = covers?.();
+    const covers = coversOfCable(photo, chunk.points, coverWide, coverScale, { isInteriorStart: chunk.isInteriorStart, isInteriorEnd: chunk.isInteriorEnd }), found = covers?.();
     const radius = Math.max(14, Math.min(60, Math.ceil(wide * 1.5 + 10)));
     if (found && (chunk.startCut || chunk.endCut)) {
       const { rect: cr, data: cd } = found;
@@ -139,7 +139,7 @@ export async function removeCables(
         photo,
         { rect, data: firstData },
         chunk.points,
-        wide,
+        Math.max(4, chunk.width),
         coverScale,
         async (pixels, state, w, h, fillRect) => {
           if (signal.aborted) return null;

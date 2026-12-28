@@ -60,7 +60,7 @@ export function lookAgain(before: HandPhoto, after: HandPhoto, stroke: HandStrok
   const linePath = tool === 'heal' && !stroke.area && stroke.path.length > 1 ? (work.report.path.length > 1 ? work.report.path : stroke.path) : null;
   if (linePath) {
     const wide = (work.report.numbers.width ?? 0) * stroke.unit || stroke.size || 6 * stroke.scale;
-    const rest = findSoftRest(after, before, linePath, wide, stroke.scale);
+    const rest = findSoftRest(after, linePath, wide, stroke.scale);
     if (rest) facts.push({ bad: Math.min(8, 2.5 + rest.strength * 8), say: describeSoftRest(rest, stroke.unit) });
   }
   const share = moved.map((v) => Math.min(1, v / full)), core: number[] = [], ring: number[] = [], far = boxBlurPlane(share, w, h, Math.max(2, Math.round(Math.sqrt(some.length) * 0.16)), 1, true);

@@ -21,7 +21,6 @@ export interface SoftRestPoint {
 }
 
 export interface SoftRest {
-  readonly tone: 'dark';
   readonly sideWord: 'above' | 'below' | 'left of' | 'right of';
   /** Share of the path's length where the soft rest runs (0..1). */
   readonly share: number;
@@ -36,8 +35,6 @@ export interface SoftRest {
 }
 
 export interface SoftRestOptions {
-  readonly minShare?: number;
-  readonly reportStops?: number;
   /** Skip `continuesPastEnd` at artificial interior splits of a multi-chunk cable. */
   readonly isInteriorStart?: boolean;
   readonly isInteriorEnd?: boolean;
@@ -69,7 +66,7 @@ export function linearToLWC(r: number, g: number, b: number, out: Float32Array, 
 }
 
 /** Reads straight-alpha sRGB at integer `(ix, iy)` through optional virtual `overlays` (latest overlay wins). */
-export function readPhotoRGBA(
+function readPhotoRGBA(
   photo: HandPhoto,
   ix: number,
   iy: number,
@@ -205,15 +202,12 @@ export function continuesPastEnd(
 /** Measures whether a soft dark strip remains beside a healed path. Null when nothing stands out. */
 export function findSoftRest(
   after: HandPhoto,
-  _before: HandPhoto | null,
   path: readonly HandPoint[],
   wide: number,
   scale: number,
   options?: SoftRestOptions,
 ): SoftRest | null {
   if (path.length < 2) return null;
-  const minShare = options?.minShare ?? MIN_SHARE;
-  const minReportStops = options?.reportStops ?? REPORT_STOPS;
   const overlays = options?.overlays;
   let totalLen = 0;
   for (let i = 1; i < path.length; i += 1) totalLen += Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.y - path[i - 1]!.y);
@@ -314,12 +308,22 @@ export function findSoftRest(
         const gAC = boxAt(avgC, rA, i), gBC = boxAt(avgC, rB, i);
         // Reject two-surface steps (table edges, seams between different materials).
         if (Math.abs(gAL - gBL) > MAX_STEP_L || Math.hypot(gAW - gBW, gAC - gBC) > MAX_STEP_C) continue;
-        // A cable shadow lies on the same surface as the healed path itself, not across a ledge or wall-floor border.
+        // A cable shadow lies on the same open surface as the healed path itself — never across a ledge, wall-floor border,
+        // or on the far side of an intervening foreground object (such as a lamp base sitting between the cable and its shadow).
         if (boxIn(halfRows, i)) {
           const pathL = boxAt(avgL, halfRows, i), pathW = boxAt(avgW, halfRows, i), pathC = boxAt(avgC, halfRows, i);
           const outerIsB = r >= halfRows;
           const gOutL = outerIsB ? gBL : gAL, gOutW = outerIsB ? gBW : gAW, gOutC = outerIsB ? gBC : gAC;
           if (Math.abs(gOutL - pathL) > 0.45 || Math.hypot(gOutW - pathW, gOutC - pathC) > 0.095) continue;
+          const stepDir = outerIsB ? 1 : -1;
+          const innerLim = outerIsB ? rA : rB;
+          let blocked = false;
+          for (let rr = halfRows + stepDir; outerIsB ? rr < innerLim : rr > innerLim; rr += stepDir) {
+            if (!rowIn[rr * n + i]) { blocked = true; break; }
+            const ivL = avgL[rr * n + i]!, ivW = avgW[rr * n + i]!, ivC = avgC[rr * n + i]!;
+            if (Math.abs(ivL - pathL) > 0.45 || Math.hypot(ivW - pathW, ivC - pathC) > 0.095) { blocked = true; break; }
+          }
+          if (blocked) continue;
         }
         // Reject strongly colored objects/stripes; a soft shadow is nearly achromatic.
         const cShift = Math.hypot(cW - 0.5 * (gAW + gBW), cC - 0.5 * (gAC + gBC));
@@ -401,8 +405,8 @@ export function findSoftRest(
 
   for (const side of [-1, 1] as const) {
     const bgFloor = bgFloorFor(side);
-    const runCut = Math.max(Math.min(RUN_STOPS, minReportStops * 0.72), bgFloor * 1.85);
-    const reportCut = Math.max(minReportStops, bgFloor * 2.25);
+    const runCut = Math.max(RUN_STOPS, bgFloor * 1.85);
+    const reportCut = Math.max(REPORT_STOPS, bgFloor * 2.25);
 
     const bestV = new Float32Array(n);
     const bestR = new Int32Array(n).fill(halfRows);
@@ -462,11 +466,10 @@ export function findSoftRest(
     if (!keptRuns.length) continue;
     const allPts = keptRuns.flat();
     const share = allPts.length / n;
-    if (share < minShare || allPts.length * every < Math.max(24, 2.5 * wEff)) continue;
+    if (share < MIN_SHARE || allPts.length * every < Math.max(24, 2.5 * wEff)) continue;
     const strengths = allPts.map((pt) => pt.stops).sort((a, b) => a - b);
     const strength = strengths[Math.floor(strengths.length * 0.9)]!;
-    const needed = share < MIN_SHARE ? reportCut * 1.4 : reportCut;
-    if (strength < needed) continue;
+    if (strength < reportCut) continue;
 
     const score = share * strength;
     if (best && score <= best.score) continue;
@@ -483,7 +486,6 @@ export function findSoftRest(
       : (sx >= 0 ? 'right of' : 'left of');
 
     best = {
-      tone: 'dark',
       sideWord,
       share,
       strength,
@@ -511,5 +513,5 @@ export function describeSoftRest(rest: SoftRest, unit: number): string {
       const p0 = run[0]!, pm = run[run.length >> 1]!, p1 = run.at(-1)!;
       return run.length >= 6 ? `from ${fmt(p0)} through ${fmt(pm)} to ${fmt(p1)}` : `from ${fmt(p0)} to ${fmt(p1)}`;
     });
-  return `A soft ${rest.tone} line is left ${rest.sideWord} the path, along ${pct} percent of it, about ${dist} px away (${topRuns.join('; ')}).`;
+  return `A soft dark line is left ${rest.sideWord} the path, along ${pct} percent of it, about ${dist} px away (${topRuns.join('; ')}).`;
 }
