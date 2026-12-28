@@ -163,6 +163,35 @@ function hasDrawnInk(raster: LogoRaster, inside: Uint8Array): boolean {
   return ink.filter(i => !deep[i] && tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME)).length >= same * 0.15;
 }
 
+/**
+ * A plate from one side of the product to the other, with the outline going straight on above or below it, is a stripe or
+ * panel of the product. A badge over the edge ends on the product, and one wider than the product makes the outline step out.
+ */
+function isOwnBand(plate: readonly number[], inside: Uint8Array, w: number, h: number): boolean {
+  for (const down of [false, true]) {
+    const lines = down ? w : h, length = down ? h : w, spans = new Map<number, [number, number]>();
+    for (const i of plate) {
+      const x = i % w, y = (i - x) / w, line = down ? x : y, at = down ? y : x, span = spans.get(line);
+      if (span) { span[0] = Math.min(span[0], at); span[1] = Math.max(span[1], at); } else spans.set(line, [at, at]);
+    }
+    const product = (line: number): [number, number] | null => {
+      if (line < 0 || line >= lines) return null;
+      let from = 0, to = length - 1;
+      const has = (at: number) => inside[down ? at * w + line : line * w + at];
+      while (from < length && !has(from)) from++;
+      while (to > from && !has(to)) to--;
+      return from < length ? [from, to] : null;
+    };
+    const same = (a: readonly [number, number] | null | undefined, b: readonly [number, number] | null | undefined) => !!a && !!b
+      && Math.abs(a[0] - b[0]) <= HALO && Math.abs(a[1] - b[1]) <= HALO;
+    const across = [...spans].filter(([line, span]) => same(span, product(line))).length;
+    const first = Math.min(...spans.keys()), last = Math.max(...spans.keys());
+    if (across >= spans.size * PLATE_EDGED
+      && (same(product(first), product(first - AT_OUTLINE)) || same(product(last), product(last + AT_OUTLINE)))) return true;
+  }
+  return false;
+}
+
 /** A badge without fine strokes that the outline took in with the product: a flat plate over the product's edge. A real surface shades off somewhere. */
 function hasPlate({ width: w, height: h, data }: LogoRaster, inside: Uint8Array): boolean {
   const owner = new Int32Array(w * h), product = inside.reduce((sum, v) => sum + v, 0);
@@ -196,7 +225,7 @@ function hasPlate({ width: w, height: h, data }: LogoRaster, inside: Uint8Array)
       if (step >= PLATE_STEP) edged++;
       if (ground) out++;
     }
-    if (edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT) return true;
+    if (edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && !isOwnBand(plate, inside, w, h)) return true;
   }
   return false;
 }
