@@ -205,7 +205,9 @@ read, the app says so before it saves. Whoever gets the file can read everything
 
 Projects live in the browser's storage, and clearing that deletes them. **Storage ▸ Safety Copies…** on the Projects screen (also
 in Settings) lets you pick a folder once. While the app is open, every changed project is copied there by itself. A line on the
-Projects screen says when that last happened, or what is in the way.
+Projects screen says when that last happened, or what is in the way. The app also looks at the copies again when it starts and in
+quiet times, and copies again what is missing or damaged. If a photo is empty, cannot be read or does not open any more, its earlier
+copy stays, and the line says so. Several computers can use one folder; each keeps copies of its own.
 
 **Bring Back Projects…** in the same window adds the projects from that folder again, also on another Mac or after the browser's
 data was cleared. They come in beside the projects you have; nothing is replaced. A deleted project's copy stays in the folder until

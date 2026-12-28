@@ -13,12 +13,15 @@ import { DialogChecklist, type DialogFact } from '@/ui/primitives/dialogParts';
 import { BackupProgress } from '@/ui/projects/ProjectBackupParts';
 import type { SafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
 import { chooseCopiesFolder, useSafetyCopiesLine } from './SafetyCopies';
-import { SAFETY_COPIES_COPY as COPY, foundCopyNote, unreadText } from './safetyCopiesCopy';
+import { SAFETY_COPIES_COPY as COPY, foundCopyNote, uncopiedText } from './safetyCopiesCopy';
 import {
-  bringBackCopies, copyNow, findCopies, keepCopiesIn, turnOffSafetyCopies, useSafetyCopies, type BringBackProgress, type FoundCopy,
+  bringBackCopies, copyNowForPerson, findCopies, FolderBusyError, keepCopiesIn, problemOf, turnOffSafetyCopies, useSafetyCopies, type BringBackProgress, type FoundCopy,
 } from './safetyCopiesStore';
 
 const TEXT = 'text-[12px] leading-5 text-secondary';
+
+const failureText = (error: unknown, otherwise: string): string =>
+  error instanceof FolderBusyError ? COPY.folderBusy : problemOf(error) === 'silent' ? COPY.silentFolder : otherwise;
 
 export function SafetyCopiesDialog({ view, onClose }: { view: SafetyCopiesView; onClose: () => void }) {
   const [bringing, setBringing] = useState(view === 'bring-back');
@@ -27,7 +30,7 @@ export function SafetyCopiesDialog({ view, onClose }: { view: SafetyCopiesView; 
 }
 
 function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: () => void }) {
-  const { folder, copying, unreadPhotos } = useSafetyCopies();
+  const { folder, copying, looking, mended, uncopied } = useSafetyCopies();
   const line = useSafetyCopiesLine();
   const [failed, setFailed] = useState(false);
   const primary = useRef<HTMLButtonElement>(null);
@@ -47,16 +50,21 @@ function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: ()
           <span className="shrink-0 text-secondary">{COPY.folder}</span><span className="min-w-0 truncate font-medium">{folder.handle.name}</span>
         </div>
         <p aria-live="polite" className="text-[12px] leading-5 tabular-nums text-primary">{line.text}</p>
-        {unreadPhotos > 0 ? <p className={TEXT}>{unreadText(unreadPhotos)}</p> : null}
         <div className="flex flex-wrap gap-1.5">
-          <button aria-disabled={copying !== null || undefined} className={BUTTON_SECONDARY}
-            onClick={run(line.action ? line.action.run : copyNow)} type="button">{line.action?.label ?? COPY.copyNow}</button>
+          <button aria-disabled={copying !== null || looking || undefined} className={BUTTON_SECONDARY}
+            onClick={run(line.action ? line.action.run : copyNowForPerson)} type="button">{line.action?.label ?? COPY.copyNow}</button>
           {line.action?.label === COPY.changeFolder ? null
             : <button className={BUTTON_GHOST} onClick={run(chooseCopiesFolder)} type="button">{COPY.changeFolder}</button>}
           <button className={BUTTON_GHOST} onClick={run(turnOffSafetyCopies)} type="button">{COPY.turnOff}</button>
         </div>
       </div> : <p className="text-[13px] leading-5 text-primary">{supported ? COPY.intro : COPY.unsupported}</p>}
       {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{COPY.pickFailed}</p> : null}
+      {line && mended ? <p className={TEXT} data-safety-copies-mended="true">{COPY.mended}</p> : null}
+      {line && uncopied.length > 0 ? <section className="space-y-1.5" data-safety-copies-uncopied="true">
+        <h3 className="text-[12px] text-secondary">{COPY.notCopied}</h3>
+        <DialogChecklist facts={uncopied.map((photo): DialogFact => ({ label: uncopiedText(photo), tone: 'warn' }))} label={COPY.notCopied} />
+        {uncopied.some(photo => photo.why === 'unread') ? <p className={TEXT}>{COPY.allowPhotos}</p> : null}
+      </section> : null}
       {supported ? <>
         {line ? null : <p className={TEXT}>{COPY.where}</p>}
         <p className={TEXT}>{COPY.holds} {COPY.stays}</p>
@@ -74,14 +82,14 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
   const remembered = useSafetyCopies(state => state.folder);
   const [step, setStep] = useState<Step>({ kind: 'choose' });
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   const look = async (handle: FileSystemDirectoryHandle | null) => {
     if (!handle) return;
-    setFailed(false);
+    setFailed(null);
     setStep({ kind: 'looking' });
     try {
       const found = await findCopies(handle);
@@ -89,11 +97,11 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
       if (!found || found.copies.length === 0) { setStep({ kind: 'choose', empty: handle.name }); return; }
       setChosen(new Set(found.copies.filter(entry => entry.state === 'away').map(entry => entry.id)));
       setStep({ kind: 'list', handle, ...found });
-    } catch {
-      if (live.current) { setFailed(true); setStep({ kind: 'choose' }); }
+    } catch (error) {
+      if (live.current) { setFailed(failureText(error, COPY.pickFailed)); setStep({ kind: 'choose' }); }
     }
   };
-  const pick = () => { void pickDirectory().then(look, () => setFailed(true)); };
+  const pick = () => { void pickDirectory().then(look, () => setFailed(COPY.pickFailed)); };
   // The folder in use needs no second choice while the browser still lets the app read it.
   const start = () => {
     const handle = remembered?.handle;
@@ -108,11 +116,19 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
     const abort = new AbortController();
     const copies = from.copies.flatMap(entry => entry.copy && chosen.has(entry.id) ? [entry.copy] : []);
     if (copies.length === 0) return;
+    setFailed(null);
     setStep({ kind: 'working', handle: from.handle, progress: null, abort });
-    const results = await bringBackCopies(from.handle, from.folder, copies, abort.signal, progress => {
-      if (live.current) setStep({ kind: 'working', handle: from.handle, progress, abort });
-    });
+    let results: Awaited<ReturnType<typeof bringBackCopies>>;
+    try {
+      results = await bringBackCopies(from.handle, from.folder, copies, abort.signal, progress => {
+        if (live.current) setStep({ kind: 'working', handle: from.handle, progress, abort });
+      });
+    } catch (error) {
+      if (live.current) { setFailed(failureText(error, COPY.bringFailed)); setStep(from); }
+      return;
+    }
     if (!live.current) return;
+    if (results.length === 0) { setStep(from); return; }
     const trouble = results.flatMap(({ name, back }): DialogFact[] => back === null ? [{ label: name, value: COPY.projectFailed, tone: 'warn' }] : [
       ...back.result.skipped.map((photo): DialogFact => ({ label: `${name}: ${photo.title}. ${photo.reason}`, tone: 'warn' })),
     ]);
@@ -121,7 +137,7 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
   };
 
   const footer = step.kind === 'working'
-    ? <button aria-disabled={step.abort.signal.aborted || undefined} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => step.abort.abort()} ref={primary} type="button">{COPY.stop}</button>
+    ? <button aria-disabled={step.abort.signal.aborted || undefined} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => { step.abort.abort(); setStep({ ...step }); }} ref={primary} type="button">{COPY.stop}</button>
     : step.kind === 'done' ? remembered?.on ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} ref={primary} type="button">{COPY.done}</button> : <>
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.notNow}</button>
       <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => { void keepCopiesIn(step.handle).catch(() => undefined); onClose(); }} ref={primary} type="button">{COPY.keepHereButton}</button>
@@ -137,7 +153,7 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
     onOpenChange={open => { if (!open) onClose(); }} surfaceWidthClass={DIALOG_WIDTH_MD} title={COPY.bringTitle}>
     <div className="space-y-3" data-safety-copies-step={step.kind}>
       {step.kind === 'choose' ? <p className="text-[13px] leading-5 text-primary">{step.empty === undefined ? COPY.chooseCopies : COPY.nothingFound(step.empty)}</p> : null}
-      {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{COPY.pickFailed}</p> : null}
+      {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{failed}</p> : null}
       {step.kind === 'looking' ? <p aria-live="polite" className={TEXT}>{COPY.looking}</p> : null}
       {step.kind === 'list' ? <>
         <ul aria-label={COPY.bringTitle} className="max-h-[46vh] divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill px-3">
@@ -151,7 +167,7 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
       </> : null}
       {step.kind === 'working' ? <BackupProgress done={step.progress ? step.progress.project + step.progress.done / Math.max(1, step.progress.total) : 0}
         label={COPY.progressLabel} total={step.progress?.projects ?? 1}
-        text={step.progress ? COPY.progress(step.progress.name, step.progress.project, step.progress.projects, step.progress.done, step.progress.total) : COPY.progressLabel} /> : null}
+        text={step.abort.signal.aborted ? COPY.stopping : step.progress ? COPY.progress(step.progress.name, step.progress.project, step.progress.projects, step.progress.done, step.progress.total) : COPY.progressLabel} /> : null}
       {step.kind === 'done' ? <>
         <p className="text-[13px] leading-5 text-primary" role="status">{step.projects > 0 ? COPY.broughtBack(step.projects, step.photos) : COPY.noneBroughtBack}</p>
         {step.trouble.length > 0 ? <section><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.notAll}</h3><DialogChecklist facts={step.trouble} label={COPY.notAll} /></section> : null}

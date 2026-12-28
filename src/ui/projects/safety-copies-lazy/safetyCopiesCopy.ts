@@ -1,7 +1,7 @@
 import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { whenFragment, whenText } from '@/lib/shell/timeFormat';
-import type { FoundCopy, SafetyCopiesProblem } from './safetyCopiesStore';
+import type { FoundCopy, SafetyCopiesProblem, UncopiedHere } from './safetyCopiesStore';
 
 export const SAFETY_COPIES_COPY = {
   title: 'Safety Copies',
@@ -27,7 +27,15 @@ export const SAFETY_COPIES_COPY = {
   cancel: 'Cancel',
   stop: 'Stop',
   back: 'Back',
+  notCopied: 'Not copied',
+  allowPhotos: 'If a photo cannot be read, open it and allow access. After that it is copied too.',
   pickFailed: 'The folder could not be opened. Choose it again.',
+  silentFolder: 'The folder does not answer. Is the drive connected?',
+  folderBusy: 'Another window is still working in this folder. Try again in a moment, or close that window.',
+  bringFailed: 'The projects could not be brought back. Try again.',
+  stopping: 'Stopping…',
+  stopped: 'You stopped before this photo.',
+  mended: 'The file that marks this folder as yours was damaged or missing. It was written again, and the copies in the folder are still in use.',
   bringTitle: 'Bring Back Projects',
   chooseCopies: 'Choose the folder that holds your safety copies. This works on another Mac too, and after the browser’s data was cleared.',
   looking: 'Looking for copies…',
@@ -50,17 +58,26 @@ export const SAFETY_COPIES_COPY = {
 
 To bring them back, open ${APP_SHORT_NAME}, go to Projects, choose Storage, then Safety Copies, then Bring Back Projects, and pick this folder.
 
-Projects holds one file for each project. Photos holds the photos. Please do not rename or move single files.
+Projects holds one file for each project and computer. Photos holds the photos. Please do not rename or move single files, and keep safety-copies.json: it marks this folder.
 `,
 } as const;
 
-export function copiedText(folder: string, copiedAt: number | null): string {
-  return copiedAt === null ? `Nothing copied to ${folder} yet` : `Copied to ${folder} ${whenFragment(whenText(copiedAt))}`;
+export function copiedText(folder: string, copiedAt: number | null, uncopied: readonly UncopiedHere[]): string {
+  if (copiedAt === null) return `Nothing copied to ${folder} yet`;
+  const text = `Copied to ${folder} ${whenFragment(whenText(copiedAt))}`;
+  const unread = uncopied.filter(photo => photo.copy === 'unread').length;
+  const others = uncopied.length - unread;
+  const but = [others > 0 ? `${countNoun(others, 'photo')} could not be copied` : null, unread > 0 ? `${countNoun(unread, 'photo')} could not be checked` : null];
+  return uncopied.length === 0 ? text : `${text}, but ${but.filter(Boolean).join(' and ')}`;
 }
+
+export const lookingText = (folder: string): string => `Looking at ${folder}…`;
 
 export function problemText(problem: SafetyCopiesProblem, folder: string): string {
   if (problem === 'permission') return `${APP_SHORT_NAME} needs your permission to copy to ${folder} again.`;
   if (problem === 'unreachable') return `${folder} cannot be reached. Is the drive connected?`;
+  if (problem === 'silent') return `${folder} does not answer. Is the drive connected?`;
+  if (problem === 'browser') return 'This browser’s storage takes nothing more, so copying waits. The last whole copies are still there.';
   if (problem === 'full') return `There is no room left for ${folder}. The last whole copies are still there.`;
   return `Something could not be copied to ${folder}. The last whole copies are still there.`;
 }
@@ -68,12 +85,17 @@ export function problemText(problem: SafetyCopiesProblem, folder: string): strin
 export const copyingText = (folder: string, name: string, done: number, total: number): string =>
   `Copying ${name} to ${folder}, ${done.toString()} of ${countNoun(total, 'photo')}`;
 
-export const unreadText = (count: number): string =>
-  `${countNoun(count, 'photo')} could not be read. Open ${count === 1 ? 'it' : 'them'} once and allow access; an earlier copy stays until then.`;
+const WHY_UNCOPIED = { unread: 'cannot be read', empty: 'is empty now', damaged: 'does not open any more' } as const;
+
+const ITS_COPY = {
+  kept: ' Its earlier copy is kept.', unread: ' Its earlier copy could not be checked just now.', gone: ' Its earlier copy is missing from the folder or damaged.', none: '',
+} as const;
+
+export const uncopiedText = ({ project, title, why, copy }: UncopiedHere): string => `${title} in ${project} ${WHY_UNCOPIED[why]}.${ITS_COPY[copy]}`;
 
 /** What is said behind a copy's name, or null when it is whole and not here. */
 export function foundCopyNote(found: FoundCopy): string | null {
-  if (found.copy === null) return found.state === 'damaged' ? 'Damaged, cannot be brought back' : `Needs a newer version of ${APP_SHORT_NAME}`;
-  const place = { away: null, here: 'Already here', 'here-older': 'Already here, this copy is newer', deleted: 'Deleted here' }[found.state];
+  if (found.copy === null) return { damaged: 'Damaged, cannot be brought back', newer: `Needs a newer version of ${APP_SHORT_NAME}`, unread: 'Cannot be read right now' }[found.state];
+  const place = { away: null, here: 'Already here', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
   return [found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, place].filter(Boolean).join(' · ') || null;
 }
