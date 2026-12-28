@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   newLookSettings: { name: '', request: '', margin: 0.08, background: '#ffffff', shadow: 'none' },
   apply: vi.fn(), save: vi.fn(), version: { definition: {} } as object,
   adjusted: true,
-  revise: vi.fn(() => true), settings: {} as object, sizingFix: undefined as { margin: number } | undefined,
+  revise: vi.fn(() => true), settings: {} as object, trials: [] as readonly object[],
   step: { kind: 'ready' } as { kind: string },
   samples: [] as readonly string[],
   cancelPendingTrial: vi.fn(),
@@ -36,8 +36,8 @@ vi.mock('./useProjectLookAuthoring', () => ({
   NEW_LOOK_SETTINGS: mocks.newLookSettings,
   readSource: vi.fn(),
   useProjectLookAuthoring: ({ onLookSaved }: { onLookSaved: (saved: object) => void }) => ({
-    version: mocks.version, trials: [], samples: mocks.samples, previousTrials: [], trialProgress: null, failedSuggestedTrials: [],
-    projectPhotoIds: ['a', 'b'], settings: mocks.settings, sizingFix: mocks.sizingFix, remaining: [], allAccepted: true, proof: {}, saving: false, trialNeed: { photos: 0 },
+    version: mocks.version, trials: mocks.trials, samples: mocks.samples, previousTrials: [], trialProgress: null, failedSuggestedTrials: [],
+    projectPhotoIds: ['a', 'b'], settings: mocks.settings, remaining: [], allAccepted: true, proof: {}, saving: false, trialNeed: { photos: 0 },
     sizeChoice: null,
     handSettingsEdited: mocks.handSettingsEdited,
     cancelPendingTrial: mocks.cancelPendingTrial,
@@ -57,7 +57,7 @@ vi.mock('./useProjectLookAuthoring', () => ({
 vi.mock('./catalogueLookProposalSteps', async original => ({
   ...await original<typeof import('./catalogueLookProposalSteps')>(), nextProposalStep: () => mocks.step,
 }));
-vi.mock('./useCatalogueLookChips', () => ({ useCatalogueLookChips: () => ({ busy: false, adjusted: mocks.adjusted, fresh: true, view: {}, revise: mocks.revise }) }));
+vi.mock('./useCatalogueLookChips', () => ({ useCatalogueLookChips: () => ({ busy: false, adjusted: mocks.adjusted, fresh: true, view: { size: 'square-2000', sizes: ['photos', 'square-2000', 'square-1600'] }, revise: mocks.revise }) }));
 vi.mock('@/ui/projects/away/usePlainPhotoCheck', () => ({ usePlainPhotoCheck: () => 'plain' }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', async original => ({
   ...await original<typeof import('@/ui/projects/project-methods-lazy/projectMethodFlow')>(),
@@ -72,7 +72,7 @@ afterEach(() => {
   mocks.step = { kind: 'ready' };
   mocks.samples = [];
   mocks.settings = {};
-  mocks.sizingFix = undefined;
+  mocks.trials = [];
   mocks.handSettingsEdited.current = false;
 });
 
@@ -200,22 +200,16 @@ describe('live reset when photos are edited or undone on the grid', () => {
   });
 });
 
-it('a size that is too large for the look’s own margin widens that margin once, and leaves a margin the person set alone', async () => {
-  const HAND = await import('@/ui/projects/project-methods-lazy/projectMethodHandBuilt');
-  vi.spyOn(HAND, 'handBuiltSettingsOf').mockReturnValue({ margin: 0.17 } as ReturnType<typeof HAND.handBuiltSettingsOf>);
+it('a size too large for the products offers Fill More and a smaller size, not only a look with no result', async () => {
   mocks.samples = ['a'];
-  mocks.adjusted = false;
-  mocks.settings = { margin: 0.17, size: { width: 1600, height: 1600 } };
-  const hook = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn() }));
-  await waitFor(() => expect(hook.result.current.availability).toBe('available'));
-  mocks.adjusted = true;
   mocks.step = { kind: 'stuck' };
-  mocks.sizingFix = { margin: 0.28 };
-  mocks.settings = { margin: 0.1, size: { width: 2000, height: 2000 } };
-  hook.rerender();
-  expect(mocks.revise).not.toHaveBeenCalled();
   mocks.settings = { margin: 0.17, size: { width: 2000, height: 2000 } };
-  hook.rerender();
-  hook.rerender();
-  expect(mocks.revise).toHaveBeenCalledExactlyOnceWith({ margin: 0.28, size: { width: 2000, height: 2000 } }, false);
+  // 900 px tall in a photo 1024 px tall: 2000 px square needs it 1.47 times larger, 1600 px square 1.17 times.
+  mocks.trials = [{ refId: 'a', enlargementFraming: { bounds: { x: 400, y: 60, width: 600, height: 900 }, sourceSize: { width: 1536, height: 1024 }, clipped: undefined } }];
+  const hook = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn() }));
+  await waitFor(() => expect(hook.result.current.marginWhy?.fillMore).toBeTruthy());
+  act(() => hook.result.current.marginWhy!.fillMore!());
+  expect(mocks.revise).toHaveBeenLastCalledWith({ margin: 0.17, size: { width: 2000, height: 2000 }, maxEnlargement: 1.5 }, false);
+  act(() => hook.result.current.marginWhy!.smallerSize!.choose());
+  expect(mocks.revise).toHaveBeenLastCalledWith({ margin: 0.17, size: { width: 1600, height: 1600 } }, false);
 });
