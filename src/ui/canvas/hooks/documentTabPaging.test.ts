@@ -4,6 +4,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { loadPhotoAskedForLast } from './photoAskedForLast';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
@@ -11,7 +12,7 @@ import { historyCopiesNotice } from './documentHistoryCopies';
 import { copyLayersIntoOpenPhoto } from './copyLayersBetweenPhotos';
 import {
   acquireDocumentResourceVisit, canKeepLeavingPhotoLoaded, captureDocumentTabPreview, DEFERRED_PAGING_DELAY_MS,
-  hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes, scheduleDeferredPaging,
+  hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, photosLeftLoaded, residentTabBytes, scheduleDeferredPaging,
 } from './documentTabPaging';
 
 function renderer() {
@@ -491,6 +492,44 @@ describe('deferred paging on new-tab open', () => {
     await expect(pageInactiveDocument(fake.renderer, failedDoc)).rejects.toThrow('quota');
     fake.cold.add(failedDoc.layers[0]!.id);
     expect(canKeepLeavingPhotoLoaded(fake.renderer, leavingTab, [tabOf('failed', failedDoc), leavingTab])).toBe(false);
+  });
+
+  it('keeps a photo of many layers loaded beside small ones, but never more than half the limit beside the largest', () => {
+    const fake = renderer();
+    const MB = 1024 * 1024;
+    const tabOf = (id: string, megabytes: number) => {
+      const document = createBlankDocument(8, 8, id);
+      useEditorStore.getState().setDocument(document);
+      const session = useEditorStore.getState().captureDocumentSession();
+      const own = estimateDocumentSessionBytes({ ...session, history: { ...session.history, estimatedMemoryBytes: 0 } });
+      return { ...createEmptyDocumentTab(id), kind: 'document' as const, session: { ...session, history: { ...session.history, estimatedMemoryBytes: megabytes * MB - own } } };
+    };
+    const [large, otherLarge, small, next, third] = [tabOf('large', 1500), tabOf('otherLarge', 1500), tabOf('small', 200), tabOf('next', 200), tabOf('third', 200)];
+    const idOf = (tab: typeof large) => tab.session.document!.id;
+    const stays = (leaving: typeof large, arriving: typeof large, tabs: readonly (typeof large)[]) => [...photosLeftLoaded(fake.renderer, leaving, arriving, tabs)].sort();
+    expect(stays(large, small, [large, small])).toEqual([idOf(large)]);
+    expect(stays(small, large, [large, small])).toEqual([idOf(small)]);
+    // Looking on from photo to photo: the large one left before still waits for no one, whichever tab comes first.
+    expect(stays(small, next, [small, next, large])).toEqual([idOf(small), idOf(large)].sort());
+    expect(stays(next, third, [small, large, next, third])).toEqual([idOf(next), idOf(large)].sort());
+    expect(stays(large, otherLarge, [large, otherLarge])).toEqual([]);
+    expect(stays(large, tabOf('half', 600), [large])).toEqual([]);
+  });
+
+  it('writes the large photo away before a second large one loads, though it could stay beside the small one asked for first', async () => {
+    const tabOf = (id: string) => ({ ...createEmptyDocumentTab(id), session: { ...useEditorStore.getState().captureDocumentSession(), document: createBlankDocument(8, 8, id) } });
+    const tabs = [tabOf('large'), tabOf('small'), tabOf('otherLarge')];
+    let front = 'small';
+    const steps: string[] = [];
+    const shown = await loadPhotoAskedForLast({
+      leaving: tabs[0]!, readTab: (id) => tabs.find((tab) => tab.id === id), tabInFrontNow: () => front,
+      mayStayLoaded: (arriving) => arriving.id === 'small',
+      writeLeaving: async (stayLoaded) => { steps.push(stayLoaded ? 'kept' : 'written'); },
+      load: async (document) => { steps.push(`load ${document.name}`); front = 'otherLarge'; },
+      unload: async (document) => { steps.push(`unload ${document.name}`); },
+    });
+    expect(shown.id).toBe('otherLarge');
+    expect(steps).toEqual(['kept', 'load small', 'unload small', 'written', 'load otherLarge']);
   });
 
   it('retries failed pages on transition and active hydrate, skipping them only for rollback', async () => {
