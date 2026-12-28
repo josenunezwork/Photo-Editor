@@ -164,6 +164,9 @@ describe('several presets into a folder', () => {
       { presetName: 'Marketplace', status: 'completed', exported: 3 },
     ], false)]);
     expect(summaries[0]).toBe('Site: 3 photos exported · Marketplace: 3 photos exported');
+    // Photos that did not get out are named with the size or preset that missed them, never passed over.
+    expect(COPY.presets.several.summary([{ presetName: 'Full size', status: 'completed', exported: 15, failed: 3 }], false))
+      .toBe('Full size: 15 photos exported, 3 not exported');
   });
 
   it('reuses an existing subfolder and applies the clash choice inside it', async () => {
