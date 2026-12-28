@@ -5,7 +5,7 @@ import { applyHomography, homographyFromUnitSquare } from '@/lib/homography';
 import { bridgeLines } from './bridgeLines';
 import { findDust } from './findDust';
 import { findFading } from './findFading';
-import { findFolds } from './findFolds';
+import { findFolds, mergeWithFolds, type FoundFold } from './findFolds';
 import { findLines } from './findLines';
 import { findStains } from './findStains';
 import { findTorn } from './findTorn';
@@ -410,10 +410,18 @@ it('carries a pattern on over the crack of a fold instead of smearing it', () =>
   for (let y = 0; y < size; y += 1) for (let x = 236; x <= 244; x += 1) damaged.set([238, 233, 222], (y * size + x) * 4);
   const fold = { points: [{ x: 240.5, y: 0 }, { x: 240.5, y: 479 }], halfWidth: 4.5, isFold: true, bandLeft: 14, bandRight: 14, bandKind: 'shade' } as unknown as Parameters<typeof mendFold>[1];
   const { data } = mendFold({ width: size, height: size, data: damaged }, fold, 1000).image;
-  const spreadOf = (of: Uint8Array): number => {
+  const spreadOf = (of: ArrayLike<number>): number => {
     let n = 0, sum = 0, squares = 0;
     for (let y = 40; y < 440; y += 1) for (let x = 238; x < 243; x += 1) { const value = of[(y * size + x) * 4]!; n += 1; sum += value; squares += value * value; }
     return Math.sqrt(squares / n - (sum / n) ** 2);
   };
   expect(spreadOf(data)).toBeGreaterThan(spreadOf(clean) * 0.65);
+});
+
+it('takes a scratch that goes over a fold for a scratch, and a piece of the fold for the fold', () => {
+  const line = { halfWidth: 2, certainty: 0.3, among: 0.8, weighed: 0.9 };
+  const fold = { ...line, isFold: true, bandLeft: 12, bandRight: 17, bandKind: 'shade', points: [{ x: 0, y: 300 }, { x: 450, y: 316 }, { x: 900, y: 320 }] } as unknown as FoundFold;
+  const over = { ...line, points: [{ x: 200, y: 270 }, { x: 260, y: 290 }, { x: 320, y: 312 }, { x: 380, y: 330 }, { x: 440, y: 350 }] } as unknown as FoundFold;
+  const piece = { ...line, points: [{ x: 100, y: 305 }, { x: 450, y: 317 }, { x: 901, y: 321 }] } as unknown as FoundFold;
+  expect(mergeWithFolds([fold], [over, piece])).toEqual([fold, over]);
 });

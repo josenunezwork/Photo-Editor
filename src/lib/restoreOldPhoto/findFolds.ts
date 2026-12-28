@@ -27,8 +27,22 @@ export function scaleFoundLine(line: FoundLine, up: number): FoundLine | FoundFo
   return 'bandLeft' in line ? { ...(line as FoundFold), halfWidth, points, bandLeft: (line as FoundFold).bandLeft * up, bandRight: (line as FoundFold).bandRight * up } : { ...line, halfWidth, points };
 }
 
+/** How far a place lies off a fold at its height, below zero on its left or upper side. Past an end of the fold that end counts. */
+function offFold({ points }: FoundFold, x: number, y: number): number {
+  const from = points[0]!, to = points.at(-1)!, isTall = Math.abs(to.y - from.y) > Math.abs(to.x - from.x), along = isTall ? y : x, off = isTall ? x : y;
+  const way = points.map((p) => (isTall ? [p.y, p.x] as const : [p.x, p.y] as const)).sort((a, b) => a[0] - b[0]), next = way.findIndex(([at]) => at >= along);
+  if (next <= 0) return off - way.at(next)![1];
+  const a = way[next - 1]!, b = way[next]!;
+  return off - a[1] - ((b[1] - a[1]) * (along - a[0])) / (b[0] - a[0]);
+}
+
+/** The folds with the lines that are no piece of one. What goes farther across than a fold is wide is a scratch over it, however long it stays near. */
 export function mergeWithFolds(folds: readonly FoundFold[], lines: readonly FoundLine[]): FoundLine[] {
-  return [...folds, ...lines.filter((l) => !folds.some((f) => l.points.filter(({ x, y }) => distToLine(f, x, y) <= Math.max(f.bandLeft, f.bandRight) + 6).length >= l.points.length * 0.4))];
+  const isPiece = ({ points }: FoundLine, f: FoundFold): boolean => {
+    const [from, to] = [points[0]!, points.at(-1)!].map(({ x, y }) => offFold(f, x, y)) as [number, number];
+    return points.filter(({ x, y }) => distToLine(f, x, y) <= Math.max(f.bandLeft, f.bandRight) + 6).length >= points.length * 0.4 && Math.abs(from - to) <= f.bandLeft + f.bandRight;
+  };
+  return [...folds, ...lines.filter((l) => !folds.some((f) => isPiece(l, f)))];
 }
 
 /** Smooth 1D Viterbi tracker shared by `findFolds` and `mendFold`. */
