@@ -161,6 +161,10 @@ Location and camera details are always removed. After a change, **Export Again**
 **Project options ▸ Destinations…** remembers where the photos go, such as a web shop, a marketplace and social media, each
 with its own size, and shows what each one still needs.
 
+After such an export, **See Report ▸ Shop List…** saves a product list (CSV) in the form Shopify imports, with the new pictures. Choose
+the list you exported from the shop, and everything else in it stays as it is. Shopify takes pictures only from web addresses, so
+upload the files there first and paste the address of one of them. Nothing is sent.
+
 ## Brand kits
 
 A brand kit holds a shop's logo (one for light and one for dark backgrounds), up to eight colors, two fonts and a saved

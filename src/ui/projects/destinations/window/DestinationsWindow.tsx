@@ -199,7 +199,7 @@ export function DestinationsWindow({
         {view === 'edit' && editing ? <DestinationEditor draft={editing.draft} onChange={draft => setEditing({ ...editing, draft })} takenNames={takenNames}
           universe={universe} projectName={project.name}
           onDelete={editing.id === null ? undefined : () => setDeleting(deliveries.find(entry => entry.destination.id === editing.id)?.destination ?? null)} />
-          : view === 'report' && report ? <DeliveryReportView report={report} />
+          : view === 'report' && report ? <DeliveryReportView report={report} documents={project.documents} />
             : view === 'add' ? <div className="h-full overflow-y-auto">
               <h3 className="text-[13px] font-semibold text-primary">{COPY.starters.heading}</h3>
               <p className="mt-0.5 text-[12px] leading-5 text-secondary">{COPY.starters.intro}</p>
