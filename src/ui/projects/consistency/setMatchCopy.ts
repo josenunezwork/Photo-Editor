@@ -6,6 +6,7 @@ import { onlySoManyPhotosHere, photoNameList } from '@/ui/projects/photoNameList
 const WHY: Partial<Record<LeftOutKind, (many: boolean) => string>> = {
   scene: many => `${many ? 'have' : 'has'} a busy background`,
   pale: many => `with more light ${many ? 'their' : 'its'} pale parts would turn plain white`,
+  text: many => `${many ? 'they are pages' : 'it is a page'} of text`,
   cropped: many => `${many ? 'are' : 'is'} cut off by the edge, so the size stays`,
 };
 
@@ -21,7 +22,8 @@ export const SET_MATCH_COPY = {
   /** Which photos were not matched, and why; empty when none was left out. */
   leftOut: (photos: readonly { readonly title: string; readonly kind: LeftOutKind }[]) => [...new Set(photos.map(photo => WHY[photo.kind] ? photo.kind : null))].map(kind => {
     const titles = photos.filter(photo => (WHY[photo.kind] ? photo.kind : null) === kind).map(photo => photo.title), many = titles.length > 1;
-    return kind === 'pale' ? `${photoNameList(titles)} ${many ? 'stay' : 'stays'} darker than the others: ${WHY.pale!(many)}.`
+    return kind === 'text' ? `${photoNameList(titles)} ${many ? 'were' : 'was'} left alone: ${WHY.text!(many)}.`
+      : kind === 'pale' ? `${photoNameList(titles)} ${many ? 'stay' : 'stays'} darker than the others: ${WHY.pale!(many)}.`
       : kind === 'cropped' ? `${photoNameList(titles)} ${WHY.cropped!(many)}.`
       : `${photoNameList(titles)} ${many ? 'were' : 'was'} left alone: ${many ? 'they' : 'it'} ${kind ? WHY[kind]!(many) : `${many ? 'are' : 'is'} too far off to match safely`}.`;
   }).join(' '),

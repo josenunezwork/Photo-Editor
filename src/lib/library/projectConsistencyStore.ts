@@ -62,6 +62,8 @@ export interface ConsistencyMeasurement {
   readonly product: ConsistencyProduct | null;
   /** The levels, 0-255 each for red, green and blue, that only the lightest 0.3% of the photo passes; what is cut off already is not counted. */
   readonly lights: readonly [number, number, number];
+  /** A page of text: it is no photo to be made like the others, and says nothing about them. */
+  readonly text: boolean;
 }
 
 export interface ConsistencyPhotoRow {
@@ -94,15 +96,15 @@ const isProduct = (value: unknown): value is ConsistencyProduct => isRecord(valu
 
 function decodeMeasurement(value: unknown): ConsistencyMeasurement | null {
   if (!isRecord(value)) return null;
-  const { width, height, kind, backdrop, uneven, mean, highlight, shadow, neutral, framing, cropped, sharpness, smooth, product, lights } = value;
+  const { width, height, kind, backdrop, uneven, mean, highlight, shadow, neutral, framing, cropped, sharpness, smooth, product, lights, text: isText } = value;
   if (!number(width, 1, 1e6) || !number(height, 1, 1e6) || (kind !== 'plain' && kind !== 'scene' && kind !== 'cutout')
-    || !number(mean, 0, 1) || !number(highlight, 0, 1) || !number(shadow, 0, 1) || typeof cropped !== 'boolean' || typeof smooth !== 'boolean' || (product !== null && !isProduct(product)) || !(Array.isArray(lights) && lights.length === 3 && lights.every(level => number(level, 0, 255)))
+    || !number(mean, 0, 1) || !number(highlight, 0, 1) || !number(shadow, 0, 1) || typeof cropped !== 'boolean' || typeof smooth !== 'boolean' || typeof isText !== 'boolean' || (product !== null && !isProduct(product)) || !(Array.isArray(lights) && lights.length === 3 && lights.every(level => number(level, 0, 255)))
     || (uneven !== null && !number(uneven, 0, 1)) || (sharpness !== null && !number(sharpness, 0, 1))) return null;
   if (kind === 'plain' ? !(Array.isArray(backdrop) && backdrop.length === 3 && backdrop.every(channel => number(channel, 0, 255))) : backdrop !== null) return null;
   if (neutral !== null && !(isRecord(neutral) && number(neutral.warm, -1, 1) && number(neutral.green, -1, 1))) return null;
   if (framing !== null && !(isRecord(framing) && number(framing.fill, 0, 1) && number(framing.x, 0, 1) && number(framing.y, 0, 1))) return null;
   return {
-    width, height, kind, uneven, mean, highlight, shadow, cropped, sharpness, smooth, product, lights: lights as unknown as ConsistencyMeasurement['lights'],
+    width, height, kind, uneven, mean, highlight, shadow, cropped, sharpness, smooth, product, lights: lights as unknown as ConsistencyMeasurement['lights'], text: isText,
     backdrop: backdrop as ConsistencyMeasurement['backdrop'],
     neutral: neutral as ConsistencyTint | null,
     framing: framing as ConsistencyMeasurement['framing'],

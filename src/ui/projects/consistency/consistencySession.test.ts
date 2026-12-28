@@ -7,7 +7,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { consistencyCheckState, startConsistencyCheck, stopConsistencyCheck, type ConsistencyMeasurer } from './consistencySession';
 
 const measurement: ConsistencyMeasurement = {
-  width: 100, height: 100, kind: 'scene', backdrop: null, uneven: null, mean: 0.5, highlight: 0.9, shadow: 0.1, neutral: null, framing: null, cropped: false, sharpness: null, smooth: false, product: null, lights: [230, 230, 230],
+  width: 100, height: 100, kind: 'scene', backdrop: null, uneven: null, mean: 0.5, highlight: 0.9, shadow: 0.1, neutral: null, framing: null, cropped: false, sharpness: null, smooth: false, product: null, lights: [230, 230, 230], text: false,
 };
 const project = (count: number, version: (index: number) => string = () => 'v1') => ({
   id: 'p1', name: 'Mugs', createdAt: 1, updatedAt: 1,

@@ -31,8 +31,8 @@ const MISSED_SPOTS = 5;
 /** So many products must show tinted light before it is believed of one that shows nothing. */
 const CHANGING_LIGHT = 3;
 
-/** `pale`: more light would turn its light parts plain white, so it stays darker than the others. */
-export type LeftOutKind = ConsistencyKind | 'pale';
+/** `pale`: more light would turn its light parts plain white, so it stays darker than the others. `text`: a page of text and no photo. */
+export type LeftOutKind = ConsistencyKind | 'pale' | 'text';
 
 export interface SetMatch {
   readonly refIds: readonly string[];
@@ -175,11 +175,12 @@ function steadied(photos: readonly ConsistencyPhoto[], { fits }: OneProduct): re
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: LeftOutKind | null }
 
 /** `folder`: a folder at the command line, to be brought to one light. There a backdrop far from the others is that photo's light, and no draft limits how many change. */
-export function matchSet(measured: readonly ConsistencyPhoto[], target: ConsistencySettings['target'], wants: ReadonlySet<SetMatchTrait>, words: string, summaryLabel: string, folder = false): SetMatchAnswer {
+export function matchSet(given: readonly ConsistencyPhoto[], target: ConsistencySettings['target'], wants: ReadonlySet<SetMatchTrait>, words: string, summaryLabel: string, folder = false): SetMatchAnswer {
+  const measured = given.filter(({ measurement }) => !measurement.text), pages = given.filter(({ measurement }) => measurement.text).map(({ refId }) => ({ refId, kind: 'text' as const }));
   const { normals: first, bands } = consistencyNormals(measured, target);
-  if (measured.length < (target.kind === 'photo' ? 2 : MIN_SET_PHOTOS)) return { none: 'few', leftOut: [] };
+  if (measured.length < (target.kind === 'photo' ? 2 : MIN_SET_PHOTOS)) return { none: 'few', leftOut: pages };
   const backdrop = target.kind === 'set' ? agreedBackdrop(measured) : first.backdrop;
-  if (first.backdropKind !== 'plain' || !backdrop) return { none: 'mixed', leftOut: [] };
+  if (first.backdropKind !== 'plain' || !backdrop) return { none: 'mixed', leftOut: pages };
   const light: ConsistencyNormals = { ...first, backdrop, tint: tintOf(backdrop) };
   /** The light and color change that brings a photo's paper to the set's, or to `to`, where it is the same paper in another light. */
   const byPaper = (photo: ConsistencyMeasurement, to: Rgb = backdrop) => {
@@ -284,7 +285,7 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
 
   const most = folder ? photos.length : MAX_FIX_PHOTOS;
   const photoOperations: Record<string, MeasuredPhotoCorrection> = {}, photoFills: Record<string, AskSetBackgroundFillIntent> = {};
-  const changed: string[] = [], leftOut: { refId: string; kind: LeftOutKind }[] = [];
+  const changed: string[] = [], leftOut: { refId: string; kind: LeftOutKind }[] = [...pages];
   for (const { refId, sourceKey, measurement } of others) {
     if (measurement.kind === 'scene') { leftOut.push({ refId, kind: 'scene' }); continue; }
     const { operations, fill, unable } = changeFor(refId, measurement);
