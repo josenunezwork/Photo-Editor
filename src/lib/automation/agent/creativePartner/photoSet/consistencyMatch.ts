@@ -14,7 +14,7 @@ import { MAX_FIX_PHOTOS } from '@/lib/shell/askSetFixRequest';
 import { backdropFinding, consistencyNormals, MIN_SET_PHOTOS, tintDistance, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
 import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFixes';
 import { luma, tintOf } from './consistencyMeasurement';
-import { agreedTones, beforeOperations, isSameColor, productLight, relitTones, tintIsLight, tonesInCommon, type Rgb } from './productLight';
+import { agreedTones, beforeOperations, isSameColor, labOf, productLight, relitTones, tintIsLight, tonesInCommon, type Rgb } from './productLight';
 import { fitOutline, spotsLike, type OutlineFit } from './productOutline';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
@@ -258,13 +258,19 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
         paper = null;
       }
       if (paper && !photo.smooth) { paper = null; replace = true; }
+      const paperError = (rgb: Rgb) => { const a = labOf(rgb), b = labOf(backdrop); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
+      const paperWorsens = () => !differs || paperError(relitTones([own], operations)[0]!) >= paperError(own) * 0.65;
       // A table's edge or a window's light behind the product leaves no sure outline to cut along: such a photo only gets
       // the set's light, or stays as it is and is named. Asked for the background alone, a person looks at the cut itself.
       if (replace && wants.has('light')) {
         replace = false;
-        if (!operations.length) return { operations, fill: null, unable: found ?? 'background' };
+        if (!operations.length || read?.paper && paperWorsens()) return { operations: [], fill: null, unable: found ?? 'background' };
       } else if (replace) operations = [];
-      if ((paper || replace) && !wants.has('background')) { paper = null; replace = false; if (found && (read?.paper || !operations.length)) unable = found; }
+      if ((paper || replace) && !wants.has('background')) {
+        paper = null; replace = false;
+        if (read?.paper && paperWorsens()) return { operations: [], fill: null, unable: found ?? 'background' };
+        if (found && (read?.paper || !operations.length)) unable = found;
+      }
     }
     const keptColor = withheld && paper !== null && !operations.length;
     // The new backdrop is drawn in the set's own color, so nothing may be laid over it afterwards.
