@@ -192,7 +192,7 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
         </div> : null}
         {reading.kind === 'refused' ? <p className="px-3 text-[13px] leading-5 text-primary" role="alert">{reading.reason}</p> : null}
         {isClean ? <p className="px-3 text-[13px] font-medium leading-5 text-primary" role="status">{old.isDoubtful ? COPY.noneSure : COPY.noneNeeded}</p> : null}
-        {isClean && old.isDoubtful ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mx-3 mt-3`} disabled={keeping !== null} onClick={paintOver} type="button">{COPY.paintOver}</button> : null}
+        {isClean && old.isDoubtful ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mx-3 mt-3 bg-button-fill`} disabled={keeping !== null} onClick={paintOver} type="button">{COPY.paintOver}</button> : null}
         {sureFaults.length ? <ul className="space-y-1">{sureFaults.map(renderRow)}</ul> : null}
         {optionalFaults.length ? <>
           <p className="mb-2 mt-3 px-3 text-[12px] leading-4 text-secondary">{COPY.tryAnyway}</p>
