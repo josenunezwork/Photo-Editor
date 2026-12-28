@@ -6,7 +6,7 @@ import { USUAL_SPECK_AMOUNT, leastSpeckScore } from '@/lib/specks/speckAmount';
 import { bridgeLines } from './bridgeLines';
 import { findDust } from './findDust';
 import { findFading } from './findFading';
-import { findFolds, mergeWithFolds, scaleFoundLine } from './findFolds';
+import { distToLine as farFrom, findFolds, mergeWithFolds, scaleFoundLine } from './findFolds';
 import { findHairs } from './findHairs';
 import { findLines, isDoubtful, lengthOf, LINE, showsScratches, type FoundLine } from './findLines';
 import { findPrint, straighten } from './findPrint';
@@ -91,12 +91,6 @@ function isOpaque({ data }: RestoreImage): boolean {
   for (let at = 3; at < data.length; at += 4) if (data[at] !== 255) return false;
   return true;
 }
-
-/** How far a place is from a line. */
-const farFrom = ({ points }: FoundLine, x: number, y: number): number => Math.min(...points.map((p, i) => {
-  const q = points[i + 1] ?? p, long = (q.x - p.x) ** 2 + (q.y - p.y) ** 2, along = long ? Math.max(0, Math.min(1, ((x - p.x) * (q.x - p.x) + (y - p.y) * (q.y - p.y)) / long)) : 0;
-  return Math.hypot(p.x + (q.x - p.x) * along - x, p.y + (q.y - p.y) * along - y);
-}));
 
 /** The picture with its light tones pulled apart: on ground nearly as pale as paper a scratch stands out there as it does elsewhere on any. */
 function paleApart({ width, height, data }: RestoreImage): RestoreImage {
