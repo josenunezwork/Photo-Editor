@@ -1,8 +1,7 @@
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
+import { MARK_REMOVAL_LAYER_NAME } from '@/lib/layer/photoPatch';
 import { addLayer, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-
-export const MARK_REMOVAL_LAYER_NAME = 'Mark Removal';
 
 export function markRemovalLayer(patch: MarkRemovalPatch) {
   return createRasterLayer({ name: MARK_REMOVAL_LAYER_NAME, width: patch.width, height: patch.height,

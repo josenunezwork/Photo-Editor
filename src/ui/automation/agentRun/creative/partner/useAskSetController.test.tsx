@@ -148,6 +148,13 @@ describe('whole-set controller', () => {
     expect(result.current.view.engineStarted).toBe(false);
     generalImageSessionSetup.clear();
   });
+  it('sends a wish for photos that look alike to the project’s page, not to an engine', async () => {
+    const reply = vi.fn();
+    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    rememberProjectPhotoSelection(project.id, project.documents.map(photo => photo.id));
+    await act(() => result.current.startSetDraft(compile('match the light of all photos')));
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.matchedInProject, false, expect.any(String));
+  });
   it('leaves an engine-only set without drafts and lets the next request start a new on-device draft', async () => {
     const apply = vi.fn();
     const reply = vi.fn();
