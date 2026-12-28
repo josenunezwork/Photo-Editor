@@ -3,7 +3,7 @@ import { embeddedSourceBytes } from '@/model/EmbeddedSource';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from '@/engine/ops/layerEffectCacheBudget';
 import { embeddedColorProfileRetainedBytes } from '@/lib/image/documentColorSettings';
 import type { Document } from '@/model/Document';
-import { layerSourceSize } from '@/model/Layer';
+import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
 import { documentLutAssetBytes } from '@/model/LutAsset';
 import { byteSizeText } from '@/lib/shell/byteFormat';
@@ -207,6 +207,16 @@ export function estimateLayerEffectCacheBytes(document: Document): number {
 }
 
 /**
+ * What a layer holds on the graphics card. A group or an adjustment layer has no pixels: with a mask it holds the mask and
+ * the one pixel that stands in for them, without one nothing.
+ */
+export function layerTextureBytes(layer: Layer): number {
+  if (layer.type !== 'raster' && !layer.hasMask) return 0;
+  const { w, h } = layerSourceSize(layer);
+  return (layer.type === 'raster' ? w * h : 1) * 8 + (layer.hasMask ? w * h * 4 : 0);
+}
+
+/**
  * Document-model-only share of the retained-memory estimate: float16 RGBA
  * source textures, RGBA8 masks, the float32 CPU selection (its 8-bit snapshot while an inactive tab is parked), the embedded ICC
  * profile, and the compositor's effected-layer cache units. This is the single
@@ -226,19 +236,7 @@ export function estimateDocumentRetainedBytes(document: Document): number {
   let bytes = estimateLayerEffectCacheBytes(document);
 
   for (const layer of document.layers) {
-    // A group or an adjustment layer has no pixels: with a mask it holds the
-    // mask and the one pixel that stands in for them, without one nothing.
-    if (layer.type !== 'raster' && !layer.hasMask) {
-      continue;
-    }
-
-    const size = layerSourceSize(layer);
-    const pixels = size.w * size.h;
-    bytes += (layer.type === 'raster' ? pixels : 1) * 8;
-
-    if (layer.hasMask) {
-      bytes += pixels * 4;
-    }
+    bytes += layerTextureBytes(layer);
   }
 
   // A parked inactive tab is charged its 8-bit snapshot, never decoded here.

@@ -5412,9 +5412,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (bridge && session.document) {
         for (const layer of session.document.layers) {
           // disposeLayer is intentionally idempotent. Raster layers own a source
-          // texture, while masked groups/adjustments own a dummy source plus the
-          // mask in the same resource entry. Visiting every model id also cleans
-          // up a non-raster backing texture left by an older document version.
+          // texture, masked groups/adjustments their mask and one pixel in the
+          // same resource entry. Visiting every model id also cleans up a non-raster
+          // backing texture left by an older document version.
           try {
             bridge.disposeLayer(layer.id);
           } catch (error) {

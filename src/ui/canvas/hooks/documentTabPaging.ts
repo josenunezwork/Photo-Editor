@@ -2,9 +2,8 @@ import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { releaseAskDocumentForPaging } from '@/lib/shell/askDocumentPaging';
 import type { Compositor } from '@/engine/Compositor';
-import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
+import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, layerTextureBytes, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
-import { layerSourceSize } from '@/model/Layer';
 import { estimateRetainedMemory, type HistoryState } from '@/state/history';
 import { pixelBoundsAreKept } from '@/ui/canvas/keptPixelBounds';
 import {
@@ -133,9 +132,7 @@ export function residentTabBytes(renderer: Compositor, tab: DocumentTabSession):
   const document = tab.session.document;
   let released = 0;
   for (const layer of document.layers) {
-    if (!renderer.resources.isLayerResourcePaged(layer.id)) continue;
-    const { w, h } = layerSourceSize(layer);
-    released += w * h * (layer.hasMask ? 12 : 8);
+    if (renderer.resources.isLayerResourcePaged(layer.id)) released += layerTextureBytes(layer);
   }
   if (document.layers.every(layer => layer.type !== 'raster' || renderer.resources.isLayerResourcePaged(layer.id))) released += estimateLayerEffectCacheBytes(document);
   return Math.max(0, estimateDocumentSessionBytes({ ...tab.session, history: { ...tab.session.history, estimatedMemoryBytes: residentHistoryBytes(tab.session.history) } }) - released);
