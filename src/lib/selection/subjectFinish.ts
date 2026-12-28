@@ -280,11 +280,13 @@ const ROOM = 0.05;
 
 /**
  * One thing of the looks at it, at the photo's own size: by the finder from close by (`close`), by the finder's first
- * answer (`marked`), and by color and edge (`own`). They are held against each other in the small photo, and the edge is
- * drawn once, in the part of the photo round the thing. `isDrawn`: it is so already, and `own` only gives it what it lacks.
+ * answer (`marked`), and by color and edge (`own`). The finder's two are held against each other in the small photo, and
+ * the edge is drawn once, in the part of the photo round the thing. `own` tells only whether the thing is part of
+ * something larger: let add to it, it brings what lies beside the thing. `isDrawn`: the edge is drawn already, and `own`,
+ * then the photo's subject, gives the thing what it lacks.
  */
 export async function joinLooks(own: ObjectOutline | null, marked: ObjectOutline, close: ObjectOutline, width: number, height: number, small: Photo, ports: Pick<SubjectFinishPorts, 'full' | 'part'>, isDrawn = false): Promise<ThingCutOut | null> {
-  const taken = takeLooks(close, marked, own, small), { height: h, width: w } = small, long = Math.max(width, height), room = Math.ceil(Math.max(w, h) * ROOM);
+  const adds = isDrawn ? own : null, taken = takeLooks(close, marked, adds, small), { height: h, width: w } = small, long = Math.max(width, height), room = Math.ceil(Math.max(w, h) * ROOM);
   let left = w, right = -1, top = h, bottom = -1, area = 0, round = 0, both = 0;
   taken.on.forEach((on, i) => {
     const there = own && own.alpha[Math.floor((Math.floor(i / w) + 0.5) * own.height / h) * own.width + Math.floor((i % w + 0.5) * own.width / w)]! >= 128;
@@ -295,7 +297,7 @@ export async function joinLooks(own: ObjectOutline | null, marked: ObjectOutline
   // The part as it lies in the small photo, and the same one at the photo's own size.
   const near: PhotoPart = { x: Math.max(0, left - room), y: Math.max(0, top - room), w: Math.min(w, right + 1 + room) - Math.max(0, left - room), h: Math.min(h, bottom + 1 + room) - Math.max(0, top - room) };
   const x = Math.round(near.x * width / w), y = Math.round(near.y * height / h), part: PhotoPart = { x, y, w: Math.round((near.x + near.w) * width / w) - x, h: Math.round((near.y + near.h) * height / h) - y };
-  let thing = thingIn(part, taken, small, close, marked, own, width, height);
+  let thing = thingIn(part, taken, small, close, marked, adds, width, height);
   if (!isDrawn) {
     const read = await ports.part?.(part) ?? await ports.full().then(photo => photo && partOf(photo, part));
     if (read?.width === part.w && read.height === part.h) {
