@@ -961,6 +961,7 @@ export function solvePanoramaGeometry(
   let flatK1 = 0;
   let flatLevelTransform: Homography | null = null;
   let finalOrderedLocals = orderedLocals;
+  let isVerticalFlat = false;
 
   const flatFwdRaw: Homography[] = [];
   if (isFlatWallMotion) {
@@ -1088,10 +1089,16 @@ export function solvePanoramaGeometry(
         sinL, cosL, -(sinL * meanX + cosL * meanY),
         0, 0, 1,
       ];
-      // Order shots left-to-right along the leveled flat-wall plane.
+      isVerticalFlat = cyy > cxx * 1.5;
+      // Order shots top-to-bottom for a vertical flat stack, otherwise left-to-right along the leveled plane.
       finalOrderedLocals = [...centers]
-        .map((c) => ({ loc: c.loc, lx: cosL * (c.x - meanX) - sinL * (c.y - meanY) }))
-        .sort((a, b) => a.lx - b.lx)
+        .map((c) => ({
+          loc: c.loc,
+          coord: isVerticalFlat
+            ? sinL * (c.x - meanX) + cosL * (c.y - meanY)
+            : cosL * (c.x - meanX) - sinL * (c.y - meanY),
+        }))
+        .sort((a, b) => a.coord - b.coord)
         .map((item) => item.loc);
     }
   }
@@ -1126,7 +1133,7 @@ export function solvePanoramaGeometry(
     outputFocalFullPx,
     needsHorizonRefine,
     horizonRefineMode,
-    isVertical: isVerticalPan,
+    isVertical: isVerticalPan || isVerticalFlat,
   };
 }
 

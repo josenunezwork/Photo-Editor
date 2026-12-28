@@ -14,9 +14,6 @@ export const PANORAMA_COPY = {
   needMore: 'Add one more photo.',
   maxEight: 'A panorama takes up to eight photos.',
   unreadable: (names: readonly string[]) => `Could not open ${list(names)}.`,
-  leftOut: (names: readonly string[]) => (
-    names.length === 1 ? `${list(names)} does not match the others and was left out.` : `${list(names)} do not match the others and were left out.`
-  ),
   leftOutReason: (name: string, reason: 'low-detail' | 'too-little-overlap' | 'different-scene') => (
     reason === 'low-detail'
       ? `${name} was left out because it is too smooth to line up automatically.`
@@ -46,7 +43,6 @@ export const PANORAMA_COPY = {
   create: 'Create',
   creating: 'Creating the panorama…',
   cancel: 'Cancel',
-  cutToRectangle: 'Cut to a Full Rectangle',
   straighten: 'Straighten',
   tilt: (degrees: number) => `${degrees > 0 ? '+' : ''}${degrees.toFixed(1)}°`,
   reducedSize: (fullW: number, fullH: number) => (

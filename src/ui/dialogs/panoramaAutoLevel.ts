@@ -230,16 +230,19 @@ function acceptSureFromLines(
   return null;
 }
 
-function acceptProposalSync(
+function pickAcceptableProposal(
   houghSample: { readonly width: number; readonly height: number; readonly data: Uint8Array },
   lines: { readonly level: readonly PhotoLine[]; readonly upright: readonly PhotoLine[] },
-): number {
+) {
   const proposal = proposeStraighten(houghSample);
-  if (!proposal || !Number.isFinite(proposal.angle) || proposal.confidence < 0.30) return 0;
+  if (!proposal || !Number.isFinite(proposal.angle) || proposal.confidence < 0.30) return null;
   const deg = (proposal.angle * 180) / Math.PI;
-  if (Math.abs(deg) > 3.2 || Math.abs(deg) < MIN_APPLY_DEG) return 0;
-  if (proposal.axis === 'horizontal' && uprightDisagrees(lines.upright, -proposal.angle, 3.5)) return 0;
-  if (!hasBroadAsymmetricSupport(houghSample, proposal.angle, proposal.axis, proposal.confidence)) return 0;
+  if (Math.abs(deg) > 3.2 || Math.abs(deg) < MIN_APPLY_DEG) return null;
+  if (proposal.axis === 'horizontal' && uprightDisagrees(lines.upright, -proposal.angle, 3.5)) return null;
+  return { proposal, deg };
+}
+
+function roundClampedProposal(deg: number): number {
   const clamped = Math.max(-MAX_PROP_CLAMP_DEG, Math.min(MAX_PROP_CLAMP_DEG, deg));
   return Math.round(clamped * 10) / 10;
 }
@@ -261,7 +264,10 @@ export function computePanoramaAutoTiltDeg(
   const sureDeg = acceptSureFromLines(sample, lines);
   if (sureDeg !== null) return sureDeg;
   if (mode === 'sure') return 0;
-  return acceptProposalSync(buildSample(rgba, width, height, MAX_HOUGH_PIXELS), lines);
+  const houghSample = buildSample(rgba, width, height, MAX_HOUGH_PIXELS);
+  const cand = pickAcceptableProposal(houghSample, lines);
+  if (!cand || !hasBroadAsymmetricSupport(houghSample, cand.proposal.angle, cand.proposal.axis, cand.proposal.confidence)) return 0;
+  return roundClampedProposal(cand.deg);
 }
 
 function yieldTick(signal: AbortSignal): Promise<void> {
@@ -293,13 +299,9 @@ export async function computePanoramaAutoTiltDegAsync(
   if (mode === 'sure') return 0;
   await yieldTick(signal);
   const houghSample = buildSample(rgba, width, height, MAX_HOUGH_PIXELS);
-  const proposal = proposeStraighten(houghSample);
-  if (!proposal || !Number.isFinite(proposal.angle) || proposal.confidence < 0.30) return 0;
-  const deg = (proposal.angle * 180) / Math.PI;
-  if (Math.abs(deg) > 3.2 || Math.abs(deg) < MIN_APPLY_DEG) return 0;
-  if (proposal.axis === 'horizontal' && uprightDisagrees(lines.upright, -proposal.angle, 3.5)) return 0;
+  const cand = pickAcceptableProposal(houghSample, lines);
+  if (!cand) return 0;
   await yieldTick(signal);
-  if (!hasBroadAsymmetricSupport(houghSample, proposal.angle, proposal.axis, proposal.confidence)) return 0;
-  const clamped = Math.max(-MAX_PROP_CLAMP_DEG, Math.min(MAX_PROP_CLAMP_DEG, deg));
-  return Math.round(clamped * 10) / 10;
+  if (!hasBroadAsymmetricSupport(houghSample, cand.proposal.angle, cand.proposal.axis, cand.proposal.confidence)) return 0;
+  return roundClampedProposal(cand.deg);
 }

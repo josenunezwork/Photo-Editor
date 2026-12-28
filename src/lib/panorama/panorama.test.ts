@@ -853,5 +853,38 @@ describe('joining photos into a panorama', () => {
       expect(computePanoramaAutoTiltDeg(scene, aw, ah, 'sure')).toBe(0);
       expect(computePanoramaAutoTiltDeg(scene, aw, ah, 'full')).toBe(0);
     }
+
+    // 4. Vertical flat-wall stacks order shots top-to-bottom regardless of input order and mark `isVertical`.
+    const vw = 120;
+    const vh = 100;
+    const wallW = 140;
+    const wallH = 260;
+    const wall = new Uint8Array(wallW * wallH * 4);
+    for (let y = 0; y < wallH; y += 1) {
+      for (let x = 0; x < wallW; x += 1) {
+        const i = (y * wallW + x) * 4;
+        const v = Math.max(0, Math.min(255, Math.round(
+          128 + 55 * Math.sin(x * 0.23 + y * 0.09) + 45 * Math.cos(y * 0.19 - x * 0.11)
+          + 30 * Math.sin((x * 0.37) * Math.cos(y * 0.07)) + ((x * 37 + y * 91) % 29),
+        )));
+        wall[i] = v;
+        wall[i + 1] = Math.max(0, Math.min(255, v - 10 + (y % 20)));
+        wall[i + 2] = Math.max(0, Math.min(255, v + 10 - (x % 20)));
+        wall[i + 3] = 255;
+      }
+    }
+    const cropWall = (y0: number) => {
+      const buf = new Uint8Array(vw * vh * 4);
+      for (let y = 0; y < vh; y += 1) {
+        const srcOff = ((y0 + y) * wallW + 10) * 4;
+        buf.set(wall.subarray(srcOff, srcOff + vw * 4), y * vw * 4);
+      }
+      return buf;
+    };
+    // Feed in scrambled order: [bottom, top, middle]
+    const vShots = [cropWall(120), cropWall(0), cropWall(60)];
+    const { geometry: vGeom } = joinPhotos(vShots, vw, vh, 240);
+    expect(vGeom.isVertical).toBe(true);
+    expect(vGeom.orderedIndices).toEqual([1, 2, 0]);
   });
 });

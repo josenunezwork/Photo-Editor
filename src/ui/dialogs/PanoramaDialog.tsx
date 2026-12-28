@@ -112,6 +112,7 @@ function PanoramaVisit({ chosen, onClose, open }: {
   const addedUrls = useRef<string[]>([]);
   const mounted = useRef(true);
   const unreadableNamesRef = useRef<readonly string[]>([]);
+  const joinedRef = useRef<PanoramaFound | null>(null);
   const wantedManual = useRef<{ readonly draft: ManualDraft | null; readonly commit: boolean } | undefined>(undefined);
   const manualDrain = useRef<Promise<void> | null>(null);
   const manualEpoch = useRef(0);
@@ -119,6 +120,7 @@ function PanoramaVisit({ chosen, onClose, open }: {
   const stop = () => {
     manualEpoch.current += 1;
     wantedManual.current = undefined;
+    joinedRef.current = null;
     fillJob.current?.abort();
     fillJob.current = null;
     job.current?.abort();
@@ -233,7 +235,9 @@ function PanoramaVisit({ chosen, onClose, open }: {
       setPicture({ ...firstPreview, uneven: false });
       setView(initialView);
       setEdgeMode('crop');
-      setJoined({ ...found, unreadableNames });
+      const nextJoined = { ...found, unreadableNames };
+      joinedRef.current = nextJoined;
+      setJoined(nextJoined);
       setProgress(null);
       void draw(initialView, 'crop');
     } catch (error) {
@@ -265,7 +269,7 @@ function PanoramaVisit({ chosen, onClose, open }: {
         actions,
         client: worker,
         fillBorder: wanted.current.edge === 'fill',
-        name: joined.firstName,
+        name: joinedRef.current?.firstName ?? joined.firstName,
         onProgress: setProgress,
         signal: controller.signal,
         view: wanted.current.view,
@@ -375,7 +379,9 @@ function PanoramaVisit({ chosen, onClose, open }: {
               : null,
           );
           if (epoch !== manualEpoch.current || client.current !== worker) return;
-          setJoined({ ...found, unreadableNames: unreadableNamesRef.current });
+          const nextJoined = { ...found, unreadableNames: unreadableNamesRef.current };
+          joinedRef.current = nextJoined;
+          setJoined(nextJoined);
           if (wantedManual.current === undefined) {
             void draw(wanted.current.view, wanted.current.edge);
           }
