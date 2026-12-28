@@ -1,4 +1,4 @@
-# ADR draft: a program may show the product of a held photo
+# ADR 2154 — a program may show the product of a held photo
 
 Status: draft (2026-12-27). The lander numbers it. Builds on ADR 2145 (a person shows the product) and ADR 2076 (a named
 reviewer answers for stuck photos).

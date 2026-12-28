@@ -1,51 +1,43 @@
 {
-  "base": "8ed46978b53cc390d6b0b2d037ef391522ddc3f08a1b5410af4a160ee42008fb",
-  "result": "5a74ee2105df7f7daa28fca30a53bc3aedaf837df7bb42835fc2da66ee7f9fc5",
+  "base": "5a74ee2105df7f7daa28fca30a53bc3aedaf837df7bb42835fc2da66ee7f9fc5",
+  "result": "0f178789040ee5e51d3cfd2a7cdba29fbfce0239861b92adef5918e772d30e4d",
   "declarations": [
     {
-      "lane": "coloredground",
+      "lane": "mb-u5-exportscore",
       "files": [
-        "scripts/marketplaceBatch/localObjectModel.ts",
-        "src/lib/automation/generalImage/methodLocalCatalog.ts",
-        "src/lib/automation/generalImage/methodLocalPaperSubject.ts",
-        "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/automation/spatial/localSegmentation.ts",
-        "src/lib/marketplace/plainPaper.ts",
-        "src/lib/segmentation/localObjectSubject.ts",
-        "src/lib/segmentation/objectSegmentationPort.ts",
-        "src/lib/segmentation/thingOrPerson.ts",
-        "src/lib/selection/photoSteps.ts",
-        "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
+        "scripts/catalogue/pngWasmEncoder.ts",
+        "src/lib/export/metadata.ts"
       ],
-      "kind": "identity-change",
-      "reason": "On plain colored paper with a new background, the object model's outline is asked first and judged by the paper around it, so a shadow no longer counts as product; what is surely no paper stays solid. The model looks twice there, at the photo and close up: outlines that agree finish photos that were held, and one that differs on a part in the paper's own color is held. On gray paper a clean quick outline stays. A person mask on a thing without hair or skin is set aside. Before a product on colored paper is finished, SAM 3.1 is asked for people and animals, and without it the cut-out is read for hair and skin; an animal is held. The step beside an outline is read in proportion to photos larger than 2000 px. Photos on white never take this way."
+      "kind": "equivalent",
+      "reason": "The PNG binary only gained mode bit 16, which the command line never sets; its own modes (filter 5 with levels 2 and 3, and the quick one) wrote the same bytes as the old binary for five pictures. metadata.ts only accepts a palette after the header when it tags an exported PNG."
     },
     {
-      "lane": "mb-u5-askverbs",
+      "lane": "mb-u5-face2",
       "files": [
+        "src/engine/ops/registry.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "registry.ts only gains one hidden versioned setting (bloodIndex) on Smooth Skin. That operation finds its own area (findsItsArea), so no saved Look, recording or role method can hold it: captureLookPreset and the recipe routes leave it out (hiddenOpSettings.routes.test.ts, smoothSkinTravels.test.ts). A stored node without the setting runs the older shaders, whose five texts are the same as before, letter for letter."
+    },
+    {
+      "lane": "mb-u5-joinx",
+      "files": [
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
         "src/lib/automation/agent/creativePartner/colorTreatments.ts",
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+        "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
+        "src/lib/automation/project/jobs/shownOutlineEvidence.ts",
+        "src/lib/segmentation/objectSegmentationPort.ts"
       ],
       "kind": "equivalent",
-      "reason": "A saved Look comes out as before. colorTreatments.ts: the ranges, fields and neutral values its steps use are unchanged; the reader only answers sentences that keep one color, for which it returned null before (keptColor.test.ts). assignmentValidation.ts: a crop may also carry outputHeightPixels; a crop without it is checked against the same fields and limits as before (assignmentValidation.test.ts passes unchanged)."
+      "reason": "The list of color fields moved into colorRanges.ts with the same six ranges, fields and order; assignmentValidation.ts, treatmentMapping.ts and colorTreatments.ts change only the line that imports it. objectSegmentationPort.ts can ask for the model stored on this device only; that is asked when the app prepares a photo on its own, never by a saved Look or the command line, and without it the request is the same as before. shownOutlineEvidence.ts is only newly listed, now that the command line reads a shown outline through it too: its code is unchanged, and a run without a shown outline never reaches it."
     },
     {
-      "lane": "mb-u5-scoredetail",
+      "lane": "shophand",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+        "scripts/catalogue/localMethod.ts"
       ],
       "kind": "equivalent",
-      "reason": "The validator also accepts three optional numbers on a sharpen operation (blurMilliPixels, blurDegrees, blurHeldBack). An operation without them is read as before, and no Look saved until now carries them, so none comes out differently."
-    },
-    {
-      "lane": "showproduct4",
-      "files": [
-        "src/lib/automation/generalImage/methodLocalContactShadow.ts",
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/marketplace/outlineFromPhoto.ts"
-      ],
-      "kind": "identity-change",
-      "reason": "The shadow drawn under a product a person showed no longer ends in straight lines at small feet, and the mend of the outline they showed no longer cuts a stick or a strap in two; every other picture stays as it was."
+      "reason": "The command line reads an outline shown with method show (route person-outline) through the code Review uses; a run without one never reaches it and gives the same bytes as before."
     }
   ]
 }

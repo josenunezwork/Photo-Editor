@@ -1,9 +1,0 @@
-{
-  "lane": "mb-u5-exportscore",
-  "files": [
-    "scripts/catalogue/pngWasmEncoder.ts",
-    "src/lib/export/metadata.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "The PNG binary only gained mode bit 16, which the command line never sets; its own modes (filter 5 with levels 2 and 3, and the quick one) wrote the same bytes as the old binary for five pictures. metadata.ts only accepts a palette after the header when it tags an exported PNG."
-}
