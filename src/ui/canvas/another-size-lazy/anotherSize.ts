@@ -1,7 +1,9 @@
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { edgeBand, edgeColor, FRAME_SIDES, type FrameSize, type Rgb } from '@/lib/document/canvasFrame';
 import { planCollage } from '@/lib/document/collageInSize';
-import type { GroundLook } from '@/lib/document/groundRoom';
+import { restyleWordsForAnotherSize, type GroundLook } from '@/lib/document/groundRoom';
+import { refitReadableText } from '@/lib/text/readableText';
+import { readCalmMap, withFindings, type CalmMap, type PhotoFindings } from '@/lib/text/wordsOnPhoto/calmMap';
 import { documentInAnotherSize, planAnotherSize, shareForSubjectX, shareToKeep, SUBJECT_CENTER_DEADBAND, type AnotherSizePlan, type GroundFit } from '@/lib/document/sameInAnotherSize';
 import { agreedInAll, hasOwnPicture, printMask, printPicture, type SizeInHand } from '@/lib/document/sizeNews';
 import { encodeExactPngInWorker } from '@/lib/export/encoderWorker';
@@ -27,6 +29,7 @@ import { planUniformTextScale } from '@/state/textUniformScale';
 import { CANVAS_FILL_LAYER_NAME } from '@/ui/canvas/geometryCompanion';
 import { deepSaveOptions } from '@/ui/canvas/hooks/documentDepth';
 import { settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
+import { findPhotoSubjectAndFaces } from '@/ui/dialogs/wordsOnPhoto/usePhotoForWords';
 
 import { rememberPrints } from './pixelPrints';
 
@@ -243,6 +246,29 @@ async function findHeadsOnDevice(
   }
 }
 
+async function findCalmFindingsOnDevice(
+  sample: Pixels,
+  frame: FrameSize,
+  documentId: string,
+  signal: AbortSignal,
+  clientModule?: Promise<FaceWorkerModule | null>,
+): Promise<{ readonly heads: ContentBox[]; readonly findings: PhotoFindings }> {
+  if (signal.aborted || typeof Worker === 'undefined') return { heads: [], findings: {} };
+  try {
+    const shrunk = averageSample(sample, FACE_EDGE);
+    const findings = await findPhotoSubjectAndFaces(shrunk, frame, documentId, signal, {
+      clientModule,
+      fallbackFacesWhenNoCutout: true,
+      includeFaceMaskBox: true,
+    });
+    if (signal.aborted) return { heads: [], findings: {} };
+    const heads = headsFromFaces((findings.faces ?? []).map((rect) => ({ rect })), frame);
+    return { heads, findings };
+  } catch {
+    return { heads: [], findings: {} };
+  }
+}
+
 export interface LookAtPictureOptions {
   /** Wait at most this long (ms) for on-device face lookup before returning the initial hand with `settle`. */
   readonly waitFacesMs?: number;
@@ -393,14 +419,21 @@ export async function lookAtPicture(
   const edge = edgesOf(all);
 
   let facesTask: Promise<ContentBox[]> | null = null;
+  let findingsTask: Promise<{ readonly heads: ContentBox[]; readonly findings: PhotoFindings }> | null = null;
+  let baseCalm: CalmMap | null = null;
   let foundSubjectX: number | null = null;
   if (photoGround) {
     const groundSample = groundOnly ? all : await sample(onlyLayers(document, ({ id }) => ground.has(id)), LOOK_EDGE);
     if (signal.aborted) return null;
     if (groundSample) {
-      // Starts in the worker beside the remaining reads so the window does not wait on them sequentially.
-      facesTask = findHeadsOnDevice(groundSample, document, signal, workerClient);
       foundSubjectX = detectMainSubjectFocus(groundSample).x;
+      if (!bare) {
+        baseCalm = readCalmMap(groundSample, document);
+        findingsTask = findCalmFindingsOnDevice(groundSample, document, document.id, signal, workerClient);
+      } else {
+        // Starts in the worker beside the remaining reads so the window does not wait on them sequentially.
+        facesTask = findHeadsOnDevice(groundSample, document, signal, workerClient);
+      }
     }
   }
 
@@ -412,31 +445,35 @@ export async function lookAtPicture(
     if (signal.aborted) return null;
     if (pixels) standing = coverage(pixels, photo!, layer.type === 'raster', standing);
   }
-  const look = photo && { width: photo.width, height: photo.height, data: photo.data, front: standing, edge };
   const startFit: GroundFit = !photoGround ? 'stretch' : bare && edge && evenEdges(all, edge) ? 'whole' : 'cover';
-  const makeHand = (heads: readonly ContentBox[], subjectX: number | null, settle?: Promise<PictureInHand>): PictureInHand => {
+  const makeHand = (heads: readonly ContentBox[], subjectX: number | null, calm: CalmMap | null, settle?: Promise<PictureInHand>): PictureInHand => {
     const keep = unionBox(heads);
     const offCenter = subjectX !== null && Math.abs(subjectX - 0.5) > SUBJECT_CENTER_DEADBAND ? subjectX : null;
+    const look = photo ? { width: photo.width, height: photo.height, data: photo.data, front: standing, edge, calm } : null;
     return { document, boxOf, photoGround, edge, look, keep, heads, subjectX: keep || look ? null : offCenter, groundIds: ground, startFit, ...(settle ? { settle } : {}) };
   };
-  if (!facesTask) return makeHand([], null);
+  if (!facesTask && !findingsTask) return makeHand([], null, baseCalm);
+
+  const combinedTask = findingsTask
+    ? findingsTask.then(({ findings, heads }) => ({ heads, calm: baseCalm ? withFindings(baseCalm, findings) : null }))
+    : facesTask!.then((heads) => ({ heads, calm: baseCalm }));
 
   if (options?.waitFacesMs !== undefined) {
-    const settled = () => facesTask!.then((heads) => makeHand(heads, foundSubjectX));
-    if (startFit === 'whole' || options.waitFacesMs <= 0) return makeHand([], null, settled());
+    const settled = () => combinedTask.then(({ calm, heads }) => makeHand(heads, foundSubjectX, calm));
+    if (startFit === 'whole' || options.waitFacesMs <= 0) return makeHand([], null, baseCalm, settled());
     const TIMEOUT = Symbol('faces-timeout');
     let timer: ReturnType<typeof setTimeout> | null = null;
     const wait = new Promise<typeof TIMEOUT>((resolve) => { timer = setTimeout(() => resolve(TIMEOUT), options.waitFacesMs); });
-    const first = await Promise.race([facesTask, wait]);
+    const first = await Promise.race([combinedTask, wait]);
     if (timer !== null) clearTimeout(timer);
     if (signal.aborted) return null;
-    if (first !== TIMEOUT) return makeHand(first, foundSubjectX);
-    return makeHand([], null, settled());
+    if (first !== TIMEOUT) return makeHand(first.heads, foundSubjectX, first.calm);
+    return makeHand([], null, baseCalm, settled());
   }
 
-  const heads = await facesTask;
+  const done = await combinedTask;
   if (signal.aborted) return null;
-  return makeHand(heads, foundSubjectX);
+  return makeHand(done.heads, foundSubjectX, done.calm);
 }
 
 export interface InAnotherSize { readonly document: Document; readonly plan: AnotherSizePlan; readonly fill: Rgb | null }
@@ -445,7 +482,9 @@ export function pictureInSize(picture: PictureInHand, target: FrameSize, fit: Gr
   const { boxOf, document, edge, look, subjectX } = picture;
   const keep = targetKeep(picture, target, fit);
   const plan = planAnotherSize(document, target, fit, boxOf, look, keep, keep ? null : subjectX);
-  return { document: documentInAnotherSize(document, target, plan), plan, fill: plan.needsFill ? edge : null };
+  const placed = documentInAnotherSize(document, target, plan);
+  const styled = restyleWordsForAnotherSize(placed, plan.maps, plan.ground, look?.calm);
+  return { document: styled, plan, fill: plan.needsFill ? edge : null };
 }
 
 /** The same for a look at it: the masks that lie on the whole canvas are drawn where the file will have them. */
@@ -471,11 +510,18 @@ export async function readPreviewPixels(compositor: Compositor, picture: Picture
   try {
     const layers = base.layers.map((layer) => {
       const before = originals.get(layer.id), map = made.plan.maps.get(layer.id);
-      if (!before || !map || !isPhotoFrame(before) || Math.abs(map.a - map.d) <= 1e-3 * Math.max(map.a, map.d)) return layer;
-      const radius = photoFrameRadius(before);
-      if (!(radius && radius > 0)) return layer;
+      const reinkedText = Boolean(before?.text && layer.text && layer.text.color !== before.text.color);
+      const needsFrameRedraw = Boolean(before && map && isPhotoFrame(before) && Math.abs(map.a - map.d) > 1e-3 * Math.max(map.a, map.d) && (photoFrameRadius(before) ?? 0) > 0);
+      if (!before || !map || (!needsFrameRedraw && !reinkedText)) return layer;
       const again = redrawn(before, layer, map, compositor.caps.maxTextureSize, cornerScale);
-      if (!again) return layer;
+      if (!again) {
+        if (reinkedText && before.text && layer.text) {
+          const reverted = { ...layer.text, color: before.text.color };
+          const scale = Math.sqrt((layer.size.w * layer.size.h) / Math.max(1, layerSourceSize(layer).w * layerSourceSize(layer).h));
+          return { ...layer, text: reverted, styles: refitReadableText(layer.styles, layer.text, reverted, scale) };
+        }
+        return layer;
+      }
       const id = createId('preview-frame');
       const pixels = again.pixels();
       temporary.push(id);
@@ -517,8 +563,9 @@ export interface Redrawn { readonly layer: Layer; readonly pixels: () => { width
 
 /** Text and shapes drawn again for their new size; null for one that can only be stretched. */
 export function redrawn(before: Layer, after: Layer, map: LayerSetMap, max: number, cornerScale?: number): Redrawn | null {
-  if (before.text && map.a === map.d && map.a !== 1) {
-    const plan = planUniformTextScale({ ...before, locked: false }, map.a, mapPoint(map, layerDocumentCorners(before)[0]), true);
+  if (before.text && map.a === map.d && (map.a !== 1 || (after.text && after.text.color !== before.text.color))) {
+    const sourceText = after.text && after.text.color !== before.text.color ? { ...before.text, color: after.text.color } : before.text;
+    const plan = planUniformTextScale({ ...before, text: sourceText, locked: false }, map.a, mapPoint(map, layerDocumentCorners(before)[0]), true);
     if (!plan || plan.sourceSize.w > max || plan.sourceSize.h > max) return null;
     const { w: width, h: height } = plan.sourceSize;
     return { layer: { ...after, ...plan }, pixels: () => ({ width, height, data: renderTextToPixels(plan.text, width, height) }) };
@@ -586,8 +633,16 @@ export async function fileInSize(
   let layers = made.document.layers.map((layer) => {
     const before = originals.get(layer.id), map = made.plan.maps.get(layer.id);
     const again = before && map ? redrawn(before, layer, map, compositor.caps.maxTextureSize, cornerScale) : null;
-    if (again) drawn.set(layer.id, again);
-    return again?.layer ?? layer;
+    if (again) {
+      drawn.set(layer.id, again);
+      return again.layer;
+    }
+    if (before?.text && layer.text && layer.text.color !== before.text.color) {
+      const reverted = { ...layer.text, color: before.text.color };
+      const scale = Math.sqrt((layer.size.w * layer.size.h) / Math.max(1, layerSourceSize(layer).w * layerSourceSize(layer).h));
+      return { ...layer, text: reverted, styles: refitReadableText(layer.styles, layer.text, reverted, scale) };
+    }
+    return layer;
   });
   const { fill } = made;
   const ground = fill ? createRasterLayer({ name: CANVAS_FILL_LAYER_NAME, locked: true, width: target.width, height: target.height, sourceSize: { w: 1, h: 1 } }) : null;

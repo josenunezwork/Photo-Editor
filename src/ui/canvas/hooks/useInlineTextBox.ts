@@ -12,7 +12,7 @@ import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { textBoxReachV1 } from '@/lib/text/pointTextSourcePlan';
 import { carryReadableInk } from '@/lib/text/readableInk';
-import { readableTextOf, sameReadableText, type ReadableText } from '@/lib/text/readableText';
+import { colorContrast, readableStrengthFor, readableTextOf, sameReadableText, type ReadableText } from '@/lib/text/readableText';
 import { textBoxGrownToWords } from '@/lib/text/textBoxGrowth';
 import { TEXT_EDGE_SHARE, textInStyle, textStylePatchForPhoto, type PhotoForTextStyle, type TextInStyle } from '@/lib/text/textStyleOnPhoto';
 import { textStyleInUse, textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
@@ -324,7 +324,17 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     const style = textStyleInUse(TEXT_STYLE_PRESETS, options, color);
     const styled = style && newTextInStyle(text, style, document, options.textContent, syncJudge);
     if (styled) Object.assign(text, styled.text);
-    const readable = styled?.readable ?? null;
+    const wantsAutoColor = state.foregroundColor === DEFAULT_FOREGROUND_COLOR && !state.recentColors.includes(DEFAULT_FOREGROUND_COLOR);
+    const plainShade = (judge: PhotoForTextStyle['judge'] | undefined, inkColor: string): ReadableText | null => {
+      const isDark = colorContrast(inkColor, '#ffffff') > colorContrast(inkColor, '#000000');
+      const verdict = judge?.(inkBox, isDark ? DEFAULT_BACKGROUND_COLOR : inkColor, isDark ? inkColor : DEFAULT_FOREGROUND_COLOR, LARGE_LETTERS_GAP);
+      if (!verdict) return null;
+      const veil = isDark ? verdict.veil.dark : verdict.veil.light;
+      if (veil <= 0.1) return null;
+      const shadeColor = verdict.shade?.[isDark ? 'light' : 'dark'];
+      return shadeColor ? { strength: readableStrengthFor(veil), color: shadeColor } : { strength: readableStrengthFor(veil) };
+    };
+    const readable = styled ? styled.readable : (cached || wantsAutoColor) ? plainShade(syncJudge, text.color) : null;
     layer.text = text;
     const edge = Math.round(Math.min(document.width, document.height) * TEXT_EDGE_SHARE);
     sessionRef.current = { ...createTextDraftSession(text, { start: 0, end: text.content.length, direction: 'forward' }, readable, style),
@@ -332,8 +342,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     setEdit({ bounds: { x: text.x, y: text.y, w: text.boxWidth ?? 160, h: text.boxHeight ?? text.fontSize * text.lineHeight },
       baseContent: text.content, baseRevision: document.revision, currentText: text, documentId: document.id,
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, readable, splices: [], newLayer: layer });
-    const wantsAutoColor = state.foregroundColor === DEFAULT_FOREGROUND_COLOR && !state.recentColors.includes(DEFAULT_FOREGROUND_COLOR);
-    if (!cached && asyncSample && (wantsAutoColor || style?.ready)) {
+    if (!cached && asyncSample) {
       const initialColor = text.color;
       const initialReadable = readable;
       const placeholderWords = options.textContent;
@@ -353,8 +362,9 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
           const judged = newTextInStyle({ ...text, color: initialColor }, style, document, placeholderWords, sampleJudge);
           nextColor = judged.text.color;
           nextReadable = judged.readable;
-        } else if (wantsAutoColor) {
-          nextColor = newTextColor(inkBox, sampleJudge);
+        } else {
+          if (wantsAutoColor) nextColor = newTextColor(inkBox, sampleJudge);
+          nextReadable = plainShade(sampleJudge, nextColor);
         }
         if (nextColor === initialColor && sameReadableText(nextReadable, initialReadable)) return;
         const reink = (snap: typeof current) => ({ ...snap, currentText: { ...snap.currentText, color: nextColor }, readable: nextReadable });

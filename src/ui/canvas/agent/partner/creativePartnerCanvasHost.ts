@@ -1,3 +1,5 @@
+import { asksForReadabilityBehindOverlays } from '@/lib/automation/agent/creativePartner/askEverydayWords';
+import { interpretPhotoBeneathOverlaysV1, photoBeneathOverlaysV1, photoOverlayInsertionIndexV1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
@@ -1350,11 +1352,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
         }
         const adapter = native;
-        const preparation = await loadSubjectBackground();
+        const hasPhotoOverlays = Boolean(bound && photoOverlayInsertionIndexV1(bound.document.layers, true) !== null);
+        const isBackgroundToneOrCalm = targets.length === 1 && targets[0]!.target === 'background'
+          && targets[0]!.operations.length > 0 && !targets[0]!.protectMarkedLettering
+          && targets[0]!.operations.every(op => op.kind === 'exposure' || op.kind === 'gaussian-blur');
+        if (hasPhotoOverlays && isBackgroundToneOrCalm && !hasMarkedAskArea && asksForReadabilityBehindOverlays(request.text)) {
+          interpreted = interpretPhotoBeneathOverlaysV1({ ...subjectRequest, stepOffset }, targets[0]!.operations);
+        }
         const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1; recolorOperation?: SubjectRecolorOperation }[] = [];
         const supersededBackgroundRegionIds = new Set<string>();
         const priorBackgroundRegion = subjectBackgroundRegions.get('background');
-        for (const target of targets) {
+        const preparation = interpreted ? null : await loadSubjectBackground();
+        if (preparation) for (const target of targets) {
           const isColorFillReplacement = target.target === 'background' && target.operations.some(op => op.kind === 'color-fill');
           const markedSubject = (target.target === 'subject' || target.target === 'background') && hasMarkedAskArea && !target.protectMarkedLettering
             // Wording that names a part ("make the flap red") keeps the brushed mark exactly.
@@ -1467,9 +1476,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (!resolved && selectionAlpha) resolved = { alpha8: selectionAlpha, precomputed: undefined };
             if (!resolved) {
               if (signal.aborted) return refused('cancelled');
+              // When words, shapes or drawings sit on top of a photo with no isolated subject (e.g. a busy table),
+              // darken or calm the photo beneath them instead of refusing.
+              if (hasPhotoOverlays && isBackgroundToneOrCalm && !hasMarkedAskArea) {
+                interpreted = interpretPhotoBeneathOverlaysV1({ ...subjectRequest, stepOffset }, target.operations);
+                break;
+              }
               if (
-                ((target.target === 'face' || preparation.subjectNeedsPick()) && !preparation.getFailure())
-                || preparation.getRefusalReason() === 'more-than-one-product'
+                ((target.target === 'face' || preparation!.subjectNeedsPick()) && !preparation!.getFailure())
+                || preparation!.getRefusalReason() === 'more-than-one-product'
               ) {
                 return needsAreaInterpretation();
               }
@@ -1506,19 +1521,21 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
-        interpreted = interpretSubjectBackgroundRequestV1({
-          ...subjectRequest,
-          brief: named ? withoutNamedQuestionV1(request.brief, named) : correctedWording ? { ...request.brief, clauses: request.brief.clauses.filter(clause =>
-            clause.support !== 'needs-target'
-            || (clause.wording !== request.text && clause.wording !== priorBackgroundWording),
-          ) } : request.brief,
-          stepOffset,
-          subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
-          studioLightBackground,
-          nearWhiteBackground,
-          ...(recolorRevision ? { recolorRevision: recolorRevision.request } : {}),
-          ...(supersededBackgroundRegionIds.size > 0 ? { supersededBackgroundRegionIds } : {}),
-        }, bindings);
+        if (!interpreted) {
+          interpreted = interpretSubjectBackgroundRequestV1({
+            ...subjectRequest,
+            brief: named ? withoutNamedQuestionV1(request.brief, named) : correctedWording ? { ...request.brief, clauses: request.brief.clauses.filter(clause =>
+              clause.support !== 'needs-target'
+              || (clause.wording !== request.text && clause.wording !== priorBackgroundWording),
+            ) } : request.brief,
+            stepOffset,
+            subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
+            studioLightBackground,
+            nearWhiteBackground,
+            ...(recolorRevision ? { recolorRevision: recolorRevision.request } : {}),
+            ...(supersededBackgroundRegionIds.size > 0 ? { supersededBackgroundRegionIds } : {}),
+          }, bindings);
+        }
         if (named) interpreted = withPersonsWordsV1(interpreted, request.text);
       } else if (!interpreted) {
         let markedAreaRegion: CreativeAssignmentRegionV1 | null = null;
@@ -2418,14 +2435,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (!env) return null;
         const storage = env.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
         if (source.width * source.height <= CREATIVE_MAX_SOURCE_PIXELS_V1 && !creativePreservationAllocationBudgetV1(source.width, source.height, storage, 32 * 1024 * 1024, 'bounded-sample-capture').allowed) return null;
-        const sample = env.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), Math.max(source.width, source.height));
+        const sample = env.renderer.captureCompositeSample(photoBeneathOverlaysV1(creativePartnerDocumentWithoutSelectionV1(env.document), true), Math.max(source.width, source.height));
         ports.markDirty();
         return sample.width === source.width && sample.height === source.height ? sample.data : null;
       },
       capturePreview: source => {
         const env = activeSubjectEnv(source.identity);
         if (!env) return null;
-        const sample = env.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), 1500);
+        const sample = env.renderer.captureCompositeSample(photoBeneathOverlaysV1(creativePartnerDocumentWithoutSelectionV1(env.document), true), 1500);
         env.renderer.warmSubjectCutoutGpuRefiner?.();
         ports.markDirty();
         return sample;
@@ -2433,14 +2450,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       capturePreviewAsync: async (source, signal) => {
         const env = activeSubjectEnv(source.identity);
         if (!env) return null;
+        const photoDoc = photoBeneathOverlaysV1(creativePartnerDocumentWithoutSelectionV1(env.document), true);
         if (typeof env.renderer.captureCompositeSampleAsync !== 'function') {
-          const sample = env.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), 1500);
+          const sample = env.renderer.captureCompositeSample(photoDoc, 1500);
           env.renderer.warmSubjectCutoutGpuRefiner?.();
           ports.markDirty();
           return sample;
         }
         const sample = await env.renderer.captureCompositeSampleAsync(
-          creativePartnerDocumentWithoutSelectionV1(env.document),
+          photoDoc,
           1500,
           signal,
         );

@@ -255,7 +255,7 @@ async function update(renderer: Compositor, actions: NoticeActions, answers: Siz
       const { boxOf, look: ground, photoGround, startFit } = picture, { fit } = size.sizeLink!;
       const resolvedFit = !photoGround ? 'stretch' : fit === 'stretch' ? startFit : fit;
       const { keep, subjectX } = placementForExistingSize(picture, from.hand.link, size, resolvedFit);
-      return { boxOf, plan: planAnotherSize(from.hand.document, size, resolvedFit, boxOf, ground, keep, subjectX) };
+      return { boxOf, plan: planAnotherSize(from.hand.document, size, resolvedFit, boxOf, ground, keep, subjectX), calm: ground?.calm ?? null };
     };
     // The giver takes its own last, where another size's version was chosen for all: until then it is what the others are given.
     for (const size of [...all.slice(1), giver]) {

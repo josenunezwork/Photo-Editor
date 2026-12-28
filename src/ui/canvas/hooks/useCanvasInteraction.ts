@@ -172,6 +172,7 @@ import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import {
   frameAngle, layerSetFrame, layerSetTarget, mapBetweenFrames, mappedFrame, mappedLayerSet, rememberLayerSetFrame, translationMap,
 } from '@/lib/layer/layerSetTransform';
+import { markTextMovedByHand } from '@/lib/text/readableInk';
 import { commitLayerSetMap } from '@/state/layerSetTransform';
 import { rememberTransform } from '@/state/transformAgain';
 import { redrawScaledShape } from '@/state/sharpLayerScale';
@@ -4335,6 +4336,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // final geometry. A failed claim means another mutation won the race;
       // leave that state untouched rather than restoring the drag start.
       if (after && !unchanged) {
+        if (beforeLayer.text && (Math.abs(afterLayer.offset.x - beforeLayer.offset.x) > 0.5 || Math.abs(afterLayer.offset.y - beforeLayer.offset.y) > 0.5)) {
+          markTextMovedByHand(beforeLayer.id, beforeLayer.offset);
+        }
         rememberTransform(transformCorners(beforeLayer), transformCorners(afterLayer));
         const uniformTextScale = draft.mode === 'corner' && !draft.distort && beforeLayer && afterLayer
           ? detectUniformTextCornerScale(beforeLayer, transformCorners(beforeLayer), transformCorners(afterLayer))
