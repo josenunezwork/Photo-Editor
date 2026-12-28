@@ -825,7 +825,7 @@ describe('asking for a change on many photos beside the project page', () => {
     // Over live on-device drafts, non-edit words never open Discard Drafts, and "a bit more" still follows on.
     await askApp.send('make them all warmer');
     await waitFor(() => expect(screen.getAllByText(/Prepared 5 drafts|Made all 5 warmer/i).length).toBeGreaterThan(0));
-    for (const nonEdit of ['asdf qwer', 'blargle florp', '😊', 'what can you do?']) {
+    for (const nonEdit of ['asdf qwer', 'blargle florp', 'make all of them blargle florp', 'all of them asdf qwer', '😊', 'what can you do?']) {
       await askApp.send(nonEdit);
       expect(screen.queryByRole('dialog', { name: ASK_SET_REVIEW_COPY.replaceGuardTitle })).toBeNull();
     }

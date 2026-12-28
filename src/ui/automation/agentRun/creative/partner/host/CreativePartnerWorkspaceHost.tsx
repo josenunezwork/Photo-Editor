@@ -2271,9 +2271,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const asksOverDrafts = (text: string): boolean => {
     if (!askSet.view.open || askSet.draftCounts().drafts === 0) return false;
     const availableSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
-    const compiled = readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount });
+    const compiled = usableSetRequest(readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount }), text);
     if (!startsNewAskSet(compiled) && askSet.takesWords(text)) return false;
-    const request = usableSetRequest(compiled ?? readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: Math.max(1, availableSetCount) }), text);
+    const request = compiled ?? usableSetRequest(readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: Math.max(1, availableSetCount) }), text);
     return request !== null && request.engineStepWords !== null;
   };
   /** Measures the photos the scope line names, selects the ones that look that way and drafts only those. */
@@ -2419,10 +2419,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const liveSetContext = detectAvailableAskSetContext();
       const effectiveSetCount = Math.max(availableSet.availableCount, liveSetContext.availableCount);
       if (!ownEarlierKeep && askSet.view.open) {
-        const explicitCompiled = readAskSetRequest(input.text, {
+        const explicitCompiled = usableSetRequest(readAskSetRequest(input.text, {
           hasOpenDocument: currentDocumentId !== null,
           availableSetCount: effectiveSetCount,
-        });
+        }), input.text);
         if (startsNewAskSet(explicitCompiled)) {
           startSetOverDrafts(input.text, explicitCompiled);
           return { code: 'accepted' as const };
@@ -2940,8 +2940,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (isHoldWhy(text)) return ASK_COPY.discardedWait;
     if (projectWorkspace && askProjectExportRequest(text) !== null) return null;
     const noChange = directNoChangeReply(text);
-    if (isNonPhotoRequest(text) || noChange !== null) return noChange ?? replyWithoutAnEdit(text);
-    if (asksForNoChange(text) && !onDeviceServes(text) && setRequestFor(text) === null) return replyWithoutAnEdit(text);
+    if (isNonPhotoRequest(text) || noChange !== null || asksForNoChange(text) && !onDeviceServes(text) && setRequestFor(text) === null) return noChange ?? replyWithoutAnEdit(text);
     const projectWords = projectSetWords(text);
     if (projectWords) return projectWords.request ? null : ASK_SET_REVIEW_COPY.nothingToRepeat;
     const reuse = askPhotoReuseRequest(text);

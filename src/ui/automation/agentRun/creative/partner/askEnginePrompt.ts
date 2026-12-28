@@ -149,7 +149,7 @@ export function askNoChangeReply(text: string, onProject: boolean): string | nul
   return describeAskQuestionV1(text);
 }
 
-const PROJECT_ENGINE_EDIT_WORD = /\b(?:add|adjust|align|apply|background|backdrop|back|beach|blur|border|bright(?:er|en)?|change|clean|clear|clone|colou?r|contrast|convert|crop|cut(?:out)?|dark(?:er|en)?|declutter|denoise|detail|dpi|dress|edit|enhance|enlarge|erase|expand|extend|eye|face|fill|filter|first|fix|flip|frame|generate|glare|glow|grain|hair|heal|hide|highlight|image|improve|inpaint|insert|label|light(?:er|ing|en)?|logo|look|make|margin|marketplace|match|mirror|move|night|noise|object|open|outpaint|paint|patch|person|people|photo|picture|pixel|place|portrait|poster|product|put|ratio|ready|recolou?r|reduce|reflection|reframe|relight|remove|render|repair|replace|resize|restore|restyle|retouch|rotate|saturat|scene|shadow|sharp(?:er|en)?|size|skin|sky|smooth|soft(?:er|en)?|spot|square|start|sticker|straighten|studio|style|subject|sunset|swap|table|tag|text|tone|translate|transparent|trim|turn|upscale|vintage|warm(?:er)?|watermark|white|whiten|widen|window|wire|zoom|amazon|ebay|etsy|instagram|shopify)\b/iu;
+const PROJECT_ENGINE_EDIT_WORD = /\b(?:add|adjust|align|apply|background|backdrop|beach|blur|bokeh|border|bright(?:er|en)?|change|cinematic|clean|clear|clone|colou?r|contrast|convert|crop|cut(?:out)?|dark(?:er|en)?|declutter|denoise|detail|dpi|dramatic|dress|edit|enhance|enlarge|erase|expand|extend|eye|face|fill|film|filter|fix|flip|frame|generate|glare|glow|grain|hair|heal|hide|highlight|image|improve|inpaint|insert|label|light(?:er|ing|en)?|logo|look|margin|marketplace|match|matte|mirror|mood|move|night|noir|noise|object|oil|outpaint|paint(?:ing)?|pastel|patch|person|people|photo|picture|pixel|place|polaroid|portrait|poster|product|put|ratio|ready|recolou?r|reduce|reflection|reframe|relight|remove|render|repair|replace|resize|restore|restyle|retouch|rotate|saturat|scene|sepia|shadow|sharp(?:er|en)?|size|skin|sky|smooth|soft(?:er|en)?|spot|square|sticker|straighten|studio|style|subject|sunset|swap|table|tag|text|tone|translate|transparent|trim|turn|upscale|vintage|warm(?:er)?|watercolor|watermark|white|whiten|widen|window|wire|zoom|amazon|ebay|etsy|instagram|shopify)\b/iu;
 
 /**
  * True when an engine-only project set request describes a real photo edit rather than
@@ -174,7 +174,10 @@ export function usableAskSetRequest<T extends Readonly<{
   if (!compiled) return null;
   const engineOnly = compiled.engineStepWords !== null && !compiled.backgroundFill && compiled.toneMatch === 'none'
     && !compiled.referenceLook && !compiled.directAdjustmentWords;
-  return !engineOnly || reshapes(compiled.engineStepWords!) || isProjectEngineOnlyWish(text) ? compiled : null;
+  if (!engineOnly) return compiled;
+  const step = compiled.engineStepWords!;
+  if (isNonPhotoRequest(step) || asksForNoChange(step)) return null;
+  return reshapes(step) || isProjectEngineOnlyWish(step) || isGenerationOnlyRequest(text) || isExplicitImageEngineRequest(text) ? compiled : null;
 }
 
 /**

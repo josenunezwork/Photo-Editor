@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
-import { askNoChangeReply, decideAskEnginePrompt, isNonPhotoRequest, isProjectEngineOnlyWish, replyWithoutAnEdit } from './askEnginePrompt';
+import { askNoChangeReply, decideAskEnginePrompt, isNonPhotoRequest, isProjectEngineOnlyWish, replyWithoutAnEdit, usableAskSetRequest } from './askEnginePrompt';
 import { ASK_UNREADABLE_REPLY, isUnreadableAskWords } from './askUnreadWords';
 
 describe('askUnreadWords and non-edit replies', () => {
@@ -66,8 +67,16 @@ describe('askUnreadWords and non-edit replies', () => {
     for (const nonEdit of ['blargle florp', 'foo bar', 'asdf qwer', 'asd qwe', '😊', 'what can you do?']) {
       expect(isProjectEngineOnlyWish(nonEdit), nonEdit).toBe(false);
     }
-    for (const edit of ['remove the price sticker', 'remove the logo', 'replace the background with a beach', 'make them ready for Amazon', 'translate the labels to French', 'background less busy']) {
+    for (const edit of ['remove the price sticker', 'remove the logo', 'replace the background with a beach', 'make them ready for Amazon', 'translate the labels to French', 'background less busy', 'oil painting', 'cinematic grading']) {
       expect(isProjectEngineOnlyWish(edit), edit).toBe(true);
+    }
+    for (const framedNonEdit of ['make all of them blargle florp', 'all of them asdf qwer', 'make all photos foo bar']) {
+      const compiled = readAskSetRequest(framedNonEdit, { hasOpenDocument: false, availableSetCount: 6 });
+      expect(usableAskSetRequest(compiled, framedNonEdit, () => false), framedNonEdit).toBeNull();
+    }
+    for (const framedEdit of ['put them on a marble counter', 'make them ready for Amazon', 'make all photos remove the price sticker']) {
+      const compiled = readAskSetRequest(framedEdit, { hasOpenDocument: false, availableSetCount: 6 });
+      expect(usableAskSetRequest(compiled, framedEdit, () => false), framedEdit).not.toBeNull();
     }
   });
 });
