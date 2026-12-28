@@ -82,12 +82,25 @@ export function askKeepReceipt(command: Command | null): AskKeptUndoReceipt | un
   return command ? askKeepReceipts.get(command) : undefined;
 }
 
+/** Tracks a draft reopened by Undo of an Ask Keep so edits to it end Redo across tab switches and Bring back. */
+export interface AskRestoredKeepDraftState {
+  readonly command: Command;
+  /** Canonical JSON of the reopened draft's graph (sourceDigest normalized) when known from `receipt.restorable.graph`. */
+  expectedCanonicalGraph: string | null;
+  /** First observed `currentDraft.graphDigest` for that restored draft. */
+  initialGraphDigest: string | null;
+  /** True once a live draft for this restored Keep has been seen on the session. */
+  seenLiveDraft: boolean;
+}
+
 export interface AskDocumentConversation {
   strength: number | null;
   generation: number;
   readonly keptUndo: AskDocumentKeptUndoMemory;
   /** The Ask Keep an Undo moved to the top of Redo for this photo, kept across photo tab switches. */
   redoableKeep: Readonly<{ command: Command; documentId: string }> | null;
+  /** The reopened draft currently standing for an undone Ask Keep, kept across photo tab switches. */
+  restoredKeepDraft: AskRestoredKeepDraftState | null;
   text: string;
   messages: readonly AskMessage[];
   sequence: readonly string[];
@@ -202,7 +215,7 @@ export class AskDocumentConversations {
     }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, redoableKeep: null, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, redoableKeep: null, restoredKeepDraft: null, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
         draftLook: null, keptLooks: new WeakMap() };
       this.documents.set(id, conversation);
     }
@@ -235,6 +248,7 @@ export class AskDocumentConversations {
     for (const [id, conversation] of this.documents) if (!ids.has(id)) {
       conversation.keptUndo.offer = null;
       conversation.redoableKeep = null;
+      conversation.restoredKeepDraft = null;
       conversation.draftLook = null;
       this.documents.delete(id);
       this.restoredKeys.delete(id);

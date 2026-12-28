@@ -1,4 +1,8 @@
 import type { KeyboardEvent } from 'react';
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
+import { redoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { askSessionAllowsDocumentHistory } from '@/lib/shell/shortcutBoundaries';
+import { useEditorStore } from '@/state/editorStore';
 
 /** The last value each Ask box held after a person's own edit; a box with no entry was never edited by hand. */
 const askBoxTypedValue = new WeakMap<HTMLTextAreaElement, string>();
@@ -18,15 +22,32 @@ export function watchAskBox(box: HTMLTextAreaElement | null): HTMLTextAreaElemen
  */
 export function askEmptyBoxHistory(event: KeyboardEvent<HTMLElement>, box: HTMLTextAreaElement | null): 'undo' | 'redo' | null {
   if (!(event.metaKey || event.ctrlKey) || event.altKey || box === null || event.target !== box || box.value !== ''
-    || event.nativeEvent.isComposing || askBoxTypedValue.get(box) === '') return null;
+    || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || askBoxTypedValue.get(box) === '') return null;
   const key = event.key.toLowerCase();
   return key === 'z' ? (event.shiftKey ? 'redo' : 'undo') : key === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey ? 'redo' : null;
 }
 
-/** The photo's own enabled Undo or Redo for a press in Ask's empty box (askEmptyBoxHistory), if there is one. */
-export function askEmptyBoxPhotoStep<C extends { readonly id: string; readonly enabled: boolean }>(
-  event: KeyboardEvent<HTMLElement>, box: HTMLTextAreaElement | null, commands: readonly C[] | undefined,
-): C | undefined {
+/**
+ * Runs the photo's Undo or Redo from Ask's empty box under the same safety guards as the global keymap:
+ * Undo only when no draft stands open; Redo even while an unchanged draft stands.
+ * Non-text Ask controls and the draft bar route through `shortcutBoundaries.ts` and `keymap.ts` instead.
+ */
+export function runAskEmptyBoxHistory<C extends { readonly id: string; readonly enabled: boolean; readonly run: () => unknown }>(
+  event: KeyboardEvent<HTMLElement>,
+  box: HTMLTextAreaElement | null,
+  commands: readonly C[] | undefined,
+  hasOpenDraft: boolean,
+): boolean {
   const history = askEmptyBoxHistory(event, box);
-  return history ? commands?.find(command => command.id === `editor.edit.${history}` && command.enabled) : undefined;
+  if (!history || (history === 'undo' && hasOpenDraft)) return false;
+  if (!askSessionAllowsDocumentHistory() || fullResolutionBlockReason(useEditorStore.getState().document?.id) !== null) return false;
+  if (history === 'redo' && redoCanvasDraft()) {
+    event.preventDefault();
+    return true;
+  }
+  const command = commands?.find(entry => entry.id === `editor.edit.${history}` && entry.enabled);
+  if (!command) return false;
+  event.preventDefault();
+  void command.run();
+  return true;
 }

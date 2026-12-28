@@ -2183,7 +2183,7 @@ export function MenuBar() {
       };
       if (command.id === 'editor.edit.redo' || command.id === 'editor.edit.step-forward') return {
         ...command,
-        ...(command.id === 'editor.edit.redo' ? { title: documentRedoLabel ? 'Redo ' + documentRedoLabel : 'Redo' } : {}),
+        ...(command.id === 'editor.edit.redo' ? { title: draftRedoLabel !== '' && documentRedoLabel ? 'Redo ' + documentRedoLabel : 'Redo' } : {}),
         ...(canRedo || !command.enabled ? {} : { enabled: false, disabledReason: 'Nothing to redo' }),
         run: () => { if (!openTextEditRefusesUndo()) redo('press'); },
       };
@@ -2193,7 +2193,7 @@ export function MenuBar() {
       if (command.id === 'editor.select.subject') return { ...command, run: subjectCommand(actions) };
       return command;
     }),
-    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hasDocument, hubScopedPaletteCommands, redo, undo],
+    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, draftRedoLabel, hasDocument, hubScopedPaletteCommands, redo, undo],
   );
 
   // MAGIC2 N1 — the newest change, read off History (the top entry, only while
