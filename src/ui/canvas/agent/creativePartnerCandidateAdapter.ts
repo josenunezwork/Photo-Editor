@@ -159,7 +159,7 @@ export interface CreativePartnerManualDemonstrationV1 {
 export interface CreativePartnerCandidateAdapterV1 {
   /** `markedArea` is the person's marked area as source-size alpha (0–255); with it the area names the mark. */
   /** `earlier`: the removal the draft has already, by its instance. The new patch covers both places. */
-  prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal, markedArea?: Uint8Array | null, earlier?: string | null):
+  prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal, markedArea?: Uint8Array | null, earlier?: string | null, joinsLooks?: boolean):
     Promise<'ready' | 'not-isolated' | 'unavailable'>;
   inspectAcceptedRegion(region: CreativeAssignmentRegionV1, expectedSource: CreativeAssignmentSourceV1): MeasurableRegionInspectionV1 | CreativeAssignmentRefusedV1;
   prepareManualDemonstration(count: number, signal: AbortSignal): Promise<CreativePartnerManualDemonstrationV1 | CreativeAssignmentRefusedV1>;
@@ -1133,7 +1133,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   }
   const adapter: CreativePartnerCandidateAdapterV1 & Required<Pick<CreativePartnerCandidateAdapterV1, 'captureSpotlight'>> = {
     inspectAcceptedRegion: reviewedInspection.inspect,
-    async prepareMarkRemoval(attempt, target, signal, markedArea = null, earlier = null) {
+    async prepareMarkRemoval(attempt, target, signal, markedArea = null, earlier = null, joinsLooks = false) {
       if (!target.supported || attempt.origin !== 'local' || !anchorCurrent() || signal.aborted
         || !same(attempt.source, source)
         // Without a marked area one plain photo is searched for the mark. An area says where it is, and the patch, made
@@ -1159,7 +1159,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const fills = patch === null && areaToFill !== null;
       if (fills) {
         const photo = await renderer.readCompositePixelsSrgbAsync(expectedDocument, signal);
-        patch = photo && !signal.aborted ? await fillMarkedAreaV1(photo, areaToFill, signal) : null;
+        patch = photo && !signal.aborted ? await fillMarkedAreaV1(photo, areaToFill, signal, joinsLooks ? 'if-here' : 'ask') : null;
         if (signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
       }
       if (patch === null) return 'not-isolated';

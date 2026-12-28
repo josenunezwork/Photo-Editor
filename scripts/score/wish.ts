@@ -7,8 +7,8 @@
  * its name or a file by its path ("shop": true keeps its pictures in FOLDER/private), "scheme" dark or light, and if wanted one
  * everyday "fault" with its "amount". It makes the photos, seals the list, types each wish into the app, takes the first offer and keeps
  * the picture, and lays before and after beside each other. What is done in FOLDER is not done again; `--only photos|run|sheets` does one
- * step, `--again ID,ID` runs those anew, `--pages 2` opens two windows. Nothing leaves this Mac, and a card that wants to send the
- * photo is never pressed. The verdict is a person's: `verdict.json`.
+ * step, `--again ID,ID` runs those anew, `--pages 2` opens two windows, `--models` is somebody who said yes to the object finder and the large fill before. Nothing leaves this Mac, and a card that wants to send the
+ * photo is never pressed. Where Ask asks for a tap, the wish's `taps` say where a person taps, twice at most; without one the question is skipped. The verdict is a person's: `verdict.json`.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -23,12 +23,15 @@ import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 
 type Fault = 'dark' | 'yellow' | 'tilted' | 'soft' | 'noisy' | 'stray';
-interface Wish { readonly id: string; readonly photo: string; readonly words: string; readonly shop?: boolean; readonly fault?: Fault | null; readonly amount?: number; readonly scheme?: 'dark' | 'light' }
+interface Wish { readonly id: string; readonly photo: string; readonly words: string; readonly shop?: boolean; readonly fault?: Fault | null; readonly amount?: number; readonly scheme?: 'dark' | 'light';
+  /** Where a person would tap when Ask asks for a thing: a word of the question, and the places in shares of the photo, the second for a second try. */
+  readonly taps?: Readonly<Record<string, readonly (readonly [number, number])[]>> }
 
 const out = option('--out') ?? join(tmpdir(), 'wishes'), closed = join(out, 'private'), url = option('--url') ?? 'http://127.0.0.1:5173/';
 const fileFor = (one: Wish, what: string): string => join(one.shop ? closed : join(out, 'pictures'), `${one.id}-${what}`);
 const save = (name: string, value: unknown): void => writeFileSync(join(out, name), `${JSON.stringify(value, null, 1)}\n`);
 const load = <T>(name: string): T => JSON.parse(readFileSync(join(out, name), 'utf8')) as T;
+const MODELS = process.argv.includes('--models');
 const ONLY = option('--only'), wants = (step: string): boolean => !ONLY || ONLY === step;
 
 // 1. The photos, with one everyday fault in half of them.
@@ -84,7 +87,7 @@ async function several<T>(items: readonly T[], hands: number, work: (item: T, ha
 
 // 2. The run: open the photo, open Ask, type, Enter, take the first offer, Keep.
 
-interface Outcome { readonly id: string; end: 'kept' | 'asks to send' | 'no picture' | 'error'; seconds: number | null; keptAt: number | null; presses: string[]; questions: string[]; said: string; trail: { readonly at: number; readonly shows: string }[]; load: number; note?: string }
+interface Outcome { readonly id: string; end: 'kept' | 'asks to send' | 'no picture' | 'error'; seconds: number | null; keptAt: number | null; presses: string[]; taps?: string[]; questions: string[]; said: string; trail: { readonly at: number; readonly shows: string }[]; load: number; note?: string }
 interface Offer { readonly at: number; readonly name: string; readonly sends: boolean; readonly starter: boolean }
 interface Seen { readonly keep: boolean; readonly busy: boolean; readonly said: string; readonly question: string; readonly offers: Offer[] }
 
@@ -113,7 +116,7 @@ const look = (page: Page, none: string, words: string): Promise<Seen> => page.ev
 const blankPage = async (page: Page): Promise<void> => {
   await page.goto(new URL('icon-192.png', url).href);
   // Every wish is somebody's first: only the model files and the loaded program stay.
-  await page.evaluate(async () => { localStorage.clear(); sessionStorage.clear(); for (const { name } of await indexedDB.databases()) if (name) await new Promise(done => { const gone = indexedDB.deleteDatabase(name); gone.onsuccess = gone.onerror = gone.onblocked = done; }); });
+  await page.evaluate(async yes => { localStorage.clear(); sessionStorage.clear(); for (const key of yes) localStorage.setItem(key, '1'); for (const { name } of await indexedDB.databases()) if (name) await new Promise(done => { const gone = indexedDB.deleteDatabase(name); gone.onsuccess = gone.onerror = gone.onblocked = done; }); }, MODELS ? ['gimpshop.objectFinderAllowed.v1', 'gimpshop.largeFillAllowed.v1'] : []);
 };
 /** Where the app keeps its model files (`objectSegmentationRuntime.ts`), and where this Mac has them already. */
 const MODEL_CACHE = 'gimpshop-local-models-v1';
@@ -155,14 +158,31 @@ async function runWish(page: Page, one: Wish): Promise<Outcome> {
   await box.click(); await box.fill(one.words); await page.waitForTimeout(700);
   await page.keyboard.press('Enter');
   const start = Date.now(), since = () => Math.round((Date.now() - start) / 100) / 10;
+  const taps: string[] = []; let tapped = 0, tries = 0, thing: string | undefined;
   let last = '', quietSince = Date.now(), firstKeep: number | null = null;
-  for (; Date.now() - start < 120_000; await page.waitForTimeout(150)) {
+  for (; Date.now() - start < 75_000; await page.waitForTimeout(150)) {
     const now = await look(page, NO_OFFER, one.words), key = JSON.stringify([now.keep, now.busy, now.said, now.offers.map(offer => offer.name)]);
     if (now.keep) firstKeep ??= since(); else firstKeep = null;
     if (key !== last) { last = key; quietSince = Date.now(); result.trail.push({ at: since(), shows: `${now.busy ? '(busy) ' : ''}${now.keep ? '[Keep] ' : ''}${now.said} {${now.offers.map(offer => offer.name).join(' | ')}}`.slice(0, 700) }); }
     if (now.question && result.questions.at(-1) !== now.question) result.questions.push(now.question);
     result.said = now.said || result.said;
     const quiet = Date.now() - quietSince;
+    // "Where is the marble? Tap it.": a person taps it, and once more where the first tap missed.
+    const tap = page.locator('[data-ask-tap]:is([data-ask-tap="aim"], [data-ask-tap="unclear"])');
+    if (!now.busy && quiet > 900 && await tap.count() > 0) {
+      const asks = (await tap.first().innerText()).split('\n')[0]!, again = /^(?:I can’t tell|That didn’t work)/u.test(asks);
+      thing = again ? thing : Object.keys(one.taps ?? {}).find(word => asks.includes(word)); tries = again ? tries + 1 : 0;
+      const at = tapped < 2 && thing ? one.taps![thing]![tries] : undefined;
+      await page.screenshot({ path: fileFor(one, `tap${(taps.length + 1).toString()}.png`) });
+      taps.push(`${asks} ${at ? at.join(',') : 'skipped'}`); result.taps = taps;
+      if (at) {
+        tapped += 1;
+        const seat = (await page.evaluate(([x, y]) => window.__gimpshopDriver!.photoPoint!(x!, y!), [...at]))!;
+        await page.mouse.click(seat.x, seat.y);
+      } else await tap.first().getByRole('button', { name: 'Skip' }).click();
+      quietSince = Date.now(); last = ''; continue;
+    }
+    if (await page.locator('[data-ask-tap]').count() > 0) { if (await tap.count() === 0) quietSince = Date.now(); continue; }
     if (now.keep && !now.busy && quiet > 1500) { result.seconds = firstKeep; break; }
     const more = /in this order/u.test(now.said) && result.presses.length < 2 && now.offers.some(offer => !result.presses.includes(offer.name));
     if (await steps() > had && !now.keep && !now.busy && quiet > 2500 && !more) { result.seconds = Math.round((since() - 2.5) * 10) / 10; result.end = 'kept'; result.note = 'applied at once'; break; }
@@ -205,6 +225,15 @@ async function windowOf(hand: number): Promise<Page> {
     await page.goto(url, { waitUntil: 'commit' });
     await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 240_000 });
     await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
+    if (MODELS) {
+      // The large fill, read from this Mac and kept the way the app keeps it (`largeFill.worker.ts`).
+      await page.evaluate(() => { document.body.append(Object.assign(document.createElement('input'), { type: 'file', id: 'large-fill' })); });
+      await page.locator('#large-fill').setInputFiles(join(homedir(), '.gimpshop-tools/models/big-lama/big-lama.safetensors'));
+      await page.evaluate(`(async () => {
+        const [{ packLamaWeights }, kept] = await Promise.all([import('/src/lib/fill/bigLamaWeights.ts'), caches.open('gimpshop-large-fill-v1')]);
+        await kept.put('/large-fill/weights', new Response(packLamaWeights(new Uint8Array(await document.querySelector('#large-fill').files[0].arrayBuffer()))));
+      })()`);
+    }
     await page.context().close();
     writeFileSync(join(first, 'ready'), '');
   }

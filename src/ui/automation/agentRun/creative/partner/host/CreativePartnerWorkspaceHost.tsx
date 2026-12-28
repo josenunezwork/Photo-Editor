@@ -71,6 +71,7 @@ import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
 import { carryOutInPlace, namesALayer, NOTHING_TO_DROP } from '@/ui/automation/agentRun/creative/partner/askInPlace';
+import { tapHears } from '@/ui/automation/agentRun/creative/partner/askTapHears';
 import { useAskHand } from '@/ui/automation/agentRun/creative/partner/useAskHand';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -2314,6 +2315,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       && imageIsMissing(input.text, liveEngineKeep && engineSendFor(input.text) === 'usual')) { askForReference(currentDocumentId, input.text, draftRef.current.text); return; }
     if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff('text' in input ? input.text : undefined);
     if (input.type === 'submit' || input.type === 'steer') {
+      if (tapHears(input.text)) { changeDraft({ text: '', context: null }); return { code: 'accepted' as const }; }
       if (hand.hears(input.text)) return { code: 'accepted' as const };
       if (currentDocumentId && !projectScopeId && !generalImageOpen && dropsTheDraft(input.text)) {
         if (view?.currentDraft == null || view.publication === 'committed') { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }

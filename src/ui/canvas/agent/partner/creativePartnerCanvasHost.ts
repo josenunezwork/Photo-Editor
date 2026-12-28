@@ -1053,7 +1053,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         // for a single detached mark. The patch's own guards still refuse a non-plain backdrop or the product.
         const markedArea = repairArea ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
         if (repairArea && markedArea === null) return refused('unsupported');
-        const preparation = await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal, markedArea, earlier);
+        const preparation = await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal, markedArea, earlier, looks.length > 0);
         if (signal.aborted) return refused('cancelled');
         if (adapter !== native || !environmentCurrent()) return refused('stale-source');
         if (markedArea && resolveActiveAskArea(liveDoc).featheredMask !== activeAskArea?.featheredMask) return refused('stale-region');
