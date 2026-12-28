@@ -1,0 +1,11 @@
+{
+  "lane": "mb-u5-tints",
+  "files": [
+    "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+    "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
+    "src/lib/automation/generalImage/methodLocalOperations.ts",
+    "src/lib/color/toneCurveEnds.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The curves step may carry a black point of its own for red and for blue; no saved Look has one. Without them 3000 random curves steps give the same nodes, the same admitted values and the same pixels, byte for byte, as before the change."
+}

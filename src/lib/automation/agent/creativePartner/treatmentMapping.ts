@@ -8,7 +8,7 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { linearToSrgbChannel } from '@/lib/color/color';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
-import { stretchedToneEnds, stretchToneEnds } from '@/lib/color/toneCurveEnds';
+import { stretchedToneEnds, stretchToneEnds, withoutOwnBlack } from '@/lib/color/toneCurveEnds';
 
 /** Retained W1 release qualification; mapper availability alone never promotes a scope. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
@@ -78,6 +78,11 @@ function toneCurvePoints(op: Extract<CreativeAssignmentOperationValueV1, { kind:
     return { x, y: evaluateNormalizedCurve(knots, stretchToneEnds(ends, x)) };
   });
   return [...(from > 0 ? [knots[0]!] : []), ...inside, ...(to < 1 ? [knots[4]!] : [])];
+}
+
+function ownBlackPoints(permille: number): CurveControlPoint[] {
+  const from = permille > 0 ? linearToSrgbChannel(permille / 1000) : 0;
+  return [...(from > 0 ? [{ x: 0, y: 0 }] : []), ...STRETCHED_STEPS.map(step => { const x = from + (1 - from) * step; return { x, y: withoutOwnBlack(permille, x) }; })];
 }
 
 /**
@@ -161,6 +166,8 @@ export function mapCreativeAssignmentTreatmentV1(
         curves: {
           ...defaultCurveMap(),
           value: toneCurvePoints(admitted),
+          ...(admitted.redBlackPermille ? { red: ownBlackPoints(admitted.redBlackPermille) } : {}),
+          ...(admitted.blueBlackPermille ? { blue: ownBlackPoints(admitted.blueBlackPermille) } : {}),
         },
       };
       break;

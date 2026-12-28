@@ -18,9 +18,9 @@ export interface Damage {
   /** The thing inside this outline stands against the light: this share of its light is left. */
   readonly backlit?: Readonly<{ outline: readonly Point[]; share: number }>;
 }
-export type Kind = 'dark 1 stop' | 'dark 2 stops' | 'too bright' | 'yellow lamp' | 'blue shade' | 'green tubes' | 'foggy' | 'half in shade' | 'faded print' | 'backlit' | 'two faults' | 'nothing wrong';
-export type Half = 'work' | 'count' | 'new' | 'auto' | 'auto work' | 'side';
-export interface Case { readonly photo: string; readonly half: Half; readonly kind: Kind; readonly damage: Damage; readonly large: boolean; readonly say?: string; readonly subject?: Subject; readonly face?: Box }
+export type Kind = 'dark 1 stop' | 'dark 2 stops' | 'too bright' | 'yellow lamp' | 'blue shade' | 'green tubes' | 'foggy' | 'half in shade' | 'faded print' | 'backlit' | 'two faults' | 'tint' | 'tint and haze' | 'tint and dark' | 'still too bright' | 'nothing wrong';
+export type Half = 'work' | 'count' | 'new' | 'auto' | 'auto work' | 'side' | 'tints';
+export interface Case { readonly photo: string; readonly half: Half; readonly kind: Kind; readonly damage: Damage; readonly large: boolean; readonly say?: string; /** Said once the first answer was kept. */ readonly then?: string; readonly subject?: Subject; readonly face?: Box }
 
 interface Subject { readonly name: string; readonly at: Point; readonly outline: readonly Point[] }
 /** Outlines drawn by hand, in hundredths. */
@@ -52,7 +52,7 @@ const GOOD: Readonly<Record<'work' | 'count', readonly string[]>> = {
 };
 
 /** Every fault in two strengths, taken in turn. */
-const FAULTS: Readonly<Record<Exclude<Kind, 'backlit' | 'two faults' | 'nothing wrong'>, readonly [Damage, Damage]>> = {
+const FAULTS: Readonly<Record<Exclude<Kind, 'backlit' | 'two faults' | 'tint' | 'tint and haze' | 'tint and dark' | 'still too bright' | 'nothing wrong'>, readonly [Damage, Damage]>> = {
   'dark 1 stop': [{ gain: [0.5, 0.5, 0.5] }, { gain: [0.42, 0.42, 0.42] }],
   'yellow lamp': [{ gain: [1.3, 1, 0.5] }, { gain: [1.2, 1, 0.65] }],
   foggy: [{ gain: [0.5, 0.5, 0.5], veil: [0.2, 0.205, 0.215] }, { gain: [0.62, 0.62, 0.62], veil: [0.13, 0.132, 0.137] }],
@@ -89,7 +89,7 @@ export function lightCases(): Case[] {
 }
 
 /** A way a person takes: words to Ask (with a click on the thing if Ask wants one, or the named button of its answer), or a menu command. */
-export type Road = Readonly<{ say: string; press?: string }> | Readonly<{ command: string }>;
+export type Road = Readonly<{ say: string; then?: string; press?: string }> | Readonly<{ command: string }>;
 /** The first thing a person says to Ask about each fault. */
 export const FIRST_ROAD: Readonly<Record<Kind, (one: Case) => Road>> = {
   'dark 1 stop': () => ({ say: 'it’s too dark' }),
@@ -102,6 +102,6 @@ export const FIRST_ROAD: Readonly<Record<Kind, (one: Case) => Road>> = {
   'half in shade': () => ({ say: 'one side is too dark' }),
   'faded print': () => ({ say: 'bring back the color' }),
   backlit: (one) => ({ say: `${one.subject!.name} is too dark` }),
-  'two faults': (one) => ({ say: one.say! }),
+  'two faults': (one) => ({ say: one.say! }), tint: (one) => ({ say: one.say! }), 'tint and haze': (one) => ({ say: one.say! }), 'tint and dark': (one) => ({ say: one.say! }), 'still too bright': (one) => ({ say: one.say! }),
   'nothing wrong': () => ({ say: 'enhance' }),
 };

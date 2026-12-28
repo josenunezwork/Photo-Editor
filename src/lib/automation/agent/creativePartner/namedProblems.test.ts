@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
+import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { castNobodyNamed } from './colorOfLight';
 import { besideOtherFaults, inMendingOrder } from './faultsTogether';
 import { measuredEnhancement } from './measuredEnhancement';
-import { colourCastOperations, readMeasuredWish } from './namedProblems';
+import { colourCastOperations, readColourCastRequest, readMeasuredWish } from './namedProblems';
 import { analysePhotoStatistics } from './photoStatistics';
 import { withExposureEvidence } from './photoStatisticsExposure';
 import { sideInShade } from './sideShade';
@@ -31,6 +33,13 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(Math.max(...gray) / Math.min(...gray)).toBeLessThan(1.1);
   });
 
+  it.each([
+    ['It’s greenish', 'green'], ['it looks a bit yellowish', 'yellow'], ['the photo came out bluish.', 'blue'], ['it has a yellow tinge', 'yellow'], ['a slight blue tint', 'blue'],
+    ['there’s a yellowish tint', 'yellow'], ['my picture has a weird green cast', 'green'], ['it’s orangey', 'orange'], ['remove the greenish tint', 'green'], ['it’s got a reddish hue', 'red'],
+    ['make it bluish', null], ['make it a bit yellowish', null], ['a bluish background', null], ['add a slight blue tint', null], ['give it a yellow tinge', null],
+    ['I want a greenish tint', null], ['a nice blue tint', null], ['the wall is greenish', null], ['make the sky bluish', null], ['a greenish mug', null],
+  ])('reads “%s” as %s', (words, cast) => { expect(readColourCastRequest(words)).toBe(cast); });
+
   it('finds the fault itself for “fix this photo”, and leaves a good photo and a sunset alone', () => {
     const fix = (light: readonly [number, number, number], haze = 0) => {
       const photo = roomPhoto(light, { haze, ground: 200 });
@@ -55,6 +64,10 @@ describe('what a person says is wrong is measured on the photo', () => {
     // The same photo as the app's own smaller copy shows it: a shade less blue, but gray is still left in it.
     expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.865] })).toBeNull();
     expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.8] })).toBe('yellow');
+    // Honey on gray wood: the wood is a little yellow too, but far less than a lamp would make it.
+    const honey = { ...jar, brightColor: [1.095, 0.703], lightestColor: [1.065, 0.673], faultEvidence: { grayShare: 0.027, upperLight: 0.51, cutOffShare: 0.008 } } as const;
+    expect(castNobodyNamed({ ...honey, lightColor: [1.075, 0.793] })).toBeNull();
+    expect(castNobodyNamed({ ...honey, lightColor: [1.075, 0.75] })).toBe('yellow');
   });
 
   it('gives a dark photo the light it lacks, and a second request only one more step', () => {
@@ -99,6 +112,34 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(measuredEnhancement({ ...hazy, draftBendsTones: true }, wish).some(op => op.kind === 'curves' && op.blackPermille < 0)).toBe(false);
   });
 
+  it('leaves white paper nearly white when the blue of a shade goes, though its blue was cut off', () => {
+    const shade = [0.72, 1, 1.4], seen = (v: number) => shade.map(c => toByte(Math.min(1, c * toLight(v / 255)))), data = new Uint8Array(96 * 96 * 4);
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) data.set([...seen(y > 20 && y < 76 && x > 20 && x < 76 ? 40 + (x % 5) * 35 : 254), 255], (y * 96 + x) * 4);
+    const size = { width: 96, height: 96 }, stats = withExposureEvidence(analysePhotoStatistics(data, undefined, size), data, undefined, size)!;
+    const after = (v: number) => [...applyOperationsPreviewRgba(new Uint8Array([...seen(v), 255]), 1, 1, colourCastOperations(stats, 'blue'))].slice(0, 3), paper = after(254), gray = after(110);
+    expect(Math.max(...paper) - Math.min(...paper), paper.join()).toBeLessThan(20);
+    expect(Math.max(...gray) - Math.min(...gray), gray.join()).toBeLessThan(14);
+    // A pale blue sky has its blue cut off too, but was never white: there all of the shade goes.
+    for (let at = 0; at < data.length; at += 4) if (data[at + 1]! >= 250) data.set([190, 225, 255], at);
+    expect(withExposureEvidence(analysePhotoStatistics(data, undefined, size), data, undefined, size)!.faultEvidence).toMatchObject({ paperShare: 0 });
+  });
+
+  it('takes haze with a color of its own off each channel, so that black, gray and white lose the color', () => {
+    const lamp = [1.2, 1, 0.65], hazy = (v: number) => lamp.map(c => toByte(Math.min(1, c * (0.6 * toLight(v / 255) + 0.14))));
+    const data = new Uint8Array(96 * 96 * 4);
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) data.set([...hazy(Math.floor(x / 12) * 34), 255], (y * 96 + x) * 4);
+    const size = { width: 96, height: 96 }, stats = withExposureEvidence(analysePhotoStatistics(data, undefined, size), data, undefined, size)!, words = ['it’s hazy', 'it’s yellow'];
+    const [curve] = measuredEnhancement(besideOtherFaults(stats, words[0]!, words), 'vitality'), balance = colourCastOperations(besideOtherFaults(stats, words[1]!, words), 'yellow').find(op => op.kind === 'temperature')!;
+    const mended = [0, 102, 170, 238].map(v => [...applyOperationsPreviewRgba(new Uint8Array([...hazy(v), 255]), 1, 1, [curve!, balance]).subarray(0, 3)]);
+    expect(Math.max(...mended[0]!)).toBeLessThan(8);
+    for (const gray of mended) expect(Math.max(...gray) - Math.min(...gray), gray.join()).toBeLessThan(10);
+    // Haze alone, and the numbers of a batch, keep the one black point.
+    const plain = measuredEnhancement(besideOtherFaults(stats, words[0]!, [words[0]!]), 'vitality')[0]!, batch = measuredEnhancement(besideOtherFaults({ ...stats, faultEvidence: undefined }, words[0]!, words), 'vitality')[0]!;
+    for (const step of [plain, batch]) expect(Object.keys(step).some(field => /^(?:red|blue)/u.test(field))).toBe(false);
+    // Who has no such color writes the step as before.
+    expect(parseCreativeAssignmentOperationValueV1({ ...plain, redBlackPermille: 0, blueBlackPermille: 0 })).toEqual(plain);
+  });
+
   it('leaves the white ground white when a photo is too bright, and only softens a cut-off window', () => {
     const photo = (white: (x: number, y: number) => boolean) => {
       const data = new Uint8Array(96 * 96 * 4);
@@ -107,6 +148,12 @@ describe('what a person says is wrong is measured on the photo', () => {
     };
     expect(photo((x, y) => x < 30 || x > 66 || y < 20 || y > 80)).toMatchObject([{ kind: 'curves', whitePermille: 0 }]);
     expect(photo((x, y) => x > 60 && y < 40)).toMatchObject([{ kind: 'curves', whitePermille: -124 }]);
+    // "Still" asks for one small step more: on white one that ends at white, elsewhere the ordinary one.
+    const paper = { ...room([1, 1, 1]), standsOnWhite: true };
+    expect(readMeasuredWish('it’s still too bright', paper)).toBe('dim again');
+    expect(measuredEnhancement(paper, 'dim again')).toMatchObject([{ kind: 'curves', midPermille: -40, whitePermille: 0 }]);
+    expect(readMeasuredWish('it’s still too bright', room([1, 1, 1]))).toBeNull();
+    expect(readMeasuredWish('it’s a bit too bright', paper)).toBeNull();
   });
 
   it('finds the side that lies in shade, and none in even light', async () => {
