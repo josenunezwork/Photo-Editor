@@ -1705,7 +1705,7 @@ describe('Ask production workspace host', () => {
       ],
     });
     try {
-      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composerA = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composerA, { target: { value: 'Make it warmer' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
@@ -1734,6 +1734,15 @@ describe('Ask production workspace host', () => {
       fireEvent.click(sendAs('steer'));
       expect((await screen.findAllByText('Warmer, +96%.')).length).toBeGreaterThan(0);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth);
+      // With Ask closed the draft still stands over the photo, so it comes back with its tab.
+      mounted.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" />);
+      const withDraft = useEditorStore.getState().captureDocumentSession();
+      act(() => useEditorStore.getState().restoreDocumentSession(sessionB));
+      await act(async () => {});
+      const opened = actions.createCreativePartnerSession.mock.calls.length;
+      act(() => useEditorStore.getState().restoreDocumentSession(withDraft));
+      await waitFor(() => expect(actions.createCreativePartnerSession.mock.calls.length).toBe(opened + 1));
+      await waitFor(() => expect(screen.getAllByRole<HTMLButtonElement>('button', { name: ASK_COPY.keep, hidden: true }).some(button => !button.disabled)).toBe(true));
     } finally {
       useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
     }

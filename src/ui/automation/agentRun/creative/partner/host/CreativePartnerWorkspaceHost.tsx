@@ -998,8 +998,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     };
   }, []);
 
+  // A draft waits on this photo: it stands over the canvas again when its tab comes back, also while Ask is closed.
+  const opensSession = active || conversation.pending.length > 0;
   useEffect(() => {
-    if (!active || tabBusy || sessionRef.current) return;
+    if (!opensSession || tabBusy || sessionRef.current) return;
     const create = actionsRef.current?.createCreativePartnerSession;
     if (!create) { setFailure(COPY.unavailable); return; }
     const sequence = ++startSequence.current;
@@ -1014,7 +1016,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setView(next.client.getView());
     }).catch(() => { if (mounted.current && sequence === startSequence.current) setFailure(COPY.unavailable); });
     return () => { if (startSequence.current === sequence) startSequence.current += 1; };
-  }, [active, automatic, factoryAvailable, retry, tabBusy]);
+  }, [opensSession, automatic, factoryAvailable, retry, tabBusy]);
 
   useEffect(() => {
     if (!currentDocumentId) return;
