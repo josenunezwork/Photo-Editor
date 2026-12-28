@@ -109,7 +109,7 @@ async function main(): Promise<void> {
       root: ROOT,
       cacheDir: join(OUT, 'vite-cache'),
       logLevel: 'error',
-      server: { host: '127.0.0.1', port, strictPort: true },
+      server: { host: '127.0.0.1', port, strictPort: true, watch: null },
       plugins: [{
         name: 'compat-bench-page',
         configureServer(vite) {

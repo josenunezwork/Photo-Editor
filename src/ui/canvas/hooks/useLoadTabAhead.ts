@@ -25,14 +25,16 @@ export function useLoadTabAhead({ activeDocumentTabIdRef, compositorRef, documen
     const mayLoad = () => stillWanted() && !tabTransitionRef.current && !useEditorStore.getState().automationDocumentIsolationActive && !sourceDocumentEditIsActive()
       && activeDocumentTabIdRef.current !== tabId;
     if (!renderer || !mayLoad()) return;
-    const { acquireDocumentResourceVisit, loadDocumentAhead, pageOtherDocuments, photosFitTogether } = await import('./documentTabPaging');
+    const { acquireDocumentResourceVisit, loadDocumentAhead, nobodyChangesPhotos, pageOtherDocuments, photosAwaitingCopy, photosFitTogether } = await import('./documentTabPaging');
     const release = await acquireDocumentResourceVisit(renderer);
     try {
       const [open, ahead] = [tabOf(activeDocumentTabIdRef.current), tabOf(tabId)];
       if (!mayLoad() || compositorRef.current !== renderer || !open || !ahead?.session?.document || !photosFitTogether(open, ahead)) return;
+      // A photo left a moment ago stays until its recovery copy exists, and three do not fit.
+      if (photosAwaitingCopy(renderer, documentTabsRef.current).some((id) => id !== tabId)) return;
       onBeforeLoadAhead?.();
       // One photo at a time is loaded beside the open one, however many tabs the pointer visits.
-      await pageOtherDocuments(renderer, documentTabsRef.current, new Set([ahead.session.document.id]));
+      await pageOtherDocuments(renderer, documentTabsRef.current, new Set([ahead.session.document.id]), nobodyChangesPhotos);
       if (!mayLoad()) return;
       await loadDocumentAhead(renderer, ahead.session.document);
       await refreshPagedTabBytes();

@@ -2368,9 +2368,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const leftLoaded = (tab: DocumentTabSession) => renderer ? paging.photosLeftLoaded(renderer, captured, tab, documentTabsRef.current) : new Set<string>();
         const front = (await loadPhotoAskedForLast({
           leaving: captured, readTab: openTab, tabInFrontNow,
-          writeLeaving: (arriving) => pageSourceForTransition(captured, staysLoadedBeside(arriving) || leftLoaded(arriving).size > 0),
-          load: hydratePagedDocument,
-          unload: async (document) => { if (renderer) await paging.pageInactiveDocument(renderer, document); },
+          mayStayLoaded: (arriving) => staysLoadedBeside(arriving) || leftLoaded(arriving).size > 0,
+          writeLeaving: (stayLoaded) => pageSourceForTransition(captured, stayLoaded), load: hydratePagedDocument,
+          ...paging.pageOutForArrival(renderer, () => documentTabsRef.current, (next) => { releaseResourceVisit?.(); releaseResourceVisit = next; }),
         })).id;
         if (front === currentTabId) {
           // The person came back before anything was published, so the open photo never changed.
@@ -3977,6 +3977,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     snapshotRgbaToMask,
     closeDocumentTab,
     switchDocumentTab,
+    prepareAskSetPaging,
     withTransientDocumentLease,
   } = ports;
   const readMaxTextureSize = useCallback(async (): Promise<number> => {
@@ -4763,12 +4764,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const nextSource = await decodeOrExplain(file, () => probePlacedImageSourceSize(file, compositor.caps.maxTextureSize, { keepPixels: true }));
     try {
       assertOwner();
-      await executeReplaceContents({ file, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast,
+      await executeReplaceContents({ file, writeOthersAway: prepareAskSetPaging, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast,
         again: () => { replace(file).catch((error: unknown) => { showOpenFailureToast(showToast, fileOpenFailure(error, pixelFailureReason(REPLACE_CONTENTS_COPY.failed(file.name)), file.name), error); }); } });
     } finally {
       nextSource.kept?.release();
     }
-  }, [compositorRef, isPhotoshopFileCandidate, showToast]);
+  }, [compositorRef, isPhotoshopFileCandidate, prepareAskSetPaging, showToast]);
 
   const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {
     const openable = files.filter(isOpenableFile);

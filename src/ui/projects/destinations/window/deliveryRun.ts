@@ -116,7 +116,7 @@ function reportSection(
       const name = part?.names.get(ref.id);
       const reason = [originals.has(ref.id) ? COPY.report.original : '', part?.overCap.has(ref.id) ? COPY.report.overCap : ''].filter(Boolean).join('. ');
       return {
-        photo, outcome: 'exported', ...(name ? { file: folder ? `${folder}/${name}` : name } : {}), ...(reason ? { reason } : {}),
+        photo, photoId: ref.id, outcome: 'exported', ...(name ? { file: folder ? `${folder}/${name}` : name } : {}), ...(reason ? { reason } : {}),
       };
     }
     const problem = part?.problems.get(ref.id);

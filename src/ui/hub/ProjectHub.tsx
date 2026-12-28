@@ -183,16 +183,7 @@ function splitRecoveryNoticeMessage(message: string): { primary: string; seconda
  * page status band surface, radius and height so only the leading icon carries the warning tone.
  */
 function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView | null }) {
-  const split = notice ? splitRecoveryNoticeMessage(notice.message) : null;
-  // The single-copy sentence about Restore moves onto the Restore button as its tooltip (it stays in `title` and the toast).
-  const hasRestoreNote = split !== null && split.secondary.includes(RECOVERY_STARTUP_NOTICE_COPY.restoreNote);
-  const text = split && hasRestoreNote
-    ? { primary: split.primary, secondary: split.secondary.replace(RECOVERY_STARTUP_NOTICE_COPY.restoreNote, '').replace(/\s{2,}/gu, ' ').replace(/^\s+$/u, '') }
-    : split;
-  const restoreButton = notice ? (
-    <button aria-disabled={notice.busy} className={SECONDARY}
-      onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
-  ) : null;
+  const text = notice ? splitRecoveryNoticeMessage(notice.message) : null;
   return (
     <div aria-label={notice ? RECOVERY_STARTUP_NOTICE_COPY.region : undefined}
       className={notice ? 'mx-3 mt-2 flex min-h-9 min-w-0 items-center gap-2 rounded-panel bg-panel py-1.5 pl-3 pr-1 text-[13px] text-primary' : 'contents'}
@@ -204,9 +195,8 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
       </p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
-          {hasRestoreNote
-            ? <Tooltip content={RECOVERY_STARTUP_NOTICE_COPY.restoreHint} side="bottom">{restoreButton}</Tooltip>
-            : restoreButton}
+          <button aria-disabled={notice.busy} className={SECONDARY}
+            onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
           {notice.onReview ? (
             <button aria-disabled={notice.busy} className={GHOST}
               onClick={() => { if (!notice.busy) notice.onReview?.(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.reviewCopy}</button>

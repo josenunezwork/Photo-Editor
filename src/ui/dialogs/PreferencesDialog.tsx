@@ -23,6 +23,8 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { SwitchFace } from '@/ui/primitives/Switch';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { openProjectHub } from '@/lib/shell/projectHub';
+import { showSafetyCopies } from '@/lib/shell/safetyCopiesOpen';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { estimateBrowserStorage, storageMeterMeta, type StorageMeterMeta } from '@/lib/library/storageUsage';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -281,7 +283,10 @@ export function PreferencesDialog({
             ) : null}
           </div>
         </section>
-        <StorageSection />
+        <StorageSection onSafetyCopies={() => {
+          onOpenChange(false);
+          openProjectHub({ section: 'projects', projectId: null, onApplied: () => showSafetyCopies('folder') });
+        }} />
       </div>
     </Dialog>
     {accountsOpen ? (
@@ -322,10 +327,10 @@ function PreferenceRow({
 }
 
 /**
- * A readout, read once each time Preferences opens. Its row is there from the first frame, so the answer never makes the
- * dialog grow; the section goes only where the browser cannot say.
+ * The storage readout is read once each time Preferences opens. Its row is there from the first frame, so the answer never
+ * makes the dialog grow; it goes only where the browser cannot say.
  */
-function StorageSection() {
+function StorageSection({ onSafetyCopies }: { onSafetyCopies: () => void }) {
   const [meter, setMeter] = useState<StorageMeterMeta | 'reading' | null>('reading');
   useEffect(() => {
     let live = true;
@@ -334,15 +339,17 @@ function StorageSection() {
     });
     return () => { live = false; };
   }, []);
-  if (!meter) return null;
   return (
     <section aria-labelledby="preferences-storage-heading" className="space-y-2">
       <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-storage-heading">{COPY.storageHeading}</div>
-      <div className="rounded-floating bg-control-fill">
-        <PreferenceRow description={COPY.storageDescription} label={COPY.storage}>
+      <div className="divide-y divide-hairline rounded-floating bg-control-fill">
+        {meter ? <PreferenceRow description={COPY.storageDescription} label={COPY.storage}>
           <span className="shrink-0 text-[12px] tabular-nums text-secondary">
             {meter === 'reading' ? null : COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}
           </span>
+        </PreferenceRow> : null}
+        <PreferenceRow description={COPY.safetyCopiesDescription} label={COPY.safetyCopies}>
+          <button className={ROW_BUTTON_CLASS} data-safety-copies-open="true" onClick={onSafetyCopies} type="button">{COPY.safetyCopiesOpen}</button>
         </PreferenceRow>
       </div>
     </section>

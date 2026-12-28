@@ -59,7 +59,7 @@ async function main(): Promise<void> {
       root: ROOT,
       cacheDir: join(ROOT, '.tmp/formats/vite-cache'),
       logLevel: 'error',
-      server: { host: '127.0.0.1', port, strictPort: true },
+      server: { host: '127.0.0.1', port, strictPort: true, watch: null },
       plugins: [{
         name: 'formats-score-page',
         configureServer(vite) {

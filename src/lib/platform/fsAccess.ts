@@ -231,6 +231,7 @@ export async function pickOpenFiles(
  */
 export async function pickDirectory(
   win?: FsAccessWindow,
+  mode: 'read' | 'readwrite' = 'read',
 ): Promise<FileSystemDirectoryHandle | null> {
   const target = resolveWindow(win);
 
@@ -239,7 +240,7 @@ export async function pickDirectory(
   }
 
   try {
-    return await target.showDirectoryPicker({ mode: 'read' });
+    return await target.showDirectoryPicker({ mode });
   } catch (error) {
     if (isFsAccessAbort(error)) {
       return null;
