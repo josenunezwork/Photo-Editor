@@ -63,7 +63,7 @@ export async function readReleaseWork(out: string): Promise<ReleaseWork | null> 
 export const saveReleaseWork = (out: string, work: ReleaseWork) => atomic(out, RELEASE_WORK, work);
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const ENTRIES = ['run.ts', 'editorRuntime.ts', 'batchPhotoWorker.ts', 'releaseQualifyWorker.ts', 'methodRun.ts', 'methodWorker.ts', 'releasePersonCheck.ts'];
+const ENTRIES = ['run.ts', 'editorRuntime.ts', 'batchPhotoWorker.ts', 'releaseQualifyWorker.ts', 'methodRun.ts', 'methodWorker.ts', 'releasePersonCheck.ts', 'firstOutline.ts'];
 
 /**
  * The version of everything that decides a release's pictures and holds: the bundled code of both stages, the editor

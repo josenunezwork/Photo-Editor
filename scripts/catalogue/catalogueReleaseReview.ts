@@ -9,7 +9,7 @@ import { readRegularMethodFile } from './methodFileIO';
 import { releaseForm, releaseRoot } from './releaseState';
 import { readReleaseShown, shownFiles } from './showProduct/record';
 import { parseSpec } from './spec';
-import { inside } from './storage';
+import { inside, shellQuote } from './storage';
 import { acceptedFolder } from './reviewPack/accepted';
 import type { NamedPicks } from './reviewPack/report';
 
@@ -24,11 +24,12 @@ interface ReleaseReviewRow extends NamedPicks {
   route: 'prepare' | 'method' | null;
   sourceSha256?: string | null;
   outputs: { path: string; sha256: string }[];
-  draft?: { stage: 'prepare' | 'method' | 'outline' | 'second-outline'; outputs: { path: string; sha256: string }[]; width?: number; height?: number };
+  draft?: { stage: 'prepare' | 'method' | 'outline' | 'second-outline' | 'first-outline'; outputs: { path: string; sha256: string }[]; width?: number; height?: number };
   reasons: string[];
   prepareReasons: string[];
   methodReasons: string[];
   secondOutline?: { note: string };
+  firstOutline?: { note: string };
   advisory?: string;
   smaller?: { width?: number; height?: number; note: string; review?: true };
   overEnlarged?: { note: string };
@@ -51,7 +52,7 @@ async function readJson(folder: string, name: string): Promise<unknown> {
 const DRAFT_STAGE = { prepare: 'Prepare', method: 'Method', outline: 'Method with a paid outline', 'second-outline': 'Method with a second on-device outline' } as const;
 
 function action(row: ReleaseReviewRow, shown = false): string {
-  if (row.status === 'held') return shown ? 'Held: not released. The picture is from Show the Product' : row.draft ? `Held: not released. The draft is from ${DRAFT_STAGE[row.draft.stage]}` : 'Held';
+  if (row.status === 'held') return shown ? 'Held: not released. The picture is from Show the Product' : row.draft?.stage === 'first-outline' ? 'Held: not released. This is a first cut-out, please check it' : row.draft ? `Held: not released. The draft is from ${DRAFT_STAGE[row.draft.stage]}` : 'Held';
   if (row.route === 'prepare') return 'Released by Prepare';
   return row.paidOutline ? 'Released by Method with a paid outline' : 'Released by Method';
 }
@@ -107,12 +108,13 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
     for (const output of row.outputs.filter(output => !IMAGE_OUTPUT.test(output.path))) {
       if (await changed(root, output)) outputChanged.push('output-changed: ' + output.path);
     }
-    const extra = [...(row.secondOutline ? [row.secondOutline.note] : []), ...outputChanged, ...oldModelOutline(row), ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
+    const extra = [...(row.secondOutline ? [row.secondOutline.note] : []), ...(row.firstOutline && !shownOut ? [row.firstOutline.note] : []), ...outputChanged, ...oldModelOutline(row), ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
     const marked = releaseReviewMarks(row).length > 0;
     const standing = standingDecision(rowIn(folder, decidable), decisions);
     const answered = standing === 'changed' ? null : standing;
     const note = standing === 'changed' ? ['The picture has changed since your answer. Look at it and answer again.']
       : answered?.disputed ? [DISPUTED] : [];
+    const asked = rowIn(folder, row).source;
     const rawReasons = held ? [...new Set([...row.reasons, ...row.prepareReasons, ...row.methodReasons])] : [];
     const plainReasons = held ? heldLabels(row) : [];
     const plainRowReasons = held ? heldLabels({ ...row, reasons: rawReasons }) : [];
@@ -127,6 +129,9 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
       rowReasons: [...new Set([...note, ...plainRowReasons, ...extra])],
       ...(rawReasons.length ? { reasonCodes: rawReasons } : {}),
       severity: [row.suggestedBy && !answered ? 1 : 0, held ? 1 : 0, row.reasons.length + outputChanged.length, marked || note.length ? 1 : 0],
+      ...(row.firstOutline && !answered && report.complete !== false ? { otherwise: { summary: 'Another thing is sold here',
+        words: 'This command writes numbered.jpg: the photo with a number on each thing in it. Run it again with --number and the right one, then with --finish. If you do nothing, the photo stays held.',
+        command: `npm run method -- show --out ${shellQuote(release)} --photo ${shellQuote(asked)} --pictures ${shellQuote(join(release + '-show', asked.replace(/[^\w.-]+/gu, '-')))}` } } : {}),
       ...(images.length && report.complete !== false ? { answer: { source: row.source, sourceSha256: row.sourceSha256 ?? null, pictures: images.map(image => image.sha256),
         ...(answered ? { saved: { decision: answered.decision, decidedAt: answered.decidedAt } } : {}) } } : {}),
     });

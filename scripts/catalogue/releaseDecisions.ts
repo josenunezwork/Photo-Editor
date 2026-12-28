@@ -40,7 +40,7 @@ export interface DecidableRow {
   readonly status: 'released' | 'held';
   readonly sourceSha256?: string | null;
   readonly outputs: readonly ReleaseFile[];
-  readonly draft?: { readonly stage: 'prepare' | 'method' | 'outline' | 'second-outline'; readonly outputs: readonly ReleaseFile[] };
+  readonly draft?: { readonly stage: 'prepare' | 'method' | 'outline' | 'second-outline' | 'first-outline'; readonly outputs: readonly ReleaseFile[] };
   /** Files from `method show` kept in `shown-products.json` for this row; populated in memory by readers. */
   readonly shownOutputs?: readonly ReleaseFile[];
   readonly advisory?: string;

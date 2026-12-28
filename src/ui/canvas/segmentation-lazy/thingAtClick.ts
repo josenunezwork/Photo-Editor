@@ -72,7 +72,7 @@ export async function prepareThingAtClick(compositor: Compositor, document: Docu
 
 /**
  * Shows what stands under a document pixel as soon as it is found. Where the object finder is on this device, that is its
- * answer with a quick edge, and then the same thing with a fine one, in each place as the finder or as color and edge tell it better. Without the finder it
+ * answer with a quick edge, and then the same thing with a fine one; color and edge tell only whether it is part of something larger. Without the finder it
  * is what color and edge tell. Either way the photo's subject takes its place where that was only a part of it. Shows nothing
  * where nothing stands apart. `onDrawn` is told after each look at the photo, which uses the canvas's own GPU.
  */

@@ -12,6 +12,7 @@ import { batchJson } from './batchJournal';
 import { packageCatalogueRelease } from './cataloguePackage';
 import { answerRelease, releaseReviewRows, writeReleaseReview } from './catalogueReleaseReview';
 import { main as reviewCliMain, parseReleaseReviewArgs } from './catalogueReleaseReviewCli';
+import { FIRST_OUTLINE_FOLDER } from './firstOutlineDraft';
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { combineReleaseReport, planCatalogueRelease, runCatalogueRelease } from './release';
@@ -177,7 +178,7 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
   };
   for (const [index, name] of names.entries()) await put(name, index + 1);
   const made = { prepare: [] as string[], method: [] as string[], people: [] as string[] };
-  const set = { engine: 'v1', logo: 1, overlay: false, killMethod: false, prepareFails: '', secondOutline: false };
+  const set = { engine: 'v1', logo: 1, overlay: false, killMethod: false, prepareFails: '', secondOutline: false, firstOutline: false };
   const render = (by: string, source: Buffer) => Buffer.concat([Buffer.from(picture(200)), Buffer.from(by), source]);
   const emit = async (folder: string, path: string, by: string, source: Buffer) => {
     const bytes = render(by, source);
@@ -192,6 +193,7 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
       engine: async () => set.engine,
       secondOutlines: async () => set.secondOutline ? [{ name: 'other', identity: 'other', asks: () => true,
         open: async () => ({ runtime: '1', close: async () => {}, outline: async ({ width, height }) => ({ alpha: new Uint8Array(width * height) }) }) }] : [],
+      ...(set.firstOutline ? { firstOutlines: async ({ out: at }) => { await mkdir(join(at, FIRST_OUTLINE_FOLDER), { recursive: true }); return null; } } : {}),
       prepare: async options => {
         const { listings } = JSON.parse(await readFile(options.listings, 'utf8')) as { listings: { id: string; images: { path: string }[] }[] };
         const rows = [];
@@ -452,6 +454,10 @@ describe('a release whose photos change', () => {
     again.set.secondOutline = true;
     await again.run();
     await look(again.out);
+    const guessed = await changing(['hold.png']);
+    guessed.set.firstOutline = true;
+    await guessed.run();
+    await look(guessed.out);
     // One photo that Prepare releases and one that it holds: every file a run writes, and each of them half written.
     for (let at = 1, stopped = true; stopped; at++) {
       const world = await changing(['p1.png', 'hold.png']);

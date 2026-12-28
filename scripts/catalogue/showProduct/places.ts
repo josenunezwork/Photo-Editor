@@ -20,8 +20,8 @@ export const sameBox = (a: ShownBox, b: ShownBox): number => {
 };
 const round = (boxes: readonly ShownBox[]): ShownBox => ({ left: Math.min(...boxes.map(b => b.left)), top: Math.min(...boxes.map(b => b.top)), right: Math.max(...boxes.map(b => b.right)), bottom: Math.max(...boxes.map(b => b.bottom)) });
 
-/** What the finder sees in the photo, the likeliest product first: the main thing, all of it together, its parts, and what else is there. */
-export async function placesToName(photo: ShownPhoto, find: FindObject): Promise<readonly ShownBox[]> {
+/** What the finder sees in the photo, the likeliest product first: the main thing, all of it together, its parts, and what else is there. With `most` 1, usually after one look. */
+export async function placesToName(photo: ShownPhoto, find: FindObject, most = MOST_BOXES): Promise<readonly ShownBox[]> {
   const { width, height } = photo, whole = frameOf(photo, { left: 0, top: 0, right: 1, bottom: 1 }, 0), found: { box: ShownBox; good: number }[] = [];
   const things = (alpha: Uint8Array, least: number, part: ShownBox) => {
     const { labels, components } = labelComponents(alpha.map(v => Number(v >= least)), width, height, 8), sure = new Float64Array(components.length + 1);
@@ -35,6 +35,8 @@ export async function placesToName(photo: ShownPhoto, find: FindObject): Promise
   };
   const first = await foundIn(photo, whole, find), main = things(first, 128, { left: 0, top: 0, right: 1, bottom: 1 });
   main.sort((a, b) => b.good - a.good).forEach(({ box, good }, i) => found.push({ box, good: good + (i ? 0.5 : 2) }));
+  // Nothing found later is ever likelier than the first main thing.
+  if (most === 1 && found.length) return [found[0]!.box];
   if (main.length > 1) found.push({ box: round(main.map(({ box }) => box)), good: 1.5 });
   const wide = things(first, 40, { left: 0, top: 0, right: 1, bottom: 1 });
   if (wide.length) found.push({ box: round(wide.map(({ box }) => box)), good: 1 });
@@ -48,9 +50,9 @@ export async function placesToName(photo: ShownPhoto, find: FindObject): Promise
   }
   const pick = (): ShownBox[] => {
     const kept: ShownBox[] = [];
-    for (const { box } of found.sort((a, b) => b.good - a.good)) if (kept.length < MOST_BOXES && kept.every(other => sameBox(other, box) < ALIKE)) kept.push(box);
+    for (const { box } of found.sort((a, b) => b.good - a.good)) if (kept.length < most && kept.every(other => sameBox(other, box) < ALIKE)) kept.push(box);
     return kept;
   };
-  if (pick().length < ENOUGH) for (const part of PARTS) for (const { box, good } of things(await foundIn(photo, frameOf(photo, part, 0), find), 128, part)) found.push({ box, good: good + 0.2 });
+  if (pick().length < Math.min(most, ENOUGH)) for (const part of PARTS) for (const { box, good } of things(await foundIn(photo, frameOf(photo, part, 0), find), 128, part)) found.push({ box, good: good + 0.2 });
   return pick();
 }

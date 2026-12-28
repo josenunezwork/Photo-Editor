@@ -7,6 +7,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { runConfiguredBatchExport, type ConfiguredBatchExportInput } from './batchExportDelivery';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import * as conversion from './convertBatchExportFile';
+import * as keptPictures from './keptMethodPictures';
 import type { PresetExportRun } from './exportPresetBatch';
 
 /** Five synthetic photos; no photo data is read. */
@@ -172,5 +173,32 @@ describe('photos still over the file-size limit at the end of an export', () => 
     }));
     const results = runs.map(run => ({ presetName: run.presetName, folderName: run.folderName, status: 'completed' as const, exported: 5, failed: 0 }));
     expect(summaries).toEqual([COPY.presets.several.summary(results, false)]);
+  });
+});
+
+describe('kept photos whose look could not be drawn again', () => {
+  const png: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'full' };
+  const undrawn = () => vi.spyOn(keptPictures, 'openKeptMethodPictures').mockImplementation(() => ({ read: async () => null, undrawn: new Set(['p1', 'p3']), dispose: () => {} }));
+
+  it('names each one written, after one export and once after several sizes', async () => {
+    mockConversion(new Set());
+    undrawn();
+    const lines: string[] = [], onSavedPicturesUsed = (line: string) => { lines.push(line); };
+    await runConfiguredBatchExport(exportInput({ kind: 'folder', directory: memoryDirectory(['p3.jpg']).handle }, { settings: { ...png, conflictPolicy: 'skip' }, onSavedPicturesUsed }));
+    expect(lines).toEqual(['1 photo was exported as it was saved, because its look could not be drawn again: “p1.jpg”. The colors or edges can differ slightly.']);
+    lines.length = 0;
+    const presetRuns = ['A', 'B'].map(name => ({ presetId: name, presetName: name, folderName: name, settings: png, names: names() }));
+    await runConfiguredBatchExport(exportInput({ kind: 'folder', directory: memoryDirectory().handle }, { presetRuns, onSavedPicturesUsed }));
+    expect(lines).toEqual([COPY.savedPictureSummary(['p1.jpg', 'p3.jpg'])]);
+  });
+
+  it('says nothing when every kept photo was drawn, or the export was no exact one', async () => {
+    mockConversion(new Set());
+    const lines: string[] = [], onSavedPicturesUsed = (line: string) => { lines.push(line); };
+    await runConfiguredBatchExport(exportInput({ kind: 'folder', directory: memoryDirectory().handle }, { settings: png, onSavedPicturesUsed }));
+    const opened = undrawn();
+    await runConfiguredBatchExport(exportInput({ kind: 'folder', directory: memoryDirectory().handle }, { onSavedPicturesUsed }));
+    expect(opened).not.toHaveBeenCalled();
+    expect(lines).toEqual([]);
   });
 });

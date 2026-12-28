@@ -20,7 +20,7 @@ const MAX_REPORT_BYTES = 64 * 1024 ** 2;
 const MAX_OUTPUT_BYTES = 128 * 1024 ** 2;
 const MAX_SKU_MAP_BYTES = 8 * 1024 ** 2;
 
-export type CataloguePackageRoute = 'prepare' | 'method' | 'outline' | 'second-outline';
+export type CataloguePackageRoute = 'prepare' | 'method' | 'outline' | 'second-outline' | 'first-outline';
 
 export interface CataloguePackageOptions {
   /** Finished flat or `--recursive` catalogue release directory. */
@@ -96,7 +96,7 @@ export interface CataloguePackageResult {
   /** Number of files written to the package (images, plus sidecars when `includeGimpshop` is true). */
   readonly packagedFiles: number;
   /** Packaged image counts by release route. */
-  readonly byRoute: Readonly<Record<Exclude<CataloguePackageRoute, 'second-outline'>, number> & { 'second-outline'?: number }>;
+  readonly byRoute: Readonly<Record<Exclude<CataloguePackageRoute, 'second-outline' | 'first-outline'>, number> & { 'second-outline'?: number; 'first-outline'?: number }>;
   /** Packaged image counts by lowercase format extension (for example `{ jpg: 4, png: 2 }`). */
   readonly byFormat: Readonly<Record<string, number>>;
   readonly includeGimpshop: boolean;
@@ -193,7 +193,7 @@ function parseReleaseReport(value: unknown, pathLabel: string): {
     });
     const { draft, smaller, overEnlarged } = item;
     if (draft !== undefined && !(isRecord(draft) && Array.isArray(draft.outputs)
-      && (draft.stage === 'prepare' || draft.stage === 'method' || draft.stage === 'outline' || draft.stage === 'second-outline'))) {
+      && (draft.stage === 'prepare' || draft.stage === 'method' || draft.stage === 'outline' || draft.stage === 'second-outline' || draft.stage === 'first-outline'))) {
       throw new Error(`Invalid draft for ${JSON.stringify(source)} in ${pathLabel}.`);
     }
     rows.push({
@@ -649,7 +649,7 @@ function leftOutText(leftOut: readonly PackageLeftOut[]): string[] {
 
 /** Plain-English terminal summary for stderr; stdout carries the structured JSON receipt. */
 export function formatCataloguePackageSummary(result: CataloguePackageResult): string {
-  const routes = (['prepare', 'method', 'outline', 'second-outline'] as const)
+  const routes = (['prepare', 'method', 'outline', 'second-outline', 'first-outline'] as const)
     .filter(route => (result.byRoute[route] ?? 0) > 0)
     .map(route => `${result.byRoute[route]} ${route}`)
     .join(', ');
