@@ -278,7 +278,8 @@ async function edgeIn(photo: Photo, softened: boolean, pause: Pause): Promise<Re
  */
 export async function sideInShade(photo: Photo, pause: Pause = async () => {}): Promise<SideShade | null> {
   const plain = await edgeIn(photo, false, pause), hard = plain && hardestOf(plain.edge) > HARD * 2 ? null : await edgeIn(photo, true, pause);
-  const found = !plain || hard && hard.better > plain.better && Math.sqrt(Math.max(0, hardestOf(hard.edge) ** 2 - SOFTENED ** 2)) < HARD ? hard : plain, soft = found === plain;
+  // Read right beside a soft edge, the ground still lies in half shade: a hard edge that finds less light missing is that.
+  const found = !plain || hard && hard.better > plain.better && Math.abs(hard.edge.stops) > Math.abs(plain.edge.stops) - 0.2 && Math.sqrt(Math.max(0, hardestOf(hard.edge) ** 2 - SOFTENED ** 2)) < HARD ? hard : plain, soft = found === plain;
   if (!found) return null;
   const { light, edge } = found, { width } = light, way = Math.sign(edge.stops), white = stopsToWhite(photo, edge) + SPARE_STOPS;
   const givenOf = (stops: number): number => Math.min(MOST_STOPS, Math.abs(stops), white);
