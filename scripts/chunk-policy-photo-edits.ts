@@ -371,6 +371,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/pixelOps/cleanPageProtocol.ts',
     'src/lib/pixelOps/cleanPageWorkerClient.ts',
     'src/lib/pixelOps/pageClean.ts',
+    'src/lib/pixelOps/pageClosedQuad.ts',
     'src/lib/pixelOps/pageGeometry.ts',
     'src/ui/canvas/clean-page-lazy/CleanPageCornerStage.tsx',
     'src/ui/canvas/clean-page-lazy/CleanPageDialog.tsx',

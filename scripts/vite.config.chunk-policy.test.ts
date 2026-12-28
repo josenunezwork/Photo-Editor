@@ -1737,6 +1737,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageClean.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/pageClosedQuad.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageGeometry.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDeblur.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
