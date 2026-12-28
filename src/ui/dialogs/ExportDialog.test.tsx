@@ -3189,4 +3189,29 @@ describe('Export Image stale size, PDF sample and clean Stop regressions', () =>
     await act(async () => { releaseChanged(); });
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(EXPORT_SOURCE_REVIEW_COPY.stopped));
   });
+
+  it('refreshes the export preview automatically once the graphics bridge returns after context loss', async () => {
+    const actions = createCanvasActions();
+    let lost = true;
+    const origSnap = actions.snapshotComposite;
+    actions.snapshotComposite = vi.fn<CanvasActions['snapshotComposite']>((request) => (lost ? Promise.resolve(null) : origSnap(request)));
+    useEditorStore.setState({ resourceBridge: null });
+    try {
+      const user = userEvent.setup({ delay: null });
+      renderExportDialog({ actions });
+      await waitFor(() => expect(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.retryPreview })).toBeTruthy());
+      await user.click(formatCard('png'));
+      expect(formatCard('png').getAttribute('aria-checked')).toBe('true');
+
+      // Context restored: preview recovers on its own while keeping PNG chosen.
+      lost = false;
+      act(() => useEditorStore.setState({ resourceBridge: {} as never }));
+      await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.retryPreview })).toBeNull());
+      expect(document.querySelector('[data-export-preview="ready"]')).not.toBeNull();
+      expect(formatCard('png').getAttribute('aria-checked')).toBe('true');
+    } finally {
+      act(() => useEditorStore.setState({ resourceBridge: null }));
+    }
+  });
 });

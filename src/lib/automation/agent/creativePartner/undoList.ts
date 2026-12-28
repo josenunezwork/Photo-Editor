@@ -19,6 +19,7 @@ export const CHANGE_NAMES: Readonly<Record<string, string>> = Object.freeze({ co
 const VERB = '(undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of)';
 const SUFFIX = '(?:look|edit|change|effect|filter|adjustment|grade)';
 const HEAD_RE = new RegExp(`^${VERB} [a-z]+`, 'u');
+const UNDO_THAT_RE = new RegExp(`^${VERB} (?:that|it|this)$`, 'u');
 const ITEM_RE = new RegExp(`^((?:the|that|my|this) )?([a-z]+(?: [a-z]+){0,2}?)( ${SUFFIX})?$`, 'u');
 /** A word nobody knows, still said as a thing to take back: "undo the logo", "remove the glamour look". */
 const UNKNOWN_RE = new RegExp(`^(?:(?:undo|revert|reverse|cancel) (?:the|that|my|this) [a-z]+|${VERB} (?:the|that|my|this) [a-z]+(?: [a-z]+)? ${SUFFIX})$`, 'u');
@@ -41,7 +42,7 @@ const plain = (words: string): string => repairAskSpellingV1(words).text.toLower
 /** Whether a sentence takes one thing back: "undo that", "remove the grain look", or a change the draft may not hold. */
 export function isUndoSentence(words: string, reader: UndoReader): boolean {
   const said = stripConversationalEdgesV1(plain(words));
-  return new RegExp(`^${VERB} (?:that|it|this)$`, 'u').test(said) || UNKNOWN_RE.test(said) || reader.names(words);
+  return UNDO_THAT_RE.test(said) || UNKNOWN_RE.test(said) || reader.names(words);
 }
 
 /** "Now sepia", "make it warmer" and a bare "warmer" ask for something new; "the exposure" and "sepia" are names. */

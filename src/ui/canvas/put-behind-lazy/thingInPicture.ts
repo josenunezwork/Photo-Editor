@@ -78,12 +78,16 @@ export async function findSubjectInPicture(picture: PressedPicture, pressed: Pre
       return outline?.hasHardOutline(subject, width, height) ? outline.fitHardCutoutEdge(subject, picture.read(edge)) : subject;
     },
     // Without the last look a lamp before a plain wall is no subject, a shoe loses its white sole and a dog keeps sand behind its back.
-    // Not for a pressed one, which may be a patch of the wall, nor for a person, whose hair is read better from the photo itself (`readEdge`).
-    ...(pressed ? {} : { finish: async (_source, subject, finishing) => {
+    // For a pressed one, run it only when the clicked candidate is already a bounded non-person object, and never let it swap away from the pressed spot.
+    finish: async (_source, subject, finishing) => {
       if (subject?.person) return subject;
+      const pressAt = pressed ? Math.max(0, Math.min(height - 1, Math.floor(pressed.y))) * width + Math.max(0, Math.min(width - 1, Math.floor(pressed.x))) : -1;
+      if (pressed && (!subject || subject.alpha[pressAt]! < 128 || reachesSides(subject.alpha, width, height, 2, 128))) return subject;
       const { finishSubject } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
-      return finishSubject(subject, width, height, { preview: () => sample(1500), full: () => sample(edge), refine: (seed, grid) => picture.refine(seed, grid, finishing) }, finishing);
-    } } satisfies Pick<Parameters<typeof createSubjectSelection>[0], 'finish'>),
+      const finished = await finishSubject(subject, width, height, { preview: () => sample(1500), full: () => sample(edge), refine: (seed, grid) => picture.refine(seed, grid, finishing) }, finishing);
+      if (pressed && subject && (!finished || finished.alpha[pressAt]! < 128 || reachesSides(finished.alpha, width, height, 2, 128))) return subject;
+      return finished;
+    },
     publish: (_source, selection) => { found = selection; return true; },
     // Nothing found is no refusal here: the press is looked at by itself next.
     notify: () => undefined,
@@ -137,13 +141,13 @@ function partAt({ data, height, width }: Pick<Selection, 'data' | 'height' | 'wi
 const strideOf = (pixels: number): number => (pixels > LARGE ? Math.ceil(Math.sqrt(pixels / 1_000_000)) : 1);
 
 /** Colours alone mark a shaded wall only in part, and end just short of the photo's edge. */
-export function reachesSides(part: Float32Array, width: number, height: number, sides: number): boolean {
+export function reachesSides(part: Float32Array | Uint8Array, width: number, height: number, sides: number, min = 0.5): boolean {
   const margin = Math.ceil(Math.max(width, height) * 0.02);
   const stride = strideOf(part.length);
   let top = false, bottom = false, left = false, right = false;
   for (let y = 0; y < height; y += stride) {
     for (let x = 0; x < width; x += stride) {
-      if (part[y * width + x]! < 0.5) continue;
+      if (part[y * width + x]! < min) continue;
       top ||= y < margin; bottom ||= y >= height - margin; left ||= x < margin; right ||= x >= width - margin;
     }
   }

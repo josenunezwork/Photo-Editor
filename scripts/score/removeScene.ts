@@ -19,7 +19,7 @@ export type ThingName = keyof typeof SCENE_THINGS | 'sign';
 
 /** What to put where. `at` is the middle, in shares of the photo; `share` how much of the photo the thing hides. */
 export interface RemoveCase {
-  readonly half: 'work' | 'count' | 'careless-work' | 'careless-count' | 'careless-new' | 'sealed' | 'careless-sealed';
+  readonly half: 'work' | 'count' | 'careless-work' | 'careless-count' | 'careless-new' | 'sealed' | 'careless-sealed' | 'rough-sealed';
   readonly photo: string;
   readonly ground: string;
   readonly at: readonly [number, number];
@@ -33,6 +33,11 @@ export interface RemoveCase {
   readonly large?: boolean;
   /** What a careless mark leaves out: the shadow, a side of the thing (the handle of a cup), or the rim at its lower right. */
   readonly leaves?: 'shadow' | 'side' | 'rim';
+  /** The shadow is redder than its ground, or falls to the left. */
+  readonly warm?: boolean;
+  readonly toLeft?: boolean;
+  /** Another thing close by, which has to stay. */
+  readonly beside?: { readonly thing: keyof typeof SCENE_THINGS; readonly at: readonly [number, number]; readonly share: number; readonly shadow?: boolean };
 }
 
 /** The damaged photo beside the photo as it was, how much of every pixel the thing hides or tints, and the way along a line. */
@@ -42,6 +47,8 @@ export interface Scene {
   readonly mark: Float32Array;
   /** Whether a careless mark leaves this place out. */
   readonly leftOut?: (x: number, y: number) => boolean;
+  /** How much of every pixel the thing beside it hides. */
+  readonly kept?: Float32Array;
   readonly box: Box;
   readonly way: readonly HandPoint[];
   /** Radius of a brush that covers the damage, for spots and lines. */
@@ -133,6 +140,9 @@ function sample({ width, height, data }: Cutout, x: number, y: number, by: numbe
   }
 }
 
+/** A warm shadow keeps more of its red and less of its blue. */
+const WARM = [0.88, 1, 1.08] as const;
+
 async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
   const { width, height } = truth, thing = await cutoutOf(one.thing as ThingName), data = truth.data.slice(), mark = new Float32Array(width * height);
   const by = Math.sqrt((one.share ?? 0.02) * width * height / (thing.width * thing.height * thing.solid)), w = thing.width * by, h = thing.height * by;
@@ -148,7 +158,7 @@ async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
     let dark = 0;
     if (one.shadow) {
       // Light from the upper left: a soft pool to the right of the foot, and a dark line where it touches the ground.
-      const u = (x - (left + w * 0.66)) / (w * 0.72), v = (y - foot) / (h * 0.09 + w * 0.05);
+      const u = ((one.toLeft ? 2 * left + w - x : x) - (left + w * 0.66)) / (w * 0.72), v = (y - foot) / (h * 0.09 + w * 0.05);
       const v2 = (y - foot) / Math.max(3, h * 0.025), u2 = (x - (left + w * 0.45)) / (w * 0.42);
       dark = Math.max(0.42 * ramp(1.05 - Math.hypot(u, v)), 0.6 * ramp(1 - Math.hypot(u2, v2)));
     } else if (one.thing === 'sign') {
@@ -158,7 +168,7 @@ async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
     sample(thing, (x - left) / by, (y - top) / by, 1 / by, px);
     const a = px[3]!, p = y * width + x;
     if (a <= 0 && dark <= 0.004) continue;
-    for (let c = 0; c < 3; c += 1) data[p * 4 + c] = toByteFast(LINEAR[truth.data[p * 4 + c]!]! * (1 - dark) * (1 - a) + px[c]! * gain);
+    for (let c = 0; c < 3; c += 1) data[p * 4 + c] = toByteFast(LINEAR[truth.data[p * 4 + c]!]! * (1 - dark * (one.warm ? WARM[c]! : 1)) * (1 - a) + px[c]! * gain);
     mark[p] = Math.max(a, dark);
   }
   return { truth, damaged: { width, height, data }, mark, ...(one.leaves ? { leftOut } : {}), box, way: [], radius: 0 };
@@ -225,7 +235,11 @@ export async function sceneOf(one: RemoveCase, seed: number): Promise<Scene> {
       const tall = (one.share ?? 0.05) * height, words = one.words ?? 'SALE', isDate = /^\d/u.test(words), color = isDate ? [0.95, 0.35, 0.05] : seed % 2 === 0 ? [0.03, 0.03, 0.04] : [0.55, 0.05, 0.04];
       return withLines(truth, writing(words, x - (words.length * 6 - 2) * tall / 12, y - tall / 2, tall), tall * (isDate ? 0.05 : 0.075), (_, c) => color[c]!, () => 0.96);
     }
-    default: return withThing(truth, one);
+    default: {
+      if (!one.beside) return withThing(truth, one);
+      const neighbor = await withThing(truth, { half: one.half, photo: one.photo, ground: one.ground, ...one.beside });
+      return { ...await withThing(neighbor.damaged, one), kept: neighbor.mark };
+    }
   }
 }
 

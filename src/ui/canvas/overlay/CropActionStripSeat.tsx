@@ -138,7 +138,8 @@ export function CropActionStripSeat({
             = await Promise.all([import('@/tools/sureStraighten'), import('@/tools/surePerspective'), import('@/tools/printOnBed')]);
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
           const look = <Found,>(edge: number, find: (sample: ReadbackPixels) => Found | null) => proposeStraightenForDocument(source, shown => {
-            const sample = compositorRef.current?.captureCompositeSample(shown, edge);
+            // Above 6x shrink (12-24 MP photos), single-tap readback aliases thin horizons and posts; average down instead.
+            const sample = compositorRef.current?.captureCompositeSample(shown, edge, Math.max(shown.width, shown.height) > edge * 6);
             dirtyRef.current = true;
             return sample ? find(sample) : null;
           });

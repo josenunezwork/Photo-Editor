@@ -62,6 +62,17 @@ function sofSampling(bytes: Uint8Array): { marker: number; sampling: number[] } 
   return { marker, sampling: Array.from({ length: components }, (_, index) => payload[7 + index * 3]!) };
 }
 
+/** 8-bit chroma quantization table (DQT id 1) in zigzag order. */
+function chromaDqt(bytes: Uint8Array): Uint8Array {
+  for (const [marker, payload] of segments(bytes)) {
+    if (marker !== 0xdb) continue;
+    for (let at = 0; at + 65 <= payload.length; at += 65) {
+      if (payload[at] === 1) return payload.subarray(at + 1, at + 65);
+    }
+  }
+  throw new Error('missing chroma DQT');
+}
+
 /** Max and mean absolute error per RGB channel of a decoded JPEG against the source. */
 function errorVs(source: Uint8Array, jpegBytes: Uint8Array) {
   const decoded = decodeJpeg(jpegBytes, { useTArray: true, formatAsRGBA: true });
@@ -114,10 +125,21 @@ describe('JPEG export through the pinned module', () => {
     const letters = { ...soft, data: soft.data.slice() };
     for (let i = 0; i < 160 * 120; i++) if (i % 5 === 0 && i > 160 * 60) letters.data.set([210, 0, 20, 255], i * 4);
     const redLeft = (jpeg: Uint8Array) => { const { data } = decodeJpeg(jpeg, { useTArray: true }); const at = (100 * 160 + 80) * 4; return data[at]! - data[at + 1]!; };
-    expect(sofSampling(await bytesOf(await exportJpeg(soft, 0.82))).sampling).toEqual([0x22, 0x11, 0x11]);
+    const halved = await bytesOf(await exportJpeg(soft, 0.82));
+    expect(sofSampling(halved).sampling).toEqual([0x22, 0x11, 0x11]);
     const kept = await bytesOf(await exportJpeg(letters, 0.82));
     expect(sofSampling(kept).sampling).toEqual([0x11, 0x11, 0x11]);
     expect(redLeft(kept)).toBeGreaterThan(150);
+    // Where full color is kept below 90, fine chroma steps stay tighter relative to DC than 4:2:0's table.
+    const ratio = (jpeg: Uint8Array) => { const q = chromaDqt(jpeg); return q[63]! / q[0]!; };
+    expect(ratio(halved)).toBeGreaterThan(10);
+    expect(ratio(kept)).toBeLessThan(8.5);
+    // Chroma steps must not coarsen across the 88 -> 89 -> 90 boundary on full-color images.
+    const [dqt88, dqt89, dqt90] = await Promise.all([0.88, 0.89, 0.9].map(async (q) => chromaDqt(await bytesOf(await exportJpeg(letters, q)))));
+    for (let i = 0; i < 64; i++) {
+      expect(dqt89![i]!).toBeLessThanOrEqual(dqt88![i]!);
+      expect(dqt90![i]!).toBeLessThanOrEqual(dqt89![i]!);
+    }
   });
 
   it('writes the same metadata segments as the jpeg-js path (density, author, sRGB profile)', async () => {

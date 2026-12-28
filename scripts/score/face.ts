@@ -26,7 +26,7 @@ import { assertAllowedPath, saveHandImage } from '../hand/io';
 import { ports } from '../hand/ports';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { loadJpegWasmEncoder, jpegWasmMode } from '../marketplaceBatch/jpegWasmEncoder';
-import { FACE_CASES, FACES, FRESH_FACE_CASES, SEALED_FACE_CASES, type FaceCase } from './faceCases';
+import { FACE_CASES, FACES, FRESH_FACE_CASES, ROUND4_FACE_CASES, SEALED_FACE_CASES, type FaceCase } from './faceCases';
 import { complaintOf, measureFace, type FaceMetrics } from './faceMeasure';
 import { faceSceneOf, type FaceScene, type PixelBox } from './faceScene';
 
@@ -349,7 +349,7 @@ function report(outcomes: readonly FaceOutcome[]): void {
     wrong: count(list, 'wrong'),
     stopped: count(list, 'stopped'),
   });
-  const halves = Object.fromEntries((['work', 'count', 'fresh', 'sealed'] as const).filter((h) => reScored.some((o) => o.case.half === h)).map((h) => [h, line(reScored.filter((o) => o.case.half === h))]));
+  const halves = Object.fromEntries((['work', 'count', 'fresh', 'sealed', 'round4'] as const).filter((h) => reScored.some((o) => o.case.half === h)).map((h) => [h, line(reScored.filter((o) => o.case.half === h))]));
   console.log(JSON.stringify({ area: 'touching up a face', ...line(reScored), ...halves }));
 }
 
@@ -360,8 +360,8 @@ async function main(): Promise<void> {
   }
   const onlyIndices = only && /^\d+(?:,\d+)*$/u.test(only) ? new Set(only.split(',').map(Number)) : null;
   const onlyRegex = only && !onlyIndices ? new RegExp(only, 'u') : null;
-  const chosen = [...FACE_CASES, ...FRESH_FACE_CASES, ...SEALED_FACE_CASES].map((one, index) => ({ one, index }))
-    .filter(({ one, index }) => (half ? one.half === half : one.half !== 'fresh' && one.half !== 'sealed')
+  const chosen = [...FACE_CASES, ...FRESH_FACE_CASES, ...SEALED_FACE_CASES, ...ROUND4_FACE_CASES].map((one, index) => ({ one, index }))
+    .filter(({ one, index }) => (half ? one.half === half : one.half !== 'fresh' && one.half !== 'sealed' && one.half !== 'round4')
       && (!onlyIndices || onlyIndices.has(index))
       && (!onlyRegex || onlyRegex.test(`${one.id} ${one.kind} ${one.tool} ${one.photo}`)));
   if (pictures) mkdirSync(pictures, { recursive: true });

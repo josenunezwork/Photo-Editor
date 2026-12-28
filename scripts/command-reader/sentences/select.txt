@@ -543,6 +543,41 @@ swap the scenery
 make the background behind the shoe light gray
 put the Paris photo of mine behind me
 change the brown wall behind the baby to white
+use another photo as the background
+use one of my photos as the background
+put another picture behind the person
+replace the background with a photo from my computer
+swap the background with my own photo
+use a different image for the background
+put this photo behind the product
+use my other open tab as the background
+place me in front of my holiday picture
+set another photo as the backdrop
+change the background to another picture I opened
+put my table picture behind the mug
+use a photo of mine behind the dog
+swap what is behind us for another picture
+replace the backdrop with my own image
+put the subject in front of another photo
+use the other open photo as the background
+take my second photo and put it behind the object
+set my own landscape picture as the background
+use a picture from disk as the backdrop
+put another shot of mine behind the vase
+switch the background to my forest photo
+replace what is behind her with my other photo
+I want another photo behind the backpack
+could you use my other photo as the background
+can you put this picture behind me instead
+please swap the background for one of my own photos
+put a photo I already have behind this thing
+use the photo in the other tab as the backdrop
+place the person in front of another picture of mine
+replace the background with my own photograph
+swap the backdrop for the other picture I have open
+put my kitchen photo behind the bottle
+use another pic as the background
+put this image behind the subject please
 
 # editor.select.reselect
 reselect

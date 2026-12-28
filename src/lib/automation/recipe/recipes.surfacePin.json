@@ -14917,12 +14917,21 @@
             "name": "background",
             "options": [
               "color",
-              "transparent"
+              "transparent",
+              "photo"
             ]
           },
           {
             "kind": "color",
             "name": "color",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1000,
+            "min": 1,
+            "name": "photo",
             "optional": true
           }
         ],

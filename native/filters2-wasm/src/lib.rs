@@ -9,6 +9,7 @@
 //! - `dehaze_rgba`            = `dehaze` (src/lib/pixelOps/dehaze.ts), within 1/255.
 //! - `canny_rgba`             = `canny` (src/lib/pixelOps/canny.ts), bit-identical.
 //! - `photo_denoise_rgba`     = `denoiseStrip` (src/lib/pixelOps/photoDenoise.ts), within 1/255.
+//! - `photo_bm3d_rgba`        = `bm3dStrip` (src/lib/pixelOps/photoDenoise.ts), within 1/255.
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes (16-byte aligned), copies inputs in, calls
 //! the op, reads the output buffer, frees buffers, and drops/rebuilds the instance whenever linear memory grows
@@ -3165,9 +3166,9 @@ pub extern "C" fn photo_denoise_rgba(
     let out = unsafe { core::slice::from_raw_parts_mut(dst, w * rows * 4) };
     let table = unsafe { core::slice::from_raw_parts(table, DENOISE_SETTINGS + 5) };
     let done = if data.chunks_exact(4).any(|p| p[3] == 0) {
-        photo_denoise::<true>(data, w, h, from, rows, out, patch_radius as usize, search_radius as usize, table)
+        photo_denoise::<true>(data, w, h, from, rows, out, patch_radius as usize, search_radius as usize, table, false)
     } else {
-        photo_denoise::<false>(data, w, h, from, rows, out, patch_radius as usize, search_radius as usize, table)
+        photo_denoise::<false>(data, w, h, from, rows, out, patch_radius as usize, search_radius as usize, table, false)
     };
     if done.is_some() { 0 } else { 1 }
 }
@@ -3220,7 +3221,7 @@ unsafe fn denoise_box(col: *const i32, side: usize) -> v128 {
 
 #[allow(clippy::too_many_arguments)]
 fn photo_denoise<const HIDDEN: bool>(
-    data: &[u8], w: usize, h: usize, from: usize, rows: usize, out: &mut [u8], patch: usize, search: usize, table: &[f32],
+    data: &[u8], w: usize, h: usize, from: usize, rows: usize, out: &mut [u8], patch: usize, search: usize, table: &[f32], chroma_only: bool,
 ) -> Option<()> {
     let pad = patch + search;
     let (pw, ph) = (w + 2 * pad + DENOISE_SPARE, rows + 2 * pad);
@@ -3323,11 +3324,9 @@ fn photo_denoise<const HIDDEN: bool>(
                             let half = f32x4_mul(left, left);
                             f32x4_mul(half, half)
                         };
-                        let mut wy = far(dy, dc, cross_y, share_y, fall_y);
                         let mut wc = far(dc, dy, cross_c, share_c, fall_c);
+                        let solid = if HIDDEN { i32x4_load_extend_i16x4(q[3].add(x)) } else { zero };
                         if HIDDEN {
-                            let solid = i32x4_load_extend_i16x4(q[3].add(x));
-                            wy = v128_and(wy, solid);
                             wc = v128_and(wc, solid);
                         }
                         let value = |c: usize| f32x4_convert_i32x4(i32x4_load_extend_i16x4(q[c].add(x)));
@@ -3335,8 +3334,14 @@ fn photo_denoise<const HIDDEN: bool>(
                             let at = acc.add(slot * DENOISE_TILE + x) as *mut v128;
                             v128_store(at, f32x4_add(v128_load(at), v));
                         };
-                        add(0, wy);
-                        add(1, f32x4_mul(wy, value(0)));
+                        if !chroma_only {
+                            let mut wy = far(dy, dc, cross_y, share_y, fall_y);
+                            if HIDDEN {
+                                wy = v128_and(wy, solid);
+                            }
+                            add(0, wy);
+                            add(1, f32x4_mul(wy, value(0)));
+                        }
                         add(2, wc);
                         add(3, f32x4_mul(wc, value(1)));
                         add(4, f32x4_mul(wc, value(2)));
@@ -3364,12 +3369,688 @@ fn photo_denoise<const HIDDEN: bool>(
                         now
                     }
                 };
-                let (ny, no, ng) = (mix(r + 2.0 * g + b, 1, 0), mix(r - b, 3, 2), mix(2.0 * g - r - b, 4, 2));
+                let (ny, no, ng) = (
+                    if chroma_only { r + 2.0 * g + b } else { mix(r + 2.0 * g + b, 1, 0) },
+                    mix(r - b, 3, 2),
+                    mix(2.0 * g - r - b, 4, 2),
+                );
                 let byte = |v: f32| (v + 0.5).floor().clamp(0.0, 255.0) as u8;
                 out[d] = byte((ny - ng) * 0.25 + no * 0.5);
                 out[d + 1] = byte((ny + ng) * 0.25);
                 out[d + 2] = byte((ny - ng) * 0.25 - no * 0.5);
             }
+        }
+    }
+    Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Heavy-grain collaborative denoising (2-step 8x8 DCT + WHT BM3D on luma, fused with 2-pass NLM chroma)
+
+/// Bayer-demosaiced + JPEG normalized 2D 8x8 DCT noise std-dev multipliers (sqrt-blended, AC unit variance).
+const BM3D_PSD_Y: [f32; 64] = [
+    1.564652, 1.411748, 1.332143, 1.240154, 1.136776, 1.005044, 0.919942, 0.884644,
+    1.411748, 1.355849, 1.279886, 1.195326, 1.087686, 0.982147, 0.894872, 0.858541,
+    1.335555, 1.294028, 1.229094, 1.144753, 1.049354, 0.949161, 0.874296, 0.820609,
+    1.254745, 1.206694, 1.144753, 1.070823, 0.986769, 0.919942, 0.837079, 0.774986,
+    1.128743, 1.083495, 1.036265, 0.977504, 0.904982, 0.853225, 0.732744, 0.667777,
+    1.000507, 0.982147, 0.944356, 0.884644, 0.837079, 0.713870, 0.476971, 0.426612,
+    0.924874, 0.894872, 0.884644, 0.837079, 0.707468, 0.426612, 0.286182, 0.238485,
+    0.889773, 0.894872, 0.853225, 0.774986, 0.588052, 0.404720, 0.238485, 0.238485,
+];
+
+/// Smooth 6x6 aggregation window for center-6x6 reference-block accumulation.
+const BM3D_WIN6: [f32; 36] = [
+    0.0625, 0.1825, 0.2425, 0.2425, 0.1825, 0.0625,
+    0.1825, 0.5329, 0.7081, 0.7081, 0.5329, 0.1825,
+    0.2425, 0.7081, 0.9409, 0.9409, 0.7081, 0.2425,
+    0.2425, 0.7081, 0.9409, 0.9409, 0.7081, 0.2425,
+    0.1825, 0.5329, 0.7081, 0.7081, 0.5329, 0.1825,
+    0.0625, 0.1825, 0.2425, 0.2425, 0.1825, 0.0625,
+];
+
+const BM3D_C1: f32 = 0.49039264; // cos(pi/16) * 0.5
+const BM3D_S1: f32 = 0.09754516; // sin(pi/16) * 0.5
+const BM3D_C2: f32 = 0.46193977; // cos(2*pi/16) * 0.5
+const BM3D_S2: f32 = 0.19134172; // sin(2*pi/16) * 0.5
+const BM3D_C3: f32 = 0.41573481; // cos(3*pi/16) * 0.5
+const BM3D_S3: f32 = 0.27778512; // sin(3*pi/16) * 0.5
+const BM3D_ISQRT8: f32 = 0.35355339; // 1 / sqrt(8)
+const BM3D_MAX_G: usize = 16;
+const BM3D_MAX_POOL: usize = 64;
+const BM3D_SX: isize = 10;
+
+/// Transposes a 4x4 block of f32x4 vectors in place.
+#[inline(never)]
+fn transpose_4x4(r0: v128, r1: v128, r2: v128, r3: v128) -> (v128, v128, v128, v128) {
+    let t0 = i32x4_shuffle::<0, 4, 1, 5>(r0, r1);
+    let t1 = i32x4_shuffle::<2, 6, 3, 7>(r0, r1);
+    let t2 = i32x4_shuffle::<0, 4, 1, 5>(r2, r3);
+    let t3 = i32x4_shuffle::<2, 6, 3, 7>(r2, r3);
+    (
+        i32x4_shuffle::<0, 1, 4, 5>(t0, t2),
+        i32x4_shuffle::<2, 3, 6, 7>(t0, t2),
+        i32x4_shuffle::<0, 1, 4, 5>(t1, t3),
+        i32x4_shuffle::<2, 3, 6, 7>(t1, t3),
+    )
+}
+
+/// 1D forward orthonormal 8-point DCT on 4 parallel lanes (v0..v7 are 8 rows of 4 elements).
+#[inline(never)]
+fn dct1d_fwd_4(v: [v128; 8]) -> [v128; 8] {
+    let s07 = f32x4_add(v[0], v[7]);
+    let d07 = f32x4_sub(v[0], v[7]);
+    let s16 = f32x4_add(v[1], v[6]);
+    let d16 = f32x4_sub(v[1], v[6]);
+    let s25 = f32x4_add(v[2], v[5]);
+    let d25 = f32x4_sub(v[2], v[5]);
+    let s34 = f32x4_add(v[3], v[4]);
+    let d34 = f32x4_sub(v[3], v[4]);
+
+    let e0 = f32x4_add(s07, s34);
+    let e1 = f32x4_add(s16, s25);
+    let e2 = f32x4_sub(s07, s34);
+    let e3 = f32x4_sub(s16, s25);
+
+    let is8 = f32x4_splat(BM3D_ISQRT8);
+    let c1 = f32x4_splat(BM3D_C1);
+    let s1 = f32x4_splat(BM3D_S1);
+    let c2 = f32x4_splat(BM3D_C2);
+    let s2 = f32x4_splat(BM3D_S2);
+    let c3 = f32x4_splat(BM3D_C3);
+    let s3 = f32x4_splat(BM3D_S3);
+
+    [
+        f32x4_mul(f32x4_add(e0, e1), is8),
+        f32x4_add(f32x4_add(f32x4_mul(d07, c1), f32x4_mul(d16, c3)), f32x4_add(f32x4_mul(d25, s3), f32x4_mul(d34, s1))),
+        f32x4_add(f32x4_mul(e2, c2), f32x4_mul(e3, s2)),
+        f32x4_sub(f32x4_sub(f32x4_mul(d07, c3), f32x4_mul(d16, s1)), f32x4_add(f32x4_mul(d25, c1), f32x4_mul(d34, s3))),
+        f32x4_mul(f32x4_sub(e0, e1), is8),
+        f32x4_add(f32x4_sub(f32x4_mul(d07, s3), f32x4_mul(d16, c1)), f32x4_add(f32x4_mul(d25, s1), f32x4_mul(d34, c3))),
+        f32x4_sub(f32x4_mul(e2, s2), f32x4_mul(e3, c2)),
+        f32x4_sub(f32x4_sub(f32x4_mul(d07, s1), f32x4_mul(d16, s3)), f32x4_sub(f32x4_mul(d34, c1), f32x4_mul(d25, c3))),
+    ]
+}
+
+/// 1D inverse orthonormal 8-point DCT on 4 parallel lanes.
+#[inline(never)]
+fn dct1d_inv_4(y: [v128; 8]) -> [v128; 8] {
+    let is8 = f32x4_splat(BM3D_ISQRT8);
+    let c1 = f32x4_splat(BM3D_C1);
+    let s1 = f32x4_splat(BM3D_S1);
+    let c2 = f32x4_splat(BM3D_C2);
+    let s2 = f32x4_splat(BM3D_S2);
+    let c3 = f32x4_splat(BM3D_C3);
+    let s3 = f32x4_splat(BM3D_S3);
+
+    let e0 = f32x4_mul(f32x4_add(y[0], y[4]), is8);
+    let e1 = f32x4_mul(f32x4_sub(y[0], y[4]), is8);
+    let e2 = f32x4_add(f32x4_mul(y[2], c2), f32x4_mul(y[6], s2));
+    let e3 = f32x4_sub(f32x4_mul(y[2], s2), f32x4_mul(y[6], c2));
+    let s07 = f32x4_add(e0, e2);
+    let s34 = f32x4_sub(e0, e2);
+    let s16 = f32x4_add(e1, e3);
+    let s25 = f32x4_sub(e1, e3);
+
+    let d07 = f32x4_add(f32x4_add(f32x4_mul(y[1], c1), f32x4_mul(y[3], c3)), f32x4_add(f32x4_mul(y[5], s3), f32x4_mul(y[7], s1)));
+    let d16 = f32x4_sub(f32x4_sub(f32x4_mul(y[1], c3), f32x4_mul(y[3], s1)), f32x4_add(f32x4_mul(y[5], c1), f32x4_mul(y[7], s3)));
+    let d25 = f32x4_add(f32x4_sub(f32x4_mul(y[1], s3), f32x4_mul(y[3], c1)), f32x4_add(f32x4_mul(y[5], s1), f32x4_mul(y[7], c3)));
+    let d34 = f32x4_sub(f32x4_sub(f32x4_mul(y[1], s1), f32x4_mul(y[3], s3)), f32x4_sub(f32x4_mul(y[7], c1), f32x4_mul(y[5], c3)));
+
+    [
+        f32x4_add(s07, d07),
+        f32x4_add(s16, d16),
+        f32x4_add(s25, d25),
+        f32x4_add(s34, d34),
+        f32x4_sub(s34, d34),
+        f32x4_sub(s25, d25),
+        f32x4_sub(s16, d16),
+        f32x4_sub(s07, d07),
+    ]
+}
+
+/// Shared 2D 8x8 DCT core (forward when `inv == false`, inverse when `inv == true`) to keep WASM size compact.
+#[inline(never)]
+unsafe fn bm3d_dct2d_core(lo: [v128; 8], hi: [v128; 8], inv: bool, dst: *mut f32) {
+    let cl = if inv { dct1d_inv_4(lo) } else { dct1d_fwd_4(lo) };
+    let ch = if inv { dct1d_inv_4(hi) } else { dct1d_fwd_4(hi) };
+    let (a0, a1, a2, a3) = transpose_4x4(cl[0], cl[1], cl[2], cl[3]);
+    let (b0, b1, b2, b3) = transpose_4x4(ch[0], ch[1], ch[2], ch[3]);
+    let (c0, c1, c2, c3) = transpose_4x4(cl[4], cl[5], cl[6], cl[7]);
+    let (d0, d1, d2, d3) = transpose_4x4(ch[4], ch[5], ch[6], ch[7]);
+    let rt_in = [a0, a1, a2, a3, b0, b1, b2, b3];
+    let rb_in = [c0, c1, c2, c3, d0, d1, d2, d3];
+    let rt = if inv { dct1d_inv_4(rt_in) } else { dct1d_fwd_4(rt_in) };
+    let rb = if inv { dct1d_inv_4(rb_in) } else { dct1d_fwd_4(rb_in) };
+    let (o0, o1, o2, o3) = transpose_4x4(rt[0], rt[1], rt[2], rt[3]);
+    let (o4, o5, o6, o7) = transpose_4x4(rt[4], rt[5], rt[6], rt[7]);
+    let (p0, p1, p2, p3) = transpose_4x4(rb[0], rb[1], rb[2], rb[3]);
+    let (p4, p5, p6, p7) = transpose_4x4(rb[4], rb[5], rb[6], rb[7]);
+    let rows_lo = [o0, o1, o2, o3, p0, p1, p2, p3];
+    let rows_hi = [o4, o5, o6, o7, p4, p5, p6, p7];
+    for r in 0..8 {
+        v128_store(dst.add(r * 8) as *mut v128, rows_lo[r]);
+        v128_store(dst.add(r * 8 + 4) as *mut v128, rows_hi[r]);
+    }
+}
+
+/// Forward 2D 8x8 DCT directly from an i16 plane at `(px, py)` into `dst[0..64]`.
+#[inline(never)]
+unsafe fn bm3d_dct2d_fwd_from_i16(plane: *const i16, pw: usize, px: usize, py: usize, dst: *mut f32) {
+    let mut lo = [f32x4_splat(0.0); 8];
+    let mut hi = [f32x4_splat(0.0); 8];
+    for r in 0..8 {
+        let row = v128_load(plane.add((py + r) * pw + px) as *const v128);
+        lo[r] = f32x4_convert_i32x4(i32x4_extend_low_i16x8(row));
+        hi[r] = f32x4_convert_i32x4(i32x4_extend_high_i16x8(row));
+    }
+    bm3d_dct2d_core(lo, hi, false, dst);
+}
+
+/// Inverse 2D 8x8 DCT from `src[0..64]` into `dst[0..64]`.
+#[inline(never)]
+unsafe fn bm3d_dct2d_inv(src: *const f32, dst: *mut f32) {
+    let mut lo = [f32x4_splat(0.0); 8];
+    let mut hi = [f32x4_splat(0.0); 8];
+    for r in 0..8 {
+        lo[r] = v128_load(src.add(r * 8) as *const v128);
+        hi[r] = v128_load(src.add(r * 8 + 4) as *const v128);
+    }
+    bm3d_dct2d_core(lo, hi, true, dst);
+}
+
+/// In-place orthonormal 1D Walsh-Hadamard transform of length `k_len` (power of 2 <= 16) across all 64 coefficients.
+#[inline(never)]
+unsafe fn bm3d_wht_1d(buf: *mut f32, k_len: usize) {
+    if k_len <= 1 {
+        return;
+    }
+    let scale = f32x4_splat(1.0 / (k_len as f32).sqrt());
+    let mut h = 1usize;
+    while h < k_len {
+        let mut i = 0usize;
+        while i < k_len {
+            for j in i..i + h {
+                let pa = buf.add(j * 64);
+                let pb = buf.add((j + h) * 64);
+                let mut c = 0usize;
+                while c < 64 {
+                    let a = v128_load(pa.add(c) as *const v128);
+                    let b = v128_load(pb.add(c) as *const v128);
+                    v128_store(pa.add(c) as *mut v128, f32x4_add(a, b));
+                    v128_store(pb.add(c) as *mut v128, f32x4_sub(a, b));
+                    c += 4;
+                }
+            }
+            i += h << 1;
+        }
+        h <<= 1;
+    }
+    let total = k_len * 64;
+    let mut idx = 0usize;
+    while idx < total {
+        let p = buf.add(idx) as *mut v128;
+        v128_store(p, f32x4_mul(v128_load(p), scale));
+        idx += 4;
+    }
+}
+
+/// Exact integer 8x8 patch matching on i16 Y plane (`Y = R + 2G + B`), mutual Chebyshev sep >= 2.
+#[inline(never)]
+unsafe fn bm3d_find_matches(
+    plane: *const i16, pw: usize, ph: usize, rx: usize, ry: usize, sx: isize, sy: isize, tau_ssd: i32,
+    match_x: &mut [usize; BM3D_MAX_G], match_y: &mut [usize; BM3D_MAX_G],
+) -> usize {
+    let ref_rows = [
+        v128_load(plane.add(ry * pw + rx) as *const v128),
+        v128_load(plane.add((ry + 1) * pw + rx) as *const v128),
+        v128_load(plane.add((ry + 2) * pw + rx) as *const v128),
+        v128_load(plane.add((ry + 3) * pw + rx) as *const v128),
+        v128_load(plane.add((ry + 4) * pw + rx) as *const v128),
+        v128_load(plane.add((ry + 5) * pw + rx) as *const v128),
+        v128_load(plane.add((ry + 6) * pw + rx) as *const v128),
+        v128_load(plane.add((ry + 7) * pw + rx) as *const v128),
+    ];
+
+    let mut pool_x = [0usize; BM3D_MAX_POOL];
+    let mut pool_y = [0usize; BM3D_MAX_POOL];
+    let mut pool_d = [0i32; BM3D_MAX_POOL];
+    let mut p_count = 0usize;
+    let mut worst_idx = 0usize;
+    let mut worst_d = 0i32;
+
+    // `pw = w + 2 * pad_x + 8` includes 8 trailing SIMD-overrun columns; exclude them so right-edge search matches left edge.
+    let max_x = (pw - 16) as isize;
+    let max_y = (ph - 8) as isize;
+    let rxi = rx as isize;
+    let ryi = ry as isize;
+
+    for dy in -sy..=sy {
+        let cyi = ryi + dy;
+        if cyi < 0 || cyi > max_y {
+            continue;
+        }
+        let cy = cyi as usize;
+        let ady = dy.abs();
+        let row_base = cy * pw;
+        for dx in -sx..=sx {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let adx = dx.abs();
+            if adx < 2 && ady < 2 {
+                continue;
+            }
+            let cxi = rxi + dx;
+            if cxi < 0 || cxi > max_x {
+                continue;
+            }
+            let cx = cxi as usize;
+            let limit = if p_count == BM3D_MAX_POOL { worst_d } else { tau_ssd };
+            let p = plane.add(row_base + cx);
+            let d0 = i16x8_sub(ref_rows[0], v128_load(p as *const v128));
+            let d1 = i16x8_sub(ref_rows[1], v128_load(p.add(pw) as *const v128));
+            let d2 = i16x8_sub(ref_rows[2], v128_load(p.add(2 * pw) as *const v128));
+            let d3 = i16x8_sub(ref_rows[3], v128_load(p.add(3 * pw) as *const v128));
+            let mut acc = i32x4_add(
+                i32x4_add(i32x4_dot_i16x8(d0, d0), i32x4_dot_i16x8(d1, d1)),
+                i32x4_add(i32x4_dot_i16x8(d2, d2), i32x4_dot_i16x8(d3, d3)),
+            );
+            let s_hi = i32x4_extract_lane::<0>(acc)
+                + i32x4_extract_lane::<1>(acc)
+                + i32x4_extract_lane::<2>(acc)
+                + i32x4_extract_lane::<3>(acc);
+            if s_hi >= limit {
+                continue;
+            }
+            let d4 = i16x8_sub(ref_rows[4], v128_load(p.add(4 * pw) as *const v128));
+            let d5 = i16x8_sub(ref_rows[5], v128_load(p.add(5 * pw) as *const v128));
+            let d6 = i16x8_sub(ref_rows[6], v128_load(p.add(6 * pw) as *const v128));
+            let d7 = i16x8_sub(ref_rows[7], v128_load(p.add(7 * pw) as *const v128));
+            acc = i32x4_add(
+                i32x4_add(i32x4_dot_i16x8(d4, d4), i32x4_dot_i16x8(d5, d5)),
+                i32x4_add(i32x4_dot_i16x8(d6, d6), i32x4_dot_i16x8(d7, d7)),
+            );
+            let ssd = s_hi
+                + i32x4_extract_lane::<0>(acc)
+                + i32x4_extract_lane::<1>(acc)
+                + i32x4_extract_lane::<2>(acc)
+                + i32x4_extract_lane::<3>(acc);
+            if ssd >= limit {
+                continue;
+            }
+            if p_count < BM3D_MAX_POOL {
+                pool_x[p_count] = cx;
+                pool_y[p_count] = cy;
+                pool_d[p_count] = ssd;
+                if ssd > worst_d {
+                    worst_d = ssd;
+                    worst_idx = p_count;
+                }
+                p_count += 1;
+            } else {
+                pool_x[worst_idx] = cx;
+                pool_y[worst_idx] = cy;
+                pool_d[worst_idx] = ssd;
+                worst_d = -1;
+                for k in 0..BM3D_MAX_POOL {
+                    if pool_d[k] > worst_d {
+                        worst_d = pool_d[k];
+                        worst_idx = k;
+                    }
+                }
+            }
+        }
+    }
+
+    for i in 1..p_count {
+        let (dx, dy, dd) = (pool_x[i], pool_y[i], pool_d[i]);
+        let mut j = i;
+        while j > 0 && pool_d[j - 1] > dd {
+            pool_x[j] = pool_x[j - 1];
+            pool_y[j] = pool_y[j - 1];
+            pool_d[j] = pool_d[j - 1];
+            j -= 1;
+        }
+        pool_x[j] = dx;
+        pool_y[j] = dy;
+        pool_d[j] = dd;
+    }
+
+    match_x[0] = rx;
+    match_y[0] = ry;
+    let mut count = 1usize;
+    for i in 0..p_count {
+        if count >= BM3D_MAX_G {
+            break;
+        }
+        let (cx, cy) = (pool_x[i], pool_y[i]);
+        let mut close = false;
+        for k in 1..count {
+            if cx.abs_diff(match_x[k]) < 2 && cy.abs_diff(match_y[k]) < 2 {
+                close = true;
+                break;
+            }
+        }
+        if !close {
+            match_x[count] = cx;
+            match_y[count] = cy;
+            count += 1;
+        }
+    }
+    let mut pow2 = 1usize;
+    while pow2 * 2 <= count {
+        pow2 *= 2;
+    }
+    pow2
+}
+
+/// Builds a padded i16 Y plane (`Y = R + 2G + B`) for BM3D with horizontal-only opaque fill so transparent pixels
+/// never leak RGB and never expand the vertical halo.
+#[inline(never)]
+fn bm3d_build_y_plane(
+    data: &[u8], w: usize, h: usize, from: usize, rows: usize, pad_y: usize, hidden: bool,
+) -> Option<(Vec<i16>, usize, usize)> {
+    let pad_x = 1usize;
+    let pw = w + 2 * pad_x + 8; // 8 spare shorts for unaligned i16x8 loads
+    let ph = rows + 2 * pad_y;
+    let mut plane = try_vec(pw * ph, 0i16)?;
+    for y in 0..ph {
+        let sy = (y + from).saturating_sub(pad_y).min(h - 1);
+        let row_off = y * pw;
+        if !hidden {
+            for x in 0..w {
+                let s = (sy * w + x) * 4;
+                plane[row_off + pad_x + x] = data[s] as i16 + 2 * data[s + 1] as i16 + data[s + 2] as i16;
+            }
+        } else {
+            let mut last_y: i16 = -1;
+            for x in 0..w {
+                let s = (sy * w + x) * 4;
+                if data[s + 3] != 0 {
+                    last_y = data[s] as i16 + 2 * data[s + 1] as i16 + data[s + 2] as i16;
+                    plane[row_off + pad_x + x] = last_y;
+                } else {
+                    plane[row_off + pad_x + x] = last_y;
+                }
+            }
+            if last_y < 0 {
+                for x in 0..w {
+                    plane[row_off + pad_x + x] = 512;
+                }
+            } else {
+                let mut next_y = last_y;
+                for x in (0..w).rev() {
+                    let v = plane[row_off + pad_x + x];
+                    if v < 0 {
+                        plane[row_off + pad_x + x] = next_y;
+                    } else {
+                        next_y = v;
+                    }
+                }
+            }
+        }
+        let left = plane[row_off + pad_x];
+        plane[row_off] = left;
+        let right = plane[row_off + pad_x + w - 1];
+        for x in w..pw - pad_x {
+            plane[row_off + pad_x + x] = right;
+        }
+    }
+    Some((plane, pw, ph))
+}
+
+/// One pass of heavy-grain denoising: fused NLM chroma + BM3D luma (`basic` null => Step 1, non-null => Step 2).
+/// Same arithmetic as `bm3dStrip` in photoDenoise.ts, within one byte step.
+#[no_mangle]
+pub extern "C" fn photo_bm3d_rgba(
+    src: *const u8, basic: *const u8, w: u32, h: u32, keep_from: u32, keep_rows: u32, dst: *mut u8,
+    patch_radius: u32, search_radius: u32, table: *const f32, strength: f32,
+) -> u32 {
+    let (w, h, from, rows) = (w as usize, h as usize, keep_from as usize, keep_rows as usize);
+    if w < 8 || h < 8 || rows == 0 || from + rows > h
+        || !(1..=4).contains(&patch_radius) || !(1..=16).contains(&search_radius)
+        || patch_radius + search_radius < 7
+    {
+        return 3;
+    }
+    let data = unsafe { core::slice::from_raw_parts(src, w * h * 4) };
+    let basic_slice = if basic.is_null() { None } else { Some(unsafe { core::slice::from_raw_parts(basic, w * h * 4) }) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, w * rows * 4) };
+    let table = unsafe { core::slice::from_raw_parts(table, DENOISE_SETTINGS + 5) };
+    let hidden = data.chunks_exact(4).any(|p| p[3] == 0);
+    let done = photo_bm3d(data, basic_slice, w, h, from, rows, out, patch_radius as usize, search_radius as usize, table, strength, hidden);
+    if done.is_some() { 0 } else { 1 }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn photo_bm3d(
+    data: &[u8], basic: Option<&[u8]>, w: usize, h: usize, from: usize, rows: usize, out: &mut [u8],
+    patch: usize, search: usize, table: &[f32], strength: f32, hidden: bool,
+) -> Option<()> {
+    // 1. Chroma-only NLM pass on `basic` (Step 2) or `data` (Step 1) with a capped (<=2, <=5) window.
+    let chroma_src = basic.unwrap_or(data);
+    let (c_patch, c_search) = (patch.min(2), search.min(5));
+    if hidden {
+        photo_denoise::<true>(chroma_src, w, h, from, rows, out, c_patch, c_search, table, true)?;
+    } else {
+        photo_denoise::<false>(chroma_src, w, h, from, rows, out, c_patch, c_search, table, true)?;
+    }
+
+    // 2. BM3D luma pass (Step 1 when `basic` is None, Step 2 collaborative Wiener when Some).
+    let sy = ((patch + search) - 6).min(5) as isize;
+    let pad_y = (sy as usize) + 6;
+    let (pad_noisy, pw, ph) = bm3d_build_y_plane(data, w, h, from, rows, pad_y, hidden)?;
+    let pad_basic_owned = match basic {
+        Some(b) => Some(bm3d_build_y_plane(b, w, h, from, rows, pad_y, hidden)?.0),
+        None => None,
+    };
+    let pad_basic = pad_basic_owned.as_deref().unwrap_or(&pad_noisy);
+
+    let mut xs = Vec::new();
+    let max_ox = w.saturating_sub(6);
+    let mut x = 0usize;
+    while x < max_ox {
+        xs.push(x);
+        x += 2;
+    }
+    if xs.last().copied() != Some(max_ox) {
+        xs.push(max_ox);
+    }
+
+    let mut ys = Vec::new();
+    let oy_start = (from.saturating_sub(5) / 2) * 2;
+    let max_oy = h.saturating_sub(6);
+    let mut gy = oy_start;
+    while gy <= from + rows - 1 && gy <= max_oy {
+        ys.push(gy as isize - from as isize);
+        gy += 2;
+    }
+    if max_oy >= from.saturating_sub(5) && max_oy <= from + rows - 1 {
+        let last = max_oy as isize - from as isize;
+        if ys.last().copied() != Some(last) {
+            ys.push(last);
+        }
+    }
+
+    let mut num = try_vec(w * rows, 0.0f32)?;
+    let mut den = try_vec(w * rows, 0.0f32)?;
+    let mut group_spec = [0.0f32; BM3D_MAX_G * 64];
+    let mut group_basic = [0.0f32; BM3D_MAX_G * 64];
+    let mut patch_out = [0.0f32; 64];
+    let mut match_x = [0usize; BM3D_MAX_G];
+    let mut match_y = [0usize; BM3D_MAX_G];
+    let s2_mul = strength * strength;
+    let is_step2 = basic.is_some();
+
+    for &oy0 in &ys {
+        let ry = (pad_y as isize + oy0 - 1) as usize;
+        for &ox0 in &xs {
+            let rx = ox0; // pad_x == 1, so rx = 1 + ox0 - 1 = ox0
+            let mut y_sum = 0i32;
+            for r in 0..8 {
+                let row = (ry + r) * pw + rx;
+                for c in 0..8 {
+                    y_sum += pad_noisy[row + c] as i32;
+                }
+            }
+            let level = ((y_sum + 32) / 64).clamp(0, 1020) as usize;
+            let var_y = (0.5 / table[level]) * s2_mul;
+            let sig_y = var_y.sqrt();
+
+            let weight = unsafe {
+                let zero_v = f32x4_splat(0.0);
+                let one_v = f32x4_splat(1.0);
+                let eps_v = f32x4_splat(1e-6);
+                let psd_ptr = BM3D_PSD_Y.as_ptr();
+                let spec_ptr = group_spec.as_mut_ptr();
+                if !is_step2 {
+                    let tau_ssd = ((2.75 * var_y + 64.0) * 64.0) as i32;
+                    let k_len = bm3d_find_matches(pad_noisy.as_ptr(), pw, ph, rx, ry, BM3D_SX, sy, tau_ssd, &mut match_x, &mut match_y);
+                    for k in 0..k_len {
+                        bm3d_dct2d_fwd_from_i16(pad_noisy.as_ptr(), pw, match_x[k], match_y[k], spec_ptr.add(k * 64));
+                    }
+                    bm3d_wht_1d(spec_ptr, k_len);
+                    let mut ac_e = 0.0f32;
+                    for c in 1..64 {
+                        ac_e += group_spec[c] * group_spec[c];
+                    }
+                    let lam0 = if k_len <= 2 {
+                        0.90f32
+                    } else if k_len == BM3D_MAX_G {
+                        let flat = ((125.0 - ac_e / var_y) * (1.0 / 30.0)).clamp(0.0, 1.0);
+                        1.30f32 + flat * 1.10f32
+                    } else {
+                        1.50f32
+                    };
+                    let inv_sqrt_v = f32x4_splat(1.0 / (k_len as f32).sqrt());
+                    let lam0_sig = f32x4_splat(lam0 * sig_y);
+                    let thrp_sig = f32x4_splat(3.0 * sig_y);
+                    let mut eff_nz_v = zero_v;
+                    let mut c = 0usize;
+                    while c < 64 {
+                        let psd = v128_load(psd_ptr.add(c) as *const v128);
+                        let mut thr0 = f32x4_mul(lam0_sig, psd);
+                        if c == 0 {
+                            thr0 = f32x4_replace_lane::<0>(thr0, 0.0);
+                        }
+                        let thr_p = f32x4_mul(thrp_sig, psd);
+                        let v0 = v128_load(spec_ptr.add(c) as *const v128);
+                        let ratio = f32x4_div(thr0, f32x4_pmax(eps_v, f32x4_abs(v0)));
+                        let g = f32x4_pmax(zero_v, f32x4_sub(one_v, f32x4_mul(ratio, ratio)));
+                        let mut sum_v = f32x4_mul(v0, g);
+                        eff_nz_v = f32x4_add(eff_nz_v, f32x4_mul(g, g));
+                        for k in 1..k_len {
+                            let vk = v128_load(spec_ptr.add(k * 64 + c) as *const v128);
+                            let keep = f32x4_ge(f32x4_abs(vk), thr_p);
+                            sum_v = f32x4_add(sum_v, v128_and(vk, keep));
+                            eff_nz_v = f32x4_add(eff_nz_v, v128_and(one_v, keep));
+                        }
+                        v128_store(spec_ptr.add(c) as *mut v128, if k_len > 1 { f32x4_mul(sum_v, inv_sqrt_v) } else { sum_v });
+                        c += 4;
+                    }
+                    bm3d_dct2d_inv(spec_ptr, patch_out.as_mut_ptr());
+                    let eff_nz = f32x4_extract_lane::<0>(eff_nz_v) + f32x4_extract_lane::<1>(eff_nz_v)
+                        + f32x4_extract_lane::<2>(eff_nz_v) + f32x4_extract_lane::<3>(eff_nz_v);
+                    (k_len as f32) / eff_nz.max(1.0)
+                } else {
+                    let tau_ssd = ((0.21 * var_y).max(32.0) * 64.0) as i32;
+                    let k_len = bm3d_find_matches(pad_basic.as_ptr(), pw, ph, rx, ry, BM3D_SX, sy, tau_ssd, &mut match_x, &mut match_y);
+                    let basic_ptr = group_basic.as_mut_ptr();
+                    for k in 0..k_len {
+                        bm3d_dct2d_fwd_from_i16(pad_noisy.as_ptr(), pw, match_x[k], match_y[k], spec_ptr.add(k * 64));
+                        bm3d_dct2d_fwd_from_i16(pad_basic.as_ptr(), pw, match_x[k], match_y[k], basic_ptr.add(k * 64));
+                    }
+                    bm3d_wht_1d(spec_ptr, k_len);
+                    bm3d_wht_1d(basic_ptr, k_len);
+                    let mut ac_e = 0.0f32;
+                    for c in 1..64 {
+                        ac_e += group_basic[c] * group_basic[c];
+                    }
+                    let w0 = if k_len <= 2 {
+                        0.36f32
+                    } else if k_len == BM3D_MAX_G {
+                        let flat = ((65.0 - ac_e / var_y) * (1.0 / 20.0)).clamp(0.0, 1.0);
+                        0.58f32 + flat * 0.92f32
+                    } else {
+                        0.74f32
+                    };
+                    let inv_sqrt_v = f32x4_splat(1.0 / (k_len as f32).sqrt());
+                    let w0_sig = f32x4_splat(sig_y * w0);
+                    let wp_sig = f32x4_splat(sig_y * 2.2);
+                    let mut sum_w2_v = zero_v;
+                    let mut c = 0usize;
+                    while c < 64 {
+                        let psd = v128_load(psd_ptr.add(c) as *const v128);
+                        let sw0 = f32x4_mul(w0_sig, psd);
+                        let s0 = f32x4_mul(sw0, sw0);
+                        let swp = f32x4_mul(wp_sig, psd);
+                        let sp = f32x4_mul(swp, swp);
+                        let b0 = v128_load(basic_ptr.add(c) as *const v128);
+                        let b02 = f32x4_mul(b0, b0);
+                        let mut wt0 = f32x4_div(b02, f32x4_add(b02, s0));
+                        if c == 0 {
+                            wt0 = f32x4_replace_lane::<0>(wt0, 1.0);
+                        }
+                        let mut sum_v = f32x4_mul(v128_load(spec_ptr.add(c) as *const v128), wt0);
+                        sum_w2_v = f32x4_add(sum_w2_v, f32x4_mul(wt0, wt0));
+                        for k in 1..k_len {
+                            let bk = v128_load(basic_ptr.add(k * 64 + c) as *const v128);
+                            let bk2 = f32x4_mul(bk, bk);
+                            let wt = f32x4_div(bk2, f32x4_add(bk2, sp));
+                            sum_v = f32x4_add(sum_v, f32x4_mul(v128_load(spec_ptr.add(k * 64 + c) as *const v128), wt));
+                            sum_w2_v = f32x4_add(sum_w2_v, f32x4_mul(wt, wt));
+                        }
+                        v128_store(spec_ptr.add(c) as *mut v128, if k_len > 1 { f32x4_mul(sum_v, inv_sqrt_v) } else { sum_v });
+                        c += 4;
+                    }
+                    bm3d_dct2d_inv(spec_ptr, patch_out.as_mut_ptr());
+                    let sum_w2 = f32x4_extract_lane::<0>(sum_w2_v) + f32x4_extract_lane::<1>(sum_w2_v)
+                        + f32x4_extract_lane::<2>(sum_w2_v) + f32x4_extract_lane::<3>(sum_w2_v);
+                    (k_len as f32) / sum_w2.max(1.0)
+                }
+            };
+
+            for r in 0..6 {
+                let oy = oy0 + r as isize;
+                if oy < 0 || oy >= rows as isize {
+                    continue;
+                }
+                let row_out = (oy as usize) * w;
+                let pr = (r + 1) * 8 + 1;
+                let wr = r * 6;
+                for c in 0..6 {
+                    let ox = ox0 + c;
+                    if ox >= w {
+                        continue;
+                    }
+                    let kw = weight * BM3D_WIN6[wr + c];
+                    num[row_out + ox] += kw * patch_out[pr + c];
+                    den[row_out + ox] += kw;
+                }
+            }
+        }
+    }
+
+    // 3. Replace tone (Y) in `out` with BM3D luma (unblended in Step 1 so Step 2 sees full basicY; blended by `amount` in Step 2).
+    let amount = table[DENOISE_SETTINGS + 4];
+    for y in 0..rows {
+        for x in 0..w {
+            let idx = y * w + x;
+            let d = idx * 4;
+            if hidden && out[d + 3] == 0 {
+                continue;
+            }
+            let s = ((y + from) * w + x) * 4;
+            let y0 = data[s] as f32 + 2.0 * data[s + 1] as f32 + data[s + 2] as f32;
+            let y_est = if den[idx] > 0.0 { num[idx] / den[idx] } else { y0 };
+            let ny = if is_step2 { y0 + amount * (y_est - y0) } else { y_est.clamp(0.0, 1020.0) };
+            let (r, g, b) = (out[d] as f32, out[d + 1] as f32, out[d + 2] as f32);
+            let lift = (ny - (r + 2.0 * g + b)) * 0.25;
+            let byte = |v: f32| (v + 0.5).floor().clamp(0.0, 255.0) as u8;
+            out[d] = byte(r + lift);
+            out[d + 1] = byte(g + lift);
+            out[d + 2] = byte(b + lift);
         }
     }
     Some(())

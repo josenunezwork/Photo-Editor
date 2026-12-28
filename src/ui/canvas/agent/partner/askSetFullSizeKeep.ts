@@ -19,6 +19,7 @@ import type { HairMap } from '@/lib/selection/hairMap';
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { hasSetGeometry, withoutSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { canApplyCropTip } from '@/tools/cropGeometry';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
@@ -98,6 +99,7 @@ function frameAskSetDocument(renderer: Compositor, document: Document, request: 
     && Math.abs(document.width * reviewed.height - document.height * reviewed.width) > (reviewed.width + reviewed.height) / 2) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
   const frame = askSetFrame(document, request.operations, request.geometrySize);
   if (!frame) return null;
+  if (frame.tip && !canApplyCropTip(document, frame.angle ?? 0, frame.tip)) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
   const plan = planDocumentGeometry(document, frame);
   if (plan.kind === 'no-op') return null;
   const laidOutAgain = document.layers.some(layer => layer.visible && (layer.blendMode === 'dissolve' || layer.blendMode === 'legacy-dissolve'
