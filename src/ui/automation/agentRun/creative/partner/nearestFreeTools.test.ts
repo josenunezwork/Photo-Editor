@@ -1,12 +1,15 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { renderHook } from '@testing-library/react';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { openCommandReader } from '@/lib/command/learned/commandReader';
 import { setCommandReader } from '@/lib/command/learned/learnedCommands';
 import { windowsWishedFor } from '@/lib/command/windowWishes';
-import { readAskToolOffer } from './askEnginePrompt';
+import { readAskToolOffer, type AskToolOffer } from './askEnginePrompt';
 import { nearestFreeTools } from './nearestFreeTools';
+import { useAskToolOffer } from './useAskToolOffer';
 
 const commands = PINNED_EDITOR_COMMANDS.map(({ id, title, group }) => ({ id, title, group, enabled: true, automation: { id }, run: () => undefined })) as unknown as PaletteCommand[];
 beforeAll(() => setCommandReader(openCommandReader(new Uint8Array(readFileSync('src/lib/command/learned/commandReader.bin')).buffer)));
@@ -34,4 +37,12 @@ it('shows a window for its own wish, and only one the menu says a person opens',
   expect(['I need a square and a tall version of this', 'put these three photos next to each other in one picture', 'turn these into a wall calendar', 'make a short film of our trip', 'do the same to the other photos'].flatMap(wished)).toEqual(ids);
   expect(['what is a collage?', 'make the calendar on the wall brighter', 'make it look like a film still', 'make a square crop'].flatMap(wished)).toEqual([]);
   expect(windowsWishedFor(windows.map(({ opensWindow: _, ...command }) => command), 'make a collage of these')).toEqual([]);
+});
+
+it('leaves the buttons under a message in place when the first press has changed the photo', () => {
+  const [fill, brush] = ['editor.edit.content-aware-fill', 'editor.tool.heal'].map(id => commands.find(command => command.id === id)!), words = 'take the ladle out';
+  const offer = (command: PaletteCommand): AskToolOffer => ({ commands: [command], words: new Map([[command.id, words]]), numbered: false, missed: [], answersMessage: true, complete: true });
+  const { result, rerender } = renderHook(({ read, takenUp }) => useAskToolOffer(read, 'message', takenUp, commands).offer?.commands.map(({ id }) => id), { initialProps: { read: offer(fill!), takenUp: false } });
+  rerender({ read: { ...offer(brush!), nearest: true }, takenUp: true });
+  expect(result.current).toEqual([fill!.id]);
 });
