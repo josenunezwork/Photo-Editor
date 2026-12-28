@@ -84,9 +84,11 @@ function keepOnTop({ tabId, document }: BehindCopy): Command | null {
   return kept && kept === getProjectDocumentLink(document.id)?.head?.tileDocumentId ? command : null;
 }
 
+const mayFollow = (copy: BehindCopy) => keepOnTop(copy) !== null || !openCopyHoldsUnsavedWork(copy);
+
 async function follow(copy: BehindCopy, quiet: boolean): Promise<void> {
+  if (!mayFollow(copy)) return;
   const keep = keepOnTop(copy);
-  if (!keep && openCopyHoldsUnsavedWork(copy)) return;
   const actions = peekPublishedCanvasActions();
   if (!actions || !editorIsFree()) return;
   if (useDocumentTabsStore.getState().activeTabId !== copy.tabId) await actions.switchDocumentTab(copy.tabId);
@@ -141,10 +143,17 @@ export function observeOpenPhotosFollowProject(): void {
   const look = () => {
     if (queued) return;
     const { activeTabId } = useDocumentTabsStore.getState();
-    if (activeTabId === null || useEditorStore.getState().hubOpen || !behindCopy(activeTabId)) return;
+    const copy = activeTabId === null || useEditorStore.getState().hubOpen ? null : behindCopy(activeTabId);
+    if (!copy || !mayFollow(copy) || !editorIsFree() || !peekPublishedCanvasActions()) return;
     queued = true;
+    useProjectDocumentLinkStore.setState({ following: copy.document });
     // The writer of this version still has its own record to make for the tab it saved from.
-    setTimeout(() => { queued = false; void followProjectPhotos(); }, 0);
+    setTimeout(() => {
+      void followProjectPhotos().finally(() => {
+        queued = false;
+        useProjectDocumentLinkStore.setState({ following: null });
+      });
+    }, 0);
   };
   useLibraryStore.subscribe((state, before) => { if (state.projects !== before.projects) look(); });
   useDocumentTabsStore.subscribe(look);

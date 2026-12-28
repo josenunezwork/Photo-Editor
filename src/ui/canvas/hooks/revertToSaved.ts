@@ -197,7 +197,7 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
   }
   // A released stroke still waiting for its History step is work Undo must bring back, so it lands first.
   flushPendingRasterCommit();
-  await ports.deferHeavyWork(REVERT_COPY.busy, async () => {
+  await ports.deferHeavyWork(follow ? REVERT_COPY.following : REVERT_COPY.busy, async () => {
     const compositor = compositorRef.current;
     const { document: before, documentReplacementEpoch: epoch } = useEditorStore.getState();
     const tabId = useDocumentTabsStore.getState().activeTabId;
