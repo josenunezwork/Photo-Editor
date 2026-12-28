@@ -46,6 +46,7 @@ import type {
 } from './agentDocumentGeometryResources';
 import type { AgentDocumentGeometryResourceCodec } from './agentDocumentGeometryResourceCodec';
 import type { DocumentResourcePage } from './documentResourcePage';
+import { orderCopies } from './historyCopyOrder';
 import type { ResidentCheckpointTargets } from './incrementalResourceCheckpoint';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -152,6 +153,8 @@ export interface ResourceManagerSnapshot {
   selection: RawTextureSnapshot | null;
   /** The layers of the open photos. Every other resource is a copy a step in History keeps, which the photo can do without. */
   photoIds?: readonly string[];
+  /** Every such copy, those of the newest step first. */
+  copiesNewestFirst?: readonly string[];
   /** Copies there was no room for. */
   leftOut?: readonly string[];
 }
@@ -381,6 +384,8 @@ export class ResourceManager {
   private setAside: { readonly id: string; readonly resource: LayerResources } | null = null;
   /** The layers of every open photo. A recovery copy must hold these; the copies History keeps only come along while there is room. */
   readPhotoLayerIds: (() => readonly string[]) | null = null;
+  /** The copies the steps in History are known to keep, those of the newest step first. */
+  readCopiesNewestFirst: (() => readonly string[]) | null = null;
   /** Copies for History that the last restored checkpoint did not bring back, until the steps that need them are gone. */
   private readonly lostCopies = new Set<string>();
   private agentDocumentGeometryResourceCodec: AgentDocumentGeometryResourceCodec | null;
@@ -1177,7 +1182,7 @@ export class ResourceManager {
     const photoIds = this.readPhotoLayerIds ? new Set(this.readPhotoLayerIds()) : undefined;
     const byteLength = this.residentSnapshotByteLength(validateRawSnapshotByteLimit(maxBytes), photoIds);
     const resources = [...this.resources].map(([id, resource]) => ({ id, texture: resource.texture, mask: resource.mask }));
-    return { byteLength, resources, selection: this.selection, ...(photoIds ? { photoIds } : {}) };
+    return { byteLength, resources, selection: this.selection, ...(photoIds ? { photoIds, copiesNewestFirst: this.readCopiesNewestFirst?.() } : {}) };
   }
 
   /**
@@ -1248,7 +1253,7 @@ export class ResourceManager {
         );
       }
 
-      for (const resource of usable.filter(({ id }) => isCopy(id)).reverse()) {
+      for (const resource of orderCopies(usable.filter(({ id }) => isCopy(id)), snapshot.copiesNewestFirst)) {
         try {
           nextResources.set(resource.id, this.createRestoredLayerResources(resource, checkedLimit));
         } catch (error) {

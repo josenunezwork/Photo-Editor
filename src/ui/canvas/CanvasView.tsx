@@ -146,7 +146,7 @@ import {
   type EngineErrorState,
 } from './engineErrorCopy';
 import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestoreApply';
-import { dropLostSteps } from './contextRestoreLostSteps';
+import { copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
@@ -2509,6 +2509,8 @@ export function CanvasView() {
       noteEngineCanvas(compositor, canvas);
       compositor.resources.readPhotoLayerIds = () => [...documentTabsRef.current.map((tab) => tab.session?.document), useEditorStore.getState().document]
         .flatMap((photo) => photo?.layers.map((layer) => layer.id) ?? []);
+      compositor.resources.readCopiesNewestFirst = () => copiesNewestFirst([useEditorStore.getState().history,
+        ...documentTabsRef.current.flatMap((tab) => (tab.id !== activeDocumentTabIdRef.current && tab.session ? [tab.session.history] : []))]);
       const dropStepsWithoutCopies = () => dropLostSteps(compositor.resources, () => ({
         tabs: documentTabsRef.current,
         activeTabId: activeDocumentTabIdRef.current,

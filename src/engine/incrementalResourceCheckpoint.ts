@@ -23,6 +23,7 @@ import {
 } from './gl/rawTextureSnapshot';
 import type { Texture } from './gl/texture';
 import { whenGpuCaughtUp } from './gl/waitGpuFence';
+import { orderCopies } from './historyCopyOrder';
 import {
   RESOURCE_MANAGER_SNAPSHOT_VERSION,
   type CheckpointLayerResourceSnapshot,
@@ -54,6 +55,8 @@ export interface ResidentCheckpointTargets {
   readonly selection: CheckpointTexture | null;
   /** The layers of the open photos; every other resource is a copy History keeps. Absent when nobody can tell them apart. */
   readonly photoIds?: ReadonlySet<string>;
+  /** The copies History is known to keep, those of the newest step first. */
+  readonly copiesNewestFirst?: readonly string[];
 }
 
 /** What one capture cost, for measurement and tests. */
@@ -206,7 +209,7 @@ export class IncrementalResourceCheckpoint {
     } catch (error) {
       throw refuse(error as Error);
     }
-    const { photoIds } = targets;
+    const { copiesNewestFirst, photoIds } = targets;
     const liveIds = new Set(targets.resources.map((resource) => resource.id));
     for (const id of [...this.cached.keys()]) {
       if (!liveIds.has(id)) this.cached.delete(id);
@@ -316,9 +319,9 @@ export class IncrementalResourceCheckpoint {
     const captured = new Map<string, CheckpointLayerResourceSnapshot>();
     const leftOut: string[] = [];
     const roomForCopies = maxBytes - (targets.selection ? checkpointTextureFloorByteLength(gl, targets.selection) : 0);
-    const indexes = started.map((_, index) => index);
-    const order = [...indexes.filter((index) => isPhoto(started[index]!.id)), ...indexes.filter((index) => !isPhoto(started[index]!.id)).reverse()];
-    for (const index of order) {
+    const places = started.map(({ id }, index) => ({ id, index }));
+    const copies = orderCopies(places.filter(({ id }) => !isPhoto(id)), copiesNewestFirst);
+    for (const { index } of [...places.filter(({ id }) => isPhoto(id)), ...copies]) {
       const before = started[index]!;
       const target = targets.resources[index]!;
       const isCopy = !isPhoto(before.id);
@@ -382,7 +385,7 @@ export class IncrementalResourceCheckpoint {
     // Every captured resource now matches its revision, so earlier runs are spent.
     this.regionRuns.clear();
     return {
-      snapshot: { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection, ...(photoIds ? { photoIds: [...photoIds], leftOut } : {}) },
+      snapshot: { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection, ...(photoIds ? { photoIds: [...photoIds], copiesNewestFirst: copies.map(({ id }) => id), leftOut } : {}) },
       stats: { bytesRead, texturesKept, texturesPatched, texturesRead },
     };
   }

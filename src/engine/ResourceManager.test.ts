@@ -907,6 +907,10 @@ describe('ResourceManager raw recovery snapshots', () => {
     // 16 B photo + 8 B newer copy: no room for the 2 B of the older one.
     const tight = await capture(25);
     expect(tight.leftOut).toEqual(['older-mask']);
+    // A layer that the newest step took off the photo is old in the map, and still the one to keep.
+    manager.readCopiesNewestFirst = () => ['older-mask', 'newer-mask'];
+    expect((await capture(25)).leftOut).toEqual(['newer-mask']);
+    manager.readCopiesNewestFirst = null;
     const withoutOlder = restore(tight);
     expect(withoutOlder.hasLostCopies()).toBe(true);
     // Until somebody is known to own it, it may be anyone's; from then on only the owner's.

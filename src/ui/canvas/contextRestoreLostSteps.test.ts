@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 
-import { createHistoryState, type Command, type HistoryState } from '@/state/history';
+import { createHistoryState, registerCommandBottomEvictionResources, withFreedCopies, type Command, type HistoryState } from '@/state/history';
 
-import { dropLostSteps } from './contextRestoreLostSteps';
+import { copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
 
 it('lets go of the steps up to the last one whose copy is lost, and keeps the photo and every later step', () => {
   const lost = new Set(['b']);
@@ -48,4 +48,15 @@ it('takes the steps of a lost copy only from the photo that owns it', () => {
 
   expect(published).toEqual([]);
   expect(tabs.map(({ session }) => session.history.undoStack.map(({ label }) => label))).toEqual([['near'], ['later']]);
+});
+
+it('names the layers a merge took off the photo before the copies of older steps', () => {
+  const step = (label: string, ...copies: string[]): Command => ({ label, do: () => undefined, undo: () => undefined, dispose: withFreedCopies(() => undefined, copies) });
+  const merge = step('merge');
+  registerCommandBottomEvictionResources(merge, ['merged-away'], () => undefined);
+
+  expect(copiesNewestFirst([
+    { ...createHistoryState(), undoStack: [step('one', 'a'), step('two', 'b'), merge], redoStack: [step('later', 'd'), step('next', 'c')] },
+    { ...createHistoryState(), undoStack: [step('elsewhere', 'e')] },
+  ])).toEqual(['merged-away', 'b', 'a', 'c', 'd', 'e']);
 });

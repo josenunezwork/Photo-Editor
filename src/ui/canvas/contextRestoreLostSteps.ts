@@ -5,7 +5,7 @@
  * until every lost copy has been given back: the photo and all steps after the last one that needs a lost copy stay.
  * Runs once the new renderer is the live one, because letting go of a step goes through it.
  */
-import { disposeHistoryCommands, estimateRetainedMemory, type Command, type HistoryState } from '@/state/history';
+import { copiesOfStep, disposeHistoryCommands, estimateRetainedMemory, type Command, type HistoryState } from '@/state/history';
 
 export interface LostCopies {
   /** With a photo's id: whether one of them may be that photo's. */
@@ -32,6 +32,11 @@ const holdsCopies = (step: Command): boolean => step.dispose !== undefined || st
 
 function letGo(step: Command, retirement: 'bottom-eviction' | 'discard'): void {
   try { disposeHistoryCommands([step], { retirement }); } catch { /* The step goes either way. */ }
+}
+
+/** The copies the steps keep, in the order the steps are reached from now: Undo, then Redo, photo by photo. */
+export function copiesNewestFirst(histories: readonly HistoryState[]): string[] {
+  return histories.flatMap(({ redoStack, undoStack }) => [...[...undoStack].reverse(), ...[...redoStack].reverse()].flatMap(copiesOfStep));
 }
 
 export function withoutLostSteps(history: HistoryState, copies: Pick<LostCopies, 'hasLostCopies'>, documentId?: string): HistoryState {
