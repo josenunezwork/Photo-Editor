@@ -18,7 +18,7 @@ import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { healAlong } from '@/tools/paint/healAlong';
 import type { HealRect } from '@/tools/paint/healRect';
 import { fillMarkedAreaV1 } from '@/ui/canvas/agent/creativePartnerAreaFill';
-import { applySelectionFill, prepareSelectionFill } from '@/ui/canvas/pixelOps/selectionFill';
+import { applySelectionFill, prepareSelectionFill, widerCoverage } from '@/ui/canvas/pixelOps/selectionFill';
 import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerHost';
 import type { SelectionFillKind } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import { randomFrom, type RemoveCase, type Scene } from './removeScene';
@@ -38,9 +38,13 @@ const letGo = runInNewContext('gc') as () => void;
 /** One after the other: the healing brush sends several at once, each to a worker of its own. */
 let turn: Promise<unknown> = Promise.resolve();
 function fillWorker(): Worker {
-  const worker = { onmessage: null as ((event: { data: unknown }) => void) | null, onerror: null, onmessageerror: null, terminate: () => undefined, postMessage: (data: unknown) => {
+  // A fill that is ended while it waits for a model makes room for the next one.
+  let isEnded = false, end = (): void => { isEnded = true; };
+  const worker = { onmessage: null as ((event: { data: unknown }) => void) | null, onerror: null, onmessageerror: null, terminate: () => { end(); }, postMessage: (data: unknown) => {
     if (['idea', 'other'].includes((data as { kind: string }).kind)) { page.onmessage?.({ data }); return; }
     turn = turn.then(() => new Promise<void>((resolve) => {
+      if (isEnded) { resolve(); return; }
+      end = resolve;
       letGo();
       page.postMessage = (answer) => { worker.onmessage?.({ data: answer }); if (!['progress', 'view', 'compare'].includes((answer as { kind: string }).kind)) resolve(); };
       page.onmessage?.({ data });
@@ -59,9 +63,9 @@ async function byFill({ damaged }: Scene, hole: Uint8Array): Promise<Done> {
   const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), { width, height, data: bytes(damaged) }, selection, 'texture');
   if ('skip' in prepared) return { photo: null, how: prepared.skip.message };
   const wants = viewForIdea({ ...prepared.region, width: prepared.region.w, height: prepared.region.h, data: prepared.pixels }, prepared.state) !== null;
-  const outcome = await runSelectionFillWorker(fillWorker, prepared, { signal, ...(fillsLarge() ? { idea: 'if-here' } : {}) });
+  const outcome = await runSelectionFillWorker(fillWorker, prepared, { signal, isRough: true, idea: 'if-here' });
   if (outcome.kind !== 'ok') return { photo: null, how: outcome.kind === 'failed' ? outcome.reason : outcome.kind };
-  const { output, rect } = applySelectionFill(prepared, outcome.pixels), photo = { ...damaged, data: damaged.data.slice() };
+  const { output, rect } = applySelectionFill(outcome.hole ? widerCoverage(prepared, outcome.hole) : prepared, outcome.pixels), photo = { ...damaged, data: damaged.data.slice() };
   layPatch(photo, { rect, data: new Uint8ClampedArray(output.buffer) });
   return { photo, how: fillsLarge() ? 'large fill' : wants ? 'fill, would ask for its model' : 'fill' };
 }

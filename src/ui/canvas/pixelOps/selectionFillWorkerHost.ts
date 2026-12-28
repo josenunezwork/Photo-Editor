@@ -8,8 +8,9 @@ export type SelectionFillOutcome =
   /**
    * `other`: a second fill of the same place, by the large model or without it, that looked worse than `pixels`.
    * `rest`: what the mark left out of the thing in it, null for nothing; missing when nobody looked (restOfThing.ts).
+   * `hole`: the hole as it was filled, where a rough mark was made wider; the fill has to be laid there too (widerCoverage).
    */
-  | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray; readonly rest?: RestOfThing | null }
+  | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray; readonly rest?: RestOfThing | null; readonly hole?: Uint8Array }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -18,6 +19,8 @@ export interface SelectionFillRunOptions {
   readonly onProgress?: (fraction: number) => void;
   /** Whether a small model may help with a hole the surround alone cannot explain (fillIdea.ts); left out, it never does. */
   readonly idea?: FillIdeaUse;
+  /** The mark was drawn by hand around a thing: what it left out of it, and its shadow, may go too. */
+  readonly isRough?: boolean;
 }
 
 type Prepared = Pick<PreparedSelectionFill, 'kind' | 'region' | 'pixels' | 'state'>;
@@ -27,17 +30,19 @@ type Prepared = Pick<PreparedSelectionFill, 'kind' | 'region' | 'pixels' | 'stat
  * is rare enough that keeping one warm is not worth its memory. The prepared buffers move to the worker: after this
  * call `pixels` and `state` are empty. With the large model on this device a second worker fills the place without it
  * at the same time, and the better of the two is the answer. Beside the first fill the object finder looks for what the
- * mark left out of the thing; where it finds a rest, the place is filled anew with that hidden.
+ * mark left out of the thing; where it finds a rest, the place is filled anew with that hidden, or with that gone too.
  */
 export async function runSelectionFillWorker(createWorker: () => Worker, prepared: Prepared, options: SelectionFillRunOptions): Promise<SelectionFillOutcome> {
   if (options.signal.aborted) return { kind: 'cancelled' };
   if (options.idea === undefined || prepared.kind !== 'texture') return fillPrepared(createWorker, prepared, options);
-  const again = copyOf(prepared), early = new AbortController(), signal = AbortSignal.any([options.signal, early.signal]);
-  const look = import('./restOfThing').then(({ hideRestOfThing }) => hideRestOfThing(again, options.signal)).catch(() => undefined);
-  const first = fillPrepared(createWorker, prepared, { ...options, signal }, look), rest = await look;
-  if (rest) early.abort();
-  const outcome = await (rest ? fillPrepared(createWorker, again, options) : first);
-  return outcome.kind === 'ok' && rest !== undefined ? { ...outcome, rest } : outcome;
+  const again = copyOf(prepared), early = new AbortController(), signal = AbortSignal.any([options.signal, early.signal]), { region: { w, h }, state } = prepared;
+  const { isRectangle, takeShadow } = options.isRough ? await import('@/lib/fill/widerHole').catch(() => ({ isRectangle: null, takeShadow: null })) : { isRectangle: null, takeShadow: null }, isRough = isRectangle?.(state, w) === false;
+  let hole = isRough && takeShadow?.({ width: w, height: h, data: prepared.pixels }, state) ? state.slice() : undefined;
+  const look = import('./restOfThing').then(({ hideRestOfThing }) => hideRestOfThing(again, options.signal, isRough)).catch(() => undefined);
+  const first = fillPrepared(createWorker, prepared, { ...options, signal }, look), found = await look;
+  if (found) { early.abort(); if (isRough) hole = again.state.slice(); }
+  const outcome = await (found ? fillPrepared(createWorker, again, options) : first), rest = found === 'taken' ? null : found;
+  return outcome.kind === 'ok' ? { ...outcome, ...(rest !== undefined ? { rest } : {}), ...(hole ? { hole } : {}) } : outcome;
 }
 
 const copyOf = (prepared: Prepared): Prepared => ({ ...prepared, pixels: prepared.pixels.slice(), state: prepared.state.slice() });

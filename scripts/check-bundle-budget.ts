@@ -260,19 +260,20 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
   },
   {
     // Image pyramid, focus stack, exposure fusion (pf-pyramid), Dark Channel Prior dehaze (pf-dehaze),
-    // Canny Edges (pf-canny) and photo noise reduction (mb-denoise): 108,682 B raw / 40,553 B gzip, under the precache ceiling.
+    // Canny Edges (pf-canny) and photo noise reduction (NLM + collaborative BM3D on heavy grain):
+    // 125,320 B raw / 47,654 B gzip, under the 128 kB raw and 64 kB precache ceilings.
     feature: 'filters2',
     sourcePath: 'native/filters2-wasm/filters2.wasm',
-    sha256: '74814c6156887f50570f1dfcd28dab54dcac2d2c1174dba9527d1e3ec94ee204',
+    sha256: '865010658ee286d99ec3913def2c8c8bea477449c6724653d1e1e8ca19a7748f',
     rawBudgetBytes: 128 * KB,
     gzipBudgetBytes: 64 * KB,
   },
   {
     // JPEG export, the same binary the CLI exports use: native/jpeg-wasm/src/small.rs for the browser and
-    // jpeg-encoder 0.7.1 for the CLI, 79560 B raw / ~29.9 kB gzip. Under the precache ceiling, so offline export keeps it.
+    // jpeg-encoder 0.7.1 for the CLI, 79647 B raw / ~30.0 kB gzip. Under the precache ceiling, so offline export keeps it.
     feature: 'jpeg-export',
     sourcePath: 'native/jpeg-wasm/jpeg_encoder.wasm',
-    sha256: '21b4e0a7906fd5309f92f826c617f3ae7f63e1cc913f3385ce31d813f3a3a10e',
+    sha256: '604027375dc7514c5089276ff5828a1693595eb28055183b230d69a7680e54ed',
     rawBudgetBytes: 80 * KB,
     gzipBudgetBytes: 32 * KB,
   },

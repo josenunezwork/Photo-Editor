@@ -77,6 +77,9 @@ export function useAskStarterThumbnails({
   const historyTop = useEditorStore(state => state.history.undoStack.at(-1) ?? null);
   const redoTop = useEditorStore(state => state.history.redoStack.at(-1) ?? null);
   const replacementEpoch = useEditorStore(state => state.documentReplacementEpoch);
+  const resourceBridge = useEditorStore(state => state.resourceBridge);
+  const seenBridgeRef = useRef(resourceBridge !== null);
+  if (resourceBridge !== null) seenBridgeRef.current = true;
   // A batch made stale by a drag is retried when the draft settles: Escape restores the exact held document, so no key
   // above changes, and starters never render from a mid-drag document.
   const drafting = useEditorStore(state => state.effectDraft !== null);
@@ -117,7 +120,7 @@ export function useAskStarterThumbnails({
   );
 
   useEffect(() => {
-    if (!active || !startersVisible || drafting || !documentId || !modelKey || !session?.renderStarterThumbnails) {
+    if (!active || !startersVisible || drafting || !documentId || !modelKey || !session?.renderStarterThumbnails || (seenBridgeRef.current && !resourceBridge)) {
       return undefined;
     }
 
@@ -268,6 +271,7 @@ export function useAskStarterThumbnails({
     historyTop,
     redoTop,
     replacementEpoch,
+    resourceBridge,
     session,
     wantedStarters,
     subjectStarters,
@@ -281,7 +285,7 @@ export function useAskStarterThumbnails({
   // The same conditions the render effect starts a batch under: otherwise the grid would hold unlabelled tiles for a
   // ranking that is not coming.
   const rendering = active && startersVisible && !drafting && documentId !== null && modelKey !== null
-    && Boolean(session?.renderStarterThumbnails);
+    && Boolean(session?.renderStarterThumbnails) && (!seenBridgeRef.current || resourceBridge !== null);
   const starterThumbnails = rendered && rendered.documentId === documentId ? rendered.view : rendering ? PENDING_VIEW : null;
   return { starterThumbnails, onMoreMoodsOpenChange };
 }

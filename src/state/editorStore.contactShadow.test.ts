@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { measureContactShadow } from '@/lib/layer/contactShadow';
+import { hasExistingContactShadow, measureContactShadow } from '@/lib/layer/contactShadow';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
@@ -119,4 +119,31 @@ it('lays the shadow where a base seen at an angle stands, and gives a thing on t
     expect(rect.y).toBeLessThan(underside(x));
   }
   expect(measure((x, y) => x >= 20 && x < 80 && y > 5 && y < 30)).toBeNull();
+});
+
+it('detects an existing contact shadow layer or preserved soft cutout shadow without suppressing dark feathered cutouts', () => {
+  const { document, product } = setup();
+  const clean = new Uint8Array(80 * 60 * 4);
+  for (let y = 10; y < 44; y += 1) for (let x = 20; x < 60; x += 1) clean.set([160, 90, 60, 255], (y * 80 + x) * 4);
+  expect(hasExistingContactShadow(document, product, { width: 80, height: 60, data: clean }, null)).toBe(false);
+  store().addContactShadow(document, product, SHADOW);
+  const after = store().document!;
+  expect(hasExistingContactShadow(after, after.layers[2]!, { width: 80, height: 60, data: clean }, null)).toBe(true);
+  // Case-insensitive shadow layer match (e.g. Project Method's 'Contact shadow').
+  const pmShadow = createRasterLayer({ id: 'pm-shadow', name: 'Contact shadow', width: 80, height: 60 });
+  const pmDoc = createDocument({ name: 'PM', width: 80, height: 60, layers: [pmShadow, product], activeLayerId: product.id });
+  expect(hasExistingContactShadow(pmDoc, product, { width: 80, height: 60, data: clean }, null)).toBe(true);
+  // A cutout that already carries a soft neutral shadow below its solid foot is detected, including when rotated 180°.
+  const withSoft = clean.slice();
+  for (let y = 46; y < 53; y += 1) for (let x = 22; x < 64; x += 1) withSoft.set([30, 30, 30, 90], (y * 80 + x) * 4);
+  expect(hasExistingContactShadow(document, product, { width: 80, height: 60, data: withSoft }, null)).toBe(true);
+  const rotData = new Uint8Array(80 * 60 * 4);
+  for (let y = 16; y < 50; y += 1) for (let x = 20; x < 60; x += 1) rotData.set([160, 90, 60, 255], (y * 80 + x) * 4);
+  for (let y = 5; y < 14; y += 1) for (let x = 18; x < 62; x += 1) rotData.set([30, 30, 30, 90], (y * 80 + x) * 4);
+  expect(hasExistingContactShadow(document, { ...product, rotation: Math.PI }, { width: 80, height: 60, data: rotData }, null)).toBe(true);
+  // A plain dark neutral cutout with a 4 px feathered bottom mask edge is NOT mistaken for a preserved cast shadow.
+  const darkFeathered = new Uint8Array(80 * 60 * 4);
+  for (let y = 10; y < 44; y += 1) for (let x = 20; x < 60; x += 1) darkFeathered.set([40, 40, 45, 255], (y * 80 + x) * 4);
+  for (let dy = 0; dy < 4; dy += 1) for (let x = 20; x < 60; x += 1) darkFeathered.set([40, 40, 45, Math.round(180 * (1 - dy / 4))], ((44 + dy) * 80 + x) * 4);
+  expect(hasExistingContactShadow(document, product, { width: 80, height: 60, data: darkFeathered }, null)).toBe(false);
 });

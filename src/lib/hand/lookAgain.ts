@@ -3,6 +3,7 @@ import { LINEAR, middleOfList } from './patch';
 import type { HandWork } from './play';
 import { boxBlurPlane, rectAround } from './shape';
 import type { HandPhoto } from './snapPath';
+import { describeSoftRest, findSoftRest, linearToLWC } from './softRest';
 
 /**
  * What a person sees at once after a stroke and a small model does not: whether the place still stands out, whether the
@@ -22,7 +23,7 @@ const SIDES = ['right', 'bottom right', 'bottom', 'bottom left', 'left', 'top le
 export interface Cells { readonly light: Float32Array; readonly warm: Float32Array; readonly cold: Float32Array; /** How much single pixels differ from the cell they lie in. */ readonly rough: Float32Array }
 
 export function cellsOf(photo: HandPhoto, x0: number, y0: number, kx: number, ky: number, w: number, h: number): Cells {
-  const n = w * h, light = new Float32Array(n), warm = new Float32Array(n), cold = new Float32Array(n), rough = new Float32Array(n), step = Math.max(1, Math.floor(Math.min(kx, ky) / 5));
+  const n = w * h, light = new Float32Array(n), warm = new Float32Array(n), cold = new Float32Array(n), rough = new Float32Array(n), step = Math.max(1, Math.floor(Math.min(kx, ky) / 5)), lwc = new Float32Array(3);
   for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) {
     let r = 0, g = 0, b = 0, m = 0, jumps = 0, last = -1;
     for (let y = Math.floor(y0 + j * ky); y < Math.min(photo.height, y0 + (j + 1) * ky); y += step) for (let x = Math.floor(x0 + i * kx); x < Math.min(photo.width, x0 + (i + 1) * kx); x += step) {
@@ -31,8 +32,9 @@ export function cellsOf(photo: HandPhoto, x0: number, y0: number, kx: number, ky
       if (x + 1 < photo.width) { last = LINEAR[photo.data[p + 5]!]!; jumps += Math.abs(Math.log2((green + 0.01) / (last + 0.01))); }
     }
     if (!m) continue;
-    const at = j * w + i, l = Math.log(g / m + 0.006);
-    light[at] = Math.log2((0.2126 * r + 0.7152 * g + 0.0722 * b) / m + 0.004); warm[at] = Math.log(r / m + 0.006) - l; cold[at] = Math.log(b / m + 0.006) - l; rough[at] = jumps / m;
+    const at = j * w + i;
+    linearToLWC(r / m, g / m, b / m, lwc, 0);
+    light[at] = lwc[0]!; warm[at] = lwc[1]!; cold[at] = lwc[2]!; rough[at] = jumps / m;
   }
   return { light, warm, cold, rough };
 }
@@ -55,9 +57,15 @@ export function lookAgain(before: HandPhoto, after: HandPhoto, stroke: HandStrok
   const moved = boxBlurPlane(Float32Array.from({ length: n }, (_, i) => Math.abs(is.light[i]! - was.light[i]!) + 2 * Math.hypot(is.warm[i]! - was.warm[i]!, is.cold[i]! - was.cold[i]!)), w, h, 1, 1, true);
   const some = [...moved].filter((v) => v > 0.03).sort((a, b) => a - b), full = some[Math.floor(some.length * 0.8)] ?? 0, facts: { readonly bad: number; readonly say: string }[] = [];
   if (some.length < 12) return ['It hardly changed the photo.'];
+  const linePath = tool === 'heal' && !stroke.area && stroke.path.length > 1 ? (work.report.path.length > 1 ? work.report.path : stroke.path) : null;
+  if (linePath) {
+    const wide = (work.report.numbers.width ?? 0) * stroke.unit || stroke.size || 6 * stroke.scale;
+    const rest = findSoftRest(after, linePath, wide, stroke.scale);
+    if (rest) facts.push({ bad: Math.min(8, 2.5 + rest.strength * 8), say: describeSoftRest(rest, stroke.unit) });
+  }
   const share = moved.map((v) => Math.min(1, v / full)), core: number[] = [], ring: number[] = [], far = boxBlurPlane(share, w, h, Math.max(2, Math.round(Math.sqrt(some.length) * 0.16)), 1, true);
   for (let i = 0; i < n; i += 1) if (share[i]! > 0.7) core.push(i); else if (moved[i]! < 0.03 && far[i]! > 0.04) ring.push(i);
-  if (core.length < 8 || ring.length < 8) return [];
+  if (core.length < 8 || ring.length < 8) return facts.sort((a, b) => b.bad - a.bad).slice(0, 3).map((one) => one.say);
   const middle = (of: Float32Array, list: readonly number[]) => middleOfList(list.map((i) => of[i]!)), mx = core.reduce((s, i) => s + i % w, 0) / core.length, my = core.reduce((s, i) => s + Math.floor(i / w), 0) / core.length;
   const stuff = [middle(was.warm, ring), middle(was.cold, ring)] as const, spread = middleOfList(ring.map((i) => Math.hypot(was.warm[i]! - stuff[0], was.cold[i]! - stuff[1]))), beside = middle(was.light, ring), uneven = middleOfList(ring.map((i) => Math.abs(was.light[i]! - beside)));
   const oneStuff = spread < 0.12 && uneven < 0.4, evening = stroke.even || tool === 'heal' || tool === 'clone';

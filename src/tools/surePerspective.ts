@@ -1,6 +1,6 @@
 import type { StraightenSample } from './autoStraighten';
 import { CROP_TIP_FOCAL } from './cropOutput';
-import { photoLines, proposeSureStraightenFromLines, type PhotoLine } from './sureStraighten';
+import { agreeing, mean, photoLines, proposeSureStraightenFromLines, total, type PhotoLine } from './sureStraighten';
 
 /**
  * What many lines say together about how the camera was held. A room, a street or a door frame has few long lines and
@@ -66,7 +66,6 @@ function settle(uprights: readonly PhotoLine[], middle: number, start: Hypothesi
 }
 
 const agreeWith = (uprights: readonly PhotoLine[], middle: number, said: Hypothesis) => uprights.filter(line => Math.abs(line.lean - leanAt(said, line.place - middle)) < REACH);
-const lengthOf = (lines: readonly PhotoLine[]) => lines.reduce((sum, line) => sum + line.seen, 0);
 
 /** The lines worth starting from: a busy photo has hundreds, and each pair is tried on all of them. */
 const longest = (lines: readonly PhotoLine[]) => [...lines].sort((a, b) => b.seen - a.seen).slice(0, 40);
@@ -96,16 +95,16 @@ export function voteOfScene(upright: readonly PhotoLine[], level: readonly Photo
   })));
   const most = Math.max(turned.most, tipped.most, both.most);
   const said = turned.most >= 0.88 * most ? turned.said : tipped.most >= 0.9 * most ? tipped.said : both.said;
-  const agree = agreeWith(lines, middle, said), all = lengthOf(lines);
+  const agree = agreeWith(lines, middle, said), all = total(lines);
   const first = agree[0]?.place ?? 0, apart = (agree[agree.length - 1]?.place ?? 0) - first;
-  if (support(lines, middle, said) < 1.1 || agree.length < (said.k ? 3 : 4) || lengthOf(agree) < 0.55 * all) return null;
+  if (support(lines, middle, said) < 1.1 || agree.length < (said.k ? 3 : 4) || total(agree) < 0.55 * all) return null;
   const tip = Math.atan(said.k * focal), small = Math.abs(tip) < MIN_TIP;
   // One thing with ribs or folds is no scene; and a fan is only a fan where it is seen from side to side, with something
   // between: the two sides of a bag lean apart too.
   const span = size.width / shorter;
   if (apart < (said.k ? 0.42 : 0.15) * span) return null;
   if (said.k && !agree.some(({ place }) => place - first >= 0.1 * span && first + apart - place >= 0.1 * span)) return null;
-  const levels = lengthOf(level.filter(line => line.seen > 0.12 && Math.abs(line.lean - said.turn) < 1.2 * DEGREE));
+  const levels = total(level.filter(line => line.seen > 0.12 && Math.abs(line.lean - said.turn) < 1.2 * DEGREE));
   const other = Math.max(0, ...level.filter(line => line.seen > 0.7 && Math.abs(line.lean - said.turn) > 1.5 * DEGREE).map(line => line.seen));
   if (said.k ? levels < 0.18 || other > 1.5 * levels : other && levels < 0.6) return null;
   if (Math.abs(said.turn) > MAX_TURN || Math.abs(tip) > MAX_TIP) return null;
@@ -118,7 +117,7 @@ export function voteOfScene(upright: readonly PhotoLine[], level: readonly Photo
  */
 export function voteOfThing(upright: readonly PhotoLine[], level: readonly PhotoLine[], size: { readonly width: number; readonly height: number }): LevelVote | null {
   const shorter = Math.min(size.width, size.height), middle = size.width / 2 / shorter;
-  const lines = upright.filter(line => line.seen >= 0.12 && Math.abs(line.lean) < MAX_TURN).sort((a, b) => a.place - b.place), all = lengthOf(lines);
+  const lines = upright.filter(line => line.seen >= 0.12 && Math.abs(line.lean) < MAX_TURN).sort((a, b) => a.place - b.place), all = total(lines);
   const settled = (turn: number): LevelVote | null => (Math.abs(turn) > 10 * DEGREE || level.some(line => line.seen > 0.45 && Math.abs(line.lean - turn) > 1.5 * DEGREE) ? null : { turn, tip: 0 });
   const isInMiddle = (first: number, last: number) => Math.abs((first + last) / 2 - middle) < 0.05;
   // Ribs: many, close together, each leaning a little more than the one before.
@@ -128,7 +127,7 @@ export function voteOfThing(upright: readonly PhotoLine[], level: readonly Photo
     for (const one of seeds) for (const other of seeds) {
       if (other.place - one.place < 0.08) continue;
       const k = (Math.tan(other.lean) - Math.tan(one.lean)) / (other.place - one.place), said = { turn: one.lean - Math.atan(k * (one.place - middle)), k };
-      const found = lengthOf(agreeWith(lines, middle, said));
+      const found = total(agreeWith(lines, middle, said));
       if (found > most) { most = found; top = said; }
     }
     if (top && most > 0.75 * all && most > 2) {
@@ -144,22 +143,52 @@ export function voteOfThing(upright: readonly PhotoLine[], level: readonly Photo
   return settled(turn);
 }
 
-/** A long line with nothing but sky or wall above it, and the short uprights of the people, posts and masts before it standing square on it. */
-export function voteOfHorizon(upright: readonly PhotoLine[], level: readonly PhotoLine[]): LevelVote | null {
-  const long = level.filter(line => line.seen > 0.4 && line.place > 0.1).sort((a, b) => a.place - b.place), top = long[0];
-  if (!top || Math.abs(top.kink ?? 0) > 0.5 * DEGREE) return null;
-  const same = level.filter(line => Math.abs(line.place - top.place) < 0.05 && Math.abs(line.lean - top.lean) < DEGREE);
-  if (lengthOf(same) < 0.8 || level.some(line => line.seen > 0.15 && line.place < top.place - 0.05)) return null;
-  const turn = same.reduce((sum, line) => sum + line.seen * line.lean, 0) / lengthOf(same);
+/**
+ * A horizon with nothing but sky or wall above it: confirmed either by posts and masts standing square on it (so a
+ * receding promenade below cannot sway it), or by pieces joined across a gap behind a person when no second long line
+ * contradicts it.
+ */
+export function voteOfHorizon(
+  upright: readonly PhotoLine[],
+  level: readonly PhotoLine[],
+  size: { readonly width: number; readonly height: number },
+): LevelVote | null {
+  const shorter = Math.min(size.width, size.height), widthSpan = size.width / shorter, heightSpan = size.height / shorter;
+  const candidates = level.filter(line => line.seen > 0.35 && line.place > 0.1).sort((a, b) => a.place - b.place);
+  const highest = candidates[0];
+  if (!highest) return null;
+  // Pick the longest straight line in the top band so a short pier or roof just above the sea does not hide it.
+  const top = candidates.filter(line => line.place - highest.place < 0.05 && Math.abs(line.kink ?? 0) <= 0.5 * DEGREE)
+    .sort((a, b) => b.seen - a.seen)[0];
+  if (!top || level.some(line => line.seen > 0.15 && line.place < top.place - 0.05)) return null;
+  const same = level.filter(line => Math.abs(line.place - top.place) < 0.05 && Math.abs(line.lean - top.lean) < 0.7 * DEGREE
+    && Math.abs(line.kink ?? 0) <= 0.5 * DEGREE);
+  const seen = total(same), turn = mean(same);
+  if (Math.abs(turn) >= 10 * DEGREE) return null;
   const posts = upright.filter(line => Math.abs(line.lean) < MAX_TURN), square = posts.filter(line => Math.abs(line.lean - turn) < 3 * DEGREE);
-  return Math.abs(turn) < 10 * DEGREE && lengthOf(square) > 0.8 && lengthOf(square) > 0.55 * lengthOf(posts) ? { turn, tip: 0 } : null;
+  const squareSeen = total(square), squareMean = squareSeen > 0 ? mean(square) : turn;
+  if (seen >= 0.65 && squareSeen > 0.8 && squareSeen > 0.55 * total(posts)
+    && Math.abs(squareMean - turn) < 1.8 * DEGREE) return { turn, tip: 0 };
+  // Without confirming posts, a joined horizon must sit in the upper part of the frame, cross edge to edge,
+  // stand out against stronger foreground lines, and face no contradicting long line or upright group.
+  if (!top.joined || !top.crosses || top.place > 0.6 * heightSpan || (top.span ?? top.seen) < 0.72 * widthSpan
+    || seen < 0.38 * widthSpan || Math.abs(top.kink ?? 0) > 0.4 * DEGREE
+    || (Math.abs(turn) > 4 * DEGREE && top.seen < 0.6 * widthSpan)) return null;
+  const others = level.filter(line => !same.includes(line) && Math.abs(line.lean - turn) > 1.2 * DEGREE);
+  if (others.some(line => line.crosses || line.seen > Math.max(0.45, 0.55 * top.seen))) return null;
+  const strongestOther = Math.max(0, ...others.filter(line => line.seen > 0.3).map(line => line.contrast));
+  if (top.contrast < 3 || top.contrast < strongestOther * 0.25) return null;
+  const mainPosts = agreeing(posts);
+  if (total(mainPosts) >= 0.5 && total(mainPosts) >= 0.3 * total(posts)
+    && Math.abs(mean(mainPosts) - turn) >= 1.5 * DEGREE) return null;
+  return { turn, tip: 0 };
 }
 
 /** What Crop's Auto and Ask do to a photo: turn it by `angle`, tip it by `tip` (`cropMapPoint`), or null when nothing in it settles how it was held. */
 export function proposeSureAutoLevel(sample: StraightenSample): { readonly angle: number; readonly tip: number } | null {
   if (Math.min(sample.width, sample.height) < 32) return null;
-  const { level, upright } = photoLines(sample, { maxUprightSlope: MAX_UPRIGHT_SLOPE });
-  const vote = voteOfScene(upright, level, sample) ?? voteOfHorizon(upright, level);
+  const { level, upright, joinedLevel } = photoLines(sample, { maxUprightSlope: MAX_UPRIGHT_SLOPE });
+  const vote = voteOfScene(upright, level, sample) ?? voteOfHorizon(upright, joinedLevel, sample);
   const line = vote ? null : proposeSureStraightenFromLines({ level, upright: upright.filter(({ lean }) => Math.abs(lean) <= MAX_TURN) }, sample);
   const found = vote ?? (line ? { turn: -line.angle, tip: 0 } : voteOfThing(upright, level, sample));
   return found && { angle: !found.tip && Math.abs(found.turn) < LEVEL ? 0 : -found.turn || 0, tip: found.tip };

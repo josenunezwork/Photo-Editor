@@ -58,14 +58,20 @@ export function completeMark(mark: Float32Array, photo: PhotoPixels): Float32Arr
   const size = Math.max(right - left, foot - top) + 1, room = Math.ceil(size * ROOM);
   left = Math.max(0, left - room); top = Math.max(0, top - room); right = Math.min(width, right + room + 1); foot = Math.min(height, foot + room + 1);
   const f = Math.max(1, Math.max(right - left, foot - top) / EDGE), w = Math.floor((right - left) / f), h = Math.floor((foot - top) / f), n = w * h;
-  const bin = new Uint16Array(n), first = new Uint8Array(n);
+  const bin = new Uint16Array(n), first = new Uint8Array(n), open = new Uint8Array(n);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const x0 = left + Math.floor(x * f), x1 = Math.max(x0 + 1, left + Math.floor((x + 1) * f)), y0 = top + Math.floor(y * f), y1 = Math.max(y0 + 1, top + Math.floor((y + 1) * f));
-    let r = 0, g = 0, b = 0, on = 0, count = 0;
-    for (let yy = y0; yy < y1; yy += 1) for (let i = yy * width + x0; i < yy * width + x1; i += 1) { r += data[i * 4]!; g += data[i * 4 + 1]!; b += data[i * 4 + 2]!; on += Number(mark[i]! >= 0.5); count += 1; }
+    let r = 0, g = 0, b = 0, on = 0, neg = 0, count = 0;
+    for (let yy = y0; yy < y1; yy += 1) for (let i = yy * width + x0; i < yy * width + x1; i += 1) {
+      r += data[i * 4]!; g += data[i * 4 + 1]!; b += data[i * 4 + 2]!;
+      if (mark[i]! >= 0.5) on += 1;
+      else if (mark[i]! < 0) neg += 1;
+      count += 1;
+    }
     const step = (sum: number) => Math.min(BINS - 1, Math.floor(sum / count / (256 / BINS)));
     bin[y * w + x] = step(r) * BINS * BINS + step(g) * BINS + step(b);
     first[y * w + x] = Number(on * 2 >= count);
+    open[y * w + x] = Number(neg * 2 >= count);
   }
   const far = (size / f) * FAR, soft = blurred(blurred(Float32Array.from(first), w, h, Math.ceil(far / 2)), w, h, Math.ceil(far / 2));
   let now = first;
@@ -74,7 +80,8 @@ export function completeMark(mark: Float32Array, photo: PhotoPixels): Float32Arr
     const says = new Float32Array(n);
     for (let i = 0; i < n; i += 1) says[i] = Math.max(-4, Math.min(4, Math.log((thing[bin[i]!]! + 1e-5) / (ground[bin[i]!]! + 1e-5))));
     const agreed = blurred(says, w, h, AGREE), next = new Uint8Array(n);
-    for (let i = 0; i < n; i += 1) next[i] = Number(first[i] === 1 || (soft[i]! > 0.02 && agreed[i]! + HELD * (soft[i]! * 2 - 1) > 0));
+    // Never force ground-colored pixels inside an open handle hole (`< 0`) into the thing.
+    for (let i = 0; i < n; i += 1) next[i] = Number(first[i] === 1 || (!open[i] && soft[i]! > 0.02 && agreed[i]! + HELD * (soft[i]! * 2 - 1) > 0));
     const { labels } = labelComponents(next, w, h, 4), joined = new Set<number>();
     for (let i = 0; i < n; i += 1) if (first[i]) joined.add(labels[i]!);
     now = next.map((on, i) => Number(on === 1 && joined.has(labels[i]!)));
@@ -85,7 +92,12 @@ export function completeMark(mark: Float32Array, photo: PhotoPixels): Float32Arr
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const i = y * w + x;
     if (first[i] || !now[i]) continue;
-    for (let yy = top + Math.floor(y * f); yy < top + Math.floor((y + 1) * f); yy += 1) out.fill(1, yy * width + left + Math.floor(x * f), yy * width + left + Math.floor((x + 1) * f));
+    for (let yy = top + Math.floor(y * f); yy < top + Math.floor((y + 1) * f); yy += 1) {
+      for (let xx = left + Math.floor(x * f); xx < left + Math.floor((x + 1) * f); xx += 1) {
+        const at = yy * width + xx;
+        if (out[at]! >= 0) out[at] = 1;
+      }
+    }
   }
   return out;
 }

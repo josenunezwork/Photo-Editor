@@ -4,6 +4,7 @@ import type { ConsistencyMeasurement, ConsistencyTint } from '@/lib/library/proj
 import { middle, paperOfPhoto, quietPatches, SEGMENTS_PER_SIDE } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { glintOf, outlineBox, readProduct } from './productOutline';
+import { isTextPage } from './textPage';
 
 type Pixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
 type Rgb = readonly [number, number, number];
@@ -44,6 +45,12 @@ function readBackdrop(photo: Pixels): { rgb: Rgb; uneven: number } | null {
     return levels.length ? Math.max(...levels) - Math.min(...levels) : 0;
   }));
   return uneven > MAX_PLAIN_RANGE ? null : { rgb, uneven };
+}
+
+/** Whether a picture at up to 640 px is a page of text and no photo of a thing. */
+export function isTextPhoto(photo: Pixels): boolean {
+  const backdrop = readBackdrop(photo);
+  return backdrop !== null && isTextPage(photo, backdrop.rgb);
 }
 
 /**
@@ -141,6 +148,28 @@ function inOneLight(photo: Pixels, backdrop: Rgb): Pixels {
 /** Past this the paper is not one surface: a wall and a floor, or light falling through a window. */
 const SMOOTH_NOISE = 0.016;
 
+/** This near its paper a pixel is paper, which is meant to become as light as the set's. */
+const LIKE_PAPER = 12;
+/**
+ * How light the lightest parts are in each channel: of what stands off the paper and is not cut off yet. Read from the
+ * finer photo, as a small one averages a rim of china with the paper round it.
+ */
+function lightestParts({ data }: Pixels, paper: Rgb | null): Rgb {
+  const levels = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  let seen = 0;
+  for (let p = 0; p < data.length; p += 4) {
+    if (data[p + 3]! < 128) continue;
+    seen++;
+    if (paper && Math.max(Math.abs(data[p]! - paper[0]), Math.abs(data[p + 1]! - paper[1]), Math.abs(data[p + 2]! - paper[2])) <= LIKE_PAPER) continue;
+    for (let c = 0; c < 3; c++) levels[c]![data[p + c]!]!++;
+  }
+  return levels.map(counts => {
+    let level = 253;
+    for (let past = counts[level]!; level > 0 && past <= seen * 0.003; past += counts[level]!) level--;
+    return level;
+  }) as unknown as Rgb;
+}
+
 /** `fine` is the photo at up to 640 px, for its edges; `coarse` the same photo at up to 320 px, for everything else. */
 export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidth: number, sourceHeight: number): ConsistencyMeasurement {
   const { width, height, data } = coarse, count = width * height;
@@ -190,5 +219,6 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
     cropped,
     sharpness: edgeSteepness(fine),
     smooth, product: standing, glint: smooth ? glintOf(paper, data) : null,
+    lights: lightestParts(fine, backdrop?.rgb ?? null), text: backdrop !== null && isTextPage(fine, backdrop.rgb),
   };
 }

@@ -1,3 +1,4 @@
+import { groundHasFootShadow, hasPreservedCutoutShadow } from '@/lib/layer/contactShadow';
 import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Layer } from '@/model/Layer';
@@ -66,9 +67,11 @@ function feetIn({ lowest, step }: Outline, bottom: number, height: number): [fir
 
 /**
  * The shadow of a thing that stands on the ground in soft light: dark where the two touch, and soon gone. Null when the
- * thing hangs high on the wall or the photo's edge cuts its foot off. `size` asks for that many pixels.
+ * thing hangs high on the wall, the photo's edge cuts its foot off, or a shadow is already present. `size` asks for that
+ * many pixels.
  */
-export function standingShadow(layer: Layer, thing: Picture, canvas: Size, size?: Size): ShadowPixels | null {
+export function standingShadow(layer: Layer, thing: Picture, canvas: Size, size?: Size, ground?: Picture): ShadowPixels | null {
+  if (hasPreservedCutoutShadow(layer, thing)) return null;
   const outline = outlineOf(layer, thing);
   if (!outline) return null;
   const { left, lowest, step, top } = outline, bottom = Math.max(...lowest), tall = bottom - top;
@@ -78,6 +81,11 @@ export function standingShadow(layer: Layer, thing: Picture, canvas: Size, size?
     points: Array.from({ length: last - first + 1 }, (_, n) => ({ x: left + (first + n + 0.5) * step, y: lowest[first + n]! })).filter(({ y }) => y > -Infinity),
   }));
   const touching = feet.flatMap(({ points }) => points), reach = Math.max(...feet.map(({ fade }) => fade)) * GONE;
+  if (!touching.length) return null;
+  if (ground) {
+    const fullFoot = Array.from({ length: lowest.length }, (_, n) => ({ x: left + (n + 0.5) * step, y: lowest[n]! })).filter(({ y }) => y >= bottom - tall * LOWEST);
+    if (groundHasFootShadow(ground, canvas, touching) || (fullFoot.length >= 2 && groundHasFootShadow(ground, canvas, fullFoot))) return null;
+  }
   const x = Math.floor(touching[0]!.x - reach * ACROSS), y = Math.floor(Math.min(...touching.map((point) => point.y)) - reach);
   const at = { x, y, w: Math.ceil(touching.at(-1)!.x + reach * ACROSS) - x, h: Math.ceil(bottom + reach) - y };
   const smaller = Math.max(1, at.w / LONGEST, at.h / LONGEST), width = size?.w ?? Math.max(1, Math.round(at.w / smaller)), height = size?.h ?? Math.max(1, Math.round(at.h / smaller));

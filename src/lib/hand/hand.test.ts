@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { coverOfCable, coversOfCable } from './cableCover';
 import { readHandPlan } from './contract';
+import { readFootShadow } from './existingShadow';
 import { feelFor } from './feel';
 import { lookAt } from './look';
 import { applyLight } from './applyLight';
 import { strokeLike } from './likePlace';
+import { healSoftRest } from './softRestHeal';
 import { lookAgain } from './lookAgain';
 import { matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
@@ -648,6 +650,35 @@ describe('what a program may ask', () => {
     expect(change(178, 118)).toBeGreaterThan(50);
     expect(change(188, 60)).toBeLessThan(3);
   });
+  it('reads an existing shadow side and strengthens only that shadow without adding a second light', async () => {
+    const thing = (x: number, y: number) => x > 110 && x < 170 && y > 45 && y < 120;
+    const foot = [{ x: 112, y: 120 }, { x: 140, y: 120 }, { x: 168, y: 120 }];
+    // Plain ground with a soft shadow cast to the right only (light from left).
+    const shaded = picture((x, y) => {
+      if (thing(x, y)) return [45, 70, 120];
+      const dx = (x - 178) / 36, dy = (y - 122) / 14;
+      const shade = x > 135 && y > 106 ? Math.exp(-0.5 * (dx * dx + dy * dy)) * 0.42 : 0;
+      const g = Math.round(220 * (1 - shade));
+      return [g, g, g];
+    });
+    const bare = picture((x, y) => (thing(x, y) ? [45, 70, 120] : [220, 220, 220]));
+    const seen = readFootShadow(shaded, foot);
+    expect(seen.hasShadow).toBe(true);
+    expect(seen.lightFrom).toBe('left');
+    expect(readFootShadow(bare, foot).hasShadow).toBe(false);
+    // Strengthen mode deepens the existing right shadow without darkening the lit left ground or the thing itself,
+    // carries cleanly across the rim right next to the foot without a pale moat, and scales monotonically across amounts.
+    const mild = await playHand(shaded, plan([{ tool: 'darken', lightFrom: 'left', keep: 'shadow', hold: 'none', amount: 1.5, path: [[112, 120], [140, 120], [168, 120]] }]), ports);
+    const strong = await playHand(shaded, plan([{ tool: 'darken', lightFrom: 'left', keep: 'shadow', hold: 'none', amount: 3, path: [[112, 120], [140, 120], [168, 120]] }]), ports);
+    expect(mild.works[0]!.report.done).toBe(true);
+    expect(strong.works[0]!.report.done).toBe(true);
+    const delta = (after: HandPhoto, x: number, y: number) => shaded.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!;
+    expect(delta(mild.photo, 180, 122)).toBeGreaterThan(10);
+    expect(delta(mild.photo, 172, 121)).toBeGreaterThan(8);
+    expect(delta(strong.photo, 180, 122)).toBeGreaterThan(delta(mild.photo, 180, 122) + 4);
+    expect(delta(mild.photo, 92, 120)).toBe(0);
+    expect(delta(mild.photo, 140, 80)).toBe(0);
+  });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });
     expect('plan' in read && read.plan.strokes.map((s) => [s.path[0]!.x, s.path[0]!.y, s.scale])).toEqual([[10, 10, 1], [201, 101, 0.1]]);
@@ -913,5 +944,53 @@ describe('what a program may ask', () => {
     expect(await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 8, path: ring(33) })).toEqual([]);
     expect((await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 4, path: ring(33, 185) })).length).toBeGreaterThan(0);
     expect((await facts({ tool: 'darken', area: true, corners: true, hold: 'none', soft: 1, amount: 1.5, path: ring(60) })).join(' ')).toContain('edge of its own');
+  });
+
+  it('reports a soft dark line left beside a healed path, ignores a seam continuing past its ends, and heals a drifting shadow in one step', async () => {
+    // 1) Soft shadow left below a cable-only heal is reported with side, share and coordinates; a seam continuing past both ends is not.
+    const base = picture((x, y) => { const v = 186 - Math.round((y - 100) * 0.15); return [v, v - 8, v - 18]; });
+    const withShadow = { width: W, height: H, data: base.data.slice() };
+    const withSeam = { width: W, height: H, data: base.data.slice() };
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      const i = (y * W + x) * 4;
+      const g = Math.exp(-0.5 * ((y - 114) / 3.2) ** 2);
+      if (x >= 50 && x <= 270 && g > 0.02) for (let c = 0; c < 3; c += 1) withShadow.data[i + c] = Math.round(base.data[i + c]! * (1 - 0.16 * g));
+      if (g > 0.02) for (let c = 0; c < 3; c += 1) withSeam.data[i + c] = Math.round(base.data[i + c]! * (1 - 0.16 * g));
+    }
+    const beforeCable = { width: W, height: H, data: withShadow.data.slice() };
+    for (let y = 96; y <= 104; y += 1) for (let x = 50; x <= 270; x += 1) beforeCable.data.set([40, 40, 42, 255], (y * W + x) * 4);
+    const read = plan([{ tool: 'heal', path: [[50, 100], [160, 100], [270, 100]] }]);
+    const fakeWork = { patch: { rect: { x: 50, y: 95, w: 221, h: 11 }, data: new Uint8ClampedArray(221 * 11 * 4) }, report: { tool: 'heal' as const, done: true, say: '', path: [{ x: 50, y: 100 }, { x: 160, y: 100 }, { x: 270, y: 100 }], numbers: { width: 8 } } };
+    const restCheck = lookAgain(beforeCable, withShadow, read.strokes[0]!, fakeWork);
+    expect(restCheck.join(' ')).toMatch(/soft dark line is left below the path/i);
+    expect(lookAgain(beforeCable, withSeam, read.strokes[0]!, fakeWork).some((m) => /soft dark line/i.test(m))).toBe(false);
+
+    // 2) Healing the cable + detached shadow removes the shadow in one patch (one Undo step) and leaves a clean check.
+    const fillVert: HandPorts = { ...ports, fill: async (pixels, state, w, h) => {
+      const out = pixels.slice();
+      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (state[y * w + x] === 1) {
+        for (let d = 1; d < h; d += 1) {
+          const hit = y - d >= 0 && state[(y - d) * w + x] === 0 ? (y - d) * w + x : y + d < h && state[(y + d) * w + x] === 0 ? (y + d) * w + x : -1;
+          if (hit >= 0) { out.set(pixels.subarray(hit * 4, hit * 4 + 4), (y * w + x) * 4); break; }
+        }
+      }
+      return out;
+    } };
+    const { photo: healed, works } = await playHand(beforeCable, read, fillVert);
+    expect(works).toHaveLength(1);
+    expect(works[0]!.report.done).toBe(true);
+    expect(healed.data[(114 * W + 160) * 4]!).toBeGreaterThan(base.data[(114 * W + 160) * 4]! - 10);
+    expect(lookAgain(beforeCable, healed, read.strokes[0]!, works[0]!)).toEqual([]);
+
+    // 3) Transparent cutout borders do not hide a soft shadow, and an abort during healSoftRest returns null.
+    const withCutout = { width: W, height: H, data: withShadow.data.slice() };
+    for (let y = 132; y < H; y += 1) for (let x = 0; x < W; x += 1) withCutout.data.set([0, 0, 0, 0], (y * W + x) * 4);
+    expect(lookAgain(beforeCable, withCutout, read.strokes[0]!, fakeWork).join(' ')).toMatch(/soft dark line is left below the path/i);
+    const ac = new AbortController();
+    const aborted = await healSoftRest(withShadow, fakeWork.patch, fakeWork.report.path, 8, 1, async (pixels, state, w, h) => {
+      ac.abort();
+      return fillVert.fill(pixels, state, w, h, ac.signal);
+    }, { signal: ac.signal });
+    expect(aborted).toBeNull();
   });
 });
