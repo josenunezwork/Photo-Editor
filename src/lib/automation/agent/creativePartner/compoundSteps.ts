@@ -50,11 +50,13 @@ export function readPlacedStepsV1(steps: readonly string[], size?: Pick<Creative
   return read.some(step => step.placed) ? read : null;
 }
 
+/** "Try and make it as authentic as possible" says how, and what is wished stands before it. */
+const SAYS_ONLY_HOW = /\bmake (?:it|this|them) (?:look )?as (?:authentic|real(?:istic)?|natural|close|accurate|good|nice) as (?:possible|you can)\b/iu;
 /** The one wish in a story of several sentences, so that whoever reads the message as a whole finds it. */
 export function onlyWishOfStoryV1(text: string): string | null {
   if (sentencesOfMessage(text).length < 2) return null;
   const { steps, unboundProtection, exclusion } = readCreativeAssignmentCompoundStepsV1(text);
-  return steps.length === 1 && !unboundProtection && !exclusion ? steps[0]! : null;
+  return steps.length === 1 && !unboundProtection && !exclusion && !SAYS_ONLY_HOW.test(steps[0]!) ? steps[0]! : null;
 }
 
 /** What a story of several sentences asks for first. A question about it names this, not the whole story. */
