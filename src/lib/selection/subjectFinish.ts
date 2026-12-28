@@ -17,7 +17,7 @@ import { lookCloser, lookInRing } from './thingCloser';
 import { lookIn, sharperStretches, takeLooks, thingIn, type PhotoPart } from './thingFromCloseLook';
 import { closeFinderHoles } from './finderHoles';
 import { thingUnderClick } from './thingUnderClick';
-import { withoutThrownShade } from './thrownShade';
+import { withoutShadeDrawnIn, withoutThrownShade } from './thrownShade';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray; readonly long?: number }
 
@@ -204,7 +204,7 @@ export async function finishFoundSubject(
   if (!result || (found?.person && result === found)) return result;
   const shade = withoutThrownShade(result.alpha, width, height, small), alpha = shade?.alpha ?? result.alpha, unsure = result.unsure || shade?.doubtful === true;
   const last = await drawnAnew(alpha, width, height, small, full, outline && holds(outline, result.alpha, alpha, width, height) ? null : outline);
-  return last ? { alpha: last.alpha, unsure: unsure || last.doubtful, byEdges: result.byEdges } : shade ? { ...result, alpha, unsure } : result;
+  return last ? { alpha: withoutShadeDrawnIn(last.alpha, alpha, result.alpha, width, height, small), unsure: unsure || last.doubtful, byEdges: result.byEdges } : shade ? { ...result, alpha, unsure } : result;
 }
 
 /** Whether an outline was told with most of the shade in it that has gone since: it is no help for the edge then. */
@@ -259,7 +259,8 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
     if (drawn?.length !== width * height) return null;
     const alpha = (seed === found.seed && withoutThrownShade(drawn, width, height, small)?.alpha) || drawn;
-    return (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha;
+    const last = await drawnAnew(alpha, width, height, small, ports.full, null);
+    return last ? withoutShadeDrawnIn(last.alpha, alpha, drawn, width, height, small) : alpha;
   };
   const thing = await cut(found.seed);
   return thing && {

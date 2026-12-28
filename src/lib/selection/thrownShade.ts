@@ -34,6 +34,8 @@ const WORTH_A_LOOK = 0.03;
 const CRUMB = 0.05;
 /** Shade starts where the thing stands: a patch that ends higher than this share of the mark's height above its foot is none. */
 const AT_FOOT = 0.3;
+/** It lies flat: a strip that runs up the thing and is more than so many times as high as wide is the thing's own dark side. */
+const UPRIGHT_STRIP = 6;
 /** Shade lies beside a thing and has ground round it: a patch with less of that than this share of its line to the thing is a pale part of it. */
 const GROUND_ROUND = 0.6;
 /** How far from a patch the thin ends of it go too, and half the width of what is thin, in cells. */
@@ -42,6 +44,8 @@ const ENDS = 24, NARROW = 6;
 const THREAD = 2;
 /** Half the width of the widest bite that is looked for in the mark, as a share of the photo. */
 const BITE = 0.045;
+/** A patch that the redrawn edge brought in goes again where more than this share of it is shade. */
+const SHADE_CAME = 0.3;
 /** What a change that only darkens costs the ground, and one that lightens. */
 const ONLY_DARKER = 0.15, LIGHTER = 1.5, RAMP = 0.55;
 /** An edge that the ground does not cross at all, by that count. */
@@ -226,7 +230,9 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
     }
     const soft = quantile(outer, 0.5), sharp = quantile(inner, 0.5), deepest = quantile(patch.map(i => Math.sqrt([0, 1, 2].reduce((sum, c) => sum + (levelOf(readGround(i, c)) - rgb[i * 3 + c]!) ** 2, 0))), 0.75);
     if (patch.length < LEAST * cells * cells || !outer.length || !inner.length || reads < patch.length * READS || quantile(patch.map(i => dark[i]!), 0.5) < LEAST_DARK) continue;
-    if (soft > Math.min(HARD, deepest * SOFT) || quantile(outer, 0.75) > deepest * SOFT_MOSTLY || Math.floor(patch.reduce((most, i) => Math.max(most, i), 0) / w) < foot - (foot - top) * AT_FOOT) continue;
+    const rows = patch.map(i => Math.floor(i / w)), low = rows.reduce((a, b) => Math.max(a, b), 0), high = low - rows.reduce((a, b) => Math.min(a, b), h) + 1;
+    if (high * high > patch.length * UPRIGHT_STRIP) continue;
+    if (soft > Math.min(HARD, deepest * SOFT) || quantile(outer, 0.75) > deepest * SOFT_MOSTLY || low < foot - (foot - top) * AT_FOOT) continue;
     if (sharp < Math.max(LEAST_SHARP, soft * SHARPER) || outer.length < inner.length * GROUND_ROUND) { doubtful ||= patch.length > area * WORTH_A_LOOK; continue; }
     any = true;
     for (const i of patch) gone[i] = 1;
@@ -242,4 +248,21 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
   const out = alpha.slice();
   for (let y = 0; y < height; y += 1) { const row = Math.floor((y + 0.5) * h / height) * w; for (let x = 0; x < width; x += 1) if (cut[row + Math.floor((x + 0.5) * w / width)]) out[y * width + x] = 0; }
   return { alpha: out, doubtful };
+}
+
+/** The edge drawn anew from `was` may run out into the shade beside it: a patch that came in that way goes back to the line before. And a piece that mostly hung on the thing in `first`, by the shade that has gone since, goes with it. */
+export function withoutShadeDrawnIn(drawn: Uint8Array, was: Uint8Array, first: Uint8Array, width: number, height: number, photo: Photo): Uint8Array {
+  const k = Math.max(1, Math.max(width, height) / GRID), w = Math.floor(width / k), h = Math.floor(height / k);
+  const on = (mask: Uint8Array): Uint8Array => Uint8Array.from({ length: w * h }, (_, i) => Number(mask[Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w)]! >= 128));
+  const now = on(drawn), before = on(was), came = now.map((v, i) => v && !before[i] ? 1 : 0), core = squareMost(squareMost(came, w, h, THIN, 0), w, h, THIN + 1, 1), back = new Uint8Array(w * h), crumbs = new Uint8Array(w * h);
+  const patches = pieces(core.map((v, i) => v && came[i] ? 1 : 0), w, h), cut = patches.length ? withoutThrownShade(drawn, width, height, photo)?.alpha : null;
+  if (cut) { const stays = on(cut); for (const patch of patches) if (patch.filter(i => !stays[i]).length > patch.length * SHADE_CAME) for (const i of patch) back[i] = 1; }
+  if (first !== was) {
+    const had = on(first), hung = new Uint8Array(w * h), near = squareMost(had.map((v, i) => v && !before[i] ? 1 : 0), w, h, 3, 1), [thing, ...loose] = pieces(now, w, h);
+    for (const i of pieces(had, w, h)[0] ?? []) hung[i] = 1;
+    for (const piece of loose) if (piece.length < thing!.length * CRUMB && piece.some(i => near[i]) && piece.filter(i => hung[i]).length * 2 > piece.length) for (const i of piece) crumbs[i] = 1;
+  }
+  if (!back.includes(1) && !crumbs.includes(1)) return drawn;
+  const goesBack = squareMost(back, w, h, THIN + 1, 1), goes = squareMost(crumbs, w, h, THIN + 1, 1);
+  return drawn.map((v, i) => { const at = Math.min(h - 1, Math.floor(Math.floor(i / width) * h / height)) * w + Math.min(w - 1, Math.floor(i % width * w / width)); return goes[at] && (crumbs[at] || !now[at]) ? 0 : goesBack[at] ? Math.min(v, was[i]!) : v; });
 }
