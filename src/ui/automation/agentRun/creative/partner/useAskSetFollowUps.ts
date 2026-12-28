@@ -526,9 +526,11 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       if (pendingReferenceRef.current?.referenceLook) return REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'run' : 'silent';
       const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current) ?? wholeSetReshape(text, intent);
       if (!resolved) return 'unhandled';
-      // On an engine-only set, a standalone whole-set request ("make these brighter") still starts a new on-device set,
-      // while relative steering ("a bit less") and per-tile changes stay inside the set with a plain refusal.
-      if (isEngineOnlySetIntent(intent) && resolved.kind === 'whole-set-adjust' && creativeAssignmentFollowUpV1(resolved.words) === null) return 'unhandled';
+      // On an engine-only set, or one with no ready drafts left (stopped, failed, or all kept), a standalone whole-set
+      // request ("make these brighter") starts a new on-device set, while relative steering ("a bit less") and per-tile
+      // changes stay inside the set with a plain refusal.
+      const hasReadyDrafts = tilesRef.current.some(tile => tile.status === 'ready');
+      if ((isEngineOnlySetIntent(intent) || !hasReadyDrafts) && resolved.kind === 'whole-set-adjust' && creativeAssignmentFollowUpV1(resolved.words) === null) return 'unhandled';
       return 'run';
     },
     [describeTiles, intent, open, followUpStateRef, pendingReferenceRef, tilesRef],

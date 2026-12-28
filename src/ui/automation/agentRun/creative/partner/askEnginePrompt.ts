@@ -26,8 +26,11 @@ import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
 import { meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
+import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
 import { isAskEditStep } from './askEditStep';
 import { readAskJobs, wordingsOfLatest } from './askRequestParts';
+import { ASK_UNREADABLE_REPLY, isUnreadableAskWords } from './askUnreadWords';
+export { ASK_UNREADABLE_REPLY } from './askUnreadWords';
 
 export interface AskEnginePromptInput {
   readonly canConnect: boolean;
@@ -79,6 +82,7 @@ function politeOnlyKind(text: string): 'thanks' | 'greeting' | 'other' | null {
 
 /** Plain answer for a message Ask handles without editing the photo. */
 export function replyWithoutAnEdit(words: string): string {
+  if (isUnreadableAskWords(words)) return ASK_UNREADABLE_REPLY;
   const kind = politeOnlyKind(words);
   if (kind === 'thanks') return 'You’re welcome. What would you like to change next?';
   if (kind === 'greeting') return 'Hello. Describe a change, or click the photo.';
@@ -106,6 +110,7 @@ export function engineWaitsForAPress(text: string): boolean {
 
 /** Requests for other kinds of work should never open the image engine. "How do I save it for my son" is a job of the app. */
 export function isNonPhotoRequest(text: string): boolean {
+  if (isUnreadableAskWords(text)) return true;
   if (surelyMeansACommand(text)) return false;
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
@@ -129,6 +134,47 @@ export function answerWithoutAnEdit(words: string, hint: string | null, commands
   // Of "is it on the desktop, I need it as a jpg" the first half stays open; the button for the other is an answer all the same.
   const offer = readAskToolOffer(commands, [words], words, false, null);
   return offer.complete || surely && offer.commands.length > 0 || askEditorCommands(commands, words, true).length > 0 ? 'tool' : 'nothing';
+}
+
+/**
+ * Plain conversational reply when words ask for no edit and should be answered right away without
+ * opening an engine-only project set or polluting an open single-photo brief.
+ * Single-photo orders ("delete this layer", "export this photo", "put it in a folder") and reports
+ * stay on their existing session path so nearest-tool hints and clarifications keep working.
+ */
+export function askNoChangeReply(text: string, onProject: boolean): string | null {
+  if (!asksForNoChange(text)) return null;
+  if (onProject) return describeAskQuestionV1(text) ?? replyWithoutAnEdit(text);
+  if (readWhyQuestionV1(text) !== null || isCreativeAssignmentInspectionQuestionV1(text)) return null;
+  return describeAskQuestionV1(text);
+}
+
+const PROJECT_ENGINE_EDIT_WORD = /\b(?:add|adjust|align|apply|background|backdrop|back|beach|blur|border|bright(?:er|en)?|change|clean|clear|clone|colou?r|contrast|convert|crop|cut(?:out)?|dark(?:er|en)?|declutter|denoise|detail|dpi|dress|edit|enhance|enlarge|erase|expand|extend|eye|face|fill|filter|first|fix|flip|frame|generate|glare|glow|grain|hair|heal|hide|highlight|image|improve|inpaint|insert|label|light(?:er|ing|en)?|logo|look|make|margin|marketplace|match|mirror|move|night|noise|object|open|outpaint|paint|patch|person|people|photo|picture|pixel|place|portrait|poster|product|put|ratio|ready|recolou?r|reduce|reflection|reframe|relight|remove|render|repair|replace|resize|restore|restyle|retouch|rotate|saturat|scene|shadow|sharp(?:er|en)?|size|skin|sky|smooth|soft(?:er|en)?|spot|square|start|sticker|straighten|studio|style|subject|sunset|swap|table|tag|text|tone|translate|transparent|trim|turn|upscale|vintage|warm(?:er)?|watermark|white|whiten|widen|window|wire|zoom|amazon|ebay|etsy|instagram|shopify)\b/iu;
+
+/**
+ * True when an engine-only project set request describes a real photo edit rather than
+ * unrecognized non-edit words ("blargle florp", "foo bar"), which should never open an
+ * engine-only set or pop up Discard Drafts.
+ */
+export function isProjectEngineOnlyWish(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || isNonPhotoRequest(trimmed) || asksForNoChange(trimmed)) return false;
+  return isGenerationOnlyRequest(trimmed) || isExplicitImageEngineRequest(trimmed)
+    || asksForNewPicture(trimmed) || PROJECT_ENGINE_EDIT_WORD.test(trimmed);
+}
+
+/** Keeps an engine-only set only when it reshapes photos or describes a real photo edit. */
+export function usableAskSetRequest<T extends Readonly<{
+  engineStepWords: string | null;
+  backgroundFill: unknown;
+  toneMatch: string;
+  referenceLook: unknown;
+  directAdjustmentWords: string | null;
+}>>(compiled: T | null, text: string, reshapes: (words: string) => boolean): T | null {
+  if (!compiled) return null;
+  const engineOnly = compiled.engineStepWords !== null && !compiled.backgroundFill && compiled.toneMatch === 'none'
+    && !compiled.referenceLook && !compiled.directAdjustmentWords;
+  return !engineOnly || reshapes(compiled.engineStepWords!) || isProjectEngineOnlyWish(text) ? compiled : null;
 }
 
 /**
