@@ -1,6 +1,7 @@
+import { readPlacedWish } from '@/lib/command/steps/plainWish';
 import { noirCurveEndpoints, subjectVignettePlacement } from './lookPhotoAnalysis';
-import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish, readPhotoComplaint, readPhotoStatement } from './namedProblems';
-import { measuredEnhancement } from './measuredEnhancement';
+import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish, readPhotoComplaint, readPhotoStatement, saysThingIsDark } from './namedProblems';
+import { measuredEnhancement, withDraftedLight } from './measuredEnhancement';
 import { MARK_REMOVAL_INITIAL_PERMILLE, readMarkRemovalRequest } from './markRemovalRequest';
 import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { readNewSizeV1, sizeAfterFrameV1 } from './newSizeRequest';
@@ -15,7 +16,8 @@ import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelect
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackgroundProduct';
-import { KEEPS_A_COLOR_RE, keptColorOfV1, COLOR_RANGES, readColorTreatment } from './colorTreatments';
+import { COLOR_RANGES } from './colorRanges';
+import { KEEPS_A_COLOR_RE, keptColorOfV1, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointingWords';
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
@@ -41,9 +43,10 @@ import {
   safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv,
   solveSafeContrast,
-  autoCorrection,
   estimateWhiteBalance,
 } from './photoCorrection';
+import { besideOtherFaults, inMendingOrder } from './faultsTogether';
+import { enhancePhoto } from './unnamedFaults';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
@@ -778,7 +781,7 @@ function contextualFollowUp(wording: string, request: ProgramInput): Readonly<{ 
 
 // ── 5. Follow-up and Look Resolution ─────────────────────────────────────────
 
-type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>> }>;
+type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>>; /** A cure whose steps follow one another, not a recipe in the native order. */ inTurn?: true }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
 const supportAt = (request: ProgramInput, operation: CreativeAssignmentOperationValueV1, scope: CreativeAssignmentScopeV1): CreativeAssignmentSupportV1 =>
   creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.program, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin });
@@ -1750,8 +1753,16 @@ function heldNoirCurve(items: readonly ParsedItem[]): readonly ParsedItem[] {
     ? { ...item, operation: { ...item.operation, ...noirCurveEndpoints(contrast.brightnessPermille, contrast.contrastPermille) } } : item) : items;
 }
 
-/** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
+/** A change asked for at a place Ask cannot find is never made to the whole photo: the person marks the place first. */
 function parseClause(wording: string, request: ProgramInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
+  const items = parseClauseAnywhere(wording, request, singleClause, siblingAddsGrain);
+  if (request.attempt.origin !== 'local' || request.scope.kind !== 'whole-photo' || request.hasMarkedTarget === true || !readPlacedWish(wording)
+    || items.some(item => item.operation?.kind === 'color-range' && !wording.includes(' at: ') || item.support === 'needs-target')) return items;
+  return one({ operation: null, scope: request.scope, support: 'needs-target' });
+}
+
+/** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
+function parseClauseAnywhere(wording: string, request: ProgramInput, singleClause: boolean, siblingAddsGrain: boolean): readonly ParsedItem[] {
   if (request.attempt.origin === 'local') {
     const comparative = singleClause ? steerComparativeDraft(wording, request) : null;
     if (comparative) return one(comparative);
@@ -1810,13 +1821,13 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     if (scope.kind === 'whole-photo' && isOldPhotoRequest(stripConversationalEdgesV1(repairAskSpellingV1(wording).text))) return failure('unsupported');
     const cast = readColourCastRequest(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
-    const wish = readMeasuredWish(wording, statistics);
+    const wish = readMeasuredWish(wording, statistics) ?? (scope.kind === 'region' && saysThingIsDark(wording) ? 'light' : null);
     if (statistics && (cast || wish)) {
       const existingTemp = findOperation(request.program, 'temperature', scope);
       const existingWb = existingTemp?.kind === 'temperature'
         ? { temperaturePermille: existingTemp.temperaturePermille, tintPermille: existingTemp.tintPermille }
         : undefined;
-      const corrections = cast ? colourCastOperations(statistics, cast, existingWb) : measuredEnhancement(statistics, wish!);
+      const corrections = cast ? colourCastOperations(statistics, cast, existingWb) : measuredEnhancement(scope.kind === 'region' ? withDraftedLight(statistics, findOperation(request.program, 'exposure', scope)) : statistics, wish!);
       return corrections.map(correction => {
         const current = valuesOf(findOperation(request.program, correction.kind, scope)) ?? NEUTRAL[correction.kind];
         const values = { ...current };
@@ -1862,16 +1873,17 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       corrections = [balance.operation];
     } else {
       if (!statistics) return failure('unsupported');
-      corrections = autoCorrection(statistics, correctionKind);
+      corrections = enhancePhoto(statistics, correctionKind);
     }
     if (correctionKind !== 'colour' && scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supportAt(request, operation, scope) !== 'executable'))) {
       // A marquee supplies a hard edit boundary even when its statistics cannot support an automatic correction.
       if (request.requireRegionalAdjustment) return failure('guided');
       target = { kind: 'whole-photo' };
       if (!request.photoStatistics) return one({ operation: null, scope: target, support: 'unsupported' });
-      corrections = autoCorrection(request.photoStatistics, correctionKind);
+      corrections = enhancePhoto(request.photoStatistics, correctionKind);
     }
     if (corrections.length === 0) return one({ operation: null, scope: target, support: 'already-satisfied' });
+    const inTurn = target.kind === 'whole-photo' && request.photoStatistics?.faultEvidence !== undefined && request.photoStatistics.exposureEvidence !== undefined && corrections[0]!.kind === 'temperature';
     return corrections.map(correction => {
       const current = valuesOf(findOperation(request.program, correction.kind, target)) ?? NEUTRAL[correction.kind];
       const values = { ...current };
@@ -1880,7 +1892,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
         values[field] = clampField(request.attempt.origin, correction.kind, field, withMeasured(current[field] ?? 0, delta, request.measuredOnce));
       }
       const operation = operationOf(request.attempt.origin, correction.kind, values);
-      return { operation, scope: target, support: operation ? supportAt(request, operation, target) : 'unsupported' };
+      return { operation, scope: target, support: operation ? supportAt(request, operation, target) : 'unsupported', ...(inTurn ? { inTurn } : {}) };
     });
   }
   if (/^(?:remove|clear) (?:the |my )?vignette$/u.test(text)) {
@@ -2218,9 +2230,9 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
   const qualified = readEverydayWishesV1(text).replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
     phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
   const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified, UNDO_READER), hasDraftContext);
-  // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.
-  return pieces.map((piece, index) => index > 0 && readPhotoComplaint(pieces[0]!) && !readPhotoComplaint(piece) && readPhotoComplaint(`it's ${piece}`)
-    ? `it's ${piece}` : piece);
+  // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first, however it is spelled.
+  const complains = (words: string) => readPhotoComplaint(repairAskSpellingV1(words).text) !== null;
+  return pieces.map((piece, index) => index > 0 && complains(pieces[0]!) && !complains(piece) && complains(`it's ${piece}`) ? `it's ${piece}` : piece);
 }
 
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
@@ -2346,10 +2358,11 @@ function combineClauses(words: readonly string[], request: ProgramInput, allowOv
       }
     }
   }
-  const parsed = sizeAfterFrameV1(words.flatMap(wording => {
-    const items = parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause, siblingAddsGrain);
+  const parsed = sizeAfterFrameV1(inMendingOrder(words).flatMap(wording => {
+    const seen = !singleClause && request.photoStatistics ? { ...request, photoStatistics: besideOtherFaults(request.photoStatistics, wording, words) } : request;
+    const items = parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), seen, singleClause, siblingAddsGrain);
     // Keep a recipe's own native order inside its step, even when several steps are requested.
-    return [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? ''))
+    return (items.some(item => item.inTurn) ? items : [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? '')))
       .map(item => ({ wording, ...item }));
   }), request.attempt.source);
   if (!allowOverBudget && parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
@@ -2576,7 +2589,9 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
     const previous = clauses.findIndex(clause =>
       (item.operation !== null && clause.operation?.kind === item.operation.kind && sameScope(clause.scope, item.scope))
       || (route === 'local' && clause.support === 'needs-target' && clause.operation === null
-        && ((item.operation !== null && stripClauseEdges(clause.wording.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase()))
+        // Once the place is marked, only the change of “much warmer at: the napkin” is said again.
+        && ((item.operation !== null && [clause.wording, item.scope.kind === 'region' ? readPlacedWish(clause.wording)?.say ?? '' : '']
+          .some(asked => stripClauseEdges(asked.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase())))
           || (answersColourQuestion && autoCorrectionKind(clause.wording) === 'colour'))));
     const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index + (request.stepOffset ?? 0)}`;
     const acceptanceMethod = route === 'model' && (item.operation === null || !/[0-9]/u.test(item.wording)) ? 'semantic-advisory' as const : 'mechanical' as const;
@@ -2682,7 +2697,7 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
     );
   }
   const ordered = route === 'local' && (program.operationOrder === 'request' || request.stepOffset !== undefined && !undoes(input.text)
-    || (words.length > 1 && operations.length > 1));
+    || (words.length > 1 || parsed.some(item => item.inTurn)) && operations.length > 1);
   if (!ordered) sortOperations({ regions: nextRegions }, operations);
   const nextProgram = updateCreativeAssignmentProgramV1(program, operations, nextRegions, ordered ? 'request' : undefined);
   const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses: consolidatedClauses });
@@ -2719,11 +2734,13 @@ const PROBE_SOURCE_V1: CreativeAssignmentSourceV1 = Object.freeze({
  * Pure check for whether `wording` compiles to at least one executable regional operation once a
  * region is marked, so Ask invites a one-gesture drag only when the draft will immediately serve it.
  */
-export function canDraftCreativeAssignmentInRegionV1(
-  wording: string,
-  source: CreativeAssignmentSourceV1 = PROBE_SOURCE_V1,
-): boolean {
-  if (typeof wording !== 'string' || wording.trim().length === 0 || wording.length > 2000) return false;
+export function canDraftCreativeAssignmentInRegionV1(wording: string, source: CreativeAssignmentSourceV1 = PROBE_SOURCE_V1): boolean {
+  return draftedInMarkedAreaV1(wording, source).length > 0;
+}
+
+/** What `wording` drafts once an area is marked for it; empty when a part of it cannot be drafted there. */
+export function draftedInMarkedAreaV1(wording: string, source: CreativeAssignmentSourceV1 = PROBE_SOURCE_V1): CreativeAssignmentGraphV1['operations'] {
+  if (typeof wording !== 'string' || wording.trim().length === 0 || wording.length > 2000) return [];
   const width = Number.isSafeInteger(source.width) && source.width > 0 ? source.width : PROBE_SOURCE_V1.width;
   const height = Number.isSafeInteger(source.height) && source.height > 0 ? source.height : PROBE_SOURCE_V1.height;
   const probeSource: CreativeAssignmentSourceV1 = {
@@ -2785,10 +2802,8 @@ export function canDraftCreativeAssignmentInRegionV1(
     // This synthetic ticket stays in the probe. Actual drafts must bind their own source and mask.
     subjectBackgroundCapability: issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined,
   });
-  return result.code === 'interpreted'
-    && result.graph.operations.length > 0
-    && result.brief.clauses.length > 0
-    && result.brief.clauses.every(clause => clause.support === 'executable');
+  return result.code === 'interpreted' && result.brief.clauses.length > 0
+    && result.brief.clauses.every(clause => clause.support === 'executable') ? result.graph.operations : [];
 }
 
 function wholePhotoCrop(program: CreativeAssignmentLayerProgramV1) {
@@ -2822,6 +2837,11 @@ function writeProgramInterpretation(input: InterpretInput, route: 'local' | 'mod
 }
 
 export function interpretCreativeAssignmentLocallyV1(input: InterpretInput): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
+  // The marked area is the place the words name, so only the change is left to read.
+  if ((input.hasMarkedTarget === true || input.scope?.kind === 'region') && typeof input.text === 'string') {
+    const jobs = input.text.split(', ').map(readPlacedWish);
+    if (jobs.every(job => job !== null)) return writeProgramInterpretation({ ...input, text: jobs.map(job => job.say).join(', ') }, 'local');
+  }
   return writeProgramInterpretation(input, 'local');
 }
 

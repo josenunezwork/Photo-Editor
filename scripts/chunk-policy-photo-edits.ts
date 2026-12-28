@@ -18,7 +18,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // The numbered places that a person without a model clicks. They load with the first wish for one.
   'agent-ask-numbers': [
     'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx',
-    'src/lib/hand/lightSeen.ts',
     'src/lib/hand/placesStain.ts',
     'src/lib/hand/stainEdge.ts',
     'src/ui/canvas/hand/numberSeats.ts',
@@ -39,6 +38,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/hand/shape.ts',
     'src/lib/hand/signs.ts',
     'src/lib/hand/snapLine.ts',
+    'src/lib/hand/softLight.ts',
     'src/lib/hand/snapPath.ts',
     'src/lib/hand/strokePieces.ts',
     'src/lib/hand/write.ts',
@@ -55,8 +55,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
   // The app's own tools as a stroke of the hand uses them. Only such a stroke loads it.
   'menu-rare-hand-exact': ['src/lib/hand/exactRun.ts', 'src/ui/canvas/hand/handExact.ts'],
-  // What a large fill asks the models on this device, and the question about their download.
+  // The last look at a cut-out, which Ask and the head start of Select Subject load when a cut-out is there.
+  'menu-rare-cutout-finish': ['src/ui/canvas/segmentation-lazy/askCutoutFinish.ts'],
+  // What a fill asks the models on this device, and the question about their download.
   'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts', 'src/ui/canvas/segmentation-lazy/largeFillClient.ts'],
+  // Whether a piece of the thing still stands beside a fill. It asks the object finder, so it is stored when that is.
+  'menu-rare-fill-rest': ['src/lib/fill/contentAwareFill.ts', 'src/lib/fill/leftStanding.ts', 'src/ui/canvas/pixelOps/restOfThing.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
   // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
   'photo-action-preview': [
@@ -142,6 +146,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/colorOldPhoto/materialSwatches.ts',
     'src/lib/colorOldPhoto/prepareFinderPhoto.ts',
     'src/lib/colorOldPhoto/previewTiles.ts',
+    'src/lib/colorOldPhoto/refineOutlinedCover.ts',
     'src/lib/colorOldPhoto/segmentClickedThing.ts',
     'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog.tsx',
     'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoOverlay.tsx',
@@ -185,6 +190,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-move-thing': [
     'src/ui/canvas/move-thing-lazy/MoveThing.tsx',
     'src/ui/canvas/move-thing-lazy/liftThing.ts',
+    'src/ui/canvas/move-thing-lazy/moveSelectedThing.ts',
   ],
   // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
   'menu-rare-add-from-photo': [
@@ -198,6 +204,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
   ],
+  // How soft a photo is, read from parts of it: for "make it sharp" in Ask and for Recover Detail.
+  'menu-rare-photo-softness': ['src/ui/canvas/pixelOps/photoSoftnessParts.ts'],
   // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
   'menu-rare-oklab': ['src/lib/color/oklab.ts'],
   // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
@@ -404,6 +412,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/background-blur-lazy/blurOnPhoto.ts',
     'src/ui/canvas/background-blur-lazy/whatStaysSharp.ts',
   ],
+  // Filter ▸ Sharp and Soft ▸ Recover Detail: its window, and what puts the result on the photo.
+  'menu-rare-recover-detail': [
+    'src/ui/canvas/recover-detail-lazy/RecoverDetailDialog.tsx',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailCopy.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailRun.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailSession.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailStrength.ts',
+  ],
   // Layer ▸ Put on a Surface: its window, the corners on the photo, cylinder math, and the host of its worker.
   'menu-rare-put-on-surface': [
     'src/ui/canvas/put-on-surface-lazy/PutOnSurface.tsx',
@@ -441,6 +457,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/convertPhotos/convertedFiles.ts',
     'src/ui/dialogs/convertPhotos/readPhotos.ts',
     'src/ui/dialogs/convertPhotos/useBlobUrl.ts',
+  ],
+  // Filter ▸ Color ▸ Learn From a Pair: its window, and the host of its worker, which works the steps out.
+  'menu-rare-learn-from-pair': [
+    'src/ui/dialogs/learn-from-pair-lazy/LearnFromPairDialog.tsx',
+    'src/ui/dialogs/learn-from-pair-lazy/layStepsDown.ts',
+    'src/ui/dialogs/learn-from-pair-lazy/learnFromPairCopy.ts',
+    'src/ui/dialogs/learn-from-pair-lazy/pairPhotos.ts',
   ],
   // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
   'menu-rare-look-from-photos': [
@@ -481,7 +504,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/quiet-thing-lazy/quietThingRules.ts',
   ],
   // The windows above, run by a program that brings the values along (`commandValues/look.ts`). Each loads its own part.
-  'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts', 'src/ui/canvas/look-commands-lazy/subjectInBox.ts', 'src/lib/selection/boxCutout.ts', 'src/lib/vector/traceColor.ts'],
+  'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts', 'src/ui/canvas/look-commands-lazy/subjectInBox.ts', 'src/ui/canvas/look-commands-lazy/photoMapCommands.ts', 'src/lib/photoMap/partExpression.ts', 'src/lib/photoMap/photoMapWork.ts', 'src/lib/selection/boxCutout.ts', 'src/lib/vector/traceColor.ts'],
   // Crop to Shape, Crop to Box and Rotate Image by Angle when a program gives their values (`commandValues/canvas.ts`).
   'menu-rare-crop-commands': ['src/ui/dialogs/cropGeometryCommands.ts'],
   // Vertical perspective and roll detection for Crop's Auto: loaded only when Auto runs.

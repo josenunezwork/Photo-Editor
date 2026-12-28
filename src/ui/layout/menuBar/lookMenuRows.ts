@@ -5,11 +5,13 @@ import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
 import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
 import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { openColorOldPhoto } from '@/lib/shell/colorOldPhotoState';
+import { openLearnFromPair } from '@/lib/shell/learnFromPairState';
 import { openPaintByNumbers } from '@/lib/shell/paintByNumbersState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openQuietThing } from '@/lib/shell/quietThingState';
+import { openRecoverDetail } from '@/lib/shell/recoverDetailState';
 import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
 import { NO_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
@@ -219,6 +221,15 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           onSelect: lookCommand('match-color', actions, () => actions?.openMatchColorReference()),
         }),
         fromImage({
+          label: 'Learn From a Pair…',
+          commandId: 'editor.image.learn-from-pair',
+          sideEffect: 'reversible-edit',
+          opensDialog: true,
+          disabled: !hasDocument,
+          disabledReason: noDocumentReason,
+          onSelect: lookCommand('learn-from-pair', actions, openLearnFromPair),
+        }),
+        fromImage({
           label: 'Match Color to Layer Below',
           disabled: !canCutPixels || !hasRasterBelow,
           onSelect: () => actions?.matchColorToBelow(),
@@ -238,6 +249,16 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
       label: 'Sharp and Soft',
       children: [
         effectRow('sharpen'),
+        {
+          label: 'Recover Detail…',
+          commandId: 'editor.filter.recover-detail',
+          opensDialog: true,
+          sideEffect: 'reversible-edit',
+          disabled: !hasDocument || bakedFilterAvailability.disabled,
+          disabledReason: !hasDocument ? noDocumentReason
+            : bakedFilterAvailability.disabledReason ?? (bakedFilterAvailability.disabled ? 'Select an unlocked raster layer first' : undefined),
+          onSelect: lookCommand('recover-detail', actions, openRecoverDetail),
+        },
         effectRow('unsharp-mask'),
         effectRow('high-pass'),
         sep,

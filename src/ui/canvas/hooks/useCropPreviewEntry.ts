@@ -308,6 +308,8 @@ export function useCropPreviewEntry(ports: Ports) {
       currentPorts.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'refused');
       return false;
     }
+    const bridge = live.resourceBridge, canvas = currentPorts.canvasRef.current;
+    if (!bridge || !canvas) return false;
     const { turnTo } = useCropSession.getState();
     if (turnTo !== null) useCropSession.setState({ turnTo: null });
     const interaction: RectInteraction = {
@@ -317,8 +319,6 @@ export function useCropPreviewEntry(ports: Ports) {
       ...(priorCrop ? { constrain: priorCrop.constrain } : {}),
       ...(drawHorizon ? { drawHorizon: true } : {}),
     };
-    const bridge = live.resourceBridge, canvas = currentPorts.canvasRef.current;
-    if (!bridge || !canvas) return false;
     const entry: Entry = {
       source: new WeakRef(live.document), history: new WeakRef(live.history), interaction: new WeakRef(interaction),
       bridge: new WeakRef(bridge), canvas: new WeakRef(canvas),

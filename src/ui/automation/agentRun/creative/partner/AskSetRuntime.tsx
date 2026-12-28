@@ -27,8 +27,8 @@ export function AskSetRuntime(props: {
   readonly onReply: AskSetReplyHandler;
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
   readonly bind: (controller: Controller | null) => void;
-  /** `open`: the set is live (routing). `onGrid`: it paints on the project grid, so the panel's review stands aside. */
-  readonly onOpenChange: (open: boolean, onGrid: boolean) => void;
+  /** `open`: the set is live (routing). `onGrid`: it paints on the project grid, so the panel's review stands aside. `settled`: every draft was kept and no work remains. */
+  readonly onOpenChange: (open: boolean, onGrid: boolean, settled: boolean) => void;
   readonly onStatusChange: (status: string, preparing: boolean) => void;
   readonly onScopeLabelChange: (label: string) => void;
   /** The sample the live set is, or null: Ask's scope line offers the rest from it. */
@@ -41,18 +41,18 @@ export function AskSetRuntime(props: {
   const { request } = props;
   // The host marks the set open as it asks; a request or repeat that starts nothing (cap exceeded, no photos left
   // to try, a set busy) changes no state here, so the last answer is said again or the host would stay open.
-  const reported = useRef({ id: 0, open: false, onGrid: false, say: props.onOpenChange });
+  const reported = useRef({ id: 0, open: false, onGrid: false, settled: false, say: props.onOpenChange });
   // Each request starts once (takeAskSetRequest): a repeat drafts (or queues for the engine) only on the person's one press.
   useEffect(() => {
     const start = takeAskSetRequest(request);
     if (!start) return;
     if (start.repeat) {
       void repeatKeptFix(start.repeat, start.onReply).then(result => {
-        if (result === null) reported.current.say(reported.current.open, reported.current.onGrid);
+        if (result === null) reported.current.say(reported.current.open, reported.current.onGrid, reported.current.settled);
         start.settle?.(result !== null);
       }, () => { start.settle?.(false); });
     } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply, ...(start.firstOnly ? [{ firstOnly: true }] : []))).then(() => {
-      if (reported.current.id === start.id) reported.current.say(reported.current.open, reported.current.onGrid);
+      if (reported.current.id === start.id) reported.current.say(reported.current.open, reported.current.onGrid, reported.current.settled);
     });
   }, [request, repeatKeptFix, startSetDraft]);
   const view = controller.view;
@@ -92,8 +92,9 @@ export function AskSetRuntime(props: {
   );
   useEffect(() => (engineUnloadGuarded ? registerUnloadGuard(() => true) : undefined), [engineUnloadGuarded]);
   const onGrid = view.onGrid === true;
-  reported.current = { id: request.id, open: effectiveOpen, onGrid, say: onOpenChange };
-  useEffect(() => { onOpenChange(effectiveOpen, onGrid); }, [effectiveOpen, onGrid, onOpenChange]);
+  const settled = effectiveOpen && view.settled === true;
+  reported.current = { id: request.id, open: effectiveOpen, onGrid, settled, say: onOpenChange };
+  useEffect(() => { onOpenChange(effectiveOpen, onGrid, settled); }, [effectiveOpen, onGrid, settled, onOpenChange]);
   // The first set on a device waits on the look model's one-time download; the status says so.
   const modelDownload = useObjectModelDownload();
   const status = askSetStoppedGroupStatus(view, modelDownload, group.stoppedTileIds, group.notSentTileIds);

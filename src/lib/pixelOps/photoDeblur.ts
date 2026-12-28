@@ -5,7 +5,7 @@
  * Plain Richardson-Lucy turns grain into worms and gives flat walls a crust. Here each step is damped (White 1994): where
  * the blurred estimate already agrees with the photo to within the photo's own noise, nothing more is changed.
  */
-import { decodeNoiseProfile, encodeNoiseProfile, isGrainyPhoto, KNOT_STEP, measurePhotoNoise, NOISE_KNOTS, type NoiseProfile } from '@/lib/photoNoise';
+import { decodeNoiseProfile, encodeNoiseProfile, KNOT_STEP, measurePhotoNoise, NOISE_KNOTS, photoNoiseWindow, type NoiseProfile } from '@/lib/photoNoise';
 import { photoBlurReach, type PhotoBlur } from '@/lib/photoBlurShape';
 import { photoDenoise } from './photoDenoise';
 import type { RgbaImage } from './rgbaImage';
@@ -239,11 +239,10 @@ export interface PhotoMendOptions {
 
 /**
  * Takes the grain out first and then undoes the blur, both by the noise the photo had: what is left of the grain must not be
- * sharpened with the rest. In strong grain a larger patch still tells weave from noise, and a wider search finds enough of its like.
+ * sharpened with the rest.
  */
 export function mendPhoto(image: RgbaImage, { clean, blur, amount, noise = encodeNoiseProfile(measurePhotoNoise(image)) }: PhotoMendOptions): RgbaImage {
-  const profile = decodeNoiseProfile(noise), window = profile && isGrainyPhoto(profile) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 };
-  const quiet = clean > 0 ? photoDenoise(image, { ...window, strength: clean, noise }) : image;
+  const quiet = clean > 0 ? photoDenoise(image, { ...photoNoiseWindow(noise), strength: clean, noise }) : image;
   return blur && amount > 0 ? photoDeblur(quiet, { blur, amount, noise }) : quiet;
 }
 

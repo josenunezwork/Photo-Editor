@@ -35,10 +35,11 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
   const [lastFilter = null, ...olderFilters] = recentFilters;
   const repeatFilterAvailability = (filter: LastAppliedFilterV1 | null): Partial<DropdownItem> => {
     const findsPhoto = filter?.kind === 'effect' && opFindsItsArea(filter.type), refused = findsPhoto ? !hasPhoto : !canAddEffect;
+    const needsRasterLayer = filter?.kind === 'photo-action' || filter?.kind === 'recover-detail';
     return {
-      disabled: !filter || (filter.kind === 'photo-action' ? bakedFilterAvailability.disabled : refused),
+      disabled: !filter || (needsRasterLayer ? bakedFilterAvailability.disabled : refused),
       disabledReason: !hasDocument ? noDocumentReason
-        : filter?.kind === 'photo-action' ? bakedFilterRefusal ?? REPEAT_LAST_FILTER_COPY.noPhotoLayer
+        : needsRasterLayer ? bakedFilterRefusal ?? REPEAT_LAST_FILTER_COPY.noPhotoLayer
         : refused ? (findsPhoto ? NO_PHOTO_LAYER_REASON : REPEAT_LAST_FILTER_COPY.noLayer) : REPEAT_LAST_FILTER_COPY.noFilter,
     };
   };

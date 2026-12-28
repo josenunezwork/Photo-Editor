@@ -49,6 +49,22 @@ describe('Find Specks', () => {
     expect(missed).not.toContain(marks.at(-2));
   });
 
+  it('finds one lone pale scratch on skin, and nothing on the same skin without it', () => {
+    const random = mulberry32(9), skin = (isScratched: boolean, skips: (along: number) => boolean = () => false) => {
+      const data = new Uint8ClampedArray(WIDTH * HEIGHT * 4).fill(255);
+      for (let p = 0; p < WIDTH * HEIGHT; p += 1) {
+        const x = p % WIDTH, y = (p - x) / WIDTH, away = Math.abs((y - 600) * 0.94 - (x - 900) * 0.34), along = (x - 900) * 0.94 + (y - 600) * 0.34;
+        const share = isScratched && along > 0 && along < 130 && !skips(along) ? 0.75 * Math.max(0, Math.min(1, 2 - away)) : 0, grain = (random() - 0.5) * 6;
+        [176, 122, 96].forEach((tone, c) => { data[p * 4 + c] = tone + (236 - tone) * share + grain; });
+      }
+      return findSpecks({ width: WIDTH, height: HEIGHT, data }).finds.filter(({ score }) => score >= leastSpeckScore(USUAL_SPECK_AMOUNT));
+    };
+    expect(skin(true)).toHaveLength(1);
+    expect(skin(false)).toEqual([]);
+    // One scratch that skips two pores is still one.
+    expect(skin(true, (along) => (along > 40 && along < 45) || (along > 88 && along < 93))).toHaveLength(1);
+  });
+
   it('leaves the stars of a night sky alone', () => {
     const finds = usualFinds(18, 48, (put, random) => {
       for (let k = 0; k < 260; k += 1) {

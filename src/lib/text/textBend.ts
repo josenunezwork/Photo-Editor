@@ -1,5 +1,5 @@
 import { flattenVectorPath } from '@/lib/vector/vector';
-import { isTextBendActive, type ResolvedRunStyle, type TextBend, type TextContent, type TextPathBend } from '@/model/Layer';
+import { isTextBendActive, type ResolvedRunStyle, type TextBend, type TextBendStyle, type TextContent, type TextPathBend } from '@/model/Layer';
 import type { Point } from '@/model/types';
 import type { TextEditingLayout } from './text';
 
@@ -27,6 +27,9 @@ const UNDERLINE_CENTER_EM = 0.15;
 const STRIKETHROUGH_CENTER_EM = -0.25;
 /** Tiny overlap at interior bar joins so rotated segments meet seamlessly without anti-aliased cracks. */
 const BAR_JOIN_OVERLAP_PX = 0.4;
+
+/** How far straight words bend when a way is picked: enough to see at once what it does. */
+export const PICKED_BEND: Readonly<Record<TextBendStyle, number>> = { arc: 50, circle: 100, wave: 50 };
 
 /** The bend that paints, or null for straight text. */
 export function activeTextBend({ bend }: Pick<TextContent, 'bend'>): TextBend | null {

@@ -51,7 +51,7 @@ export const PROJECT_IMPORT_RESULT_COPY = {
   retention: 'Your latest import results are available here during this visit.',
   previous: 'Previous Page', next: 'Next Page', pagination: 'Import result pages',
   beforeAdding: 'Stopped before any photos were added.',
-  preparationFailed: 'The files could not be prepared.',
+  preparationFailed: 'The files could not be prepared, so no photos were added. Check the files and try importing again.',
   importFailed: 'Import was interrupted.',
   noSources: 'No supported photos were found.',
   alreadyInProject: (count: number): string =>

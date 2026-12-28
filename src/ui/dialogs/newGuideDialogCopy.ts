@@ -1,7 +1,7 @@
 export const NEW_GUIDE_ERROR_COPY = {
   invalidPosition: 'Guide position must fall inside the canvas.',
   duplicate: 'A guide already exists at that position.',
-  addFailed: 'The guide could not be added.',
+  addFailed: 'The guide could not be added, and the photo is unchanged. Check the position and try again.',
   layoutExists: 'Those guides are already on the canvas.',
   layoutRoom: 'The margin and gutter leave no room. Make them smaller.',
 } as const;

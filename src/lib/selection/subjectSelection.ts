@@ -5,6 +5,7 @@ import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
 import { needsConnection } from '@/lib/segmentation/modelStart';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
+import { hasPreparedLook, keepPreparedLook, readPreparedLook, type SubjectLook } from './preparedSubjectLook';
 
 /** Converts trusted alpha coverage and measures its bounds in one pass at document size. */
 export function subjectAlphaSelection(width: number, height: number, alpha: Uint8Array): Selection {
@@ -110,6 +111,11 @@ export interface SubjectSelectionPorts extends SubjectBackgroundPreparationPorts
   finish?(source: NonNullable<ReturnType<SubjectBackgroundPreparationPorts['read']>>, found: FoundSubject | null, signal: AbortSignal): Promise<FoundSubject | null>;
 }
 
+type Source = NonNullable<ReturnType<SubjectSelectionPorts['read']>>;
+
+/** A photo being looked at before anybody asked, by its canvas. A press for the same photo in the same state takes it over. */
+const ahead = new WeakMap<object, { readonly key: string; stop(): void; take(press: AbortSignal): Promise<SubjectLook | null> }>();
+
 /** A command invocation is the person's acceptance; inference alone never publishes. */
 export function createSubjectSelection(ports: SubjectSelectionPorts) {
   const preparation = createSubjectBackgroundPreparation(ports);
@@ -120,6 +126,52 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
   let lastDoubtfulForFinder = false;
   let lastRealPortrait = false;
   let cached: { key: string; scope: object; width: number; height: number; unsure: boolean; finderUnavailable: boolean; doubtfulForFinder: boolean; realPortrait: boolean; masks: Partial<Record<'subject' | 'background', WeakRef<Selection>>> } | null = null;
+  /** All that the photo alone decides. `turn` lets work nobody asked for yet wait for a quiet moment between its steps. Null once stopped. */
+  const look = async (source: Source, signal: AbortSignal, turn?: () => Promise<void>): Promise<SubjectLook | null> => {
+    await preparation.getWorking(signal);
+    await turn?.();
+    const refined = signal.aborted || disposed ? null : await preparation.forKeep('subject', 'local', signal, !turn);
+    if (signal.aborted || disposed) return null;
+    let isUnsure = preparation.isSubjectLowConfidence();
+    let alpha = refined && ports.fitEdge ? await ports.fitEdge(source, refined) : refined;
+    await turn?.();
+    // Nothing found is looked at again; a photo that could not be read is not.
+    const working = preparation.peekWorking();
+    const fromFinder = working?.fromObjectFinder === true;
+    const person = preparation.hasFace() && !fromFinder;
+    if ((alpha || (!person && preparation.getStatus() === 'no-subject')) && ports.finish && !signal.aborted) {
+      const finished = await ports.finish(
+        source,
+        alpha && { alpha, unsure: isUnsure, person, byContrast: fromFinder ? undefined : working?.byContrast === true, ...(fromFinder ? { fromObjectFinder: true } : {}) },
+        signal,
+      );
+      if (finished) { alpha = finished.alpha; isUnsure = finished.unsure; }
+    }
+    if (signal.aborted || disposed) return null;
+    const refusal = alpha ? null
+      : preparation.getRefusalReason() === 'more-than-one-product' ? SUBJECT_SELECTION_COPY.moreThanOneProduct
+        : preparation.getStatus() === 'no-subject' ? SUBJECT_SELECTION_COPY.noSubject
+          : preparation.needsConnection() ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable;
+    return {
+      alpha, refined, refusal, unsure: isUnsure, finderUnavailable: preparation.wasFinderUnavailable(),
+      doubtfulForFinder: !alpha || preparation.isDoubtfulForFinder(), realPortrait: alpha !== null && preparation.isPortraitCutout(),
+    };
+  };
+  /** What a press gets: what was prepared for it, or what is being prepared, or its own look. */
+  const lookNow = async (source: Source, signal: AbortSignal): Promise<SubjectLook | null> => {
+    const { cacheScope: scope, versionKey: key } = source;
+    if (scope && key !== undefined) {
+      const running = ahead.get(scope);
+      if (running && running.key !== key) running.stop();
+      const ready = (running?.key === key ? await running.take(signal) : null) ?? (signal.aborted ? null : readPreparedLook(scope, key));
+      if (signal.aborted) return null;
+      if (ready && !(ready.finderUnavailable && ports.canUpgradeQuickCutout && await Promise.resolve(ports.canUpgradeQuickCutout()).catch(() => false))) {
+        if (ready.refined) preparation.shareFull(ready.refined);
+        return ready;
+      }
+    }
+    return look(source, signal);
+  };
   return {
     async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal, publish = ports.publish) {
       lastFinderUnavailable = false;
@@ -143,26 +195,9 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
         }
         const retained = matching?.masks[target]?.deref();
         const opposite = matching?.masks[target === 'subject' ? 'background' : 'subject']?.deref();
-        let alpha = retained || opposite ? null : await preparation.getRefined(target, abort.signal);
-        if (retained || opposite) unsure = matching!.unsure;
-        else {
-          unsure = preparation.isSubjectLowConfidence();
-          const flip = alpha && target === 'background' ? await invertAlpha8Async(alpha, abort.signal) : alpha;
-          let subject = flip && ports.fitEdge ? await ports.fitEdge(source, flip) : flip;
-          // Nothing found is looked at again; a photo that could not be read is not.
-          const working = preparation.peekWorking();
-          const fromFinder = working?.fromObjectFinder === true;
-          const person = preparation.hasFace() && !fromFinder, looked = subject || (!person && preparation.getStatus() === 'no-subject');
-          if (looked && ports.finish && !abort.signal.aborted) {
-            const finished = await ports.finish(
-              source,
-              subject && { alpha: subject, unsure, person, byContrast: fromFinder ? undefined : working?.byContrast === true, ...(fromFinder ? { fromObjectFinder: true } : {}) },
-              abort.signal,
-            );
-            if (finished) { subject = finished.alpha; unsure = finished.unsure; }
-          }
-          if (subject !== flip) alpha = subject && target === 'background' ? await invertAlpha8Async(subject, abort.signal) : subject;
-        }
+        const found = retained || opposite ? null : await lookNow(source, abort.signal);
+        unsure = found ? found.unsure : matching?.unsure ?? false;
+        const alpha = found?.alpha && target === 'background' ? await invertAlpha8Async(found.alpha, abort.signal) : found?.alpha ?? null;
         if (disposed || abort.signal.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
         const isCurrentSource = () => {
           const live = ports.read();
@@ -170,24 +205,9 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
             && live.publicationToken === source.publicationToken && live.publicationEpoch === source.publicationEpoch);
         };
         if (!isCurrentSource()) return refused(SUBJECT_SELECTION_COPY.stale);
-        if (!retained && !opposite && !alpha) {
-          lastFinderUnavailable = preparation.wasFinderUnavailable();
-          lastDoubtfulForFinder = true;
-          lastRealPortrait = false;
-          return refused(
-            preparation.getRefusalReason() === 'more-than-one-product'
-              ? SUBJECT_SELECTION_COPY.moreThanOneProduct
-              : preparation.getStatus() === 'no-subject'
-                ? SUBJECT_SELECTION_COPY.noSubject
-                : preparation.needsConnection()
-                  ? MODEL_START_COPY.message
-                  : SUBJECT_SELECTION_COPY.unavailable,
-          );
-        }
-        // Capture finder metadata before `publish` can mutate the document or activate a review preview that makes `read()` return null.
-        lastFinderUnavailable = retained || opposite ? matching!.finderUnavailable : preparation.wasFinderUnavailable();
-        lastDoubtfulForFinder = retained || opposite ? matching!.doubtfulForFinder : preparation.isDoubtfulForFinder();
-        lastRealPortrait = retained || opposite ? matching!.realPortrait : preparation.isPortraitCutout();
+        // Taken over before `publish` can mutate the document or activate a review preview that makes `read()` return null.
+        ({ finderUnavailable: lastFinderUnavailable, doubtfulForFinder: lastDoubtfulForFinder, realPortrait: lastRealPortrait } = (found ?? matching)!);
+        if (found && !alpha) return refused(found.refusal ?? SUBJECT_SELECTION_COPY.unavailable);
         // History owns immutable selection planes; weak references reuse them without retaining old photos.
         const selection = retained ? { ...retained, id: createId('selection') } : opposite
           ? await selectionFromCoverageAsync(source.width, source.height, opposite.data, 1, true, abort.signal)
@@ -217,13 +237,44 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
     isDoubtfulForFinder: () => lastDoubtfulForFinder,
     isRealPortrait: () => lastRealPortrait,
     invalidateForFinder() { cached = null; preparation.invalidate(true); },
-    async warmPhoto(signal: AbortSignal) {
-      if (active || disposed || signal.aborted) return;
-      const cancel = () => preparation.invalidate();
-      signal.addEventListener('abort', cancel, { once: true });
-      // Idle photo warming stays quick-only and never checks consent, downloads, or runs the 176 MB object finder.
-      try { await preparation.getWorking(signal, true); }
-      finally { signal.removeEventListener('abort', cancel); }
+    /**
+     * Looks at the photo before anybody asks, once for each state of it, and keeps what it found for the press. `turn` waits
+     * for a quiet moment. Nothing is published, said or drawn; a press meanwhile takes the look over where it stands.
+     */
+    async lookAhead(idle: AbortSignal, turn: () => Promise<void>) {
+      const source = ports.read(), key = source?.versionKey, scope = source?.cacheScope;
+      if (active || disposed || idle.aborted || !source || key === undefined || !scope || hasPreparedLook(scope, key) || ahead.has(scope)) return;
+      if (cached?.key === key && cached.scope === scope && (cached.masks.subject?.deref() || cached.masks.background?.deref())) return;
+      const abort = new AbortController();
+      let isFree = false, letGo: () => void = () => undefined;
+      const freed = new Promise<void>(resolve => { letGo = resolve; });
+      const free = () => { isFree = true; letGo(); };
+      const quiet = () => isFree ? Promise.resolve() : Promise.race([turn(), freed]);
+      const stop = () => { abort.abort(); preparation.invalidate(); free(); };
+      idle.addEventListener('abort', stop, { once: true });
+      // The full-size masks leave with the preparation; the small cut-out stays in the cache that Ask reads too.
+      const done = look(source, abort.signal, quiet).catch(() => null).finally(() => { preparation.invalidate(); });
+      const running = { key, stop, async take(press: AbortSignal) {
+        free();
+        idle.removeEventListener('abort', stop);
+        press.addEventListener('abort', stop, { once: true });
+        try { return await done; } finally { press.removeEventListener('abort', stop); }
+      } };
+      ahead.set(scope, running);
+      try {
+        const found = await done;
+        const settled = found?.alpha || found?.refusal === SUBJECT_SELECTION_COPY.noSubject || found?.refusal === SUBJECT_SELECTION_COPY.moreThanOneProduct;
+        if (found && settled && !abort.signal.aborted) await keepPreparedLook(scope, key, found, abort.signal, quiet);
+      } finally {
+        idle.removeEventListener('abort', stop);
+        if (ahead.get(scope) === running) ahead.delete(scope);
+      }
+    },
+    /** Ask's own last look at the same cut-out, which it keeps for a new background. */
+    async lookAheadForAsk(idle: AbortSignal) {
+      if (active || disposed || idle.aborted) return;
+      try { await preparation.getReplacementBackgroundDraft(idle); }
+      finally { if (!active) preparation.invalidate(); }
     },
     dispose() { disposed = true; cached = null; active?.abort(); preparation.dispose(); },
   };

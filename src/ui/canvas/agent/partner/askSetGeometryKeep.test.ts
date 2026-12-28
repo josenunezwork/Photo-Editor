@@ -7,7 +7,8 @@ import { loadProjectDocumentComposite, loadProjectDocumentSnapshot, saveProjectD
 import { createDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { proposeSureStraighten, straightenTenths } from '@/tools/sureStraighten';
+import { proposeSureAutoLevel } from '@/tools/surePerspective';
+import { straightenTenths } from '@/tools/sureStraighten';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import { askSetFrame, cutAskSetFrame } from './askSetFrame';
 import { applyAskSetFullSizeToActiveDocument, renderAskSetInspectionPair } from './askSetFullSizeKeep';
@@ -123,7 +124,7 @@ describe('a set draft’s crop, from the tile to the stored photo', () => {
     const leanOf = async (rgba: Uint8Array) => (await analyzeSetTileInWorker({ tileId: 'tile', width: 240, height: 160, rgba, measureGeometry: true })).geometry!.straighten;
     const horizon = drawn((dx, dy) => dy > dx * Math.tan(2.6 * Math.PI / 180));
     expect(await leanOf(horizon)).toEqual({ confident: true,
-      angleMillidegrees: straightenTenths(proposeSureStraighten({ width: 240, height: 160, data: horizon })!.angle) * 100 });
+      angleMillidegrees: straightenTenths(proposeSureAutoLevel({ width: 240, height: 160, data: horizon })!.angle) * 100 });
     const cos = Math.cos(8 * Math.PI / 180), sin = Math.sin(8 * Math.PI / 180);
     expect(await leanOf(drawn((dx, dy) => Math.abs(dx * cos + dy * sin) < 70 && Math.abs(dy * cos - dx * sin) < 6))).toEqual({ confident: false });
   });

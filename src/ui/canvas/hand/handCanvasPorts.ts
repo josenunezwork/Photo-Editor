@@ -27,7 +27,7 @@ import type { HandFindAsk, HandLightAsk, HandLookAnswer, HandLookAsk, HandPushAn
 export interface HandCanvasPorts {
   readonly look: (photo: HandPhoto, signal: AbortSignal) => Promise<HandLook | null>;
   /** What the strokes touch, for those that name a thing (`findHandThings`). */
-  readonly find: (plan: HandPlan, photo: Document, renderer: Pick<Compositor, 'captureCompositeSampleAsync'>, signal: AbortSignal) => Promise<readonly (HandThing | null)[]>;
+  readonly find: (plan: HandPlan, photo: Document, renderer: Pick<Compositor, 'captureCompositeSampleAsync' | 'readCompositeRegionPixelsSrgbAsync'>, signal: AbortSignal) => Promise<readonly (HandThing | null)[]>;
   readonly play: (photo: HandPhoto, plan: HandPlan, things: readonly (HandThing | null)[], signal: AbortSignal, onStroke?: (index: number) => void, onModelMissing?: () => void) => Promise<readonly HandWork[] | null>;
   /** The numbered places for what a wish names, found in the picture of the whole photo, in pixels of the photo; null when none could be looked for, and the wish goes on without. */
   readonly offer?: (what: HandFault, whole: HandLook, signal: AbortSignal) => Promise<readonly OfferedPlace[] | null>;
@@ -192,7 +192,7 @@ function runPooledFill({ pixels, state, width, height, isThing = false }: Extrac
     };
     const pBuf = ownBuffer(pixels) ?? pixels.slice().buffer;
     const sBuf = ownBuffer(state) ?? state.slice().buffer;
-    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: isThing, isLarge: isThing && fillsLarge() };
+    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: isThing, ...(isThing && fillsLarge() ? { way: 'both' } : {}) };
     try { activeWorker.postMessage(req, [pBuf, sBuf]); } catch { finish(null, false); }
   });
 }
@@ -353,12 +353,12 @@ function ensureHandWorker(): Worker | null {
     if (!job) {
       if (data.kind === 'fill') reply({ kind: 'filled', id: data.id, pixels: null });
       if (data.kind === 'natural') reply({ kind: 'colored', id: data.id, patch: null });
-      if (data.kind === 'match') reply({ kind: 'matched', id: data.id, light: null });
       if (data.kind === 'hair') reply({ kind: 'haired', id: data.id, mask: null });
       if (data.kind === 'fold') reply({ kind: 'folded', id: data.id, fold: null });
       if (data.kind === 'exact') reply({ kind: 'exacted', id: data.id, done: null });
       if (data.kind === 'push') reply({ kind: 'pushed', id: data.id, done: null });
       if (data.kind === 'judge') reply({ kind: 'judged', id: data.id, shows: null });
+      if (data.kind === 'match') reply({ kind: 'matched', id: data.id, light: null });
       return;
     }
     if (data.kind === 'fill') {

@@ -225,22 +225,53 @@ export function extractFacesFromTileLogits(
     }
     const meanProb = probSum / comp.pixels;
 
+    // Detect forehead face-skin separated by thick dark sunglasses BEFORE counting hair context, so zoomed faces
+    // with sunglasses still find hair above the forehead instead of being dropped by `hasStrongPersonContext`.
+    let effMinY = minY;
+    const fhSearchTop = Math.max(y0, minY - Math.ceil(fh * 0.92));
+    let fhCells = 0;
+    let fhTop = minY;
+    let fhBot = -1;
+    for (let sy = fhSearchTop; sy < minY; sy += 1) {
+      const row = sy * MODEL_EDGE;
+      for (let sx = minX; sx <= maxX; sx += 1) {
+        if (faceProb[row + sx]! >= 0.22 && subjectProb[row + sx]! >= 0.40) {
+          fhCells += 1;
+          if (sy < fhTop) fhTop = sy;
+          if (sy > fhBot) fhBot = sy;
+        }
+      }
+    }
+    if (fhCells >= Math.max(8, Math.round(fw * 0.30)) && fhBot >= 0 && minY - fhBot >= 2) {
+      let gapSubj = 0;
+      let gapTot = 0;
+      for (let sy = fhBot + 1; sy < minY; sy += 1) {
+        const row = sy * MODEL_EDGE;
+        for (let sx = minX; sx <= maxX; sx += 1) {
+          gapTot += 1;
+          if (subjectProb[row + sx]! >= 0.35) gapSubj += 1;
+        }
+      }
+      if (gapTot > 0 && gapSubj / gapTot >= 0.40) effMinY = fhTop;
+    }
+
     // Check hair above (class 1) and body/clothes below (classes 2 & 4) so warm food, wood, and hair gaps are rejected,
     // while small/shaded/tilted portraits (with BOTH hair+body context OR high standalone oval certainty) survive.
     let hairCells = 0;
     let bodyCells = 0;
     let strictContextCells = 0;
-    const cy0 = Math.max(y0, minY - Math.ceil(fh * 0.65));
+    const effFh = maxY - effMinY + 1;
+    const cy0 = Math.max(y0, effMinY - Math.ceil(effFh * 0.65));
     const cy1 = Math.min(y1, maxY + Math.ceil(fh * 1.45) + 1);
     const cx0 = Math.max(x0, minX - Math.ceil(fw * 0.75));
     const cx1 = Math.min(x1, maxX + Math.ceil(fw * 0.75) + 1);
     for (let sy = cy0; sy < cy1; sy += 1) {
       for (let sx = cx0; sx < cx1; sx += 1) {
         const off = (sy * MODEL_EDGE + sx) * 6;
-        if (sy < minY + fh * 0.55) {
+        if (sy < effMinY + effFh * 0.55) {
           const hp = softmaxClassProb(logits, off, 0b000010);
           if (hp >= 0.48) hairCells += 1;
-          if (hp >= 0.58 && sy < minY + fh * 0.45) strictContextCells += 1;
+          if (hp >= 0.58 && sy < effMinY + effFh * 0.45) strictContextCells += 1;
         }
         if (sy > maxY - fh * 0.10) {
           const bp = softmaxClassProb(logits, off, 0b010100);
@@ -269,7 +300,10 @@ export function extractFacesFromTileLogits(
       && meanProb >= 0.80
       && (hairCells >= 4 || bodyCells >= 4);
 
-    if (hasStrongPersonContext) {
+    if (tileRect.fineness >= 4) {
+      // Targeted 2× zoomed crops require strong hair+shoulders person context so zoomed pets/objects stay rejected.
+      if (!hasStrongPersonContext || peak < 0.84 || meanProb < 0.66) continue;
+    } else if (hasStrongPersonContext) {
       if (peak < 0.78 || meanProb < 0.58) continue;
     } else if (hasPersonContext) {
       const minPeak = tileRect.fineness >= 2 ? 0.88 : 0.78;
@@ -286,7 +320,7 @@ export function extractFacesFromTileLogits(
         ? 0.15
         : (isStrongStandaloneOval ? 0.18 : 0);
     const score = meanProb * 0.65 + peak * 0.35 + contextBonus;
-    if (score < (hasStrongPersonContext ? 0.92 : tileRect.fineness >= 2 ? 0.96 : 0.90)) continue;
+    if (score < (tileRect.fineness >= 4 ? 1.12 : hasStrongPersonContext ? 0.92 : tileRect.fineness >= 2 ? 0.96 : 0.90)) continue;
 
     // Grow shaded/tilted face seeds into connected soft face-skin within a bounded head halo so glare or shadow across
     // one cheek or eye does not leave half a face uncovered. Confirmed hair/body heads follow softer glare skin (>= 0.05)
@@ -334,6 +368,21 @@ export function extractFacesFromTileLogits(
       }
     }
     if (touchesInteriorSeam(gMinX, gMinY, gMaxX, gMaxY)) continue;
+    // Bridge forehead skin separated by thick dark sunglasses: if face-skin sits directly above within the same
+    // head silhouette (subjectProb >= 0.40), absorb it into `grown` before vertical convex span closure.
+    if (hasConfirmedContext) {
+      const bridgeTop = Math.max(y0, gMinY - Math.round((gMaxY - gMinY + 1) * 0.92));
+      for (let cy = bridgeTop; cy < gMinY; cy += 1) {
+        const row = cy * MODEL_EDGE;
+        for (let cx = gMinX; cx <= gMaxX; cx += 1) {
+          if (faceProb[row + cx]! >= 0.22 && subjectProb[row + cx]! >= 0.40) {
+            grown[row + cx] = 1;
+            if (cy < gMinY) gMinY = cy;
+          }
+        }
+      }
+      if (touchesInteriorSeam(gMinX, gMinY, gMaxX, gMaxY)) continue;
+    }
     const gfw = gMaxX - gMinX + 1;
     const gfh = gMaxY - gMinY + 1;
 
@@ -473,7 +522,7 @@ export function deduplicateFaceCandidates(
     return finerInside.length < 2;
   });
 
-  const rank = (c: DetectedFaceCandidate) => c.score + c.fineness * 0.015 - (c.clippedEdge ? 0.45 : 0);
+  const rank = (c: DetectedFaceCandidate) => c.score + c.fineness * 0.045 - (c.clippedEdge ? 0.45 : 0);
   const sorted = [...filtered].sort((a, b) => rank(b) - rank(a));
   const kept: DetectedFaceCandidate[] = [];
   for (const cand of sorted) {
@@ -495,9 +544,227 @@ export function deduplicateFaceCandidates(
   return kept;
 }
 
+interface FaceHotspot {
+  readonly cx: number;
+  readonly cy: number;
+  readonly w: number;
+  readonly h: number;
+  readonly peak: number;
+  readonly hasContext: boolean;
+  readonly isRefinement?: boolean;
+}
+
+/**
+ * Extracts moderate-probability face-skin hotspots from a fine tile, requiring either nearby hair/body person context
+ * or strong face probability so warm shoes/baskets/vases do not waste zoomed inference passes.
+ */
+function extractFaceHotspotsFromTile(
+  logits: ArrayLike<number>,
+  preprocess: LocalPreprocessBox,
+  tileRect: FaceTileSpec,
+): FaceHotspot[] {
+  if (logits.length !== MODEL_CELLS * 6) return [];
+  const x0 = Math.max(0, Math.min(MODEL_EDGE, Math.floor(preprocess.padLeft)));
+  const y0 = Math.max(0, Math.min(MODEL_EDGE, Math.floor(preprocess.padTop)));
+  const x1 = Math.max(x0, Math.min(MODEL_EDGE, Math.ceil(preprocess.padLeft + preprocess.resizedWidth)));
+  const y1 = Math.max(y0, Math.min(MODEL_EDGE, Math.ceil(preprocess.padTop + preprocess.resizedHeight)));
+  const active = new Uint8Array(MODEL_CELLS);
+  const faceProb = new Float32Array(MODEL_CELLS);
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const idx = y * MODEL_EDGE + x;
+      const fp = softmaxClassProb(logits, idx * 6, 0b001000);
+      faceProb[idx] = fp;
+      if (fp >= 0.24) active[idx] = 1;
+    }
+  }
+  const { components, labels } = labelComponents(active, MODEL_EDGE, MODEL_EDGE, 4);
+  const spots: FaceHotspot[] = [];
+  for (const comp of components) {
+    if (comp.pixels < 14 || comp.pixels > 6500) continue;
+    const { x: minX, y: minY, width: fw, height: fh } = comp.box;
+    if (fw < 4 || fh < 5) continue;
+    const aspect = fw / Math.max(1, fh);
+    if (aspect < 0.28 || aspect > 2.6) continue;
+    let peak = 0;
+    for (let cy = minY; cy < minY + fh; cy += 1) {
+      const row = cy * MODEL_EDGE;
+      for (let cx = minX; cx < minX + fw; cx += 1) {
+        if (labels[row + cx] === comp.id) {
+          const p = faceProb[row + cx]!;
+          if (p > peak) peak = p;
+        }
+      }
+    }
+    if (peak < 0.36) continue;
+    // Sample hair/body context in a coarse halo around the hotspot (stride 2) to skip warm non-person surfaces.
+    let ctxHits = 0;
+    const hy0 = Math.max(y0, minY - Math.ceil(fh * 0.9));
+    const hy1 = Math.min(y1, minY + fh + Math.ceil(fh * 1.3));
+    const hx0 = Math.max(x0, minX - Math.ceil(fw * 0.6));
+    const hx1 = Math.min(x1, minX + fw + Math.ceil(fw * 0.6));
+    for (let sy = hy0; sy < hy1; sy += 2) {
+      for (let sx = hx0; sx < hx1; sx += 2) {
+        if (softmaxClassProb(logits, (sy * MODEL_EDGE + sx) * 6, 0b010110) >= 0.42) ctxHits += 1;
+      }
+    }
+    const hasContext = ctxHits >= 4;
+    if (!hasContext && peak < 0.56) continue;
+    const wx0 = tileRect.x + ((minX - preprocess.padLeft) / Math.max(1e-6, preprocess.resizedWidth)) * tileRect.w;
+    const wy0 = tileRect.y + ((minY - preprocess.padTop) / Math.max(1e-6, preprocess.resizedHeight)) * tileRect.h;
+    const wx1 = tileRect.x + ((minX + fw - preprocess.padLeft) / Math.max(1e-6, preprocess.resizedWidth)) * tileRect.w;
+    const wy1 = tileRect.y + ((minY + fh - preprocess.padTop) / Math.max(1e-6, preprocess.resizedHeight)) * tileRect.h;
+    spots.push({ cx: (wx0 + wx1) * 0.5, cy: (wy0 + wy1) * 0.5, w: Math.max(4, wx1 - wx0), h: Math.max(4, wy1 - wy0), peak, hasContext });
+  }
+  return spots;
+}
+
+/** Covers confirmed Pass-1 face masks with their local perimeter median color so Pass-2 self-attack inspects the covered frame. */
+function coverDetectedFacesInFrame(
+  frame: FaceModelFrame,
+  faces: readonly DetectedFaceCandidate[],
+  scaleToWorkX: number,
+  scaleToWorkY: number,
+): FaceModelFrame {
+  if (faces.length === 0) return frame;
+  const rgba = new Uint8Array(frame.rgba);
+  const { width, height } = frame;
+  for (const face of faces) {
+    const x0 = Math.max(0, Math.floor(face.rect.x * scaleToWorkX));
+    const y0 = Math.max(0, Math.floor(face.rect.y * scaleToWorkY));
+    const x1 = Math.min(width, Math.ceil((face.rect.x + face.rect.w) * scaleToWorkX));
+    const y1 = Math.min(height, Math.ceil((face.rect.y + face.rect.h) * scaleToWorkY));
+    if (x1 <= x0 || y1 <= y0) continue;
+    const rVals: number[] = [];
+    const gVals: number[] = [];
+    const bVals: number[] = [];
+    const sample = (px: number, py: number) => {
+      if (px < 0 || py < 0 || px >= width || py >= height) return;
+      const off = (py * width + px) * 4;
+      rVals.push(rgba[off]!);
+      gVals.push(rgba[off + 1]!);
+      bVals.push(rgba[off + 2]!);
+    };
+    const stepX = Math.max(1, Math.floor((x1 - x0) / 16));
+    const stepY = Math.max(1, Math.floor((y1 - y0) / 16));
+    for (let x = x0; x < x1; x += stepX) { sample(x, y0 - 2); sample(x, y1 + 2); }
+    for (let y = y0; y < y1; y += stepY) { sample(x0 - 2, y); sample(x1 + 2, y); }
+    const med = (vals: number[]) => {
+      if (vals.length === 0) return 120;
+      vals.sort((a, b) => a - b);
+      return vals[vals.length >> 1]!;
+    };
+    const fillR = med(rVals), fillG = med(gVals), fillB = med(bVals);
+    const { width: mw, height: mh, alpha } = face.mask;
+    const rw = Math.max(1, x1 - x0);
+    const rh = Math.max(1, y1 - y0);
+    for (let y = y0; y < y1; y += 1) {
+      const my = Math.min(mh - 1, Math.floor(((y - y0) / rh) * mh));
+      const mRow = my * mw;
+      const dRow = y * width;
+      for (let x = x0; x < x1; x += 1) {
+        const mx = Math.min(mw - 1, Math.floor(((x - x0) / rw) * mw));
+        if (alpha[mRow + mx]! < 64) continue;
+        const off = (dRow + x) * 4;
+        rgba[off] = fillR;
+        rgba[off + 1] = fillG;
+        rgba[off + 2] = fillB;
+        rgba[off + 3] = 255;
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
+/** Max face-skin probability inside the valid region of a 256×256 logits grid (used to skip ±15° retries on non-faces). */
+function maxFaceProbInLogits(logits: ArrayLike<number>, preprocess: LocalPreprocessBox): number {
+  const x0 = Math.max(0, Math.min(MODEL_EDGE, Math.floor(preprocess.padLeft)));
+  const y0 = Math.max(0, Math.min(MODEL_EDGE, Math.floor(preprocess.padTop)));
+  const x1 = Math.max(x0, Math.min(MODEL_EDGE, Math.ceil(preprocess.padLeft + preprocess.resizedWidth)));
+  const y1 = Math.max(y0, Math.min(MODEL_EDGE, Math.ceil(preprocess.padTop + preprocess.resizedHeight)));
+  let peak = 0;
+  for (let y = y0; y < y1; y += 2) {
+    for (let x = x0; x < x1; x += 2) {
+      const p = softmaxClassProb(logits, (y * MODEL_EDGE + x) * 6, 0b001000);
+      if (p > peak) peak = p;
+    }
+  }
+  return peak;
+}
+
+/** Rotates and contrast-lifts a 256×256 tile by `angleDeg` around its center for stubborn tilted/shaded faces. */
+function warpSquare256(rgba256: Uint8Array, angleDeg: number, contrast: number): Uint8Array {
+  const out = new Uint8Array(MODEL_CELLS * 4);
+  const rad = (angleDeg * Math.PI) / 180;
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+  const mid = 127.5;
+  const boost = (v: number) => {
+    const b = Math.round((v - 110) * contrast + 124);
+    return b < 0 ? 0 : b > 255 ? 255 : b;
+  };
+  for (let y = 0; y < MODEL_EDGE; y += 1) {
+    const dy = y - mid;
+    const dRow = y * MODEL_EDGE * 4;
+    for (let x = 0; x < MODEL_EDGE; x += 1) {
+      const dx = x - mid;
+      const sx = dx * cosA + dy * sinA + mid;
+      const sy = -dx * sinA + dy * cosA + mid;
+      const dst = dRow + x * 4;
+      if (sx < 0 || sy < 0 || sx >= MODEL_EDGE - 1 || sy >= MODEL_EDGE - 1) {
+        out[dst + 3] = 255;
+        continue;
+      }
+      const x0 = sx | 0;
+      const y0 = sy | 0;
+      const fx = sx - x0;
+      const fy = sy - y0;
+      const i00 = (y0 * MODEL_EDGE + x0) * 4;
+      const i10 = i00 + 4;
+      const i01 = i00 + MODEL_EDGE * 4;
+      const i11 = i01 + 4;
+      const w00 = (1 - fx) * (1 - fy);
+      const w10 = fx * (1 - fy);
+      const w01 = (1 - fx) * fy;
+      const w11 = fx * fy;
+      out[dst] = boost(rgba256[i00]! * w00 + rgba256[i10]! * w10 + rgba256[i01]! * w01 + rgba256[i11]! * w11);
+      out[dst + 1] = boost(rgba256[i00 + 1]! * w00 + rgba256[i10 + 1]! * w10 + rgba256[i01 + 1]! * w01 + rgba256[i11 + 1]! * w11);
+      out[dst + 2] = boost(rgba256[i00 + 2]! * w00 + rgba256[i10 + 2]! * w10 + rgba256[i01 + 2]! * w01 + rgba256[i11 + 2]! * w11);
+      out[dst + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/** Rotates a 256×256×6 logits grid back by `-angleDeg` so detections map cleanly to tile coordinates. */
+function unrotateLogits256(logits: Float32Array, angleDeg: number): Float32Array {
+  const out = new Float32Array(MODEL_CELLS * 6);
+  const rad = (-angleDeg * Math.PI) / 180;
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+  const mid = 127.5;
+  for (let y = 0; y < MODEL_EDGE; y += 1) {
+    const dy = y - mid;
+    for (let x = 0; x < MODEL_EDGE; x += 1) {
+      const dx = x - mid;
+      const sx = Math.round(dx * cosA + dy * sinA + mid);
+      const sy = Math.round(-dx * sinA + dy * cosA + mid);
+      const dOff = (y * MODEL_EDGE + x) * 6;
+      if (sx < 0 || sy < 0 || sx >= MODEL_EDGE || sy >= MODEL_EDGE) {
+        out[dOff] = 4; // background
+        continue;
+      }
+      const sOff = (sy * MODEL_EDGE + sx) * 6;
+      for (let c = 0; c < 6; c += 1) out[dOff + c] = logits[sOff + c]!;
+    }
+  }
+  return out;
+}
+
 /**
  * Runs `scoreSquare` (256×256 RGBA -> 256×256×6 logits) over all overlapping multi-scale tiles of `frame`,
- * reporting progress per tile and aborting promptly between tiles.
+ * then runs targeted 2× zoomed crops (`fineness = 4`) ONLY on moderate-probability or small face hotspots
+ * (plus a ±15° contrast-lifted retry on stubborn hotspots), reporting progress and aborting promptly.
  */
 export async function findFacesInTiledFrame(
   frame: FaceModelFrame,
@@ -510,6 +777,7 @@ export async function findFacesInTiledFrame(
   if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
   const tiles = buildOverlappingFaceTiles(frame.width, frame.height);
   const allCandidates: DetectedFaceCandidate[] = [];
+  const rawHotspots: FaceHotspot[] = [];
 
   for (let i = 0; i < tiles.length; i += 1) {
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
@@ -527,7 +795,94 @@ export async function findFacesInTiledFrame(
       docHeight,
     );
     allCandidates.push(...found);
-    onProgress?.((i + 1) / tiles.length);
+    if (tile.fineness === 3) {
+      rawHotspots.push(...extractFaceHotspotsFromTile(logits, preprocess, tile));
+    }
+    onProgress?.(((i + 1) / tiles.length) * 0.82);
+  }
+
+  // Build targeted 2× zoomed tiles (`fineness = 4`) around:
+  // 1) Very small Pass-1 faces (< 12% of frame height, e.g. ID cards, bearded chins, sunglasses) for full-face refinement.
+  // 2) Unconfirmed hotspots on the COVERED picture (with Pass-1 faces masked out so nearby small/shaded faces stand out).
+  const pass1Dedup = deduplicateFaceCandidates(allCandidates);
+  const scaleToWorkX = frame.width / Math.max(1, docWidth);
+  const scaleToWorkY = frame.height / Math.max(1, docHeight);
+  const zoomTargets: FaceHotspot[] = [];
+
+  for (const face of pass1Dedup) {
+    if (face.rect.h < docHeight * 0.12) {
+      zoomTargets.push({
+        cx: (face.rect.x + face.rect.w * 0.5) * scaleToWorkX,
+        cy: (face.rect.y + face.rect.h * 0.5) * scaleToWorkY,
+        w: face.rect.w * scaleToWorkX,
+        h: face.rect.h * scaleToWorkY,
+        peak: 1.0,
+        hasContext: true,
+        isRefinement: true,
+      });
+    }
+  }
+
+  rawHotspots.sort((a, b) => ((b.hasContext ? 0.25 : 0) + b.peak) - ((a.hasContext ? 0.25 : 0) + a.peak));
+  const maxWork = Math.max(frame.width, frame.height);
+  let unconfirmedAdded = 0;
+  for (const spot of rawHotspots) {
+    const coveredByPass1 = pass1Dedup.some((f) => {
+      const fx = f.rect.x * scaleToWorkX;
+      const fy = f.rect.y * scaleToWorkY;
+      const fw = f.rect.w * scaleToWorkX;
+      const fh = f.rect.h * scaleToWorkY;
+      return spot.cx >= fx && spot.cx <= fx + fw && spot.cy >= fy && spot.cy <= fy + fh;
+    });
+    if (coveredByPass1) continue;
+    const nearExisting = zoomTargets.some((z) => Math.hypot(z.cx - spot.cx, z.cy - spot.cy) < Math.max(z.w, z.h, spot.w, spot.h) * 0.85);
+    if (!nearExisting) {
+      zoomTargets.push(spot);
+      unconfirmedAdded += 1;
+    }
+    if (unconfirmedAdded >= 6 || zoomTargets.length >= 8) break;
+  }
+
+  if (maxWork >= 480 && zoomTargets.length > 0) {
+    // Cover Pass-1 faces before attacking unconfirmed hotspots so already-found faces are gone from the attack frame.
+    const attackFrame = unconfirmedAdded > 0 && pass1Dedup.length > 0
+      ? coverDetectedFacesInFrame(frame, pass1Dedup, scaleToWorkX, scaleToWorkY)
+      : frame;
+    let stubbornCount = 0;
+    for (let i = 0; i < zoomTargets.length; i += 1) {
+      if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+      const spot = zoomTargets[i]!;
+      const srcFrame = spot.isRefinement ? frame : attackFrame;
+      const sideW = Math.min(frame.width, Math.max(160, Math.round(Math.max(frame.width * 0.22, spot.w * 4.5, spot.h * 3.8))));
+      const sideH = Math.min(frame.height, Math.max(160, Math.round(Math.max(frame.height * 0.22, spot.h * 4.5, spot.w * 3.8))));
+      const x = Math.max(0, Math.min(frame.width - sideW, Math.round(spot.cx - sideW * 0.5)));
+      const y = Math.max(0, Math.min(frame.height - sideH, Math.round(spot.cy - sideH * 0.5)));
+      const zTile: FaceTileSpec = { x, y, w: sideW, h: sideH, fineness: 4 };
+      const { rgba, preprocess } = letterboxFaceTileTo256(srcFrame, zTile);
+      const logits = await scoreSquare(rgba, signal);
+      if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+      const zFound = extractFacesFromTileLogits(logits, preprocess, zTile, frame.width, frame.height, docWidth, docHeight);
+      if (zFound.length > 0) {
+        allCandidates.push(...zFound);
+      } else if (!spot.isRefinement && stubbornCount < 2 && spot.peak >= 0.45 && maxFaceProbInLogits(logits, preprocess) >= 0.35) {
+        // Retry stubborn tilted/shaded hotspots at ±15° with raised contrast only if the zoomed tile still shows face-skin.
+        stubbornCount += 1;
+        for (const deg of [-15, 15] as const) {
+          if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+          const warped = warpSquare256(rgba, deg, 1.30);
+          const wLogits = await scoreSquare(warped, signal);
+          const unrot = unrotateLogits256(wLogits, deg);
+          const rotFound = extractFacesFromTileLogits(unrot, preprocess, zTile, frame.width, frame.height, docWidth, docHeight);
+          if (rotFound.length > 0) {
+            allCandidates.push(...rotFound);
+            break;
+          }
+        }
+      }
+      onProgress?.(0.82 + ((i + 1) / zoomTargets.length) * 0.18);
+    }
+  } else {
+    onProgress?.(1);
   }
 
   return deduplicateFaceCandidates(allCandidates);

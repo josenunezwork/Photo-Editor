@@ -544,11 +544,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetFraming.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetFrame.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/carryBackdropOn.ts' },
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/redrawForSet.ts' },
   // The set-pixels worker reads the crop math too, so it cannot sit in agent-run (UI); in look-photo-analysis every install carried it.
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
   // The set preview worker gives backdrop back (Ask's rules would bring the page along); the edge fit loads on first use, not with every segmentation worker.
-  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/cutoutLastLook', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/objectMark', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/thingFromCloseLook', 'selection/paleOnPaper', 'selection/subjectByHue', 'selection/darkOutline', 'selection/thingUnderClick', 'selection/thingCloser', 'selection/thingFromTwoLooks', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectEdge', 'selection/subjectPieces', 'selection/subjectByOutline', 'selection/subjectPerson', 'selection/personEdge', 'selection/hairBand'] as const)
+  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/cutoutLastLook', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/paperOfPhoto', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/objectMark', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/thingFromCloseLook', 'selection/paleOnPaper', 'selection/subjectByHue', 'selection/darkOutline', 'selection/thingUnderClick', 'selection/thingCloser', 'selection/thingFromTwoLooks', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectEdge', 'selection/subjectPieces', 'selection/subjectByOutline', 'selection/subjectPerson', 'selection/personEdge', 'selection/hairBand'] as const)
     .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/${name}.ts` as const })),
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
@@ -686,6 +687,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/matteWriteScope.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/matteExpr.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/overlayBridgeClosure.ts' },
+  { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/replyAtFullSize.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/structuralRemovalFill.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/framing.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/operationRemoval.ts' },
@@ -1438,6 +1440,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/floorShadowMake.ts' },
   // The face confidence grid comes from the same local model pass; Ask's face scoping reads it from here.
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectPhotoKey.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/preparedSubjectLook.ts' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
   // Save Details opens only from the status-bar save control; StatusBar's load boundary offers Retry.
   { chunk: 'document-close-review', match: 'exact', path: 'src/ui/dialogs/ProjectSaveDetailsDialog.tsx' },
@@ -1524,6 +1527,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The catalogue check strip and the method live stage are its only readers.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
   { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/consistency/' },
+  // What a set shares and what brings a photo to it; the command line reads it too.
+  { chunk: 'catalogue-check', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/photoSet/' },
   { chunk: 'catalogue-check', match: 'exact', path: 'src/lib/library/projectConsistencyStore.ts' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
@@ -1549,6 +1554,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterCoreRegistry.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/photoNoiseFilterRegistry.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/anisotropic.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/bilateral.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/canny.ts' },
@@ -1565,6 +1571,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/normalMap.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/photoDeblur.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/photoDenoise.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/photoJpegRepair.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelArt.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelSort.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/retinex.ts' },
@@ -1788,7 +1795,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts' }, { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectOneLayer.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/layerSubject.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutIdle.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/photoHeadStart.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectSelection.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },

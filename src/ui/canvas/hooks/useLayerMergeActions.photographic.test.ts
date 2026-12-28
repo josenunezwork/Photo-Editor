@@ -352,4 +352,50 @@ describe('reviewed photographic merge and a stroke still in progress', () => {
     }
     expect(order).toEqual(['roll back arrival', 'publish']);
   });
+
+  it('admits 9- and 12-shot Less Noise through reviewed merge and refuses 13 shots', async () => {
+    const fixture9 = mount(source(8, 6, 9));
+    const ok9 = await fixture9.actions.runReviewedMultiLayerMerge({ ...fixture9.request, kind: 'less-noise' });
+    expect(ok9.kind).toBe('confirmed');
+    if (ok9.kind === 'confirmed') expect(ok9.inputCount).toBe(9);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+    const fixture12 = mount(source(8, 6, 12));
+    const ok12 = await fixture12.actions.runReviewedMultiLayerMerge({ ...fixture12.request, kind: 'less-noise' });
+    expect(ok12.kind).toBe('confirmed');
+    if (ok12.kind === 'confirmed') expect(ok12.inputCount).toBe(12);
+
+    const fixture13 = mount(source(8, 6, 13));
+    expect(await fixture13.actions.runReviewedMultiLayerMerge({ ...fixture13.request, kind: 'less-noise' }))
+      .toEqual({ kind: 'refused', reason: 'selection' });
+    expect(fixture13.compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
+  });
+
+  it('reads large (>= 4 MP) reviewed merges asynchronously with progress and honors Cancel before readback finishes', async () => {
+    const doc = source(2000, 2000, 4);
+    let cancelFn: (() => void) | null = null;
+    const progressSteps: string[] = [];
+    const readAsync = vi.fn(async (target: EditorDocument, signal?: AbortSignal) => {
+      if (readAsync.mock.calls.length === 2) {
+        cancelFn?.();
+      }
+      if (signal?.aborted) return null;
+      return { width: target.width, height: target.height, data: new Uint8Array(16) };
+    });
+    const fixture = mount(doc);
+    Reflect.set(fixture.compositor, 'readCompositePixelsSrgbAsync', readAsync);
+    const outcome = await fixture.actions.runReviewedMultiLayerMerge({
+      ...fixture.request,
+      kind: 'less-noise',
+      onCancelReady: (fn) => { cancelFn = fn; },
+      onProgress: (_fraction, step) => { progressSteps.push(step); },
+    });
+
+    expect(outcome).toEqual({ kind: 'unconfirmed' });
+    expect(progressSteps).toEqual(['Reading photo 1 of 4…', 'Reading photo 2 of 4…']);
+    expect(readAsync).toHaveBeenCalledTimes(2);
+    expect(fixture.compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
+    expect(fixture.ports.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(fixture.before.history);
+  });
 });

@@ -29,14 +29,14 @@ export function createRestorePreview(old: OldPhoto): RestorePreview {
   const base = createRasterLayer({ name: '', width, height });
   upload(base.id, photo);
   const pictures: Partial<Record<PixelRepairId, RepairPicture>> = {};
-  for (const id of ['angle', 'dust', 'lines', 'faintLines', 'torn'] as const) {
-    const picture = old.small[id];
+  for (const id of ['angle', 'dust', 'lines', 'faintLines', 'torn', 'stains'] as const) {
+    const picture = old.small[id === 'stains' ? 'stainRims' : id];
     if (!picture) continue;
     upload(id, picture);
     pictures[id] = { x: 0, y: 0, ...old.page, columns: picture.width, rows: picture.height };
   }
   // The same pixels serve a print laid straight and one left as it lies.
-  const stack = (isStraight: boolean) => restoreLayers(old, pictures, { width, height, parentId: null, isStraight }).map(({ id, layer }) => ({ id, layer: { ...layer, id } }));
+  const stack = (isStraight: boolean) => restoreLayers(old, pictures, { width, height, parentId: null, isStraight }).map(({ id, layer }) => ({ id, layer: layer.type === 'raster' ? { ...layer, id } : layer }));
   const straight = old.corners ? stack(true) : null, asItLies = stack(false), empty = createDocument({ name: '', width, height, layers: [base] });
   const print = straight?.find(({ id }) => id === 'angle')?.layer;
   let { revision } = empty;

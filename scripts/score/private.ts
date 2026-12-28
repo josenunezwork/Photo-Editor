@@ -556,7 +556,7 @@ async function main(): Promise<void> {
   }
 
   const cases = privateCases().filter((one) => (
-    (!half || one.half === half)
+    (half ? (half === 'all' || one.half === half) : one.half !== 'new')
     && (!only || new RegExp(only, 'u').test(`${one.key} ${one.kind} ${one.surface}${one.large ? ' 24mp' : ''}`))
   ));
   if (out) {
@@ -592,7 +592,7 @@ async function main(): Promise<void> {
       one,
       loadPhotoBase64(one.photo),
       requiredPortraitsFor(one),
-      Boolean(out) && one.half === 'work',
+      Boolean(out) && (one.half === 'work' || one.half === 'new'),
     );
     if (out && ran.pictureBase64) {
       writeFileSync(join(out, `${one.key}.jpg`), Buffer.from(ran.pictureBase64, 'base64'));

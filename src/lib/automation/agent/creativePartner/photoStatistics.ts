@@ -23,6 +23,8 @@ export interface PhotoStatistics {
   readonly lightColor?: readonly [number, number];
   /** The same from the brightest things alone. In a faded print each dye has lost its own share of contrast, and edges mislead. */
   readonly brightColor?: readonly [number, number];
+  /** The same from the lightest things, where one channel may be cut off: see `lightestColor`. */
+  readonly lightestColor?: readonly [number | null, number | null];
   readonly conflictingWhiteBalance?: boolean;
   /** Light the open draft already adds: the other numbers are of the photo under it. */
   readonly draftExposureMilliEv?: number;
@@ -46,9 +48,21 @@ export interface PhotoStatistics {
   readonly safeVibrancePermille?: number;
   readonly safeVibranceFloorPermille?: number;
   readonly gamutEdgeShadowFraction?: number;
+  /** Of a chosen thing in the photo open in Ask: a tenth of it is lighter than this, in its brightest channel. A lit rim is less than that. */
+  readonly thingsLight?: number;
   /** Only the photo open in Ask carries this (`withExposureEvidence`); a batch's numbers never do. */
   readonly exposureEvidence?: ExposureEvidence;
+  /** What tells a fault nobody named from a photo that is meant so. Only the whole photo open in Ask carries it. */
+  readonly faultEvidence?: FaultEvidence;
 }
+export type FaultEvidence = Readonly<{
+  /** How much of what is neither black nor cut off is gray to within three hundredths. */
+  grayShare: number;
+  /** The light a fifth of the photo reaches, against its lightest things. */
+  upperLight: number;
+  /** How much of the photo has a channel that is cut off. */
+  cutOffShare: number;
+}>;
 export type ExposureEvidence = Readonly<{
   /** The backdrop may be white paper photographed dark. A lit grey wall measures the same, so nothing here says which it is. */
   maybeWhitePaper: boolean;
@@ -111,11 +125,11 @@ export function safeTemperaturePermille(stats: PhotoStatistics, wantedTemperatur
 }
 
 /** Both witnesses of the light's color, equally heard, and the brightest things alone. */
-function lightColorOf(rgba: Uint8Array | Uint8ClampedArray, { width }: PhotoSampleDimensions): Pick<PhotoStatistics, 'lightColor' | 'brightColor'> {
-  const seen = lightWitnesses(rgba, width);
+function lightColorOf(rgba: Uint8Array | Uint8ClampedArray, { width }: PhotoSampleDimensions): Pick<PhotoStatistics, 'lightColor' | 'brightColor' | 'lightestColor'> {
+  const seen = lightWitnesses(rgba, width), lightest = lightestColor(rgba);
   if (!seen) return {};
   const both = (c: 0 | 1) => Math.sqrt(seen.edges[c] * seen.brightest[c]);
-  return { lightColor: Object.freeze([both(0), both(1)] as const), brightColor: seen.brightest };
+  return { lightColor: Object.freeze([both(0), both(1)] as const), brightColor: seen.brightest, ...(lightest ? { lightestColor: lightest } : {}) };
 }
 
 export interface SafeContrastBounds {
@@ -125,6 +139,37 @@ export interface SafeContrastBounds {
   readonly ceilByte?: number;
   readonly minBrightnessPermille?: number;
   readonly maxBrightnessPermille?: number;
+}
+
+/** Above this a channel may be cut off, and its share of the light can no longer be read. */
+const CUT_OFF = 252;
+/** The lightest things of a photo, by their green, are this share of it. */
+const LIGHTEST = 0.02;
+
+/**
+ * Red and blue against green in the lightest things. A channel that is cut off is left out of its own ratio only: a white wall
+ * under a lamp has lost its red, but its blue still tells the lamp's color. Null for a channel cut off in most of them.
+ */
+function lightestColor(rgba: ArrayLike<number>): readonly [red: number | null, blue: number | null] | null {
+  const greens = new Uint32Array(256);
+  let seen = 0;
+  for (let at = 0; at < rgba.length; at += 4) if (rgba[at + 3] !== 0 && rgba[at + 1]! > 40 && rgba[at + 1]! <= CUT_OFF) { greens[rgba[at + 1]!]!++; seen++; }
+  if (seen < 256) return null;
+  let floor = CUT_OFF;
+  for (let count = greens[floor]!; floor > 40 && count < seen * LIGHTEST; count += greens[floor]!) floor--;
+  const own = [0, 0], green = [0, 0], open = [0, 0];
+  let all = 0;
+  for (let at = 0; at < rgba.length; at += 4) {
+    const g = rgba[at + 1]!;
+    if (rgba[at + 3] === 0 || g < floor || g > CUT_OFF) continue;
+    all++;
+    for (const side of [0, 1] as const) {
+      const value = rgba[at + side * 2]!;
+      if (value <= CUT_OFF) { own[side]! += value; green[side]! += g; open[side]!++; }
+    }
+  }
+  const ratio = (side: 0 | 1) => open[side]! > all * 0.3 && own[side]! > 0 ? own[side]! / green[side]! : null;
+  return Object.freeze([ratio(0), ratio(1)] as const);
 }
 
 /** Downsamples a normalized selection onto a composite sample grid for masked photo statistics. */

@@ -1,7 +1,7 @@
 import type { SetMatchTrait } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { ConsistencyKind } from '@/lib/automation/agent/creativePartner/photoSet/consistencyFindings';
 import { onlySoManyPhotosHere, photoNameList } from '@/ui/projects/photoNameList';
-import type { ConsistencyKind } from './consistencyFindings';
 
 const WHY: Partial<Record<ConsistencyKind, (many: boolean) => string>> = {
   scene: many => `${many ? 'have' : 'has'} a busy background`,

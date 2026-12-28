@@ -96,4 +96,29 @@ describe('ExportQueuePanel clamp notices', () => {
     expect(onEdit).toHaveBeenCalled();
     expect(status()).toBe('');
   });
+
+  it('notes not enlarged only when the source photo is smaller than the long-edge target', () => {
+    const smallQueue = seedExportQueue([{ scale: 1, suffix: '', repeatLongEdge: 2048 }]);
+    const { rerender } = render(
+      <TooltipProvider>
+        <ExportQueuePanel deepColor={false} documentId="d" error={null} open queue={smallQueue}
+          rows={projectExportQueue(smallQueue.items, 'photo', 'jpeg', 1536, 1024)}
+          limits={exportSizeLimits(1536, 1024, ['jpeg'])} onEdit={vi.fn()} scaleInputRef={createRef()}
+          source={{ width: 1536, height: 1024, unavailableReason: '' }} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText('Stays at 1536 × 1024 px (smaller than 2048 px; not enlarged).')).toBeTruthy();
+
+    // 10258 × 6838 shrunk to Web 2048 px rounds scale to 0.1996 (2047 × 1365 px), which is downscaled, not kept small.
+    const largeQueue = seedExportQueue([{ scale: 0.1996, suffix: '', repeatLongEdge: 2048 }]);
+    rerender(
+      <TooltipProvider>
+        <ExportQueuePanel deepColor={false} documentId="d" error={null} open queue={largeQueue}
+          rows={projectExportQueue(largeQueue.items, 'photo', 'jpeg', 10258, 6838)}
+          limits={exportSizeLimits(10258, 6838, ['jpeg'])} onEdit={vi.fn()} scaleInputRef={createRef()}
+          source={{ width: 10258, height: 6838, unavailableReason: '' }} />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByText(/not enlarged/i)).toBeNull();
+  });
 });

@@ -7,6 +7,8 @@
  * `CanvasView.tsx` has always imported.
  */
 import {
+  useCallback,
+  useEffect,
   useRef,
   useState,
   type Dispatch,
@@ -15,6 +17,7 @@ import {
 } from 'react';
 
 import type { GuideSnapMark } from '@/lib/shell/guideSnap';
+import { setCropDrawHorizonActive } from '@/tools/cropSession';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { CursorPosition } from '@/model/EditorValueTypes';
 import type { Selection } from '@/model/Selection';
@@ -135,7 +138,20 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const altHeldRef = useRef(false);
   const lastCursorRef = useRef<CursorPosition | null>(null);
   const spacePressedRef = useRef(false);
-  const [interaction, setInteraction] = useState<CanvasInteraction>(null);
+  const [interaction, setRawInteraction] = useState<CanvasInteraction>(null);
+  const setInteraction: Dispatch<SetStateAction<CanvasInteraction>> = useCallback((next) => {
+    if (typeof next !== 'function') {
+      setCropDrawHorizonActive(next?.type === 'crop' && !next.applying && Boolean(next.drawHorizon));
+      setRawInteraction(next);
+      return;
+    }
+    setRawInteraction((current) => {
+      const resolved = next(current);
+      setCropDrawHorizonActive(resolved?.type === 'crop' && !resolved.applying && Boolean(resolved.drawHorizon));
+      return resolved;
+    });
+  }, []);
+  useEffect(() => () => { setCropDrawHorizonActive(false); }, []);
   const [guideDraft, setGuideDraft] = useState<GuideDragSession | null>(null);
   const [rulerHover, setRulerHover] = useState<RulerHover | null>(null);
   const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);

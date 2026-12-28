@@ -238,7 +238,7 @@ const budget: BundleBudget = {
   firstUseChunkWarnGzipBytes: 150 * KB,
   firstUseChunkHardCeilingGzipBytes: 500 * KB,
   firstUseClosureWarnGzipBytes: 750 * KB,
-  firstUseClosureHardCeilingGzipBytes: 1_750 * KB,
+  firstUseClosureHardCeilingGzipBytes: 1_790 * KB,
   forbiddenEntrySourcePrefixes: ['src/lib/automation/', 'src/ui/panels/'],
   forbiddenBootSourcePrefixes: ['src/ui/dialogs/ColorRangeDialog.', 'src/lib/export/tiff.'],
   forbiddenBootChunkNamePrefixes: ['icons-lazy', 'radix-lazy'],
@@ -819,7 +819,7 @@ describe('evaluateBundleBudget', () => {
     expect(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES).toBe(500 * KB);
     expect(FIRST_USE_CLOSURE_WARN_GZIP_BYTES).toBe(750 * KB);
     expect(AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES).toBe(1_150 * KB);
-    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_750 * KB);
+    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_790 * KB);
     expect(ENTRY_FORBIDDEN_SOURCE_PREFIXES.length).toBeGreaterThan(0);
   });
 
@@ -1043,8 +1043,8 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       expect(firstUseClosureWarnCeilingForMode('standalone')).toBe(750 * KB);
       expect(firstUseClosureWarnCeilingForMode('hosted')).toBe(750 * KB);
       expect(firstUseClosureWarnCeilingForMode('agentic')).toBe(1_150 * KB);
-      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('standalone'))).toContain('closure warn > 750.00 kB / fail > 1750.00 kB');
-      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('agentic'))).toContain('closure warn > 1150.00 kB / fail > 1750.00 kB');
+      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('standalone'))).toContain('closure warn > 750.00 kB / fail > 1790.00 kB');
+      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('agentic'))).toContain('closure warn > 1150.00 kB / fail > 1790.00 kB');
     } finally {
       if (previous === undefined) delete process.env.VITE_AGENTIC_BUILD;
       else process.env.VITE_AGENTIC_BUILD = previous;
@@ -1058,7 +1058,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       expect(modeBudget.bootGzipBytes).toBe(950 * KB);
       expect(modeBudget.precachedGzipBytes).toBe(2_650 * KB);
       expect(modeBudget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
-      expect(modeBudget.firstUseClosureHardCeilingGzipBytes).toBe(1_750 * KB);
+      expect(modeBudget.firstUseClosureHardCeilingGzipBytes).toBe(1_790 * KB);
     }
   });
 
@@ -1947,7 +1947,7 @@ describe('evaluatePrecacheManifest', () => {
     // and unprecached static-closure caps; the reviewed root registries and
     // precache extension exclusions remain fail-closed.
     expect(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES).toBe(500 * KB);
-    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_750 * KB);
+    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_790 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

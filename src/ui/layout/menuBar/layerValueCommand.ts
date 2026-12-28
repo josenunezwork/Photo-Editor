@@ -1,5 +1,5 @@
-import { isEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { findLayerById, type Layer } from '@/model/Layer';
+import { commandWithValues } from '@/ui/layout/menuBar/commandWithValues';
 import { revealEditorDockFromAsk } from '@/lib/shell/agentWorkspaceLayout';
 import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
@@ -13,13 +13,12 @@ import type { DropdownItem } from '@/ui/primitives/Dropdown';
 export function layerValueCommand(
   name: LayerCommandName,
   open: () => void,
-  actions?: Pick<CanvasActions, 'hasInlineTextDraft'> | null,
+  actions?: Pick<CanvasActions, 'hasInlineTextDraft' | 'smallPhotoSource'> | null,
 ): (parameters?: unknown) => unknown {
-  return (parameters) => {
-    if (!isEditorCommandParameters(parameters)) { open(); return undefined; }
+  return commandWithValues(() => { open(); }, (parameters) => {
     const { document } = useEditorStore.getState();
     return import('@/ui/dialogs/layerCommandRun').then(({ runLayerCommand }) => runLayerCommand(name, document, parameters, actions));
-  };
+  });
 }
 
 /** Palette-only commands for the Layers panel's opacity and blend mode and the Transform fields' place and angle. */
@@ -100,18 +99,16 @@ export function layerPropertyValueRows(context: {
 
 /** Chooses one layer or a top-down range for a program; a person who runs it from Search Commands lands in the Layers panel. */
 export function chooseLayerValueCommand(kind: 'chooseLayer' | 'chooseLayers'): (parameters?: unknown) => unknown {
-  return (parameters) => {
+  return commandWithValues(() => {
     const state = useEditorStore.getState();
-    if (!isEditorCommandParameters(parameters)) {
-      if (!state.showPanels) state.togglePanels();
-      if (state.hiddenPanels.includes('layers')) state.showPanel('layers');
-      revealEditorDockFromAsk(state);
-      if (state.experienceMode === 'pro') dispatchAutomationPanelCommand('hide');
-      state.focusPanel('layers');
-      state.requestPanelDockFocus('layers');
-      return undefined;
-    }
-    const { document } = state;
+    if (!state.showPanels) state.togglePanels();
+    if (state.hiddenPanels.includes('layers')) state.showPanel('layers');
+    revealEditorDockFromAsk(state);
+    if (state.experienceMode === 'pro') dispatchAutomationPanelCommand('hide');
+    state.focusPanel('layers');
+    state.requestPanelDockFocus('layers');
+  }, (parameters) => {
+    const { document } = useEditorStore.getState();
     return import('@/ui/dialogs/chooseLayerCommand').then(({ runChooseLayerCommand }) => runChooseLayerCommand(kind, document, parameters));
-  };
+  });
 }

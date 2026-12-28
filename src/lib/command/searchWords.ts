@@ -51,9 +51,11 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
   [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color', 'Image > Choose by Eye'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
   [['Image > Choose by Eye'], ['variations', 'compare versions', 'which looks better', 'lighter or darker', 'warmer or cooler']],
-  [['Image > Make It Sharper', 'Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
+  [['Filter > Recover Detail'], [
+    'unblur', 'deblur', 'fix the blur', 'fix blur', 'blurry photo', 'shaky photo', 'out of focus', 'camera shake', 'soft photo', 'recover detail', 'undo blur']],
+  [['Image > Make It Sharper', 'Filter > Sharpen', 'Filter > Recover Detail', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
     'sharper', 'crisper', 'more sharp']],
-  [['Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
+  [['Filter > Sharpen', 'Filter > Recover Detail', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
     'sharp', 'clearer', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
   // "Blurry" alone complains; "make it blurry" asks.
   [['Image > Make It Softer', 'Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['softer']],
@@ -71,6 +73,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Crop'], ['cut edges', 'cut off edges', 'cut off', 'trim edges', 'remove edges', 'crop edges', 'cut down']],
   [['Image > Crop to Shape'], ['crop to shape', 'crop to ratio', 'crop to aspect ratio', 'crop shape', 'cut to shape', 'cut to ratio']],
   [['Image > Crop to Box'], ['crop to box', 'crop by pixels', 'crop coordinates', 'crop box', 'crop exact pixels', 'cut box']],
+  [['Select > Map of the Photo'], ['numbered parts', 'number the parts', 'parts of the photo', 'photo parts', 'region map', 'photo map', 'object map', 'find object', 'segment', 'segmentation']],
+  [['Select > Select Parts by Number'], ['select parts', 'select by number', 'select region', 'select area', 'select object', 'select part', 'part numbers', 'selection expression']],
   [['Select > Select Rectangle'], ['select rectangle', 'select box', 'rectangular selection', 'rectangle selection', 'select by pixels']],
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['tilted', 'crooked', 'fix crooked', 'less crooked', 'straight', 'not straight', 'slanted', 'level horizon', 'crooked horizon']],
   [['Image > Rotate 90° CW', 'Image > Rotate 90° CCW'], ['sideways', 'on its side']],
@@ -93,6 +97,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['Edit > Move a Thing'], [
     'move object', 'move something', 'move person', 'move part of photo', 'put it elsewhere', 'content aware move', 'content-aware move', 'rearrange', 'pick up object']],
+  [['Edit > Check Last Removal'], ['check removal', 'anything left', 'left over', 'leftovers', 'left behind', 'is it clean', 'verify removal']],
   [['Edit > Combine Group Photos'], [
     'group photo', 'group shot', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
   [['Layer > Line Up Photos'], [
@@ -142,7 +147,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   // Below: what people ask of a photo in words no menu uses.
   [['Tools > Dodge / Burn', 'Image > Shadows-Highlights', 'Image > Brightness-Contrast'], ['brighten face', 'brighter face', 'lighten face', 'dark face', 'brighten eyes', 'brighter eyes']],
   [['Filter > Touch Up Portrait', 'Tools > Dodge / Burn'], ['under eye', 'under eyes', 'dark circles', 'eye bags', 'bags under eyes', 'tired eyes', 'tired face', 'look less tired']],
-  [['Filter > Touch Up Portrait', 'Filter > Smooth Skin'], ['shiny skin', 'shiny face', 'shiny forehead', 'shiny nose', 'oily skin', 'face shine', 'retouch portrait', 'portrait retouch', 'retouch face', 'touch up face']],
+  [['Filter > Touch Up Portrait', 'Filter > Smooth Skin'], ['shiny skin', 'shiny face', 'shiny forehead', 'shiny nose', 'oily skin', ...['skin', 'face', 'forehead', 'nose'].flatMap((place) => [`${place} is shiny`, ...['', 'her ', 'his ', 'my '].map((whose) => `shine on ${whose}${place}`)]), 'face shine', 'retouch portrait', 'portrait retouch', 'retouch face', 'touch up face']],
   [['Tools > Dodge / Burn', 'Tools > Sponge'], ['whiten teeth', 'whiter teeth', 'white teeth', 'teeth', 'yellow teeth', 'teeth whitening']],
   [['Filter > Smooth Skin', 'Tools > Healing Brush', 'Image > Surface Blur'], ['smooth skin', 'soften skin', 'smoother skin', 'skin smoothing', 'skin', 'soft skin', 'airbrush skin', 'even skin', 'beautify', 'beauty',
     'skin retouch', 'retouch skin', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'pores', 'complexion']],
@@ -162,7 +167,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Shadows-Highlights', 'Image > Levels'], ['lighting', 'fix lighting', 'better light', 'too much contrast', 'harsh light', 'whites', 'blacks', 'dynamic range', 'hdr look']],
   [['Image > Curves', 'Image > Levels', 'Image > Shadows-Highlights'], ['tone', 'tone curve', 'midtones']],
   [['Image > Auto Levels', 'Image > Auto Contrast', 'Image > Auto Color'], ['one click fix', 'one click', 'quick fix', 'one tap', 'fix', 'fix everything', 'auto', 'automatic']],
-  [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
+  [['Filter > Recover Detail', 'Filter > Sharpen', 'Filter > Unsharp Mask'], [
+    'unblur', 'deblur', 'remove blur', 'fix blur', 'fix the blur', 'blurry photo', 'shaky photo', 'out of focus', 'camera shake', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
   [['Filter > Background Blur', 'Filter > Tilt-Shift', 'Select > Background'], [
     'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'soft background', 'blur behind', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field',
     'shallow depth of field', 'out of focus background', 'bokeh', 'lens blur', 'aperture']],
@@ -170,7 +176,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'censor', 'pixelate', 'pixelate face', 'mosaic', 'blur face', 'hide face', 'hide faces', 'cover face',
     'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'hide plate', 'blur plate', 'car plate',
     'blur text', 'hide text', 'redact', 'anonymize', 'black out',
-    'privacy', 'private', 'private details', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide label', 'hide email', 'hide number', 'hide data', 'hide private data', 'blur out']],
+    'privacy', 'private', 'private details', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide label', 'hide email', 'hide number', 'hide data', 'hide private data', 'hide private', 'private things', 'what is private', 'blur out']],
   // An old print: what the years did to it, and the paper it goes back on.
   [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
     'torn', 'tear', 'rip', 'ripped', 'fold', 'folded', 'crease', 'creased', 'crack', 'cracked', 'damage', 'damaged',
@@ -187,6 +193,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Window > Go to History Panel', 'Tools > History Brush', 'File > Revert to Saved'], ['earlier', 'earlier version', 'previous version', 'older version']],
   [['Image > Color Temperature', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
   [['Image > Auto Color', 'Image > Auto White Balance', 'Image > Color Temperature'], ['neutral', 'neutral colors', 'neutral tones', 'faded colors', 'faded photo']],
+  // What the years took, not the look of it: that is "faded" alone.
+  [['Image > Restore Old Photo', 'Image > Auto Color'], ['less faded', 'not faded', 'is faded', 'looks faded', 'has faded', 'too faded', 'fix faded']],
   [['Tool Options > Straighten', 'Tools > Crop'], ['scan', 'scanned', 'scanner']],
   [['Image > Clean Up a Page'], [
     'clean up page', 'clean up a page', 'clean page', 'clean document', 'photographed page', 'document', 'document scan',
@@ -270,6 +278,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Move Layer to Bottom'], ['send to back', 'to back']],
   [['Layer > Put Behind', 'Layer > Move Layer to Bottom'], ['behind', 'words behind', 'text behind', 'text behind person', 'text behind subject', 'behind person', 'behind object', 'stand behind', 'depth effect']],
   [['Layer > Add from Another Photo', 'File > Place as Layer'], ['from another photo', 'add object', 'insert object', 'add person', 'insert person', 'add someone', 'composite', 'compositing', 'put in photo', 'match light', 'match lighting']],
+  [['Image > Learn From a Pair'], ['before and after', 'from a pair', 'copy an edit from a finished photo', 'work out the steps', 'reverse engineer edit', 'same edit as this pair']],
   [['Image > Quiet a Thing'], ['quiet thing', 'too bright in background', 'distracting color', 'make it less noticeable', 'less noticeable', 'camouflage', 'blend in', 'tone down', 'mute background object']],
   [['Filter > All Filters', 'Looks > Browse Looks'], ['filters', 'see filters', 'every filter', 'filter previews', 'try filters']],
   [['Layer > Lock Transparent Pixels'], ['alpha lock', 'lock alpha', 'lock transparency', 'preserve transparency']],

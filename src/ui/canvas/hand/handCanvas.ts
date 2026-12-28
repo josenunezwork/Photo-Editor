@@ -302,7 +302,7 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     async play(input: unknown, signal = new AbortController().signal, onStroke?: (index: number) => void): Promise<HandAnswerOnCanvas> {
       const asked = readHandPlan(input, document);
       if ('wrong' in asked) return asked;
-      const things = asked.plan.strokes.some(({ thing, not }) => thing.length + not.length) ? await ports.find(asked.plan, document, port.renderer, signal) : [];
+      const things = asked.plan.strokes.some(({ part, thing, not }) => part || thing.length + not.length) ? await ports.find(asked.plan, document, port.renderer, signal) : [];
       const played: HandWork[] = asked.plan.strokes.map(({ tool, path }, i) => ({ patch: null, report: { tool, done: false, say: outsideStroke(i), path, numbers: {} } }));
       let fillModelMissing = false;
       const groups = planPlaces(asked.plan, document, things);

@@ -112,6 +112,8 @@ self.onmessage = ({ data }: MessageEvent<ObjectSegmentationWorkerMessage>) => {
     queue = queue.then(async () => {
       if (signal.aborted) return;
       try {
+        // A damaged copy counts as none: only a press may fetch another.
+        if (request.kind === 'object' && request.storedOnly && !await objectModel!.warm()) throw new Error('The object model is not stored on this device.');
         if (request.kind === 'object') await requireModel();
         const value = request.kind === 'object'
           ? await objectModel!.segmentPrepared(request.input, signal)

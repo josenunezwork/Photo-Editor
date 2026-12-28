@@ -13,8 +13,8 @@ const fixture = vi.hoisted(() => ({
   encode: vi.fn(),
 }));
 
-vi.mock('@/lib/export/exportFormats', () => ({
-  encodePixelsToBlob: fixture.encode,
+vi.mock('@/lib/export/encoderWorker', () => ({
+  encodeExactPngInWorker: fixture.encode,
 }));
 
 vi.mock('@/lib/automation/studio/prepareCandidate', async (importOriginal) => {
@@ -89,7 +89,7 @@ function environmentFixture(sampleWidth = 1, sampleHeight = 1) {
 
 describe('Creative Studio Canvas artifact host', () => {
   beforeEach(() => {
-    fixture.encode.mockReset().mockImplementation(async () => new Blob([fixture.png], { type: 'image/png' }));
+    fixture.encode.mockReset().mockImplementation(async () => fixture.png);
     fixture.consume.mockReset().mockImplementation(async (prepared) => prepared);
     fixture.verify.mockReset().mockImplementation(async (prepared) => prepared);
     fixture.prepare.mockReset().mockImplementation(async ({ compiled, source }: { readonly compiled: { readonly candidateDigest: string }; readonly source: { readonly width: number; readonly height: number; readonly pixels: Uint8Array } }) => {

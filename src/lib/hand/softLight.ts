@@ -76,7 +76,7 @@ function climb(own: Rated, rate: (patch: Patch) => Rated, first: number, last: n
 /** Cells of the grid from the middle of a shade to its rim, and how far beyond it is read, in the same measure. */
 const CELLS = 15, AROUND = 2.3;
 /** How far off an expected size and place may be, as a share of them, and an expected light in stops; and so much calm outweighs one step away from it. */
-const ASIDE = 0.2, LOOSE_FACE = 0.16, LOOSE_STOPS = 0.6, NOISE = 8;
+const ASIDE = 0.2, LOOSE_PLACE = 0.25, LOOSE_STOPS = 0.6, NOISE = 8;
 
 /**
  * A shade that lies on a thing, found by its light. Missing light changes how bright a stuff is, not what stuff it is. So
@@ -93,13 +93,25 @@ export function settleShade(photo: HandPhoto, start: Patch, expected: number): R
     const gains = calmer(slopes, patch, share), z = ((patch[0] - start[0]) / start[2]) ** 2 + ((patch[1] - start[1]) / start[3]) ** 2 + Math.log(patch[2] / start[2]) ** 2 + Math.log(patch[3] / start[3]) ** 2 + (0.5 * Math.log(patch[4] / start[4])) ** 2;
     let score = -Infinity, stops = expected;
     for (let s = STOPS[0] as number; s <= 2.21; s += 0.1) {
-      const k = Math.min(STOPS.length - 2, Math.floor((s - STOPS[0]) / 0.3 + 1e-6)), t = (s - STOPS[k]!) / 0.3, gain = gains[k]! * (1 - t) + gains[k + 1]! * t, one = gain / NOISE - z / 2 / LOOSE_FACE / LOOSE_FACE - ((s - expected) / LOOSE_STOPS) ** 2 / 2;
+      const k = Math.min(STOPS.length - 2, Math.floor((s - STOPS[0]) / 0.3 + 1e-6)), t = (s - STOPS[k]!) / 0.3, gain = gains[k]! * (1 - t) + gains[k + 1]! * t, one = gain / NOISE - z / 2 / LOOSE_PLACE / LOOSE_PLACE - ((s - expected) / LOOSE_STOPS) ** 2 / 2;
       if (one > score) { score = one; stops = s; }
     }
     return { patch, score, stops };
   };
   // From the expected place and from beside it: a hairline or a jaw may lie in the way of a step at a time.
   return [[0, 0], [ASIDE, 0], [-ASIDE, 0], [0, ASIDE], [0, -ASIDE]].map(([dx, dy]) => climb(rate([start[0] + dx! * start[2], start[1] + dy! * start[3], start[2], start[3], start[4]]), rate, 0.16, 0.02, 5, (patch) => patch[4] >= 0.12 && patch[4] <= 0.7)).reduce((a, b) => (b.score > a.score ? b : a));
+}
+
+/** What is most often missing, in stops, and how well a shade must rate before its light counts for more than an outline drawn by eye: undamaged photos stay below. */
+export const USUAL_STOPS = 1.2;
+const SURE = 1;
+
+/** The soft shade under a rough outline, or null where the light tells of none. */
+export function shadeUnder(photo: HandPhoto, outline: readonly HandPoint[]): Rated | null {
+  const side = (axis: 'x' | 'y') => { const all = outline.map((p) => p[axis]), least = Math.min(...all), most = Math.max(...all); return [(least + most) / 2, (most - least) / 2] as const; }, [x, rx] = side('x'), [y, ry] = side('y');
+  if (Math.min(rx, ry) < 8) return null;
+  const found = settleShade(photo, [x, y, rx, ry, 0.35], USUAL_STOPS);
+  return found.score >= SURE ? found : null;
 }
 
 /** The rim of a patch as points. */

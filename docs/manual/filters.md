@@ -34,8 +34,8 @@ photo filters always work on the whole layer, and their window says so.
 | You want | Take |
 | --- | --- |
 | Power lines, cables and wires | **Filter ▸ Clean Up ▸ Find Cables and Wires…** — click a line to leave it out, drag along a missed one, then **Remove** |
-| Detail back in a photo that is a little out of focus or shaken | Tell **Ask** "make it sharp"; it reads how the photo is blurred and undoes that. In a grainy photo it quiets the grain first |
-| Less grain in a dark photo | **Filter ▸ Clean Up ▸ Denoise…**; start with **Light** |
+| Detail back in a photo that is a little out of focus or shaken | **Filter ▸ Sharp and Soft ▸ Recover Detail…**, or tell **Ask** "make it sharp"; it reads how the photo is blurred and undoes that. In a grainy photo it quiets the grain first |
+| Less grain or JPEG squares from re-saving a photo | **Filter ▸ Clean Up ▸ Denoise…**; start with **Light** |
 | Smooth out noise on flat surfaces | **Filter ▸ Clean Up ▸ Smooth Out Noise…** |
 | Skin that looks rested, with its pores | **Filter ▸ Clean Up ▸ Smooth Skin** |
 | A portrait without spots, shine and tired eyes | **Filter ▸ Clean Up ▸ Touch Up Portrait…** |
@@ -50,6 +50,7 @@ photo filters always work on the whole layer, and their window says so.
 | Single wrong pixels or speckles | **Filter ▸ Clean Up ▸ Median…** |
 | A cut-out in the light of the photo behind it | **Filter ▸ Color ▸ Match Color to Layer Below**. It stays an adjustment |
 | A photo in the colors of another one | **Filter ▸ Color ▸ Match Color to Reference…**, with the other photo open |
+| The same edit as on a finished photo | **Filter ▸ Color ▸ Learn From a Pair…**, with that photo before and after its edit |
 
 **Smooth Skin** finds the skin by itself and leaves eyes, brows, lips and hair alone. Set **Smoothing** and **Spot size**; if it finds
 no skin, select the place and choose it again. Take away single spots with **Touch Up Portrait** instead.
@@ -62,6 +63,7 @@ touch-up is a layer you can fade or delete later.
 
 | You want | Take |
 | --- | --- |
+| An out-of-focus or slightly shaken photo | **Filter ▸ Sharp and Soft ▸ Recover Detail…**: reads the blur and brings back real detail |
 | A photo that is a little soft | **Filter ▸ Sharp and Soft ▸ Unsharp Mask**: a radius of 1 to 2, then raise the amount |
 | One quick sharpening | **Filter ▸ Sharp and Soft ▸ Sharpen** |
 | Only the edges | **Filter ▸ Sharp and Soft ▸ High Pass**, with the layer set to **Overlay** |
@@ -94,7 +96,7 @@ and the photo is sharp there again.
 ### Bend it
 
 **Filter ▸ Distort** holds Twirl, Ripple, Waves, Pinch / Bulge, Kaleidoscope, Polar Coordinates, Lens Distortion and Chromatic Aberration. **Filter ▸ Clean Up ▸ Lens Correction** takes out what a real lens
-does: curved walls (**Curvature**, **Edge curvature**), dark corners (**Brighten**) and color rims. Choose **Auto** to measure the bend from straight edges on opposite sides of the photo, or set it by eye along a straight line in the
+does: curved walls (**Curvature**, **Edge curvature**), dark corners (**Brighten**) and color rims. Choose **Auto** to measure the bend from the straight edges in the photo, or set it by eye along a straight line in the
 photo. **Lens Distortion** adds or removes the curve only.
 To push one place around by hand, use [Liquify](painting.md#push-and-pull-liquify).
 

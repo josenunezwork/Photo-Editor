@@ -51,10 +51,12 @@ const SEEN = { type: 'object', additionalProperties: false, required: ['box', 's
  */
 const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, level: true, heal: true, clone: true, push: true, blur: true, sharpen: true, smudge: true, select: null, exact: true };
 const FIELDS: Readonly<Record<HandField, object | null>> = {
+  // A number of the photo's map: Ask's own model is not given the map.
+  part: null,
   // No longest length here nor for the strokes or the words to write: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
   path: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
   seen: SEEN, thing: { type: 'array', items: numbers(2) }, not: { type: 'array', items: numbers(2) }, hair: { type: 'number' }, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
-  amount: { type: 'number' }, color: { type: 'string' }, natural: { type: 'string', enum: HAND_NATURALS }, even: { type: 'boolean' }, keep: { type: 'string', enum: ['white'] }, lightFrom: { type: 'string', enum: HAND_LIGHTS }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
+  amount: { type: 'number' }, color: { type: 'string' }, natural: { type: 'string', enum: HAND_NATURALS }, even: { type: 'boolean' }, keep: { type: 'string', enum: ['white', 'light'] }, lightFrom: { type: 'string', enum: HAND_LIGHTS }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
   to: { type: 'array', items: numbers(2) }, grow: numbers(2),
   pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string' }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
   use: { type: 'string', enum: EXACT_NAMES }, box: numbers(4),

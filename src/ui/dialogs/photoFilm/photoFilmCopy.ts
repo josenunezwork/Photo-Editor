@@ -7,13 +7,13 @@ export const PHOTO_FILM_COPY = {
   pickIntro: 'Choose 5 to 60 photos. Your film starts playing right away with calm movement toward what matters in each photo.',
   dropPrompt: 'Drop 5 to 60 photos here, or choose them from your computer',
   choosePhotos: 'Choose Photos…',
-  addMore: 'Add Photos',
+  addMore: 'Add Photos…',
   openPhotos: 'Open photos',
   removePhoto: (name: string) => `Remove ${name}`,
   needMore: 'Choose at least 5 photos to make a film.',
   tooManyNotice: 'Only the first 60 photos were added.',
   unreadableNotice: (count: number) => `${countNoun(count, 'file')} could not be read as a photo.`,
-  startFilm: 'Make Film',
+  startFilm: 'Continue',
 
   previewLabel: 'Film preview',
   play: 'Play preview',
@@ -27,7 +27,7 @@ export const PHOTO_FILM_COPY = {
   closingChip: 'End',
   dragHandleHint: (name: string) => `Drag to change how long ${name} stays on screen`,
   secondsShort: (sec: number) => `${sec.toFixed(1)} s`,
-  addPhotosShort: 'Add',
+  addPhotosShort: 'Add…',
 
   titleSection: 'Title',
   titlePlaceholder: 'Film title',
@@ -46,7 +46,7 @@ export const PHOTO_FILM_COPY = {
   } as Readonly<Record<FilmTempo, string>>,
 
   soundSection: 'Sound',
-  addSound: 'Add sound…',
+  addSound: 'Add Sound…',
   removeSound: 'Remove sound',
   soundNote: 'Use your own audio file. It fades out softly at the end.',
   soundFadesNote: 'Fades out softly at the end.',

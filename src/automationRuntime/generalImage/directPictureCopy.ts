@@ -13,7 +13,7 @@ export const DIRECT_PICTURE_COPY = Object.freeze({
   laidIn: (kept: number) => `The rest of your photo, ${percent(kept)} of it, was not touched.`,
   /** The picture ran on past the mark, which is where it had to stop. */
   cut: 'Your mark cut off part of the change. For all of it, mark more or take the mark away, and ask again.',
-  whole: 'The change runs through the whole photo, so all of it is new.',
+  whole: 'The change runs through the whole photo.',
   unchanged: 'The picture came back without a change.',
   elsewhere: 'The change came back outside your mark, so none of it is shown.',
   noPicture: 'No usable picture came back.',

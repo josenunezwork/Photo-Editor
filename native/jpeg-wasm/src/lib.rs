@@ -6,8 +6,11 @@
 //! reused by the next call; `free` returns an input buffer.
 //!
 //! `mode` packs the settings: the low byte is the quality (1-100); bit 8 turns on optimised Huffman tables; bit 9
-//! writes a progressive file. Sampling is always 1x1 for every component (4:4:4) and the quantisation tables are the
-//! standard Annex K tables scaled by quality, as in jpeg-js.
+//! writes a progressive file; bit 10 takes the smaller, slower encoder of `small.rs` (its tables are always made for the
+//! picture, so bit 8 says nothing there, and below quality 90 it may halve the color). Without bit 10, sampling is always 1x1 for
+//! every component (4:4:4) and the quantisation tables are the standard Annex K tables scaled by quality, as in jpeg-js.
+
+mod small;
 
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use std::alloc::{alloc as raw_alloc, dealloc, Layout};
@@ -58,11 +61,20 @@ pub extern "C" fn release_output() {
 
 fn encode(pixels: &[u8], width: u16, height: u16, mode: u32) -> bool {
     let quality = (mode & 0xff) as u8;
-    if !(1..=100).contains(&quality) || mode >> 10 != 0 {
+    if !(1..=100).contains(&quality) || mode >> 11 != 0 {
         return false;
     }
     let buffer = out();
     buffer.clear();
+    if mode & 0x400 != 0 {
+        #[cfg(not(feature = "tune"))]
+        let set = small::Settings::for_quality(quality);
+        #[cfg(feature = "tune")]
+        let set = unsafe { small::Settings::tuned(&*core::ptr::addr_of!(TUNE)) };
+        // The whole module is refused by an engine without these instructions, and the caller then writes with another encoder.
+        small::encode(buffer, pixels, width as usize, height as usize, quality, mode & 0x200 != 0, set);
+        return true;
+    }
     let mut encoder = Encoder::new(&mut *buffer, quality);
     encoder.set_sampling_factor(SamplingFactor::F_1_1);
     encoder.set_optimized_huffman_tables(mode & 0x100 != 0);
@@ -128,4 +140,15 @@ pub extern "C" fn encode_rgba8(ptr: *const u8, len: usize, width: u32, height: u
     }
     let pixels = unsafe { core::slice::from_raw_parts(ptr, len) };
     if encode(pixels, width as u16, height as u16, mode) { 1 } else { out().clear(); 0 }
+}
+
+/// Tuning only (feature `tune`): nine numbers steer the small encoder in place of `Settings::for_quality`.
+#[cfg(feature = "tune")]
+#[no_mangle]
+pub static mut TUNE: [f32; 9] = [0.0; 9];
+
+#[cfg(feature = "tune")]
+#[no_mangle]
+pub extern "C" fn tune(at: usize, value: f32) {
+    unsafe { TUNE[at] = value }
 }

@@ -132,6 +132,12 @@
       "from": "npm run typecheck && npm run typecheck:scripts && npm run lint:cached && npm run test:fast",
       "to": "npm run edges:check && npm run typecheck && npm run typecheck:scripts && npm run lint:cached && npm run test:fast",
       "reason": "Adds edges:check, the shrink-only record of package order, network doors and giant files."
+    },
+    {
+      "script": "hand",
+      "from": "vite-node scripts/hand/cli.ts",
+      "to": "node scripts/hand/start.mjs",
+      "reason": "The brush command starts from a built file kept beside the installed packages, in a quarter of a second instead of two."
     }
   ]
 }

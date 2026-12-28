@@ -1,10 +1,14 @@
+import { readPlacedWish } from '@/lib/command/steps/plainWish';
+import { NO_JPEG_SQUARES_COPY } from './photoJpegCheck';
 import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyFormat';
+import { hasJpegRepairClause, isJpegRepairRequest } from '@/lib/command/commandAliases';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { blurToUndo } from './photoSharpness';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
-import { COLOR_RANGES, keptColorOfV1, readColorTreatment, type ColorRange } from './colorTreatments';
+import { COLOR_RANGES, type ColorRange } from './colorRanges';
+import { keptColorOfV1, readColorTreatment } from './colorTreatments';
 import { describeColorFillLabelV1, describeRequestedFillV1, findSubjectBackdropV1, sizedProductFrameOnWhiteV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
@@ -66,6 +70,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   markRemoved: 'Removed the mark.',
+  jpegSquaresCleaned: 'Cleaned up JPEG squares',
+  jpegSquaresNotFound: (amountText: string) => `No JPEG squares found; reduced noise, ${amountText}`,
   liftedToLayer: 'Lifted to a new layer.',
   duplicatedArea: 'Duplicated the area.',
   // After Keep the photo still looks the same, so the line says where the result is and what to do with it.
@@ -224,6 +230,7 @@ const fw = (quality: string, more: string, less = `Less ${quality}`, lessOfMore 
 const fwl = (quality: string, more: string, less: string, lm: string, ll: string): Words => fw(quality, more, less, `less ${lm}`, `less ${ll}`);
 const BRIGHT_WORDS = fwl('brightness', 'Brighter', 'Darker', 'bright', 'dark');
 const RECOLOR_WORDS = fw('recolor', 'Stronger recolor', 'Softer recolor', 'softer recolor');
+const JPEG_REPAIR_WORDS = fw('JPEG cleanup', 'Cleaned up JPEG squares', 'Less JPEG cleanup', 'less JPEG cleanup', 'more JPEG cleanup');
 /** The names a kept “lift this” / “duplicate this” layer gets in the Layers panel. */
 export const CREATIVE_ASSIGNMENT_NEW_LAYER_NAMES_V1 = Object.freeze({ lift: 'Lifted Area', copy: 'Area Copy' } as const);
 
@@ -273,6 +280,7 @@ const CHOICE_IMPERATIVE: Readonly<Record<string, string>> = Object.freeze({
   'Film grain': 'More grain',
   Vignette: 'Stronger vignette',
   'Reduced noise': 'More noise reduction',
+  'Cleaned up JPEG squares': 'More JPEG cleanup',
   Glow: 'More glow',
   Sepia: 'More sepia',
   'Less soft': 'More clarity',
@@ -388,13 +396,17 @@ function amount(change: CreativeAssignmentFieldChangeV1): string {
 }
 
 type Phrase = Readonly<{ part: CreativeAssignmentReplyPartV1; words: string; reduction: boolean; change: CreativeAssignmentFieldChangeV1 }>;
-function phrases(changes: readonly CreativeAssignmentFieldChangeV1[], small: boolean): readonly Phrase[] {
+function phrases(changes: readonly CreativeAssignmentFieldChangeV1[], small: boolean, useJpegWords = false): readonly Phrase[] {
   const out: Phrase[] = [];
   const vivid = changes.some(item => item.field === 'vibrancePermille') && changes.some(item => item.field === 'saturationPermille')
     && Math.sign(changes.find(item => item.field === 'vibrancePermille')!.to - changes.find(item => item.field === 'vibrancePermille')!.from)
       === Math.sign(changes.find(item => item.field === 'saturationPermille')!.to - changes.find(item => item.field === 'saturationPermille')!.from);
   for (const change of changes) {
-    const words = change.kind === 'recolor' ? (change.field === 'amountPermille' ? RECOLOR_WORDS : undefined) : FIELD_WORDS[change.field];
+    const words = change.kind === 'recolor'
+      ? (change.field === 'amountPermille' ? RECOLOR_WORDS : undefined)
+      : change.field === 'denoisePermille' && useJpegWords
+        ? JPEG_REPAIR_WORDS
+        : FIELD_WORDS[change.field];
     if (!words || vivid && change.field === 'saturationPermille') continue;
     const delta = change.to - change.from;
     const reduction = change.from !== 0 && Math.abs(change.to) < Math.abs(change.from) && Math.sign(change.to) !== -Math.sign(change.from);
@@ -443,6 +455,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   /** True for an object the person marked, which is the one their words name. */
   markedRegion?: (region: CreativeAssignmentRegionV1) => boolean;
   backgroundAlreadySoft?: boolean;
+  /** True when an earlier step on this draft asked for JPEG square repair, so follow-ups keep that wording. */
+  jpegRepairDraft?: boolean;
+  /** Explicit whole-photo 8×8 JPEG grid measurement; false prevents claiming JPEG squares were cleaned on clean photos. */
+  jpegGridDetected?: boolean;
 }>): CreativeAssignmentReplyV1 | null {
   const before = parseCreativeAssignmentGraphV1(input.before), after = parseCreativeAssignmentGraphV1(input.after);
   if (!before || !after || typeof input.text !== 'string') return null;
@@ -451,8 +467,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const wording = repairedInput.text.trim().replace(/[.!?]+$/u, '').slice(0, 120);
   const changes = creativeAssignmentFieldChangesV1(before, after);
   const follow = creativeAssignmentFollowUpV1(repairedInput.text);
+  const askedJpegRepair = hasJpegRepairClause(input.text) || hasJpegRepairClause(repairedInput.text) || input.jpegRepairDraft === true;
+  const useJpegWords = askedJpegRepair && input.jpegGridDetected !== false;
   // "A little" only when the person asked for a little: the words decide, not the size of the step.
-  const listed = phrases(changes, follow ? follow.small : /\b(?:bit|little|slightly|touch|tad)\b/iu.test(repairedInput.text));
+  const listed = phrases(changes, follow ? follow.small : /\b(?:bit|little|slightly|touch|tad)\b/iu.test(repairedInput.text), useJpegWords);
   // Subordinate highlight/shadow headroom helpers keep single-intent replies focused on the quality asked for.
   const singleIntentListed = (() => {
     const intentWording = wording.replace(/^undo (?:that|this|it) and\s+/iu, '');
@@ -541,6 +559,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (changes.length === 1 && changes[0]!.kind === 'mark-removal') {
     const { from, to } = changes[0]!;
     return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
+  }
+  if (changes.length === 1 && changes[0]!.kind === 'denoise' && changes[0]!.from === 0 && changes[0]!.to > 0 && askedJpegRepair) {
+    return reply(input.jpegGridDetected === false ? copy.jpegSquaresNotFound(amount(changes[0]!)) : copy.jpegSquaresCleaned);
   }
   if ((target === 'subject' || target === 'hair') && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')) {
     const recolor = requests?.[0]?.recolor ?? readSubjectRecolorFollowUp(input.text);
@@ -942,7 +963,7 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
     // Marking an area would not help a request no area can serve: say what can be done instead.
     const nearest = targetClause.wording && !canDraftInArea ? nearestCapabilityCopy(targetClause.wording) : null;
     if (nearest) return hintOf('not-understood', nearest);
-    const part = canDraftInArea ? readCreativeAssignmentTargetPartV1(targetClause.wording!) : null;
+    const part = canDraftInArea ? readPlacedWish(targetClause.wording!)?.place?.replace(/\bmy\b/gu, 'your') ?? readCreativeAssignmentTargetPartV1(targetClause.wording!) : null;
     return hintOf('needs-area', part ? copy.dragOverPart(part) : copy.needsArea);
   }
   if (unserved.some(clause => clause.support === 'needs-clarification')) return hintOf('unclear', copy.unclear);
@@ -1062,6 +1083,7 @@ export function describeAlreadySatisfiedReplyV1(text: string, scope?: CreativeAs
   const cropIntent = readCropIntentV1(repaired.text);
   if (cropIntent) return wrap(hintOf('already-there', cropIntent.kind === 'wider' ? copy.alreadyFullFrame : copy.alreadyAspect));
   if (isStraightenRequestV1(repaired.text)) return wrap(hintOf('already-there', copy.alreadyLevel));
+  if (isJpegRepairRequest(repaired.text)) return wrap(hintOf('already-there', NO_JPEG_SQUARES_COPY));
   // Only read as already satisfied when the photo still carries the remembered Keep.
   if (readCreativeAssignmentEarlierReferenceV1(repaired.text)?.same) return wrap(hintOf('already-there', copy.alreadyKeptLook));
   switch (creativeAssignmentAlreadySatisfiedKindV1(repaired.text)) {

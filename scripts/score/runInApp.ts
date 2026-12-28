@@ -11,7 +11,7 @@ const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-to
 export const fileOf = (photo: string): string => {
   const clean = photo.replace(/\.jpg$/u, '');
   if (/(?:holdout|heldout)/iu.test(clean)) throw new Error(`Refused path: ${clean}`);
-  const found = [join(photos, `${clean}.jpg`), join(photos, 'skin', `${clean}.jpg`)].find(existsSync);
+  const found = [join(photos, `${clean}.jpg`), join(photos, 'skin', `${clean}.jpg`), join('src/ui/canvas/segmentation-lazy/__fixtures__/generated-products', `${clean}.jpg`)].find(existsSync);
   if (!found) throw new Error(`No demo photo ${photo}.`);
   return found;
 };
@@ -106,7 +106,7 @@ export async function runInApp<Case, Result>(
       const ownContext = sharedContext ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
       if (ownContext) await ownContext.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
       const page = await (ownContext ?? sharedContext)!.newPage();
-      await page.goto(url, { waitUntil: 'commit' });
+      await page.goto(url, { waitUntil: 'commit', timeout: 300_000 });
       await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 300_000 });
       await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
       if (finder && ownContext) await giveFinder(page, finder);

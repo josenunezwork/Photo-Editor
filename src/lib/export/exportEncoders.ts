@@ -1,5 +1,6 @@
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
+import { losesColorAtHalfSize } from './colorLoss';
 import { assertWebpSize, canvasWritesAvif, encodeBrowserRaster, readBrowserRaster } from './browserRaster';
 import type { NormalizedExportMetadata } from './metadata';
 import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
@@ -163,10 +164,17 @@ let mozjpegEncoder = null as MozjpegEncoderFn | null;
 /** Called once by `mozjpegRegister.ts`; passing null restores the standard-encoder-only path. */
 export function setMozjpegEncoder(encoder: MozjpegEncoderFn | null): void { mozjpegEncoder = encoder; }
 
-type WebpEncoderFn = (data: Uint8Array | Uint8ClampedArray, width: number, height: number, quality: number) => Promise<Uint8Array>;
+type WebpEncoderFn = (data: Uint8Array | Uint8ClampedArray, width: number, height: number, quality: number, sharpColor: boolean) => Promise<Uint8Array>;
 let webpEncoder = null as WebpEncoderFn | null;
 /** Called once by the export worker, whose own import of `webpEncode.ts` waits until this is first used; null leaves WebP to the canvas alone. */
-export function setWebpEncoder(encoder: WebpEncoderFn | null): void { webpEncoder = encoder; }
+export function setWebpEncoder(encoder: WebpEncoderFn | null): void {
+  webpEncoder = encoder;
+  canvasWebp = null;
+}
+
+/** Above this a letter is many pixels wide, and the finer conversion would take seconds. */
+const SHARP_COLOR_PIXELS = 5_000_000;
+const needsSharpColor = (pixels: PixelBuffer): boolean => pixels.width * pixels.height <= SHARP_COLOR_PIXELS && losesColorAtHalfSize(pixels);
 
 let canvasWebp = null as Promise<boolean> | null;
 /**
@@ -286,28 +294,27 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const mozMode = options.jpegCompression === 'mozjpeg-baseline' ? 'baseline' : 'progressive';
     mozjpegBytes = await mozjpegEncoder?.(raster.data, raster.width, raster.height, Math.round(quality * 100), mozMode) ?? null;
   }
-  if (mozjpegBytes) {
-    encoded = new Blob([mozjpegBytes as BlobPart], { type: mimeType });
+  // Our own encoder writes every other JPEG, about a sixth smaller than the browser's at the same look, and keeps full color where
+  // the picture needs it. When it is unavailable, fails to load, or traps, jpeg-js writes the high qualities: the browser
+  // always halves the color, which shows on red letters.
+  const ownBytes = options.format === 'jpeg' && quality !== undefined && !mozjpegBytes
+    ? await (await import('./jpegWasmEncode')).encodeJpegWasm(raster.data, raster.width, raster.height, Math.max(1, Math.round(quality * 100)))
+    : null;
+  if (mozjpegBytes ?? ownBytes) {
+    encoded = new Blob([(mozjpegBytes ?? ownBytes) as BlobPart], { type: mimeType });
   } else if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
-    // Browser JPEG quality does not control chroma sampling. The full-chroma
-    // writer preserves colored detail at high quality; lower settings favor size.
-    // The pinned WASM encoder (the CLI's, same mode) writes it about 2x faster; jpeg-js
-    // writes it when the module is unavailable, fails to load, or traps.
-    const jpegQuality = Math.round(quality * 100);
-    const { encodeJpegWasm } = await import('./jpegWasmEncode');
-    const fast = await encodeJpegWasm(raster.data, raster.width, raster.height, jpegQuality);
-    if (fast) {
-      encoded = new Blob([fast as BlobPart], { type: mimeType });
-    } else {
-      const { default: encodeJpeg } = await import('jpeg-js/lib/encoder.js');
-      const { data } = encodeJpeg(raster, jpegQuality);
-      encoded = new Blob([data as BlobPart], { type: mimeType });
-    }
+    const { default: encodeJpeg } = await import('jpeg-js/lib/encoder.js');
+    const { data } = encodeJpeg(raster, Math.round(quality * 100));
+    encoded = new Blob([data as BlobPart], { type: mimeType });
   } else if (options.format === 'webp' && quality === 1) {
     encoded = await encodeFullQualityWebp(raster, alpha);
   } else if (options.format === 'webp' && quality !== undefined && webpEncoder && !await canvasWritesWebp()) {
     assertWebpSize(raster);
-    encoded = new Blob([await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100)) as BlobPart], { type: mimeType });
+    encoded = new Blob([await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100), needsSharpColor(raster)) as BlobPart], { type: mimeType });
+  } else if (options.format === 'webp' && quality !== undefined && webpEncoder && needsSharpColor(raster)) {
+    // Not loaded, without a connection for example: the canvas writes the file, with duller letters.
+    const sharp = await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100), true).catch(() => null);
+    encoded = sharp ? new Blob([sharp as BlobPart], { type: mimeType }) : await encodeBrowserRaster(raster, mimeType, quality, alpha);
   } else {
     encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
     // A canvas that cannot write the format silently hands back PNG; never ship those bytes under this name.

@@ -1,4 +1,4 @@
-import type { SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
+import type { SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability'; import { hasJpegRepairClause } from '@/lib/command/commandAliases';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
@@ -93,7 +93,7 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   /** Chosen by explicit host routing, never inferred from allowance or local failure. */
   readonly getOrigin?: (text: string, graph: CreativeAssignmentGraphV1) => CreativeAssignmentAttemptV1['origin'];
   readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
-  readonly isSubjectBackgroundFeatureless?: () => boolean;
+  readonly isSubjectBackgroundFeatureless?: () => boolean; readonly isPhotoJpegBlocked?: () => boolean | null;
   /** True for a region the person marked themselves: only then may a reply speak of the object their words name. */
   readonly isMarkedObjectRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => boolean;
   /** Whether centring or a floor shadow would have to wait for a flat photo, before anything is drafted on it. */
@@ -933,7 +933,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
               photoNeedsFlattening: options.photoNeedsFlattening?.(settledGraph) === true,
               ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
               requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion,
-              backgroundAlreadySoft: options.isSubjectBackgroundFeatureless?.() === true,
+              backgroundAlreadySoft: options.isSubjectBackgroundFeatureless?.() === true, jpegRepairDraft: steps.slice(keptDepth).some(step => hasJpegRepairClause(step.text)), jpegGridDetected: options.isPhotoJpegBlocked?.() ?? undefined,
             });
           }
         } else if (mode.kind === 'strength') {
@@ -954,7 +954,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             const left = mode.percent !== 0 ? undefined : steps.slice(keptDepth)
               .map(item => ({ text: item.text, takesBack: item.takesBack, before: writeCreativeAssignmentGraphV1(item.before), after: writeCreativeAssignmentGraphV1(item.after) }))
               .filter(item => creativeAssignmentFieldChangesV1(item.before, item.after).length > 0).pop();
-            reply = describeCreativeAssignmentDraftReplyV1({ ...left ?? named, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
+            reply = describeCreativeAssignmentDraftReplyV1({ ...left ?? named, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion, jpegRepairDraft: steps.slice(keptDepth).some(item => hasJpegRepairClause(item.text)), jpegGridDetected: options.isPhotoJpegBlocked?.() ?? undefined });
           }
         } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
         else if (mode.kind === 'restore') {

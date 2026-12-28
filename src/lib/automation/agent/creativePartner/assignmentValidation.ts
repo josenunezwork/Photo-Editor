@@ -1,6 +1,6 @@
 import { CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 as MODEL_PARAMS } from '@/lib/automation/core/modelOperationRanges';
 import { PRODUCT_FRAME_MAX_SIDE_V1 } from './productFramingIntent';
-import { COLOR_FIELDS } from './colorTreatments';
+import { COLOR_FIELDS } from './colorRanges';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';

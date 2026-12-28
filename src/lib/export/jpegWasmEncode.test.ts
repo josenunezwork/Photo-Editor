@@ -1,5 +1,5 @@
-// w-jpegexportwasm: the q >= 0.90 JPEG export goes through the pinned jpeg-encoder WASM module, with jpeg-js as the
-// fallback. Synthetic pixels only.
+// Every JPEG export goes through the pinned module's smaller encoder (native/jpeg-wasm/src/small.rs), with jpeg-js as the
+// fallback from quality 90 on and the canvas below. Synthetic pixels only; `scripts/score/export.ts` measures photos.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -80,7 +80,7 @@ const exportJpeg = (image: ReturnType<typeof synthetic>, quality: number, extra:
   encodePixelsToBlob(image, { format: 'jpeg', quality, omitColorProfile: true, ...extra });
 const realSource = async () => new Uint8Array(readFileSync(WASM_PATH));
 
-describe('full-quality JPEG export through the jpeg-encoder WASM module', () => {
+describe('JPEG export through the pinned module', () => {
   afterEach(() => {
     setJpegWasmSourceForTests(null);
     vi.restoreAllMocks();
@@ -93,25 +93,31 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
     expect(CLI_JPEG_WASM_SHA256).toBe(JPEG_WASM_SHA256);
   });
 
-  it('routes a q0.95 export through encode_rgba8 and writes a valid 4:4:4 JPEG within jpeg-js\'s own error budget', async () => {
+  it('writes a smaller JPEG than jpeg-js that is as close to the picture: full color in one scan at 95, in several at 92', async () => {
     const image = synthetic(160, 120);
-    const before = jpegWasmEncodeCalls();
-    const wasm = await bytesOf(await exportJpeg(image, 0.95));
-    // Rule 12: the production export path reached the WASM encoder.
-    expect(jpegWasmEncodeCalls() - before).toBe(1);
-    expect(wasm[0]).toBe(0xff); expect(wasm[1]).toBe(0xd8);
-    expect(wasm[wasm.length - 2]).toBe(0xff); expect(wasm[wasm.length - 1]).toBe(0xd9);
-    const { marker, sampling } = sofSampling(wasm);
-    expect([0xc0, 0xc2]).toContain(marker);
-    expect(sampling).toEqual([0x11, 0x11, 0x11]);
-    const reference = jpegJsBytes(image, 95);
-    expect(same(wasm, reference)).toBe(false); // a different encoder
-    const ours = errorVs(image.data, wasm);
-    const theirs = errorVs(image.data, reference);
-    for (let c = 0; c < 3; c++) {
-      expect(ours.max[c]).toBeLessThanOrEqual(theirs.max[c]! + 2);
-      expect(ours.mean[c]).toBeLessThanOrEqual(theirs.mean[c]! * 1.1 + 0.05);
+    for (const [quality, frame] of [[95, 0xc0], [92, 0xc2]] as const) {
+      const before = jpegWasmEncodeCalls();
+      const wasm = await bytesOf(await exportJpeg(image, quality / 100));
+      expect(jpegWasmEncodeCalls() - before).toBe(1);
+      expect(sofSampling(wasm)).toEqual({ marker: frame, sampling: [0x11, 0x11, 0x11] });
+      const reference = jpegJsBytes(image, quality);
+      expect(wasm.length).toBeLessThan(reference.length * 0.95);
+      const ours = errorVs(image.data, wasm), theirs = errorVs(image.data, reference);
+      // The noise of single pixels is where it saves; it stays within a step or two of what jpeg-js loses.
+      for (let c = 0; c < 3; c++) expect(ours.mean[c]).toBeLessThanOrEqual(theirs.mean[c]! + 1.5);
     }
+  });
+
+  it('below 90 halves the color of a soft picture and keeps it whole where red letters would turn brown', async () => {
+    const soft = { width: 160, height: 120, data: new Uint8Array(160 * 120 * 4) };
+    for (let i = 0; i < 160 * 120; i++) soft.data.set([90 + (i % 160) / 2, 120, 60 + Math.floor(i / 160), 255], i * 4);
+    const letters = { ...soft, data: soft.data.slice() };
+    for (let i = 0; i < 160 * 120; i++) if (i % 5 === 0 && i > 160 * 60) letters.data.set([210, 0, 20, 255], i * 4);
+    const redLeft = (jpeg: Uint8Array) => { const { data } = decodeJpeg(jpeg, { useTArray: true }); const at = (100 * 160 + 80) * 4; return data[at]! - data[at + 1]!; };
+    expect(sofSampling(await bytesOf(await exportJpeg(soft, 0.82))).sampling).toEqual([0x22, 0x11, 0x11]);
+    const kept = await bytesOf(await exportJpeg(letters, 0.82));
+    expect(sofSampling(kept).sampling).toEqual([0x11, 0x11, 0x11]);
+    expect(redLeft(kept)).toBeGreaterThan(150);
   });
 
   it('writes the same metadata segments as the jpeg-js path (density, author, sRGB profile)', async () => {
@@ -123,20 +129,10 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
     const app = (bytes: Uint8Array) => segments(bytes)
       .filter(([marker]) => marker >= 0xe0 && marker <= 0xef || marker === 0xfe)
       .map(([marker, payload]) => [marker, Buffer.from(payload).toString('hex')]);
-    // jpeg-encoder writes JFIF 1.02, jpeg-js 1.01; density, units and every other segment are byte-equal.
     const wasmApp = app(wasm);
-    expect(wasmApp[0]).toEqual([0xe0, '4a46494600010201012c012c0000']);
-    expect(app(js)[0]).toEqual([0xe0, '4a46494600010101012c012c0000']);
+    expect(wasmApp[0]).toEqual([0xe0, '4a46494600010101012c012c0000']);
     expect(wasmApp.length).toBeGreaterThanOrEqual(3);
-    expect(wasmApp.slice(1)).toEqual(app(js).slice(1));
-  });
-
-  it('uses the CLI\'s mode: the same JPEG bytes as the CLI encoder for the same pixels', async () => {
-    const image = synthetic(64, 48);
-    const { instantiateJpegWasm, jpegWasmMode } = await import('@/../scripts/marketplaceBatch/jpegWasmEncoder');
-    const cli = instantiateJpegWasm(new Uint8Array(readFileSync(WASM_PATH))).encodeRgba8(image.data, 64, 48, jpegWasmMode(95));
-    expect(cli).not.toBeNull();
-    expect(same(await bytesOf(await exportJpeg(image, 0.95)), cli!)).toBe(true);
+    expect(wasmApp).toEqual(app(js));
   });
 
   it.each([
@@ -213,32 +209,19 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
     expect(same(by, bz)).toBe(true);
   });
 
-  it.each([[1, 1], [1, 17], [17, 1], [9, 7], [8, 8], [33, 65]])(
-    'parity with jpeg-js on transparent pixels at %ix%i (rule 6)',
-    async (width, height) => {
-      const image = synthetic(width, height, width * 31 + height);
-      const alphas = [0, 1, 128, 255];
-      for (let i = 0; i < width * height; i++) image.data[i * 4 + 3] = alphas[i % alphas.length]!;
-      if (width * height === 1) image.data[3] = 0; // the 1x1 cell is fully transparent
-      setJpegWasmSourceForTests(() => Promise.reject(new Error('off')));
-      const js = await bytesOf(await exportJpeg(image, 0.95));
-      setJpegWasmSourceForTests(null);
-      const before = jpegWasmEncodeCalls();
-      const wasm = await bytesOf(await exportJpeg(image, 0.95));
-      expect(jpegWasmEncodeCalls() - before).toBe(1);
-      expect(wasm[0]).toBe(0xff); expect(wasm[1]).toBe(0xd8);
-      expect(wasm[wasm.length - 2]).toBe(0xff); expect(wasm[wasm.length - 1]).toBe(0xd9);
-      const a = decodeJpeg(wasm, { useTArray: true, formatAsRGBA: true });
-      const b = decodeJpeg(js, { useTArray: true, formatAsRGBA: true });
-      expect([a.width, a.height]).toEqual([width, height]);
-      expect([b.width, b.height]).toEqual([width, height]);
-      let max = 0;
-      for (let i = 0; i < a.data.length; i++) if (i % 4 !== 3) max = Math.max(max, Math.abs(a.data[i]! - b.data[i]!));
-      expect(max).toBeLessThanOrEqual(10);
-    },
-  );
+  it.each([[1, 1], [1, 17], [17, 1], [9, 7], [8, 8], [33, 65]])('reads back as the same picture at %ix%i, at every kind of quality', async (width, height) => {
+    // Slow waves: at these sizes the blocks past the edge matter, not the noise.
+    const image = { width, height, data: new Uint8Array(width * height * 4) };
+    for (let i = 0; i < width * height; i++) image.data.set([128 + 90 * Math.sin((i % width) / 9), 128 + 90 * Math.cos(Math.floor(i / width) / 11), 120, 255], i * 4);
+    for (const quality of [1, 50, 82, 92, 95, 100]) {
+      const jpeg = await bytesOf(await exportJpeg(image, quality / 100));
+      const read = decodeJpeg(jpeg, { useTArray: true, formatAsRGBA: true });
+      expect([read.width, read.height]).toEqual([width, height]);
+      if (quality >= 82) for (const mean of errorVs(image.data, jpeg).mean) expect(mean).toBeLessThan(8);
+    }
+  });
 
-  it('leaves q0.89 JPEG, PNG and WebP exports on their own writers, byte-identical', async () => {
+  it('leaves PNG and WebP exports on their own writers, and a JPEG below 90 on the canvas when the module does not load', async () => {
     const image = synthetic(32, 24);
     const before = jpegWasmEncodeCalls();
     class FakeCanvas {
@@ -253,11 +236,12 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
     vi.stubGlobal('OffscreenCanvas', FakeCanvas);
     vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {} });
     const text = async (blob: Blob) => new TextDecoder('latin1').decode(await bytesOf(blob)).replace(/^(\xff\xd8\xff|RIFF\0{4}WEBP)/, '');
-    expect(await text(await exportJpeg(image, 0.89))).toBe('canvas image/jpeg 0.89');
     expect(await text(await encodePixelsToBlob(image, { format: 'webp', quality: 0.8, omitColorProfile: true }))).toBe('canvas image/webp 0.8');
     const png = await bytesOf(await encodePixelsToBlob(image, { format: 'png', omitColorProfile: true }));
     // PNG now goes through the png-wasm module (pf-pngwasm): not the JS bytes, but the same pixels.
     expect(Buffer.from((await decodePngPixels(png)).data).equals(Buffer.from(image.data))).toBe(true);
     expect(jpegWasmEncodeCalls()).toBe(before);
+    setJpegWasmSourceForTests(() => Promise.reject(new Error('off')));
+    expect(await text(await exportJpeg(image, 0.89))).toBe('canvas image/jpeg 0.89');
   });
 });

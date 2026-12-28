@@ -43,4 +43,22 @@ describe('set requests as a shop owner words them', () => {
   it.each(['remove the shadows', 'make them ready for Amazon', 'translate the labels to French', 'make them look like the first one but at night'])('leaves %s to the engine, words whole', words => {
     expect(read(words).engineStepWords).not.toBeNull();
   });
+
+  it('keeps single-photo wishes on the open photo and routes explicit set wording to the set', () => {
+    const readOpen = (text: string) => readAskSetRequest(text, { hasOpenDocument: true, availableSetCount: 6 });
+    const readHub = (text: string) => readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 6 });
+    for (const single of ['make it brighter', 'make this warmer', 'brighten the photo', 'brighter', 'more contrast']) {
+      expect(readOpen(single), single).toBeNull();
+    }
+    for (const bareScope of ['all of them', 'the whole set', 'the whole project', 'the others', 'the rest']) {
+      expect(readOpen(bareScope), `open:${bareScope}`).toBeNull();
+      expect(readHub(bareScope), `hub:${bareScope}`).toBeNull();
+    }
+    expect(readOpen('make all of them brighter')).toMatchObject({ scope: 'project', directAdjustmentWords: 'make it brighter', engineStepWords: null });
+    expect(readOpen('make the whole set warmer')).toMatchObject({ scope: 'project', directAdjustmentWords: 'make it warmer', engineStepWords: null });
+    expect(readOpen('now the others too')).toMatchObject({ reuseCurrentLook: true, excludeCurrentPhoto: true, engineStepWords: null });
+    expect(readOpen('the rest too')).toMatchObject({ reuseCurrentLook: true, excludeCurrentPhoto: true, engineStepWords: null });
+    expect(readHub('now the others too')).toBeNull();
+    expect(readOpen('make the others brighter')).toMatchObject({ directAdjustmentWords: 'make it brighter', excludeCurrentPhoto: true, engineStepWords: null });
+  });
 });

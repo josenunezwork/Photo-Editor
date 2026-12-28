@@ -25,9 +25,8 @@ import { registerCommandBottomEvictionResources, type HistoryState } from '@/sta
 
 import type { Compositor } from '@/engine/Compositor';
 import type { ReadbackPixels } from '@/engine/CompositorReadback';
-import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import { byteSizeText } from '@/lib/shell/byteFormat';
-import { MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeMemoryBlocked, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { stampVisibleSummary } from '@/lib/stampVisible';
@@ -194,9 +193,7 @@ function reviewedMergePreflight(document: EditorDocument, ids: readonly string[]
     || !summary || summary.layerIds.length !== ids.length || ids.some((id) => !summary.layerIds.includes(id))) {
     return { summary: null, reason: 'selection' };
   }
-  const inputBytes = summary.layerIds.length * document.width * document.height * 4;
-  const workingSetBytes = estimateMultiLayerMergeBytes(summary.layerIds.length, document.width, document.height, kind);
-  return inputBytes > MAX_RGBA8_BUFFER_BYTES || workingSetBytes > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES
+  return multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, document.width, document.height)
     ? { summary: null, reason: 'memory' } : { summary, reason: null };
 }
 
@@ -656,7 +653,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     if (!summary) {
       showToast(
         multiLayerMergeActionMeta(currentDocument, normalizedIds, kind).disabledReason
-          ?? 'Select 2 to 8 visible raster layers to merge.',
+          ?? 'Select 2 to 8 visible photo layers.',
         'refused',
       );
       return;
@@ -666,7 +663,6 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     // document-sized RGBA readback and they are all resident at once, on top of the float
     // pyramids. Refuse politely rather than letting the allocation take the tab down —
     // there is no mid-flight cancel to escape a merge that was started too big.
-    const inputBytes = summary.layerIds.length * currentDocument.width * currentDocument.height * 4;
     const workingSetBytes = estimateMultiLayerMergeBytes(
       summary.layerIds.length,
       currentDocument.width,
@@ -674,7 +670,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       kind,
     );
 
-    if (inputBytes > MAX_RGBA8_BUFFER_BYTES || workingSetBytes > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES) {
+    if (multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, currentDocument.width, currentDocument.height)) {
       showToast(
         'Merging ' + countNoun(summary.layerIds.length, 'layer') + ' at '
         + dimensionText(currentDocument.width, currentDocument.height)

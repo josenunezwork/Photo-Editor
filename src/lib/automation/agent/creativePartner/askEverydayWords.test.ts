@@ -6,7 +6,9 @@ import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest
 import { readNamedObjectRequestV1 } from './regions/namedObject';
 import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
-import { interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
+import { OP_PRESETS } from '@/engine/ops/presets';
+import { creativeAssignmentLookV1 } from './treatmentMapping';
+import { CREATIVE_ASSIGNMENT_VOCABULARY_V1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 import { creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import { readAskSetRequest } from './setRequestCompiler';
 import { askOnDeviceServesV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -787,5 +789,92 @@ it('leaves 12 close everyday non-targets uncaught or on their existing reading',
     const ops = result.code === 'interpreted' && result.brief.clauses.every(c => c.support === 'executable')
       ? result.graph.operations : [];
     expect(ops, phrase).toHaveLength(0);
+  }
+});
+
+it('reads turn-into, change-to, and want-as look sentences with picture/photo/image nouns for all known looks', () => {
+  const cases: readonly (readonly [string, string])[] = [
+    ['Turn it into a black and white picture', 'make it black and white'],
+    ['change it to a black and white photo', 'make it black and white'],
+    ['I want it as a black and white image', 'make it black and white'],
+    ['turn this photo into a b/w picture', 'make it black and white'],
+    ['turn this photo into a washed out picture', 'make it washed out'],
+    ['change this photo to a washed out photo', 'make it washed out'],
+    ['turn it into a film picture', 'make it film'],
+    ['I want it as a film picture', 'make it film'],
+    ['turn it into a black & white film picture', 'make it black & white film'],
+    ['turn it into a b & w film picture', 'make it b & w film'],
+    ['I’d like it as a sepia photo', 'make it sepia'],
+    ['change it to a sepia photo', 'make it sepia'],
+    ['I want it as a noir image', 'make it noir'],
+    ['turn it into a vintage picture', 'make it vintage'],
+    ['change it to a cinematic photo', 'make it cinematic'],
+    ['I want it as a moody picture', 'make it moody'],
+    ['turn it into a golden hour photo', 'make it golden hour'],
+    ['turn it into a golden-hour photo', 'make it golden hour'],
+    ['change it to a pastel image', 'make it pastel'],
+    ['I want it as a matte fade picture', 'make it matte fade'],
+    ['change it to a high key image', 'make it high key'],
+    ['turn it into a high-key photo', 'make it high key'],
+    ['turn it into a low key picture', 'make it low key'],
+    ['turn it into a low-key picture', 'make it low key'],
+    ['turn it into a bright-and-airy photo', 'make it bright and airy'],
+    ['I want it as a dreamy photo', 'make it dreamy'],
+    ['turn it into a bw film picture', 'make it b&w film'],
+    ['change it to an analog film photo', 'make it analog film'],
+    ['I want it as a winter image', 'make it winter'],
+    ['turn it into an autumn photo', 'make it autumn'],
+  ];
+  for (const [sentence, reference] of cases) {
+    const once = readEverydayAskWordsV1(sentence);
+    expect(readEverydayAskWordsV1(once), `idempotent: ${sentence}`).toBe(once);
+    const actual = interpretFresh(sentence).result;
+    const expected = interpretFresh(reference).result;
+    expect(actual.code, sentence).toBe('interpreted');
+    expect(expected.code, reference).toBe('interpreted');
+    if (actual.code === 'interpreted' && expected.code === 'interpreted') {
+      expect(actual.brief.clauses.every(c => c.support === 'executable'), sentence).toBe(true);
+      expect(actual.graph.operations.length, sentence).toBeGreaterThan(0);
+      expect(actual.graph.operations, sentence).toEqual(expected.graph.operations);
+    }
+  }
+  // Parity check derived from shipped OP_PRESETS and compiler look vocabulary so drift is caught automatically.
+  const derivedLooks = new Set<string>([
+    ...OP_PRESETS.filter(preset => creativeAssignmentLookV1(preset.id)?.operations).map(preset => preset.label.toLowerCase()),
+    ...Object.keys(CREATIVE_ASSIGNMENT_VOCABULARY_V1.lookAliases).filter(alias => creativeAssignmentLookV1(CREATIVE_ASSIGNMENT_VOCABULARY_V1.lookAliases[alias]!)?.operations),
+  ]);
+  for (const look of derivedLooks) {
+    const expected = interpretFresh(`make it ${look}`).result;
+    if (expected.code !== 'interpreted' || expected.graph.operations.length === 0) continue;
+    for (const sentence of [`turn it into a ${look} picture`, `change this photo to a ${look} photo`, `I want it as a ${look} image`]) {
+      const actual = interpretFresh(sentence).result;
+      expect(actual.code, sentence).toBe('interpreted');
+      if (actual.code === 'interpreted') {
+        expect(actual.graph.operations, sentence).toEqual(expected.graph.operations);
+      }
+    }
+  }
+  // Clause boundaries stop before "and" / "but" in readEverydayAskWordsV1 directly.
+  expect(readEverydayAskWordsV1('turn it into a black and white photo and make it warmer')).toBe('make it black and white and make it warmer');
+  expect(readEverydayAskWordsV1('turn it into a black and white photo but not too dark')).toBe('make it black and white but not too dark');
+  // Unrelated "<verb> it as …" verbs, curly-apostrophe negations, and non-draftable looks stay untouched.
+  for (const untouched of [
+    'leave it as a sepia picture',
+    'keep it as a black and white photo',
+    'save it as a black and white photo',
+    'export it as a black and white image',
+    "I don't want it as a black and white picture",
+    'I don’t want it as a black and white picture',
+    'turn it into a teal and orange picture',
+    'turn it into a moody film photo',
+    'turn it into a sepia film photo',
+    'turn it into a snowy mountain photo',
+    'change it to a starry night image',
+  ]) {
+    expect(readEverydayAskWordsV1(untouched), `raw: ${untouched}`).toBe(untouched);
+    const { result } = interpretFresh(untouched);
+    const ops = result.code === 'interpreted' && result.brief.clauses.every(c => c.support === 'executable')
+      ? result.graph.operations : [];
+    expect(ops, untouched).toHaveLength(0);
   }
 });

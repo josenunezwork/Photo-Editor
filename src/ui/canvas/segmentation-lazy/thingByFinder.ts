@@ -40,11 +40,12 @@ const isHere = async (): Promise<boolean> => promptObjectModelAllowed() && !askO
 
 let lastRead = '';
 /** Lets the finder read the photo ahead of the first click, once for each look of it. */
-export async function readPhotoForFinder(photo: PhotoForFinder): Promise<void> {
-  if (photo.name === lastRead || !await isHere()) return;
+export async function readPhotoForFinder(photo: PhotoForFinder, signal?: AbortSignal): Promise<void> {
+  if (photo.name === lastRead || !await isHere() || signal?.aborted) return;
   lastRead = photo.name;
-  const frame = await frameOf(photo, ASK_OBJECT_SELECTOR_EDGE);
-  if (frame) await promptSegmentationClient().encode({ sampleKey: photo.name, frame, transfer: true, mayDownload: false });
+  // Stopped while the photo is read, nothing was given to the finder, so this look is not the last one.
+  const frame = await frameOf(photo, ASK_OBJECT_SELECTOR_EDGE).finally(() => { if (signal?.aborted && lastRead === photo.name) lastRead = ''; });
+  if (frame && !signal?.aborted) await promptSegmentationClient().encode({ sampleKey: photo.name, frame, transfer: true, mayDownload: false });
 }
 
 /** Asks the finder about a photo it has read. It holds one at a time, and Ask may have given it another since: then it reads this one again. */

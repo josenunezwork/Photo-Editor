@@ -13,7 +13,7 @@ export const BACKGROUND_BLUR_COPY = {
   noPhoto: 'There is no photo here to blur.',
   noBackground: 'There is no background here to blur.',
   busy: 'Finish the current edit first.',
-  unread: 'This photo could not be read.',
+  unread: 'This photo could not be read, and nothing was changed. Close this window and try again.',
   changed: 'The photo has changed. Open this window again.',
   failed: 'That did not work. The photo is as it was.',
   occupied: 'Turn off Before/After compare to see the blur.',

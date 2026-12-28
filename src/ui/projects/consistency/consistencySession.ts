@@ -13,7 +13,7 @@ import type { ConsistencyProjectKey } from '@/lib/library/projectConsistencyData
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { WORKSPACE_ERASE_EVENT } from '@/lib/hosted/localPrivacy';
 import { useLibraryStore } from '@/state/libraryStore';
-import type { ConsistencyPhoto } from './consistencyFindings';
+import type { ConsistencyPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyFindings';
 import type { CatalogueRequest, CatalogueResponse } from './catalogueWorkerRequests';
 
 export interface ConsistencyCheckState {

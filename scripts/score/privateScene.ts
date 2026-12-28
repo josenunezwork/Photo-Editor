@@ -328,8 +328,6 @@ function drawPortraitIntoScene(
     ctx.fillRect(-w * 0.5 - mat, -h * 0.5 - mat, w + mat * 2, h + mat * 2);
   }
   ctx.drawImage(portraitImg, sx, sy, sw, sh, -w * 0.5, -h * 0.5, w, h);
-  applySurfaceFinish(ctx, -w * 0.5, -h * 0.5, w, h, 2, spec.surface, rand);
-  ctx.restore();
 
   // Map source face ellipse into local frame coordinates, then into doc coordinates.
   const [fx, fy, frx, fry] = PORTRAIT_FACE_ELLIPSE[spec.portrait]!;
@@ -337,6 +335,33 @@ function drawPortraitIntoScene(
   const localFy = ((fy - cy0) / (cy1 - cy0) - 0.5) * h;
   const localRx = (frx / (cx1 - cx0)) * w;
   const localRy = (fry / (cy1 - cy0)) * h;
+
+  if (spec.sunglasses) {
+    // Draw dark sunglasses lenses + bridge + temples across the portrait's eye line before surface finish.
+    const eyeY = localFy - localRy * 0.14;
+    const lensW = localRx * 0.66;
+    const lensH = localRy * 0.34;
+    const gap = localRx * 0.16;
+    ctx.fillStyle = '#121318';
+    drawRoundedRect(ctx, localFx - gap * 0.5 - lensW, eyeY - lensH * 0.5, lensW, lensH, Math.max(2, lensH * 0.32));
+    ctx.fill();
+    drawRoundedRect(ctx, localFx + gap * 0.5, eyeY - lensH * 0.5, lensW, lensH, Math.max(2, lensH * 0.32));
+    ctx.fill();
+    ctx.strokeStyle = '#181a20';
+    ctx.lineWidth = Math.max(1.5, lensH * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(localFx - gap * 0.5, eyeY - lensH * 0.15);
+    ctx.lineTo(localFx + gap * 0.5, eyeY - lensH * 0.15);
+    ctx.moveTo(localFx - gap * 0.5 - lensW, eyeY - lensH * 0.18);
+    ctx.lineTo(localFx - localRx * 0.98, eyeY - lensH * 0.24);
+    ctx.moveTo(localFx + gap * 0.5 + lensW, eyeY - lensH * 0.18);
+    ctx.lineTo(localFx + localRx * 0.98, eyeY - lensH * 0.24);
+    ctx.stroke();
+  }
+
+  applySurfaceFinish(ctx, -w * 0.5, -h * 0.5, w, h, 2, spec.surface, rand);
+  ctx.restore();
+
   const [faceDocCx, faceDocCy] = localToDoc(cx, cy, angleRad, localFx, localFy);
 
   const extent = Math.ceil(Math.hypot(localRx, localRy));

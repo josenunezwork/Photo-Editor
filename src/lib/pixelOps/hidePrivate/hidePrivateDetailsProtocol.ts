@@ -26,17 +26,22 @@ export interface SerializedRedactionTile {
   readonly mask: ArrayBuffer;
 }
 
+export interface HidePrivateFindRequest {
+  readonly id: number;
+  readonly kind: 'find-text-and-plates';
+  readonly width: number;
+  readonly height: number;
+  readonly docWidth: number;
+  readonly docHeight: number;
+  readonly rgba: ArrayBuffer;
+  readonly faceRects: readonly HidePrivateRect[];
+  readonly skipAttack?: boolean;
+  readonly maxAttackPasses?: number;
+  readonly wantSmallPrintSeeds?: boolean;
+}
+
 export type HidePrivateWorkerRequest =
-  | {
-    readonly id: number;
-    readonly kind: 'find-text-and-plates';
-    readonly width: number;
-    readonly height: number;
-    readonly docWidth: number;
-    readonly docHeight: number;
-    readonly rgba: ArrayBuffer;
-    readonly faceRects: readonly HidePrivateRect[];
-  }
+  | HidePrivateFindRequest
   | {
     readonly id: number;
     readonly kind: 'compact-click-mask';
@@ -77,7 +82,12 @@ export interface SerializedDetectedTextOrPlate {
 
 export type HidePrivateWorkerResponse =
   | { readonly id: number; readonly kind: 'progress'; readonly fraction: number }
-  | { readonly id: number; readonly kind: 'found-text-and-plates'; readonly items: readonly SerializedDetectedTextOrPlate[] }
+  | {
+    readonly id: number;
+    readonly kind: 'found-text-and-plates';
+    readonly items: readonly SerializedDetectedTextOrPlate[];
+    readonly smallPrintSeeds?: readonly HidePrivateRect[];
+  }
   | {
     readonly id: number;
     readonly kind: 'compacted-click-mask';
