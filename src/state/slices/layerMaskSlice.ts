@@ -279,8 +279,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const after = taken ? { ...masked, selection: null } : masked;
       const label = fill === 'black' ? 'Add black mask' : fill === 'selection' ? 'Add mask from selection' : fill === 'selection-inverted' ? 'Hide selection with mask' : 'Add white mask';
 
-      // A mask retains 4 B/px beside its owner (plus a dummy source for
-      // non-raster owners); admit before createMask allocates either.
+      // A mask retains 4 B/px beside its owner; admit before createMask allocates it.
       if (!admitDocumentGrowthOrWarn(before, after)) {
         return;
       }
