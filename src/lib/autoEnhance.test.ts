@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { histogramFromPixels } from '@/engine/histogram';
 import type { LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
-import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from './autoEnhance';
+import { autoColorMap, autoCommandParams, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from './autoEnhance';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
 function applyLevelsChannel(x: number, ch: LevelsChannelState): number {
@@ -253,6 +253,85 @@ describe('autoEnhance.adjustEdgeCases', () => {
 
       store.undo();
       expect(activeEffects()).toHaveLength(0);
+    });
+  });
+
+  describe('Auto Color whole-photo fault detection', () => {
+    function gridPhoto(width: number, height: number, pixelAt: (x: number, y: number) => readonly [number, number, number]): Uint8Array {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const [r, g, b] = pixelAt(x, y);
+          const at = (y * width + x) * 4;
+          data[at] = r; data[at + 1] = g; data[at + 2] = b; data[at + 3] = 255;
+        }
+      }
+      return data;
+    }
+
+    it('leaves a balanced photo, a single-color scene, and a white-on-white product untouched', () => {
+      const balanced = gridPhoto(64, 64, (x, y) => {
+        const v = (x + y) % 16 === 0 ? 245 : (x + y) % 8 === 0 ? 35 : 150;
+        return [v, v, v];
+      });
+      const oneColor = gridPhoto(64, 64, (x, y) => (x > 20 && x < 44 && y > 20 && y < 44 ? [220, 90, 75] : [185, 220, 200]));
+      const whiteOnWhite = gridPhoto(64, 64, (x, y) => (x > 22 && x < 42 && y > 22 && y < 42 ? [232, 232, 234] : [250, 250, 250]));
+      for (const pixels of [balanced, oneColor, whiteOnWhite]) {
+        const hist = histogramFromPixels(pixels, 256, null, 64);
+        expect(autoCommandParams('Auto Color', hist)).toBeNull();
+      }
+    });
+
+    it('lifts an underexposed photo even with a single small bright lamp, while leaving a dark night/candle scene alone', () => {
+      // Evenly dark photo (~1.5 stops under) with a 1% clipped lamp bulb in the corner
+      const darkWithLamp = gridPhoto(64, 64, (x, y) => {
+        if (x < 6 && y < 6) return [255, 255, 255];
+        const v = ((x >> 2) + (y >> 2)) % 3 === 0 ? 120 : 145;
+        return [v, v, v];
+      });
+      const lampHist = histogramFromPixels(darkWithLamp, 256, null, 64);
+      const lampParams = autoCommandParams('Auto Color', lampHist);
+      expect(lampParams).not.toBeNull();
+      const lampLevels = lampParams!.levels as LevelsMap;
+      expect(lampLevels.value.highInput).toBeLessThan(0.75);
+      expect(lampLevels.alpha).toEqual({ lowInput: 0, highInput: 1, gamma: 1, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true });
+
+      // Night scene: 1% bright flame surrounded by genuinely dark room (steep falloff)
+      const nightScene = gridPhoto(64, 64, (x, y) => {
+        if (x < 6 && y < 6) return [255, 245, 220];
+        const v = (x + y) % 5 === 0 ? 18 : 26;
+        return [v, v, v];
+      });
+      const nightHist = histogramFromPixels(nightScene, 256, null, 64);
+      expect(autoCommandParams('Auto Color', nightHist)).toBeNull();
+    });
+
+    it('preserves Auto White Balance and Auto Levels cast correction when width is passed (live canvas path)', () => {
+      // Same yellow cast [1.0, 0.93, 0.68] with width=64 as the live WebGL compositor passes to histogramFromPixels.
+      const cast = [1, 0.93, 0.68] as const;
+      const pixels = gridPhoto(64, 64, (x, y) => {
+        const base = x < 32 ? [190, 110, 50] : y < 8 ? [60, 60, 60] : [150, 150, 150];
+        return [Math.round(base[0]! * cast[0]), Math.round(base[1]! * cast[1]), Math.round(base[2]! * cast[2])];
+      });
+      const hist = histogramFromPixels(pixels, 256, null, 64);
+      const wb = autoCommandParams('Auto White Balance', hist);
+      expect(wb).not.toBeNull();
+      const { rr, gg, bb } = autoWhiteBalanceGains(hist);
+      const card = [150 * cast[0] * rr, 150 * cast[1] * gg, 150 * cast[2] * bb];
+      expect(Math.max(...card) - Math.min(...card)).toBeLessThan(3);
+
+      const levels = autoLevelsMap(hist);
+      const levelled = (['red', 'green', 'blue'] as const).map((ch, i) => applyLevelsChannel((150 * cast[i]!) / 255, levels[ch]) * 255);
+      expect(Math.max(...levelled) - Math.min(...levelled)).toBeLessThan(4);
+    });
+
+    it('does not run whole-photo Auto Color rules blind on small selections lacking light witnesses', () => {
+      const darkRed = gridPhoto(64, 64, () => [140, 30, 25]);
+      const weights = new Uint8Array(64 * 64);
+      for (let y = 0; y < 12; y += 1) for (let x = 0; x < 12; x += 1) weights[y * 64 + x] = 1;
+      const hist = histogramFromPixels(darkRed, 256, weights, 64);
+      // Small selection has < 256 samples, so photoLightNeutral must not attach whole-photo Auto Color evidence.
+      expect('autoColor' in (hist.neutral ?? [])).toBe(false);
     });
   });
 });

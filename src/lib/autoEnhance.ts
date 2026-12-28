@@ -100,8 +100,16 @@ export function autoLevelsMap(histogram: HistogramData, clip = 0.004): LevelsMap
   return balancedStretch(histogram, clip, () => 1);
 }
 
-/** Auto Levels, and a photo that is still dark after it is lifted toward a normal midtone. */
+/** Fault-driven Auto Color levels attached by `photoLightNeutral` when whole-photo witnesses were measured; undefined otherwise. */
+function measuredAutoColor(histogram: HistogramData): LevelsMap | null | undefined {
+  const neutral = histogram.neutral as (readonly [number, number, number] & { readonly autoColor?: LevelsMap | null }) | undefined;
+  return neutral && 'autoColor' in neutral ? neutral.autoColor : undefined;
+}
+
+/** Auto Color: fault-driven light and color repair when whole-photo evidence is available; fallback stretch otherwise. */
 export function autoColorMap(histogram: HistogramData, clip = 0.004): LevelsMap {
+  const measured = measuredAutoColor(histogram);
+  if (measured !== undefined) return measured ?? defaultLevelsMap();
   return balancedStretch(histogram, clip, (low, high) => {
     const mean = Math.min(0.95, Math.max(0.05, (meanNorm(histogram.luminance, histogram.sampleCount) - low) / (high - low)));
     // Levels gives mean^(1/gamma).
@@ -137,6 +145,10 @@ export function autoCommandParams(command: AutoEnhanceCommandLabel, histogram: H
   if (command === 'Auto White Balance') {
     const gains = autoWhiteBalanceGains(histogram);
     return histogram.neutral && Object.values(gains).every((gain) => Math.abs(gain - 1) < 0.01) ? null : gains;
+  }
+  if (command === 'Auto Color') {
+    const measured = measuredAutoColor(histogram);
+    if (measured !== undefined) return measured ? { levels: measured } : null;
   }
   return { levels: (command === 'Auto Levels' ? autoLevelsMap : command === 'Auto Color' ? autoColorMap : autoContrastMap)(histogram) };
 }

@@ -9,7 +9,7 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
   as often as you want.
 - **Filter ▸ Color ▸ Quiet a Thing…** makes a loud object less noticeable: click it, and it takes on the colors and light
   around it, as a masked adjustment layer you can change later. Faces and skin are never changed.
-- **Filter ▸ Auto Fix ▸ Auto Levels** (⇧⌘L) sets the darkest and the brightest point, **Auto Color** (⇧⌘B) also takes out a color cast,
+- **Filter ▸ Auto Fix ▸ Auto Levels** (⇧⌘L) sets the darkest and the brightest point, **Auto Color** (⇧⌘B) fixes missing light, haze, clipping or a color cast while leaving a balanced photo unchanged,
   **Auto Contrast** (⌥⇧⌘L) changes only the contrast, and **Auto White Balance** only the color of the light. Each adds an
   adjustment you can open and change.
 - Click a picture under **Looks** and set **Strength**. See [Looks](presets-and-looks.md).

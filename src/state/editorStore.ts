@@ -139,6 +139,7 @@ import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import {
   autoEnhanceHistogramRefusalMessage,
   NO_COLOR_CAST_FOUND,
+  PHOTO_ALREADY_BALANCED,
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
@@ -4259,7 +4260,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const params = autoCommandParams(label, histogram);
-    if (!params) return tellRefusedEdit(NO_COLOR_CAST_FOUND);
+    if (!params) return tellRefusedEdit(label === 'Auto White Balance' ? NO_COLOR_CAST_FOUND : PHOTO_ALREADY_BALANCED);
     const node = createAdjustmentNode(label === 'Auto White Balance' ? 'channel-mixer' : 'levels');
     node.params = { ...node.params, ...params };
     noteMeasuredOnPhoto(node.id, label, node.params, label);
