@@ -4879,6 +4879,7 @@ export function CanvasView() {
     if (!compositor || !captureStillAllowed()) return refused();
 
     const paging = await import('./hooks/documentTabPaging');
+    await paging.copyPhotosLeftLoaded(compositor, documentTabsRef.current);
     const releaseCheckpointVisit = await paging.acquireDocumentResourceVisit(compositor);
     // A person who goes to another photo waits for this visit, so the capture ends there; the change arms the next autosave.
     const photoChange = new AbortController();

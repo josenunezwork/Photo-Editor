@@ -54,13 +54,17 @@ export function useDocumentTabPaging({
     commitDocumentTabState(documentTabsRef.current.map(tab => ({ ...tab, memoryBytes: residentTabBytes(renderer, tab) })));
   }, [commitDocumentTabState, compositorRef, documentTabsRef]);
 
+  const armAgainRef = useRef<(paging: PagingModule) => void>(() => {});
   const prepareAskSetPaging = useCallback(async (resourceVisitOwned = false, keepLoaded?: ReadonlySet<string>) => {
     const renderer = compositorRef.current;
     if (!renderer) return;
-    await (await import('./documentTabPaging')).pageOtherTabsForVisit(
+    const paging = await import('./documentTabPaging');
+    await paging.pageOtherTabsForVisit(
       renderer, () => documentTabsRef.current, resourceVisitOwned, keepLoaded,
       () => tabTransitionRef.current, cancelDeferredPaging, refreshPagedTabBytes,
     );
+    // A photo whose copy did not land stayed loaded, and the visit ended the timer that would have come back for it.
+    if (!resourceVisitOwned && paging.photosAwaitingCopy(renderer, documentTabsRef.current).length > 0) armAgainRef.current(paging);
   }, [cancelDeferredPaging, compositorRef, documentTabsRef, refreshPagedTabBytes, tabTransitionRef]);
 
   const armDeferredPaging = useCallback((paging: PagingModule) => {
@@ -74,6 +78,8 @@ export function useDocumentTabPaging({
       hasDeferredWork: () => deferHeavyWorkRef.current.size > 0,
     });
   }, [compositorRef, deferHeavyWorkRef, documentTabsRef, prepareAskSetPaging, refreshPagedTabBytes, sourceDocumentEditIsActive, tabOperationBusyRef]);
+
+  armAgainRef.current = armDeferredPaging;
 
   const loadDocumentTabAhead = useLoadTabAhead({
     activeDocumentTabIdRef, compositorRef, documentTabsRef, onBeforeLoadAhead: cancelDeferredPaging,

@@ -1377,7 +1377,8 @@ describe('useDocumentLifecycle close ordering', () => {
       const first = createBlankDocument(6000, 4000, 'First');
       const second = createBlankDocument(8, 8, 'Second');
       const third = createBlankDocument(8, 8, 'Third');
-      useEditorStore.getState().setDocument(first, { dirty: true });
+      // Saved, because an unsaved photo waits for its recovery copy before anything is written.
+      useEditorStore.getState().setDocument(first, { dirty: false });
       useDocumentTabsStore.getState().publish([sessionTab('first', useEditorStore.getState().captureDocumentSession())], 'first');
       const captured: { current: CloseDocumentRequest | null } = { current: null };
       const ports = lifecyclePorts(first, vi.fn(), request => { captured.current = request; });

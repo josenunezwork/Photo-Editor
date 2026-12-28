@@ -57,7 +57,7 @@ function mountAutosave() {
     renderHaltedRef: haltedRef, contextRestorePendingRef: { current: false }, tabTransitionRef: { current: false }, activeDocumentTabIdRef: { current: TAB },
     useEditorStore, useDocumentTabsStore, contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextRestoreStoreBusy,
     resourceCheckpointSignature, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES: 1,
-    loadPaging: () => Promise.resolve({ acquireDocumentResourceVisit: () => Promise.resolve(() => {}), hydrateDocumentResources: () => Promise.resolve(), pageOtherDocuments: () => Promise.resolve() }),
+    loadPaging: () => Promise.resolve({ copyPhotosLeftLoaded: () => Promise.resolve(), acquireDocumentResourceVisit: () => Promise.resolve(() => {}), hydrateDocumentResources: () => Promise.resolve(), pageOtherDocuments: () => Promise.resolve() }),
     syncLiveDocumentTab: syncTab, hasActiveMaskPropertiesDraft: () => false, hasPendingRasterCommit: () => false,
     sourceDocumentEditIsActive: () => gpu.strokeActive, isAskUserTyping: () => false, yieldToAskInput: () => Promise.resolve(), graphicsCaughtUp: () => Promise.resolve(),
     forgetContextReopenSources: () => {}, pruneContextReopenSources: () => {}, pruneSavedRevertFiles: () => {},

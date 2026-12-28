@@ -4,7 +4,7 @@ import type { Compositor } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { reportLateRecoveryCopies } from '@/lib/platform/autosaveStatus';
-import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
+import { registerRecoveryCopyWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import { lookWhetherStorageIsKept } from '@/lib/platform/storageOutlivesWindow';
 import type { Document } from '@/model/Document';
@@ -104,6 +104,8 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
     queueRef.current = next.catch(() => undefined);
     return next;
   }, []);
+
+  useEffect(() => registerRecoveryCopyWriter(writeCopies), [writeCopies]);
 
   useEffect(() => {
     const unstored = (): UnstoredPhoto[] => {

@@ -1,19 +1,28 @@
+// @vitest-environment jsdom
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
-import { describe, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerRecoveryCopyWriter } from '@/lib/platform/recoveryCheckpointPort';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { loadPhotoAskedForLast } from './photoAskedForLast';
+import { useLoadTabAhead } from './useLoadTabAhead';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { historyCopiesNotice } from './documentHistoryCopies';
 import { copyLayersIntoOpenPhoto } from './copyLayersBetweenPhotos';
 import {
-  acquireDocumentResourceVisit, canKeepLeavingPhotoLoaded, captureDocumentTabPreview, DEFERRED_PAGING_DELAY_MS,
-  hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, photosLeftLoaded, residentTabBytes, scheduleDeferredPaging,
+  acquireDocumentResourceVisit, armDeferredPagingSlot, canKeepLeavingPhotoLoaded, captureDocumentTabPreview, DEFERRED_PAGING_DELAY_MS,
+  hydrateDocumentResources, pageInactiveDocument, pageOtherDocuments, pageOtherTabsForVisit, pageTransitionDocument, photosLeftLoaded, residentTabBytes, scheduleDeferredPaging,
 } from './documentTabPaging';
+
+const withoutCopy = vi.hoisted(() => new Set<string>());
+vi.mock('@/ui/canvas/recoveryCheckpointWriter', async (original) => ({
+  ...await original<typeof import('@/ui/canvas/recoveryCheckpointWriter')>(), copyHoldsPhoto: (tabId: string) => !withoutCopy.has(tabId),
+}));
 
 function renderer() {
   const resident = new Set<string>();
@@ -615,5 +624,81 @@ describe('deferred paging on new-tab open', () => {
       else vi.stubGlobal('window', prevWindow);
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a photo left loaded and its recovery copy', () => {
+  afterEach(() => { withoutCopy.clear(); vi.useRealTimers(); });
+
+  function leftWithoutCopy() {
+    const fake = renderer();
+    const left = createBlankDocument(8, 8, 'Left');
+    useEditorStore.getState().setDocument(left, { dirty: true });
+    const tab = { ...createEmptyDocumentTab('left'), kind: 'document' as const, session: useEditorStore.getState().captureDocumentSession() };
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Open'), { dirty: false });
+    fake.resident.add(left.layers[0]!.id);
+    withoutCopy.add('left');
+    return { fake, tab, isLoaded: () => fake.resident.has(left.layers[0]!.id) };
+  }
+  const visit = (fake: ReturnType<typeof renderer>, tab: ReturnType<typeof leftWithoutCopy>['tab']) =>
+    pageOtherTabsForVisit(fake.renderer, () => [tab], false, undefined, () => false, () => {}, async () => {});
+
+  it('stays loaded through background work until the copy exists, and goes at once when a change of photos needs its memory', async () => {
+    const { fake, tab, isLoaded } = leftWithoutCopy();
+    await pageOtherDocuments(fake.renderer, [tab], undefined, () => true);
+    expect(isLoaded()).toBe(true);
+    withoutCopy.clear();
+    await pageOtherDocuments(fake.renderer, [tab], undefined, () => true);
+    expect(isLoaded()).toBe(false);
+
+    const second = leftWithoutCopy();
+    await pageOtherDocuments(second.fake.renderer, [second.tab]);
+    expect(second.isLoaded()).toBe(false);
+  });
+
+  it('is copied before its layers leave when work asks for the memory, and stays when the copy fails', async () => {
+    const { fake, tab, isLoaded } = leftWithoutCopy();
+    let stop = registerRecoveryCopyWriter(async () => { throw new Error('The device is full.'); });
+    await visit(fake, tab);
+    stop();
+    expect(isLoaded()).toBe(true);
+
+    let loadedAtCopy = false;
+    stop = registerRecoveryCopyWriter(async (tabIds) => { loadedAtCopy = isLoaded(); tabIds.forEach((id) => withoutCopy.delete(id)); });
+    await visit(fake, tab);
+    stop();
+    expect([loadedAtCopy, isLoaded()]).toEqual([true, false]);
+  });
+
+  it('holds the writing that waits for rest, however long the copy takes', async () => {
+    vi.useFakeTimers();
+    const { fake, tab } = leftWithoutCopy();
+    const preparePaging = vi.fn(async () => {});
+    const slot = { active: null, mounted: true };
+    armDeferredPagingSlot(slot, {
+      compositor: () => fake.renderer, tabs: () => [tab], preparePaging, refreshBytes: async () => {},
+      isEditActive: () => false, isTabBusy: () => false, hasDeferredWork: () => false,
+    });
+    await vi.advanceTimersByTimeAsync(20 * DEFERRED_PAGING_DELAY_MS);
+    expect(preparePaging).not.toHaveBeenCalled();
+    withoutCopy.clear();
+    await vi.advanceTimersByTimeAsync(2 * DEFERRED_PAGING_DELAY_MS);
+    expect(preparePaging).toHaveBeenCalledOnce();
+  });
+
+  it('is not pushed out by the pointer resting on another tab', async () => {
+    const { fake, tab, isLoaded } = leftWithoutCopy();
+    const sessionOf = (id: string, document: ReturnType<typeof createBlankDocument>) => ({ ...tab, id, session: { ...tab.session, document, dirty: false } });
+    const onBeforeLoadAhead = vi.fn();
+    const { result } = renderHook(() => useLoadTabAhead({
+      activeDocumentTabIdRef: { current: 'open' }, compositorRef: { current: fake.renderer },
+      documentTabsRef: { current: [tab, sessionOf('open', useEditorStore.getState().document!), sessionOf('hovered', createBlankDocument(8, 8, 'Hovered'))] },
+      onBeforeLoadAhead, refreshPagedTabBytes: async () => {}, sourceDocumentEditIsActive: () => false, tabTransitionRef: { current: false },
+    }));
+    await result.current('hovered');
+    expect([isLoaded(), onBeforeLoadAhead.mock.calls.length]).toEqual([true, 0]);
+    withoutCopy.clear();
+    await result.current('hovered');
+    expect([isLoaded(), onBeforeLoadAhead.mock.calls.length]).toEqual([false, 1]);
   });
 });
