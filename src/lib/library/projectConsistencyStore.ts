@@ -11,7 +11,7 @@ import {
 } from './projectConsistencyDatabase';
 
 /** Bump when a measurement means something new: older rows are then measured again. */
-export const CONSISTENCY_RULE = 3;
+export const CONSISTENCY_RULE = 4;
 /** About 30 MB of rows. Past this the oldest measurements go; they are only a cache. */
 export const MAX_CONSISTENCY_PHOTO_ROWS = 40_000;
 export const MAX_LEFT_ALONE_PER_KIND = 5_000;
@@ -29,7 +29,7 @@ export interface ConsistencyProduct {
   readonly spots: Uint8Array;
   /** How far it reaches from its own middle in 120 directions, clockwise from the right, 255 being the farthest. */
   readonly outline: Uint8Array;
-  /** The color of its brightest places: what shines there is the light itself. */
+  /** The color of its brightest places, a good way inside its rim: what shines there is the light itself. */
   readonly glint: readonly [number, number, number];
   /** That farthest reach as a share of the photo's longer side, and where the middle is, as shares of the frame. */
   readonly reach: number;

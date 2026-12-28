@@ -4,6 +4,7 @@ import type { ConsistencyPhoto } from './consistencyFindings';
 import type { SetCropOperation } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { matchSet, type SetMatch } from './consistencyMatch';
 import { measureConsistencyPhoto } from './consistencyMeasurement';
+import { readProduct } from './productOutline';
 
 type Rgb = readonly [number, number, number];
 interface Shot { readonly paper?: Rgb; readonly cast?: Rgb; readonly contrast?: number; readonly turn?: number; readonly body?: Rgb; readonly wide?: number }
@@ -62,4 +63,29 @@ it('turns no product toward another and keeps the contrast of different ones', (
     expect(['brightness-contrast', 'vibrance']).not.toContain(operation.kind);
     if (operation.kind === 'crop') expect((operation as SetCropOperation).redraw?.turnMillidegrees ?? 0).toBe(0);
   }
+});
+
+it('reads a glint from the product, never from a strip of paper along its rim', () => {
+  const side = 100, product = new Uint8Array(side * side), data = new Uint8Array(side * side * 4).fill(255);
+  for (let i = 0; i < product.length; i += 1) {
+    const far = Math.hypot(i % side - 50, Math.floor(i / side) - 50);
+    product[i] = far < 40 ? 1 : 0;
+    data.set(far < 33 ? [60, 110, 70] : [208, 222, 238], i * 4);
+  }
+  const paper = { width: side, height: side, product, band: product } as unknown as Parameters<typeof readProduct>[0];
+  expect(readProduct(paper, data)!.glint).toEqual([60, 110, 70]);
+});
+
+it('believes in tinted light where a product shows nothing only while two others show it and none a colored paper', () => {
+  const product = (glint: Rgb) => ({ spots: new Uint8Array(360), outline: Uint8Array.from({ length: 120 }, (_, i) => 100 + glint[0] % 7 * (i % 9)), glint, reach: 0.4, x: 0.5, y: 0.5 });
+  const photo = (backdrop: Rgb, glint: Rgb, i: number): ConsistencyPhoto => ({ refId: `p${i}`, sourceKey: `k${i}`, measurement: { width: 1500, height: 1500, kind: 'plain', backdrop, uneven: 0, mean: 0.8, highlight: 0.94, shadow: 0.1, neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: product(glint) } });
+  const kinds = (...glints: Rgb[]) => {
+    const papers: Rgb[] = [[240, 240, 240], [240, 240, 240], [252, 240, 222], [228, 240, 252], [251, 240, 224]];
+    const plan = (matchSet(papers.map((paper, i) => photo(paper, glints[i]!, i)), { kind: 'set' }, new Set(['light', 'background']), 'x', 'x') as SetMatch).intent.photoOperations!;
+    return plan.p4!.operations[0]!.kind;
+  };
+  const red: Rgb = [180, 60, 40], warm: Rgb = [242, 230, 213], cool: Rgb = [217, 228, 239], white: Rgb = [230, 230, 229];
+  expect(kinds(red, red, warm, cool, red)).toBe('temperature');
+  expect(kinds(red, red, warm, red, red)).toBe('crop');
+  expect(kinds(red, red, warm, white, red)).toBe('crop');
 });
