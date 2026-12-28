@@ -6,7 +6,7 @@
 import { idbRequestResult } from '@/lib/platform/indexedDb';
 import { IMAGE_COLLECTION_STORES } from './imageCollectionSchema';
 
-const IMPORTED_ORIGINALS_DIRECTORY = 'gimpshop-imported-originals';
+export const IMPORTED_ORIGINALS_DIRECTORY = 'gimpshop-imported-originals';
 /** An import writes the file just before its project names it. */
 const JUST_WRITTEN_MS = 60_000;
 /** Where a saved project names files: its row, its split-off handles, and the photos of its image collections. */

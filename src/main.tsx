@@ -20,6 +20,7 @@ import {
   watchForServiceWorkerUpdate,
 } from './lib/platform/swUpdate';
 import { scheduleOfflineWarm } from './lib/platform/offlineWarm';
+import { scheduleSafetyCopies } from './lib/platform/safetyCopiesStart';
 import { installMotionInput } from './ui/primitives/motionInput';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
@@ -96,6 +97,8 @@ void bootPlatformHost(mount);
 // `import.meta.env.DEV` to `false` and the flag to `undefined`, so the condition is constant-false and the chunk is
 // never emitted; `privacy:inspect:dist` fails a dist that still names `__gimpshopDriver`.
 if (import.meta.env.DEV || import.meta.env.VITE_GIMPSHOP_DRIVER === 'true') void import('./driver/installDriver').then((m) => m.installDriver());
+
+scheduleSafetyCopies(async () => (await import('./ui/projects/safety-copies-lazy/safetyCopiesStore')).loadSafetyCopies());
 
 // Register the service worker in production builds only, so the dev server is
 // never shadowed by a cached shell. Resolved against BASE_URL so it works from

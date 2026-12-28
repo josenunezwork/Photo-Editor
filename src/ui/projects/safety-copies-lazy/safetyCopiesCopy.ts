@@ -1,0 +1,79 @@
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
+import { countNoun } from '@/lib/shell/copyFormat';
+import { whenFragment, whenText } from '@/lib/shell/timeFormat';
+import type { FoundCopy, SafetyCopiesProblem } from './safetyCopiesStore';
+
+export const SAFETY_COPIES_COPY = {
+  title: 'Safety Copies',
+  offer: 'Keep a safety copy of your projects in a folder on this computer.',
+  chooseFolder: 'Choose Folder…',
+  notNow: 'Not Now',
+  open: 'Safety copies',
+  intro: 'Projects live in this browser, and clearing its data deletes them. Pick a folder once, and every changed project is copied there by itself while the app is open.',
+  where: 'A folder on another drive is safest. If a service such as iCloud syncs the folder, the copies go there too.',
+  holds: 'Copies hold photos with their layers, original files, names, ratings and notes. They do not hold earlier versions or conversations with Ask. Anyone who can open the folder can open them.',
+  stays: 'A deleted project’s copy stays in the folder.',
+  folder: 'Folder',
+  copyNow: 'Copy Now',
+  changeFolder: 'Change Folder…',
+  turnOff: 'Turn Off',
+  bringBack: 'Bring Back Projects…',
+  allow: 'Allow',
+  tryAgain: 'Try Again',
+  unsupported: `This browser cannot copy into a folder by itself. Use Chrome, Edge or the Mac app, or save single projects with Back Up Project in their options.`,
+  reminder: 'This browser cannot keep safety copies by itself. Save important projects now and then: open one and choose Back Up Project in its options.',
+  gotIt: 'Got It',
+  done: 'Done',
+  cancel: 'Cancel',
+  stop: 'Stop',
+  back: 'Back',
+  pickFailed: 'The folder could not be opened. Choose it again.',
+  bringTitle: 'Bring Back Projects',
+  chooseCopies: 'Choose the folder that holds your safety copies. This works on another Mac too, and after the browser’s data was cleared.',
+  looking: 'Looking for copies…',
+  nothingFound: (folder: string) => `There are no safety copies in ${folder}. Choose the folder you picked for them, or the Project Copies folder inside it.`,
+  unnamed: 'A project whose name cannot be read',
+  photoGone: 'Its copy is missing from the folder.',
+  otherFolder: 'Choose Another Folder…',
+  beside: 'They are added beside the projects that are here. Nothing here is replaced.',
+  bringButton: (count: number) => count === 0 ? 'Bring Back' : `Bring Back ${countNoun(count, 'Project')}`,
+  progressLabel: 'Bringing projects back',
+  progress: (name: string, project: number, projects: number, done: number, total: number) =>
+    `${projects > 1 ? `Project ${(project + 1).toString()} of ${projects.toString()}, ` : ''}${name}: ${done.toString()} of ${countNoun(total, 'photo')}`,
+  broughtBack: (projects: number, photos: number) => `${countNoun(projects, 'project')} brought back, with ${countNoun(photos, 'photo')}.`,
+  noneBroughtBack: 'No project could be brought back.',
+  notAll: 'Not everything came back',
+  projectFailed: 'This project could not be added.',
+  keepHere: (folder: string) => `Keep copying changes into ${folder}?`,
+  keepHereButton: 'Keep Copying',
+  readMe: `Safety copies of projects from ${APP_NAME}.
+
+To bring them back, open ${APP_SHORT_NAME}, go to Projects, choose Storage, then Safety Copies, then Bring Back Projects, and pick this folder.
+
+Projects holds one file for each project. Photos holds the photos. Please do not rename or move single files.
+`,
+} as const;
+
+export function copiedText(folder: string, copiedAt: number | null): string {
+  return copiedAt === null ? `Nothing copied to ${folder} yet` : `Copied to ${folder} ${whenFragment(whenText(copiedAt))}`;
+}
+
+export function problemText(problem: SafetyCopiesProblem, folder: string): string {
+  if (problem === 'permission') return `${APP_SHORT_NAME} needs your permission to copy to ${folder} again.`;
+  if (problem === 'unreachable') return `${folder} cannot be reached. Is the drive connected?`;
+  if (problem === 'full') return `There is no room left for ${folder}. The last whole copies are still there.`;
+  return `Something could not be copied to ${folder}. The last whole copies are still there.`;
+}
+
+export const copyingText = (folder: string, name: string, done: number, total: number): string =>
+  `Copying ${name} to ${folder}, ${done.toString()} of ${countNoun(total, 'photo')}`;
+
+export const unreadText = (count: number): string =>
+  `${countNoun(count, 'photo')} could not be read. Open ${count === 1 ? 'it' : 'them'} once and allow access; an earlier copy stays until then.`;
+
+/** What is said behind a copy's name, or null when it is whole and not here. */
+export function foundCopyNote(found: FoundCopy): string | null {
+  if (found.copy === null) return found.state === 'damaged' ? 'Damaged, cannot be brought back' : `Needs a newer version of ${APP_SHORT_NAME}`;
+  const place = { away: null, here: 'Already here', 'here-older': 'Already here, this copy is newer', deleted: 'Deleted here' }[found.state];
+  return [found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, place].filter(Boolean).join(' · ') || null;
+}

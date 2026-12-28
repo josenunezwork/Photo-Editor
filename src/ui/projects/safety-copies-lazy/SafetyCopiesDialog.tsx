@@ -1,0 +1,170 @@
+import { FolderSync } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
+import { pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
+import type { SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
+import { countNoun } from '@/lib/shell/copyFormat';
+import { whenFragment, whenText } from '@/lib/shell/timeFormat';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
+import { DialogChecklist, type DialogFact } from '@/ui/primitives/dialogParts';
+import { BackupProgress } from '@/ui/projects/ProjectBackupParts';
+import type { SafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
+import { chooseCopiesFolder, useSafetyCopiesLine } from './SafetyCopies';
+import { SAFETY_COPIES_COPY as COPY, foundCopyNote, unreadText } from './safetyCopiesCopy';
+import {
+  bringBackCopies, copyNow, findCopies, keepCopiesIn, turnOffSafetyCopies, useSafetyCopies, type BringBackProgress, type FoundCopy,
+} from './safetyCopiesStore';
+
+const TEXT = 'text-[12px] leading-5 text-secondary';
+
+export function SafetyCopiesDialog({ view, onClose }: { view: SafetyCopiesView; onClose: () => void }) {
+  const [bringing, setBringing] = useState(view === 'bring-back');
+  return bringing ? <BringBack onBack={view === 'folder' ? () => setBringing(false) : null} onClose={onClose} />
+    : <Folder onBringBack={() => setBringing(true)} onClose={onClose} />;
+}
+
+function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: () => void }) {
+  const { folder, copying, unreadPhotos } = useSafetyCopies();
+  const line = useSafetyCopiesLine();
+  const [failed, setFailed] = useState(false);
+  const primary = useRef<HTMLButtonElement>(null);
+  const supported = supportsDirectoryPicker();
+  const run = (work: () => Promise<void>) => () => { setFailed(false); void work().catch(() => setFailed(true)); };
+  return <Dialog icon={FolderSync} initialFocusRef={primary} onOpenChange={open => { if (!open) onClose(); }} open surfaceWidthClass={DIALOG_WIDTH_MD} title={COPY.title}
+    footer={<>
+      {supported ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mr-auto`} onClick={onBringBack} type="button">{COPY.bringBack}</button> : null}
+      {line || !supported ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} ref={primary} type="button">{COPY.done}</button> : <>
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.cancel}</button>
+        <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={run(chooseCopiesFolder)} ref={primary} type="button">{COPY.chooseFolder}</button>
+      </>}
+    </>}>
+    <div className="space-y-3">
+      {line && folder ? <div className="space-y-2 rounded-floating bg-control-fill p-3" data-safety-copies-state="true">
+        <div className="flex items-baseline justify-between gap-3 text-[13px] text-primary">
+          <span className="shrink-0 text-secondary">{COPY.folder}</span><span className="min-w-0 truncate font-medium">{folder.handle.name}</span>
+        </div>
+        <p aria-live="polite" className="text-[12px] leading-5 tabular-nums text-primary">{line.text}</p>
+        {unreadPhotos > 0 ? <p className={TEXT}>{unreadText(unreadPhotos)}</p> : null}
+        <div className="flex flex-wrap gap-1.5">
+          <button aria-disabled={copying !== null || undefined} className={BUTTON_SECONDARY}
+            onClick={run(line.action ? line.action.run : copyNow)} type="button">{line.action?.label ?? COPY.copyNow}</button>
+          {line.action?.label === COPY.changeFolder ? null
+            : <button className={BUTTON_GHOST} onClick={run(chooseCopiesFolder)} type="button">{COPY.changeFolder}</button>}
+          <button className={BUTTON_GHOST} onClick={run(turnOffSafetyCopies)} type="button">{COPY.turnOff}</button>
+        </div>
+      </div> : <p className="text-[13px] leading-5 text-primary">{supported ? COPY.intro : COPY.unsupported}</p>}
+      {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{COPY.pickFailed}</p> : null}
+      {supported ? <>
+        {line ? null : <p className={TEXT}>{COPY.where}</p>}
+        <p className={TEXT}>{COPY.holds} {COPY.stays}</p>
+      </> : null}
+    </div>
+  </Dialog>;
+}
+
+type Step = { kind: 'choose'; empty?: string } | { kind: 'looking' }
+  | { kind: 'list'; handle: FileSystemDirectoryHandle; folder: SafetyCopyFolder; copies: readonly FoundCopy[] }
+  | { kind: 'working'; handle: FileSystemDirectoryHandle; progress: BringBackProgress | null; abort: AbortController }
+  | { kind: 'done'; handle: FileSystemDirectoryHandle; projects: number; photos: number; trouble: readonly DialogFact[] };
+
+function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: () => void }) {
+  const remembered = useSafetyCopies(state => state.folder);
+  const [step, setStep] = useState<Step>({ kind: 'choose' });
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [failed, setFailed] = useState(false);
+  const primary = useRef<HTMLButtonElement>(null);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+
+  const look = async (handle: FileSystemDirectoryHandle | null) => {
+    if (!handle) return;
+    setFailed(false);
+    setStep({ kind: 'looking' });
+    try {
+      const found = await findCopies(handle);
+      if (!live.current) return;
+      if (!found || found.copies.length === 0) { setStep({ kind: 'choose', empty: handle.name }); return; }
+      setChosen(new Set(found.copies.filter(entry => entry.state === 'away').map(entry => entry.id)));
+      setStep({ kind: 'list', handle, ...found });
+    } catch {
+      if (live.current) { setFailed(true); setStep({ kind: 'choose' }); }
+    }
+  };
+  const pick = () => { void pickDirectory().then(look, () => setFailed(true)); };
+  // The folder in use needs no second choice while the browser still lets the app read it.
+  const start = () => {
+    const handle = remembered?.handle;
+    void (async () => {
+      const readable = handle && (handle.queryPermission === undefined || await handle.queryPermission({ mode: 'read' }) === 'granted');
+      if (readable && live.current) await look(handle);
+    })().catch(() => undefined);
+  };
+  useEffect(start, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the window opens
+
+  const bring = async (from: Extract<Step, { kind: 'list' }>) => {
+    const abort = new AbortController();
+    const copies = from.copies.flatMap(entry => entry.copy && chosen.has(entry.id) ? [entry.copy] : []);
+    if (copies.length === 0) return;
+    setStep({ kind: 'working', handle: from.handle, progress: null, abort });
+    const results = await bringBackCopies(from.handle, from.folder, copies, abort.signal, progress => {
+      if (live.current) setStep({ kind: 'working', handle: from.handle, progress, abort });
+    });
+    if (!live.current) return;
+    const trouble = results.flatMap(({ name, back }): DialogFact[] => back === null ? [{ label: name, value: COPY.projectFailed, tone: 'warn' }] : [
+      ...back.result.skipped.map((photo): DialogFact => ({ label: `${name}: ${photo.title}. ${photo.reason}`, tone: 'warn' })),
+    ]);
+    setStep({ kind: 'done', handle: from.handle, trouble, projects: results.filter(({ back }) => back !== null).length,
+      photos: results.reduce((sum, { back }) => sum + (back?.result.added ?? 0), 0) });
+  };
+
+  const footer = step.kind === 'working'
+    ? <button aria-disabled={step.abort.signal.aborted || undefined} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => step.abort.abort()} ref={primary} type="button">{COPY.stop}</button>
+    : step.kind === 'done' ? remembered?.on ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} ref={primary} type="button">{COPY.done}</button> : <>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.notNow}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => { void keepCopiesIn(step.handle).catch(() => undefined); onClose(); }} ref={primary} type="button">{COPY.keepHereButton}</button>
+    </> : <>
+      {step.kind === 'list' ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mr-auto`} onClick={pick} type="button">{COPY.otherFolder}</button> : null}
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onBack ?? onClose} type="button">{onBack ? COPY.back : COPY.cancel}</button>
+      {step.kind === 'list'
+        ? <button aria-disabled={chosen.size === 0 || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => { void bring(step); }} ref={primary} type="button">{COPY.bringButton(chosen.size)}</button>
+        : <button aria-disabled={step.kind === 'looking' || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={pick} ref={primary} type="button">{COPY.chooseFolder}</button>}
+    </>;
+
+  return <Dialog dismissable={step.kind !== 'working'} footer={footer} icon={FolderSync} initialFocusRef={primary} open showCloseButton={step.kind !== 'working'}
+    onOpenChange={open => { if (!open) onClose(); }} surfaceWidthClass={DIALOG_WIDTH_MD} title={COPY.bringTitle}>
+    <div className="space-y-3" data-safety-copies-step={step.kind}>
+      {step.kind === 'choose' ? <p className="text-[13px] leading-5 text-primary">{step.empty === undefined ? COPY.chooseCopies : COPY.nothingFound(step.empty)}</p> : null}
+      {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{COPY.pickFailed}</p> : null}
+      {step.kind === 'looking' ? <p aria-live="polite" className={TEXT}>{COPY.looking}</p> : null}
+      {step.kind === 'list' ? <>
+        <ul aria-label={COPY.bringTitle} className="max-h-[46vh] divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill px-3">
+          {step.copies.map(found => <li key={found.id}><CopyRow found={found} on={chosen.has(found.id)} onToggle={() => setChosen(before => {
+            const next = new Set(before);
+            if (!next.delete(found.id)) next.add(found.id);
+            return next;
+          })} /></li>)}
+        </ul>
+        <p className={TEXT}>{COPY.beside}</p>
+      </> : null}
+      {step.kind === 'working' ? <BackupProgress done={step.progress ? step.progress.project + step.progress.done / Math.max(1, step.progress.total) : 0}
+        label={COPY.progressLabel} total={step.progress?.projects ?? 1}
+        text={step.progress ? COPY.progress(step.progress.name, step.progress.project, step.progress.projects, step.progress.done, step.progress.total) : COPY.progressLabel} /> : null}
+      {step.kind === 'done' ? <>
+        <p className="text-[13px] leading-5 text-primary" role="status">{step.projects > 0 ? COPY.broughtBack(step.projects, step.photos) : COPY.noneBroughtBack}</p>
+        {step.trouble.length > 0 ? <section><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.notAll}</h3><DialogChecklist facts={step.trouble} label={COPY.notAll} /></section> : null}
+        {remembered?.on ? null : <p className={TEXT}>{COPY.keepHere(step.handle.name)}</p>}
+      </> : null}
+    </div>
+  </Dialog>;
+}
+
+function CopyRow({ found, on, onToggle }: { found: FoundCopy; on: boolean; onToggle: () => void }) {
+  const note = foundCopyNote(found);
+  if (!found.copy) return <div className="flex min-h-10 items-center justify-between gap-3 py-2 text-[12px] text-secondary"><span className="truncate">{COPY.unnamed}</span><span className="shrink-0">{note}</span></div>;
+  const { manifest, copiedAt } = found.copy;
+  return <Checkbox checked={on} description={[countNoun(found.photos, 'photo'), `Copied ${whenFragment(whenText(copiedAt))}`, note].filter(Boolean).join(' · ')}
+    disabled={found.state === 'here'} label={manifest.project.name} onChange={onToggle} />;
+}
