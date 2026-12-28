@@ -14,6 +14,7 @@ import { readAskSetRequest } from './setRequestCompiler';
 import { askOnDeviceServesV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from './assignmentTypes';
 import type { PhotoStatistics } from './photoStatistics';
+import { NEAREST_ON_DEVICE_COPY } from './nearestOnDeviceReply';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAskQuestionV1, describeCreativeAssignmentHintV1, describeNearestOnDeviceV1, isNearestToolReplyV1 } from './replyLine';
 import { readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
@@ -113,6 +114,14 @@ it('names the tool that can do what the words cannot', () => {
   expect(answerTo('take the person out')).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestRetouch);
   expect(answerTo('a word on it')).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestTextFrame);
   expect(isNearestToolReplyV1(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestTextFrame)).toBe(true);
+});
+
+it('says where the same picture is made tall, wide or square', () => {
+  for (const words of ['same thing but tall', 'the same but wide', 'make the same again for a story', 'the same post in square', 'now the same as a banner']) {
+    expect(describeNearestOnDeviceV1(words), words).toBe(NEAREST_ON_DEVICE_COPY.anotherSize);
+  }
+  expect(describeNearestOnDeviceV1('make the same person taller')).not.toBe(NEAREST_ON_DEVICE_COPY.anotherSize);
+  expect(describeNearestOnDeviceV1('same as before but brighter')).toBeNull();
 });
 
 it('leaves a new garment to the image engine, and a new color of it to the device', () => {

@@ -22,7 +22,6 @@ interface Rule { readonly needs: readonly RegExp[]; readonly words: string; read
 const SHARE = /\d%/u, PIXELS = /\d ?(?:px|pixels?)?\b(?!%)/u, SELECTION = /\bselection\b/u;
 const LIGHT = 'bright|brighter|brighten|brightness|light|lighter|lighten|dark|darker|darken';
 const RULES: readonly Rule[] = [
-  { needs: [/\b(?:same|again)\b/u, /\b(?:tall|taller|wide|wider|upright|sideways|story|banner|header|portrait|landscape|square)\b/u], words: 'same|again|thing|one|post|design|card|but|tall|taller|wide|wider|upright|sideways|story|banner|header|portrait|landscape|square|size|version', id: 'editor.image.same-in-another-size' },
   { needs: [/\bopacity|opaque|transparen|see[- ]through/u, /\d/u], words: 'opacity|opaque|transparent|transparency|see|through|layer', id: 'editor.layer.set-opacity' },
   { needs: [SELECTION, PIXELS, /\b(?:feather|soft|soften|softer)\b/u], words: 'selection|feather|soft|soften|softer|edge|edges', id: 'editor.select.feather' },
   { needs: [SELECTION, PIXELS, /\b(?:grow|bigger|larger|expand|enlarge|wider)\b/u], words: 'selection|grow|bigger|larger|expand|enlarge|wider', id: 'editor.select.grow' },
