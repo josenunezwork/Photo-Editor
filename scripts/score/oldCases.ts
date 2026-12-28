@@ -20,6 +20,8 @@ export interface OldCase {
   /** Where a deep scratch goes through: a face, a hand, the horizon. */
   readonly through: OldBox;
   readonly seed: number;
+  /** Who draws the scratches, hairs and dust: 1 as in the first rounds, 2 curved, broken, soft and dark ones too. */
+  readonly hand: 1 | 2;
 }
 
 const FACE: Readonly<Record<string, OldBox>> = {
@@ -33,8 +35,8 @@ interface Round { readonly half: OldHalf; readonly damaged: Readonly<Partial<Rec
 
 /**
  * Kind, then the photos: `+` is a scan of 24 megapixels, `*` a black and white print. Of the good ones, with hair, fur, weave,
- * reflections, a plant, railings, spokes, a cable and a net, nothing is damage. The second and the third round were counted
- * until their pictures were looked at. No kind of damage meets a photo twice, but a photo may come back with another kind.
+ * reflections, a plant, railings, spokes, a cable and a net, nothing is damage. `~` is damage drawn by the second hand. A round is
+ * counted until its pictures were looked at. No kind of damage meets a photo twice, but a photo may come back with another kind.
  */
 const ROUNDS: readonly Round[] = [{
   half: 'work', good: 'portrait-curls+ city-rain candle-fur cat-basket* green-sofa/caption', damaged: {
@@ -78,15 +80,27 @@ const ROUNDS: readonly Round[] = [{
     'deep scratches': 'portrait-day+ candle-fur cat-bowl* cat-vase green-mug+ watch-desk knit-sneaker* navy-backpack',
     mixed: 'city-rain+ cat-sneaker cat-bowl* sneaker steel-bottle+ candle-amber* desk-lamp3 mug-spoon',
   },
+}, {
+  half: 'count', good: 'portrait-day+ blue-candle knit-sneaker* cat-lamp cream-headphones/wire', damaged: {
+    'fine scratches': 'portrait-day+ green-sofa* knit-sneaker blue-candle~ desk-lamp2+~',
+    'deep scratches': 'city-rain cat-cushion+ clay-mug* cat-basket~ linen-lamp+~',
+    fold: 'portrait-day* green-mug cat-basket+ floor-backpack new-sneaker',
+    'water stain': 'skin/man-dark-skin+ city-rain cat-candle* linen-lamp',
+    faded: 'cat-basket* city-rain+ floor-backpack knit-sneaker',
+    torn: 'beach-dog+ green-sofa clay-mug*',
+    'album page': 'skin/man-dark-skin* city-rain+ new-sneaker',
+    grain: 'alpine-lake+ blue-candle*~',
+    mixed: 'cat-lamp+ dark-headphones* linen-lamp~ navy-backpack*~',
+  },
 }];
 
 export function oldCases(): OldCase[] {
   const cases: OldCase[] = [];
   for (const { half, damaged, good } of ROUNDS) for (const [kind, photos] of [...Object.entries(damaged), ['nothing wrong', good]] as [OldKind, string][]) for (const word of photos.split(' ').filter(Boolean)) {
-    const own = /\/(caption|wire)/u.exec(word)?.[1] as 'caption' | 'wire' | undefined, photo = word.replace(/\/(?:caption|wire)|[+*]/gu, ''), index = cases.length;
+    const own = /\/(caption|wire)/u.exec(word)?.[1] as 'caption' | 'wire' | undefined, photo = word.replace(/\/(?:caption|wire)|[+*~]/gu, ''), index = cases.length;
     cases.push({
       key: `${String(index).padStart(2, '0')}-${kind.replace(' ', '-')}-${photo.split('/').at(-1)!}`, half, photo, kind,
-      long: word.includes('+') ? LARGE : null, mono: word.includes('*'), own: own ?? null, through: FACE[photo] ?? MIDDLE, seed: 101 + index * 7919,
+      long: word.includes('+') ? LARGE : null, mono: word.includes('*'), hand: word.includes('~') ? 2 : 1, own: own ?? null, through: FACE[photo] ?? MIDDLE, seed: 101 + index * 7919,
     });
   }
   return cases;

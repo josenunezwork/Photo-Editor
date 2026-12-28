@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 
 import { applyHomography, homographyFromUnitSquare } from '@/lib/homography';
 
+import { bridgeLines } from './bridgeLines';
+import { findDust } from './findDust';
 import { findFading } from './findFading';
 import { findLines } from './findLines';
 import { findStains } from './findStains';
@@ -59,7 +61,7 @@ it('mends a deep scratch with its dark rim, so that no scar stays beside it', ()
     data.set([value, value, value, 255], (y * width + x) * 4);
   }
   const image = { width, height, data };
-  mendLines(image, [{ points: [{ x: 150, y: 20 }, { x: 150, y: 120 }, { x: 150, y: 220 }], halfWidth: 2, certainty: 1, among: 1 }], null);
+  mendLines(image, [{ points: [{ x: 150, y: 20 }, { x: 150, y: 120 }, { x: 150, y: 220 }], halfWidth: 2, certainty: 1, among: 1, weighed: 1 }], null);
   let worst = 0;
   for (let x = 135; x < 166; x += 1) { let sum = 0; for (let y = 60; y < 180; y += 1) sum += image.data[(y * width + x) * 4]!; worst = Math.max(worst, Math.abs(sum / 120 - 130)); }
   expect(worst).toBeLessThan(4);
@@ -72,7 +74,7 @@ it('keeps the photo that lies under the dark rim of a deep scratch', () => {
     data.set([value, value, value, 255], (y * width + x) * 4);
   }
   const image = { width, height, data };
-  mendLines(image, [{ points: [{ x: 150, y: 10 }, { x: 150, y: 120 }, { x: 150, y: 230 }], halfWidth: 4, certainty: 1, among: 1 }], null);
+  mendLines(image, [{ points: [{ x: 150, y: 10 }, { x: 150, y: 120 }, { x: 150, y: 230 }], halfWidth: 4, certainty: 1, among: 1, weighed: 1 }], null);
   let off = 0;
   for (let y = 40; y < 200; y += 1) for (const x of [139, 140, 141, 158, 159, 160]) off += Math.abs(image.data[(y * width + x) * 4]! - clean(x, y)) / (160 * 6);
   expect(off).toBeLessThan(6);
@@ -260,4 +262,16 @@ it('lifts a water stain whose rim strength varies round the ring without lifting
   expect(err(stained, weakRim)).toBeLessThan(beforeWeak * 0.45);
   const meanLiftOver = body.reduce((sum, at) => sum + ((stained[at]! + stained[at + 1]! + stained[at + 2]!) - (clean[at]! + clean[at + 1]! + clean[at + 2]!)) / 3, 0) / body.length;
   expect(meanLiftOver).toBeLessThan(6);
+});
+
+it('sees a speck that touches a scratch once the scratch is bridged, and takes no bit of a dark rim for a speck', () => {
+  const width = 300, height = 200, data = new Uint8Array(width * height * 4), rim = new Set([130, 131, 132, 210, 211]);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const isSpeck = (x - 105) ** 2 + (y - 60) ** 2 <= 8, off = Math.abs(y - 150), color = isSpeck || x === 100 || off <= 2 ? [236, 231, 220] : off <= 5 && rim.has(x) ? [52, 44, 36] : [120, 122, 124].map((value) => value + ((x * 7 + y * 13) % 5));
+    data.set([...color, 255], (y * width + x) * 4);
+  }
+  const line = { certainty: 1, among: 1, weighed: 1 }, thin = { ...line, halfWidth: 0.5, points: [{ x: 100, y: 0 }, { x: 100, y: 199 }] }, deep = { ...line, halfWidth: 2, isDeep: true, points: [{ x: 0, y: 150 }, { x: 299, y: 150 }] };
+  const found = findDust(bridgeLines({ width, height, data }, [thin, deep]), 1);
+  expect(found).toHaveLength(1);
+  expect(Math.hypot(found[0]!.x - 105.5, found[0]!.y - 60.5)).toBeLessThan(1.5);
 });
