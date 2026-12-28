@@ -24,8 +24,8 @@ npm --silent run method -- create --file studio.look.json --name "Shop studio" \
 
 | Add | For |
 | --- | --- |
-| `--shadow keep`, `remove` or `add` | The shadow under the product |
-| `--remove-logo` | Take away an old corner logo that the photos share |
+| `--shadow keep`, `remove` or `add` | The shadow under the product. `keep` leaves out a shadow it cannot keep cleanly and says for how many photos; `add` gives every product a soft one |
+| `--remove-logo` | Take away an old corner logo that the photos share. When they share none, every photo is held: leave it out |
 | `--replace-logo new-logo.png` | Take away the old one and put yours in; `--logo-corner bottom-right`, `--logo-width 0.16` and `--logo-inset 0.02` place it |
 | `--reference-photo FILE` | Match brightness and white balance to this photo of the same product |
 | `--max-enlargement 1.25` | The most a small product may be enlarged |
@@ -73,7 +73,9 @@ The same command continues an interrupted run and makes only what is missing or 
 it says so and stops; `--resume` makes the photos again with the new settings, `--fresh` makes everything again. A picture
 that is replaced is kept in `.replaced-outputs`. **Ctrl+C** finishes the photos in hand and stops.
 
-`--sources a.jpg,b.jpg` runs only some photos.
+**One photo again.** `--sources a.jpg,b.jpg` runs only those photos. Give it a new output folder: the other pictures stay as they are,
+and you put the new picture in the place of the old one yourself. The same look makes the same picture, so change something first,
+such as the shadow. For an edge that is not right, open the photo's `.gates` file in the app and mend it there.
 
 ## 3. Hand it over
 
