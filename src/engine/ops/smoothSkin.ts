@@ -43,6 +43,9 @@ export const SMOOTH_SKIN_TONE_LEAN = 15;
 
 /** Hidden versioned setting of Smooth Skin: `1` finds redness by the light blood swallows; absent is the older rule, which hardly saw it on warm and dark skin, kept so stored edits do not change. */
 export const BLOOD_INDEX_PARAM = 'bloodIndex';
+/** Optional localized asymmetric blotch list `[cx, cy, rx, ry, baseBlood, ...]` in normalized top-left coordinates. */
+export const BLOOD_BLOTCHES_PARAM = 'blotches';
+export const MAX_BLOOD_BLOTCHES = 8;
 /** How much of the logarithm of green over blue is taken from that of red over green, so that pigment cancels out. */
 export const BLOOD_PIGMENT = 0.85;
 /** Keeps the logarithms calm in deep shade. */
@@ -60,6 +63,14 @@ export const BLOOD_SKY_FROM = 0.1;
 /** What one step of the index is worth in the logarithms of green and of blue. */
 export const BLOOD_GIVES_BACK = [1.13, 1.29] as const;
 
+/** How much light blood has swallowed in linear RGB: invariant to pigment depth and shade. */
+export function bloodIndex(r: number, g: number, b: number): number {
+  const lr = Math.log(Math.max(r, 0) + BLOOD_FLOOR);
+  const lg = Math.log(Math.max(g, 0) + BLOOD_FLOOR);
+  const lb = Math.log(Math.max(b, 0) + BLOOD_FLOOR);
+  return lr - lg - BLOOD_PIGMENT * (lg - lb);
+}
+
 /** Read here and not through `curveMath`, which loads later than the registry does. */
 function numberParam(node: AdjustmentNode, name: keyof typeof SMOOTH_SKIN_DEFAULTS): number {
   const value = node.params[name];
@@ -76,3 +87,26 @@ export const smoothSkinToneSigma = (node: AdjustmentNode): number => spotSize(no
 export const smoothSkinFineSigma = (node: AdjustmentNode): number => Math.max(0.5, spotSize(node) / 16);
 export const usesBloodIndex = (node: AdjustmentNode): boolean => node.params[BLOOD_INDEX_PARAM] === 1;
 export const smoothSkinAmount = (node: AdjustmentNode): number => Math.min(1, Math.max(0, numberParam(node, 'amount')));
+
+export interface SmoothSkinBlotchUniforms {
+  readonly count: number;
+  readonly rects: Float32Array;
+  readonly base: Float32Array;
+}
+
+/** Unpacks optional localized blotch ellipses into fixed-size GPU uniform buffers. */
+export function smoothSkinBlotches(node: AdjustmentNode): SmoothSkinBlotchUniforms {
+  const rects = new Float32Array(MAX_BLOOD_BLOTCHES * 4);
+  const base = new Float32Array(MAX_BLOOD_BLOTCHES);
+  const raw = node.params[BLOOD_BLOTCHES_PARAM];
+  if (!Array.isArray(raw) || raw.length < 5) return { count: 0, rects, base };
+  let count = 0;
+  for (let i = 0; i + 4 < raw.length && count < MAX_BLOOD_BLOTCHES; i += 5) {
+    const cx = Number(raw[i]), cy = Number(raw[i + 1]), rx = Number(raw[i + 2]), ry = Number(raw[i + 3]), bb = Number(raw[i + 4]);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !(rx > 1e-4) || !(ry > 1e-4) || !Number.isFinite(bb)) continue;
+    rects[count * 4] = cx; rects[count * 4 + 1] = cy; rects[count * 4 + 2] = rx; rects[count * 4 + 3] = ry;
+    base[count] = bb;
+    count += 1;
+  }
+  return { count, rects, base };
+}

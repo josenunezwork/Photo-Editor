@@ -1,7 +1,7 @@
 /** The passes of Smooth Skin; what they are for is in `@/engine/ops/smoothSkin`. */
 import {
   BLOOD_BLOTCH, BLOOD_BLUSH, BLOOD_FAIR, BLOOD_FLOOR, BLOOD_GIVES_BACK, BLOOD_LEAN, BLOOD_PIGMENT, BLOOD_SKY, BLOOD_SKY_FROM, BLOOD_STAYS, BLOOD_TANNED,
-  SMOOTH_SKIN_DARK_LIMIT, SMOOTH_SKIN_EPS, SMOOTH_SKIN_LEAST_YELLOW, SMOOTH_SKIN_LIGHT_LIMIT, SMOOTH_SKIN_PIGMENT, SMOOTH_SKIN_RED_SHARE, SMOOTH_SKIN_TONE_LEAN,
+  MAX_BLOOD_BLOTCHES, SMOOTH_SKIN_DARK_LIMIT, SMOOTH_SKIN_EPS, SMOOTH_SKIN_LEAST_YELLOW, SMOOTH_SKIN_LIGHT_LIMIT, SMOOTH_SKIN_PIGMENT, SMOOTH_SKIN_RED_SHARE, SMOOTH_SKIN_TONE_LEAN,
 } from '@/engine/ops/smoothSkin';
 import { areaCoverageGLSL } from './areaCoverage';
 
@@ -120,7 +120,12 @@ uniform sampler2D uCoefficients;
 uniform float uAmount;
 /** 1 where the coefficients carry the skin's own tone. */
 uniform float uHasTone;
-void main() {
+${hasBlood ? `uniform vec2 uAreaSize;
+uniform mat3 uAreaMap;
+uniform int uBlotchCount;
+uniform vec4 uBlotchRects[${MAX_BLOOD_BLOTCHES}];
+uniform float uBlotchBase[${MAX_BLOOD_BLOTCHES}];
+` : ''}void main() {
   vec4 base = texture(uBase, vUv);
   vec3 fine = sk_oklab(sk_lms(texture(uFine, vUv).rgb));
   float clear = sk_clear(fine);
@@ -147,8 +152,28 @@ ${hasBlood ? '  float red = 0.0;\n' : `  // Only what is redder moves: a freckle
     dot(dc, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
     dot(dc, vec3(-0.0041960863, -0.7034186147, 1.7076147010)));
 ${hasBlood ? `  // The lesser of the pixel's own excess and, somewhat more freely, its surroundings': the skin beside a lip stays.
-  float excess = max(min(sk_blood(texture(uFine, vUv).rgb) - c.a, 0.12 + 1.4 * max(c.b - c.a, 0.0)), 0.0);
+  float fineBlood = sk_blood(texture(uFine, vUv).rgb);
+  float excess = max(min(fineBlood - c.a, 0.12 + 1.4 * max(c.b - c.a, 0.0)), 0.0);
   excess *= uHasTone * (1.0 - c.r) * smoothstep(${f(BLOOD_STAYS)}, ${f(BLOOD_BLOTCH)}, excess) * (1.0 - pow(1.0 - uAmount, 1.8));
+  if (uBlotchCount > 0) {
+    vec3 h = uAreaMap * vec3(vUv.x, 1.0 - vUv.y, 1.0);
+    if (h.z > 1e-6) {
+      vec2 px = h.xy / h.z;
+      if (px.x >= 0.0 && px.y >= 0.0 && px.x <= uAreaSize.x && px.y <= uAreaSize.y) {
+        vec2 topUv = px / max(uAreaSize, vec2(1.0));
+        float bEx = 0.0;
+        for (int k = 0; k < ${MAX_BLOOD_BLOTCHES}; k++) {
+          if (k >= uBlotchCount) break;
+          vec4 br = uBlotchRects[k];
+          float d = length((topUv - br.xy) / br.zw);
+          float env = 1.0 - smoothstep(0.75, 1.70, d);
+          bEx = max(bEx, max(fineBlood - uBlotchBase[k], 0.0) * env);
+        }
+        bEx *= (1.0 - smoothstep(0.45, 0.85, c.r)) * smoothstep(0.02, 0.10, bEx) * (1.0 - pow(1.0 - uAmount, 2.6));
+        excess = max(excess, bEx);
+      }
+    }
+  }
   o.gb *= exp(excess * vec2(${f(BLOOD_GIVES_BACK[0])}, ${f(BLOOD_GIVES_BACK[1])}));
 ` : ''}  outColor = vec4(clamp(o, min(base.rgb, vec3(0.0)), max(base.rgb, vec3(1.0))), base.a);
 }`;

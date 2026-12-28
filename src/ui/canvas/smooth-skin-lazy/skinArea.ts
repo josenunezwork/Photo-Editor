@@ -1,9 +1,13 @@
+import { srgbToLinearChannel } from '@/lib/color/color';
 import { srgb8ToLabInto } from '@/lib/marketplace/color';
 import { dilate, erode } from '@/lib/marketplace/morphology';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 export interface SkinPhoto { readonly width: number; readonly height: number; readonly data: Uint8Array }
 export interface PhotoPart { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/** Shared 8-bit sRGB to linear-light table for skin and portrait passes. */
+export const SRGB_TO_LINEAR_U8 = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
 
 /** How far, in Lab, a pixel may lie from the skin round it: shine may be much lighter, brows and lashes are not much darker. */
 const DARKER = 26, LIGHTER = 46, REDDER = 26, PALER = 15, YELLOWER = 17;
@@ -78,7 +82,7 @@ function localMean(values: Float32Array, weight: Float32Array, width: number, he
 }
 
 /** A box blur in place; past the photo's edge nothing counts, so divide by a blurred weight where that matters. */
-export function boxBlur(plane: Float32Array, width: number, height: number, radius: number): void {
+export function boxBlur(plane: Float32Array, width: number, height: number, radius: number, signed = false): void {
   const r = Math.max(1, Math.round(radius)), span = 2 * r + 1;
   const line = new Float32Array(Math.max(width, height));
   const run = (start: number, step: number, length: number) => {
@@ -88,11 +92,32 @@ export function boxBlur(plane: Float32Array, width: number, height: number, radi
     for (let i = 0; i < length; i += 1) {
       if (i + r < length) sum += line[i + r]!;
       if (i - r - 1 >= 0) sum -= line[i - r - 1]!;
-      plane[start + i * step] = Math.max(0, sum) / span;
+      plane[start + i * step] = (signed ? sum : Math.max(0, sum)) / span;
     }
   };
   for (let y = 0; y < height; y += 1) run(y * width, 1, width);
   for (let x = 0; x < width; x += 1) run(x, width, height);
+}
+
+/** Two-pass weighted mean within `radius` (preserving negatives when `signed` is true). 0 where weight is negligible. */
+export function weightedMean(
+  planes: readonly Float32Array[],
+  weight: Float32Array,
+  width: number,
+  height: number,
+  radius: number,
+  signed = false,
+): Float32Array[] {
+  const soften = (plane: Float32Array, isSigned: boolean): Float32Array => {
+    for (let twice = 0; twice < 2; twice += 1) boxBlur(plane, width, height, radius, isSigned);
+    return plane;
+  };
+  const under = soften(weight.slice(), false);
+  return planes.map((plane) => {
+    const top = soften(plane.map((value, i) => value * weight[i]!), signed);
+    for (let i = 0; i < top.length; i += 1) top[i] = under[i]! > 1e-4 ? top[i]! / under[i]! : 0;
+    return top;
+  });
 }
 
 /**
