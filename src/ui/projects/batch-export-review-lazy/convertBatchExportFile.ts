@@ -1,4 +1,5 @@
 import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/exportFormats';
+import { encodeExactPngInWorker } from '@/lib/export/encoderWorker';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { readBlobAiMark } from '@/lib/export/blobAiMark';
@@ -153,6 +154,8 @@ export async function exportConfiguredProjectPhotoDetailed(
   resolveSavedFile: (ref: LibraryDocumentRef) => Promise<File | null>,
   current: ProjectExportFence = () => true,
   describe?: BatchExportFileDescriber,
+  /** The picture a look's run drew, when this photo is still exactly that kept result. */
+  readKeptPicture?: (ref: LibraryDocumentRef, current: ProjectExportFence) => Promise<PixelBuffer | null>,
 ): Promise<DetailedConfiguredExportPhoto | null> {
   if (!await current()) return null;
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalSource(ref) : undefined;
@@ -178,10 +181,13 @@ export async function exportConfiguredProjectPhotoDetailed(
 
   let pixels: PixelBuffer | null = null;
   let aiMade: EncodeOptions['aiMade'];
+  let keptPicture = null as PixelBuffer | null;
 
   // The reviewed project ref is the source witness. An open editor can contain edits or drafts outside that saved head.
   if (!original && ref.source.kind === 'snapshot') {
-    pixels = await loadProjectDocumentComposite(ref.source.tileDocumentId);
+    keptPicture = await readKeptPicture?.(ref, current) ?? null;
+    if (!await current()) return null;
+    pixels = keptPicture ?? await loadProjectDocumentComposite(ref.source.tileDocumentId);
     aiMade = await projectDocumentAiMark(ref.source.tileDocumentId);
   } else {
     const sourceFile = original
@@ -216,6 +222,15 @@ export async function exportConfiguredProjectPhotoDetailed(
   }
 
   if (!pixels || !await current()) return null;
+
+  // Nothing to add to the file: the command line's encoder and settings, so both write the same bytes.
+  if (keptPicture && !matte && !aiMade && !metadataFor(keptPicture)) {
+    const bytes = await encodeExactPngInWorker(keptPicture);
+    if (!await current()) return null;
+    return {
+      file: new File([bytes as Uint8Array<ArrayBuffer>], fileName, { type: 'image/png' }), width: keptPicture.width, height: keptPicture.height,
+    };
+  }
 
   const planned = plannedBatchExportOutput(pixels.width, pixels.height, settings);
   const source = pixels;

@@ -32,6 +32,7 @@ import { createProjectExportRecordHold, recordAggregatePresetExport, recordDropp
 import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
+import { exportsKeptPicturesExactly, openKeptMethodPictures } from './keptMethodPictures';
 import { MIN_PRESET_BATCH, mergePresetOutcomes, presetRunPhotoIds, runPresetSequence, type PresetExportRun } from './exportPresetBatch';
 
 const ZIP_STAGING_DIRECTORY = 'batch-export-zips';
@@ -750,6 +751,7 @@ async function runSingleConfiguredBatchExport(
     };
   // Downloads hand files to the browser one by one, so it gains nothing from preparing ahead.
   const prepareWindow = destination.kind === 'downloads' ? 0 : batchExportPrepareWindow(longEdge);
+  const kept = exportsKeptPicturesExactly(settings) ? openKeptMethodPictures(project, refs) : null;
   const batchDeps: ProjectExportDeps = {
     planFileNames: () => [...plan],
     prepareAhead: prepareWindow > 0,
@@ -766,7 +768,7 @@ async function runSingleConfiguredBatchExport(
       // The file carries only its own name; the delivery places it in its subfolder.
       const detailed = await exportConfiguredProjectPhotoDetailed(
         ref, splitBatchExportPath(plannedName).name, settings, resolveDocumentFile, current,
-        ...(describe ? [describe] as const : [] as const),
+        ...(describe || kept ? [describe] as const : [] as const), ...(kept ? [kept.read] as const : [] as const),
       );
       if (!detailed) return null;
       refIdByFile.set(detailed.file, ref.id);
@@ -801,7 +803,7 @@ async function runSingleConfiguredBatchExport(
     // Passed only when held or reported, so an ordinary one-preset export calls the workflow exactly as before.
     ...((part?.settled ? [part.recordHold, (value: SettledProjectExport) => { settledExport = value; }]
       : part?.recordHold ? [part.recordHold] : []) as [ProjectExportRecordHold?, ((settled: SettledProjectExport) => void)?]),
-  );
+  ).finally(() => kept?.dispose());
   const settled = part?.settled ? settledPart(settledExport, writtenNameById, new Set(overCapById.keys()), destination.kind) : undefined;
   let overCapSummary = null as string | null;
   if (outcome && overCapById.size > 0) {
