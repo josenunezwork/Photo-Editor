@@ -34,7 +34,7 @@ Plan and fields
 "sign": "arrow" | "underline" | "circle" | "box" | "check" | "cross" | "star" | "heart" | "sparkle".
 "grow": [wide, high]  scales a pushed outline while keeping its foot (e.g. [1.1, 1]).
 
-One example for each tool
+One example per tool
 exact         {"tool":"exact","use":"specks","box":[0,0,900,300]}   dust all over ("specks"), an old print's scratches ("folds"); no box: whole photo
 heal (spot)   {"tool":"heal","path":[[240,180]]}
 heal (cable)  {"tool":"heal","path":[[20,410],[260,390],[520,405]]}
@@ -55,8 +55,7 @@ smudge        {"tool":"smudge","size":18,"soft":6,"amount":0.5,"path":[[300,300]
 select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,100],[260,260],[100,260]]}
 
 Not with strokes
-Blur behind a thing, move it, "like this pair": docs/AUTOMATION.md. A folder, white ground, an exact size: docs/BATCH_TOOLS.md.
-Which photos of a folder are blurred, crooked, dark or cut off: npm run photos:check -- --in DIR
+Blur behind a thing, move it, "like this pair": docs/AUTOMATION.md. A folder, faulty photos, white ground, exact size: docs/BATCH_TOOLS.md.
 
 Which stroke for what
 Stain without a number: heal, area.
