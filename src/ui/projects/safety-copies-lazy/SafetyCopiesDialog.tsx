@@ -35,6 +35,7 @@ function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: ()
   const [failed, setFailed] = useState(false);
   const primary = useRef<HTMLButtonElement>(null);
   const supported = supportsDirectoryPicker();
+  const troubleTitle = uncopied.every(photo => photo.copy === 'unread') ? COPY.notChecked : COPY.notCopied;
   const run = (work: () => Promise<void>) => () => { setFailed(false); void work().catch(() => setFailed(true)); };
   return <Dialog icon={FolderSync} initialFocusRef={primary} onOpenChange={open => { if (!open) onClose(); }} open surfaceWidthClass={DIALOG_WIDTH_MD} title={COPY.title}
     footer={<>
@@ -61,8 +62,8 @@ function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: ()
       {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{COPY.pickFailed}</p> : null}
       {line && mended ? <p className={TEXT} data-safety-copies-mended="true">{COPY.mended}</p> : null}
       {line && uncopied.length > 0 ? <section className="space-y-1.5" data-safety-copies-uncopied="true">
-        <h3 className="text-[12px] text-secondary">{COPY.notCopied}</h3>
-        <DialogChecklist facts={uncopied.map((photo): DialogFact => ({ label: uncopiedText(photo), tone: 'warn' }))} label={COPY.notCopied} />
+        <h3 className="text-[12px] text-secondary">{troubleTitle}</h3>
+        <DialogChecklist facts={uncopied.map((photo): DialogFact => ({ label: uncopiedText(photo), tone: 'warn' }))} label={troubleTitle} />
         {uncopied.some(photo => photo.why === 'unread') ? <p className={TEXT}>{COPY.allowPhotos}</p> : null}
       </section> : null}
       {supported ? <>
