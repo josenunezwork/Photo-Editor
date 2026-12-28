@@ -78,6 +78,8 @@ export interface CatalogueNeedYouProps {
   readonly secondLine?: (reason: NeedYouReasonKind, row: NeedYouSecondLineRow) => ReactNode;
   /** Why the page cannot take a decision right now, or null. */
   readonly waitReason?: string | null;
+  /** This block is for a run before the grid's newest one: its title says so, and lines about the whole project stay with the newest. */
+  readonly earlier?: boolean;
 }
 
 /**
@@ -99,7 +101,7 @@ export interface NeedYouSecondLineRow {
  */
 export function CatalogueNeedYou({
   project, jobId, held, runOrdinal, renderTile, onOpenInAsk, onOpenFullReview, setAside, onPutBack, readyCount, renderThumb, renderGroupExtras,
-  secondLine, waitReason = null,
+  secondLine, waitReason = null, earlier = false,
 }: CatalogueNeedYouProps) {
   const queue = useCatalogueCheckQueue(project, jobId);
   const { entries, lookDefinition } = queue;
@@ -208,7 +210,7 @@ export function CatalogueNeedYou({
     onOpenInAsk(photo.id);
   };
   return <div data-catalogue-need-you={jobId}>
-    <NeedYouRow held={photos} renderTile={renderTile} onFixWithAsk={fixWithAsk}
+    <NeedYouRow held={photos} earlier={earlier} renderTile={renderTile} onFixWithAsk={fixWithAsk}
       onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')}
       applying={choosing !== null} decisionsDisabledReason={decisionsDisabledReason}
       setAside={setAside} onPutBack={onPutBack} onFixSetAsideWithAsk={fixSetAsideWithAsk}
@@ -218,7 +220,7 @@ export function CatalogueNeedYou({
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" disabled={waitReason !== null} title={waitReason ?? undefined} onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
-    <ChoicesFailedLine project={project} />
+    {earlier ? null : <ChoicesFailedLine project={project} />}
     <ObjectModelNeedLine need={modelNeed} />
     {!queue.live && modelNeed.photos === 0 ? <ObjectModelRunLine projectId={project.id} jobId={jobId} held={heldRows} /> : null}
   </div>;

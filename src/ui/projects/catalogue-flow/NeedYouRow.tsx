@@ -53,6 +53,8 @@ export interface NeedYouRowProps<T extends NeedYouPhotoRef = LibraryDocumentRef>
   readonly onFixSetAsideWithAsk?: (firstPhoto: T) => void;
   /** Drawn as "Leave Out" on the set-aside line only when given. */
   readonly onLeaveOutSetAside?: (refs: readonly T[]) => void;
+  /** The photos are from a run before the newest one, and the title says so. */
+  readonly earlier?: boolean;
   /** A seat for other surfaces: extra buttons before a reason's own (before Fix with Ask), and a block under its line. */
   readonly renderGroupExtras?: (group: NeedYouGroup<T>) => { readonly actions?: ReactNode; readonly below?: ReactNode } | null;
 }
@@ -300,7 +302,7 @@ function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, note,
  */
 export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   held, onFixWithAsk, onUseOriginals, onLeaveOut, renderTile, applying = false, decisionsDisabledReason = null, tileRowClassName,
-  renderThumb, readyCount, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras,
+  renderThumb, readyCount, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras, earlier = false,
 }: NeedYouRowProps<T>) {
   const baseId = useId();
   const groups = useMemo(() => groupNeedYouPhotos(held), [held]);
@@ -312,7 +314,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
 
   const headingId = `${baseId}-heading`;
   const setAsideId = `${baseId}-set-aside`;
-  const hint = decisionsDisabledReason !== null ? `${decisionsDisabledReason}.` : readyCount === 0 ? null : COPY.titleHint;
+  const hint = decisionsDisabledReason !== null ? `${decisionsDisabledReason}.` : readyCount === 0 || earlier ? null : COPY.titleHint;
   const lines = needYouUsesLines(groups);
   const { shown, more } = needYouShownGroups(groups, all);
   const toggle = (key: string) => setOpen(current => (current === key ? null : key));
@@ -332,12 +334,12 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
     <section aria-labelledby={held.length > 0 ? headingId : setAsideId} className="mt-2 rounded-panel bg-panel px-3 py-2" data-need-you-row="true">
       {held.length > 0 ? (
         <h2 id={headingId} className="sr-only numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-need-you-heading="true">
-          {COPY.heading(held.length)}
+          {earlier ? COPY.headingEarlier(held.length) : COPY.heading(held.length)}
         </h2>
       ) : null}
       {held.length > 0 ? (
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[12px] leading-5" data-need-you-title="true">
-          <span aria-hidden="true" className="font-medium text-primary">{COPY.title}</span>
+          <span aria-hidden="true" className="font-medium text-primary">{earlier ? COPY.titleEarlier : COPY.title}</span>
           {hint ? <span className="text-secondary">{hint}</span> : null}
         </div>
       ) : null}

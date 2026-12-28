@@ -52,6 +52,9 @@ export const NEED_YOU_COPY = {
   heading: (count: number) => count === 1 ? '1 needs you' : `${countText(count)} need you`,
   /** The visible title of the panel of held photos, and the line beside it; the counted `heading` stays for screen readers. */
   title: 'Needs you',
+  /** Over photos of a look run before the newest one, which keep their reasons and decisions. */
+  titleEarlier: 'Still needs you from an earlier run',
+  headingEarlier: (count: number) => `${count === 1 ? '1 needs you' : `${countText(count)} need you`} from an earlier run`,
   /** Left out when nothing is ready to keep; while a run holds the decisions, why they wait stands here instead. */
   titleHint: 'Decide these now or after you keep the ready ones.',
   fixWithAsk: 'Fix with Ask',
