@@ -89,7 +89,7 @@ const LEAST_VEIL = 0.02, MOST_VEIL = 0.265;
 /** Takes the veil away and lets the brightest things be white again. A photo with nothing near white in it is stretched only so far. */
 function withoutVeil(stats: PhotoStatistics, veil: number, middle = 0): Extract<CreativeAssignmentOperationValueV1, { kind: 'curves' }> {
   // The white balance that follows takes a part of the lamp's brightest channel away again, so white is looked for a little lower.
-  const lightest = stats.coloredVeil && stats.brightColor ? stats.highlightChannel / Math.max(1, ...stats.brightColor) ** Number(process.env.W ?? 0.5) : stats.highlightChannel;
+  const lightest = stats.coloredVeil && stats.brightColor ? stats.highlightChannel / Math.sqrt(Math.max(1, ...stats.brightColor)) : stats.highlightChannel;
   const white = Math.max(0.69, Math.min(1, linear(lightest) / 0.92));
   return { kind: 'curves', blackPermille: Math.round(veil * -1000) || 0, toePermille: Math.round(middle * 0.7), midPermille: middle,
     shoulderPermille: Math.round(middle * 0.6), whitePermille: Math.round((1 - white) * 1000) };
