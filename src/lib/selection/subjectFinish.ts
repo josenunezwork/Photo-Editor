@@ -209,7 +209,7 @@ export async function finishFoundSubject(
 /** A person's outline with the single hairs that stand out from it. */
 async function withHair(alpha: Uint8Array, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
   const photo = small.width === width && small.height === height ? small : await full();
-  return photo?.width === width && photo.height === height ? keepStrands(alpha, photo) : alpha;
+  return photo?.width === width && photo.height === height ? keepStrands(alpha, photo, true) : alpha;
 }
 
 /** An answer with the old backdrop out of its openings and its edge drawn from the photo at its own size; null where that cannot be read. */

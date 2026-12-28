@@ -157,7 +157,7 @@ function dropLoose(covered: Float32Array, kind: Uint8Array, width: number, heigh
  * a mask can hide the photo but not change its colour, so an outline pixel is hidden by as much as brings it nearest to
  * the thing's own colour over the letters, and the ground it still carries drops out.
  */
-export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letters: LinearColor | null, signal: AbortSignal): Promise<Float32Array> {
+export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letters: LinearColor | null, signal: AbortSignal, person = false): Promise<Float32Array> {
   const { width: fullWidth, height: fullHeight, data: full } = photo;
   if (full.length !== mask.length * 4) return mask;
   const reach = Math.max(3, Math.min(24, Math.round(Math.max(fullWidth, fullHeight) * REACH)));
@@ -314,7 +314,7 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
   // Single hairs, told on the whole photo: how fine a hair is goes by its size.
   const drawn = new Uint8Array(mask.length);
   for (let y = 0, i = 0; y < height; y += 1) for (let x = 0, to = (y + top) * fullWidth + left; x < width; x += 1, i += 1, to += 1) drawn[to] = Math.round(covered[i]! * 255);
-  const hair = keepStrands(drawn, photo);
+  const hair = keepStrands(drawn, photo, person);
   if (hair !== drawn) for (let y = 0, i = 0; y < height; y += 1) for (let x = 0, to = (y + top) * fullWidth + left; x < width; x += 1, i += 1, to += 1) if (hair[to] !== drawn[to]) covered[i] = hair[to]! / 255;
   await breathe();
 

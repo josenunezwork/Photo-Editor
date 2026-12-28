@@ -14,7 +14,7 @@ const GROUND = 0, OPEN = 1, THING = 2;
 /** The most pixels that are worked on: a larger photo is read at a half or a third of its size, and the lines of color are carried up. */
 const MOST_PIXELS = 4_500_000;
 /** The open band's least width in pixels, its most and the side of a cell as shares of the photo's longer side. */
-const LEAST = 3, MOST = 0.026, CELL = 0.004;
+const INWARD = 1, LEAST = 3, MOST = 0.026, CELL = 0.004;
 /**
  * What makes a stretch of the rim hair, tried on drawn hair, fur, feathers and wool and on 31 products, none of which may change.
  * The ground: unrest in levels up to which it is `calm` and from which nothing is read (`restless`), the difference to the
@@ -24,6 +24,12 @@ const LEAST = 3, MOST = 0.026, CELL = 0.004;
  * to at its ends, `wide` and `smooth` how it is widened and evened out.
  */
 const GATE = { calm: 9, restless: 12, near: 60, apart: 85, ridge: 0.16, few: 0.4, many: 0.8, least: 7, loose: 0.4, strays: 0.3, alike: 0.05, dark: 42, smooth: 2, wide: 0.6, over: 1.5 };
+/**
+ * What tells hair where that is known to be: `person`, a face was seen; `mask`, the cut-out itself holds strands by now. Gaps
+ * between strands count as well there, which a basket or a knitted shoe has too, and the ground may be darker and less calm.
+ */
+type Sign = 'photo' | 'person' | 'mask';
+const KNOWN = { hairy: 0.39, ...GATE, calm: 15, restless: 24, near: 45, apart: 70, few: 1.2, many: 3, strays: 0.6, alike: 0.12, dark: 10 };
 /** The solver: `prior` is the weight of each pixel's own first guess, `steps` those of the coarse, middle and full size; `crisp` and `marks` clear what is hardly there, `smooth` and `edge` hold the strands' own color together. */
 const SOLVE = { epsilon: 2e-6, prior: 0.2, steps: [60, 16, 6], tile: 1024, overlap: 48, slack: 2e-4, off: 0.12, far: 0.0004, clear: 0.25, floor: 0.15, crisp: 0.04, joined: 0.08, marks: 0.02, smooth: 5e-3, edge: 0.1 };
 
@@ -104,10 +110,11 @@ function partOf(kept: Uint8Array, { data, height, long: whole, width }: Photo): 
 }
 
 /** Where strands stand in front of a calm ground of another color; null where they do nowhere. */
-function findRim(mask: Uint8Array, photo: Photo): Rim | null {
+function findRim(mask: Uint8Array, photo: Photo, sign: Sign): Rim | null {
   const part = partOf(mask, photo);
   if (!part) return null;
-  const { data, h, kept, long, w } = part, n = w * h, most = Math.min(250, Math.round(long * MOST)), least = leastBand(long), cell = Math.max(6, Math.round(long * CELL)), solid = new Uint8Array(n);
+  if (sign === 'mask' && !holdsStrands(part)) return null;
+  const known = sign !== 'photo', gate = known ? KNOWN : GATE, { data, h, kept, long, w } = part, n = w * h, most = Math.min(250, Math.round(long * MOST)), least = leastBand(long), cell = Math.max(6, Math.round(long * CELL)), solid = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) {
     if (kept[i]! >= 128) solid[i] = 1;
     // A see-through pixel has no ground of its own to tell from.
@@ -143,16 +150,17 @@ function findRim(mask: Uint8Array, photo: Photo): Rim | null {
   const r = Math.max(3, Math.round(long * 0.0016)), may = new Uint8Array(gw * gh), round = Math.max(1, Math.round(around / 3));
   // Every thing has shadows: before a nearly black ground no color tells the two apart.
   for (let c = 0; c < may.length; c += 1) {
-    const g = c * 5; if (!ground[g] || !thing[g] || ground[g]! < first[g]! * (1 - GATE.strays)) continue;
+    const g = c * 5; if (!ground[g] || !thing[g] || ground[g]! < first[g]! * (1 - gate.strays)) continue;
     const between = Math.hypot(thing[g + 1]! - ground[g + 1]!, thing[g + 2]! - ground[g + 2]!, thing[g + 3]! - ground[g + 3]!);
-    may[c] = Math.round(255 * (1 - ramp(ground[g + 4]!, GATE.calm, GATE.restless)) * ramp(between, GATE.near, GATE.apart) * ramp(Math.max(ground[g + 1]!, ground[g + 2]!, ground[g + 3]!), GATE.dark, GATE.dark * 1.6));
+    may[c] = Math.round(255 * (1 - ramp(ground[g + 4]!, gate.calm, gate.restless)) * ramp(between, gate.near, gate.apart) * ramp(Math.max(ground[g + 1]!, ground[g + 2]!, ground[g + 3]!), gate.dark, gate.dark * 1.6));
   }
   if (may.every((v) => v === 0)) return null;
   // The line drawn so far often runs outside the hair, with the ground between the strands taken along: the rim is where the
   // thing is whole. What has the ground's color and is joined to the outside goes, and then what is thin.
   const core = solid.slice(), queue: number[] = [], isGround = (i: number, c: number) => {
     const g = c * 5; if (!may[c]) return false;
-    return Math.hypot(data[i * 4]! - ground[g + 1]!, data[i * 4 + 1]! - ground[g + 2]!, data[i * 4 + 2]! - ground[g + 3]!) < 2 * ground[g + 4]! + 12;
+    const most = 2 * ground[g + 4]! + 12;
+    return Math.hypot(data[i * 4]! - ground[g + 1]!, data[i * 4 + 1]! - ground[g + 2]!, data[i * 4 + 2]! - ground[g + 3]!) < (known ? Math.min(most, 0.4 * Math.hypot(thing[g + 1]! - ground[g + 1]!, thing[g + 2]! - ground[g + 2]!, thing[g + 3]! - ground[g + 3]!)) : most);
   };
   for (let i = 0; i < n; i += 1) if (inside[i] === 1) queue.push(i);
   for (let k = 0; k < queue.length; k += 1) {
@@ -176,7 +184,7 @@ function findRim(mask: Uint8Array, photo: Photo): Rim | null {
     if (Math.hypot(data[i * 4]! - ground[g + 1]!, data[i * 4 + 1]! - ground[g + 2]!, data[i * 4 + 2]! - ground[g + 3]!) < 2 * ground[g + 4]! + 10) alike[c * 2 + 1]! += 1;
   }
   const twins = summed(alike, 2, gw, gh, around);
-  for (let c = 0; c < may.length; c += 1) if (twins[c * 2]) may[c] = Math.round(may[c]! * (1 - ramp(twins[c * 2 + 1]! / twins[c * 2]!, GATE.alike, GATE.alike * 2)));
+  for (let c = 0; c < may.length; c += 1) if (twins[c * 2]) may[c] = Math.round(may[c]! * (1 - ramp(twins[c * 2 + 1]! / twins[c * 2]!, gate.alike, gate.alike * 2)));
   // Which way the rim faces, per cell.
   const full = new Float32Array(gw * gh);
   for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (solid[y * w + x]) full[Math.floor(y / cell) * gw + Math.floor(x / cell)]! += 1;
@@ -221,7 +229,27 @@ function findRim(mask: Uint8Array, photo: Photo): Rim | null {
     loose[c] = may[c]! / 255 * ramp(strands / told[c * 3]!, GATE.few * GATE.loose, GATE.many * GATE.loose) * ramp(strands / r, GATE.least * GATE.loose, GATE.least * 2 * GATE.loose);
     if (much[c]! > 0) found = true;
   }
-  if (!found || !keepHairy(much, each, signs, gw, gh, r, Math.ceil(long * 0.05 / cell))) return null;
+  if (known) {
+    // Strands and the gaps between them, on both sides of the rim.
+    const lines = new Float32Array(gw * gh * 2);
+    for (let y = r * 2; y < h - r * 2; y += 1) for (let x = r * 2; x < w - r * 2; x += 1) {
+      const i = y * w + x, c = Math.floor(y / cell) * gw + Math.floor(x / cell), g = c * 5;
+      if (solid[i] && inside[i] === 1) lines[c * 2]! += 1;
+      if (!may[c] || !wide[g] || (solid[i] ? inside[i]! > most : outside[i]! > most)) continue;
+      const gr = ground[g + 1]!, gg = ground[g + 2]!, gb = ground[g + 3]!, dr = wide[g + 1]! - gr, dg = wide[g + 2]! - gg, db = wide[g + 3]! - gb, o = 1 / Math.max(900, dr * dr + dg * dg + db * db);
+      const on = sign === 'mask' ? (p: number) => kept[p]! / 255 : (p: number) => ((data[p * 4]! - gr) * dr + (data[p * 4 + 1]! - gg) * dg + (data[p * 4 + 2]! - gb) * db) * o;
+      const own = on(i), rise = sign === 'mask' ? GATE.ridge : Math.max(GATE.ridge, 1.5 * ground[g + 4]! * Math.sqrt(o));
+      if (own > GATE.over) continue;
+      for (const [d] of ways) {
+        const a = on(i - d), b = on(i + d);
+        if (own - Math.max(a, b) <= rise && (own > 0.75 || Math.min(a, b) - own <= rise)) continue;
+        lines[c * 2 + 1]! += 1; break;
+      }
+    }
+    const told = summed(lines, 2, gw, gh, round); found = false;
+    for (let c = 0; c < much.length; c += 1) if (may[c] && told[c * 2]! > 0) { much[c] = may[c]! / 255 * ramp(told[c * 2 + 1]! / told[c * 2]!, KNOWN.few, KNOWN.many) * ramp(told[c * 2 + 1]! / r, GATE.least, GATE.least * 2); loose[c] = much[c]!; if (much[c]! > 0) found = true; }
+  }
+  if (!found || (!known && !keepHairy(much, each, signs, gw, gh, r, Math.ceil(long * 0.05 / cell)))) return null;
   // A stretch of hair ends where the last strands do.
   for (let c = 0, at = Array.from(much.keys()).filter((o) => much[o]! > 0); c < at.length; c += 1) {
     const o = at[c]!, x = o % gw, y = (o - x) / gw; much[o] = loose[o]!;
@@ -236,6 +264,23 @@ function findRim(mask: Uint8Array, photo: Photo): Rim | null {
   const soft = summed(much, 1, gw, gh, GATE.smooth), side = (GATE.smooth * 2 + 1) ** 2;
   for (let c = 0; c < much.length; c += 1) much[c] = may[c] ? soft[c]! / side : 0;
   return { ...part, cell, gw, gh, ground, thing, inside, outside, much: summed(much, 1, gw, gh, 1).map((v) => clamp(v / 9 * 1.15)) };
+}
+
+/** Whether a cut-out is hair or fur on the whole, by its shares alone: half-covered strands and gaps to the length of its rim. Of the products the most, berries on a plate, has 0.37. */
+function holdsStrands({ h, kept, long, w }: Pick<Rim, 'h' | 'kept' | 'long' | 'w'>): boolean {
+  const r = Math.max(3, Math.round(long * 0.0016)), half = (v: number) => v > 25 && v < 230;
+  let rim = 0, strands = 0;
+  for (let y = r * 2; y < h - r * 2; y += 1) for (let x = r * 2, i = y * w + x; x < w - r * 2; x += 1, i += 1) {
+    const v = kept[i]!;
+    if (v >= 128 && (kept[i - 1]! < 128 || kept[i + 1]! < 128 || kept[i - w]! < 128 || kept[i + w]! < 128)) rim += 1;
+    for (const d of [r, r * w, r * w + r, r * w - r]) {
+      const a = kept[i - d]!, b = kept[i + d]!, most = Math.max(a, b);
+      if (v - most <= 40 && Math.min(a, b) - v <= 40) continue;
+      if (half(v) || half(most)) strands += 1;
+      break;
+    }
+  }
+  return strands > KNOWN.hairy * r * rim;
 }
 
 /** Shuts every stretch that holds no hair: that has several strands, a notch or a cord one or two. Small stretches of two or more count together with their neighbors, and one strand opens beside hair. False when none is left. */
@@ -279,7 +324,7 @@ function zonesOf(rim: Rim): Uint8Array {
     if (!says && ground[g] && thing[g]) {
       const r = data[i * 4]!, gr = data[i * 4 + 1]!, b = data[i * 4 + 2]!;
       const toGround = Math.hypot(r - ground[g + 1]!, gr - ground[g + 2]!, b - ground[g + 3]!), toThing = Math.hypot(r - thing[g + 1]!, gr - thing[g + 2]!, b - thing[g + 3]!);
-      says = out ? toGround > 2.6 * ground[g + 4]! + 10 && toThing < toGround * 1.6 : toGround < 1.6 * ground[g + 4]! + 8 && toThing > 2 * toGround;
+      says = out ? toGround > 2.6 * ground[g + 4]! + 10 && toThing < toGround * 1.6 : toThing > INWARD * toGround;
     }
     if (says) counts[(c * 2 + (out ? 0 : 1)) * wide + d]! += 1;
   }
@@ -446,8 +491,8 @@ function solved({ by, data, h, w }: Rim, zone: Uint8Array, prior: Float32Array, 
 }
 
 /** A cut-out's mask, 0 to 255, with its single strands; the same mask where it has none that can be told. */
-export function keepStrands(mask: Uint8Array, photo: Photo): Uint8Array {
-  const rim = findRim(mask, photo);
+export function keepStrands(mask: Uint8Array, photo: Photo, person = false): Uint8Array {
+  const rim = findRim(mask, photo, person ? 'person' : 'photo');
   if (!rim) return mask;
   const { by, h, left, much, top, w } = rim, { data, width } = photo, zone = zonesOf(rim), { share: prior, trust } = readShares(rim, zone), { lines, share } = solved(rim, zone, prior, trust), out = mask.slice();
   const joined = joinedTo(zone, share, w, h), off = (1 - 1 / by) / 2;
@@ -527,7 +572,7 @@ export interface StrandColors { readonly at: Int32Array; readonly rgb: Float32Ar
  * Foreground Estimation", 2020). Null where there are no strands that can be told.
  */
 export function strandColors(kept: Uint8Array, photo: Photo): StrandColors | null {
-  const rim = findRim(kept, photo);
+  const rim = findRim(kept, photo, 'mask') ?? findRim(kept, photo, 'photo');
   if (!rim) return null;
   const { by, data, h, left, much, top, w } = rim, { width } = photo, small = rim.kept, both = new Float32Array(w * h * 6), done = new Uint8Array(w * h);
   const near = summed(much, 1, rim.gw, rim.gh, 1), soft = (i: number) => small[i]! > 0 && small[i]! < 255 && near[Math.floor(Math.floor(i / w) / rim.cell) * rim.gw + Math.floor(i % w / rim.cell)]! > 1e-6;
