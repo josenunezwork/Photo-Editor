@@ -8,6 +8,7 @@ import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
+import { addCanvasKeyListener } from '../canvasKeyListener';
 import { RECOVER_DETAIL_COPY as COPY } from './recoverDetailCopy';
 import {
   commitRecoverDetailPixels,
@@ -127,9 +128,7 @@ export async function repeatRecoverDetail(
     event.preventDefault();
     cancelByUser();
   };
-  if (typeof window !== 'undefined') {
-    window.addEventListener('keydown', onKeyDown, true);
-  }
+  const removeKeyListener = typeof window === 'undefined' ? null : addCanvasKeyListener(window, 'keydown', onKeyDown, { capture: true });
   setRecoverDetailRepeating({ cancel: cancelByUser });
 
   try {
@@ -209,9 +208,7 @@ export async function repeatRecoverDetail(
     return true;
   } finally {
     unsubscribe();
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('keydown', onKeyDown, true);
-    }
+    removeKeyListener?.();
     engine?.dispose();
     if (activeRepeat === stop) {
       activeRepeat = null;
