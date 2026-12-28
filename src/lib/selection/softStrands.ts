@@ -36,7 +36,8 @@ const KNOWN = { hairy: 0.39, ...GATE, calm: 15, restless: 24, near: 85, apart: 1
 /**
  * How deep the open band goes. `far`: where hair is known, a long one ends up to so many times further out, but only before a
  * ground of at most so much unrest (`even`, `uneven`). Inward, what has the ground's color to within `same` times its unrest and
- * `slack` levels is a gap at any depth, and haze that lies nearer to the ground than to the thing one as deep as `haze`, a share of the band.
+ * `slack` levels is a gap at any depth, and haze that lies nearer to the ground than to the thing one as deep as `haze`, a share of the band. Where no hair
+ * is known `haze` is for a cut-out that holds strands already: a tan basket before a cream wall has such straws all along its rim.
  */
 const DEPTH = { far: 3, even: 7, uneven: 11, same: 1.6, slack: 8, haze: 0.6, known: 0.15 };
 /** A wide, even patch that the line before called ground: its half side in strands' widths, how far out it begins, the share from which it is no patch, and how much the line before weighs. */
@@ -295,7 +296,7 @@ function findRim(mask: Uint8Array, photo: Photo, sign: Sign, hair: HairMap | nul
   // Evened out, so that one way passes into the other unseen. Where a person's ground is only half to be trusted, it goes half the way: a glint on a hair is no gap.
   const soft = summed(much, 1, gw, gh, GATE.smooth), side = (GATE.smooth * 2 + 1) ** 2;
   for (let c = 0; c < much.length; c += 1) much[c] = may[c] ? soft[c]! / side * (hairy ? may[c]! / 255 : 1) : 0;
-  return { ...part, known, most, haze: long * MOST * (known ? DEPTH.known : DEPTH.haze), cell, gw, gh, ground, thing, inside, outside, much: summed(much, 1, gw, gh, 1).map((v) => clamp(v / 9 * 1.15)) };
+  return { ...part, known, most, haze: long * MOST * (known ? DEPTH.known : holdsStrands(part) ? DEPTH.haze : 0), cell, gw, gh, ground, thing, inside, outside, much: summed(much, 1, gw, gh, 1).map((v) => clamp(v / 9 * 1.15)) };
 }
 
 /** Whether a cut-out is hair or fur on the whole, by its shares alone: half-covered strands and gaps to the length of its rim. Of the products the most, berries on a plate, has 0.37. */

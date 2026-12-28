@@ -47,6 +47,19 @@ describe('single hairs at the edge of a cut-out', () => {
     expect(keepStrands(mask, photo, map(0))).toBe(mask);
   });
 
+  it('bites no pale straw out of a woven rim that no model called hair', () => {
+    const { mask, photo } = drawn(110), straw: number[] = [];
+    for (let i = 0; i < mask.length; i += 1) {
+      const x = i % SIDE - 320, y = Math.floor(i / SIDE) - 320, deep = 170 - Math.hypot(x, y);
+      if (deep < 5 || deep > 9 || Math.floor((Math.atan2(y, x) + Math.PI) * 20) % 2 === 1) continue;
+      straw.push(i);
+      for (let c = 0; c < 3; c += 1) photo.data[i * 4 + c] = Math.round(DARK[c]! * 0.4 + WALL[c]! * 0.6);
+    }
+    const kept = keepStrands(mask, photo);
+    expect(kept).not.toBe(mask);
+    expect(straw.filter((i) => kept[i]! < 200).length).toBeLessThan(straw.length * 0.02);
+  });
+
   it('leaves a thing without hair as it is', () => {
     const { mask, photo } = drawn(0);
     expect(keepStrands(mask, photo)).toBe(mask);
