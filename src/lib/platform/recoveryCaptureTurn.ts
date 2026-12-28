@@ -13,25 +13,25 @@ export function createRecoveryCaptureTurn({ reads, isCurrent, isStillWanted, onP
   reads: number;
   isCurrent?: () => boolean;
   isStillWanted?: () => boolean;
-  onPixelsRead?: (whole: boolean) => void;
+  onPixelsRead?: () => void;
 }): RecoveryCaptureTurn {
   let left = reads;
   let released = false;
   let isSteady = (): boolean => true;
-  const release = (whole = false): void => {
+  const release = (): void => {
     if (released) return;
     released = true;
-    onPixelsRead?.(whole);
+    onPixelsRead?.();
   };
   const noteRead = (count = 1): void => {
     left -= count;
-    if (left <= 0) release(true);
+    if (left <= 0) release();
   };
   noteRead(0);
   return {
     goesOn: () => (left > 0 ? isSteady() && (isCurrent?.() ?? true) : isStillWanted?.() ?? true),
     beginLayer: (pixels) => { const begun = pixels(); isSteady = () => pixels() === begun; },
     noteRead,
-    release: () => { release(); },
+    release,
   };
 }

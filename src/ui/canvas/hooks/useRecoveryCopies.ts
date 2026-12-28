@@ -31,8 +31,9 @@ interface RecoveryCopyPorts {
   readonly lastViewportActivityAtRef: { readonly current: number };
   readonly syncLiveDocumentTab: (tabId: string) => void;
   readonly refreshPagedTabBytes: () => Promise<void>;
-  /** All of this photo is read and its copy may land: whatever the context would resume from must not be older than it. */
-  readonly onWrite: (document: Document) => void;
+  /** A copy of this photo is about to land: whatever a lost context would resume from must not be older than it. */
+  readonly beforeLanding: (document: Document) => void;
+  readonly afterLanding: (landed: boolean) => void;
   readonly onTabsSaved: (tabIds: string[]) => void;
   readonly showToast: ShowNotification;
 }
@@ -69,7 +70,13 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
           onTabSaved: (tabId) => { saved.push(tabId); },
           onTabStored: (tabId) => { stored.add(tabId); },
           mustGiveWay: () => tabTransitionRef.current,
-          onWrite: port.onWrite,
+          // On another renderer the session has come back, perhaps from before this copy, and goes on from there. While none has, the copy is all there is.
+          beforeLanding: (document) => {
+            if (port.rendererIsWhole() && compositorRef.current !== compositor) return false;
+            port.beforeLanding(document);
+            return true;
+          },
+          afterLanding: port.afterLanding,
           isBeingEdited: (tabId) => tabId === activeDocumentTabIdRef.current && port.editIsHeld(),
           takePicture: async (tab, document) => (await import('@/ui/canvas/snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, document),
           prepareDocument: async (document) => {

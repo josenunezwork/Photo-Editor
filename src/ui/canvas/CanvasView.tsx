@@ -1037,6 +1037,8 @@ export function CanvasView() {
     activeTabId: string;
     savedSelections: unknown;
   } | null>(null);
+  /** The checkpoint above while a newer copy lands; back in its place if the copy is refused. */
+  const setAsideCheckpointRef = useRef<typeof resourceCheckpointRef.current>(null);
   const contextRestoreNoticeRef = useRef<((message: string, policy?: NotificationPolicy) => void) | null>(null);
   const maskViewOpen = useMaskViewStore((state) => state.mode !== null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
@@ -4810,7 +4812,17 @@ export function CanvasView() {
     viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
     editIsHeld: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
     // A session resumed from an older checkpoint would overwrite the copy, or clear it. Without one a reload brings the copy back.
-    onWrite: (document) => { if (!resourceCheckpointRef.current?.tabs.some((tab) => tab.session?.document === document)) resourceCheckpointRef.current = null; },
+    beforeLanding: (document) => {
+      const held = resourceCheckpointRef.current;
+      if (!held || held.tabs.some((tab) => tab.session?.document === document)) return;
+      setAsideCheckpointRef.current = held;
+      resourceCheckpointRef.current = null;
+    },
+    // Refused after all (the disk is full): the older session is still the best there is.
+    afterLanding: (landed) => {
+      if (!landed) resourceCheckpointRef.current ??= setAsideCheckpointRef.current;
+      setAsideCheckpointRef.current = null;
+    },
     onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
   });
   photoComesBackRef.current = comesBack;
@@ -4905,7 +4917,7 @@ export function CanvasView() {
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             // The last checkpoint stays restorable until this capture is about to rewrite its pixel arrays.
-            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, () => { resourceCheckpointRef.current = null; })
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, () => { resourceCheckpointRef.current = null; setAsideCheckpointRef.current = null; })
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (captureStillCurrent()) {

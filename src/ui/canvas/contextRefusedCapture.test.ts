@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -37,7 +37,7 @@ function mountAutosave() {
   let held = null as { signature: string } | null;
   const dropped = { tell: () => {} };
   const checkpointRef = { get current() { return held; }, set current(next) { if (held && !next) dropped.tell(); held = next; } };
-  const gpu = { capture: () => Promise.resolve({}) as Promise<unknown>, lost: false, strokeActive: false };
+  const gpu = { capture: (_onRewrite: () => void) => Promise.resolve({}) as Promise<unknown>, lost: false, strokeActive: false };
   const paint = { shade: 200, state: '1:2x2:0:1' };
   const newCompositor = () => ({
     readLayerPixelsSrgbAsync: async () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(paint.shade) }), readMaskPixelsSrgbAsync: async () => null,
@@ -45,7 +45,7 @@ function mountAutosave() {
     maskIsGone: () => false, reinstallMask: () => {}, maskGeometryToken: () => '0',
     isContextLost: () => gpu.lost,
     resources: { pagedResourceSignature: () => '', isLayerResourcePaged: () => false },
-    captureResidentResourceSnapshotAsync: () => gpu.capture(),
+    captureResidentResourceSnapshotAsync: (_bytes: number, _signal: AbortSignal, onRewrite: () => void) => gpu.capture(onRewrite),
   });
   const syncTab = () => {
     const session = store().captureDocumentSession()!;
@@ -53,7 +53,7 @@ function mountAutosave() {
   };
   const haltedRef = { current: false };
   const scope = {
-    compositorRef: { current: newCompositor() }, documentTabsRef: tabsRef, resourceCheckpointRef: checkpointRef,
+    compositorRef: { current: newCompositor() }, documentTabsRef: tabsRef, resourceCheckpointRef: checkpointRef, setAsideCheckpointRef: { current: null },
     renderHaltedRef: haltedRef, contextRestorePendingRef: { current: false }, tabTransitionRef: { current: false }, activeDocumentTabIdRef: { current: TAB },
     useEditorStore, useDocumentTabsStore, contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextRestoreStoreBusy,
     resourceCheckpointSignature, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES: 1,
@@ -211,7 +211,7 @@ it('a new renderer that counts to the same pixel state as the lost one does not 
   expect((await loadTiledRecoveryPixels((await loadTiledRecoverySnapshot(session))!, source))!.data[0]).toBe(90);
 });
 
-it('the display lost while a fully read copy is still being stored: the older session does not come back under it', async () => {
+it('the display lost while a copy lands: the older session does not come back under it', async () => {
   const canvas = mountAutosave();
   await canvas.firstAutosave();
   store().addLayer();
@@ -223,4 +223,62 @@ it('the display lost while a fully read copy is still being stored: the older se
   expect(canvas.loseDisplay()).toBe('none');
   await copy;
   expect(await storedLayers()).toBe(2);
+});
+
+const room = (free: number, asked = () => {}) => vi.stubGlobal('navigator', { storage: { estimate: async () => { asked(); return { usage: 1e9, quota: 1e9 + free }; } } });
+
+it('a copy that finds no room leaves the older session to resume from, also when the display is lost before the refusal', async () => {
+  const canvas = mountAutosave();
+  await canvas.firstAutosave();
+  store().addLayer();
+  room(0);
+  await canvas.copyOnly();
+  expect(await storedLayers()).toBeNull();
+  expect(canvas.checkpoint()).not.toBeNull();
+  let resumed = '';
+  room(0, () => { resumed ||= canvas.loseDisplay(); });
+  await canvas.copyOnly();
+  expect([resumed, layerCount(), await storedLayers()]).toEqual(['checkpoint', 1, null]);
+});
+
+/** The browser refuses the last write, of the record, though there seemed to be room. */
+const refuseRecord = (refused = () => {}) => {
+  const put = IDBObjectStore.prototype.put;
+  return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...given: Parameters<typeof put>) {
+    if (this.name !== 'documents') return put.apply(this, given);
+    refused();
+    throw new DOMException('No room.', 'QuotaExceededError');
+  });
+};
+
+it('a copy refused at its very end puts the older session back, unless a new checkpoint has begun to rewrite it', async () => {
+  const canvas = mountAutosave();
+  await canvas.firstAutosave();
+  store().addLayer();
+  const first = refuseRecord(() => { expect(canvas.checkpoint()).toBeNull(); });
+  await canvas.copyOnly();
+  expect(first).toHaveBeenCalled();
+  first.mockRestore();
+  expect(await storedLayers()).toBeNull();
+  expect(canvas.checkpoint()).not.toBeNull();
+
+  canvas.gpu.capture = (onRewrite) => { onRewrite(); store().addLayer(); canvas.syncTab(); return Promise.reject(new Error('Resource map changed during async checkpoint capture.')); };
+  let autosave = null as Promise<unknown> | null;
+  const second = refuseRecord(() => { autosave ??= canvas.autosave(); });
+  await canvas.copyOnly();
+  await autosave;
+  second.mockRestore();
+  expect(canvas.checkpoint()).toBeNull();
+});
+
+it('a copy that was read before the older session came back does not land over what is done since', async () => {
+  const canvas = mountAutosave();
+  await canvas.firstAutosave();
+  store().addLayer();
+  let resumed = '';
+  room(1e9, () => { resumed ||= canvas.loseDisplay(); });
+  await canvas.copyOnly();
+  expect([resumed, layerCount(), store().dirty, await storedLayers()]).toEqual(['checkpoint', 1, true, null]);
+  await canvas.copyOnly();
+  expect(await storedLayers()).toBe(1);
 });

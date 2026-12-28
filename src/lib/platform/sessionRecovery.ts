@@ -312,8 +312,10 @@ export interface SaveTiledRecoverySessionOptions {
   isStillWanted?: () => boolean;
   /** Asked before each layer but the first: false ends the capture there, and the next one goes on from what this one read. */
   mayReadNextLayer?: () => boolean;
-  /** Called once, when this write needs the renderer no more: every pixel is read (`whole`: from then on it lands even if the display is lost), or the capture ended early. */
-  onPixelsRead?: (whole: boolean) => void;
+  /** Called once, when this write needs the renderer no more: every pixel is read, or the capture ended early. */
+  onPixelsRead?: () => void;
+  /** The last question: there was room for every pixel and they are stored, only the small record that names them is not. False ends the write. */
+  mayLand?: () => boolean;
   readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   /** Optional regional RGBA8 readback for dirty 512×512 tiles of large layers (>= 4 MP). */
   readLayerPixelsRegion?: (
@@ -792,6 +794,7 @@ async function runTiledRecoverySave({
   isStillWanted = isCurrent,
   mayReadNextLayer,
   onPixelsRead,
+  mayLand,
   readLayerPixels,
   readLayerPixelsRegion,
   readLayerDeepPixels,
@@ -977,7 +980,7 @@ async function runTiledRecoverySave({
           writtenBytes += batchResult.writtenBytes;
         }
 
-        if (isStillWanted && !isStillWanted()) {
+        if ((isStillWanted && !isStillWanted()) || mayLand?.() === false) {
           return {
             ...emptySaveResult('superseded'),
             estimatedBytes,

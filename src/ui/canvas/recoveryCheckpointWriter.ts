@@ -35,8 +35,10 @@ type Pixels = Pick<
   readonly onTabSaved?: (tabId: string) => void;
   /** A copy landed, perhaps of a moment before the photo's latest change. */
   readonly onTabStored?: (tabId: string) => void;
-  /** All of this photo is read, so its copy may land whatever happens to the display. */
-  readonly onWrite?: (document: Document) => void;
+  /** Its pixels are stored and its copy is about to land. False when an older session has come back meanwhile: that one would replace it. */
+  readonly beforeLanding?: (document: Document) => boolean;
+  /** Said after every try, whether or not it came as far as `beforeLanding`. */
+  readonly afterLanding?: (landed: boolean) => void;
   /** The tab's photo as a small stored picture; asked for once its pixels are safely written. */
   readonly takePicture?: (tab: DocumentTabSession, document: Document) => Promise<string | null>;
   /** True once a person goes to another photo, who then waits for the renderer: the write lets it go after the layer it reads, and goes on later. */
@@ -104,7 +106,7 @@ function isQuotaError(error: unknown): boolean {
 }
 
 /** A tab is protected only while its document, saved selections and project link still match the stored write. */
-async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { isBeingEdited, masks, mustGiveWay, onLostMasks, onTabSaved: _onTabSaved, onTabStored, onWrite, takePicture, ...pixels }: Pixels) {
+async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { afterLanding, beforeLanding, isBeingEdited, masks, mustGiveWay, onLostMasks, onTabSaved: _onTabSaved, onTabStored, takePicture, ...pixels }: Pixels) {
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
   if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
@@ -138,7 +140,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { isB
   if (held) return settled(held.status);
   const { prepareDocument, releaseDocument, ...reads } = pixels;
   for (let tries = 0; ; tries += 1) {
-    let gaveWay = false;
+    let gaveWay = false, landed = false;
     let release = null as Promise<void> | null;
     // A failed resource release remains charged to the next visit.
     const letGo = () => (release ??= Promise.resolve(releaseDocument?.(document)).catch(() => undefined));
@@ -148,9 +150,10 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { isB
       if (current()) onLostMasks(stored);
       const result = await saveTiledRecoverySession({
         document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: () => current() && !isBeingEdited?.(tab.id), isStillWanted, tabId: tab.id,
-        mayReadNextLayer: () => !(gaveWay ||= mustGiveWay?.() === true), onPixelsRead: (whole) => { if (whole) onWrite?.(document); void letGo(); },
+        mayReadNextLayer: () => !(gaveWay ||= mustGiveWay?.() === true), onPixelsRead: () => { void letGo(); }, mayLand: () => beforeLanding?.(document) ?? true,
         viewport: viewportToSave(session), projectLink, ...storedAdjustmentAreas(stored.document), ...reads,
       });
+      landed = result.status === 'saved' || result.status === 'unchanged';
       if (result.status === 'superseded' && gaveWay && current() && tries < MOST_TRIES) continue;
       // Not waited for: the copy is whole without it.
       if (result.status === 'saved') void takePicture?.(tab, document).then(picture => picture && current() ? keepRecoveryPicture(tab.id, document, picture) : undefined).catch(() => undefined);
@@ -158,7 +161,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { isB
     } catch (error) {
       if (current() && !(error instanceof RecoveryCopyWaits)) reportAutosaveOutcome(tab.id, isQuotaError(error) ? 'quota' : 'failed', document.name);
       return { tab, saved: false, current };
-    } finally { await letGo(); }
+    } finally { afterLanding?.(landed); await letGo(); }
   }
 }
 
