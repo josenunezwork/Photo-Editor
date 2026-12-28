@@ -1,7 +1,7 @@
 interface Photo { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
 
-/** The grid outlines are found on: one of its cells is the size of the steps an enlarged outline has. */
-const FOUND_ON = 768;
+/** The longer side of the grids outlines are drawn on: the finder's, and the copy a person looks at. A cell is as large as the steps of an enlarged outline. */
+export const FOUND_ON = 768, SHOWN_ON = 1536;
 /** Points of an outline lie this many pixels apart, and places across it are read this far apart. */
 const APART = 2, FINE = 0.5;
 /** An outline this much smaller than the largest, or an opening, is not walked. */
@@ -15,7 +15,7 @@ const SPEAKS_FOR = 0.5;
 /** What half a pixel of plain ground taken in, or of plain product given up, costs against a clear edge's 1. */
 const SIDES = 0.06;
 /** The most of a thin part's width that one side of it gives up. */
-const THIN = 0.25;
+const THIN = 0.12;
 /** Difference in Lab over three pixels from which the photo has an edge of its own. */
 const CLEAR = 7;
 
@@ -110,7 +110,7 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   // How thick the thing is there, in half pixels: a slit no wider than a step of the grid does not end it.
   const thick = Float32Array.from(x, (_, i) => {
     let last = 0;
-    for (let d = 2; d <= deep * 2 && d - last <= 2 * cell / FINE; d++) {
+    for (let d = 2; d <= deep * 4 && d - last <= 2 * cell / FINE; d++) {
       const u = Math.floor(px[i]! - nx[i]! * d * FINE), v = Math.floor(py[i]! - ny[i]! * d * FINE);
       if (u >= 0 && v >= 0 && u < photo.width && v < photo.height && mask[v * photo.width + u]! >= 128) last = d;
     }
@@ -139,7 +139,7 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   // A step too faint to be an edge hardly counts: there the line runs smoothly along the old outline.
   const pull = (v: number) => v < CLEAR ? v * v / CLEAR : v;
   const cost = (i: number, j: number) => -Math.min(1.5, pull(step[i * m + j]!) / usual) + 0.1 * ((j - mid) / mid) ** 2 + SIDES * against[i * m + j]!
-    + (thick[i]! < deep * 2 && was[i]! - j > thick[i]! * THIN ? 9 : 0);
+    + (thick[i]! < deep * 4 && was[i]! - j > thick[i]! * THIN ? 9 : 0);
   // Walked twice round, so that the end meets the beginning.
   const came = new Int8Array(2 * n * m);
   let before = new Float32Array(m), now = new Float32Array(m);
@@ -210,10 +210,10 @@ export function isOnWhite({ width: w, height: h, rgba }: Photo): boolean {
  * grid, and enlarged they have steps, crumbs and bites. Which parts belong to the product does not change. Where the photo
  * shows no edge of its own the line only loses its steps, and where the colors on both sides speak against it, it stays.
  */
-export function outlineAtFullSize(photo: Photo, mask: Uint8Array): Uint8Array | null {
+export function outlineAtFullSize(photo: Photo, mask: Uint8Array, grid = FOUND_ON): Uint8Array | null {
   const { width: w, height: h } = photo;
   if (isOnWhite(photo)) return null;
-  const cell = Math.max(w, h) / FOUND_ON, reach = Math.round(Math.max(5, Math.min(18, cell * 1.7 + 2))), rings = ringsOf(mask, w, h);
+  const cell = Math.max(1, Math.max(w, h) / grid), reach = Math.round(Math.max(5, Math.min(18, cell * 1.7 + 2))), rings = ringsOf(mask, w, h);
   const largest = rings.reduce((most, { area }) => Math.max(most, area), 0);
   const lines = rings.filter(({ area }) => area > 0 ? area >= largest * SMALL_PART : -area >= largest * SMALL_OPENING).map(ring => onEdge(photo, mask, ring, reach, cell));
   if (!lines.length) return null;

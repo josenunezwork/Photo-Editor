@@ -8,7 +8,7 @@ import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkSt
 import { seeLogo, type LogoSeen } from './methodLocalLogoSigns';
 import { detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
-import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
+import { FOUND_ON, outlineAtFullSize, SHOWN_ON } from '@/lib/marketplace/outlineAtFullSize';
 import { outlineAnswer, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
@@ -1729,7 +1729,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const outline = requiresSubject && subject && subject.route !== STUDIO_GLASS_SUBJECT_ROUTE && subject.route !== 'source-alpha' && !subject.trimmedCutout
       && artifact.helpers.some(h => h.op === 'background-fill')
       ? outlineAnswer(cleanSource, mask, parseHexBackgroundColor(target.background), outlineWasSeen(subject.route), cleanedPixels ? undefined : input.evidence?.outline, input.evidence?.places) : null;
-    if (outline) mask.set(outlineAtFullSize(cleanSource, outline.mask) ?? outline.mask);
+    if (outline) mask.set(outlineAtFullSize(cleanSource, outline.mask, subject?.route === PERSON_OUTLINE_ROUTE ? SHOWN_ON : FOUND_ON) ?? outline.mask);
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
