@@ -1133,7 +1133,7 @@ export function AskExperience(props: AskExperienceProps) {
         : requestParts ? askPartsOptions(requestParts)
           : unclear?.options ? unclear.options
             : askClarificationOptions(affectedWords, view.reply, view.currentDraft !== null);
-  const tap = useAskTap({ view, messages, marked: activeAskArea.hasArea, emit, settled: replySettled, drafted: currentRequestDrafted, ready: draftOnPhoto && !showProgressive && liveDraftActive && !explicitQuestion && !kept && !undone && !props.handTurn }), asksInWords = needsAnswer && tap === null,
+  const tap = useAskTap({ view, messages, marked: activeAskArea.hasArea, emit, settled: replySettled, drafted: currentRequestDrafted, ready: draftOnPhoto && !showProgressive && liveDraftActive && !explicitQuestion && !kept && !undone && !props.handTurn, bare: view.currentDraft === null && view.brief !== null && currentFailure !== ASK_REFUSAL_COPY.cancelled && !explicitQuestion && !setReviewOpen && !engineRouted && !props.handTurn }), asksToTap = tap !== null, asksInWords = needsAnswer && !asksToTap,
     question = asksInWords && replySettled ? options?.question ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(unclear?.wish ?? affectedWords, view.currentDraft !== null)) : null;
@@ -1147,7 +1147,7 @@ export function AskExperience(props: AskExperienceProps) {
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : takeBackTurn ? latestMessage!.reply! : vague?.answer ? vague.answer : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest || nativeCableRequest ? null : offTopic ? replyWithoutAnEdit(latestWords) : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null && subjectBackgroundFailure === null && !heldOffer && !toolsAnswerAll ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : layerLine ?? retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
-    ?? (currentFailure && hasTools && !noStraightenLineHint && !toolAnswers ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
+    ?? (currentFailure && hasTools && !asksToTap && !noStraightenLineHint && !toolAnswers ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
@@ -1173,7 +1173,7 @@ export function AskExperience(props: AskExperienceProps) {
   const requestDrafted = !setReviewOpen && heldReply === null && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
   // A request that needs the person to point at the photo is waiting on them: its prompt is not Ask's reply, so it is
   // never recorded as one. The conversation shows it as `waiting`, with Cancel doing what Escape does.
-  const waitingLine = !engineRouted && !toolsAnswerAll && view.reply?.kind === 'hint' && view.reply.reason === 'needs-area' && !activeAskArea.hasArea ? askReplyLineV1(view) : null;
+  const waitingLine = !engineRouted && !toolsAnswerAll && view.reply?.kind === 'hint' && view.reply.reason === 'needs-area' && !activeAskArea.hasArea && tap === null ? askReplyLineV1(view) : null;
   // Waiting only while the pick is armed: Cancel (or Esc) disarms it, and the hint then reads as Ask's line with its
   // Brush or Point button, so the person can arm it again without retyping.
   const pointPrompt = waitingLine !== null && retainedReplyLine === waitingLine && !setReviewOpen && !taskWorkspaceActive;
@@ -1576,7 +1576,7 @@ export function AskExperience(props: AskExperienceProps) {
   // The generic "can't make part of this change" refusal is not shown as a band over the thread when the thread's own
   // reply already answers the request; it stays in the live region for assistive technology.
   const bannerShown = (shown: boolean) => shown && !(refusedUnsupported && replyLine !== null);
-  const statusShown = !setReviewOpen && (question !== null && !explicitQuestion || keptActionFailure !== null || !needsAnswer && unservedReply === null && (subjectBackgroundFailure !== null || !props.engineSetupOpen && enginePrompt.kind === 'none' && !hasTools && !duplicateAreaStatus && (currentFailure !== null || engineReplyShown)));
+  const statusShown = !setReviewOpen && !(tap?.wish && view.currentDraft === null) && (question !== null && !explicitQuestion || keptActionFailure !== null || !needsAnswer && unservedReply === null && (subjectBackgroundFailure !== null || !props.engineSetupOpen && enginePrompt.kind === 'none' && !hasTools && !duplicateAreaStatus && (currentFailure !== null || engineReplyShown)));
   // ASKTOUR: a running request is narrated under its words, where the reply will land, with Stop beside it; the band at
   // the top of the column keeps the sentence for assistive technology and the composer's reason only.
   const workingLine = acknowledged ? acknowledged.line : !setReviewOpen && !taskWorkspaceActive && hasRequests && ASK_RUNNING_PHASES.includes(view.execution)
@@ -1690,7 +1690,7 @@ export function AskExperience(props: AskExperienceProps) {
       && presentation === 'column'
       && hasOpenPhoto
       && replySettled
-      && canDraftInRegion
+      && canDraftInRegion && !asksToTap
       // A request that came back with a draft never arms a pick: Ask chose the subject itself, and a click on the photo
       // corrects it (say-yes). Only a request answered without a draft waits on the person.
       && !liveDraftActive
@@ -1707,7 +1707,7 @@ export function AskExperience(props: AskExperienceProps) {
         ...(needsLightingPoint ? { pointTarget: 'area' as const } : {}),
       });
     }
-  }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, lightingAreaPrompt, liveDraftActive, needsLightingPoint, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
+  }, [areaMode, asksToTap, canDraftInRegion, hasOpenPhoto, latestWords, lightingAreaPrompt, liveDraftActive, needsLightingPoint, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
   const discardDisabled = !view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending;
 
   // ── 7. Keys and Layout ─────────────────────────────────────────────────────────────────────────

@@ -4,6 +4,7 @@ import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/
 import { sayNextPlainly } from '@/lib/command/steps/plainFollowUp';
 import { isWrapped, sayPlainly } from '@/lib/command/steps/plainWish';
 import { sayEachWishInFull } from '@/lib/command/steps/splitWishes';
+import { sayWishesByPlaceV1 } from './clearWishes';
 import { onlyWishOfStoryV1, readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from './intentCompiler';
 import { sentencesOfMessage } from './messageSentences';
@@ -94,15 +95,21 @@ function applyToSide(earlier: readonly string[], targetSide: string): string | n
   return null;
 }
 
+const COLORS = '(?:white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|beige|cream)';
+/** "Could the background be white instead of pink": the color it has now is not the one it should get. */
+const NOT_THE_OLD_COLOR = new RegExp(`(\\b(?:background|backdrop|bg)\\b[^,.;]*?\\b${COLORS}) (?:instead of|rather than|and not|not) (?:the |that |this )?(?:\\p{L}+ )?${COLORS}\\b`, 'giu');
+
 /**
  * Words that only point back at an earlier request, as the request they stand for: “again” is the last one said again,
  * “less blur” adjusts a background blur, “the same for the right side” and “the other side” reuse the last side named,
  * and “undo that but keep the X” / “only the X part” keeps one step of the last unkept compound wish.
  * `earlier` is newest first. Words that say what to do themselves come back unchanged.
  */
-export function resolveAskBackReferenceV1(text: string, earlier: readonly string[], options?: Readonly<{ unkeptCount?: number }>): string {
-  const only = onlyWishOfStoryV1(text);
+export function resolveAskBackReferenceV1(typed: string, earlier: readonly string[], options?: Readonly<{ unkeptCount?: number }>): string {
+  const text = typed.replace(NOT_THE_OLD_COLOR, '$1'), only = onlyWishOfStoryV1(text);
   if (only) return draftsWhole(only) ? only : sayPlainly(only, earlier.length > 0) ?? only;
+  const byPlace = sayWishesByPlaceV1(text);
+  if (byPlace) return byPlace;
   // What Ask drafts whole as it stands needs nobody to say it more plainly: "brighter but not too bright" would lose its limit.
   if (draftsWhole(text)) return resolvePointingWords(text, earlier, options);
   // A sentence with reasons and asides is taken out of its wrapping first; in what is left, "it" and "that" are few.

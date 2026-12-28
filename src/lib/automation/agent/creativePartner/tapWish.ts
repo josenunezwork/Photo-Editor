@@ -17,7 +17,7 @@ const DETERMINER = '(?:the|that|this|those|these|my|our|his|her|their)';
 /** A thing as it is named: "the marble", "my old lamp", "the lamp on the left". The longest name that leaves a wish Ask knows is the thing. */
 const THING = new RegExp(`\\b${DETERMINER} (?:[\\p{L}'’-]+ ){0,6}?[\\p{L}'’-]+`, 'giu');
 /** The photo, its light and its colors are no thing a finger can point at. */
-const OF_THE_PHOTO = /\b(?:photo|picture|pic|image|shot|scene|light|lighting|colou?rs?|tones?|shadows?|highlights?|contrast|exposure|mood|look|feel|vibe|rest|everything|edges?|corners?|frame|crop|background|backdrop|bg|reds?|greens?|blues?|yellows?|oranges?|pinks?|purples?|whites?|blacks?|gr[ae]ys?)$/iu;
+const OF_THE_PHOTO = /\b(?:whole|entire|(?:whole|entire|overall) .+|room|kitchen|bathroom|bedroom|house|interior|place|view|garden|food|dish|day|weather|photo|picture|pic|image|shot|scene|light|lighting|colou?rs?|tones?|shadows?|highlights?|contrast|exposure|mood|look|feel|vibe|rest|everything|edges?|corners?|frame|crop|background|backdrop|bg|reds?|greens?|blues?|yellows?|oranges?|pinks?|purples?|whites?|blacks?|gr[ae]ys?)$/iu;
 /** What says a color, an amount or a time stands after the thing and not in it. */
 const IN_NO_THING = /\b(?:is|are|was|were|be|look|looks|seem|seems|a|an|and|or|but|so|to|too|more|less|much|bit|little|very|really|it|than|please|out|away|up|down|there|here|pop|stand|need|needs|want|should|could|can|\p{L}{3,}er)\b/iu;
 const BEFORE_IT = /\s+(?:on|in|at|of|for|to|from|over|around)$/iu;
@@ -30,6 +30,8 @@ const CUTS_OUT = /\b(?:cut\s?-?outs?|cut\b.*\bout|background|backdrop|transparen
 const MANY_ANYWHERE = /\b(?:them|they|these|those|all|every\w*|any\w*)$/iu;
 /** Ways to ask for a thing to go that the click tool's reader leaves alone. */
 const GOES = /^(?:(?:can|could|may|might|should) )?((?:the|that|this|my|our|his|her) (?:(?!has|have|needs?|must|to)[^\s,.;:!?]+ )+?)(?:(?:can|could|may|should|might) )?(?:go(?: away)?|disappear|leave|come out)$/iu;
+const HAS_TO_GO = /^((?:the|that|this|my|our|his|her) .+?) (?:has|have|needs?|must|got) (?:to )?(?:go(?: away)?|disappear|be gone)$/iu;
+const CLEARS = /^clear (?:away |off |out )?(?=the |that |this |those |these |my |our )/iu;
 const BESIDE = /,? (?:while (?:you'?re|you are|ur) (?:at it|there)|too|as well|also|if (?:you can|possible)|though)$/iu;
 
 /** Every name in the words that may be the thing, the longest first at each place. */
@@ -51,7 +53,7 @@ function thingsNamed(words: string): readonly string[] {
 export function readTapWish(wording: string): TapWish | null {
   const words = stripConversationalEdgesV1(wording).replace(/[\s.!?]+$/u, '').replace(BESIDE, '');
   if (!words || LEAVES_AS_IT_IS.test(words) || CUTS_OUT.test(words)) return null;
-  const goes = GOES.exec(words)?.[1]?.trim(), away = readThingsToTakeOut(goes ? `remove ${goes}` : words);
+  const goes = (GOES.exec(words) ?? HAS_TO_GO.exec(words))?.[1]?.trim(), away = readThingsToTakeOut(goes ? `remove ${goes}` : words.replace(CLEARS, 'remove '));
   if (away) {
     if (!away[0] || /^(?:them|they)$/iu.test(away[0])) return MANY_ANYWHERE.test(words) || /\b(?:them|they)\b/iu.test(words) ? null : { thing: /\b(?:him|her)\b/iu.test(words) ? 'the person' : '', say: 'remove this', takesOut: true };
     return { thing: sayBack(`the ${away[0]}`), say: 'remove this', takesOut: true };
