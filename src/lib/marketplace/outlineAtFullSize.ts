@@ -8,14 +8,14 @@ const APART = 2, FINE = 0.5;
 const SMALL_PART = 0.02, SMALL_OPENING = 0.0008;
 /** Share of the photo's rim that is white (every channel at least 245) on a white ground, where outlines are found by color at full size. */
 const WHITE = 245, WHITE_RIM = 0.85;
-/** What one half pixel to the side costs from point to point, against a clear edge's 1. */
-const BEND = 0.3;
+/** What one half pixel to the side costs from point to point, against a clear edge's 1; two at once cost four times that, so the line has no nicks. */
+const BEND = 0.2;
 /** How far what speaks for a new line must outweigh what speaks against it: 0.1 on a rope basket drawn well, 0.6 to 1 on outlines with steps. */
 const SPEAKS_FOR = 0.5;
 /** What half a pixel of plain ground taken in, or of plain product given up, costs against a clear edge's 1. */
 const SIDES = 0.06;
 /** The most of a thin part's width that one side of it gives up. */
-const THIN = 0.12;
+const THIN = 0.06;
 /** Difference in Lab over three pixels from which the photo has an edge of its own. */
 const CLEAR = 7;
 
@@ -147,7 +147,7 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   for (let i = 1; i < 2 * n; i++) {
     for (let j = 0; j < m; j++) {
       let least = Infinity, from = 0;
-      for (let k = -2; k <= 2; k++) { if (j + k < 0 || j + k >= m) continue; const v = before[j + k]! + BEND * Math.abs(k); if (v < least) { least = v; from = k; } }
+      for (let k = -2; k <= 2; k++) { if (j + k < 0 || j + k >= m) continue; const v = before[j + k]! + BEND * k * k; if (v < least) { least = v; from = k; } }
       now[j] = least + cost(i % n, j); came[i * m + j] = from;
     }
     [before, now] = [now, before];
