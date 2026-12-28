@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { castNobodyNamed } from './colorOfLight';
 import { besideOtherFaults, inMendingOrder } from './faultsTogether';
 import { measuredEnhancement } from './measuredEnhancement';
-import { colourCastOperations, readMeasuredWish } from './namedProblems';
+import { colourCastOperations, readColourCastRequest, readMeasuredWish } from './namedProblems';
 import { analysePhotoStatistics } from './photoStatistics';
 import { withExposureEvidence } from './photoStatisticsExposure';
 import { sideInShade } from './sideShade';
@@ -30,6 +30,13 @@ describe('what a person says is wrong is measured on the photo', () => {
     const gray = [1 + 0.3 * t + 0.06 * tint, 1 - 0.12 * tint, 1 - 0.3 * t + 0.06 * tint].map((gain, c) => gain * light[c]! ** (1 / 2.3));
     expect(Math.max(...gray) / Math.min(...gray)).toBeLessThan(1.1);
   });
+
+  it.each([
+    ['It’s greenish', 'green'], ['it looks a bit yellowish', 'yellow'], ['the photo came out bluish.', 'blue'], ['it has a yellow tinge', 'yellow'], ['a slight blue tint', 'blue'],
+    ['there’s a yellowish tint', 'yellow'], ['my picture has a weird green cast', 'green'], ['it’s orangey', 'orange'], ['remove the greenish tint', 'green'], ['it’s got a reddish hue', 'red'],
+    ['make it bluish', null], ['make it a bit yellowish', null], ['a bluish background', null], ['add a slight blue tint', null], ['give it a yellow tinge', null],
+    ['I want a greenish tint', null], ['a nice blue tint', null], ['the wall is greenish', null], ['make the sky bluish', null], ['a greenish mug', null],
+  ])('reads “%s” as %s', (words, cast) => { expect(readColourCastRequest(words)).toBe(cast); });
 
   it('finds the fault itself for “fix this photo”, and leaves a good photo and a sunset alone', () => {
     const fix = (light: readonly [number, number, number], haze = 0) => {

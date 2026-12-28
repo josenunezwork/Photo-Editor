@@ -62,7 +62,7 @@ function smaller(from: Light, left: number, top: number, w: number, h: number, e
   }
   return { width, height, data };
 }
-function pictureOf({ width, height, data }: Light, { gain = [1, 1, 1], veil = [0, 0, 0], power = [1, 1, 1] }: Damage): Picture {
+export function pictureOf({ width, height, data }: Light, { gain = [1, 1, 1], veil = [0, 0, 0], power = [1, 1, 1] }: Damage): Picture {
   const out = new Uint8Array(width * height * 4);
   for (let i = 0; i < width * height; i += 1) {
     for (let c = 0; c < 3; c += 1) out[i * 4 + c] = Math.round(encoded(Math.min(1, data[i * 3 + c]! ** power[c]! * gain[c]! + veil[c]!)) * 255);
@@ -111,7 +111,7 @@ function prepare(part: Part, index: number): Ready {
 }
 
 /** The steps Ask would take, in the order in which the app works them out (`parseClause` and its caller in `intentCompiler.ts`). */
-function stepsFor(stats: PhotoStatistics, words: string): readonly Operation[] {
+export function stepsFor(stats: PhotoStatistics, words: string): readonly Operation[] {
   if (words === 'fix this photo') { const steps = enhancePhoto(stats, 'all'); return steps[0]?.kind === 'temperature' ? steps : inOrder(steps); }
   const clauses = words.split(' and '), all: Operation[] = [];
   for (const own of inMendingOrder(clauses)) {
@@ -137,7 +137,7 @@ const clamp = (v: number) => Math.max(0, Math.min(1, v));
  * `src/engine/shaders/ops`: exposure in linear light, everything else on encoded values. All but Vibrance, which comes last,
  * look at one channel of one pixel, so each channel's 256 bytes go through the steps once instead of every pixel.
  */
-function withSteps({ width, height, data }: Picture, steps: readonly Operation[]): Picture {
+export function withSteps({ width, height, data }: Picture, steps: readonly Operation[]): Picture {
   const lines = [0, 1, 2].map(() => Float64Array.from({ length: 256 }, (_, i) => i / 255));
   const change = (own: (v: number, c: number) => number) => { lines.forEach((line, c) => { line.forEach((v, i) => { line[i] = clamp(own(v, c)); }); }); };
   let vibrance = 0, saturation = 0;
@@ -147,8 +147,11 @@ function withSteps({ width, height, data }: Picture, steps: readonly Operation[]
     const value = (name: string) => node.params[name] as number;
     if (step.kind === 'exposure') { const gain = 2 ** value('exposure'); change(v => encoded(clamp(linear(v) * gain))); }
     else if (step.kind === 'curves') {
-      const line = bakeCurve(curveParam(node.params.curves).value);
-      change(v => { const at = Math.min(254, Math.floor(v * 255)); return line[at]! + (line[at + 1]! - line[at]!) * (v * 255 - at); });
+      const { value: all, red, green, blue } = curveParam(node.params.curves);
+      for (const lines of [[red, green, blue], [all, all, all]]) {
+        const baked = lines.map(bakeCurve);
+        change((v, c) => { const line = baked[c]!, at = Math.min(254, Math.floor(v * 255)); return line[at]! + (line[at + 1]! - line[at]!) * (v * 255 - at); });
+      }
     } else if (step.kind === 'brightness-contrast') {
       const b = value('brightness') * 0.5, slant = Math.tan(Math.min((value('contrast') + 1) * Math.PI / 4, 1.5707));
       change(v => ((b >= 0 ? v + (1 - v) * b : v * (1 + b)) - 0.5) * slant + 0.5);

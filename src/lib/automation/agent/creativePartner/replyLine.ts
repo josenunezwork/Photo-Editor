@@ -6,6 +6,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { blurToUndo } from './photoSharpness';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
+import { isSlightColorWord } from './askEverydayWords';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, type ColorRange } from './colorRanges';
 import { keptColorOfV1, readColorTreatment } from './colorTreatments';
@@ -320,7 +321,7 @@ function joinWords(words: readonly string[], connective: 'and' | 'or'): string {
 }
 function withSpellingRepairs(text: string, repairs: readonly AskSpellingRepairV1[]): string {
   if (repairs.length === 0) return text;
-  const missing = [...new Set(repairs.map(item => item.to.toLowerCase()))].filter(to => {
+  const missing = [...new Set(repairs.filter(item => !isSlightColorWord(item.from)).map(item => item.to.toLowerCase()))].filter(to => {
     const escaped = to.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     return !new RegExp(`\\b${escaped}\\b`, 'iu').test(text);
   });
