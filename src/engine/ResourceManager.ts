@@ -1160,9 +1160,9 @@ export class ResourceManager {
   /**
    * The resident textures a context checkpoint must hold, in snapshot order,
    * with the floor of the bytes a full snapshot of them holds (each in its
-   * smallest form), or of the photo alone when {@link readPhotoLayerIds} names it. Throws like
-   * {@link captureSnapshot} when even the floor exceeds `maxBytes`; the capture
-   * must check the actual total itself.
+   * smallest form), or of the photo alone when {@link readPhotoLayerIds} names
+   * it. Throws like {@link captureSnapshot} when even the floor exceeds
+   * `maxBytes`; the capture must check the actual total itself.
    */
   residentCheckpointTargets(maxBytes: number): ResidentCheckpointTargets {
     const photoIds = this.readPhotoLayerIds ? new Set(this.readPhotoLayerIds()) : undefined;
