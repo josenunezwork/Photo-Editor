@@ -112,11 +112,11 @@ function bodyBox(photo: Pixels, backdrop: Rgb): ReturnType<typeof contrastBox> {
   return sure >= off * 0.5 ? contrastBox({ width, height, data: body }, backdrop) : null;
 }
 
-/** Whether something other than backdrop runs along a good part of any one side of the frame. */
-function touchesFrame({ width, height, data }: Pixels, backdrop: Rgb): boolean {
+/** Whether the product runs along a good part of any one side of the frame. */
+function touchesFrame({ width, height }: Pick<Pixels, 'width' | 'height'>, isProduct: (at: number) => boolean): boolean {
   const side = (start: number, step: number, length: number) => {
     let count = 0;
-    for (let i = 0, p = start * 4; i < length; i++, p += step * 4) if (differs(data[p]!, data[p + 1]!, data[p + 2]!, backdrop)) count++;
+    for (let i = 0, at = start; i < length; i++, at += step) if (isProduct(at)) count++;
     return count >= length * 0.08;
   };
   return side(0, 1, width) || side((height - 1) * width, 1, width) || side(0, width, height) || side(width - 1, width, height);
@@ -145,10 +145,13 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
   const backdrop = cutout ? null : readBackdrop(coarse);
   const lit = backdrop ? inOneLight(coarse, backdrop.rgb) : coarse, litBackdrop: Rgb | null = backdrop && (lit === coarse ? backdrop.rgb : [236, 236, 236]);
   const subject = cutout || backdrop ? deriveClassicalSubject({ width, height, rgba: lit.data }) : null;
-  const cropped = subject?.evidence.reason === 'cropped-at-source-frame' || (litBackdrop !== null && touchesFrame(lit, litBackdrop));
   const alpha = subject?.evidence.alpha && !subject.busy ? subject.evidence.alpha : null;
   const cut = alpha && wholeProductBounds(alpha, lit);
-  const paper = backdrop ? paperOfPhoto(coarse, backdrop.rgb) : null, smooth = paper !== null && paper.surface.noise <= SMOOTH_NOISE, standing = smooth && !cropped ? readProduct(paper, data) : null;
+  const paper = backdrop ? paperOfPhoto(coarse, backdrop.rgb) : null, smooth = paper !== null && paper.surface.noise <= SMOOTH_NOISE;
+  // A hard shadow that runs out of the frame cuts no product off. Only the product's own outline knows the two apart.
+  const cropped = smooth ? touchesFrame(coarse, at => paper.silhouette[at] === 1)
+    : subject?.evidence.reason === 'cropped-at-source-frame' || (litBackdrop !== null && touchesFrame(lit, at => differs(lit.data[at * 4]!, lit.data[at * 4 + 1]!, lit.data[at * 4 + 2]!, litBackdrop)));
+  const standing = smooth && !cropped ? readProduct(paper, data) : null;
   const box = (standing && outlineBox(paper!)) ?? (litBackdrop && (cut || backdrop!.uneven <= 0.1) ? bodyBox(lit, litBackdrop) : null) ?? cut ?? (litBackdrop && backdrop!.uneven <= 0.1 ? contrastBox(lit, litBackdrop) : null);
 
   const histogram = new Uint32Array(256), product = new Uint32Array(256), warm: number[] = [], green: number[] = [];

@@ -99,3 +99,17 @@ it('makes white paper in warm light white again, not gray: red alone was as brig
   const light = kept.find(one => one.kind === 'exposure');
   expect(light?.kind === 'exposure' && light.exposureMilliEv).toBeGreaterThan(200);
 });
+
+it('leaves the hard shadow of a gray product out of its size and place, even where the shadow runs out of the frame', () => {
+  const data = new Uint8Array(SIDE * SIDE * 4).fill(255);
+  for (let y = 0; y < SIDE; y += 1) for (let x = 0; x < SIDE; x += 1) {
+    const inside = x >= 112 && x < 208 && y >= 80 && y < 240, run = Math.max(0, x - 160) / 160;
+    // Along the ground from the foot, softer the farther it lies from its middle line.
+    const shade = 0.72 * Math.max(0, Math.min(1, (x - 100) / 60)) * (1 - 0.25 * run) * Math.exp(-(((y - 222) / 20) ** 2)), light = inside ? 118 + 50 * Math.sin((x - 112) / 96 * Math.PI) : 255 * ((228 / 255) ** 2.2 * (1 - shade)) ** (1 / 2.2);
+    data.fill(Math.round(light), (y * SIDE + x) * 4, (y * SIDE + x) * 4 + 3);
+  }
+  const photo = { width: SIDE, height: SIDE, data }, { cropped, framing } = measureConsistencyPhoto(photo, photo, 1500, 1500);
+  expect(cropped).toBe(false);
+  expect(Math.abs(framing!.x - 0.5)).toBeLessThan(0.015);
+  expect(Math.abs(framing!.fill - 0.5)).toBeLessThan(0.03);
+});
