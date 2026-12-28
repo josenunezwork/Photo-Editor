@@ -261,7 +261,7 @@ function stageAskSetToneMasks(
     install: () => {
       for (const { layer, mask } of maskedLayers) {
         const full = upsampleAlpha8Bilinear(mask, maskWidth, maskHeight, width, height);
-        renderer.resources.ensureLayerTexture(layer.id, width, height);
+        renderer.resources.ensureLayerSourceTexture(layer);
         renderer.uploadMaskDataTopDown(layer.id, width, height, Float32Array.from(full, coverage => coverage / 255));
       }
     },

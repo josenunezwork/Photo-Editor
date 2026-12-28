@@ -107,7 +107,7 @@ describe('document geometry planning', () => {
     });
   });
 
-  it('plans the non-raster mask carrier with its document-grid mask when dimensions change', () => {
+  it('plans the mask alone of a layer without pixels when dimensions change', () => {
     const document = documentWithLayer();
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 50 });
     group.hasMask = true;
@@ -117,7 +117,7 @@ describe('document geometry planning', () => {
     if (resized.kind !== 'planned' || flipped.kind !== 'planned') throw new Error('Expected geometry plans.');
     expect(resized.resourceEntries[0]).toEqual({
       layerId: 'group', operation: 'resize-canvas',
-      source: { from: { w: 100, h: 50 }, to: { w: 120, h: 70 } },
+      source: null,
       mask: { from: { w: 100, h: 50 }, to: { w: 120, h: 70 }, documentGrid: true },
     });
     expect(flipped.resourceEntries[0]).toMatchObject({ source: null, mask: { documentGrid: true } });

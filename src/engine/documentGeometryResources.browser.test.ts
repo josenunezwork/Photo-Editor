@@ -358,7 +358,7 @@ describe('document geometry resources on real WebGL2', () => {
           const renderer = new Compositor(canvas);
           const group = layers.createGroupLayer({ id: 'grid-mask', name: 'Grid mask', width: 3, height: 2, hasMask: true });
           const model = docs.createDocument({ id: 'grid-document', name: 'Grid document', width: 3, height: 2, layers: [group] });
-          renderer.resources.createLayerTexture(group.id, 3, 2);
+          renderer.resources.createLayerSourceTexture(group);
           renderer.resources.uploadMaskData(group.id, 3, 2, Float32Array.from([0.03, 0.22, 0.41, 0.63, 0.82, 0.97]));
           const planned = geometry.planDocumentGeometry(model, operation);
           if (planned.kind !== 'planned') throw new Error('grid plan was refused: ' + planned.kind);
@@ -367,9 +367,8 @@ describe('document geometry resources on real WebGL2', () => {
           const before = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
           const candidate = resources.transformDocumentGeometryResourceBundle(work, before, maxBytes);
           const target = work.afterPlan[0]!;
-          const expectedSource = expectedTranslate(before.entries[0]!.source!, operation, target.width, target.height);
+          if (before.entries[0]!.source || candidate.entries[0]!.source) throw new Error('A group has no pixels to change.');
           const expectedMask = expectedTranslate(before.entries[0]!.mask!, operation, target.width, target.height);
-          equal(candidate.entries[0]!.source!, expectedSource, operation.kind + ':dummy carrier oracle');
           equal(candidate.entries[0]!.mask!, expectedMask, operation.kind + ':mask oracle');
           renderer.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, candidate, maxBytes);
           const after = renderer.captureAgentDocumentGeometryResources(work.afterPlan, maxBytes);
@@ -378,7 +377,7 @@ describe('document geometry resources on real WebGL2', () => {
           const restored = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
           equal(restored.entries[0]!.mask!, before.entries[0]!.mask!, operation.kind + ':restore-before');
           renderer.dispose(); canvas.remove();
-          return { kind: operation.kind, width: target.width, height: target.height, storage: before.entries[0]!.source!.storage };
+          return { kind: operation.kind, width: target.width, height: target.height, storage: before.entries[0]!.mask!.storage };
         };
         return Promise.all([
           run({ kind: 'resize-canvas', width: 5, height: 4, anchor: 'bottom-right' }),
@@ -386,7 +385,7 @@ describe('document geometry resources on real WebGL2', () => {
         ]);
       }, { fallback });
       expect(result.map(entry => [entry.kind, entry.width, entry.height])).toEqual([['resize-canvas', 5, 4], ['crop', 2, 2]]);
-      expect(result.every(entry => entry.storage === (fallback ? 'rgba8' : 'rgba16f-float32'))).toBe(true);
+      expect(result.every(entry => entry.storage === 'rgba8')).toBe(true);
     });
   });
 

@@ -36,7 +36,7 @@ import {
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
 import { whenGpuCaughtUp } from './gl/waitGpuFence';
-import { makeWholeTexture, requireGraphicsMemory } from './gl/wholeTexture';
+import { makeWholeTexture, newLayerPixels, requireGraphicsMemory } from './gl/wholeTexture';
 import {
   normalizeAgentLayerResourceSnapshot,
   rawTextureSnapshotsEqual,
@@ -89,8 +89,22 @@ function loadAgentDocumentGeometryResourceCodecFactory(): Promise<AgentDocumentG
 }
 
 export interface LayerResources {
+  /** For a group or an adjustment layer, which has no pixels, one clear pixel stands in: see `createStandIn`. */
   texture: Texture;
   mask?: Texture;
+  /** How large a layer without pixels is, while it has no mask to say so. */
+  size?: LayerExtent;
+}
+
+interface LayerExtent { readonly width: number; readonly height: number }
+
+/** A layer is as large as its texture, or as its mask where one pixel stands in for the texture. */
+function layerExtent({ texture, mask, size }: LayerResources): LayerExtent {
+  return texture.width === 1 && texture.height === 1 ? mask ?? size ?? texture : texture;
+}
+
+function isExtent(extent: LayerExtent | null, width: number, height: number): boolean {
+  return extent !== null && extent.width === width && extent.height === height;
 }
 
 interface ResidentContentIdentity {
@@ -353,20 +367,32 @@ export class ResourceManager {
 
   createLayerTexture(layerId: string, width: number, height: number): Texture {
     this.dispose(layerId);
-
-    const texture = new Texture(this.gl, {
-      width,
-      height,
-      internalFormat: this.formats.internalFormat,
-      format: this.formats.format,
-      type: this.formats.type,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
-
+    const texture = newLayerPixels(this.gl, this.formats, width, height);
     this.resources.set(layerId, { texture });
-
     return texture;
+  }
+
+  /**
+   * The entry a mask needs when its layer has no pixels: one clear pixel, not a picture of the layer's size, which would
+   * take twice the memory of the mask and never be read. `ensureLayerTexture` makes the picture if the layer gets one.
+   */
+  createStandIn(layerId: string, width: number, height: number): Texture {
+    const texture = this.createLayerTexture(layerId, 1, 1);
+    this.resources.set(layerId, { texture, size: { width, height } });
+    return texture;
+  }
+
+  /** How large a layer is, whether or not it has pixels. */
+  getLayerExtent(layerId: string): LayerExtent | null {
+    this.assertResourceResident(layerId);
+    const resource = this.resources.get(layerId);
+    return resource ? layerExtent(resource) : null;
+  }
+
+  /** True when one pixel stands in for the pixels this layer does not have. */
+  hasStandIn(layerId: string): boolean {
+    const texture = this.getTexture(layerId);
+    return texture !== null && !isExtent(this.getLayerExtent(layerId), texture.width, texture.height);
   }
 
   /** Registers a recycled unmasked texture under an ephemeral backup id without reallocating VRAM. */
@@ -395,8 +421,8 @@ export class ResourceManager {
   }
 
   createLayerSourceTexture(layer: Layer): Texture {
-    const sourceSize = layerSourceSize(layer);
-    return this.createLayerTexture(layer.id, sourceSize.w, sourceSize.h);
+    const { w, h } = layerSourceSize(layer);
+    return layer.type === 'raster' ? this.createLayerTexture(layer.id, w, h) : this.createStandIn(layer.id, w, h);
   }
 
   ensureLayerTexture(layerId: string, width: number, height: number): Texture {
@@ -406,12 +432,23 @@ export class ResourceManager {
       return existing;
     }
 
+    const held = this.resources.get(layerId);
+    if (held?.mask && isExtent(layerExtent(held), width, height)) {
+      // A layer that had no pixels gets them now, and keeps its mask.
+      const texture = newLayerPixels(this.gl, this.formats, width, height);
+      this.resources.set(layerId, { texture, mask: held.mask });
+      held.texture.destroy();
+      return texture;
+    }
+
     return this.createLayerTexture(layerId, width, height);
   }
 
   ensureLayerSourceTexture(layer: Layer): Texture {
-    const sourceSize = layerSourceSize(layer);
-    return this.ensureLayerTexture(layer.id, sourceSize.w, sourceSize.h);
+    const { w, h } = layerSourceSize(layer);
+    if (layer.type === 'raster') return this.ensureLayerTexture(layer.id, w, h);
+    const held = this.getTexture(layer.id);
+    return held && isExtent(this.getLayerExtent(layer.id), w, h) ? held : this.createStandIn(layer.id, w, h);
   }
 
   getTexture(layerId: string): Texture | null {
@@ -441,6 +478,7 @@ export class ResourceManager {
     }
 
     this.bumpMaskGeneration(layerId);
+    const { width, height } = layerExtent(resource);
 
     if (resource.mask && resource.mask !== mask) {
       resource.mask.destroy();
@@ -449,6 +487,7 @@ export class ResourceManager {
     if (mask) {
       resource.mask = mask;
     } else {
+      resource.size = { width, height };
       delete resource.mask;
     }
   }
@@ -614,7 +653,7 @@ export class ResourceManager {
       !Number.isSafeInteger(width) || width <= 0
       || !Number.isSafeInteger(height) || height <= 0
       || !Number.isSafeInteger(width * height)
-      || width !== resource.texture.width || height !== resource.texture.height
+      || !isExtent(layerExtent(resource), width, height)
       || !(data instanceof Float32Array) || data.length !== width * height
     )) {
       throw new Error('Persisted mask dimensions do not match its layer resource.');

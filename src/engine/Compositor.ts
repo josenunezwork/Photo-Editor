@@ -1324,10 +1324,10 @@ export class Compositor {
       const layerCropped = window.cropped && isWindowCroppedLayer(sourceLayer, document);
       const origDisplayW = sourceLayer.size.w;
       const origDisplayH = sourceLayer.size.h;
-      const width = layerCropped
+      const width = layerCropped && sourceLayer.type === 'raster'
         ? window.width
         : source ? scaledDraftSourceAxis(source.width, origDisplayW, scale) : Math.max(1, Math.round(mask!.width * scale));
-      const height = layerCropped
+      const height = layerCropped && sourceLayer.type === 'raster'
         ? window.height
         : source ? scaledDraftSourceAxis(source.height, origDisplayH, scale) : Math.max(1, Math.round(mask!.height * scale));
       const maskWidth = layerCropped
@@ -1575,10 +1575,10 @@ export class Compositor {
       const layerCropped = window.cropped && isWindowCroppedLayer(sourceLayer, plan.document);
       const origDisplayW = sourceLayer.size.w;
       const origDisplayH = sourceLayer.size.h;
-      const width = layerCropped
+      const width = layerCropped && sourceLayer.type === 'raster'
         ? window.width
         : source ? scaledDraftSourceAxis(source.width, origDisplayW, scale) : Math.max(1, Math.round(mask!.width * scale));
-      const height = layerCropped
+      const height = layerCropped && sourceLayer.type === 'raster'
         ? window.height
         : source ? scaledDraftSourceAxis(source.height, origDisplayH, scale) : Math.max(1, Math.round(mask!.height * scale));
       const maskWidth = layerCropped
@@ -3893,11 +3893,11 @@ export class Compositor {
    * exposes neither the texture nor generic ResourceManager authority.
    */
   layerResourceMatches(layerId: string, width: number, height: number): boolean {
-    const texture = this.resources.getTexture(layerId);
+    const extent = this.resources.getLayerExtent(layerId);
     return !this.gl.isContextLost()
-      && texture !== null
-      && texture.width === width
-      && texture.height === height
+      && extent !== null
+      && extent.width === width
+      && extent.height === height
       && glCallClean(this.gl);
   }
 
@@ -4279,7 +4279,8 @@ export class Compositor {
   captureLayerResourceWitness(layerId: string, width: number, height: number): LayerResourceResidencyWitnessV1 | null {
     const texture = this.resources.getTexture(layerId);
     const mask = this.resources.getMask(layerId);
-    if (this.gl.isContextLost() || texture === null || texture.width !== width || texture.height !== height
+    const extent = this.resources.getLayerExtent(layerId);
+    if (this.gl.isContextLost() || texture === null || extent?.width !== width || extent.height !== height
       || !glCallClean(this.gl)) return null;
     const witness = Object.freeze(Object.create(null)) as LayerResourceResidencyWitnessV1;
     this.layerResourceWitnesses.set(witness, Object.freeze({
@@ -4300,14 +4301,15 @@ export class Compositor {
   layerResourceWitnessMatches(witness: LayerResourceResidencyWitnessV1): boolean {
     const record = this.layerResourceWitnesses.get(witness as object);
     const texture = record && this.resources.getTexture(record.layerId);
+    const extent = record && this.resources.getLayerExtent(record.layerId);
     return record !== undefined
       && !this.gl.isContextLost()
       && texture === record.texture
       && this.resources.getMask(record.layerId) === record.mask
       && texture.storageMutationGeneration === record.textureStorageMutationGeneration
       && (record.mask?.storageMutationGeneration ?? null) === record.maskStorageMutationGeneration
-      && texture.width === record.width
-      && texture.height === record.height
+      && extent?.width === record.width
+      && extent.height === record.height
       && (this.sourceRevisions.get(record.layerId) ?? 0) === record.sourceRevision
       && this.resources.getMaskGeneration(record.layerId) === record.maskGeneration
       && glCallClean(this.gl);
@@ -4393,9 +4395,8 @@ export class Compositor {
         this.createLayerTexture(target);
       }
     } else {
-      // Group/adjustment masks share a ResourceManager entry with a dummy
-      // source texture. They have no raster source to copy, but the owner entry
-      // must exist before its mask can be recreated below.
+      // A group or an adjustment layer has no pixels to copy, but the entry that
+      // owns its mask must exist before the mask can be made again below.
       this.resources.createLayerSourceTexture(target);
     }
 
@@ -4575,7 +4576,8 @@ export class Compositor {
     const accepted = glWorkAccepted(this.gl, () => {
       const resourceLayer = this.resources.ensureLayerSourceTexture(layer);
       if (resourceLayer !== held) this.takeTextureMemory(resourceLayer);
-      const mask = this.resources.createMaskTexture(layer.id, resourceLayer.width, resourceLayer.height);
+      const { w, h } = layerSourceSize(layer);
+      const mask = this.resources.createMaskTexture(layer.id, w, h);
       const target = new Framebuffer(this.gl, mask, false);
       target.bind();
       this.gl.clearColor(fill, fill, fill, 1);
@@ -4654,9 +4656,10 @@ export class Compositor {
     try {
       const source = ownedSource = this.resources.ensureLayerSourceTexture(layer);
       const destination = ownedMask = this.resources.createMaskTexture(layer.id, width, height);
+      const extent = this.resources.getLayerExtent(layer.id);
       if (
-        source.width !== width
-        || source.height !== height
+        extent?.width !== width
+        || extent.height !== height
         || destination.width !== width
         || destination.height !== height
         || !glCallClean(this.gl)
@@ -5330,12 +5333,9 @@ export class Compositor {
   private installMaskCopy(source: Texture, sourceId: string, layerId: string): void {
     const mask = this.wholeCopy(source, 'mask');
     try {
-      // A mask lives beside its layer's texture. A group or adjustment layer that came back from Delete layer without a
-      // mask has none, and its mask would otherwise be lost to an earlier Undo.
-      if (!this.resources.getTexture(layerId)) {
-        this.resources.adoptLayerTexture(layerId, makeWholeTexture(this.gl, (keep) =>
-          this.takeTextureMemory(keep(newLayerPixels(this.gl, this.formats, source.width, source.height)))));
-      }
+      // A mask lives in its layer's entry. A group or adjustment layer that came back from Delete layer without a mask has
+      // none, and its mask would otherwise be lost to an earlier Undo.
+      if (!this.resources.getTexture(layerId)) this.resources.createStandIn(layerId, source.width, source.height);
     } catch (error) {
       mask.destroy();
       throw error;
@@ -6844,7 +6844,7 @@ export class Compositor {
     this.materializeLazyBackupsForSource(layerId, kind);
     const source = this.drawableTexture(layerId, kind);
 
-    if (!source) {
+    if (!source || (kind === 'layer' && this.resources.hasStandIn(layerId))) {
       return;
     }
 

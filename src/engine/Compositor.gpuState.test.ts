@@ -666,6 +666,7 @@ function harness(options: { readonly failAllocation?: boolean; readonly failBand
       createLayerSourceTexture,
       getMask: vi.fn((id: string) => masks.get(id) ?? null),
       getMaskGeneration: vi.fn(() => 0),
+      getLayerExtent: vi.fn((id: string) => textures.get(id) ?? null),
       getTexture: vi.fn((id: string) => textures.get(id) ?? null),
     },
     sourceRevisions: new Map<string, number>(),
@@ -962,6 +963,7 @@ describe('Compositor.asyncCheckedInstall', () => {
           return tex;
         }),
         getMask: vi.fn((layerId: string) => masks.get(layerId) ?? null),
+        getLayerExtent: vi.fn((layerId: string) => textures.get(layerId) ?? null),
         getTexture: vi.fn((layerId: string) => textures.get(layerId) ?? null),
       },
       sourceRevisions: new Map<string, number>(),

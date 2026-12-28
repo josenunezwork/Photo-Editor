@@ -48,7 +48,7 @@ async function keep(checks: { hasFace: boolean; faceUnchecked?: boolean }, { rgb
     readCompositePixelsSrgb: () => ({ width: size, height: size, data: rgba }),
     captureCompositeSample: () => ({ width: size, height: size, data: rgba }),
     uploadPixelsToLayer: (_id: string, _w: number, _h: number, pixels: Uint8Array) => { kept = pixels.slice(); },
-    uploadMaskDataTopDown: vi.fn(), resources: { ensureLayerTexture: vi.fn(), dispose: vi.fn() }, invalidate: () => undefined,
+    uploadMaskDataTopDown: vi.fn(), resources: { ensureLayerSourceTexture: vi.fn(), dispose: vi.fn() }, invalidate: () => undefined,
   } as unknown as Compositor;
   await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Cut out', operations: [], backgroundFill: fill,
     cutout: { workingWidth: size, workingHeight: size, workingAlpha: alpha, seed: null, seedGrid: null, details: null,

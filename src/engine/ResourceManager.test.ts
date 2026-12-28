@@ -15,7 +15,7 @@ import { checkedRawTextureSnapshotByteLength, HALF_BITS_OF_BYTE, MAX_RAW_TEXTURE
 import { CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES } from '@/ui/canvas/snapshot/snapshotEncode';
 import { planRegionTileHistoryFromRects } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { transformAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 
 interface FakeGlHarness {
@@ -942,6 +942,28 @@ describe('native resource allocation accounting', () => {
     expect(h.readPixels).not.toHaveBeenCalled(); manager.disposeAll(); expect(manager.allocationStats().estimatedTextureBytes).toBe(0);
   });
 
+  it('holds a mask and one pixel for a layer without pixels, and a picture only once the layer gets one', () => {
+    const { gl } = fakeGlHarness();
+    const manager = new ResourceManager(gl, floatFormats(gl));
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 30, height: 20, hasMask: true });
+    manager.ensureLayerSourceTexture(group);
+    expect(() => manager.uploadMaskDataTopDown('group', 20, 30, new Float32Array(600))).toThrow('do not match');
+    const mask = manager.uploadMaskDataTopDown('group', 30, 20, new Float32Array(600).fill(0.5));
+    expect(manager.ensureLayerSourceTexture(group)).toBe(manager.getTexture('group'));
+    expect(manager.allocationStats()).toMatchObject({ sourceBytes: 8, maskBytes: 30 * 20 * 4 });
+    expect(manager.getLayerExtent('group')).toMatchObject({ width: 30, height: 20 });
+
+    manager.ensureLayerTexture('group', 30, 20);
+    expect(manager.getMask('group')).toBe(mask);
+    expect(manager.allocationStats()).toMatchObject({ sourceBytes: 30 * 20 * 8, maskBytes: 30 * 20 * 4 });
+
+    manager.ensureLayerSourceTexture({ ...group, id: 'other' });
+    manager.createMaskTexture('other', 30, 20);
+    manager.setMask('other', undefined);
+    expect(manager.getLayerExtent('other')).toEqual({ width: 30, height: 20 });
+    manager.disposeAll();
+  });
+
   it('asks the card whether it can draw on a texture once for each storage, and refuses one it had no room for', () => {
     const { gl } = fakeGlHarness();
     const asked = vi.mocked(gl.checkFramebufferStatus);
@@ -1163,6 +1185,25 @@ describe('lossless local photo paging', () => {
     expect(resources.isLayerResourcePaged('photo-0')).toBe(false);
     expect(resources.allocationStats().estimatedTextureBytes).toBe(0);
     vi.unstubAllGlobals();
+  });
+
+  it('brings the mask of a layer without pixels back from its page and from a checkpoint', async () => {
+    await localStorage();
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    try {
+      const coverage = Float32Array.from({ length: 6 }, (_, index) => index / 5);
+      resources.ensureLayerSourceTexture(createGroupLayer({ id: 'group', name: 'Group', width: 3, height: 2, hasMask: true }));
+      resources.uploadMaskDataTopDown('group', 3, 2, coverage);
+      const before = resources.captureLayerResourceSnapshot('group', 1024)!.mask!.data.slice();
+      expect(await resources.pageLayerResource('group')).toBe(true);
+      await resources.hydrateLayerResource('group');
+      expect(resources.captureLayerResourceSnapshot('group', 1024)!.mask!.data).toEqual(before);
+      resources.restoreSnapshot(resources.captureSnapshot(1024), 1024);
+      expect(resources.captureLayerResourceSnapshot('group', 1024)!.mask!.data).toEqual(before);
+      expect(resources.getLayerExtent('group')).toMatchObject({ width: 3, height: 2 });
+      expect(resources.allocationStats().sourceBytes).toBe(8);
+    } finally { resources.disposeAll(); vi.unstubAllGlobals(); }
   });
 
   it('loads a History copy of a mask back in the RGBA8 storage it was written from', async () => {

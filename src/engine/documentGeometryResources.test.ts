@@ -271,8 +271,8 @@ describe('invertible document geometry resource round-trips', () => {
 });
 
 describe('straighten and between-pixel crops leave photo pixels alone', () => {
-  // A turned crop re-poses a photo layer; only masks and the blank colour carrier of
-  // a group or adjustment layer are read between pixels, so a cut-out cannot pick up
+  // A turned crop re-poses a photo layer; only the masks of groups
+  // and adjustment layers are read between pixels, so a cut-out cannot pick up
   // a dark or hidden-colour edge here. Resampling a photo layer here would need alpha weighting first.
   const document = (hasMask: boolean) => createDocument({ id: 'doc', name: 'Geometry', width: 8, height: 8, layers: [
     { ...createRasterLayer({ id: 'cut', name: 'Cut-out', width: 8, height: 8 }), hasMask },
