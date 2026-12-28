@@ -7,6 +7,7 @@ import {
   type ResourceManagerSnapshot,
 } from './ResourceManager';
 import { Compositor } from './Compositor';
+import { IncrementalResourceCheckpoint } from './incrementalResourceCheckpoint';
 import type { GLTextureFormats } from './gl/context';
 import { Framebuffer } from './gl/framebuffer';
 import { Texture } from './gl/texture';
@@ -15,7 +16,7 @@ import { checkedRawTextureSnapshotByteLength, HALF_BITS_OF_BYTE, MAX_RAW_TEXTURE
 import { CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES } from '@/ui/canvas/snapshot/snapshotEncode';
 import { planRegionTileHistoryFromRects } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { transformAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 
 interface FakeGlHarness {
@@ -743,8 +744,8 @@ describe('ResourceManager raw recovery snapshots', () => {
     const snapshot = manager.captureSnapshot(1024);
 
     expect(snapshot.resources.map((resource) => resource.id)).toEqual(['live-layer', 'history-backup:1']);
-    // Stored bytes: RGBA16F colour as half bits (8 B/px x 3 px), RGBA8 mask (4 B/px x 2), R16F selection (2 B/px x 2).
-    expect(snapshot.byteLength).toBe(36);
+    // Stored bytes: RGBA16F colour as half bits (8 B/px x 3 px), the gray RGBA8 mask (1 B/px x 2), R16F selection (2 B/px x 2).
+    expect(snapshot.byteLength).toBe(30);
     expect(snapshot.resources.map((resource) => resource.source.storage)).toEqual(['rgba16f-half', 'rgba16f-half']);
     expect(snapshot.selection?.role).toBe('selection-mask');
     expect(snapshot.selection?.storage).toBe('r16f-half');
@@ -770,11 +771,11 @@ describe('ResourceManager raw recovery snapshots', () => {
     manager.createLayerTexture('layer', 2, 1);
     manager.createMaskTexture('layer', 2, 1);
 
-    // Floor: 2 px of colour at its 8-bit size (8 B) + 2 px of RGBA8 mask (8 B) = 16 stored bytes.
-    expect(() => manager.captureSnapshot(15)).toThrow(/configured limit/);
-    expect(() => manager.residentCheckpointTargets(15)).toThrow(/configured limit/);
+    // Floor: 2 px of colour at its 8-bit size (8 B) + 2 px of mask as gray (2 B) = 10 stored bytes.
+    expect(() => manager.captureSnapshot(9)).toThrow(/configured limit/);
+    expect(() => manager.residentCheckpointTargets(9)).toThrow(/configured limit/);
     expect(harness.readPixels).not.toHaveBeenCalled();
-    // The zero layer is 8-bit exact, so the actual total is the floor.
+    // The zero layer is 8-bit exact; the zero mask has no opaque alpha, so it is kept as RGBA8.
     expect(manager.captureSnapshot(16).byteLength).toBe(16);
   });
 
@@ -789,8 +790,8 @@ describe('ResourceManager raw recovery snapshots', () => {
     manager.uploadMaskData('layer-0', 3, 2, new Float32Array([0, 0.5, 1, 0.25, 0.75, 1]));
     manager.updateSelectionTexture(3, 2, new Float32Array([0, 0.25, 0.5, 0.75, 1, 1]));
 
-    // 4 x 6 px x 4 B colour + 6 px x 4 B mask + 6 px x 2 B selection; all-half colour would need 4 x 48 + 36 = 228 B.
-    const exactTotal = 4 * 24 + 24 + 12;
+    // 4 x 6 px x 4 B colour + 6 px x 1 B gray mask + 6 px x 2 B selection; all-half colour would need 4 x 48 + 18 = 210 B.
+    const exactTotal = 4 * 24 + 6 + 12;
     const snapshot = manager.captureSnapshot(exactTotal);
     expect(snapshot.byteLength).toBe(exactTotal);
     expect(snapshot.resources.map((resource) => resource.source.storage)).toEqual(Array(4).fill('rgba16f-u8'));
@@ -836,14 +837,14 @@ describe('ResourceManager raw recovery snapshots', () => {
     const cap = CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES;
     const colour8 = checkedRawTextureSnapshotByteLength(4000, 3000, 'rgba16f-u8', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
     const colourHalf = checkedRawTextureSnapshotByteLength(4000, 3000, 'rgba16f-half', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-    const mask = 4000 * 3000 * 4;
+    const mask = 4000 * 3000;
     expect(colour8).toBe(48_000_000);
-    // Before: five half-bit colour textures + the mask = 528 MB > 384 MiB, so the checkpoint was refused.
+    // Before: five half-bit colour textures + the mask = 492 MB > 384 MiB, so the checkpoint was refused.
     expect(5 * colourHalf + mask).toBeGreaterThan(cap);
-    // Now: the floor is admitted, and five 8-bit-exact textures hold 288 MB.
+    // Now: the floor is admitted, and five 8-bit-exact textures and the mask hold 252 MB.
     expect(manager.residentCheckpointTargets(cap).byteLength).toBe(5 * colour8 + mask);
     expect(5 * colour8 + mask).toBeLessThanOrEqual(cap);
-    // If one of the four layers is not 8-bit exact the actual total is 336 MB: still under the cap.
+    // If one of the four layers is not 8-bit exact the actual total is 300 MB: still under the cap.
     expect(4 * colour8 + colourHalf + mask).toBeLessThanOrEqual(cap);
     expect(harness.readPixels).not.toHaveBeenCalled();
   });
@@ -878,6 +879,45 @@ describe('ResourceManager raw recovery snapshots', () => {
 
     expect(() => target.restoreSnapshot(snapshot, 1024)).toThrow(/lossy restore/);
     expect(byteHarness.createTexture).not.toHaveBeenCalled();
+  });
+
+  it('brings back the mask copies History keeps, and loses a damaged or left out copy but never the photo', async () => {
+    const harness = fakeGlHarness();
+    const { gl } = harness;
+    const manager = new ResourceManager(gl, floatFormats(gl));
+    manager.createLayerTexture('photo', 2, 1).uploadPixels(new Uint16Array(8).fill(0x3556), gl.RGBA, gl.HALF_FLOAT);
+    manager.createMaskBackupTexture('older-mask', 2, 1).uploadPixels(new Uint8Array([9, 9, 9, 255, 8, 8, 8, 255]), gl.RGBA, gl.UNSIGNED_BYTE);
+    manager.createMaskBackupTexture('newer-mask', 2, 1).uploadPixels(new Uint8Array([7, 7, 7, 255, 1, 2, 3, 0]), gl.RGBA, gl.UNSIGNED_BYTE);
+    manager.readPhotoLayerIds = () => ['photo'];
+    const capture = async (room: number) => (await new IncrementalResourceCheckpoint()
+      .capture(gl, () => manager.residentCheckpointTargets(room), () => 0, room)).snapshot;
+    const restore = (snapshot: ResourceManagerSnapshot) => {
+      const restored = new ResourceManager(fakeGlHarness().gl, floatFormats(gl));
+      restored.restoreSnapshot(snapshot, 1024);
+      return restored;
+    };
+
+    const whole = await capture(1024);
+    const restored = restore(whole);
+    expect(restored.hasLostCopies()).toBe(false);
+    for (const id of ['photo', 'older-mask', 'newer-mask']) {
+      expect(restored.captureLayerResourceSnapshot(id, 1024)).toEqual(manager.captureLayerResourceSnapshot(id, 1024));
+    }
+
+    // 16 B photo + 8 B newer copy: no room for the 2 B of the older one.
+    const tight = await capture(25);
+    expect(tight.leftOut).toEqual(['older-mask']);
+    const withoutOlder = restore(tight);
+    expect(withoutOlder.hasLostCopies()).toBe(true);
+    withoutOlder.dispose('older-mask');
+    expect(withoutOlder.hasLostCopies()).toBe(false);
+
+    const damage = (id: string) => ({ ...whole, resources: whole.resources.map((resource) => (resource.id === id
+      ? { ...resource, source: { ...resource.source, data: resource.source.data.slice(1) } as typeof resource.source } : resource)) });
+    expect(restore(damage('older-mask')).getTexture('photo')).not.toBeNull();
+    expect(() => restore(damage('photo'))).toThrow(/data length/);
+    // A layer of the photo that is only 8 bits deep is not what a 16-bit context held.
+    expect(() => restore({ ...whole, photoIds: ['photo', 'older-mask'] })).toThrow(/lossy restore/);
   });
 
   it('restores legacy RGBA8 selection snapshots exactly, then migrates them on the next live update', () => {
@@ -940,6 +980,28 @@ describe('native resource allocation accounting', () => {
     const stats = manager.allocationStats();
     expect(stats).toEqual({ textures: 4, sourceBytes: 192, maskBytes: 48, selectionBytes: 8, estimatedTextureBytes: 248, unclassifiedTextures: 0 });
     expect(h.readPixels).not.toHaveBeenCalled(); manager.disposeAll(); expect(manager.allocationStats().estimatedTextureBytes).toBe(0);
+  });
+
+  it('holds a mask and one pixel for a layer without pixels, and a picture only once the layer gets one', () => {
+    const { gl } = fakeGlHarness();
+    const manager = new ResourceManager(gl, floatFormats(gl));
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 30, height: 20, hasMask: true });
+    manager.ensureLayerSourceTexture(group);
+    expect(() => manager.uploadMaskDataTopDown('group', 20, 30, new Float32Array(600))).toThrow('do not match');
+    const mask = manager.uploadMaskDataTopDown('group', 30, 20, new Float32Array(600).fill(0.5));
+    expect(manager.ensureLayerSourceTexture(group)).toBe(manager.getTexture('group'));
+    expect(manager.allocationStats()).toMatchObject({ sourceBytes: 8, maskBytes: 30 * 20 * 4 });
+    expect(manager.getLayerExtent('group')).toMatchObject({ width: 30, height: 20 });
+
+    manager.ensureLayerTexture('group', 30, 20);
+    expect(manager.getMask('group')).toBe(mask);
+    expect(manager.allocationStats()).toMatchObject({ sourceBytes: 30 * 20 * 8, maskBytes: 30 * 20 * 4 });
+
+    manager.ensureLayerSourceTexture({ ...group, id: 'other' });
+    manager.createMaskTexture('other', 30, 20);
+    manager.setMask('other', undefined);
+    expect(manager.getLayerExtent('other')).toEqual({ width: 30, height: 20 });
+    manager.disposeAll();
   });
 
   it('asks the card whether it can draw on a texture once for each storage, and refuses one it had no room for', () => {
@@ -1163,6 +1225,25 @@ describe('lossless local photo paging', () => {
     expect(resources.isLayerResourcePaged('photo-0')).toBe(false);
     expect(resources.allocationStats().estimatedTextureBytes).toBe(0);
     vi.unstubAllGlobals();
+  });
+
+  it('brings the mask of a layer without pixels back from its page and from a checkpoint', async () => {
+    await localStorage();
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    try {
+      const coverage = Float32Array.from({ length: 6 }, (_, index) => index / 5);
+      resources.ensureLayerSourceTexture(createGroupLayer({ id: 'group', name: 'Group', width: 3, height: 2, hasMask: true }));
+      resources.uploadMaskDataTopDown('group', 3, 2, coverage);
+      const before = resources.captureLayerResourceSnapshot('group', 1024)!.mask!.data.slice();
+      expect(await resources.pageLayerResource('group')).toBe(true);
+      await resources.hydrateLayerResource('group');
+      expect(resources.captureLayerResourceSnapshot('group', 1024)!.mask!.data).toEqual(before);
+      resources.restoreSnapshot(resources.captureSnapshot(1024), 1024);
+      expect(resources.captureLayerResourceSnapshot('group', 1024)!.mask!.data).toEqual(before);
+      expect(resources.getLayerExtent('group')).toMatchObject({ width: 3, height: 2 });
+      expect(resources.allocationStats().sourceBytes).toBe(8);
+    } finally { resources.disposeAll(); vi.unstubAllGlobals(); }
   });
 
   it('loads a History copy of a mask back in the RGBA8 storage it was written from', async () => {

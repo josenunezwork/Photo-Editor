@@ -16,9 +16,9 @@
 import {
   captureCheckpointTextureSnapshotAsync,
   captureRawTextureSnapshotAsync,
+  checkpointTextureFloorByteLength,
   stageRawTextureSnapshotRegionAsync,
   type CheckpointTextureSnapshot,
-  type RawTextureSnapshot,
   type RawTextureSnapshotRole,
 } from './gl/rawTextureSnapshot';
 import type { Texture } from './gl/texture';
@@ -52,6 +52,8 @@ export interface ResidentCheckpointTargets {
     readonly mask: CheckpointTexture | undefined;
   }>;
   readonly selection: CheckpointTexture | null;
+  /** The layers of the open photos; every other resource is a copy History keeps. Absent when nobody can tell them apart. */
+  readonly photoIds?: ReadonlySet<string>;
 }
 
 /** What one capture cost, for measurement and tests. */
@@ -78,7 +80,7 @@ interface CachedResource {
   readonly revision: number;
   /** RGBA16F colour is held as native half bits, like a full checkpoint capture. */
   readonly source: CachedTexture;
-  readonly mask: CachedTexture<RawTextureSnapshot> | null;
+  readonly mask: CachedTexture | null;
 }
 
 /**
@@ -178,6 +180,11 @@ export class IncrementalResourceCheckpoint {
    * also opts in to keeping this cache through a refusal (the caller then
    * still holds the same arrays as its last checkpoint). Without it a refusal
    * drops the cache, as a caller that already dropped its checkpoint expects.
+   *
+   * When the targets name their `photoIds`, a photo that fits is never refused
+   * for its History: the photo goes first, then the copies from the newest back
+   * while there is room, and the rest are named in `leftOut`. Without
+   * `photoIds`, everything fits or nothing is kept.
    */
   async capture(
     gl: WebGL2RenderingContext,
@@ -199,6 +206,7 @@ export class IncrementalResourceCheckpoint {
     } catch (error) {
       throw refuse(error as Error);
     }
+    const { photoIds } = targets;
     const liveIds = new Set(targets.resources.map((resource) => resource.id));
     for (const id of [...this.cached.keys()]) {
       if (!liveIds.has(id)) this.cached.delete(id);
@@ -283,13 +291,14 @@ export class IncrementalResourceCheckpoint {
     // changed since are a lower bound on this total, so a document an earlier capture refused
     // after readback, and that is still over, is refused here with no readback at all.
     let knownBytes = 0;
+    const isPhoto = (id: string) => !photoIds || photoIds.has(id);
     for (let index = 0; index < started.length; index += 1) {
       const before = started[index]!;
       const target = targets.resources[index]!;
       const known = this.knownSizes.get(before.id);
       if (known && known.revision === before.revision && witnessHolds(known.source, target.texture)
         && (known.mask ? witnessHolds(known.mask, target.mask) : target.mask === undefined)) {
-        knownBytes += known.bytes;
+        if (isPhoto(before.id)) knownBytes += known.bytes;
       } else {
         this.knownSizes.delete(before.id);
       }
@@ -304,10 +313,22 @@ export class IncrementalResourceCheckpoint {
       if (byteLength > maxBytes) throw refuse(overLimit(byteLength));
     };
     const next = new Map<string, CachedResource>();
-    const resources: CheckpointLayerResourceSnapshot[] = [];
-    for (let index = 0; index < started.length; index += 1) {
+    const captured = new Map<string, CheckpointLayerResourceSnapshot>();
+    const leftOut: string[] = [];
+    const roomForCopies = maxBytes - (targets.selection ? checkpointTextureFloorByteLength(gl, targets.selection) : 0);
+    const indexes = started.map((_, index) => index);
+    const order = [...indexes.filter((index) => isPhoto(started[index]!.id)), ...indexes.filter((index) => !isPhoto(started[index]!.id)).reverse()];
+    for (const index of order) {
       const before = started[index]!;
       const target = targets.resources[index]!;
+      const isCopy = !isPhoto(before.id);
+      // An older copy is of no use without the newer ones: Undo passes those first.
+      if (isCopy && (leftOut.length > 0 || byteLength + (this.knownSizes.get(before.id)?.bytes
+        ?? checkpointTextureFloorByteLength(gl, target.texture) + (target.mask ? checkpointTextureFloorByteLength(gl, target.mask) : 0)) > roomForCopies)) {
+        leftOut.push(before.id);
+        continue;
+      }
+      const patchesBefore = patches.length;
       const previous = this.cached.get(before.id);
       const revisionUnchanged = previous?.revision === before.revision;
       const regions = previous && !revisionUnchanged
@@ -320,7 +341,7 @@ export class IncrementalResourceCheckpoint {
       const targetMask = target.mask;
       const mask = targetMask
         ? await refresh(targetMask, 'resource-mask', previous?.mask, revisionUnchanged, regions, 'mask',
-          () => captureRawTextureSnapshotAsync(gl, targetMask, 'resource-mask', maxBytes, signal))
+          () => captureCheckpointTextureSnapshotAsync(gl, targetMask, 'resource-mask', maxBytes, signal))
         : null;
       const resourceBytes = source.bytes + (mask?.bytes ?? 0);
       this.knownSizes.set(before.id, {
@@ -329,11 +350,17 @@ export class IncrementalResourceCheckpoint {
         mask: mask?.cached.witness ?? null,
         bytes: resourceBytes,
       });
+      if (isCopy && byteLength + resourceBytes > roomForCopies) {
+        patches.length = patchesBefore;
+        leftOut.push(before.id);
+        continue;
+      }
       hold(resourceBytes);
       assertUnchanged();
       next.set(before.id, { revision: before.revision, source: source.cached, mask: mask?.cached ?? null });
-      resources.push({ id: before.id, source: source.cached.snapshot, mask: mask?.cached.snapshot ?? null });
+      captured.set(before.id, { id: before.id, source: source.cached.snapshot, mask: mask?.cached.snapshot ?? null });
     }
+    const resources = started.flatMap(({ id }) => captured.get(id) ?? []);
 
     // The selection has no revision of its own, so it is read whole every time.
     const selection = targets.selection
@@ -355,7 +382,7 @@ export class IncrementalResourceCheckpoint {
     // Every captured resource now matches its revision, so earlier runs are spent.
     this.regionRuns.clear();
     return {
-      snapshot: { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection },
+      snapshot: { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection, ...(photoIds ? { photoIds: [...photoIds], leftOut } : {}) },
       stats: { bytesRead, texturesKept, texturesPatched, texturesRead },
     };
   }

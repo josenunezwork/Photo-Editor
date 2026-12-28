@@ -159,6 +159,16 @@ function transformBundle(
   return normalizeBundle(transformedPlan, { entries, byteLength: bundle.byteLength }, maxBytes);
 }
 
+/**
+ * A mask is its red channel; nothing drawn or painted from it reads the others. Its alpha depends on who wrote it last: the new
+ * room of a larger canvas has 0 and an upload 255, so comparing it would refuse an Undo of the very same mask.
+ */
+function maskValuesEqual(left: RawTextureSnapshot, right: RawTextureSnapshot): boolean {
+  if (left.storage !== right.storage || left.data.length !== right.data.length) return false;
+  for (let index = 0; index < left.data.length; index += 4) if (left.data[index] !== right.data[index]) return false;
+  return true;
+}
+
 function bundlesEqual(
   plan: readonly AgentDocumentGeometryResourcePlanEntry[],
   leftInput: AgentDocumentGeometryResourceBundle,
@@ -172,7 +182,7 @@ function bundlesEqual(
       const other = right.entries[index]!;
       return entry.layerId === other.layerId
         && (entry.source === null ? other.source === null : other.source !== null && rawTextureSnapshotsEqual(entry.source, other.source))
-        && (entry.mask === null ? other.mask === null : other.mask !== null && rawTextureSnapshotsEqual(entry.mask, other.mask));
+        && (entry.mask === null ? other.mask === null : other.mask !== null && maskValuesEqual(entry.mask, other.mask));
     });
   } catch { return false; }
 }

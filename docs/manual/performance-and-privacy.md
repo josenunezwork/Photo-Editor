@@ -115,6 +115,7 @@ photo uses. **Run benchmark (60×)** measures the slowest case and freezes the w
 | "This would pass the photo's … memory limit, so nothing was changed." | The new size or layer needs too much memory. Choose a smaller size or delete layers. One photo may use 1 GB; in Chrome, Edge and the Mac app 2 GB on a computer with 16 GB of memory and 3 GB with 32 GB |
 | "This edit is too large to keep earlier undo history" | Only this one step can be undone |
 | "The photo display was interrupted." | The graphics chip restarted. Wait; the app picks up by itself. If it cannot, it says so and offers **Reload** |
+| "The photo display was reset, … some older steps can no longer be undone." | The graphics chip restarted and your photo is back. There was no room to keep a copy for every step, so Undo goes back less far |
 
 ## When a panel or dialog fails to load
 

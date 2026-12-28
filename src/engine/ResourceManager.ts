@@ -10,7 +10,7 @@ import {
   captureRawTextureSnapshot,
   captureRawTextureSnapshotAsync,
   checkedRawTextureSnapshotByteLength,
-  checkpointTextureStorageForInternalFormat,
+  checkpointTextureFloorByteLength,
   MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
   rawTextureStorageForInternalFormat,
   rawTextureMatchesSnapshot,
@@ -18,7 +18,6 @@ import {
   snapshotStorageFitsTarget,
   validateRawSnapshotByteLimit,
   type CheckpointTextureSnapshot,
-  type CheckpointTextureStorage,
   type RawTextureSnapshot,
   type RawTextureSnapshotRole,
 } from './gl/rawTextureSnapshot';
@@ -36,7 +35,7 @@ import {
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
 import { whenGpuCaughtUp } from './gl/waitGpuFence';
-import { makeWholeTexture, requireGraphicsMemory } from './gl/wholeTexture';
+import { makeWholeTexture, newLayerPixels, requireGraphicsMemory } from './gl/wholeTexture';
 import {
   normalizeAgentLayerResourceSnapshot,
   rawTextureSnapshotsEqual,
@@ -93,8 +92,22 @@ export function sameStorage(a: Texture, b: Texture): boolean {
 }
 
 export interface LayerResources {
+  /** For a group or an adjustment layer, which has no pixels, one clear pixel stands in: see `createStandIn`. */
   texture: Texture;
   mask?: Texture;
+  /** How large a layer without pixels is, while it has no mask to say so. */
+  size?: LayerExtent;
+}
+
+interface LayerExtent { readonly width: number; readonly height: number }
+
+/** A layer is as large as its texture, or as its mask where one pixel stands in for the texture. */
+function layerExtent({ texture, mask, size }: LayerResources): LayerExtent {
+  return texture.width === 1 && texture.height === 1 ? mask ?? size ?? texture : texture;
+}
+
+function isExtent(extent: LayerExtent | null, width: number, height: number): boolean {
+  return extent !== null && extent.width === width && extent.height === height;
 }
 
 interface ResidentContentIdentity {
@@ -107,7 +120,8 @@ interface ResidentContentIdentity {
 
 /**
  * 2: RGBA16F colour is held as native half bits ('rgba16f-half', 8 B/px) instead of Float32, or as exact
- * 8-bit codes ('rgba16f-u8', 4 B/px) when every half value is one.
+ * 8-bit codes ('rgba16f-u8', 4 B/px) when every half value is one. A mask, live or a copy in History, is held as its
+ * gray values ('rgba8-gray', 1 B/px) when it holds nothing else.
  */
 export const RESOURCE_MANAGER_SNAPSHOT_VERSION = 2 as const;
 
@@ -117,11 +131,11 @@ export interface LayerResourceSnapshot {
   mask: RawTextureSnapshot | null;
 }
 
-/** One resource inside a context checkpoint: RGBA16F colour may be held as native half bits. */
+/** One resource inside a context checkpoint: each texture may be held in a form only a checkpoint knows. */
 export interface CheckpointLayerResourceSnapshot {
   id: string;
   source: CheckpointTextureSnapshot;
-  mask: RawTextureSnapshot | null;
+  mask: CheckpointTextureSnapshot | null;
 }
 
 /**
@@ -136,6 +150,10 @@ export interface ResourceManagerSnapshot {
   byteLength: number;
   resources: CheckpointLayerResourceSnapshot[];
   selection: RawTextureSnapshot | null;
+  /** The layers of the open photos. Every other resource is a copy a step in History keeps, which the photo can do without. */
+  photoIds?: readonly string[];
+  /** Copies there was no room for. */
+  leftOut?: readonly string[];
 }
 
 class RasterTileRollbackError extends Error {
@@ -352,6 +370,10 @@ export class ResourceManager {
   private maskGenerations = new Map<string, number>();
   /** The last layer an Undo took off the photo, whole, for its Redo. One at a time: this never holds more than one photo. */
   private setAside: { readonly id: string; readonly resource: LayerResources } | null = null;
+  /** The layers of every open photo. A recovery copy must hold these; the copies History keeps only come along while there is room. */
+  readPhotoLayerIds: (() => readonly string[]) | null = null;
+  /** Copies for History that the last restored checkpoint did not bring back, until the steps that need them are gone. */
+  private readonly lostCopies = new Set<string>();
   private agentDocumentGeometryResourceCodec: AgentDocumentGeometryResourceCodec | null;
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats) {
@@ -369,20 +391,32 @@ export class ResourceManager {
 
   createLayerTexture(layerId: string, width: number, height: number): Texture {
     this.dispose(layerId);
-
-    const texture = new Texture(this.gl, {
-      width,
-      height,
-      internalFormat: this.formats.internalFormat,
-      format: this.formats.format,
-      type: this.formats.type,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
-
+    const texture = newLayerPixels(this.gl, this.formats, width, height);
     this.resources.set(layerId, { texture });
-
     return texture;
+  }
+
+  /**
+   * The entry a mask needs when its layer has no pixels: one clear pixel, not a picture of the layer's size, which would
+   * take twice the memory of the mask and never be read. `ensureLayerTexture` makes the picture if the layer gets one.
+   */
+  createStandIn(layerId: string, width: number, height: number): Texture {
+    const texture = this.createLayerTexture(layerId, 1, 1);
+    this.resources.set(layerId, { texture, size: { width, height } });
+    return texture;
+  }
+
+  /** How large a layer is, whether or not it has pixels. */
+  getLayerExtent(layerId: string): LayerExtent | null {
+    this.assertResourceResident(layerId);
+    const resource = this.resources.get(layerId);
+    return resource ? layerExtent(resource) : null;
+  }
+
+  /** True when one pixel stands in for the pixels this layer does not have. */
+  hasStandIn(layerId: string): boolean {
+    const texture = this.getTexture(layerId);
+    return texture !== null && !isExtent(this.getLayerExtent(layerId), texture.width, texture.height);
   }
 
   /** Registers a recycled unmasked texture under an ephemeral backup id without reallocating VRAM. */
@@ -411,8 +445,8 @@ export class ResourceManager {
   }
 
   createLayerSourceTexture(layer: Layer): Texture {
-    const sourceSize = layerSourceSize(layer);
-    return this.createLayerTexture(layer.id, sourceSize.w, sourceSize.h);
+    const { w, h } = layerSourceSize(layer);
+    return layer.type === 'raster' ? this.createLayerTexture(layer.id, w, h) : this.createStandIn(layer.id, w, h);
   }
 
   ensureLayerTexture(layerId: string, width: number, height: number): Texture {
@@ -422,12 +456,23 @@ export class ResourceManager {
       return existing;
     }
 
+    const held = this.resources.get(layerId);
+    if (held?.mask && isExtent(layerExtent(held), width, height)) {
+      // A layer that had no pixels gets them now, and keeps its mask.
+      const texture = newLayerPixels(this.gl, this.formats, width, height);
+      this.resources.set(layerId, { texture, mask: held.mask });
+      held.texture.destroy();
+      return texture;
+    }
+
     return this.createLayerTexture(layerId, width, height);
   }
 
   ensureLayerSourceTexture(layer: Layer): Texture {
-    const sourceSize = layerSourceSize(layer);
-    return this.ensureLayerTexture(layer.id, sourceSize.w, sourceSize.h);
+    const { w, h } = layerSourceSize(layer);
+    if (layer.type === 'raster') return this.ensureLayerTexture(layer.id, w, h);
+    const held = this.getTexture(layer.id);
+    return held && isExtent(this.getLayerExtent(layer.id), w, h) ? held : this.createStandIn(layer.id, w, h);
   }
 
   /**
@@ -495,6 +540,7 @@ export class ResourceManager {
     }
 
     this.bumpMaskGeneration(layerId);
+    const { width, height } = layerExtent(resource);
 
     if (resource.mask && resource.mask !== mask) {
       resource.mask.destroy();
@@ -503,6 +549,7 @@ export class ResourceManager {
     if (mask) {
       resource.mask = mask;
     } else {
+      resource.size = { width, height };
       delete resource.mask;
     }
   }
@@ -668,7 +715,7 @@ export class ResourceManager {
       !Number.isSafeInteger(width) || width <= 0
       || !Number.isSafeInteger(height) || height <= 0
       || !Number.isSafeInteger(width * height)
-      || width !== resource.texture.width || height !== resource.texture.height
+      || !isExtent(layerExtent(resource), width, height)
       || !(data instanceof Float32Array) || data.length !== width * height
     )) {
       throw new Error('Persisted mask dimensions do not match its layer resource.');
@@ -1002,8 +1049,8 @@ export class ResourceManager {
 
   /**
    * Captures the complete retained resource map. Two checks bound the bytes:
-   * before the first typed array is allocated, the floor (every RGBA16F colour
-   * texture at its 4 B/px 8-bit form) must fit, so a document that cannot fit
+   * before the first typed array is allocated, the floor (every texture in its
+   * smallest checkpoint form) must fit, so a document that cannot fit
    * however it reads back fails without any readback; then the actual stored
    * total is checked after every texture, because whether colour downgrades to
    * 8-bit is only known once its bits are read. Either throws; nothing partial
@@ -1021,7 +1068,7 @@ export class ResourceManager {
       const source = captureCheckpointTextureSnapshot(this.gl, resource.texture, 'resource-color', checkedLimit);
       byteLength = addSnapshotByteLength(byteLength, source.data.byteLength, checkedLimit);
       const mask = resource.mask
-        ? captureRawTextureSnapshot(this.gl, resource.mask, 'resource-mask', checkedLimit)
+        ? captureCheckpointTextureSnapshot(this.gl, resource.mask, 'resource-mask', checkedLimit)
         : null;
       if (mask) byteLength = addSnapshotByteLength(byteLength, mask.data.byteLength, checkedLimit);
       resources.push({ id, source, mask });
@@ -1095,7 +1142,7 @@ export class ResourceManager {
       byteLength = addSnapshotByteLength(byteLength, source.data.byteLength, checkedLimit);
       if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
       const mask = entry.mask
-        ? await captureRawTextureSnapshotAsync(this.gl, entry.mask, 'resource-mask', checkedLimit, options.signal)
+        ? await captureCheckpointTextureSnapshotAsync(this.gl, entry.mask, 'resource-mask', checkedLimit, options.signal)
         : null;
       if (mask) byteLength = addSnapshotByteLength(byteLength, mask.data.byteLength, checkedLimit);
       if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
@@ -1112,26 +1159,52 @@ export class ResourceManager {
 
   /**
    * The resident textures a context checkpoint must hold, in snapshot order,
-   * with the floor of the bytes a full snapshot of them holds (RGBA16F colour
-   * at its 8-bit size). Throws like {@link captureSnapshot} when even the floor
-   * exceeds `maxBytes`; the capture must check the actual total itself.
+   * with the floor of the bytes a full snapshot of them holds (each in its
+   * smallest form), or of the photo alone when {@link readPhotoLayerIds} names
+   * it. Throws like {@link captureSnapshot} when even the floor exceeds
+   * `maxBytes`; the capture must check the actual total itself.
    */
   residentCheckpointTargets(maxBytes: number): ResidentCheckpointTargets {
-    const byteLength = this.residentSnapshotByteLength(validateRawSnapshotByteLimit(maxBytes));
+    const photoIds = this.readPhotoLayerIds ? new Set(this.readPhotoLayerIds()) : undefined;
+    const byteLength = this.residentSnapshotByteLength(validateRawSnapshotByteLimit(maxBytes), photoIds);
     const resources = [...this.resources].map(([id, resource]) => ({ id, texture: resource.texture, mask: resource.mask }));
-    return { byteLength, resources, selection: this.selection };
+    return { byteLength, resources, selection: this.selection, ...(photoIds ? { photoIds } : {}) };
   }
+
+  /** True while a step in History may still need a copy that did not come back. {@link dispose} settles each one. */
+  hasLostCopies(): boolean { return this.lostCopies.size > 0; }
+
+  forgetLostCopies(): void { this.lostCopies.clear(); }
 
   /**
    * Rebuilds all resources transactionally. Existing textures are retained
-   * until every snapshot has validated and uploaded successfully.
+   * until every snapshot has validated and uploaded successfully. One layer of
+   * a photo that cannot come back refuses the whole snapshot; a copy History
+   * keeps (known by `photoIds`) is only noted as lost, see {@link hasLostCopies}.
    */
   restoreSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
-    assertValidResourceManagerSnapshot(snapshot, checkedLimit);
+    const photoIds = snapshot.photoIds && new Set(snapshot.photoIds);
+    const isCopy = (id: string) => photoIds !== undefined && !photoIds.has(id);
+    const lost = new Set(snapshot.leftOut);
+    const usable = snapshot.resources.filter((resource) => {
+      if (!isCopy(resource.id)) return true;
+      try {
+        checkpointLayerResourceSnapshotByteLength(resource, checkedLimit);
+        this.assertLayerSnapshotRestorable(resource, true);
+        return true;
+      } catch {
+        lost.add(resource.id);
+        return false;
+      }
+    });
+    // With a damaged copy left out the stored total says nothing; each entry that stays is still checked in full.
+    assertValidResourceManagerSnapshot(usable.length === snapshot.resources.length ? snapshot : {
+      ...snapshot, resources: usable, byteLength: usable.reduce((sum, { source, mask }) => sum + source.data.byteLength + (mask?.data.byteLength ?? 0), snapshot.selection?.data.byteLength ?? 0),
+    }, checkedLimit);
 
-    for (const resource of snapshot.resources) {
-      this.assertLayerSnapshotRestorable(resource);
+    for (const resource of usable) {
+      if (!isCopy(resource.id)) this.assertLayerSnapshotRestorable(resource);
     }
 
     if (snapshot.selection) {
@@ -1143,8 +1216,9 @@ export class ResourceManager {
     let nextSelection: Texture | null = null;
 
     try {
-      for (const resource of snapshot.resources) {
-        nextResources.set(resource.id, this.createRestoredLayerResources(resource, checkedLimit));
+      // The photo first, so that no copy takes the last room on the card from it.
+      for (const resource of usable) {
+        if (!isCopy(resource.id)) nextResources.set(resource.id, this.createRestoredLayerResources(resource, checkedLimit));
       }
 
       if (snapshot.selection) {
@@ -1157,6 +1231,15 @@ export class ResourceManager {
           checkedLimit,
         );
       }
+
+      for (const resource of usable.filter(({ id }) => isCopy(id)).reverse()) {
+        try {
+          nextResources.set(resource.id, this.createRestoredLayerResources(resource, checkedLimit));
+        } catch (error) {
+          if (this.gl.isContextLost()) throw error;
+          lost.add(resource.id);
+        }
+      }
     } catch (error) {
       for (const resource of nextResources.values()) {
         resource.texture.destroy();
@@ -1168,8 +1251,12 @@ export class ResourceManager {
     }
 
     this.disposeAll();
+    this.lostCopies.clear();
+    for (const id of lost) this.lostCopies.add(id);
 
-    for (const [id, resource] of nextResources) {
+    for (const { id } of usable) {
+      const resource = nextResources.get(id);
+      if (!resource) continue;
       this.resources.set(id, resource);
       if (resource.mask) this.bumpMaskGeneration(id);
     }
@@ -1182,6 +1269,7 @@ export class ResourceManager {
 
   dispose(layerId: string, retainPageOwner = false, forRedo = false): void {
     if (!retainPageOwner) {
+      this.lostCopies.delete(layerId);
       this.pageSourceRevisions.delete(layerId);
       for (const [documentId, ids] of this.documentPageResources) {
         const remaining = ids.filter(id => id !== layerId);
@@ -1270,20 +1358,21 @@ export class ResourceManager {
    * else at its stored size. Refuses a floor over the limit here, before the
    * first readback allocates; the capture checks the actual total as it reads.
    */
-  private residentSnapshotByteLength(checkedLimit: number): number {
+  private residentSnapshotByteLength(checkedLimit: number, photoIds?: ReadonlySet<string>): number {
     let byteLength = 0;
 
-    for (const resource of this.resources.values()) {
+    for (const [id, resource] of this.resources) {
+      if (photoIds && !photoIds.has(id)) continue;
       byteLength = addSnapshotByteLength(
         byteLength,
-        textureSnapshotByteLength(this.gl, resource.texture, checkedLimit, 'Layer resource', true),
+        checkpointTextureFloorByteLength(this.gl, resource.texture, checkedLimit, 'Layer resource'),
         checkedLimit,
       );
 
       if (resource.mask) {
         byteLength = addSnapshotByteLength(
           byteLength,
-          textureSnapshotByteLength(this.gl, resource.mask, checkedLimit, 'Layer mask'),
+          checkpointTextureFloorByteLength(this.gl, resource.mask, checkedLimit, 'Layer mask'),
           checkedLimit,
         );
       }
@@ -1337,10 +1426,18 @@ export class ResourceManager {
     }
   }
 
-  /** A layer snapshot's source and mask must both fit this context and match its storage precision exactly. */
-  private assertLayerSnapshotRestorable(snapshot: LayerResourceSnapshot | CheckpointLayerResourceSnapshot): void {
+  /** A History copy of a mask is an RGBA8 source without a mask of its own ({@link createMaskBackupTexture}). */
+  private isMaskCopy({ source, mask }: LayerResourceSnapshot | CheckpointLayerResourceSnapshot): boolean {
+    return !mask && snapshotStorageFitsTarget(source.storage, 'rgba8');
+  }
+
+  /**
+   * A layer snapshot's source and mask must both fit this context and match its storage precision exactly. Only a copy in
+   * History may be a mask copy: a layer of the photo in 8 bits on a 16-bit context would lose precision from then on.
+   */
+  private assertLayerSnapshotRestorable(snapshot: LayerResourceSnapshot | CheckpointLayerResourceSnapshot, isCopy = false): void {
     this.assertSnapshotFitsContext(snapshot.source);
-    this.assertSnapshotStorageCompatible(snapshot.source, this.formats.internalFormat);
+    if (!isCopy || !this.isMaskCopy(snapshot)) this.assertSnapshotStorageCompatible(snapshot.source, this.formats.internalFormat);
 
     if (snapshot.mask) {
       this.assertSnapshotFitsContext(snapshot.mask);
@@ -1361,7 +1458,9 @@ export class ResourceManager {
     snapshot: LayerResourceSnapshot | CheckpointLayerResourceSnapshot,
     maxBytes: number,
   ): LayerResources {
-    const texture = this.createRestoredTexture(snapshot.source, this.formats.internalFormat, this.formats.type);
+    const texture = this.isMaskCopy(snapshot)
+      ? this.createRgba8Texture(snapshot.source.width, snapshot.source.height)
+      : this.createRestoredTexture(snapshot.source, this.formats.internalFormat, this.formats.type);
     let mask: Texture | undefined;
 
     try {
@@ -1477,22 +1576,14 @@ function textureSnapshotByteLength(
   texture: Pick<Texture, 'height' | 'internalFormat' | 'width'>,
   maxBytes: number,
   label: string,
-  checkpoint = false,
 ): number {
   return checkedRawTextureSnapshotByteLength(
     texture.width,
     texture.height,
-    checkpoint
-      ? checkpointTextureFloorStorage(checkpointTextureStorageForInternalFormat(gl, texture.internalFormat))
-      : rawTextureStorageForInternalFormat(gl, texture.internalFormat),
+    rawTextureStorageForInternalFormat(gl, texture.internalFormat),
     maxBytes,
     label,
   );
-}
-
-/** The smallest checkpoint storage a texture can end up in: half colour may downgrade to exact 8-bit codes. */
-function checkpointTextureFloorStorage(storage: CheckpointTextureStorage): CheckpointTextureStorage {
-  return storage === 'rgba16f-half' ? 'rgba16f-u8' : storage;
 }
 
 function assertAggregateSnapshotByteLength(byteLength: number, maxBytes: number): void {
@@ -1555,7 +1646,7 @@ export function checkpointLayerResourceSnapshotByteLength(
   let byteLength = snapshot.source.data.byteLength;
 
   if (snapshot.mask) {
-    assertValidRawTextureSnapshot(snapshot.mask, textureSnapshotRoleForResource(true), checkedLimit);
+    assertValidCheckpointTextureSnapshot(snapshot.mask, textureSnapshotRoleForResource(true), checkedLimit);
     byteLength = addSnapshotByteLength(byteLength, snapshot.mask.data.byteLength, checkedLimit);
   }
 

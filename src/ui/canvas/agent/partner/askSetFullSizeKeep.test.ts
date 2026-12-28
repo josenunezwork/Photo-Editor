@@ -28,10 +28,10 @@ describe('set Keep at full size', () => {
     const document = createDocument({ name: 'Photo', width: 8, height: 8 });
     const replacement = createDocument({ name: 'Another photo', width: 8, height: 8 });
     useEditorStore.setState({ document });
-    const ensureLayerTexture = vi.fn();
+    const ensureLayerSourceTexture = vi.fn();
     const renderer = {
       captureCompositeSample: () => ({ width: 8, height: 8, data: new Uint8Array(256).fill(125) }),
-      resources: { ensureLayerTexture, dispose: vi.fn() }, uploadMaskDataTopDown: vi.fn(), invalidate: vi.fn(),
+      resources: { ensureLayerSourceTexture, dispose: vi.fn() }, uploadMaskDataTopDown: vi.fn(), invalidate: vi.fn(),
     } as unknown as Compositor;
     const keep = applyAskSetFullSizeToActiveDocument(renderer, {
       label: 'Product tone', operations: [],
@@ -39,7 +39,7 @@ describe('set Keep at full size', () => {
     });
     useEditorStore.setState({ document: replacement });
     expect(await keep).toBeNull();
-    expect(ensureLayerTexture).not.toHaveBeenCalled();
+    expect(ensureLayerSourceTexture).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(replacement);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
@@ -66,7 +66,7 @@ describe('square catalogue publication', () => {
       captureCompositeSample: () => ({ width, height, data }),
       uploadPixelsToLayer: (id: string, w: number, h: number, pixels: Uint8Array) => { uploads.push({ id, width: w, height: h, pixels: pixels.slice() }); },
       uploadMaskDataTopDown,
-      resources: { ensureLayerTexture: vi.fn(), dispose: vi.fn() },
+      resources: { ensureLayerSourceTexture: vi.fn(), dispose: vi.fn() },
       invalidate: () => undefined,
     } as unknown as Compositor;
     const cutout = { workingWidth: width, workingHeight: height, workingAlpha: alpha, seed: null, seedGrid: null,

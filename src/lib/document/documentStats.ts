@@ -8,8 +8,8 @@ import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers
 
 /**
  * Status-bar Memory figure. The document share is `estimateDocumentRetainedBytes`
- * (the tab-capture estimate: source textures, masks with their colour carrier,
- * the effected-layer cache, selection, ICC profile, LUTs, embedded sources), so
+ * (the tab-capture estimate: source textures, masks, the effected-layer cache,
+ * selection, ICC profile, LUTs, embedded sources), so
  * the two figures the app shows for one document cannot drift apart again. The
  * selection is lifted from its view length to its retained backing allocation,
  * then history is added with the live selection it shares charged once.
