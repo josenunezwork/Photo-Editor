@@ -260,21 +260,21 @@ const SPECKS = '(?:dust|spots?|blobs?|marks?|smears?|fingerprints?|creases?|scuf
 const TAKES_AWAY = new RegExp(`\\b(?:get rid of|cut|thin|fewer|half as many|less|wipe|clean|remove|erase|fade|take (?:off|out|down)|take (?:the|that|this|it)\\b.* (?:off|out|down)|even out|go away|gone|away)\\b`, 'u');
 
 /**
- * The wishes of a message, plainly. `goesOn`: something was done just before, so "it" is that and not a thing in the photo.
- */
-/**
  * "But not the background", "undo the warmth and make it brighter", "go back to the first one", "the bag is the product", "brighter
  * on the right and warmer overall": what stays as it is, which step goes, what the thing is or where each step belongs is half
  * of the wish. Ask's own readers hear both; here one half would be lost and the other done to everything.
  */
 const FOR_OWN_READERS = new RegExp([
-  String.raw`\b(?:but|and|just) (?:not|keep|leave) (?:the|her|his|my|their|your|its) [a-z]`, String.raw`\bexcept\b|\bwithout (?:touching|changing)\b`,
+  String.raw`\b(?:but|and|just) (?:not|keep|leave) (?:the|her|his|my|their|your|its) [a-z]`, String.raw`\b(?:except|including)\b|\bwithout (?:touching|changing)\b`,
   String.raw`\bundo (?:the |my )?(?!(?:the|my|it|this|that|these|those|them|last|whole|edits?|changes?|steps?|things?|everything|all|what|whatever|please|now|again|and|or|so|but|because|cause|since|for|i|you|just|only)\b)[a-z]`,
   String.raw`\bundo (?:it|this|that) and the [a-z]`, String.raw`\bgo back to the (?:first|original|start|beginning)\b`,
-  String.raw`\b(?:is|are) the (?:product|subject)\b`, String.raw`\band [^,.;]*\boverall\b`,
+  String.raw`\b(?:is|are) the (?:product|subject)\b`, String.raw`\b(?:cent(?:er|re)|tidy|match|balance|grade)\b`, String.raw`\b(?:background|noise|white),? (?:and )?make it\b`, String.raw`\band [^,.;]*\boverall\b`,
 ].join('|'), 'u');
 export const isForOwnReaders = (message: string): boolean => FOR_OWN_READERS.test(plainWords(message));
 
+/**
+ * The wishes of a message, plainly. `goesOn`: something was done just before, so "it" is that and not a thing in the photo.
+ */
 export function readPlainWish(message: string, goesOn = false): readonly PlainJob[] | null {
   // A color by its code is a color to paint with, not a step of light.
   if (message.length > 600 || isForOwnReaders(message) || /#[0-9a-f]{3,8}\b/iu.test(message) || /^\s*(?:what(?! if)|how(?! about)|why|which)\b/iu.test(message)) return null;
@@ -292,7 +292,7 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
     const part = wants ? spoken.replace(WANTS, 'make $1 ') : spoken.replace(/^i(?: want| need|'d like) (it|them|that|him|her) lifted\b/u, 'lift $1').replace(/^i(?: want| need| would like|'d like) (?=(?:(?:a (?:third|quarter|half|bit|little|lot)|half|much|some|\d+%) )?(?:less|more) (?:colors?|contrast|light|warmth)\b)/u, 'make it ');
     const before = jobs.at(-1), wish = asWish(part.replace(LEAD, ''), part).replace(/^(?:it|that|this) be (?=an? |much |more |less |\w+er\b)/u, 'make it ');
     if (GUARD.test(part)) { if (before && /^not (?:too much|a lot|much)/u.test(part)) before.amount = joined(before.amount, { size: 'small' }); continue; }
-    if (IDIOM.test(wish) || before && RETELLS.test(wish)) continue;
+    if (IDIOM.test(wish) || before && isRetold(wish)) continue;
     if (speck && REQUEST.test(wish) && TAKES_AWAY.test(wish) && (wish.includes(speck) || /\b(?:it|that|this|them|those|these|one)\b/u.test(wish))) {
       if (!before?.say) jobs.push({ change: { quality: 'light', up: true }, place: null, amount: {}, say: `remove the ${speck}` });
       continue;
@@ -365,6 +365,9 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
 const BARE = /^(?:(?:a (?:tiny |little )?(?:bit|little|touch)|much|way|slightly) )?(?:(?:more|less) (?!than\b)[a-z]+|brighter|darker|lighter|warmer|cooler|sharper)(?: (?:a (?:tiny |little )?(?:bit|little|touch)|by .*|please|(?:on|in|at|around|near|over) (?:the|his|her|my) .*))?$/u;
 /** "Make it look like a sunrise", after the wish itself: what it is for. */
 const RETELLS = /^(?:make (?:it|them|that|him|her) look\b|go no\b|go as\b|do (?:it|that) \b|or more\b)/u;
+/** "Like a painting" is no such reason: it asks for another picture. Only a light or an hour of the day says what warmer or brighter is for. */
+const ANOTHER_LOOK = /\blook (?:painted|drawn|sketched|hand-drawn|printed|old|aged|faded|sepia)\b|\blook (?:like|as if)\b(?!.*\b(?:sun\w*|(?:golden|blue) hour|morning|noon|midday|afternoon|evening|dawn|dusk|day(?:light|time)?|summer|spring|(?:candle|lamp|fire)?light|lit|real(?: life)?|normal)\b)/u;
+const isRetold = (wish: string): boolean => RETELLS.test(wish) && !OTHER_JOB.test(wish) && !ANOTHER_LOOK.test(wish);
 const IDIOM = /^(?:take the (?:edge|chill) off|take the harsh|go crazy|push it$|really push it|make sure\b)/u;
 /** "Tone that down near the horizon": the spot belongs to the thing named before; "on the left side of her face" stands alone. */
 function ownSpot(spot: string, about: string | null): string | null {
@@ -404,7 +407,8 @@ export function readPlacedWish(sentence: string): PlainJob | null {
   const found = ON_A_PLACE.exec(sentence.trim());
   if (!found) return null;
   const place = (found[1] ?? found[4]!).replace(/ (?:slightly|just|really|even|somewhat|way|a (?:bit|touch|tad)|(?:by )?(?:a|one) (?:third|quarter|half))$/u, '');
-  return WHOLE.test(place) || /\b(?:mask|selection|layers?)\b/u.test(place) || /^(?:it|that|this|them)$/u.test(place) ? null : { say: found[2] ?? found[3]!, place };
+  // "Make it warmer and sharper" names no place: what stands before the last word is another change.
+  return /^it\b| (?:and|but|then|or|,)$/u.test(place) || WHOLE.test(place) || /\b(?:mask|selection|layers?)\b/u.test(place) || /^(?:it|that|this|them)$/u.test(place) ? null : { say: found[2] ?? found[3]!, place };
 }
 
 const SIDE_OF_PHOTO = /^(?:the )?(?:(?:very|far) )?(?:(?:top|bottom|upper|lower|left|right|middle|center)[- ]?(?:hand )?)+(?:half|third|quarter|side|corner|edge|part|area)?(?: (?:of|in) (?:the|this|my) (?:photo|picture|image))?$/u;

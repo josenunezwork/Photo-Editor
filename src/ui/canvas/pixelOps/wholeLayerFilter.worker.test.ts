@@ -306,7 +306,7 @@ describe('the photo-layer filter worker entry', () => {
     await import('./photoLayerFilter.worker');
   });
 
-  it('runs light-repair operations and rejects operations owned by the other worker', () => {
+  it('runs light-repair operations and rejects operations owned by the other workers', () => {
     deliver({ ...request('photoDehaze'), params: { patchRadius: 7, omega: 0.5, smoothRadius: 24 } });
     expect(posted).toHaveLength(1);
     expect(posted[0]!.message.kind).toBe('ok');
@@ -314,6 +314,61 @@ describe('the photo-layer filter worker entry', () => {
 
     deliver(request('equalizeImage'));
     expect(posted[1]!.message).toMatchObject({ kind: 'failed', reason: 'unknown-operation' });
+
+    deliver(request('reducePhotoNoise'));
+    expect(posted[2]!.message).toMatchObject({ kind: 'failed', reason: 'unknown-operation' });
+  });
+
+  it('holds every pixel alpha byte-exact for all photo-layer filters when preserveAlpha is set', async () => {
+    const width = 16;
+    const height = 16;
+    const cutout = () => {
+      const pixels = new Uint8ClampedArray(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          const inside = x >= 4 && x < 12 && y >= 4 && y < 12;
+          const edge = inside && (x === 4 || y === 4);
+          pixels[i] = inside ? 40 + ((x * 23) & 127) : 180;
+          pixels[i + 1] = inside ? 90 + ((y * 19) & 127) : 12;
+          pixels[i + 2] = inside ? 140 : 240;
+          pixels[i + 3] = edge ? 128 : inside ? 255 : 0;
+        }
+      }
+      return pixels;
+    };
+    const original = cutout();
+    const cases: Array<[string, Record<string, boolean | number | string>]> = [
+      ['adaptiveEqualize', { tiles: 2, clipLimit: 2.5 }],
+      ['dehazeImage', { patchRadius: 3, omega: 0.7, smoothRadius: 8 }],
+      ['photoDehaze', { patchRadius: 3, omega: 0.7, smoothRadius: 8 }],
+      ['surfaceBlur', { radius: 2, rangeSigma: 25 }],
+      ['denoiseImage', { patchRadius: 1, searchRadius: 2, h: 12 }],
+      ['retinexImage', { alpha: 125, beta: 46, clip: 1 }],
+      ['evenLighting', { alpha: 125, beta: 46, clip: 1 }],
+    ];
+    for (const [method, params] of cases) {
+      const expectedCount = posted.length + 1;
+      deliver({ ...request(method, width, height), params, pixels: cutout().buffer, preserveAlpha: true });
+      await vi.waitFor(() => expect(posted).toHaveLength(expectedCount));
+      const reply = posted.at(-1)!.message;
+      expect(reply.kind, method).toBe('ok');
+      const out = new Uint8ClampedArray(reply.pixels as ArrayBuffer);
+      for (let i = 0; i < original.length; i += 4) {
+        expect(out[i + 3], `${method} alpha@${i}`).toBe(original[i + 3]);
+        if (original[i + 3] === 0) {
+          expect([out[i], out[i + 1], out[i + 2]], `${method} clear-rgb@${i}`).toEqual([original[i], original[i + 1], original[i + 2]]);
+        }
+      }
+    }
+  });
+});
+
+describe('the photo-noise filter worker entry', () => {
+  beforeEach(async () => {
+    posted.length = 0;
+    vi.resetModules();
+    await import('./photoNoiseFilter.worker');
   });
 
   it('measures photo noise in the worker and transfers the original buffer back without copying', () => {
@@ -346,47 +401,104 @@ describe('the photo-layer filter worker entry', () => {
     expect(reply.transfer).toEqual([buffer]);
   });
 
-  it('holds every pixel alpha byte-exact for all photo-layer filters when preserveAlpha is set', async () => {
+  it('detects 8×8 JPEG block seams in measure-noise, repairs them in reducePhotoNoise, and leaves non-grid rasters byte-identical', async () => {
+    const width = 64;
+    const height = 64;
+    // Clean sharp luma edge with 4:2:0-style chroma bleed but NO 8×8 grid: must bypass JPEG repair completely.
+    const cleanChromaBleed = new Uint8ClampedArray(width * height * 4);
+    // Blocked image: varied non-periodic 8×8 quantized blocks (like real JPEG, not a repeating tile pattern).
+    const blocked = new Uint8ClampedArray(width * height * 4);
+    // Flat regular 8×8 checkerboard tile pattern: must be rejected as a regular pattern, not JPEG damage.
+    const regularTiles = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const by = y >> 3;
+      for (let x = 0; x < width; x += 1) {
+        const bx = x >> 3;
+        const i = (y * width + x) * 4;
+        const onRight = x >= 31;
+        const nearEdge = Math.abs(x - 31) <= 2;
+        cleanChromaBleed[i] = onRight ? 210 : 60;
+        cleanChromaBleed[i + 1] = nearEdge ? 120 : onRight ? 200 : 65;
+        cleanChromaBleed[i + 2] = nearEdge ? 190 : onRight ? 180 : 90;
+        cleanChromaBleed[i + 3] = 255;
+        const blk = 96 + ((bx * 7 + by * 11 + ((bx * by + bx) % 5) * 5) % 19);
+        blocked[i] = blk; blocked[i + 1] = blk; blocked[i + 2] = blk; blocked[i + 3] = 255;
+        const tile = 100 + (((bx + by) & 1) * 12);
+        regularTiles[i] = tile; regularTiles[i + 1] = tile; regularTiles[i + 2] = tile; regularTiles[i + 3] = 255;
+      }
+    }
+
+    deliver({ kind: 'measure-noise', identity: identity({ requestId: 20 }), width, height, pixels: cleanChromaBleed.slice().buffer });
+    expect(posted.at(-1)!.message.kind).toBe('noise-ok');
+    expect(posted.at(-1)!.message.jpegRepair).toBeUndefined();
+
+    deliver({ kind: 'measure-noise', identity: identity({ requestId: 25 }), width, height, pixels: regularTiles.slice().buffer });
+    expect(posted.at(-1)!.message.kind).toBe('noise-ok');
+    expect(posted.at(-1)!.message.jpegRepair).toBeUndefined();
+
+    deliver({ kind: 'measure-noise', identity: identity({ requestId: 21 }), width, height, pixels: blocked.slice().buffer });
+    expect(posted.at(-1)!.message.kind).toBe('noise-ok');
+    expect(typeof posted.at(-1)!.message.jpegRepair).toBe('string');
+    expect((posted.at(-1)!.message.jpegRepair as string).length).toBeGreaterThan(0);
+
+    // Non-grid raster: auto-measured reducePhotoNoise matches explicit jpegRepair='' byte for byte.
+    const countClean = posted.length;
+    deliver({
+      ...request('reducePhotoNoise', width, height, identity({ requestId: 22 })),
+      params: { patchRadius: 1, searchRadius: 2, h: 32 },
+      pixels: cleanChromaBleed.slice().buffer,
+    });
+    deliver({
+      ...request('reducePhotoNoise', width, height, identity({ requestId: 23 })),
+      params: { patchRadius: 1, searchRadius: 2, h: 32, jpegRepair: '' },
+      pixels: cleanChromaBleed.slice().buffer,
+    });
+    await vi.waitFor(() => expect(posted).toHaveLength(countClean + 2));
+    expect(new Uint8ClampedArray(posted[countClean]!.message.pixels as ArrayBuffer))
+      .toEqual(new Uint8ClampedArray(posted[countClean + 1]!.message.pixels as ArrayBuffer));
+
+    const beforeCount = posted.length;
+    deliver({
+      ...request('reducePhotoNoise', width, height, identity({ requestId: 24 })),
+      params: { patchRadius: 1, searchRadius: 2, h: 32 },
+      pixels: blocked.slice().buffer,
+    });
+    await vi.waitFor(() => expect(posted).toHaveLength(beforeCount + 1));
+    const repaired = new Uint8ClampedArray(posted.at(-1)!.message.pixels as ArrayBuffer);
+    // Seam step between col 7 and col 8 must shrink after JPEG deblocking.
+    const seamBefore = Math.abs(blocked[(16 * width + 8) * 4]! - blocked[(16 * width + 7) * 4]!);
+    const seamAfter = Math.abs(repaired[(16 * width + 8) * 4]! - repaired[(16 * width + 7) * 4]!);
+    expect(seamAfter).toBeLessThan(seamBefore);
+  });
+
+  it('holds every pixel alpha byte-exact for reducePhotoNoise when preserveAlpha is set', async () => {
     const width = 16;
     const height = 16;
-    const cutout = () => {
-      const pixels = new Uint8ClampedArray(width * height * 4);
-      for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-          const i = (y * width + x) * 4;
-          const inside = x >= 4 && x < 12 && y >= 4 && y < 12;
-          const edge = inside && (x === 4 || y === 4);
-          pixels[i] = inside ? 40 + ((x * 23) & 127) : 180;
-          pixels[i + 1] = inside ? 90 + ((y * 19) & 127) : 12;
-          pixels[i + 2] = inside ? 140 : 240;
-          pixels[i + 3] = edge ? 128 : inside ? 255 : 0;
-        }
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 4;
+        const inside = x >= 4 && x < 12 && y >= 4 && y < 12;
+        const edge = inside && (x === 4 || y === 4);
+        pixels[i] = inside ? 40 + ((x * 23) & 127) : 180;
+        pixels[i + 1] = inside ? 90 + ((y * 19) & 127) : 12;
+        pixels[i + 2] = inside ? 140 : 240;
+        pixels[i + 3] = edge ? 128 : inside ? 255 : 0;
       }
-      return pixels;
-    };
-    const original = cutout();
-    const cases: Array<[string, Record<string, boolean | number | string>]> = [
-      ['adaptiveEqualize', { tiles: 2, clipLimit: 2.5 }],
-      ['dehazeImage', { patchRadius: 3, omega: 0.7, smoothRadius: 8 }],
-      ['photoDehaze', { patchRadius: 3, omega: 0.7, smoothRadius: 8 }],
-      ['surfaceBlur', { radius: 2, rangeSigma: 25 }],
-      ['denoiseImage', { patchRadius: 1, searchRadius: 2, h: 12 }],
-      ['reducePhotoNoise', { patchRadius: 1, searchRadius: 2, h: 16 }],
-      ['retinexImage', { alpha: 125, beta: 46, clip: 1 }],
-      ['evenLighting', { alpha: 125, beta: 46, clip: 1 }],
-    ];
-    for (const [method, params] of cases) {
-      const expectedCount = posted.length + 1;
-      deliver({ ...request(method, width, height), params, pixels: cutout().buffer, preserveAlpha: true });
-      await vi.waitFor(() => expect(posted).toHaveLength(expectedCount));
-      const reply = posted.at(-1)!.message;
-      expect(reply.kind, method).toBe('ok');
-      const out = new Uint8ClampedArray(reply.pixels as ArrayBuffer);
-      for (let i = 0; i < original.length; i += 4) {
-        expect(out[i + 3], `${method} alpha@${i}`).toBe(original[i + 3]);
-        if (original[i + 3] === 0) {
-          expect([out[i], out[i + 1], out[i + 2]], `${method} clear-rgb@${i}`).toEqual([original[i], original[i + 1], original[i + 2]]);
-        }
+    }
+    const beforeCount = posted.length;
+    deliver({
+      ...request('reducePhotoNoise', width, height),
+      params: { patchRadius: 1, searchRadius: 2, h: 16 },
+      pixels: pixels.slice().buffer,
+      preserveAlpha: true,
+    });
+    await vi.waitFor(() => expect(posted).toHaveLength(beforeCount + 1));
+    const out = new Uint8ClampedArray(posted.at(-1)!.message.pixels as ArrayBuffer);
+    for (let i = 0; i < pixels.length; i += 4) {
+      expect(out[i + 3]).toBe(pixels[i + 3]);
+      if (pixels[i + 3] === 0) {
+        expect([out[i], out[i + 1], out[i + 2]]).toEqual([pixels[i], pixels[i + 1], pixels[i + 2]]);
       }
     }
   });

@@ -232,6 +232,16 @@ export function insertionIndexAboveActive(document: Document, destinationParentI
   return insertionIndexAboveClippingRun(document.layers, below, destinationParentId);
 }
 
+/** Words stand over the adjustments on the current layer too: one that lays white around a thing would hide them. */
+export function insertionIndexForWords(document: Document, destinationParentId: string | null): number {
+  const { layers } = document;
+  let index = insertionIndexAboveActive(document, destinationParentId);
+  for (let next = layers[index]; next?.type === 'adjustment' && next.parentId === destinationParentId; next = layers[index]) {
+    index = insertionIndexAboveClippingRun(layers, next.id, destinationParentId);
+  }
+  return index;
+}
+
 /** Below the current layer, and below the layers clipped with it, so a clipping run is never split. */
 export function insertionIndexBelowActive(document: Document): number {
   const active = activeLayerOf(document);

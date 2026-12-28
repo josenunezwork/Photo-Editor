@@ -6,6 +6,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { offerEditToOthers } from './pasteAdjustments';
 import { runPasteByNumber } from './pasteAdjustmentsByNumber';
 
 const size = { width: 40, height: 30 };
@@ -35,4 +36,12 @@ it('gives the adjustments of one open photo to others, says so for each, and lea
 
 it.each([[{ from: 9, to: 'all' }, 'no open photo 9'], [{ from: 1, to: '2;3' }, 'with commas'], [{ from: 2, to: 'all' }, 'no adjustments'], [{ from: 1, to: '1' }, 'other photos']])('refuses %o in words', async (values, words) => {
   expect(await runPasteByNumber(values, null)).toMatchObject({ status: 'no-op', reason: expect.stringContaining(words) });
+});
+
+it('offers the adjustments made by hand to the other open photos, and says when there are none', () => {
+  const [first, second] = tabs().map(({ session }) => session!.document!);
+  expect(offerEditToOthers(second!)).toBe(false);
+  expect(useAdjustmentClipboardStore.getState()).toMatchObject({ copied: null, request: null });
+  expect(offerEditToOthers(first!)).toBe(true);
+  expect(useAdjustmentClipboardStore.getState()).toMatchObject({ copied: { documentId: first!.id }, request: { into: 'others' } });
 });

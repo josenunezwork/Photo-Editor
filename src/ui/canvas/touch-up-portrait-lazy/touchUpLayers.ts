@@ -18,6 +18,9 @@ export type TouchUpId = (typeof TOUCH_UPS)[number];
 /** 0 to 100, as the sliders have them: how opaque each layer is. */
 export type Amounts = Readonly<Record<TouchUpId, number>>;
 
+/** The middle of Shine takes most of a wet spot away, for half a wet spot is still one; what it leaves of a natural sheen is in the picture itself. 0 and 100 are what they were. */
+const opacityOf = (id: TouchUpId, amount: number): number => (id === 'shine' ? 1 - (1 - amount / 100) ** 2.3 : amount / 100);
+
 const BLEND = { spots: 'normal', shine: 'multiply', eyes: 'divide' } as const;
 
 /** A picture and where it lies on the photo; `bytes` is what History keeps of it. */
@@ -63,7 +66,7 @@ export function createTouchUpLayers(actions: CanvasActions, photo: SeenPhoto, br
 
   const inUse = (amounts: Amounts): KeptPixels[] => TOUCH_UPS.flatMap((id) => {
     const one = laid.get(id);
-    return one && amounts[id] > 0 ? [{ ...one, layer: { ...one.layer, opacity: amounts[id] / 100 } }] : [];
+    return one && amounts[id] > 0 ? [{ ...one, layer: { ...one.layer, opacity: opacityOf(id, amounts[id]) } }] : [];
   });
   const grouped = (pixels: readonly KeptPixels[]): Layer[] => [group, ...pixels.map(({ layer }) => layer)];
 
