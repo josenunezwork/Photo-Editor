@@ -179,10 +179,8 @@ export const AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 1_150 * KB;
 // ADR 0162: hard fail (exit 1) backstop for any first-use chunk's unprecached
 // static-import closure in any build mode (derived ~890 ms wire+eval on Profile (b)
 // at 50.71 ms / 100 kB gzip; owner decision 2026-12-17 raised it 1,500 -> 1,750 kB).
-// 2026-12-27: 1,750 -> 1,790 kB. Every menu command that asks Ask's readers loads them whole, and they now
-// read a wish said in many words, a photo's paper and its lamp (1,774 kB measured; Make Photos Shop Ready is the largest).
-// 2026-12-27: 1,790 -> 1,830 kB. The readers take a message of several sentences apart and ask for the one place they
-// miss (1,811 kB measured; the same command is the largest).
+// 2026-12-27: 1,750 -> 1,830 kB. Every menu command that asks Ask's readers loads them whole, and they now read a wish
+// said in many words and several sentences (1,811 kB measured; Make Photos Shop Ready is the largest).
 // Prevents chains of chunks that each stay under the 500 kB per-chunk cap from
 // creating multi-megabyte single-click downloads.
 export const FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 1_830 * KB;
