@@ -21,7 +21,9 @@ const THING = '((?:the|my|our|his|her|their|its|that|those|these) [\\p{L}\\p{N}\
 /** Where a thing stood before is no new place for it. */
 const AS_BEFORE = '(?: (?:where|how|as|like|the way) (?:it|he|she|they) (?:was|were|stood|looked)| (?:as|like) before| (?:in|into|to|on) (?:the|my) (?:photo|picture|image))?';
 const BRINGS = [
-  `(?:put|bring|get|give(?: me)?|take|turn|change|set|return|let me have) ${THING} (?:back|again)(?: in| on| again)?`,
+  `(?:put|bring|get|give(?: me)?|take|turn|change|set|return|let me have) ${THING} back(?: in| on| again)?`,
+  // "Change the background again" is a new wish: only words of getting bring a thing back by "again" alone.
+  `(?:bring|get|give(?: me)?|let me have) ${THING} again`,
   `(?:put|bring|get|give(?: me)?) back ${THING}(?: again)?`,
   `(?:i(?:'d| would)? (?:want|like|need)|i want to (?:have|see)|(?:can|could|may) i (?:have|get)|let me have|show(?: me)?) ${THING} (?:back|again)(?: in| on| again)?`,
   `(?:let )?${THING} (?:should|can|must|has to|needs to|may)? ?(?:come|be|go) (?:back|there again)(?: in| on| again)?`,

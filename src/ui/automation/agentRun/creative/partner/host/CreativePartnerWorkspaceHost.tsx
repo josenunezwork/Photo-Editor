@@ -171,7 +171,7 @@ import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { SavedSeriesReviewBody } from './SavedSeriesReviewBody';
 import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
 import { splitKeepUndoPrefix } from './askKeepUndoWords';
-import { goBackInHistory, isOnDeviceFollowUp, tryAskTakeBackTurn } from './askTakeBackAction';
+import { goBackInHistory, hasDraftOnPhoto, isOnDeviceFollowUp, tryAskTakeBackTurn } from './askTakeBackAction';
 import { NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
 import { isWayBack } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
 import { ASK_TAKE_BACK_COPY } from '@/lib/command/steps/takeBackFollowUp';
@@ -2023,7 +2023,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // A Keep History still holds is always undone through History first.
     if ((input.type === 'submit' || input.type === 'steer') && takeOffEarlierKeep(live, input)) return { code: 'accepted' as const };
     if ((input.type === 'submit' || input.type === 'steer') && tryAskTakeBackTurn(
-      { text: input.text, hasOpenDraft: live.client.getView().currentDraft !== null && live.client.getView().publication !== 'committed', openDraftPendingSteps: conversation.pending,
+      { text: input.text, hasOpenDraft: hasDraftOnPhoto(live.client.getView(), messages), openDraftPendingSteps: conversation.pending,
         keptUndoAvailable: keptUndo.available, hasEarlierKeep: readEarlierKeep() !== null, hasBuriedAskKeep: askKeepInHistory(useEditorStore.getState().history.undoStack) && !keptUndo.available,
         newestKeep: refersToKeepWord(live, 'undo') ? live.peekRestorableKeep?.() ?? null : null },
       { isMounted: () => mounted.current, dropDraft: () => dropOpenDraft(live),

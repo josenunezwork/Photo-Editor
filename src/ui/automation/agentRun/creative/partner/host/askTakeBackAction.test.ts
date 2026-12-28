@@ -8,7 +8,7 @@ import { pushCommand } from '@/state/history';
 import { decideAskEnginePrompt } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askTurnSummary } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
 import { askRequestParts } from '@/ui/automation/agentRun/creative/partner/askRequestParts';
-import { goBackInHistory, runAskTakeBackAction, tryAskTakeBackTurn } from './askTakeBackAction';
+import { goBackInHistory, hasDraftOnPhoto, runAskTakeBackAction, tryAskTakeBackTurn } from './askTakeBackAction';
 
 const store = () => useEditorStore.getState();
 
@@ -64,6 +64,13 @@ describe('askTakeBackAction', () => {
       showUndoHistory: true,
     });
     expect(store().history.undoStack).toHaveLength(1);
+  });
+
+  it('takes a kept draft for no open one once a button has changed the photo after it', () => {
+    const view = { currentDraft: {}, publication: 'none', sourceStatus: 'changed' };
+    expect(hasDraftOnPhoto(view, [{ id: 'm1', role: 'user', text: 'make it warmer', unkept: false }])).toBe(false);
+    expect(hasDraftOnPhoto(view, [{ id: 'm1', role: 'user', text: 'make it warmer', unkept: true }])).toBe(true);
+    expect(hasDraftOnPhoto({ ...view, sourceStatus: 'current' }, [])).toBe(true);
   });
 
   it('goes back to a step under others only by its own press, and never once the photo has changed since', () => {

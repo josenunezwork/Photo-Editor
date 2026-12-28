@@ -143,6 +143,10 @@ function findStrengthTargetForCommand(
   return null;
 }
 
+/** A kept draft stays in the session once a later step has changed the photo, and `publication` forgets its Keep then: only the messages know that it is no draft any more. */
+export const hasDraftOnPhoto = (view: Readonly<{ currentDraft: object | null; publication: string; sourceStatus: string }>, messages: readonly AskMessage[]): boolean =>
+  view.currentDraft !== null && view.publication !== 'committed' && (view.sourceStatus !== 'changed' || messages.some(message => message.unkept === true));
+
 const madeStep = (step: Command): MadeStep => ({ label: step.label, thing: askedForStep(step)?.thing });
 
 /** A step named by its words or its name, with others above it (or a draft): Ask says what goes along and waits for the press. */
