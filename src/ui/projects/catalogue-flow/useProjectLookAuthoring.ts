@@ -20,6 +20,7 @@ import { documentContentVersionKey, learnProjectBrandMarks } from '@/ui/projects
 import { projectMethodSettingsName, projectMethodSettingsSummary } from '@/ui/projects/project-methods-lazy/ProjectMethodRequest';
 import { createProjectMethodLivePreview, type ProjectMethodLivePreview } from '@/ui/projects/project-methods-lazy/projectMethodLivePreview';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
+import { findPassingSamples, nextSampleCandidates, samplePassed } from './findPassingSamples';
 import { shouldWarmLookObjectModel, warmLookObjectModel } from '@/ui/projects/project-methods-lazy/projectMethodSampleTrialClient';
 import type { prepareProjectLookReproof } from '@/ui/projects/project-methods-lazy/projectMethodReproof';
 import type { ImportedProjectLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
@@ -648,7 +649,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
 
   const tryVersion = async (next: GeneralImageMethodVersion, ids: readonly string[], reader: ProjectMethodSourceReader = readSource,
     spend: ProjectMethodAuthoringSpend | null = null, kept: readonly ProjectSampleTrial[] = [], previous: readonly string[] = previousTrials) => {
-    if (!live.current) return;
+    if (!live.current) return null;
     if (kept.length) { setProof(null); setQuotaBlocked(false); setMessage(null); setReplacing(null); trialNeed.clear(); } else resetProof();
     const needToken = trialNeed.start();
     setPreviousTrials(previous.filter(id => kept.some(t => t.refId === id) && ids.includes(id)));
@@ -681,12 +682,14 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
           ...(learningDocIds?.length ? { markLearningDocumentIds: learningDocIds } : {}),
           ...(learnedForProof && learnedForProof.templates.length > 0 ? { provedWithLearnedMarks: true as const } : {}),
         });
+        return inOrder();
       }
     } catch (error) {
       if (!signal.aborted && live.current && trialRun.current === runId) setMessage(error instanceof Error && error.message === COPY.staleLook ? COPY.editorUpdatedLook : COPY.saveRefused);
     } finally {
       if (!signal.aborted && live.current && trialRun.current === runId) { setTrialProgress(null); trialNeed.finish(needToken); }
     }
+    return null;
   };
   const cancelPendingTrial = () => {
     trialRun.current++;
@@ -857,6 +860,23 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     setContinuedSuggestions({ ids, replacedIds: [...continuedSuggestions.replacedIds, refId] });
     void tryVersion(version, ids, readSource, engineSpend, trials.filter(trial => trial.refId !== refId));
     setMessage(COPY.sampleSubstituteUsed(sampleTitle(refId), sampleTitle(replacementId)));
+  };
+  // Offered only when picking by hand is the sole way on: too few passed, the look model is here, and other photos are left.
+  const keptPassing = trials.filter(trial => samplePassed(trial) && !previousTrials.includes(trial.refId) && decisions.get(trial.refId) !== 'rejected');
+  const canFindSamples = view === 'proof' && Boolean(version) && !reproof && trialProgress === null && trials.length > 0 && keptPassing.length < 3
+    && trialNeed.photos === 0 && nextSampleCandidates(usableOptions, new Set(trials.map(trial => trial.refId)), 1, undefined).length > 0;
+  const findSamples = async () => {
+    if (!version || !canFindSamples || acceptingNow.current || savingNow.current) return;
+    const look = version, spend = engineSpend;
+    const found = await findPassingSamples({
+      options: usableOptions, size: methodSize(look),
+      trials, leaveOut: new Set(trials.filter(trial => !keptPassing.includes(trial)).map(trial => trial.refId)),
+      tryPhotos: (ids, kept) => { setManualSamples([...ids]); return tryVersion(look, ids, readSource, spend, kept, []); },
+    });
+    if (!found || !live.current) return;
+    setManualSamples(found.trials.map(trial => trial.refId));
+    setTrials([...found.trials]);
+    setMessage(COPY.samplesFound(found.passed, found.tried));
   };
   /** After a sample swap: tries only the newcomers and keeps the results that already arrived. */
   const tryNewSamples = () => {
@@ -1083,6 +1103,8 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     continueFromSamples,
     trySubstitute,
     tryNewSamples,
+    canFindSamples,
+    findSamples,
     save,
     startWithGroup,
     chooseOneSizeForAll,
