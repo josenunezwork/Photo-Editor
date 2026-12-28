@@ -1,34 +1,17 @@
 {
-  "base": "a3326f5c9d59554fa70d87f72203e8af0aa67b87bf065ede4e566847202c8d65",
-  "result": "dfed105218f771da320a7867e13dd751bbbeede36574fb040e64a3aaad5476dc",
+  "base": "dfed105218f771da320a7867e13dd751bbbeede36574fb040e64a3aaad5476dc",
+  "result": "100c64d720e94c85ae6955931ee50ddea58b910311114f352eed1336ff483dc3",
   "declarations": [
     {
-      "lane": "mb-u5-foldercheck",
+      "lane": "mb-u5-tints",
       "files": [
-        "src/lib/marketplace/wordsAndPictures.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+        "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
+        "src/lib/automation/generalImage/methodLocalOperations.ts",
+        "src/lib/color/toneCurveEnds.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the word export was added to wordsOnGround, so photos:check can read the same rows; no statement and no constant changed, so isWordsAndPictures answers as before."
-    },
-    {
-      "lane": "mb-u5-locks",
-      "files": [
-        "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "The face grid carries one more field, `hair`, from the same model answer. The grid, the letterbox and the portrait evidence are computed as before, and so is personMatteShareV1, the only part catalogueLayerRunner reads. Only the live canvas reads `hair` (Select Subject, Replace Background, Put Behind and Ask); no saved Look, role method or recorded automation does."
-    },
-    {
-      "lane": "nologo",
-      "files": [
-        "scripts/catalogue/methodWorker.ts",
-        "src/lib/automation/generalImage/methodLocalLogoSigns.ts",
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/selection/softOpening.ts",
-        "src/lib/selection/subjectBackgroundFill.ts"
-      ],
-      "kind": "identity-change",
-      "reason": "A Look that removes or replaces logos no longer holds every photo of a folder that shares no logo: each photo is searched for a sign of one, goes through when none is seen, and is held when one is or when the outline took something in. A release holds a photo whose logo reaches the product, where it used to keep half a badge. A patch of the old ground behind a soft edge, as in the handle of a blurred mug, now counts as left-over ground and holds the photo; no pixel is changed for it. The pixels of photos that were finished before and still are stay the same."
+      "reason": "The curves step may carry a black point of its own for red and for blue; no saved Look has one. Without them 3000 random curves steps give the same nodes, the same admitted values and the same pixels, byte for byte, as before the change."
     }
   ]
 }
