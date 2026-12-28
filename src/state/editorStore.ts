@@ -857,6 +857,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   toolOptions: ToolOptionsState;
   cloneSource: CloneSource | null;
   textFontSizeAutomatic: boolean;
+  textFontSizeSetOn: number | null;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
   panelOrder: readonly PanelColumnId[];
