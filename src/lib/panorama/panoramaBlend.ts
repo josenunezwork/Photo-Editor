@@ -885,81 +885,80 @@ export function computePanoramaSeamMap(
 
 // ── 3. Normalized Linear-Light Burt-Adelson Multiband Pyramid Blender ────────
 
-function downsampleNormalizedRgb(
-  rgb: Float32Array,
+function downsampleNormalized(
+  data: Float32Array,
   valid: Float32Array,
   w: number,
   h: number,
-): { readonly rgb: Float32Array; readonly valid: Float32Array; readonly w: number; readonly h: number } {
+  channels: 1 | 3,
+): { readonly data: Float32Array; readonly valid: Float32Array; readonly w: number; readonly h: number } {
   const ow = Math.max(1, (w + 1) >> 1);
   const oh = Math.max(1, (h + 1) >> 1);
-  const tmpR = new Float32Array(ow * h * 3);
+  const tmpD = new Float32Array(ow * h * channels);
   const tmpV = new Float32Array(ow * h);
+  const outD = new Float32Array(ow * oh * channels);
+  const outV = new Float32Array(ow * oh);
 
-  // Horizontal 5-tap [1, 4, 6, 4, 1] normalized by valid weight, decimated by 2 (zero inner allocations).
+  const clampIdx = (v: number, lim: number) => (v < 0 ? 0 : v >= lim ? lim - 1 : v);
+
+  // Horizontal 5-tap [1, 4, 6, 4, 1] normalized by valid weight, decimated by 2.
   for (let y = 0; y < h; y += 1) {
     const sRow = y * w;
     const dRow = y * ow;
     for (let ox = 0; ox < ow; ox += 1) {
       const cx = ox * 2;
-      const x0 = cx - 2 < 0 ? 0 : cx - 2;
-      const x1 = cx - 1 < 0 ? 0 : cx - 1;
-      const x2 = cx >= w ? w - 1 : cx;
-      const x3 = cx + 1 >= w ? w - 1 : cx + 1;
-      const x4 = cx + 2 >= w ? w - 1 : cx + 2;
-      const w0 = valid[sRow + x0]!;
-      const w1 = 4 * valid[sRow + x1]!;
-      const w2 = 6 * valid[sRow + x2]!;
-      const w3 = 4 * valid[sRow + x3]!;
-      const w4 = valid[sRow + x4]!;
+      const i0 = sRow + clampIdx(cx - 2, w);
+      const i1 = sRow + clampIdx(cx - 1, w);
+      const i2 = sRow + clampIdx(cx, w);
+      const i3 = sRow + clampIdx(cx + 1, w);
+      const i4 = sRow + clampIdx(cx + 2, w);
+      const w0 = valid[i0]!, w1 = 4 * valid[i1]!, w2 = 6 * valid[i2]!, w3 = 4 * valid[i3]!, w4 = valid[i4]!;
       const sv = w0 + w1 + w2 + w3 + w4;
-      const di = dRow + ox;
       if (sv > 1e-5) {
         const inv = 1 / sv;
-        const p0 = (sRow + x0) * 3;
-        const p1 = (sRow + x1) * 3;
-        const p2 = (sRow + x2) * 3;
-        const p3 = (sRow + x3) * 3;
-        const p4 = (sRow + x4) * 3;
-        tmpR[di * 3] = (rgb[p0]! * w0 + rgb[p1]! * w1 + rgb[p2]! * w2 + rgb[p3]! * w3 + rgb[p4]! * w4) * inv;
-        tmpR[di * 3 + 1] = (rgb[p0 + 1]! * w0 + rgb[p1 + 1]! * w1 + rgb[p2 + 1]! * w2 + rgb[p3 + 1]! * w3 + rgb[p4 + 1]! * w4) * inv;
-        tmpR[di * 3 + 2] = (rgb[p0 + 2]! * w0 + rgb[p1 + 2]! * w1 + rgb[p2 + 2]! * w2 + rgb[p3 + 2]! * w3 + rgb[p4 + 2]! * w4) * inv;
+        const di = dRow + ox;
+        if (channels === 1) {
+          tmpD[di] = (data[i0]! * w0 + data[i1]! * w1 + data[i2]! * w2 + data[i3]! * w3 + data[i4]! * w4) * inv;
+        } else {
+          const p0 = i0 * 3, p1 = i1 * 3, p2 = i2 * 3, p3 = i3 * 3, p4 = i4 * 3, dp = di * 3;
+          tmpD[dp] = (data[p0]! * w0 + data[p1]! * w1 + data[p2]! * w2 + data[p3]! * w3 + data[p4]! * w4) * inv;
+          tmpD[dp + 1] = (data[p0 + 1]! * w0 + data[p1 + 1]! * w1 + data[p2 + 1]! * w2 + data[p3 + 1]! * w3 + data[p4 + 1]! * w4) * inv;
+          tmpD[dp + 2] = (data[p0 + 2]! * w0 + data[p1 + 2]! * w1 + data[p2 + 2]! * w2 + data[p3 + 2]! * w3 + data[p4 + 2]! * w4) * inv;
+        }
         tmpV[di] = Math.min(1, sv * 0.0625);
       }
     }
   }
 
   // Vertical 5-tap normalized, decimated by 2.
-  const outR = new Float32Array(ow * oh * 3);
-  const outV = new Float32Array(ow * oh);
   for (let oy = 0; oy < oh; oy += 1) {
     const cy = oy * 2;
     const dRow = oy * ow;
-    const y0 = cy - 2 < 0 ? 0 : cy - 2;
-    const y1 = cy - 1 < 0 ? 0 : cy - 1;
-    const y2 = cy >= h ? h - 1 : cy;
-    const y3 = cy + 1 >= h ? h - 1 : cy + 1;
-    const y4 = cy + 2 >= h ? h - 1 : cy + 2;
-    const r0 = y0 * ow, r1 = y1 * ow, r2 = y2 * ow, r3 = y3 * ow, r4 = y4 * ow;
+    const r0 = clampIdx(cy - 2, h) * ow;
+    const r1 = clampIdx(cy - 1, h) * ow;
+    const r2 = clampIdx(cy, h) * ow;
+    const r3 = clampIdx(cy + 1, h) * ow;
+    const r4 = clampIdx(cy + 2, h) * ow;
     for (let ox = 0; ox < ow; ox += 1) {
-      const w0 = tmpV[r0 + ox]!;
-      const w1 = 4 * tmpV[r1 + ox]!;
-      const w2 = 6 * tmpV[r2 + ox]!;
-      const w3 = 4 * tmpV[r3 + ox]!;
-      const w4 = tmpV[r4 + ox]!;
+      const i0 = r0 + ox, i1 = r1 + ox, i2 = r2 + ox, i3 = r3 + ox, i4 = r4 + ox;
+      const w0 = tmpV[i0]!, w1 = 4 * tmpV[i1]!, w2 = 6 * tmpV[i2]!, w3 = 4 * tmpV[i3]!, w4 = tmpV[i4]!;
       const sv = w0 + w1 + w2 + w3 + w4;
-      const di = dRow + ox;
       if (sv > 1e-5) {
         const inv = 1 / sv;
-        const p0 = (r0 + ox) * 3, p1 = (r1 + ox) * 3, p2 = (r2 + ox) * 3, p3 = (r3 + ox) * 3, p4 = (r4 + ox) * 3;
-        outR[di * 3] = (tmpR[p0]! * w0 + tmpR[p1]! * w1 + tmpR[p2]! * w2 + tmpR[p3]! * w3 + tmpR[p4]! * w4) * inv;
-        outR[di * 3 + 1] = (tmpR[p0 + 1]! * w0 + tmpR[p1 + 1]! * w1 + tmpR[p2 + 1]! * w2 + tmpR[p3 + 1]! * w3 + tmpR[p4 + 1]! * w4) * inv;
-        outR[di * 3 + 2] = (tmpR[p0 + 2]! * w0 + tmpR[p1 + 2]! * w1 + tmpR[p2 + 2]! * w2 + tmpR[p3 + 2]! * w3 + tmpR[p4 + 2]! * w4) * inv;
+        const di = dRow + ox;
+        if (channels === 1) {
+          outD[di] = (tmpD[i0]! * w0 + tmpD[i1]! * w1 + tmpD[i2]! * w2 + tmpD[i3]! * w3 + tmpD[i4]! * w4) * inv;
+        } else {
+          const p0 = i0 * 3, p1 = i1 * 3, p2 = i2 * 3, p3 = i3 * 3, p4 = i4 * 3, dp = di * 3;
+          outD[dp] = (tmpD[p0]! * w0 + tmpD[p1]! * w1 + tmpD[p2]! * w2 + tmpD[p3]! * w3 + tmpD[p4]! * w4) * inv;
+          outD[dp + 1] = (tmpD[p0 + 1]! * w0 + tmpD[p1 + 1]! * w1 + tmpD[p2 + 1]! * w2 + tmpD[p3 + 1]! * w3 + tmpD[p4 + 1]! * w4) * inv;
+          outD[dp + 2] = (tmpD[p0 + 2]! * w0 + tmpD[p1 + 2]! * w1 + tmpD[p2 + 2]! * w2 + tmpD[p3 + 2]! * w3 + tmpD[p4 + 2]! * w4) * inv;
+        }
         outV[di] = Math.min(1, sv * 0.0625);
       }
     }
   }
-  return { rgb: outR, valid: outV, w: ow, h: oh };
+  return { data: outD, valid: outV, w: ow, h: oh };
 }
 
 /** Upsamples coarse RGB (`cw x ch`) to fine `(fw x fh)` using smooth bilinear + 5-tap reconstruction. */
@@ -993,65 +992,6 @@ function upsampleRgb(src: Float32Array, cw: number, ch: number, fw: number, fh: 
     }
   }
   return out;
-}
-
-/** Downsamples a single-channel mask normalized over the union-valid mask (keeps border alpha pure). */
-function downsampleMaskNormalized(
-  mask: Float32Array,
-  unionValid: Float32Array,
-  w: number,
-  h: number,
-): { readonly mask: Float32Array; readonly union: Float32Array; readonly w: number; readonly h: number } {
-  const ow = Math.max(1, (w + 1) >> 1);
-  const oh = Math.max(1, (h + 1) >> 1);
-  const tmpM = new Float32Array(ow * h);
-  const tmpU = new Float32Array(ow * h);
-  for (let y = 0; y < h; y += 1) {
-    const sRow = y * w;
-    const dRow = y * ow;
-    for (let ox = 0; ox < ow; ox += 1) {
-      const cx = ox * 2;
-      const x0 = cx - 2 < 0 ? 0 : cx - 2;
-      const x1 = cx - 1 < 0 ? 0 : cx - 1;
-      const x2 = cx >= w ? w - 1 : cx;
-      const x3 = cx + 1 >= w ? w - 1 : cx + 1;
-      const x4 = cx + 2 >= w ? w - 1 : cx + 2;
-      const u0 = unionValid[sRow + x0]!;
-      const u1 = 4 * unionValid[sRow + x1]!;
-      const u2 = 6 * unionValid[sRow + x2]!;
-      const u3 = 4 * unionValid[sRow + x3]!;
-      const u4 = unionValid[sRow + x4]!;
-      const su = u0 + u1 + u2 + u3 + u4;
-      if (su > 1e-5) {
-        tmpM[dRow + ox] = (mask[sRow + x0]! * u0 + mask[sRow + x1]! * u1 + mask[sRow + x2]! * u2 + mask[sRow + x3]! * u3 + mask[sRow + x4]! * u4) / su;
-        tmpU[dRow + ox] = Math.min(1, su * 0.0625);
-      }
-    }
-  }
-  const outM = new Float32Array(ow * oh);
-  const outU = new Float32Array(ow * oh);
-  for (let oy = 0; oy < oh; oy += 1) {
-    const cy = oy * 2;
-    const dRow = oy * ow;
-    const r0 = (cy - 2 < 0 ? 0 : cy - 2) * ow;
-    const r1 = (cy - 1 < 0 ? 0 : cy - 1) * ow;
-    const r2 = (cy >= h ? h - 1 : cy) * ow;
-    const r3 = (cy + 1 >= h ? h - 1 : cy + 1) * ow;
-    const r4 = (cy + 2 >= h ? h - 1 : cy + 2) * ow;
-    for (let ox = 0; ox < ow; ox += 1) {
-      const u0 = tmpU[r0 + ox]!;
-      const u1 = 4 * tmpU[r1 + ox]!;
-      const u2 = 6 * tmpU[r2 + ox]!;
-      const u3 = 4 * tmpU[r3 + ox]!;
-      const u4 = tmpU[r4 + ox]!;
-      const su = u0 + u1 + u2 + u3 + u4;
-      if (su > 1e-5) {
-        outM[dRow + ox] = (tmpM[r0 + ox]! * u0 + tmpM[r1 + ox]! * u1 + tmpM[r2 + ox]! * u2 + tmpM[r3 + ox]! * u3 + tmpM[r4 + ox]! * u4) / su;
-        outU[dRow + ox] = Math.min(1, su * 0.0625);
-      }
-    }
-  }
-  return { mask: outM, union: outU, w: ow, h: oh };
 }
 
 /** 1-pass gentle `[1, 2, 1]/4` micro-feather of level-0 binary mask (switches fine detail over ~3 pixels). */
@@ -1152,16 +1092,22 @@ function warpCameraIntoLinearTile(
   const isCyl = geom.projection === 'cylindrical';
   const backH = cam.planarBackH;
   const Rt = cam.Rt;
-  const r0 = Rt[0], r1 = Rt[1], r2 = Rt[2];
-  const r3 = Rt[3], r4 = Rt[4], r5 = Rt[5];
-  const r6 = Rt[6], r7 = Rt[7], r8 = Rt[8];
-  const untilted = Math.abs(sinT) < 1e-9;
+  const cylTilt = isCyl && !backH && Math.abs(sinT) >= 1e-9;
+  const r0 = cylTilt ? Rt[0] * cosT - Rt[1] * sinT : Rt[0];
+  const r1 = cylTilt ? Rt[0] * sinT + Rt[1] * cosT : Rt[1];
+  const r2 = Rt[2];
+  const r3 = cylTilt ? Rt[3] * cosT - Rt[4] * sinT : Rt[3];
+  const r4 = cylTilt ? Rt[3] * sinT + Rt[4] * cosT : Rt[4];
+  const r5 = Rt[5];
+  const r6 = cylTilt ? Rt[6] * cosT - Rt[7] * sinT : Rt[6];
+  const r7 = cylTilt ? Rt[6] * sinT + Rt[7] * cosT : Rt[7];
+  const r8 = Rt[8];
 
-  // When untilted cylindrical, precompute per-column sin(theta) and cos(theta) once instead of pw*ph times.
+  // For cylindrical projections (untilted or 3D-rolled via R_z(-tilt) folded into Rt), precompute per-column sin/cos once.
   let colSin: Float64Array | null = null;
   let colCos: Float64Array | null = null;
   let colValid: Uint8Array | null = null;
-  if (isCyl && !backH && untilted) {
+  if (isCyl && !backH) {
     colSin = new Float64Array(pw);
     colCos = new Float64Array(pw);
     colValid = new Uint8Array(pw);
@@ -1180,29 +1126,16 @@ function warpCameraIntoLinearTile(
     const wyConst = Y * invOutF;
     const row = y * pw;
     for (let x = 0; x < pw; x += 1) {
-      let u: number;
-      let v: number;
-
+      let uu: number;
+      let vu: number;
       if (backH) {
         const X = panOriginX + (px0 + x + 0.5) * unitsPerPx;
         const rx = cosT * X + sinT * Y;
         const ry = -sinT * X + cosT * Y;
         const wH = backH[6] * rx + backH[7] * ry + backH[8];
         if (wH <= 1e-4) continue;
-        const uUnd = (backH[0] * rx + backH[1] * ry + backH[2]) / wH;
-        const vUnd = (backH[3] * rx + backH[4] * ry + backH[5]) / wH;
-        if (hasK1) {
-          const uu = uUnd - halfFullW;
-          const vu = vUnd - halfFullH;
-          const rn2 = (uu * uu + vu * vu) * invHalfDiagSq;
-          if (rn2 > 1.65 || (k1 < 0 && 1 + 3 * k1 * rn2 <= 0.05)) continue;
-          const s = 1 + k1 * rn2;
-          u = uu * s + halfFullW;
-          v = vu * s + halfFullH;
-        } else {
-          u = uUnd;
-          v = vUnd;
-        }
+        uu = (backH[0] * rx + backH[1] * ry + backH[2]) / wH - halfFullW;
+        vu = (backH[3] * rx + backH[4] * ry + backH[5]) / wH - halfFullH;
       } else {
         let wx: number;
         let wy: number;
@@ -1214,37 +1147,26 @@ function warpCameraIntoLinearTile(
           wz = colCos[x]!;
         } else {
           const X = panOriginX + (px0 + x + 0.5) * unitsPerPx;
-          const rx = cosT * X + sinT * Y;
-          const ry = -sinT * X + cosT * Y;
-          if (isCyl) {
-            const theta = rx * invOutF;
-            if (Math.abs(theta) > Math.PI * 0.98) continue;
-            wx = Math.sin(theta);
-            wy = ry * invOutF;
-            wz = Math.cos(theta);
-          } else {
-            wx = rx * invOutF;
-            wy = ry * invOutF;
-            wz = 1;
-          }
+          wx = (cosT * X + sinT * Y) * invOutF;
+          wy = (-sinT * X + cosT * Y) * invOutF;
+          wz = 1;
         }
         const qz = r6 * wx + r7 * wy + r8 * wz;
         if (qz <= 0.05) continue;
         const invQzF = fCam / qz;
-        const uu = (r0 * wx + r1 * wy + r2 * wz) * invQzF;
-        const vu = (r3 * wx + r4 * wy + r5 * wz) * invQzF;
-        if (hasK1) {
-          const rn2 = (uu * uu + vu * vu) * invHalfDiagSq;
-          // Keep radial distortion strictly inside its monotonic region so k1 < 0 never folds far off-axis rays back in.
-          if (rn2 > 1.65 || (k1 < 0 && 1 + 3 * k1 * rn2 <= 0.05)) continue;
-          const s = 1 + k1 * rn2;
-          u = uu * s + halfFullW;
-          v = vu * s + halfFullH;
-        } else {
-          u = uu + halfFullW;
-          v = vu + halfFullH;
-        }
+        uu = (r0 * wx + r1 * wy + r2 * wz) * invQzF;
+        vu = (r3 * wx + r4 * wy + r5 * wz) * invQzF;
       }
+      if (hasK1) {
+        const rn2 = (uu * uu + vu * vu) * invHalfDiagSq;
+        // Keep radial distortion strictly inside its monotonic region so k1 < 0 never folds far off-axis rays back in.
+        if (rn2 > 1.65 || (k1 < 0 && 1 + 3 * k1 * rn2 <= 0.05)) continue;
+        const s = 1 + k1 * rn2;
+        uu *= s;
+        vu *= s;
+      }
+      const u = uu + halfFullW;
+      const v = vu + halfFullH;
 
       if (u < 0 || v < 0 || u > fullWM1 || v > fullHM1) continue;
       const bx = u * sx - ox;
@@ -1547,20 +1469,26 @@ export function renderPanoramaRegion(
   const sLabels = seamGrid.labels;
   const sw = seamGrid.width;
   const sh = seamGrid.height;
-  // Exact solo-owner bypass: scan every seamGrid cell covering the padded tile's projected bounding box (so no narrow
-  // seam lobe can slip between sample points) and check source coverage around the entire tile perimeter (so curved
-  // cylindrical borders never leave an unpainted sliver).
+  const cylSeamTilt = geom.projection === 'cylindrical' && Math.abs(sinT) >= 1e-9;
+  const outF = geom.outputFocalFullPx;
+  const invOutF = 1 / outF;
+  // Exact solo-owner bypass: scan every seamGrid cell covering the padded tile's projected bounding box (including
+  // edge midpoints on tilted cylinders where `wy` can extremize inside an edge) and check perimeter source coverage.
   {
-    let gxMin = sw - 1;
-    let gxMax = 0;
-    let gyMin = sh - 1;
-    let gyMax = 0;
-    for (const cy of [py0, py1]) {
-      const Y = panOriginY + cy * fullUnitsPerOutPx;
-      for (const cx of [px0, px1]) {
+    let gxMin = sw - 1, gxMax = 0, gyMin = sh - 1, gyMax = 0;
+    const xs = cylSeamTilt ? [px0, (px0 + px1) * 0.5, px1] : [px0, px1];
+    const ys = cylSeamTilt ? [py0, (py0 + py1) * 0.5, py1] : [py0, py1];
+    for (const cy of ys) {
+      const Y = panOriginY + cy * fullUnitsPerOutPx, yt = Y * invOutF;
+      for (const cx of xs) {
         const X = panOriginX + cx * fullUnitsPerOutPx;
-        const gx = Math.floor((cosT * X + sinT * Y - seamGrid.minX) * invSpanX);
-        const gy = Math.floor((-sinT * X + cosT * Y - seamGrid.minY) * invSpanY);
+        let rx = cosT * X + sinT * Y, ry = -sinT * X + cosT * Y;
+        if (cylSeamTilt) {
+          const th = X * invOutF, s = Math.sin(th), c = Math.cos(th), wx = cosT * s + sinT * yt;
+          rx = Math.atan2(wx, c) * outF;
+          ry = ((-sinT * s + cosT * yt) / Math.max(1e-6, Math.hypot(wx, c))) * outF;
+        }
+        const gx = Math.floor((rx - seamGrid.minX) * invSpanX), gy = Math.floor((ry - seamGrid.minY) * invSpanY);
         if (gx < gxMin) gxMin = gx;
         if (gx > gxMax) gxMax = gx;
         if (gy < gyMin) gyMin = gy;
@@ -1657,8 +1585,19 @@ export function renderPanoramaRegion(
   const camToSlot = new Int16Array(geom.cameras.length).fill(-1);
   hitCams.forEach((camIdx, slot) => { camToSlot[camIdx] = slot; });
 
+  const colSin = cylSeamTilt ? new Float64Array(pw) : null;
+  const colCos = cylSeamTilt ? new Float64Array(pw) : null;
+  if (colSin && colCos) {
+    for (let x = 0; x < pw; x += 1) {
+      const th = (panOriginX + (px0 + x + 0.5) * fullUnitsPerOutPx) * invOutF;
+      colSin[x] = Math.sin(th);
+      colCos[x] = Math.cos(th);
+    }
+  }
+
   for (let y = 0; y < ph; y += 1) {
     const Y = panOriginY + (py0 + y + 0.5) * fullUnitsPerOutPx;
+    const yt = Y * invOutF;
     const row = y * pw;
     for (let x = 0; x < pw; x += 1) {
       const di = row + x;
@@ -1669,9 +1608,20 @@ export function renderPanoramaRegion(
         continue;
       }
       unionValid[di] = 1;
-      const X = panOriginX + (px0 + x + 0.5) * fullUnitsPerOutPx;
-      const rx = cosT * X + sinT * Y;
-      const ry = -sinT * X + cosT * Y;
+      let rx: number;
+      let ry: number;
+      if (colSin && colCos) {
+        const s = colSin[x]!;
+        const c = colCos[x]!;
+        const wx = cosT * s + sinT * yt;
+        const wy = -sinT * s + cosT * yt;
+        rx = Math.atan2(wx, c) * outF;
+        ry = (wy / Math.max(1e-6, Math.hypot(wx, c))) * outF;
+      } else {
+        const X = panOriginX + (px0 + x + 0.5) * fullUnitsPerOutPx;
+        rx = cosT * X + sinT * Y;
+        ry = -sinT * X + cosT * Y;
+      }
       const sx = Math.max(0, Math.min(sw - 1, Math.floor((rx - seamGrid.minX) * invSpanX)));
       const sy = Math.max(0, Math.min(sh - 1, Math.floor((ry - seamGrid.minY) * invSpanY)));
       const lbl = sLabels[sy * sw + sx]!;
@@ -1770,8 +1720,8 @@ export function renderPanoramaRegion(
     const imgG: Float32Array[] = [warped.rgb];
     const imgV: Float32Array[] = [warped.valid];
     for (let l = 1; l < levels; l += 1) {
-      const down = downsampleNormalizedRgb(imgG[l - 1]!, imgV[l - 1]!, lvlW[l - 1]!, lvlH[l - 1]!);
-      imgG.push(down.rgb);
+      const down = downsampleNormalized(imgG[l - 1]!, imgV[l - 1]!, lvlW[l - 1]!, lvlH[l - 1]!, 3);
+      imgG.push(down.data);
       imgV.push(down.valid);
     }
 
@@ -1780,9 +1730,9 @@ export function renderPanoramaRegion(
     const maskG: Float32Array[] = [mask0];
     let curU: Float32Array = unionValid;
     for (let l = 1; l < levels; l += 1) {
-      const downM = downsampleMaskNormalized(maskG[l - 1]!, curU, lvlW[l - 1]!, lvlH[l - 1]!);
-      maskG.push(downM.mask);
-      curU = downM.union;
+      const downM = downsampleNormalized(maskG[l - 1]!, curU, lvlW[l - 1]!, lvlH[l - 1]!, 1);
+      maskG.push(downM.data);
+      curU = downM.valid;
     }
 
     // Accumulate Laplacian bands (levels 0..levels-2) and base low-frequency band (level levels-1).

@@ -250,7 +250,7 @@ async function analyze(requestId: number, inputs: readonly PanoramaPhotoInput[],
       for (const anchor of mainComp) {
         const i = Math.min(disc, anchor), j = Math.max(disc, anchor);
         const cand = matchPairDenseFallback(i, j, features[i]!, features[j]!, matchGrays[i]!, matchGrays[j]!, normFOf(i, refNormF), normFOf(j, refNormF));
-        if (cand.matched && (!best || cand.inliers.length > best.inliers.length)) best = cand;
+        if (cand.matched && (!best || (cand.fallbackScore ?? 0) > (best.fallbackScore ?? 0))) best = cand;
       }
       if (best) {
         const idx = pairs.findIndex((p) => p.i === best!.i && p.j === best!.j);
