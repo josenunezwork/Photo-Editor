@@ -379,12 +379,14 @@ describe('JPEG square repair phrases and tool fallback', () => {
 describe('sky moods, room light casts, and search rankings', () => {
   it.each([
     'replace the gray sky with a clear blue sky',
+    'replace this gray sky with a clear blue sky',
     'replace the dull sky with a clear blue sky',
     'replace the overcast sky with a sunny sky',
     'replace the washed out sky with a clear blue sky',
     'replace the sky with a clear blue sky',
     'replace the gray sky with a believable better one',
     'make the dull sky brighter',
+    'make this gray sky clearer',
   ])('routes natural sky improvement “%s” on device to Sky without engine fallback', (words) => {
     expect(imageEngineFallbackKind(words)).toBeNull();
     expect(sureCommands(commands, words).map(c => c.id)).toEqual(['editor.image.sky']);
@@ -404,7 +406,9 @@ describe('sky moods, room light casts, and search rankings', () => {
 
   it.each([
     'remove the yellow cast from this photo',
+    'remove this yellow lamp light from the room',
     'fix the yellow lamp light in this room',
+    'fix this blue light in the bathroom',
     'fix the blue light in this bathroom',
     'remove the yellow lamp light and make it look like daylight',
   ])('routes room lamp-cast “%s” to Auto White Balance', (words) => {
