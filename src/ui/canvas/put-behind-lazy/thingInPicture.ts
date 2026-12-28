@@ -77,17 +77,15 @@ export async function findSubjectInPicture(picture: PressedPicture, pressed: Pre
       return outline?.hasHardOutline(subject, width, height) ? outline.fitHardCutoutEdge(subject, picture.read(edge)) : subject;
     },
     // Without the last look a lamp before a plain wall is no subject, a shoe loses its white sole and a dog keeps sand behind its back.
-    // For a pressed one, run it only when the clicked candidate is already a bounded non-person object (never on a bare wall patch).
+    // For a pressed one, run it only when the clicked candidate is already a bounded non-person object, and never let it swap away from the pressed spot.
     finish: async (_source, subject, finishing) => {
       if (subject?.person) return subject;
-      if (pressed) {
-        if (!subject) return subject;
-        const px = Math.max(0, Math.min(width - 1, Math.floor(pressed.x)));
-        const py = Math.max(0, Math.min(height - 1, Math.floor(pressed.y)));
-        if (subject.alpha[py * width + px]! < 128 || reachesSides(subject.alpha, width, height, 2, 128)) return subject;
-      }
+      const pressAt = pressed ? Math.max(0, Math.min(height - 1, Math.floor(pressed.y))) * width + Math.max(0, Math.min(width - 1, Math.floor(pressed.x))) : -1;
+      if (pressed && (!subject || subject.alpha[pressAt]! < 128 || reachesSides(subject.alpha, width, height, 2, 128))) return subject;
       const { finishSubject } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
-      return finishSubject(subject, width, height, { preview: () => sample(1500), full: () => sample(edge), refine: (seed, grid) => picture.refine(seed, grid, finishing) }, finishing);
+      const finished = await finishSubject(subject, width, height, { preview: () => sample(1500), full: () => sample(edge), refine: (seed, grid) => picture.refine(seed, grid, finishing) }, finishing);
+      if (pressed && subject && (!finished || finished.alpha[pressAt]! < 128 || reachesSides(finished.alpha, width, height, 2, 128))) return subject;
+      return finished;
     },
     publish: (_source, selection) => { found = selection; return true; },
     // Nothing found is no refusal here: the press is looked at by itself next.

@@ -49,4 +49,13 @@ it('runs finishSubject for a bounded clicked secondary object, but skips it for 
   finishSpy.mockResolvedValueOnce({ unsure: true, alpha: new Uint8Array(W * H) });
   expect((await thingInPicture(picture, { x: 30, y: 30 }, new AbortController().signal, { guess: true })).thing).toBeNull();
   expect(finishSpy).toHaveBeenCalledTimes(1);
+
+  // If `finishSubject` replaces a clicked secondary object with another mask that drops the press, keep the clicked candidate.
+  const other = Uint8Array.from({ length: W * H }, (_, i) => (i % W >= 55 && i % W < 70 && Math.floor(i / W) >= 15 && Math.floor(i / W) < 35 ? 255 : 0));
+  finishSpy.mockClear();
+  quickSpy.mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce({ alpha: bounded });
+  finishSpy.mockResolvedValueOnce({ unsure: true, alpha: new Uint8Array(W * H) }).mockResolvedValueOnce({ unsure: false, alpha: other });
+  const kept = (await thingInPicture(picture, { x: 30, y: 30 }, new AbortController().signal, { guess: true })).thing;
+  expect(kept?.[30 * W + 30]).toBeGreaterThan(0.5);
+  expect(kept?.[20 * W + 60]).toBe(0);
 });
