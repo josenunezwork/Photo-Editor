@@ -28,16 +28,15 @@ export type RimHole = Pick<LineHole, 'width' | 'height' | 'way' | 'side' | 'unit
  * the rim cannot be told. Splitting read from apply lets crossing passes check all scratches before mutating any pixels.
  */
 export function readRim(
-  picture: RestoreImage,
+  { data }: RestoreImage,
   { width, height, way, side, white, unit }: RimHole,
   isOther: (x: number, y: number) => boolean,
 ): ((target: RestoreImage, skip: (x: number, y: number) => boolean) => RestoreImage) | null {
   if (!white) return null;
   const { middle, half: seen } = white, half = seen.map((value) => Math.max(1, value)), count = way.length, stride = Math.max(1, Math.round(unit)), places: (number | null)[][] = [];
-  let data: RestoreImage['data'] | null = picture.data;
   const lightAt = (i: number, off: number): number | null => {
     const x = Math.floor(way[i]!.x + side[i]!.x * off), y = Math.floor(way[i]!.y + side[i]!.y * off), at = (y * width + x) * 4;
-    return x < 0 || y < 0 || x >= width || y >= height || data![at + 3] !== 255 || isOther(x, y) ? null : 0.2126 * data![at]! + 0.7152 * data![at + 1]! + 0.0722 * data![at + 2]!;
+    return x < 0 || y < 0 || x >= width || y >= height || data[at + 3] !== 255 || isOther(x, y) ? null : 0.2126 * data[at]! + 0.7152 * data[at + 1]! + 0.0722 * data[at + 2]!;
   };
   const mean = (i: number, from: number, to: number): number | null => {
     let sum = 0, n = 0;
@@ -52,7 +51,6 @@ export function readRim(
       return light === null ? null : Math.max(-DENSEST, Math.min(DENSEST, (ground - light) / (ground - DIRT)));
     }));
   }
-  data = null;
   const shade = Array.from({ length: BINS }, (_, b) => { const some = places.flatMap((dense) => dense[b] ?? []); return some.length > 20 ? Math.max(0, middleOf(some)) : -1; });
   // Right beside the white nothing can be read: there it is as dense as at the next place.
   for (let b = BINS - 2; b >= 0; b -= 1) if (shade[b]! < 0) shade[b] = Math.max(0, shade[b + 1]!);

@@ -176,20 +176,16 @@ function whiteOf(
   const count = middle.length, look = (i: number, to: number, far: number): number => {
     const peak = Math.max(at(i, 0), at(i, to));
     let low = Infinity, hit = false;
-    for (let t = 1; t <= far; t += 1) {
-      if (hasOtherAt?.(i, to * t)) { hit = true; continue; }
-      low = Math.min(low, at(i, to * t));
-    }
+    for (let t = 1; t <= far; t += 1) if (hasOtherAt?.(i, to * t)) hit = true; else low = Math.min(low, at(i, to * t));
     if (peak - low < CLEAR) return hit ? -1 : -2;
     const half = (peak + low) / 2;
-    let last = peak;
-    for (let t = 1; t <= far; t += 1) {
+    for (let t = 1, last = peak; t <= far; t += 1) {
       if (hasOtherAt?.(i, to * t)) return -1;
       const value = at(i, to * t);
       if (value <= half) return t - 1 + (last - half) / Math.max(1e-6, last - value);
       last = value;
     }
-    return hit ? -1 : -2;
+    return -2;
   };
   const seenAt = new Float32Array(count).fill(1), sides = [-1, 1].map((to) => {
     const first = Array.from({ length: count }, (_, i) => look(i, to, room)), seen = first.filter((value) => value >= 0);

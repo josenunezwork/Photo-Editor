@@ -3,7 +3,7 @@ import type { Point } from '@/model/types';
 import { findFold } from '@/tools/paint/healShade';
 
 import { bridgeLine, calmBeside, nearestOf, type LineHole } from './bridgeLine';
-import { boxOf, coalescePatches, findCrossingSet, prepareCrossingLines, sampleWay } from './crossingRims';
+import { boxOf, coalescePatches, findCrossingSet, prepareCrossingLines, visitWhitePixels } from './crossingRims';
 import { evenFold } from './evenFold';
 import { evenPieces } from './evenPieces';
 import { faintEnd, wideEnd } from './faintEnd';
@@ -26,8 +26,6 @@ const SWELLS = 2;
 const CHIP = 0.6;
 /** The soft edge of a line is one pixel wide on a print so long. */
 const SOFT = 1500;
-/** The share of a line's own light from which on a pixel belongs to it. */
-const AS_LIGHT = 0.7;
 /** The length of one filled piece of a fold, in pixels. */
 const PIECE = 200;
 
@@ -36,7 +34,7 @@ const PIECE = 200;
  * itself is filled. `photo` is changed in place; what changed comes back as patches.
  */
 export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], native: TextureFillNative | null, onProgress?: (share: number) => void): Patch[] {
-  const radius = Math.max(LEAST_RING, Math.max(photo.width, photo.height) * RING), room = Math.ceil(radius * 2 + SURROUND), longEdge = Math.max(photo.width, photo.height);
+  const longEdge = Math.max(photo.width, photo.height), radius = Math.max(LEAST_RING, longEdge * RING), room = Math.ceil(radius * 2 + SURROUND);
   const waiting = damageOf(photo, lines), mendedAlready = new Uint8Array(waiting.length);
   const measure = (line: FoundLine, isOtherFor?: (rect: Rect) => (u: number, v: number) => boolean) => {
     const rect = boxOf(photo, line.points, room), { x, y } = rect;
@@ -56,7 +54,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     return { rect, before, ground, points, own, whole, shape: holeShapeAlong(ground, whole, line.halfWidth, longEdge, size, isOtherFor?.(rect)) };
   };
   const crossing = findCrossingSet(lines, radius * 2, radius * 3);
-  const prepared = crossing.size ? prepareCrossingLines(photo, lines, crossing, waiting, room, measure, visitWhitePixels, onProgress) : null;
+  const prepared = crossing.size ? prepareCrossingLines(photo, lines, crossing, waiting, room, measure, onProgress) : null;
   const baseProgress = prepared ? 0.4 : crossing.size ? 0.25 : 0;
   const linePatches = lines.flatMap((line, index) => {
     const ready = prepared?.lines.get(index), item = ready ? null : measure(line);
@@ -64,7 +62,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     const hole = paintLineHole(shape), isDamage = (u: number, v: number): boolean => waiting[(y + v) * photo.width + x + u]! > index + 1;
     const mended = line.isFold
       ? fillPieces(item!.ground, { rect: { x: 0, y: 0, w: rect.width, h: rect.height }, cover: hole.cover }, piecesAlong(hole, item!.points, PIECE), native)
-      : evenPieces(acrossRim(ready ? before : item!.ground, hole, isDamage, ready ? ready.isRimLifted : (u, v) => isDamage(u, v) || mendedAlready[(y + v) * photo.width + x + u] === 1), hole, isDamage);
+      : evenPieces(acrossRim(before, hole, isDamage, ready ? ready.isRimLifted : (u, v) => isDamage(u, v) || mendedAlready[(y + v) * photo.width + x + u] === 1), hole, isDamage);
     // Under what is filled there is no rim of a later scratch any more.
     hole.cover.forEach((share, p) => { if (share > 0) mendedAlready[(y + Math.floor(p / rect.width)) * photo.width + x + (p % rect.width)] = 1; });
     const after = [whole, whole.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
@@ -109,18 +107,6 @@ function acrossRim(picture: RestoreImage, hole: LineHole, isDamage: (x: number, 
   return { ...ground, data: out };
 }
 
-/** Visits pixels within `reach` of `line` whose weakest channel is at least `AS_LIGHT` of the line's median white. */
-function visitWhitePixels({ width, height, data }: RestoreImage, { points }: FoundLine, reach: number, round: boolean, visit: (x: number, y: number) => void): void {
-  const whiteAt = (at: number): number => Math.min(data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!);
-  const way = sampleWay(points, Math.max(1, reach / 2)).map(({ x, y }) => ({ x: Math.max(0, Math.min(width - 1, Math.floor(x))), y: Math.max(0, Math.min(height - 1, Math.floor(y))) }));
-  const own = way.map(({ x, y }) => whiteAt(y * width + x)).sort((a, b) => a - b)[way.length >> 1]! * AS_LIGHT, r2 = reach * reach;
-  for (const p of way) for (let y = Math.max(0, Math.floor(p.y - reach)); y <= Math.min(height - 1, p.y + reach); y += 1) {
-    for (let x = Math.max(0, Math.floor(p.x - reach)); x <= Math.min(width - 1, p.x + reach); x += 1) {
-      if ((!round || (x - p.x) ** 2 + (y - p.y) ** 2 <= r2) && whiteAt(y * width + x) >= own) visit(x, y);
-    }
-  }
-}
-
 /**
  * For each pixel the number of the last line whose light lies on it, counted from 1: what is mended later is not to be carried into what
  * is mended before, nor is its soft edge. What is darker than the line belongs to the photo, also right beside it.
@@ -128,7 +114,7 @@ function visitWhitePixels({ width, height, data }: RestoreImage, { points }: Fou
 function damageOf(photo: RestoreImage, lines: readonly FoundLine[]): Uint16Array {
   const { width, height } = photo, damage = new Uint16Array(width * height), edge = Math.ceil(Math.max(1, Math.max(width, height) / SOFT));
   lines.forEach((line, index) => {
-    visitWhitePixels(photo, line, line.halfWidth * 1.6 + 1, false, (x, y) => {
+    visitWhitePixels(photo, line, line.halfWidth * 1.6 + 1, (x, y) => {
       for (let v = Math.max(0, y - edge); v <= Math.min(height - 1, y + edge); v += 1) damage.fill(index + 1, v * width + Math.max(0, x - edge), v * width + Math.min(width, x + edge + 1));
     });
   });
