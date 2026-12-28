@@ -52,6 +52,15 @@ describe('openKeptMethodPictures', () => {
     expect(await Promise.all([pictures.read(kept!, yes), pictures.read(kept!, yes)])).toEqual([picture, picture]);
     expect(await pictures.read(unkept!, yes)).toBeNull();
     expect(await pictures.read(kept!, () => false)).toBeNull();
+    expect([...pictures.undrawn]).toEqual([]);
+    // The run's drawing is gone, or draws to something else than Keep checked: the person has to hear of it.
+    for (const broken of [null, { ...draft, candidate: { ...draft.candidate, deferredRaster: undefined }, payloadDigest: 'another' }]) {
+      vi.mocked(jobsDatabase.automationJobsDatabase.readMethodCandidate).mockResolvedValueOnce(broken as typeof draft | null);
+      expect(await pictures.read(kept!, yes)).toBeNull();
+      expect([...pictures.undrawn]).toEqual([kept!.id]);
+      expect(await pictures.read(kept!, yes)).toEqual(picture);
+      expect([...pictures.undrawn]).toEqual([]);
+    }
     pictures.dispose();
     expect(await pictures.read(kept!, yes)).toBeNull();
 

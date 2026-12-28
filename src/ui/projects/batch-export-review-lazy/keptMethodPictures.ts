@@ -18,6 +18,8 @@ interface KeptResult {
 export interface KeptMethodPictures {
   /** The run's own picture while the photo's saved version is still the one Keep made; null for every other photo. */
   readonly read: (ref: LibraryDocumentRef, current: () => boolean | Promise<boolean>) => Promise<PixelBuffer | null>;
+  /** Ids of the photos `read` knew as kept but could not draw as Keep checked them: their saved picture goes out, and the person is told. */
+  readonly undrawn: ReadonlySet<string>;
   readonly dispose: () => void;
 }
 
@@ -65,6 +67,7 @@ export function openKeptMethodPictures(project: Pick<LibraryProject, 'id' | 'cre
   let running = 0;
   let runningBytes = 0;
   let waiting: (() => void)[] = [];
+  const undrawn = new Set<string>();
 
   const prepare = async () => {
     const [kept, { ProjectMethodBatchPool, browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, typicalProjectBatchPixels }] = await Promise.all([
@@ -116,11 +119,17 @@ export function openKeptMethodPictures(project: Pick<LibraryProject, 'id' | 'cre
       try {
         const prepared = await (results ??= prepare());
         const result = prepared.kept.get(ref.id);
-        return result ? await drawInTurn(result, current, prepared) : null;
+        if (!result) return null;
+        const picture = await drawInTurn(result, current, prepared).catch(() => null);
+        // A stopped export draws nothing either, but nothing failed.
+        if (picture) undrawn.delete(ref.id);
+        else if (!closed && await current()) undrawn.add(ref.id);
+        return picture;
       } catch {
         return null;
       }
     },
+    undrawn,
     dispose: () => {
       closed = true;
       pool?.dispose();

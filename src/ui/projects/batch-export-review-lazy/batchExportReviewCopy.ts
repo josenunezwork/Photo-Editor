@@ -215,6 +215,13 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       return `${countNoun(names.length, 'photo is', 'photos are')} over ${capKb.toLocaleString('en-US')} KB: ${list}.`;
     },
   },
+  /** The end-of-export line naming kept photos whose look could not be drawn again, so that their saved picture went out. */
+  savedPictureSummary: (names: readonly string[]) => {
+    const shown = names.slice(0, 5).map(name => `“${name}”`);
+    const more = names.length - shown.length;
+    const list = more > 0 ? `${shown.join(', ')} and ${countNoun(more, 'other')}` : shown.join(', ');
+    return `${names.length === 1 ? '1 photo was exported as it was saved, because its look' : `${countText(names.length)} photos were exported as they were saved, because their look`} could not be drawn again: ${list}. The colors or edges can differ slightly.`;
+  },
   fileMetadata: {
     authorLabel: 'Author in each file',
     copyrightLabel: 'Copyright in each file',

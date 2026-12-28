@@ -430,6 +430,8 @@ export interface ConfiguredBatchExportInput {
    * presets' lines to the `onPresetsSettled` summary instead.
    */
   readonly onOverFileSizeCap?: (summary: string) => void;
+  /** Called once when the export is over and kept photos went out as they were saved, because their look could not be drawn again, with the line naming them. */
+  readonly onSavedPicturesUsed?: (summary: string) => void;
   /**
    * Called each time files are known to be delivered: once for a one-preset export and a ZIP, and after each preset of
    * a folder export, so a preset that finished stays counted when a later one is stopped. It is called even when the
@@ -467,6 +469,7 @@ export async function runConfiguredBatchExport(input: ConfiguredBatchExportInput
     input.onPartsSettled?.([{ ...settled, index: 0 }]);
   }
   if (single.overCapSummary) input.onOverFileSizeCap?.(single.overCapSummary);
+  if (single.savedPictureNames.length > 0) input.onSavedPicturesUsed?.(COPY.savedPictureSummary(single.savedPictureNames));
   return single.outcome;
 }
 
@@ -507,10 +510,12 @@ async function runPresetBatchExport(
   const keepOverCap = (index: number, presetName: string, single: SingleExportResult) => {
     notePart(index, single);
     if (single.overCapSummary) overCapLines.push(COPY.presets.several.overCap(presetName, single.overCapSummary));
+    for (const name of single.savedPictureNames) savedPictureNames.add(name);
     return single.outcome;
   };
   let zipIssue = null as 'stopped' | 'failed' | null;
   const overCapLines: string[] = [];
+  const savedPictureNames = new Set<string>();
   // Hold per-preset receipts, delivery heads and export records for BOTH folder and ZIP multi-preset runs so the batch
   // emits ONE aggregate receipt, ONE delivery-heads update (only photos written by every preset), and ONE export record.
   const recordHold = createProjectExportRecordHold();
@@ -605,6 +610,7 @@ async function runPresetBatchExport(
     // A ZIP that was never downloaded wrote nothing, so it names no photo as over the limit.
     const shownOverCap = destination.kind === 'zip' && zipIssue !== null ? [] : overCapLines;
     input.onPresetsSettled?.([summary, ...shownOverCap].join(' '));
+    if (savedPictureNames.size > 0 && !(destination.kind === 'zip' && zipIssue !== null)) input.onSavedPicturesUsed?.(COPY.savedPictureSummary([...savedPictureNames]));
     return merged;
   } finally {
     // Anything not released by a saved archive (stopped, failed, thrown) is never recorded.
@@ -632,6 +638,8 @@ interface SingleExportResult {
   readonly outcome: ProjectBatchExportOutcome | null;
   /** The end line naming written photos still over the file-size limit; null when there are none. */
   readonly overCapSummary: string | null;
+  /** File names of written photos that went out as they were saved, because their look could not be drawn again. */
+  readonly savedPictureNames: readonly string[];
   /** Only when asked for with `settled`; null when the export never started. */
   readonly settled?: (Omit<SettledExportPart, 'index'> & { readonly receiptId: string }) | null;
 }
@@ -805,9 +813,11 @@ async function runSingleConfiguredBatchExport(
       : part?.recordHold ? [part.recordHold] : []) as [ProjectExportRecordHold?, ((settled: SettledProjectExport) => void)?]),
   ).finally(() => kept?.dispose());
   const settled = part?.settled ? settledPart(settledExport, writtenNameById, new Set(overCapById.keys()), destination.kind) : undefined;
+  const writtenIds = outcome ? writtenPhotoIds(refs, outcome) : new Set<string>();
+  const savedPictureNames = refs.flatMap(ref => (kept?.undrawn.has(ref.id) && writtenIds.has(ref.id)
+    ? [writtenNameById.get(ref.id) ?? plannedById.get(ref.id) ?? ref.title] : []));
   let overCapSummary = null as string | null;
   if (outcome && overCapById.size > 0) {
-    const writtenIds = writtenPhotoIds(refs, outcome);
     const over = refs.flatMap(ref => {
       const entry = writtenIds.has(ref.id) ? overCapById.get(ref.id) : undefined;
       return entry ? [{ ...entry, name: writtenNameById.get(ref.id) ?? entry.name }] : [];
@@ -815,17 +825,17 @@ async function runSingleConfiguredBatchExport(
     if (over.length > 0) overCapSummary = COPY.fileSize.overCapSummary(over.map(entry => entry.name), over[0].capKb);
   }
   if (!downloadsDeliverer || !outcome || !deliveryOptions || outcome.summary.succeeded === 0) {
-    return { outcome, overCapSummary, ...(settled === undefined ? {} : { settled }) };
+    return { outcome, overCapSummary, savedPictureNames, ...(settled === undefined ? {} : { settled }) };
   }
   if (outcome.termination === 'stopped' || !request.current() || !outcome.current()) {
-    return { outcome: { ...outcome, manifestIssue: 'stopped' }, overCapSummary, ...(settled === undefined ? {} : { settled }) };
+    return { outcome: { ...outcome, manifestIssue: 'stopped' }, overCapSummary, savedPictureNames, ...(settled === undefined ? {} : { settled }) };
   }
   try {
     downloadsDeliverer.finish();
   } catch {
-    return { outcome: { ...outcome, manifestIssue: 'failed' }, overCapSummary, ...(settled === undefined ? {} : { settled }) };
+    return { outcome: { ...outcome, manifestIssue: 'failed' }, overCapSummary, savedPictureNames, ...(settled === undefined ? {} : { settled }) };
   }
-  return { outcome, overCapSummary, ...(settled === undefined ? {} : { settled }) };
+  return { outcome, overCapSummary, savedPictureNames, ...(settled === undefined ? {} : { settled }) };
 }
 
 function settledPart(
