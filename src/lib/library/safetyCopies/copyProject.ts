@@ -139,12 +139,13 @@ export async function copyProject(
     deps.onPhoto?.(index, project.documents.length);
     const last = before[ref.id];
     const copy = last ? await checkPhoto(folder, last, seen) : 'none';
-    const isSettled = unchanged && !waiting.has(ref.id);
+    const holdsThisState = last !== undefined && (last.key === photoKey(ref) || last.key.startsWith(`${photoKey(ref)}:`));
+    const isSettled = holdsThisState && unchanged && !waiting.has(ref.id);
     // A linked original can change in another app without the project knowing, so its size and date are always looked at.
     if (last && copy === 'whole' && isSettled && !isLinkedSource(ref.source)) { keep(ref, last); continue; }
     const now = await photoNow(ref, deps);
     // While an original waits for permission, nothing says that it changed.
-    if (last && copy === 'whole' && (now ? now.key === last.key : isSettled && last.key.startsWith(`${photoKey(ref)}:`))) { keep(ref, last); continue; }
+    if (last && copy === 'whole' && (now ? now.key === last.key : isSettled)) { keep(ref, last); continue; }
     const bytes = await now?.bytes().catch(() => null);
     signal?.throwIfAborted();
     const file = now && bytes?.byteLength ? await photoFileName(bytes, endingOf(now)) : null;
