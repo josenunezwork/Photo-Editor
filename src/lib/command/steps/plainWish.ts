@@ -260,9 +260,6 @@ const SPECKS = '(?:dust|spots?|blobs?|marks?|smears?|fingerprints?|creases?|scuf
 const TAKES_AWAY = new RegExp(`\\b(?:get rid of|cut|thin|fewer|half as many|less|wipe|clean|remove|erase|fade|take (?:off|out|down)|take (?:the|that|this|it)\\b.* (?:off|out|down)|even out|go away|gone|away)\\b`, 'u');
 
 /**
- * The wishes of a message, plainly. `goesOn`: something was done just before, so "it" is that and not a thing in the photo.
- */
-/**
  * "But not the background", "undo the warmth and make it brighter", "go back to the first one", "the bag is the product", "brighter
  * on the right and warmer overall": what stays as it is, which step goes, what the thing is or where each step belongs is half
  * of the wish. Ask's own readers hear both; here one half would be lost and the other done to everything.
@@ -275,6 +272,9 @@ const FOR_OWN_READERS = new RegExp([
 ].join('|'), 'u');
 export const isForOwnReaders = (message: string): boolean => FOR_OWN_READERS.test(plainWords(message));
 
+/**
+ * The wishes of a message, plainly. `goesOn`: something was done just before, so "it" is that and not a thing in the photo.
+ */
 export function readPlainWish(message: string, goesOn = false): readonly PlainJob[] | null {
   // A color by its code is a color to paint with, not a step of light.
   if (message.length > 600 || isForOwnReaders(message) || /#[0-9a-f]{3,8}\b/iu.test(message) || /^\s*(?:what(?! if)|how(?! about)|why|which)\b/iu.test(message)) return null;

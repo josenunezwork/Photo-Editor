@@ -23,7 +23,7 @@ const COLOR = /\b(?:(?:soft|light|pale|dark|warm|off)[- ])*(?:white|black|gray|b
 
 /** A sentence that says a color and nothing else: "no, a warmer gray please", "make the backdrop more like cream". With any other word in it, "add a red hat" would paint the background red. */
 const COLOR_TALK = new Set(('white black gray beige cream blue green red pink yellow orange brown purple teal navy soft light pale dark warm off a an the it that this to of in on and or but so no nah nope not now '
-  + "wait ok okay hmm well maybe perhaps please just actually instead rather again still too very really more less much pure plain solid bit little touch like with try make made go use do want need have be is was look looks should would could can "
+  + 'wait ok okay hmm well maybe perhaps please just actually instead rather again still too very really more less much pure plain solid bit little touch like with try make made go use do want need have be is was look looks should would could can '
   + "you we i i'd i'll it's that's let's color shade tone one background backdrop behind her him them than darker lighter warmer cooler softer brighter something closer kind sort think prefer change turn for me").split(' '));
 const saysOnlyAColor = (text: string): boolean => text.split(/[^a-z']+/u).every(word => word === '' || COLOR_TALK.has(word));
 
