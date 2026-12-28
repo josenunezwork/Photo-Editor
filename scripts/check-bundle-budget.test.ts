@@ -421,15 +421,15 @@ describe('evaluateBundleBudget', () => {
     ]);
   });
 
-  it('computes unprecached static closures and fails chained chunks exceeding 1,750 kB even when each passes 500 kB', () => {
+  it('computes unprecached static closures and fails chained chunks exceeding the ceiling even when each passes 500 kB', () => {
     const baseReport = cleanReport({
       nonAgentOnDemandChunkGzipBytes: {
         'export-dialog-lazy': {
-          'chain-1.js': 360 * KB,
-          'chain-2.js': 360 * KB,
-          'chain-3.js': 360 * KB,
-          'chain-4.js': 360 * KB,
-          'chain-5.js': 360 * KB,
+          'chain-1.js': 370 * KB,
+          'chain-2.js': 370 * KB,
+          'chain-3.js': 370 * KB,
+          'chain-4.js': 370 * KB,
+          'chain-5.js': 370 * KB,
         },
       },
     });
@@ -443,7 +443,7 @@ describe('evaluateBundleBudget', () => {
     };
     const closures = computeFirstUseStaticClosures(baseReport, artifacts);
     const chain1 = closures.find((c) => c.path === 'export-dialog-lazy/chain-1.js');
-    expect(chain1?.closureGzipBytes).toBe(1800 * KB);
+    expect(chain1?.closureGzipBytes).toBe(1850 * KB);
     expect(chain1?.closureChunkPaths).toHaveLength(5);
 
     const chainedReport = {
@@ -454,7 +454,7 @@ describe('evaluateBundleBudget', () => {
     for (const mode of ['standalone', 'agentic', 'hosted'] as const) {
       const errors = evaluateBundleBudget(chainedReport, defaultBundleBudgetForMode(mode), mode);
       expect(errors).toEqual([
-        expect.stringContaining('unprecached static closure is 1800.00 kB'),
+        expect.stringContaining('unprecached static closure is 1850.00 kB'),
       ]);
     }
   });
