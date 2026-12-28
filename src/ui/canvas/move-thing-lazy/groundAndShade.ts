@@ -330,7 +330,20 @@ export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing,
   if (taken) for (let i = 0; i < thing.length; i += 1) if (held![i] && !taken[i]) thing[i] = 1;
   const own = taken ? without(cut, dilate(taken, part.w, part.h, 2).map((on, i) => Number(on && !(held![i] && !taken[i]))), part, zoom) : cut;
   if (isPart(thing, now.other, part)) return 'part';
+  // The ground was first read partly from a piece the mark left out. Now that it is not, the rest of that piece shows, within the bounds the thing has.
+  const rest = lacks && pieceLeftOut(now, thing, part, side * RIM_NEAR, side);
+  if (rest) {
+    const has = boundsOf(thing, part.w);
+    for (let i = 0; i < thing.length; i += 1) if (rest[i] && i % part.w >= has.l && i % part.w <= has.r && i >= has.t * part.w && i < (has.f + 1) * part.w) { thing[i] = 1; lacks[i] = 1; }
+  }
   return shareOut(photo, own, zoom, part, { ...surface, shade: shadeIn(look, part, thing, surface, now.other) }, lacks);
+}
+
+/** The first and last column and row with anything in them. */
+function boundsOf(mask: Uint8Array, w: number): { l: number; r: number; t: number; f: number } {
+  const has = { l: w, r: -1, t: mask.length, f: -1 };
+  for (let i = 0; i < mask.length; i += 1) if (mask[i]) { const x = i % w, y = (i - x) / w; has.l = Math.min(has.l, x); has.r = Math.max(has.r, x); has.t = Math.min(has.t, y); has.f = Math.max(has.f, y); }
+  return has;
 }
 
 /** What the small copy shows, held against the ground: how much darker each pixel is, as a logarithm, and whether that may be shade or must be some thing. */
