@@ -2,7 +2,7 @@ import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 
 /** Threshold above which full-frame GPU readback is split into strips so 24 MP photos never freeze the main thread. */
-const STRIP_READ_PIXEL_THRESHOLD = 4_000_000;
+export const STRIP_READ_PIXEL_THRESHOLD = 4_000_000;
 /** ~2 MP (~8 MB RGBA) per strip keeps each GPU->CPU copy and zero-alpha pass under ~15 ms. */
 const STRIP_MAX_PIXELS = 2_097_152;
 

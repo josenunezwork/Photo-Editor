@@ -17,7 +17,7 @@ import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import {
   commitWithPixels, dropPixels, freeLayerName, installPixels, noRoomFor, type KeptPixels,
 } from '@/ui/canvas/restore-old-photo-lazy/keptPixels';
-import { readCompositeStrips } from '@/ui/canvas/readCompositeStrips';
+import { readCompositeStrips, STRIP_READ_PIXEL_THRESHOLD } from '@/ui/canvas/readCompositeStrips';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
@@ -41,7 +41,13 @@ export async function readOpenDocumentPreview(
   if (signal?.aborted) return null;
   const live = useEditorStore.getState().document;
   const compositor = shopReadyPort()?.renderer();
-  if (!live || live.id !== expectedDocumentId || !compositor || typeof compositor.captureCompositeSampleAsync !== 'function') return null;
+  if (
+    !live
+    || live.id !== expectedDocumentId
+    || live.width * live.height <= STRIP_READ_PIXEL_THRESHOLD
+    || !compositor
+    || typeof compositor.captureCompositeSampleAsync !== 'function'
+  ) return null;
   const sample = await readPixelOnlyDocumentOutput(
     'editor-composite-readback',
     live,

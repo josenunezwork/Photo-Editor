@@ -338,6 +338,11 @@ function SkyMoodSheet() {
         }
         const land8 = await landMask8Async(result.alpha8, abort.signal);
         if (!land8 || abort.signal.aborted) return;
+        if (useEditorStore.getState().document !== currentDoc) {
+          setProgress(null);
+          setStatus(COPY.changed);
+          return;
+        }
         if (!kept) {
           const installed = await installPreviewMasksOnce(currentDoc, result.alpha8, land8, previewIds, abort.signal);
           if (abort.signal.aborted) {

@@ -290,7 +290,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
       }
     >
       <div className="space-y-4 text-[12px] text-primary">
-        {selected && (hasSwatches || showReading) && (
+        {selected && (
           <div
             className="rounded-floating bg-control-fill p-3"
             data-match-color-swatch={hasSwatches ? 'ready' : 'loading'}
@@ -305,7 +305,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
                   }
                   data-match-swatch-group="target"
                 >
-                  {hasSwatches ? null : <SkeletonSheen index={0} />}
+                  {hasSwatches || !showReading ? null : <SkeletonSheen index={0} />}
                   {activeLoaded?.targetSwatches.map((hex, index) => (
                     <span className="flex-1" data-swatch-color={hex} key={`${hex}-${index.toString()}`} style={{ backgroundColor: hex }} />
                   ))}
@@ -322,7 +322,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
                   }
                   data-match-swatch-group="reference"
                 >
-                  {hasSwatches ? null : <SkeletonSheen index={1} />}
+                  {hasSwatches || !showReading ? null : <SkeletonSheen index={1} />}
                   {activeLoaded?.referenceSwatches.map((hex, index) => (
                     <span className="flex-1" data-swatch-color={hex} key={`${hex}-${index.toString()}`} style={{ backgroundColor: hex }} />
                   ))}
