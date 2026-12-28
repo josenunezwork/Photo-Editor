@@ -92,6 +92,13 @@ const ROUNDS: readonly Round[] = [{
     grain: 'alpine-lake+ blue-candle*~',
     mixed: 'cat-lamp+ dark-headphones* linen-lamp~ navy-backpack*~',
   },
+}, {
+  half: 'count', good: '', damaged: {
+    'deep scratches': 'cat-candle+ blue-candle dark-headphones* floor-backpack cat-mug~ desk-lamp3+~',
+    'fine scratches': 'candle-fur+ cat-bowl green-mug* mug-spoon cat-vase~ desk-lamp+~',
+    fold: 'brunch+ cat-cushion green-sofa* cat-lamp linen-lamp watch-desk*+',
+    mixed: 'cat-cushion+ floor-backpack knit-sneaker* watch-desk blue-candle~ ribbed-vase*~',
+  },
 }];
 
 export function oldCases(): OldCase[] {

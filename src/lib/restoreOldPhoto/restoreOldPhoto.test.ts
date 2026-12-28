@@ -97,7 +97,7 @@ it('lays the repairs on a print where it lies, also when it is not laid straight
   const corners = [{ x: 60, y: 40 }, { x: 250, y: 20 }, { x: 280, y: 210 }, { x: 30, y: 200 }] as const;
   const empty = { width: 1, height: 1, data: new Uint8Array(4) };
   const old: OldPhoto = {
-    photo: { width: WIDTH, height: HEIGHT }, page: { width: 200, height: 160 }, corners: [...corners], straight: null, faults: [{ id: 'dust', isSure: true }], dust: [], lines: [], faintLines: [], torn: [], stains: [], stainRims: [],
+    photo: { width: WIDTH, height: HEIGHT }, page: { width: 200, height: 160 }, corners: [...corners], straight: null, faults: [{ id: 'dust', isSure: true }], isDoubtful: false, dust: [], lines: [], faintLines: [], torn: [], stains: [], stainRims: [],
     contrast: null, faded: null, yellowing: null, soft: null, small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null, torn: null, stainRims: null },
   };
   const dust = { x: 50, y: 40, width: 100, height: 80, columns: 100, rows: 80 };

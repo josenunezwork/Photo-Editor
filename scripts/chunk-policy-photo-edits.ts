@@ -209,6 +209,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Which layer holds the photo that a cut-out or a new background is for, and the color of its edge: on demand, for
   // Replace Background, Ask, Fill and All Photos.
   'menu-rare-photo-mask': ['src/lib/selection/cutoutEdgeColor.ts', 'src/ui/canvas/photoMask.ts'],
+  // How far a wall or a table goes under a tap in Ask. It brings the Quick Selection kernel along, which the finder does without.
+  'menu-rare-surface-at-click': ['src/ui/canvas/segmentation-lazy/surfaceAtClick.ts'],
   // Which layers show the photo: the tools above and All Photos, Smooth Skin and the hand ask it.
   'menu-rare-photo-layers': ['src/lib/selection/photoLayers.ts'],
   // How the finder's outline is held against the photo's ground; the cut-out worker reads it, Ask's workers never do.
