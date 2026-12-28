@@ -1423,6 +1423,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Leaves the Method runner reads; on the marketplace/ prefix they made the Method engine and
   // marketplace-batch import each other (a static cycle) and kept the batch dialog in the image task's closure.
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFault.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/plainPaper.ts' },

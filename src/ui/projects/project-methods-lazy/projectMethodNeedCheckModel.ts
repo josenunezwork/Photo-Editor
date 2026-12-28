@@ -360,6 +360,8 @@ const OUTLINE_UNCERTAIN_TOKENS = new Set([
   'contradicts-classical-mask',
   'implausible-subject-size',
   'admitted-matte-required',
+  'outline-ragged',
+  'part-torn',
 ]);
 
 /** Whether the hold is about the product's outline alone, so a person who shows the product answers it. */

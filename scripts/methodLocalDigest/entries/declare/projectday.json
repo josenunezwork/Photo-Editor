@@ -1,0 +1,10 @@
+{
+  "lane": "projectday",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/marketplace/outlineFault.ts",
+    "src/lib/marketplace/outlineFromPhoto.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A photo whose outline a person showed in Show the Product can now be held where it was ready before: for a long stretch that wavers where the photo shows no edge, or for a separate part with a torn outline, unless the person was told of it and used the outline all the same. The outline itself and every pixel stay the same, and a photo without a shown outline takes the same lines as before. In outlineFromPhoto.ts one function and one type are only exported, the function under a clearer name."
+}

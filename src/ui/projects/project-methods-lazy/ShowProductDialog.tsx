@@ -27,7 +27,7 @@ export interface HeldPhotoToShow { readonly ordinal: number; readonly documentRe
 interface Step { readonly mask: Uint8Array | null; readonly box: ShownBox | null }
 interface Point { readonly x: number; readonly y: number }
 
-const NO_PLACES: readonly OutlinePlace[] = [];
+const NO_PLACES: readonly OutlinePlace[] = [], NO_FAULTS: CloserLook['faults'] = [];
 const NO_STEPS: readonly Step[] = [];
 const NOTHING: Step = { mask: null, box: null };
 /** A drag shorter than this, in points, is a click. */
@@ -126,10 +126,13 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const known = model.state !== 'unknown';
   const finished = line.length === 0, last = useRef(0), at = last.current = line[0] ?? last.current;
   const photo = photos[at]!, open = typeof session === 'object' ? session : null, steps = open && drawn.on === open ? drawn.steps : NO_STEPS, step = steps.at(-1) ?? NOTHING;
-  const look = closer && closer.mask === step.mask ? closer.look : null, unclear = look?.places ?? NO_PLACES;
+  const look = closer && closer.mask === step.mask ? closer.look : null, unclear = look?.places ?? NO_PLACES, faults = look?.faults ?? NO_FAULTS;
   const leftOut = beside && beside.mask === step.mask ? beside.things : null, left = leftOut?.places.length ?? 0;
-  // Where to look: what was left out of the box first, then where the edge is not clear.
-  const places = useMemo(() => leftOut ? [...leftOut.places, ...unclear] : unclear, [leftOut, unclear]);
+  // Where to look: what was left out of the box first, then where the outline looks torn, then where the edge is not clear.
+  const doubtful = useMemo(() => faults.length ? [...faults.map(({ place }) => place), ...unclear] : unclear, [faults, unclear]);
+  const places = useMemo(() => leftOut ? [...leftOut.places, ...doubtful] : doubtful, [leftOut, doubtful]);
+  // The outline whose fault was shown up close at the first press of Use. A second press is the person's own answer.
+  const [warned, setWarned] = useState<Uint8Array | null>(null), isWarned = faults.length > 0 && warned === step.mask;
 
   const inputOf = useCallback((index: number, signal: AbortSignal): ShownPhotoInput => {
     const { ordinal, documentRefId } = photos[index]!;
@@ -207,7 +210,8 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   };
   const use = () => {
     if (!open || !step.mask) return;
-    const index = at, { width, height } = open.photo, outline = { width, height, alpha: step.mask, places: unclear };
+    if (faults.length && !isWarned) { setWarned(step.mask); setNear({ place: faults[0]!.place, next: left + 1 }); return; }
+    const index = at, { width, height } = open.photo, outline = { width, height, alpha: step.mask, places: isWarned ? [...unclear, ...faults.map(({ seen }) => seen)] : unclear };
     setWork(before => ({ ...before, running: before.running + 1 }));
     const input = inputOf(index, new AbortController().signal), kept = keepShownOutline(input, outline).then(() => true, () => false);
     queue.current = queue.current.then(async () => {
@@ -261,9 +265,11 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   };
   const box = drag ? boxOf(drag.from, drag.to) : null;
   const advice = () => {
+    if (isWarned && near?.next === left + 1) return `${COPY.fault[faults[0]!.reason]} ${COPY.useAllTheSame}`;
     if (near && places.length) return COPY.place(Math.max(1, near.next), places.length);
     if (left) return look?.stop ? `${COPY.leftOut(left)} ${stopText(look.stop)}` : COPY.leftOut(left);
     if (look?.stop) return stopText(look.stop);
+    if (faults.length) return COPY.fault[faults[0]!.reason];
     if (places.length) return COPY.places(places.length);
     return step.mask && (closer?.mask !== step.mask || beside?.mask !== step.mask) ? `${COPY.help} ${COPY.checking}` : COPY.help;
   };
@@ -278,7 +284,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
       {stuck?.mendable ? <button className={GHOST} onClick={goBack} type="button">{COPY.back}</button> : null}
       <button className={GHOST} onClick={onClose} type="button">{finished ? COPY.close : COPY.cancel}</button>
       {photos.length > 1 && !finished ? <button className={GHOST} onClick={next} type="button">{COPY.skip}</button> : null}
-      {!finished ? <button className={`${PRIMARY} ${BUSY_REFUSED_CLASS}`} data-show-product-use="true" type="button" {...busyRefusal(!step.mask || looking, use)}>{steps.length > 1 ? COPY.use : COPY.allOfIt}</button> : null}
+      {!finished ? <button className={`${PRIMARY} ${BUSY_REFUSED_CLASS}`} data-show-product-use="true" type="button" {...busyRefusal(!step.mask || looking, use)}>{isWarned ? COPY.useAnyway : steps.length > 1 ? COPY.use : COPY.allOfIt}</button> : null}
     </div>}>
     <div className="grid gap-2" onKeyDown={event => {
       if (event.key.toLowerCase() !== 'z' || event.shiftKey || !(event.metaKey || event.ctrlKey)) return;
@@ -307,7 +313,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
             if (Math.hypot((to.x - drag.from.x) * width, (to.y - drag.from.y) * height) < DRAG) touch(to); else showBox(boxOf(drag.from, to));
           }}>
           <RgbaView className="block h-full w-full" label={photo.title} pixels={open.photo} />
-          {step.mask ? <Outline leftOut={leftOut?.mask ?? null} mask={step.mask} photo={open.photo} places={unclear} /> : null}
+          {step.mask ? <Outline leftOut={leftOut?.mask ?? null} mask={step.mask} photo={open.photo} places={doubtful} /> : null}
           {box ? <span aria-hidden="true" className="pointer-events-none absolute border border-white shadow-[0_0_0_1px_rgba(0,0,0,0.7)]"
             style={{ left: `${box.left * 100}%`, top: `${box.top * 100}%`, width: `${(box.right - box.left) * 100}%`, height: `${(box.bottom - box.top) * 100}%` }} /> : null}
           {cross ? <span aria-hidden="true" className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-black"

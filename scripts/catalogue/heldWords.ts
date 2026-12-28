@@ -21,6 +21,8 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/cropped-at-source-frame|clipped/u, 'The photo cuts the product off.'],
   [/^not-separated|no-subject|empty-subject|split-subject/u, 'The product could not be told from what is behind it.'],
   [/edge-disagreement/u, 'The outline does not follow the edge of the product. A part of it may be missing.'],
+  [/outline-ragged/u, 'The outline is ragged where the photo shows no clear edge.'],
+  [/part-torn/u, 'A part of the outline looks torn off or floats on its own.'],
   [/background-residual/u, 'Some of the old background is left at the edge or in the shadow of the product.'],
 ];
 

@@ -30,7 +30,8 @@ import { readShownProducts, SHOWN_FOLDER, SHOWN_PRODUCTS, shownProductsRecord, t
 const EDGE = 1536;
 const STATE = 'show.json', SCHEMA = 'method-show-v1';
 
-interface NamedPlace { readonly name: string; readonly box: ShownBox; readonly what: 'left-out' | 'edge' }
+/** `seen`: the outline looks torn there; whoever goes on with --finish after this place was named has answered for it. */
+interface NamedPlace { readonly name: string; readonly box: ShownBox; readonly what: 'left-out' | 'edge'; readonly seen?: ShownBox }
 interface Step { readonly did: string; readonly box: ShownBox | null; readonly file: string; readonly leftOut: string | null; readonly places: readonly NamedPlace[]; readonly stop: string | null }
 interface State {
   readonly schema: typeof SCHEMA; readonly out: string; readonly source: string; readonly sourceSha256: string;
@@ -126,7 +127,7 @@ export async function openShow(options: { readonly out: string; readonly source:
       }
       if (!outline) return null;
       const left = box ? await thingsLeftOut(copy, box, outline, find).catch(() => null) : null, closer = lookCloser(full, copy, { width: copy.width, height: copy.height, alpha: outline }, background);
-      const places: NamedPlace[] = [...(left?.places ?? []).map(at => ({ box: at, what: 'left-out' as const })), ...closer.places.map(at => ({ box: at, what: 'edge' as const }))].map((place, k) => ({ ...place, name: String.fromCharCode(65 + k) }));
+      const places: NamedPlace[] = [...(left?.places ?? []).map(at => ({ box: at, what: 'left-out' as const })), ...closer.faults.map(({ place, seen }) => ({ box: place, what: 'edge' as const, seen })), ...closer.places.map(at => ({ box: at, what: 'edge' as const }))].map((place, k) => ({ ...place, name: String.fromCharCode(65 + k) }));
       const n = steps.length + 1, file = `outline-${n}.gz`, leftOut = left ? `left-out-${n}.gz` : null;
       await writeFile(join(dir, file), gzipSync(outline, { level: 1 }));
       if (left) await writeFile(join(dir, leftOut!), gzipSync(left.mask, { level: 1 }));
@@ -141,7 +142,7 @@ export async function openShow(options: { readonly out: string; readonly source:
       if (!step) throw new Error('Show the product first, with --number or --box.');
       const alpha = await mask(step.file), made = join(dir, 'finished');
       await rm(made, { recursive: true, force: true });
-      const outline = { width: copy.width, height: copy.height, alpha, places: step.places.filter(({ what }) => what === 'edge').map(({ box }) => box) };
+      const outline = { width: copy.width, height: copy.height, alpha, places: step.places.filter(({ what }) => what === 'edge').map(({ box, seen }) => seen ?? box) };
       const row = await makeAgain(run, photo.source, made, work => executeMethodWork({ ...work, method }, getDecoder, async () => ({ shown: { sourceSha256: photo.sourceSha256!, outline } })), method);
       const picture = row.outputs.find(({ path }) => path.endsWith('.png'));
       if (row.status !== 'written' || !picture) { await save({ ...state!, finished: null }); return { picture: null, held: row.holdReason ? [row.holdReason, ...row.failures] : row.failures }; }

@@ -86,7 +86,7 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
   // Finding the product
   ...each('product-not-found', 'empty-subject', 'empty-matte', 'no-subject', 'subject-missing', 'subject-prompt-not-found', 'part-missing', 'subject-unmeasurable'),
   ...each('not-cut-out', 'not-separated', 'low-contrast', 'no-qualified-subject-matte', 'admitted-matte-required', 'mask-sanity-failed', 'cutout failed'),
-  ...each('outline-uncertain', 'contradicts-classical-mask', 'edge-disagreement', 'implausible-subject-size', 'matte-confidence-too-low', 'matte-confidence-unavailable',
+  ...each('outline-uncertain', 'outline-ragged', 'part-torn', 'contradicts-classical-mask', 'edge-disagreement', 'implausible-subject-size', 'matte-confidence-too-low', 'matte-confidence-unavailable',
     'model-unsure', 'split-subject', 'detached-ink-islands', 'subject-unreliable', 'gating-doubt', 'outside-matte-delta', 'segmentation', 'subjectContrast', 'coverage',
     'contrast-subject-needs-check', 'subject-matte-needs-check', 'disconnected-subject-or-debris', 'thin-parts', 'shadow-or-reflective-subject',
     'interior-background-or-product-detail', 'edge-colour-not-a-background-mixture', 'low-contrast-subject-boundary', 'frame-or-low-contrast-subject',
