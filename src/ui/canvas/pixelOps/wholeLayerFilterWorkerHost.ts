@@ -4,6 +4,8 @@ import type { SelectionEditCoverage } from './coverage';
 import { enforceLockedTransparency } from './lockedTransparency';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 import {
+  BM3D_BAND_HALO_PX,
+  isGrainyNoiseParam,
   isJpegRepairParamActive,
   jpegPlanNeedsOrigin,
   JPEG_REPAIR_HALO_PX,
@@ -236,12 +238,16 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
       if (params.jpegOnly === 1 || params.jpegOnly === true) {
         return jpegActive ? JPEG_REPAIR_HALO_PX : 0;
       }
-      const denoiseHalo = 2 * matchWindowHalo(params);
+      const denoiseHalo = Math.max(
+        2 * matchWindowHalo(params),
+        isGrainyNoiseParam(params.noise) ? BM3D_BAND_HALO_PX : 0,
+      );
       return jpegActive ? denoiseHalo + JPEG_REPAIR_HALO_PX : denoiseHalo;
     },
     rowAlign: 8,
   },
-  [PHOTO_MEND_METHOD]: { halo: photoMendHalo },
+  // BM3D aligns its 2-px vertical reference grid to even local rows, so bands must start on even rows.
+  [PHOTO_MEND_METHOD]: { halo: photoMendHalo, rowAlign: 2 },
   inkSketch: {
     halo: (params) => {
       const sigma = Math.max(0.3, finiteNumberParam(params, 'sigma', 1.2));
