@@ -48,7 +48,8 @@ export function findFaults(seen: PhotoMeasures, least: number): Fault[] {
   if (seen.missing >= MAYBE_DARK) add('too dark', seen.missing >= DARK, seen.missing >= DARK ? 'It is too dark' : 'It may be a little dark', LIGHT);
   if (seen.tooLight) add('too bright', seen.cutOffShare >= BRIGHT, seen.cutOffShare >= BRIGHT ? 'It is too bright: its light parts are plain white' : 'It may be too bright', LIGHT);
   else if (seen.onWhite && !seen.plain && !seen.cutout && seen.cutOffShare >= BRIGHT_ON_WHITE) add('too bright', false, 'It may be too bright: much of it is plain white', LIGHT);
-  if (seen.cast) add(CAST[seen.cast], true, `The light in it is ${CAST[seen.cast]}`, LIGHT);
+  // A cream wall and a cream light look the same: only a plain backdrop tells them apart.
+  if (seen.cast) add(CAST[seen.cast], seen.plain, seen.plain ? `The light in it is ${CAST[seen.cast]}` : `The light in it may be ${CAST[seen.cast]}`, LIGHT);
   // The backdrop says that something leaves the photo, the object model whether it is the thing itself: a lamp's cord may.
   const leaves = seen.cropped && seen.touches !== false, cut = leaves && seen.touches === true && seen.runsOut === true;
   if (seen.runsOut || leaves && typeof seen.runsOut !== 'boolean') add('cut off', cut, cut ? 'Something in it is cut off by the edge' : 'Something in it may be cut off by the edge', 'The missing part is not in the photo. Take it again with space around the product.');
