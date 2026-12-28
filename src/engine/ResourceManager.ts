@@ -234,7 +234,8 @@ export class ResourceManager {
   }
 
   /** Publishes a cold page only after its local write completes; a failed write leaves the texture intact. */
-  async pageLayerResource(id: string, canRelease: () => boolean = () => true, sourceRevision = 0): Promise<boolean> {
+  /** `goesOn` is asked before each strip: false leaves the layer loaded and answers false, so a write nobody waits for makes way at once. */
+  async pageLayerResource(id: string, canRelease: () => boolean = () => true, sourceRevision = 0, goesOn: () => boolean = () => true): Promise<boolean> {
     if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
     const resource = this.resources.get(id);
     if (!resource) return this.pagedResources.has(id);
@@ -255,9 +256,12 @@ export class ResourceManager {
     const maskLifecycle = this.getMaskGeneration(id);
     const { writeDocumentResourcePage } = await import('./documentResourcePage');
     const metadata = (texture: Texture) => ({ width: texture.width, height: texture.height, storage: rawTextureStorageForInternalFormat(this.gl, texture.internalFormat) });
-    const page = await writeDocumentResourcePage(metadata(resource.texture), mask ? metadata(mask) : null,
-      (kind, rect) => captureRawTextureTileAsync(this.gl, kind === 'layer' ? resource.texture : mask!,
-        kind === 'layer' ? 'resource-color' : 'resource-mask', rect));
+    let madeWay = false;
+    const page = await writeDocumentResourcePage(metadata(resource.texture), mask ? metadata(mask) : null, (kind, rect) => {
+      if (!goesOn()) { madeWay = true; throw new Error('The photo stays loaded.'); }
+      return captureRawTextureTileAsync(this.gl, kind === 'layer' ? resource.texture : mask!, kind === 'layer' ? 'resource-color' : 'resource-mask', rect);
+    }).catch((error: unknown) => { if (madeWay) return null; throw error; });
+    if (!page) return false;
     if (this.pagingSuspended || this.resources.get(id) !== resource || !canRelease() || this.gl.isContextLost()
       || sourceGeneration !== resource.texture.storageMutationGeneration || mask !== resource.mask
       || maskGeneration !== mask?.storageMutationGeneration || maskLifecycle !== this.getMaskGeneration(id)) { await page.remove(); return false; }
