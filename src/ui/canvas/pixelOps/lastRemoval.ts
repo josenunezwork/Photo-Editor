@@ -1,4 +1,3 @@
-import { FOUND_CELLS } from '@/lib/fill/leftStanding';
 import { sourceSelectionToDocumentOwned } from '@/lib/layer/layerTransform';
 import { findLayerById, layerSourceSize } from '@/model/Layer';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
@@ -16,7 +15,7 @@ export function rememberRemoval(command: Command, removal: Removal): void { remo
 export function selectRest(command: Command, { documentId, layerId, rest }: Removal): boolean {
   const { document, history, setSelectionDirect } = useEditorStore.getState(), layer = document && findLayerById(document.layers, layerId);
   if (!rest || document?.id !== documentId || layer?.type !== 'raster' || history.undoStack.at(-1) !== command) return false;
-  const { w, h } = layerSourceSize(layer), { cells, view } = rest, mask = new Float32Array(w * h), n = FOUND_CELLS;
+  const { w, h } = layerSourceSize(layer), { cells, view } = rest, mask = new Float32Array(w * h), n = Math.sqrt(cells.length);
   const cell = (x: number, y: number): number => cells[Math.min(n - 1, Math.max(0, y)) * n + Math.min(n - 1, Math.max(0, x))]!;
   // Between the middles of the cells, so that its outline is no staircase.
   for (let y = Math.max(0, view.y); y < Math.min(h, view.y + view.h); y += 1) {

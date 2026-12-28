@@ -125,7 +125,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'agent-lazy/askPreparation.worker': 217 * KB,
   'agent-lazy/generalImageConnection.worker': 4 * KB,
   'agent-lazy/generalImageStatus.worker': 24 * KB,
-  'agent-lazy/pixelPreparation.worker': 333 * KB,
+  // 2026-12-27: raised from 333 kB; it reads a wish said in many words (plainWish.ts) with Ask's other readers (335.83 kB measured).
+  'agent-lazy/pixelPreparation.worker': 338 * KB,
   'agent-lazy/subjectCutoutFull.worker': 7 * KB,
   // 2026-12-27: runs the large fill model with shaders of its own; the download comes with the other models' (not measured in a build yet).
   'segmentation-lazy/largeFill.worker': 215 * KB,
@@ -180,7 +181,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/maskSelection.worker': 8 * KB,
   'worker-lazy/movingPictureEncode.worker': 20 * KB,
   // 2026-12-26: raised from 9 kB; it lines the shots up before it merges them (21.55 kB measured). It loads only when someone merges or lines up shots.
-  'worker-lazy/multiLayerMerge.worker': 22 * KB,
+  // 2026-12-27: raised from 22 kB; Exposure Fusion keeps skies free of halos and Less Noise leaves shaken shots out (26.79 kB measured).
+  'worker-lazy/multiLayerMerge.worker': 28 * KB,
   // 2026-12-26: raised from 12 kB; Move a Thing takes the thing off its photo here instead of on the page (20.69 kB esbuild gzip-9).
   // 2026-12-26: raised from 22 kB; the edge of a thing between leaves, curls and fur is worked out here (23.00 kB measured).
   // 2026-12-27: 25 kB for a day, back to 24 kB; Move a Thing compares two looks of the finder and closes its holes here (23.62 kB measured on the joined build).
@@ -199,7 +201,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-20: raised from 435 kB; engine shader correctness fixes add about 1 kB each.
   'worker-lazy/projectMethodKeep.worker': 450 * KB,
   'worker-lazy/projectMethodResultMeasure.worker': 6 * KB,
-  'worker-lazy/projectMethodSampleSubject.worker': 105 * KB,
+  // 2026-12-27: raised from 105 kB; the same readers of a wish (106.36 kB measured).
+  'worker-lazy/projectMethodSampleSubject.worker': 108 * KB,
   // 2026-12-27: dedicated worker for the outline a person shows of a held photo's product, and for the last edge check it
   // makes there at full size (30.80 kB esbuild gzip-9).
   'worker-lazy/showProduct.worker': 34 * KB,
@@ -213,12 +216,14 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-26: raised from 47 kB; Restore Old Photo follows a stain's true outline here (52.8 kB esbuild minified gzip-6).
   // 2026-12-27: raised from 54 kB; the same worker now also mends torn edges, evens out folds and finds faint lines (54.6 kB measured).
   // 2026-12-27: raised from 56 kB; the finder of faint lines weighs several scratches together and mends their rims (56.51 kB measured).
-  'worker-lazy/restoreOldPhoto.worker': 58 * KB,
+  // 2026-12-27: raised from 58 kB; it evens out stains and folds of badly worn prints as well (62.78 kB measured). It loads only with that window.
+  'worker-lazy/restoreOldPhoto.worker': 64 * KB,
   'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   // 2026-12-26: raised from 29 kB; it carries the round rims of plates and cups on as well (31.19 kB measured).
   // 2026-12-27: 33 to 37 KB. The large fill looks for what a careless mark left beside the hole (leftOver.ts); it loads with the first fill, never at the start.
-  'worker-lazy/selectionFill.worker': 37 * KB,
+  // 2026-12-27: raised from 37 kB; it weighs the two fills against each other and takes the better one (38.56 kB measured).
+  'worker-lazy/selectionFill.worker': 40 * KB,
   // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).
   'worker-lazy/similarShots.worker': 13 * KB,
   'worker-lazy/steady.worker': 16 * KB,

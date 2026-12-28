@@ -45,6 +45,15 @@ describe('what Ask\'s own readers hear', () => {
 });
 
 describe('sayNextPlainly', () => {
+  it.each(['add a red hat on her head', 'Remove the blue logo in the bottom-right corner', 'can you make the color of the chair green?', 'I do not want a white background', 'make the background a lighter gray', 'crop to square and remove the background', 'color the small, old wooden stool deep walnut brown'])('never paints the background, or takes it back, for "%s"', words => {
+    expect(sayNextPlainly(words, 'make the background white')).toBeNull();
+  });
+
+  it('takes another color for the background, and no other wish with it', () => {
+    expect(sayNextPlainly('no, not white, more like a soft cream please', 'make the background white')).toBe('make the background cream');
+    for (const words of ['black and white and crop it square', 'do not make it black and white', 'make the uploaded logo bigger']) expect(sayNextPlainly(words, 'make it warmer')).toBeNull();
+  });
+
   it('keeps to the side that is wrong now', () => {
     expect(sayNextPlainly('no, now the left side is too dark, make only that one lighter.', 'make the edges look a little worn')).toBe('brighter at: the left side');
   });

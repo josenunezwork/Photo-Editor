@@ -268,10 +268,10 @@ const TAKES_AWAY = new RegExp(`\\b(?:get rid of|cut|thin|fewer|half as many|less
  * of the wish. Ask's own readers hear both; here one half would be lost and the other done to everything.
  */
 const FOR_OWN_READERS = new RegExp([
-  String.raw`\b(?:but|and|just) (?:not|keep|leave) (?:the|her|his|my|their|your|its) [a-z]`, String.raw`\bexcept\b|\bwithout (?:touching|changing)\b`,
+  String.raw`\b(?:but|and|just) (?:not|keep|leave) (?:the|her|his|my|their|your|its) [a-z]`, String.raw`\b(?:except|including)\b|\bwithout (?:touching|changing)\b`,
   String.raw`\bundo (?:the |my )?(?!(?:the|my|it|this|that|these|those|them|last|whole|edits?|changes?|steps?|things?|everything|all|what|whatever|please|now|again|and|or|so|but|because|cause|since|for|i|you|just|only)\b)[a-z]`,
   String.raw`\bundo (?:it|this|that) and the [a-z]`, String.raw`\bgo back to the (?:first|original|start|beginning)\b`,
-  String.raw`\b(?:is|are) the (?:product|subject)\b`, String.raw`\band [^,.;]*\boverall\b`,
+  String.raw`\b(?:is|are) the (?:product|subject)\b`, String.raw`\b(?:cent(?:er|re)|tidy|match|balance|grade)\b`, String.raw`\b(?:background|noise|white),? (?:and )?make it\b`, String.raw`\band [^,.;]*\boverall\b`,
 ].join('|'), 'u');
 export const isForOwnReaders = (message: string): boolean => FOR_OWN_READERS.test(plainWords(message));
 
