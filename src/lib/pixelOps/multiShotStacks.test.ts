@@ -181,11 +181,13 @@ describe('Take People Away and Less Noise kernels', () => {
       expect(Math.abs(hdrStream.data[i]! - hdrDirect.data[i]!)).toBeLessThanOrEqual(1);
     }
 
-    const focusStream = focusStack(frames);
-    const focusDirect = blendImagesByWeightMaps(frames, focusStackWeights(frames));
+    const focusWeights = focusStackWeights(frames);
+    const focusStream = blendImagesByWeightMaps(frames, (i) => focusWeights[i]!);
+    const focusDirect = blendImagesByWeightMaps(frames, focusWeights);
     for (let i = 0; i < focusStream.data.length; i += 1) {
       expect(Math.abs(focusStream.data[i]! - focusDirect.data[i]!)).toBeLessThanOrEqual(1);
     }
+    expect(focusStack(frames).data.length).toBe(base.data.length);
   });
 
   it('admits 10-12 dark noisy shots, skips a shaken shot 0, and strongly reduces noise', () => {
