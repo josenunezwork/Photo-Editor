@@ -17,6 +17,29 @@ export const PANORAMA_COPY = {
   leftOut: (names: readonly string[]) => (
     names.length === 1 ? `${list(names)} does not match the others and was left out.` : `${list(names)} do not match the others and were left out.`
   ),
+  leftOutReason: (name: string, reason: 'low-detail' | 'too-little-overlap' | 'different-scene') => (
+    reason === 'low-detail'
+      ? `${name} was left out because it is too smooth to line up automatically.`
+      : reason === 'too-little-overlap'
+        ? `${name} was left out because it has too little overlap with the others.`
+        : `${name} does not match the others and was left out.`
+  ),
+  placeBeside: (neighbor: string) => `Place beside ${neighbor}`,
+  placeSideLeft: (neighbor: string) => `Left of ${neighbor}`,
+  placeSideRight: (neighbor: string) => `Right of ${neighbor}`,
+  placeSideAbove: (neighbor: string) => `Above ${neighbor}`,
+  placeSideBelow: (neighbor: string) => `Below ${neighbor}`,
+  overlap: 'Overlap',
+  verticalShift: 'Height',
+  horizontalShift: 'Sideways',
+  keepPlacement: 'Place Photo',
+  leaveOut: 'Leave Out',
+  edges: 'Border',
+  edgeCrop: 'Crop',
+  edgeFill: 'Fill',
+  edgeKeep: 'Keep ragged',
+  fillingBorder: 'Filling the border…',
+  fillFailed: 'Could not fill the border. Try Crop or Keep ragged instead.',
   join: 'Join Photos',
   reading: (index: number, total: number) => `Reading photo ${index.toString()} of ${total.toString()}…`,
   changePhotos: 'Change Photos',

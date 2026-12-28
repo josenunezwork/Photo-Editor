@@ -1,6 +1,7 @@
 /** Reads the chosen photos for Join into a Panorama, and opens the finished picture as a document of one layer. */
 
 import { documentByteAdmissionCeilingBytes } from '@/lib/document/documentByteAdmission';
+import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -13,6 +14,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { encodePixelsToPngFile, openTransactionalNewDocument, preparePhotoFile, shortName, type ChosenPhoto } from './multiPhotoDocument';
 import { PANORAMA_COPY as COPY } from './panoramaCopy';
+import { createPanoramaBorderCollector } from './panoramaEdgeFill';
 
 export interface PanoramaPhoto extends ChosenPhoto {
   /** A photo that was chosen in a project. */
@@ -35,7 +37,15 @@ export async function readPanoramaPhoto(photo: PanoramaPhoto, actions: CanvasAct
     const file = photo.file
       ?? (photo.projectRef && await readProjectPhoto(photo.projectRef, signal))
       ?? (photo.tabId && (await actions.photoLayouts?.readPhotos([photo.tabId]))?.files[0]);
-    if (file) return { name: photo.name, ...await preparePhotoFile(file, signal, { captureExifHeader: true }) };
+    if (file) {
+      const prepared = await preparePhotoFile(file, signal, { captureExifHeader: true });
+      const dims = await probeImageDimensionsFast(prepared.file);
+      return {
+        name: photo.name,
+        ...prepared,
+        ...(dims ? { fullWidth: dims.width, fullHeight: dims.height } : {}),
+      };
+    }
   } catch { /* The window names it, as it names one that is gone. */ }
   signal.throwIfAborted();
   return null;
@@ -52,7 +62,7 @@ export async function readPanoramaLimits(actions: CanvasActions): Promise<Panora
   };
 }
 
-const TILE_FRAME_BUDGET_MS = 10;
+const TILE_FRAME_BUDGET_MS = 6;
 const PROGRESS_INTERVAL_MS = 60;
 
 /** Yields one macrotask to the browser so paint, timers, and Cancel stay responsive during large tiled uploads. */
@@ -66,9 +76,10 @@ function yieldToFrame(signal: AbortSignal): Promise<void> {
 }
 
 /** Builds the picture straight onto the new layer, tile by tile. False when no tab could be opened; a cancel or an error leaves nothing behind. */
-export async function createPanoramaDocument({ actions, client, name, onProgress, signal, view }: {
+export async function createPanoramaDocument({ actions, client, fillBorder = false, name, onProgress, signal, view }: {
   readonly actions: CanvasActions;
   readonly client: PanoramaWorkerClient;
+  readonly fillBorder?: boolean;
   readonly name: string;
   readonly onProgress: (progress: PanoramaProgress) => void;
   readonly signal: AbortSignal;
@@ -77,6 +88,7 @@ export async function createPanoramaDocument({ actions, client, name, onProgress
   const { sizeInfo: { finalHeight: height, finalWidth: width } } = await client.preview(view, false, signal);
   const layer = createRasterLayer({ name: 'Panorama', width, height });
   const title = COPY.documentTitle(name);
+  const collector = fillBorder && !view.cropToRectangle ? createPanoramaBorderCollector(width, height) : null;
   return openTransactionalNewDocument({
     actions,
     signal,
@@ -85,23 +97,35 @@ export async function createPanoramaDocument({ actions, client, name, onProgress
     messages: { ...COPY, openingStep: COPY.creating },
     closeHubOnSuccess: true,
     install: async (bridge, registerLayer) => {
+      await yieldToFrame(signal);
       bridge.createLayer(layer, [0, 0, 0, 0]);
       registerLayer(layer.id);
+      await yieldToFrame(signal);
       let frameStart = performance.now();
       let lastProgressAt = 0;
+      const tileScale = collector ? 0.78 : 1;
       await client.build(view, ({ h, tileCount, tileIndex, w, x, y }, rgba) => {
-        const drawn = bridge.applyImageRegion?.(layer.id, 'layer', layer.id, width, height, { x, y, w, h }, rgba, 1, true);
-        if (!drawn) throw new Error(COPY.installFailed);
+        const deferred = collector?.recordTile({ x, y, w, h }, rgba) ?? false;
+        if (!deferred) {
+          const drawn = bridge.applyImageRegion?.(layer.id, 'layer', layer.id, width, height, { x, y, w, h }, rgba, 1, true);
+          if (!drawn) throw new Error(COPY.installFailed);
+        }
         const now = performance.now();
         if (tileIndex === 0 || tileIndex + 1 === tileCount || now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
           lastProgressAt = now;
-          onProgress({ fraction: (tileIndex + 1) / tileCount, step: COPY.creating });
+          onProgress({ fraction: ((tileIndex + 1) / tileCount) * tileScale, step: COPY.creating });
         }
         if (tileIndex + 1 < tileCount && now - frameStart >= TILE_FRAME_BUDGET_MS) {
           return yieldToFrame(signal).then(() => { frameStart = performance.now(); });
         }
         return undefined;
       }, signal);
+      if (collector?.hasEmptyBorder()) {
+        onProgress({ fraction: tileScale, step: COPY.fillingBorder });
+        await collector.fillIntoLayer(bridge, layer.id, signal, (f) => {
+          onProgress({ fraction: tileScale + f * (1 - tileScale), step: COPY.fillingBorder });
+        });
+      }
     },
   });
 }

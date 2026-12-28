@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { computePanoramaAutoTiltDeg } from '@/ui/dialogs/panoramaAutoLevel';
+
 import { createBitmapPixelReader, type PixelReadSurface } from './bitmapPixelReader';
 import {
   computeGlobalColorGains,
@@ -9,8 +11,15 @@ import {
   sourceBoundsForPanoramaTile,
   type RgbaSourceImage,
 } from './panoramaBlend';
-import { extractPanoramaFeatures, matchFeaturePair, rgbaToLuminance } from './panoramaFeatures';
-import { computePanoramaBounds, rodrigues, solvePanoramaGeometry, type SolvedPanoramaGeometry } from './panoramaGeometry';
+import { extractPanoramaFeatures, matchFeaturePair, matchPairDenseFallback, rgbaToLuminance } from './panoramaFeatures';
+import {
+  classifyExcludedPhoto,
+  computePanoramaBounds,
+  placeManualPanoramaShot,
+  rodrigues,
+  solvePanoramaGeometry,
+  type SolvedPanoramaGeometry,
+} from './panoramaGeometry';
 
 /** A wide scene with roofs, windows and pillars, for any direction one looks in. */
 function sceneAt(theta: number, ySlope: number): [number, number, number] {
@@ -103,13 +112,13 @@ function joinPhotos(photos: readonly Uint8Array[], w: number, h: number, maxFeat
 
 describe('joining photos into a panorama', () => {
   it('finds the order, leaves out the photo that does not belong, evens out the light, and shows a walker once', () => {
-    const w = 280;
-    const h = 200;
-    const right = takePhoto(w, h, 310, { yaw: 18, pitch: 0.5, roll: 0.5, gain: [1.05, 1.05, 1.08] });
+    const w = 200;
+    const h = 144;
+    const right = takePhoto(w, h, 220, { yaw: 18, pitch: 0.5, roll: 0.5, gain: [1.05, 1.05, 1.08] });
     // The same person stands in the part that the left and the middle photo share, a step further on.
-    const left = takePhoto(w, h, 310, { yaw: -18, pitch: 0.5, roll: 1, gain: [1, 1, 1], walker: { x: 167, y: 105 } });
-    const middle = takePhoto(w, h, 310, { yaw: 0, pitch: -0.5, roll: -0.5, gain: [0.78, 0.68, 0.58], walker: { x: 91, y: 105 } });
-    const { bounds, gains, geometry, seams, sources } = joinPhotos([right, photoOfSomethingElse(w, h), left, middle], w, h, 480);
+    const left = takePhoto(w, h, 220, { yaw: -18, pitch: 0.5, roll: 1, gain: [1, 1, 1], walker: { x: 120, y: 72 } });
+    const middle = takePhoto(w, h, 220, { yaw: 0, pitch: -0.5, roll: -0.5, gain: [0.78, 0.68, 0.58], walker: { x: 64, y: 72 } });
+    const { bounds, gains, geometry, seams, sources } = joinPhotos([right, photoOfSomethingElse(w, h), left, middle], w, h, 300);
 
     expect(geometry.orderedIndices).toEqual([2, 3, 0]);
     expect(geometry.excludedIndices).toEqual([1]);
@@ -138,17 +147,17 @@ describe('joining photos into a panorama', () => {
   });
 
   it('gives the same picture in tiles as in one piece, cut, uncut and tilted', () => {
-    const w = 180;
-    const h = 130;
+    const w = 140;
+    const h = 100;
     const photos = [
-      takePhoto(w, h, 200, { yaw: -21, pitch: 0.8, roll: -1, gain: [0.95, 1, 1.04] }),
-      takePhoto(w, h, 200, { yaw: -7, pitch: -0.6, roll: 0.9, gain: [1.05, 1, 0.96] }),
-      takePhoto(w, h, 200, { yaw: 7, pitch: 0.5, roll: -0.7, gain: [0.96, 1, 1.03] }),
-      takePhoto(w, h, 200, { yaw: 21, pitch: -0.9, roll: 1.1, gain: [1.04, 1, 0.97] }),
+      takePhoto(w, h, 155, { yaw: -21, pitch: 0.8, roll: -1, gain: [0.95, 1, 1.04] }),
+      takePhoto(w, h, 155, { yaw: -7, pitch: -0.6, roll: 0.9, gain: [1.05, 1, 0.96] }),
+      takePhoto(w, h, 155, { yaw: 7, pitch: 0.5, roll: -0.7, gain: [0.96, 1, 1.03] }),
+      takePhoto(w, h, 155, { yaw: 21, pitch: -0.9, roll: 1.1, gain: [1.04, 1, 0.97] }),
     ];
-    const { bounds: level, gains, geometry, seams, sources } = joinPhotos(photos, w, h, 360);
-    const tileSize = 96;
-    const pad = 80;
+    const { bounds: level, gains, geometry, seams, sources } = joinPhotos(photos, w, h, 240);
+    const tileSize = 72;
+    const pad = 64;
     const scratch = createPanoramaBlendScratch();
 
     for (const { cut, tilt } of [{ cut: false, tilt: 0 }, { cut: false, tilt: 4 }, { cut: true, tilt: 0 }]) {
@@ -423,5 +432,233 @@ describe('joining photos into a panorama', () => {
     ]);
     expect(skyline.rollErrDeg).toBeLessThan(0.5);
     expect(skyline.worldDownErrDeg).toBeLessThan(1.2);
+  });
+
+  it('auto-levels rolled 2-view architectural scenes, abstains on diagonals, and locks k1 on 2-view no-EXIF sparse overlaps', () => {
+    // 1. Rolled +2.5 deg architectural horizon + columns -> auto-tilt corrects within 0.6 deg.
+    const w = 360;
+    const h = 180;
+    const drawRotated = (deg: number, diagOnly: boolean): Uint8Array => {
+      const out = new Uint8Array(w * h * 4);
+      const rad = (deg * Math.PI) / 180;
+      const c = Math.cos(rad);
+      const s = Math.sin(rad);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const rx = (x - w * 0.5) * c + (y - h * 0.5) * s;
+          const ry = -(x - w * 0.5) * s + (y - h * 0.5) * c;
+          let v = 140;
+          if (diagOnly) {
+            v = ((Math.floor((rx + ry) / 18) & 1) === 0) ? 210 : 60;
+          } else {
+            const horiz = ry < -12 ? 220 : ry > 24 ? 70 : 145;
+            const col = Math.abs(((rx % 48) + 48) % 48 - 24) < 3 ? -85 : 0;
+            v = Math.max(20, Math.min(240, horiz + col));
+          }
+          const p = (y * w + x) * 4;
+          out[p] = v; out[p + 1] = v; out[p + 2] = v; out[p + 3] = 255;
+        }
+      }
+      return out;
+    };
+    const rolled = drawRotated(2.5, false);
+    const fixDeg = computePanoramaAutoTiltDeg(rolled, w, h);
+    expect(Math.abs(fixDeg + 2.5)).toBeLessThan(0.6);
+
+    const diag = drawRotated(0, true);
+    expect(Math.abs(computePanoramaAutoTiltDeg(diag, w, h))).toBeLessThan(0.5);
+
+    // 2. 2-view no-EXIF pair whose correspondences lie inside the central 40% with noise locks k1 = 0 and keeps focal sane.
+    const fw = 400;
+    const fh = 300;
+    const trueF = 480;
+    const rad = Math.PI / 180;
+    const R0 = rodrigues(0, -10 * rad, 0);
+    const R1 = rodrigues(0, 10 * rad, 0);
+    const mul3 = (A: readonly number[], B: readonly number[]): number[] => [
+      A[0]! * B[0]! + A[1]! * B[3]! + A[2]! * B[6]!, A[0]! * B[1]! + A[1]! * B[4]! + A[2]! * B[7]!, A[0]! * B[2]! + A[1]! * B[5]! + A[2]! * B[8]!,
+      A[3]! * B[0]! + A[4]! * B[3]! + A[5]! * B[6]!, A[3]! * B[1]! + A[4]! * B[4]! + A[5]! * B[7]!, A[3]! * B[2]! + A[4]! * B[5]! + A[5]! * B[8]!,
+      A[6]! * B[0]! + A[7]! * B[3]! + A[8]! * B[6]!, A[6]! * B[1]! + A[7]! * B[4]! + A[8]! * B[7]!, A[6]! * B[2]! + A[7]! * B[5]! + A[8]! * B[8]!,
+    ];
+    const R1T = [R1[0], R1[3], R1[6], R1[1], R1[4], R1[7], R1[2], R1[5], R1[8]];
+    const K = [trueF, 0, fw * 0.5, 0, trueF, fh * 0.5, 0, 0, 1];
+    const Kinv = [1 / trueF, 0, -(fw * 0.5) / trueF, 0, 1 / trueF, -(fh * 0.5) / trueF, 0, 0, 1];
+    const Hraw = mul3(K, mul3(mul3(R1T, R0), Kinv));
+    const H = Hraw.map((v) => v / Hraw[8]!) as [number, number, number, number, number, number, number, number, number];
+    const inliers = [];
+    for (let gy = -4; gy <= 4; gy += 1) {
+      for (let gx = -3; gx <= 3; gx += 1) {
+        const x1 = fw * 0.58 + gx * 12;
+        const y1 = fh * 0.5 + gy * 12;
+        const wH = H[6] * x1 + H[7] * y1 + H[8];
+        const nx = Math.sin(gx * 13.7 + gy * 7.3) * 0.45;
+        const ny = Math.cos(gx * 5.1 - gy * 11.9) * 0.45;
+        inliers.push({ x1, y1, x2: (H[0] * x1 + H[1] * y1 + H[2]) / wH + nx, y2: (H[3] * x1 + H[4] * y1 + H[5]) / wH + ny });
+      }
+    }
+    const solved = solvePanoramaGeometry(
+      [
+        { fullWidth: fw, fullHeight: fh, workWidth: fw, workHeight: fh, exifFocalFullPx: null },
+        { fullWidth: fw, fullHeight: fh, workWidth: fw, workHeight: fh, exifFocalFullPx: null },
+      ],
+      [{ width: fw, height: fh, keypoints: [], hist: new Float32Array(20) }, { width: fw, height: fh, keypoints: [], hist: new Float32Array(20) }],
+      [{ i: 0, j: 1, matched: true, hIJ: H, inliers, rejectReason: 'none' }],
+    );
+    expect(solved.ok).toBe(true);
+    if (!solved.ok) throw new Error(solved.message);
+    expect(Math.abs(solved.cameras[0]!.k1)).toBeLessThan(0.005);
+    expect(Math.abs(solved.outputFocalFullPx - trueF) / trueF).toBeLessThan(0.15);
+  });
+
+  it('rescues smooth low-frequency end overlaps with dense fallback, rejects strangers, and places excluded shots manually', () => {
+    const w = 180;
+    const h = 120;
+    const focalPx = 190;
+    // Smooth low-frequency scene (gentle gradient ridges, zero sharp Harris corners) + unrelated stranger.
+    const smoothShot = (yawDeg: number) => {
+      const R = rodrigues(0, (yawDeg * Math.PI) / 180, 0);
+      const out = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const dx = (x - w * 0.5) / focalPx;
+          const dy = (y - h * 0.5) / focalPx;
+          const wx = R[0] * dx + R[2];
+          const wz = R[6] * dx + R[8];
+          const th = Math.atan2(wx, wz);
+          const ys = dy / Math.hypot(wx, wz);
+          const v = 0.5 + 0.25 * Math.sin(th * 6.5) * Math.cos(ys * 5.2) + 0.18 * Math.cos(th * 11.3 - ys * 7.4);
+          const byte = Math.max(12, Math.min(242, Math.round(v * 255)));
+          const p = (y * w + x) * 4;
+          out[p] = byte; out[p + 1] = byte; out[p + 2] = byte; out[p + 3] = 255;
+        }
+      }
+      return out;
+    };
+    const left = smoothShot(-14);
+    const right = smoothShot(14);
+    const stranger = photoOfSomethingElse(w, h);
+    const gL = rgbaToLuminance(left, w, h);
+    const gR = rgbaToLuminance(right, w, h);
+    const gS = rgbaToLuminance(stranger, w, h);
+    const fL = extractPanoramaFeatures(gL, left, 240);
+    const fR = extractPanoramaFeatures(gR, right, 240);
+    const fS = extractPanoramaFeatures(gS, stranger, 240);
+    const normF = focalPx / w;
+
+    const fbGood = matchPairDenseFallback(0, 1, fL, fR, gL, gR, normF, normF);
+    expect(fbGood.matched).toBe(true);
+    const fbStranger = matchPairDenseFallback(0, 2, fL, fS, gL, gS, normF, normF);
+    expect(fbStranger.matched).toBe(false);
+
+    // Manual placement beside left neighbor adds the excluded shot cleanly, and unrelated strangers are not blamed on smoothness.
+    const dims = [0, 1, 2].map(() => ({ fullWidth: w, fullHeight: h, workWidth: w, workHeight: h, exifFocalFullPx: focalPx }));
+    const solved = solvePanoramaGeometry(dims, [fL, fR, fS], [fbGood]);
+    expect(solved.ok).toBe(true);
+    if (!solved.ok) throw new Error(solved.message);
+    expect(solved.excludedIndices).toEqual([2]);
+    expect(classifyExcludedPhoto(2, solved, [fL, fR, fS], [fbGood]).reason).toBe('different-scene');
+    const placed = placeManualPanoramaShot(solved, 2, dims[2]!, 'left', 0.3, 0);
+    expect(placed.orderedIndices).toEqual([2, 0, 1]);
+    expect(placed.excludedIndices).toEqual([]);
+
+    // Vertical stack manual placement offsets pitch rather than yaw.
+    const vertPlaced = placeManualPanoramaShot({ ...solved, isVertical: true }, 2, dims[2]!, 'right', 0.3, 0);
+    const lastCam = vertPlaced.cameras[vertPlaced.cameras.length - 1]!;
+    const prevCam = vertPlaced.cameras[vertPlaced.cameras.length - 2]!;
+    const pitchDiff = Math.abs(Math.atan2(lastCam.R[5], Math.hypot(lastCam.R[2], lastCam.R[8])) - Math.atan2(prevCam.R[5], Math.hypot(prevCam.R[2], prevCam.R[8])));
+    expect(pitchDiff).toBeGreaterThan(0.15);
+  });
+
+  it('evens out 0.6-stop exposure and 0.25 polynomial vignetting across a 2-view overlap with < 4.5/255 seam step', () => {
+    const w = 160;
+    const h = 112;
+    const photos = [
+      takePhoto(w, h, 176, { yaw: -14, pitch: 0, roll: 0, gain: [1.0, 1.0, 1.0], vignette: 0.25 }),
+      takePhoto(w, h, 176, { yaw: 14, pitch: 0, roll: 0, gain: [0.66, 0.66, 0.66], vignette: 0.25 }),
+    ];
+    const { bounds, gains, geometry, seams, sources } = joinPhotos(photos, w, h, 240);
+    expect(gains[0]!.vignette ?? 0).toBeGreaterThan(0.20);
+    expect(gains[0]!.vignette ?? 0).toBeLessThan(0.30);
+    const out = new Uint8Array(bounds.cropW * bounds.cropH * 4);
+    renderPanoramaRegion(out, geometry, seams, gains, sources, {
+      outWidth: bounds.cropW,
+      outHeight: bounds.cropH,
+      tileX: 0,
+      tileY: 0,
+      tileW: bounds.cropW,
+      tileH: bounds.cropH,
+      panOriginX: bounds.minX + bounds.cropX,
+      panOriginY: bounds.minY + bounds.cropY,
+      fullUnitsPerOutPx: 1,
+      horizonTiltDeg: 0,
+      pyramidLevels: 5,
+      bicubic: true,
+    });
+    // Measure average luma step across the center seam column (within 4 px left vs right).
+    const midX = Math.floor(bounds.cropW * 0.5);
+    let leftSum = 0;
+    let rightSum = 0;
+    let n = 0;
+    for (let y = 16; y < bounds.cropH - 16; y += 1) {
+      const pL = (y * bounds.cropW + midX - 4) * 4;
+      const pR = (y * bounds.cropW + midX + 4) * 4;
+      leftSum += 0.299 * out[pL]! + 0.587 * out[pL + 1]! + 0.114 * out[pL + 2]!;
+      rightSum += 0.299 * out[pR]! + 0.587 * out[pR + 1]! + 0.114 * out[pR + 2]!;
+      n += 1;
+    }
+    expect(Math.abs(leftSum - rightSum) / Math.max(1, n)).toBeLessThan(4.5);
+
+    // Narrow seam lobe between coarse 7x7 grid points must NOT be skipped by solo-owner bypass.
+    const lobeW = 64;
+    const lobeH = 64;
+    const red = new Uint8Array(lobeW * lobeH * 4);
+    const blue = new Uint8Array(lobeW * lobeH * 4);
+    for (let i = 0; i < lobeW * lobeH; i += 1) {
+      red.set([200, 40, 40, 255], i * 4);
+      blue.set([40, 60, 220, 255], i * 4);
+    }
+    const idR = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
+    const lobeGeom: SolvedPanoramaGeometry = {
+      ok: true,
+      orderedIndices: [0, 1],
+      excludedIndices: [],
+      projection: 'planar',
+      outputFocalFullPx: 100,
+      cameras: [
+        { shotIndex: 0, fullWidth: lobeW, fullHeight: lobeH, R: idR, Rt: idR, focalFullPx: 100, k1: 0, planarBackH: null },
+        { shotIndex: 1, fullWidth: lobeW, fullHeight: lobeH, R: idR, Rt: idR, focalFullPx: 100, k1: 0, planarBackH: null },
+      ],
+    };
+    const labels = new Uint8Array(lobeW * lobeH).fill(0);
+    // Single narrow 4x4 lobe of camera 1 tucked strictly between 7x7 sample nodes (~x=26..29, y=26..29).
+    for (let y = 26; y < 30; y += 1) for (let x = 26; x < 30; x += 1) labels[y * lobeW + x] = 1;
+    const lobeOut = new Uint8Array(lobeW * lobeH * 4);
+    renderPanoramaRegion(
+      lobeOut,
+      lobeGeom,
+      { width: lobeW, height: lobeH, minX: -lobeW * 0.5, minY: -lobeH * 0.5, spanX: lobeW, spanY: lobeH, labels },
+      [{ r: 1, g: 1, b: 1 }, { r: 1, g: 1, b: 1 }],
+      [
+        { data: red, width: lobeW, height: lobeH, originX: 0, originY: 0, scaleX: 1, scaleY: 1 },
+        { data: blue, width: lobeW, height: lobeH, originX: 0, originY: 0, scaleX: 1, scaleY: 1 },
+      ],
+      {
+        outWidth: lobeW,
+        outHeight: lobeH,
+        tileX: 0,
+        tileY: 0,
+        tileW: lobeW,
+        tileH: lobeH,
+        panOriginX: -lobeW * 0.5,
+        panOriginY: -lobeH * 0.5,
+        fullUnitsPerOutPx: 1,
+        horizonTiltDeg: 0,
+        pyramidLevels: 3,
+        bicubic: false,
+      },
+    );
+    // Solo-bypass would keep camera 0's blue = 40; Laplacian blending blends camera 1's 220 lobe well above 80.
+    const centerBlue = lobeOut[(28 * lobeW + 28) * 4 + 2]!;
+    expect(centerBlue).toBeGreaterThan(80);
   });
 });

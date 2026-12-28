@@ -480,7 +480,7 @@ export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
 
   for (const cam of cameras) {
     const rgba = new Uint8Array(cam.width * cam.height * 4);
-    const evGain = 2 ** cam.ev;
+    const evGain = 2 ** (cam.ev + (one.dimStops ?? 0));
     const [wbR, wbG, wbB] = wbMultipliers(cam.wbDeltaK);
     const gR = evGain * wbR;
     const gG = evGain * wbG;

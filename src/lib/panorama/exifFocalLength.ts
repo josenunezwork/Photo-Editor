@@ -74,32 +74,23 @@ function locateTiffStream(bytes: Uint8Array): { readonly start: number; readonly
     const order = (bytes[0]! << 8) | bytes[1]!;
     if (order === TIFF_LE || order === TIFF_BE) return { start: 0, end: bytes.length };
   }
-  // JPEG APP1 Exif segment.
   if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
     let offset = 2;
-    for (let seg = 0; seg < MAX_JPEG_SEGMENTS; seg += 1) {
+    for (let seg = 0; seg < MAX_JPEG_SEGMENTS && offset + 2 <= bytes.length; seg += 1) {
       while (offset + 1 < bytes.length && bytes[offset] === 0xff && bytes[offset + 1] === 0xff) offset += 1;
-      if (offset + 2 > bytes.length || bytes[offset] !== 0xff) return null;
-      const marker = bytes[offset + 1]!;
-      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-        offset += 2;
-        continue;
-      }
-      if (marker === 0xda || marker === 0xd9) return null;
-      if (offset + 4 > bytes.length) return null;
+      if (offset + 2 > bytes.length || bytes[offset] !== 0xff) break;
+      const m = bytes[offset + 1]!;
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { offset += 2; continue; }
+      if (m === 0xda || m === 0xd9 || offset + 4 > bytes.length) break;
       const len = (bytes[offset + 2]! << 8) | bytes[offset + 3]!;
-      if (len < 2) return null;
-      const payloadStart = offset + 4;
-      const payloadEnd = payloadStart + len - 2;
-      if (payloadEnd > bytes.length) return null;
-      if (marker === 0xe1 && payloadEnd - payloadStart > EXIF_HEADER.length) {
-        let match = true;
-        for (let i = 0; i < EXIF_HEADER.length; i += 1) {
-          if (bytes[payloadStart + i] !== EXIF_HEADER[i]) { match = false; break; }
-        }
-        if (match) return { start: payloadStart + EXIF_HEADER.length, end: payloadEnd };
+      if (len < 2) break;
+      const pStart = offset + 4;
+      const pEnd = pStart + len - 2;
+      if (pEnd > bytes.length) break;
+      if (m === 0xe1 && pEnd - pStart > EXIF_HEADER.length && EXIF_HEADER.every((b, i) => bytes[pStart + i] === b)) {
+        return { start: pStart + EXIF_HEADER.length, end: pEnd };
       }
-      offset = payloadEnd;
+      offset = pEnd;
     }
     return null;
   }
@@ -232,6 +223,16 @@ export async function readExifFocalLength(file: Blob, width: number, height: num
     const head = file.size > MAX_SCAN_BYTES ? file.slice(0, MAX_SCAN_BYTES) : file;
     const bytes = new Uint8Array(await head.arrayBuffer());
     return parseExifFocalLength(bytes, width, height);
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the first 256 KiB header of a photo file once for EXIF probing. */
+export async function readPhotoHeaderPrefix(file: Blob): Promise<Uint8Array | null> {
+  try {
+    const head = file.size > MAX_SCAN_BYTES ? file.slice(0, MAX_SCAN_BYTES) : file;
+    return new Uint8Array(await head.arrayBuffer());
   } catch {
     return null;
   }

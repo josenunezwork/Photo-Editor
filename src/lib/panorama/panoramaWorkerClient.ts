@@ -2,7 +2,7 @@
 
 import PanoramaWorker from './panorama.worker?worker';
 import type {
-  PanoramaFound, PanoramaLimits, PanoramaOutputSizeInfo, PanoramaPhotoInput, PanoramaTile, PanoramaView, PanoramaWorkerReply, PanoramaWorkerRequest,
+  ManualShotPlacement, PanoramaFound, PanoramaLimits, PanoramaOutputSizeInfo, PanoramaPhotoInput, PanoramaTile, PanoramaView, PanoramaWorkerReply, PanoramaWorkerRequest,
 } from './panoramaProtocol';
 
 export interface PanoramaProgress {
@@ -89,6 +89,10 @@ export class PanoramaWorkerClient {
     return { width: reply.width, height: reply.height, rgba: new Uint8Array(reply.rgba), sizeInfo: reply.sizeInfo };
   }
 
+  async placeManual(placement: ManualShotPlacement | null, signal?: AbortSignal): Promise<PanoramaFound> {
+    return this.ask({ kind: 'place-manual', placement }, 'analyzed', { signal });
+  }
+
   /** Every pixel the photos hold, tile by tile, so that the whole picture is never in memory. What `onTile` throws ends it. */
   async build(
     view: PanoramaView,
@@ -96,26 +100,26 @@ export class PanoramaWorkerClient {
     signal: AbortSignal,
   ): Promise<void> {
     const refused: unknown[] = [];
+    let chain: Promise<void> = Promise.resolve();
     await this.ask({ kind: 'build', view }, 'built', {
       signal,
       meanwhile: (reply) => {
         if (reply.kind !== 'tile') return;
-        const ack = () => {
+        const rgba = new Uint8Array(reply.rgba);
+        chain = chain.then(async () => {
+          if (signal.aborted || refused.length > 0) return;
+          try {
+            await onTile(reply, rgba);
+          } catch (error) {
+            refused.push(error);
+          }
+        }).finally(() => {
           if (signal.aborted) return;
           this.worker?.postMessage({ kind: 'tile-done', requestId: reply.requestId, proceed: refused.length === 0 } satisfies PanoramaWorkerRequest);
-        };
-        try {
-          const pending = onTile(reply, new Uint8Array(reply.rgba));
-          if (pending && typeof (pending as PromiseLike<void>).then === 'function') {
-            void Promise.resolve(pending).catch((error: unknown) => { refused.push(error); }).finally(ack);
-            return;
-          }
-        } catch (error) {
-          refused.push(error);
-        }
-        ack();
+        });
       },
     });
+    await chain;
     if (refused.length > 0) throw refused[0];
   }
 
