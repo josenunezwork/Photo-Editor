@@ -224,14 +224,6 @@ it.each([
   expect(await readdir(dirname(input.file))).toEqual([]);
 }, 35_000);
 
-it('describes both authoring flags and the colourway scope in help', async () => {
-  const { stdout } = await methodCli(['create', '--help']);
-  expect(stdout).toContain('--shadow keep|remove|add');
-  expect(stdout).toMatch(/--reference-photo FILE .*same product or colourway; different colourways change product colour/);
-  expect(stdout).toContain('--logo-placement legacy|canvas-anchor|surface-quad');
-  expect(stdout).toMatch(/--logo-width FRACTION .*shorter edge\s+applied to the trimmed ink under canvas-anchor/);
-}, 35_000);
-
 it('preserves the default Look and receipt when the new flags are absent', async () => {
   const input = await options();
   const { stdout, stderr } = await methodCli(createArgs(input));

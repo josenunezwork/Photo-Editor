@@ -8,6 +8,7 @@ import {
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { isSmallPhotosAnswer, SMALL_PHOTOS_ANSWERS, SMALL_PHOTOS_WORDS } from '@/lib/automation/generalImage/methodRunAnswers';
 import { editableBeside, readRegularMethodFile } from './catalogue/methodFileIO';
+import { message as formatErrorMessage } from './catalogue/storage';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 import { REVIEW_PACK_USAGE, reviewStep } from './catalogue/reviewPack/command';
 import { SHOW_USAGE } from './catalogue/showProduct/command';
@@ -31,9 +32,9 @@ const usage = [
   '',
   'Create options',
   '  --margin FRACTION      Margin on each side of the limiting axis (0.05–0.45, default 0.075).',
-  '  --background #RRGGBB  Background colour (default #ffffff).',
+  '  --background #RRGGBB  Background color (default #ffffff).',
   '  --shadow keep|remove|add  Contact shadow policy (default keep).',
-  '  --reference-photo FILE  Match exposure and white balance to this photo of the same product or colourway; different colourways change product colour.',
+  '  --reference-photo FILE  Match exposure and white balance to this photo of the same product or colorway; different colorways change product color.',
   '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
   '  --when-too-small needs-check|keep-size  Hold or keep native product scale if the Look would enlarge it too much.',
   '  --keep-size-min-fill FRACTION  Minimum share of the margin-allotted span (0.1–1, 0.9 for a new keep-size Look).',
@@ -498,6 +499,6 @@ async function main() {
 /** Settles when the command has done everything, its exit code included; it never rejects. */
 export const ended: Promise<void> = review.run(main).catch(error => {
   exit.threw(error);
-  console.error(error instanceof Error ? error.message : 'Method run failed.');
+  console.error(error instanceof Error ? formatErrorMessage(error) : 'Method run failed.');
   process.exitCode = 1;
 });

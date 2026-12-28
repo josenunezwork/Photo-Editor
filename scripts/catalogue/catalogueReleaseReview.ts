@@ -2,9 +2,12 @@ import { basename, join, posix, relative, resolve, sep } from 'node:path';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { writeBatchTriage, type TriageAnswer, type TriagePhoto, type TriageVariant } from './batchTriage';
 import { hash } from './identity';
+import { heldLabels } from './heldWords';
+import type { ReleasePersonReading } from './releasePersonCheck';
 import { containedReleasePath, DISPUTED, oldModelOutline, parseReleaseDecisions, readReleaseDecisions, recordReleaseDecisions, releaseReviewMarks, rowIn, rowPictures, standingDecision, type DecisionOutcome, type ReleaseDecision } from './releaseDecisions';
 import { readRegularMethodFile } from './methodFileIO';
 import { releaseForm, releaseRoot } from './releaseState';
+import { readReleaseShown, shownFiles } from './showProduct/record';
 import { parseSpec } from './spec';
 import { inside } from './storage';
 import { acceptedFolder } from './reviewPack/accepted';
@@ -30,6 +33,7 @@ interface ReleaseReviewRow extends NamedPicks {
   smaller?: { width?: number; height?: number; note: string; review?: true };
   overEnlarged?: { note: string };
   paidOutline?: true;
+  personCheck?: ReleasePersonReading;
 }
 
 interface ReleaseReviewReport {
@@ -46,8 +50,8 @@ async function readJson(folder: string, name: string): Promise<unknown> {
 
 const DRAFT_STAGE = { prepare: 'Prepare', method: 'Method', outline: 'Method with a paid outline', 'second-outline': 'Method with a second on-device outline' } as const;
 
-function action(row: ReleaseReviewRow): string {
-  if (row.status === 'held') return row.draft ? `Held: not released. The draft is from ${DRAFT_STAGE[row.draft.stage]}` : 'Held';
+function action(row: ReleaseReviewRow, shown = false): string {
+  if (row.status === 'held') return shown ? 'Held: not released. The picture is from Show the Product' : row.draft ? `Held: not released. The draft is from ${DRAFT_STAGE[row.draft.stage]}` : 'Held';
   if (row.route === 'prepare') return 'Released by Prepare';
   return row.paidOutline ? 'Released by Method with a paid outline' : 'Released by Method';
 }
@@ -84,15 +88,19 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
   const size = parseSpec(await readJson(out, 'spec.json')).sizes[0]!;
   const release = await releaseRoot(root), folder = folderIn(release, root);
   const decisions = answers ?? await readReleaseDecisions(release);
+  const shown = await readReleaseShown(root);
   const rows: TriagePhoto[] = [];
   for (const row of report.rows) {
-    const images = rowPictures(row);
+    const held = row.status === 'held';
+    const shownOut = held ? shownFiles(shown.photos, { source: row.source, sourceSha256: row.sourceSha256 ?? null }, shown.methodDigest) : undefined;
+    const decidable = shownOut ? { ...row, shownOutputs: shownOut } : row;
+    const images = rowPictures(decidable);
     // A stage may finish a picture on a smaller frame than the Look's.
-    const { width, height } = (row.status === 'held' ? row.draft : row.smaller) ?? {};
+    const { width, height } = (held ? (shownOut ? undefined : row.draft) : row.smaller) ?? {};
     const dimensions = width && height ? { width, height } : { width: size.width, height: size.height };
     const variants: TriageVariant[] = images.map(output => ({
       size: images.length > 1 ? size.name + ' · ' + basename(output.path) : size.name,
-      dimensions, issues: [], ...(row.status === 'held' ? { draft: true as const } : {}),
+      dimensions, issues: [], ...(held ? { draft: true as const } : {}),
       candidate: { path: join(out, output.path), sha256: output.sha256 },
     }));
     const outputChanged: string[] = [];
@@ -100,21 +108,24 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
       if (await changed(root, output)) outputChanged.push('output-changed: ' + output.path);
     }
     const extra = [...(row.secondOutline ? [row.secondOutline.note] : []), ...outputChanged, ...oldModelOutline(row), ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
-    const held = row.status === 'held';
     const marked = releaseReviewMarks(row).length > 0;
-    const standing = standingDecision(rowIn(folder, row), decisions);
+    const standing = standingDecision(rowIn(folder, decidable), decisions);
     const answered = standing === 'changed' ? null : standing;
     const note = standing === 'changed' ? ['The picture has changed since your answer. Look at it and answer again.']
       : answered?.disputed ? [DISPUTED] : [];
+    const rawReasons = held ? [...new Set([...row.reasons, ...row.prepareReasons, ...row.methodReasons])] : [];
+    const plainReasons = held ? heldLabels(row) : [];
+    const plainRowReasons = held ? heldLabels({ ...row, reasons: rawReasons }) : [];
     rows.push({
       photo: row.source, before: join(input, row.source), variants,
       status: held && row.reasons.includes('run-incomplete') ? 'failed' : answered?.disputed ? 'review' : answered?.decision === 'reject' ? 'rejected'
         : answered ? 'completed' : held || marked || note.length ? 'review' : 'completed',
       stage: row.route ?? 'held',
-      action: (answered ? answered.decision === 'accept' ? 'Accepted by you: goes in the package. ' : 'Rejected by you: left out of the package. ' : namedText(row)) + action(row),
-      reasons: [...new Set([...note, ...row.reasons, ...extra])],
-      // The card lists these: why each stage held the photo, then what the sheet itself found.
-      rowReasons: [...new Set([...note, ...(held ? row.reasons : []), ...row.prepareReasons, ...row.methodReasons, ...extra])],
+      action: (answered ? answered.decision === 'accept' ? 'Accepted by you: goes in the package. ' : 'Rejected by you: left out of the package. ' : namedText(row)) + action(row, Boolean(shownOut)),
+      reasons: [...new Set([...note, ...plainReasons, ...extra])],
+      // Show every distinct plain-English hold label on the card while keeping raw codes in review.json.
+      rowReasons: [...new Set([...note, ...plainRowReasons, ...extra])],
+      ...(rawReasons.length ? { reasonCodes: rawReasons } : {}),
       severity: [row.suggestedBy && !answered ? 1 : 0, held ? 1 : 0, row.reasons.length + outputChanged.length, marked || note.length ? 1 : 0],
       ...(images.length && report.complete !== false ? { answer: { source: row.source, sourceSha256: row.sourceSha256 ?? null, pictures: images.map(image => image.sha256),
         ...(answered ? { saved: { decision: answered.decision, decidedAt: answered.decidedAt } } : {}) } } : {}),
@@ -126,7 +137,7 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
 /** Writes one release folder's sheet; returns the page path. */
 async function writeFolderReview(out: string, answers: readonly ReleaseDecision[]): Promise<{ folder: string; html: string; rows: number }> {
   const { rows, report } = await releaseReviewRows(out, answers);
-  await writeBatchTriage(out, 'Catalogue Release', rows,
+  await writeBatchTriage(out, 'Catalog Release', rows,
     { providerRequests: report.providerRequests, providerSpend: report.providerSpend, fileStem: RELEASE_REVIEW_STEM });
   return { folder: out, html: join(out, RELEASE_REVIEW_STEM + '.html'), rows: rows.length };
 }

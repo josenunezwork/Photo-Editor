@@ -4,6 +4,7 @@ import { isRecord } from '@/lib/guards';
 import { batchInput, batchJson, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { canonical, hash } from './identity';
 import { refuseWorkingRelease, RELEASE_STAGES } from './releaseState';
+import { readReleaseShown, shownFiles } from './showProduct/record';
 import { inside, message } from './storage';
 
 /**
@@ -40,6 +41,8 @@ export interface DecidableRow {
   readonly sourceSha256?: string | null;
   readonly outputs: readonly ReleaseFile[];
   readonly draft?: { readonly stage: 'prepare' | 'method' | 'outline' | 'second-outline'; readonly outputs: readonly ReleaseFile[] };
+  /** Files from `method show` kept in `shown-products.json` for this row; populated in memory by readers. */
+  readonly shownOutputs?: readonly ReleaseFile[];
   readonly advisory?: string;
   readonly smaller?: { readonly note: string; readonly review?: boolean };
   readonly overEnlarged?: { readonly note: string };
@@ -66,9 +69,14 @@ export async function containedReleasePath(root: string, base: string, target: s
   return refuseHeldOutPath(absolute);
 }
 
-/** The pictures a person judges for a photo: what was released, or the finished draft of a held photo. */
-export function rowPictures(row: Pick<DecidableRow, 'status' | 'outputs' | 'draft'>): readonly ReleaseFile[] {
-  return (row.status === 'released' ? row.outputs : row.draft?.outputs ?? []).filter(output => IMAGE_OUTPUT.test(output.path));
+/** The outputs that stand for a row: released outputs, or for a held row its kept `method show` files or draft. */
+export function rowOutputs(row: Pick<DecidableRow, 'status' | 'outputs' | 'draft' | 'shownOutputs'>): readonly ReleaseFile[] {
+  return row.status === 'released' ? row.outputs : row.shownOutputs?.length ? row.shownOutputs : row.draft?.outputs ?? [];
+}
+
+/** The pictures a person judges for a photo: what was released, or the finished picture/draft of a held photo. */
+export function rowPictures(row: Pick<DecidableRow, 'status' | 'outputs' | 'draft' | 'shownOutputs'>): readonly ReleaseFile[] {
+  return rowOutputs(row).filter(output => IMAGE_OUTPUT.test(output.path));
 }
 
 /** What a person is told about a `disputed` answer. */
@@ -279,7 +287,12 @@ export async function recordReleaseDecisions(
       const report = JSON.parse((await batchRead(path, MAX_DECISIONS_BYTES)).toString('utf8')) as { schema?: unknown; complete?: unknown; rows?: DecidableRow[] };
       if (report.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalogue release report: ' + path);
       if (report.complete !== true) throw new Error('This release is not finished. Finish it, look at its new review sheet, then answer. Nothing was saved.');
-      for (const row of report.rows.map(item => rowIn(folder, item))) { rows.set(row.source, row); bases.set(row.source, base); }
+      const shownInFolder = await readReleaseShown(base);
+      for (const item of report.rows) {
+        const shownOut = item.status === 'held' ? shownFiles(shownInFolder.photos, { source: item.source, sourceSha256: item.sourceSha256 ?? null }, shownInFolder.methodDigest) : undefined;
+        const row = rowIn(folder, shownOut ? { ...item, shownOutputs: shownOut } : item);
+        rows.set(row.source, row); bases.set(row.source, base);
+      }
     }
     // The photo may have another name since the person saw it; of two identical photos, the one they named.
     const shown = (answer: ReleaseDecision) => [...rows.has(answer.source) ? [rows.get(answer.source)!] : [], ...rows.values()]

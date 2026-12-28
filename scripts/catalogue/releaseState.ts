@@ -25,6 +25,7 @@ export const RELEASE_ENTRIES = {
   prepared: 'stage', method: 'stage', 'method-updates': 'stage', outline: 'stage', 'second-outline': 'stage',
   'review-decisions.json': 'review', 'review.html': 'review', 'review.json': 'review',
   'accepted-by.json': 'review', '.review-check': 'review',
+  'shown-products.json': 'review', 'shown-products': 'review',
   '.batch-locks': 'folder', '.batch-pending': 'folder', '.batch-thumbnails': 'folder',
 } as const satisfies Record<string, 'start' | 'run' | 'stage' | 'review' | 'folder'>;
 const KINDS: ReadonlyMap<string, string> = new Map(Object.entries(RELEASE_ENTRIES));

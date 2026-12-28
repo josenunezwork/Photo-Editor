@@ -2,8 +2,12 @@
  * `npm run run:read -- <out>`: what the last run in a folder did or is doing, in plain words, and every photo that needs a person.
  * It reads and writes nothing else.
  */
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+
+import { shellQuote } from '../catalogue/storage';
 
 import { RUN_EXIT, RUN_FOLDER, type ReadRun, type RunPhoto } from '@/lib/run/contract';
 import { whoHolds } from '../catalogue/batchJournal';
@@ -77,7 +81,14 @@ async function lookAt(out: string): Promise<{ read: ReadRun | null; status: RunS
     const holders = await whoHolds(out);
     const read = await readRunIn(out).catch((error: unknown) => { if (holders.length) return null; throw error; });
     const now = await readNow(out);
-    if (!read && !now && !holders.length) throw new Error(`There is no ${RUN_FOLDER} record in ${out}`);
+    if (!read && !now && !holders.length) {
+      const isRelease = await access(join(out, 'report.json')).then(() => true, () => false)
+        || await access(join(out, 'release-tree.json')).then(() => true, () => false);
+      if (isRelease) {
+        throw new Error(`There is no ${RUN_FOLDER} record in ${out}: catalogue:release writes report.json instead. Check holds with: npm run catalogue:holds -- --report ${shellQuote(out)}`);
+      }
+      throw new Error(`There is no ${RUN_FOLDER} record in ${out}`);
+    }
     if (holders.length || !(await whoHolds(out)).length) return { read, status: runStatus(read, holders, now) };
   }
 }

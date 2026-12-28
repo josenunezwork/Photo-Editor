@@ -114,7 +114,7 @@ export interface CatalogueTonePreflight {
 }
 
 export async function preflightCatalogueTone(options: Options): Promise<CatalogueTonePreflight> {
-  if (!options.assumeSrgb) throw new Error('Pass --assume-srgb to acknowledge that embedded colour profiles are not converted');
+  if (!options.assumeSrgb) throw new Error('Pass --assume-srgb to acknowledge that embedded color profiles are not converted');
   if (!options.policy && (!options.cohere || options.comparableViewsPath)) throw new Error('--policy is needed, except with --cohere alone');
   if (options.comparableViewsPath && !options.cohere) throw new Error('--comparable-views requires --cohere');
   refuseComparableViewPath(options.input);
@@ -142,6 +142,7 @@ export async function preflightCatalogueTone(options: Options): Promise<Catalogu
       skipped.push({ file: entry.name, reason: UNREAD_PHOTO.test(entry.name) ? 'photo-not-read' : 'not-an-image' });
     }
   }
+  if (!names.length) throw new Error(`No supported photos found in ${input}. catalogue:tone reads PNG and JPEG files.`);
   const product = (name: string) => productToneGroup(name) ?? 'whole-set';
   const viewFile = options.comparableViewsPath ? await readComparableViews(options.comparableViewsPath, names.map(path => ({ path, productGroup: product(path) }))) : null;
   return { input, destination, names, files, unsupported, skipped, viewFile };
