@@ -933,9 +933,8 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
     let first = null as FirstOutlines | null;
     let failure: string | undefined;
     let answersRead = true;
-    /** The person check's readings by path from the root, asked for only where this release has no sure one yet. */
-    const readPeople = async (asked: readonly { readonly path: string; readonly sha256: string }[]) => {
-      const readings = new Map<string, ReleasePersonReading>();
+    /** The person check's readings by path, asked for only where this release has no sure one yet. What is known stays in `readings` when the check fails. */
+    const readPeople = async (asked: readonly { readonly path: string; readonly sha256: string }[], readings = new Map<string, ReleasePersonReading>()) => {
       for (const { path, sha256 } of asked) { const known = work?.people[sha256]; if (known) readings.set(path, known); }
       const unread = asked.filter(({ path }) => !readings.has(path));
       if (unread.length) for (const [path, reading] of await ports.personCheck!({ input: unread.some(({ path }) => path.startsWith('/')) ? '/' : input, method: invocation.method, sources: unread.map(({ path }) => path), jobs: workers.jobs })) {
@@ -1024,7 +1023,7 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
       let releasing: string[] = [];
       try {
         releasing = combineReleaseReport(prepared, method, failure, skipped, outline, frame).rows.filter(row => row.status === 'released').map(row => row.source);
-        if (releasing.length) { const digests = new Map(sources.map(item => [item.source, item.sha256])); person = await readPeople(releasing.map(source => ({ path: source, sha256: digests.get(source)! }))); }
+        if (releasing.length) { const digests = new Map(sources.map(item => [item.source, item.sha256])); await readPeople(releasing.map(source => ({ path: source, sha256: digests.get(source)! })), person = new Map()); }
       } catch (error) {
         const reason = message(error).split('\n', 1)[0]!;
         person = new Map(releasing.map(source => [source, person?.get(source) ?? { verdict: 'unavailable' as const, error: reason }]));
