@@ -29,7 +29,11 @@ async function placedOnPhoto(shade: SideShade, { renderer, document }: Photo, si
       if (!read) return null;
       pixels.push(read);
     }
-    return near.placed(pixels);
+    // Placing the edge is the longest piece of work here, so the window gets its turn before and after it.
+    await pause();
+    const placed = near.placed(pixels);
+    await pause();
+    return placed;
   } catch { return null; }
 }
 
