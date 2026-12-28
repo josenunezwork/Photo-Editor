@@ -138,7 +138,13 @@ export function measurePhotoNoise(image: RgbaImage): NoiseProfile {
 /** Tone noise in the middle tones, as a variance of Y, from which grain is plain to see: about three and a half steps of 255. */
 const GRAINY = 14 ** 2;
 /** Whether a photo is so grainy that a small patch cannot tell weave from noise any more. Fine texture alone stays below. */
-export const isGrainyPhoto = (profile: NoiseProfile): boolean => profile[(NOISE_KNOTS - 1) / 2]! > GRAINY;
+const isGrainyPhoto = (profile: NoiseProfile): boolean => profile[(NOISE_KNOTS - 1) / 2]! > GRAINY;
+
+/** How wide noise reduction looks around: in strong grain a larger patch still tells weave from noise, and a wider search finds enough of its like. */
+export function photoNoiseWindow(noise: string): Readonly<{ patchRadius: number; searchRadius: number }> {
+  const profile = decodeNoiseProfile(noise);
+  return profile && isGrainyPhoto(profile) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 };
+}
 
 /** The level of the calmest twentieth of the blocks, in middle tones, from which a photo asks for less grain, and how much more a quarter may hold, both as variances. */
 const FLOOR = 7 ** 2, EVEN = 2.2;

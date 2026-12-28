@@ -3,6 +3,7 @@ import { interpolateRgbaLinearPremultiplied, linearToSrgbByteFast } from '@/lib/
 import type { SelectionEditCoverage } from '@/ui/canvas/pixelOps/coverage';
 import { mergeInsideSelection } from '@/ui/canvas/pixelOps/wholeLayerFilterMerge';
 import type { WholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
+import { isJpegRepairParamActive, JPEG_REPAIR_HALO_PX } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 
 /** The area the loupe shows, in photo pixels and in CSS pixels alike: that equality is what makes it 1:1. */
 export const LOUPE_WIDTH = 308;
@@ -22,6 +23,8 @@ export interface PixelSize { readonly width: number; readonly height: number }
 interface LoupeFilterSpec {
   /** How far, in the pixels the kernel sees, an input pixel can influence an output one. */
   readonly margin: (params: EditorCommandParameters) => number;
+  /** When > 1, align the read rect's top-left corner down to a multiple of this (8 for JPEG's 8×8 grid). */
+  readonly align?: (params: EditorCommandParameters) => number;
   /** Same value as the registry's `workingEdge` for this filter; a larger photo is filtered reduced, then enlarged. */
   readonly workingEdge?: number;
   /** The kernel needs the noise of the whole photo, which a crop cannot know. */
@@ -39,8 +42,14 @@ const whole = (params: EditorCommandParameters, name: string): number => Math.ma
  */
 export const LOUPE_FILTERS: Readonly<Record<string, LoupeFilterSpec>> = Object.freeze({
   anisotropicSmooth: { margin: (p) => whole(p, 'iterations'), workingEdge: 2048 },
-  // Twice the window, because color is cleaned in two passes (photoDenoise.ts).
-  denoiseImage: { margin: (p) => 2 * (whole(p, 'patchRadius') + whole(p, 'searchRadius')), needsPhotoNoise: true },
+  // Twice the window, because color is cleaned in two passes (photoDenoise.ts); when whole-photo JPEG repair is active,
+  // add its serial support radius and align the crop origin to 8 px so block seams match Apply bit-for-bit.
+  denoiseImage: {
+    margin: (p) => 2 * (whole(p, 'patchRadius') + whole(p, 'searchRadius'))
+      + (isJpegRepairParamActive(p.jpegRepair) ? JPEG_REPAIR_HALO_PX : 0),
+    align: (p) => (isJpegRepairParamActive(p.jpegRepair) ? 8 : 1),
+    needsPhotoNoise: true,
+  },
   generateNormalMap: { margin: () => 1 },
   inkSketch: { margin: (p) => Math.max(1, Math.ceil(Number(p.sigma) * Number(p.k) * 3)) },
   medianDenoise: { margin: (p) => whole(p, 'radius') },
@@ -57,8 +66,12 @@ export interface LoupePlan {
   readonly reduced: { readonly size: PixelSize; readonly rect: PixelRect } | null;
 }
 
-function grow(rect: PixelRect, by: number, bounds: PixelSize): PixelRect {
-  const x = Math.max(0, rect.x - by), y = Math.max(0, rect.y - by);
+function grow(rect: PixelRect, by: number, bounds: PixelSize, align = 1): PixelRect {
+  const step = Math.max(1, Math.floor(align));
+  const rawX = Math.max(0, rect.x - by);
+  const rawY = Math.max(0, rect.y - by);
+  const x = step > 1 ? Math.floor(rawX / step) * step : rawX;
+  const y = step > 1 ? Math.floor(rawY / step) * step : rawY;
   return {
     x, y,
     w: Math.min(bounds.width, rect.x + rect.w + by) - x,
@@ -87,9 +100,10 @@ export function planLoupe(
   const spec = LOUPE_FILTERS[method];
   if (!spec || params.savedKernel !== undefined) return null;
   const margin = spec.margin(params);
+  const align = spec.align?.(params) ?? 1;
   const longEdge = Math.max(photo.width, photo.height);
   if (spec.workingEdge === undefined || longEdge <= spec.workingEdge) {
-    return { photo, read: grow(region, margin, photo), reduced: null, region };
+    return { photo, read: grow(region, margin, photo, align), reduced: null, region };
   }
   const scale = spec.workingEdge / longEdge;
   const size = { width: Math.max(1, Math.round(photo.width * scale)), height: Math.max(1, Math.round(photo.height * scale)) };

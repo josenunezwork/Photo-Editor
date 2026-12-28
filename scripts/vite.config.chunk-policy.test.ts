@@ -908,6 +908,7 @@ describe('the reserved roots agree across all four registration files', () => {
  */
 const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts',
+  'src/ui/canvas/pixelOps/photoNoiseFilterRegistry.ts',
   'src/ui/canvas/pixelOps/wholeLayerFilterCoreRegistry.ts',
   'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts',
   'src/lib/pixelOps/anisotropic.ts',
@@ -929,6 +930,7 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/photoDehaze.ts',
   'src/lib/pixelOps/photoDeblur.ts',
   'src/lib/pixelOps/photoDenoise.ts',
+  'src/lib/pixelOps/photoJpegRepair.ts',
   'src/lib/pixelOps/pixelArt.ts',
   'src/lib/pixelOps/pixelSort.ts',
   'src/lib/pixelOps/retinex.ts',
@@ -1002,6 +1004,7 @@ describe('the pinned filter set is derived from the registry, not remembered', (
       'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts',
       'src/ui/canvas/pixelOps/wholeLayerFilterCoreRegistry.ts',
       'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts',
+      'src/ui/canvas/pixelOps/photoNoiseFilterRegistry.ts',
     ];
     const sharedPixelOps = new Set(['rgbaImage', 'filtersWasm', 'filters2Wasm']);
     const imported = new Set<string>();
@@ -1735,6 +1738,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/photoDeblur.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/photoJpegRepair.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelProvenance.ts': ['pixel-provenance', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelSort.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -2636,6 +2640,7 @@ describe('vite.config.ts worker-build output route', () => {
     }
     expect(workerEntryFileName({ name: 'wholeLayerFilter.worker' })).toBe(workerOutputFileName('entry'));
     expect(workerEntryFileName({ name: 'photoLayerFilter.worker' })).toBe(workerOutputFileName('entry'));
+    expect(workerEntryFileName({ name: 'photoNoiseFilter.worker' })).toBe(workerOutputFileName('entry'));
     expect(workerEntryFileName({ name: 'askPreparation.worker-other' })).toBe(workerOutputFileName('entry'));
     expect(workerOutput.chunkFileNames).toBe(workerOutputFileName('chunk'));
     expect(workerOutput.assetFileNames).toBe(workerOutputFileName('asset'));

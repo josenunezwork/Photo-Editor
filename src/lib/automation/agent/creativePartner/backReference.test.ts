@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
+import { creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import { resolveAskBackReferenceV1 } from './backReference';
-import { describeCreativeAssignmentDraftReplyV1 } from './replyLine';
+import { NO_JPEG_SQUARES_COPY, withMeasuredJpegRepair } from './photoJpegCheck';
+import { describeAlreadySatisfiedReplyV1, describeCreativeAssignmentDraftReplyV1 } from './replyLine';
 
 type Case = readonly [text: string, earlier: readonly string[], expected: string];
 
@@ -105,6 +106,126 @@ describe('resolveAskBackReferenceV1', () => {
       .toBe('Less blur on the background (6.4 px).');
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'a touch less', before, after, targetForRegion })?.text)
       .toBe('A little less blur on the background (6.4 px).');
+  });
+
+  it('describes JPEG square repair cleanly across blocks wording, clean photos, compound requests, and follow-ups', () => {
+    const base = { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] };
+    const denoise500 = {
+      ...base,
+      operations: [{ kind: 'denoise' as const, instanceId: 'd-1', scope: { kind: 'whole-photo' as const }, denoisePermille: 500 }],
+    };
+    const denoise750 = {
+      ...base,
+      operations: [{ kind: 'denoise' as const, instanceId: 'd-1', scope: { kind: 'whole-photo' as const }, denoisePermille: 750 }],
+    };
+    const denoise375 = {
+      ...base,
+      operations: [{ kind: 'denoise' as const, instanceId: 'd-1', scope: { kind: 'whole-photo' as const }, denoisePermille: 375 }],
+    };
+    const compound = {
+      ...base,
+      operations: [
+        { kind: 'exposure' as const, instanceId: 'e-1', scope: { kind: 'whole-photo' as const }, exposureMilliEv: 450 },
+        { kind: 'denoise' as const, instanceId: 'd-1', scope: { kind: 'whole-photo' as const }, denoisePermille: 500 },
+      ],
+    };
+
+    // "blocks" is never rewritten to "blacks".
+    for (const phrase of ['remove the jpeg blocks', 'fix the jpeg blocks', 'compression blocks', 'jpeg blocks']) {
+      expect(describeCreativeAssignmentDraftReplyV1({ text: phrase, before: base, after: denoise500, jpegGridDetected: true })?.text, phrase)
+        .toBe('Cleaned up JPEG squares');
+    }
+    // Clean photo does not falsely claim JPEG squares were cleaned, and follow-ups do not repeat the notice.
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the jpeg artifacts', before: base, after: denoise500, jpegGridDetected: false })?.text)
+      .toBe('No JPEG squares found; reduced noise, 50%');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: denoise500, after: denoise750, jpegRepairDraft: true, jpegGridDetected: false })?.text)
+      .toBe('Reduced noise, 75%');
+    // Compound request names JPEG cleanup alongside brightness.
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the jpeg artifacts and make it brighter', before: base, after: compound, jpegGridDetected: true })?.text)
+      .toBe('Brighter and cleaned up JPEG squares');
+    // Follow-ups carry the JPEG cleanup wording across turns on the same draft.
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: denoise500, after: denoise750, jpegRepairDraft: true, jpegGridDetected: true })?.text)
+      .toBe('Cleaned up JPEG squares, 75%');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'a bit less', before: denoise500, after: denoise375, jpegRepairDraft: true, jpegGridDetected: true })?.text)
+      .toBe('A little less JPEG cleanup');
+  });
+
+  it('leaves clean photos untouched with a plain reply when only JPEG cleanup was asked', async () => {
+    const base = { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] };
+    const denoiseOp = { kind: 'denoise' as const, instanceId: 'd-1', scope: { kind: 'whole-photo' as const }, denoisePermille: 500 };
+    const exposureOp = { kind: 'exposure' as const, instanceId: 'e-1', scope: { kind: 'whole-photo' as const }, exposureMilliEv: 450 };
+    const makeClause = (clauseId: string, wording: string, operation: typeof denoiseOp | typeof exposureOp) => ({
+      clauseId,
+      wording,
+      required: true,
+      acceptanceMethod: 'mechanical' as const,
+      operation: operation.kind === 'denoise'
+        ? { kind: 'denoise' as const, denoisePermille: operation.denoisePermille }
+        : { kind: 'exposure' as const, exposureMilliEv: operation.exposureMilliEv },
+      scope: { kind: 'whole-photo' as const },
+      support: 'executable' as const,
+      assessment: 'unattempted' as const,
+      dependsOn: [],
+      conflictsWith: [],
+    });
+
+    const cleanRead = {
+      graph: { ...base, operations: [denoiseOp] },
+      brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [makeClause('c-1', 'remove the jpeg artifacts', denoiseOp)] },
+      submittedClauseIds: ['c-1'],
+    };
+    const cleanOut = await withMeasuredJpegRepair(cleanRead, base, 'remove the jpeg artifacts', async () => false);
+    expect(cleanOut.interpreted.graph.operations).toEqual([]);
+    expect(cleanOut.interpreted.brief.clauses[0]?.support).toBe('already-satisfied');
+    expect(describeAlreadySatisfiedReplyV1('remove the jpeg artifacts')?.text).toBe(NO_JPEG_SQUARES_COPY);
+
+    const compoundRead = {
+      graph: { ...base, operations: [exposureOp, denoiseOp] },
+      brief: {
+        ...creativeAssignmentBriefFixtureV1(),
+        clauses: [makeClause('c-1', 'remove the jpeg artifacts', denoiseOp), makeClause('c-2', 'make it brighter', exposureOp)],
+      },
+      submittedClauseIds: ['c-1', 'c-2'],
+    };
+    const compoundOut = await withMeasuredJpegRepair(compoundRead, base, 'remove the jpeg artifacts and make it brighter', async () => false);
+    expect(compoundOut.interpreted.graph.operations).toEqual([exposureOp]);
+    expect(compoundOut.skippedWordings).toEqual(['remove the jpeg artifacts']);
+
+    const noiseRead = {
+      graph: { ...base, operations: [denoiseOp] },
+      brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [makeClause('c-1', 'remove the noise', denoiseOp)] },
+      submittedClauseIds: ['c-1'],
+    };
+    const noiseOut = await withMeasuredJpegRepair(noiseRead, base, 'remove the noise', async () => false);
+    expect(noiseOut.interpreted.graph.operations).toEqual([denoiseOp]);
+    expect(noiseOut.jpegMode).toBe(false);
+
+    // Plain grain phrasing and compound JPEG + noise requests must clear JPEG-only mode so NLM denoise runs.
+    const grainyRead = {
+      graph: { ...base, operations: [denoiseOp] },
+      brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [makeClause('c-1', 'make it less grainy', denoiseOp)] },
+      submittedClauseIds: ['c-1'],
+    };
+    expect((await withMeasuredJpegRepair(grainyRead, base, 'make it less grainy', async () => false)).jpegMode).toBe(false);
+
+    const bothRead = {
+      graph: { ...base, operations: [denoiseOp] },
+      brief: {
+        ...creativeAssignmentBriefFixtureV1(),
+        clauses: [makeClause('c-1', 'remove the jpeg artifacts', denoiseOp), makeClause('c-2', 'remove the noise', denoiseOp)],
+      },
+      submittedClauseIds: ['c-1', 'c-2'],
+    };
+    expect((await withMeasuredJpegRepair(bothRead, base, 'remove the jpeg artifacts and remove the noise', async () => false)).jpegMode).toBe(false);
+
+    // Follow-ups on an open JPEG draft preserve its mode (jpegMode: null).
+    const moreOp = { ...denoiseOp, denoisePermille: 750 };
+    const followRead = {
+      graph: { ...base, operations: [moreOp] },
+      brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [makeClause('c-2', 'more', moreOp)] },
+      submittedClauseIds: ['c-2'],
+    };
+    expect((await withMeasuredJpegRepair(followRead, { ...base, operations: [denoiseOp] }, 'more', async () => true)).jpegMode).toBeNull();
   });
 });
 
