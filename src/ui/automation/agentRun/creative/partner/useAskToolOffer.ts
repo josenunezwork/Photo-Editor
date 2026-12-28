@@ -29,6 +29,28 @@ export function hasNamedLayerAskOffer(document: Document | null, commands: reado
   return offer.followsUp === true && offer.commands.some(command => readLayerCommandId(command.id).layerId !== null);
 }
 
+let lastRead: Readonly<{ commands: readonly PaletteCommand[]; text: string; comesFirst: boolean }> | null = null;
+/** A free tool or window of this app comes close to the wish, so it is shown before the engine's Send card. Read on every keystroke, so the last answer is kept. */
+export function hasFreeToolBeforeCard(commands: readonly PaletteCommand[], text: string): boolean {
+  if (lastRead?.commands !== commands || lastRead.text !== text) {
+    const { nearest, commands: found } = readAskToolOffer(commands, [text], text, false, null);
+    lastRead = { commands, text, comesFirst: nearest === true || found[0]?.opensWindow === true };
+  }
+  return lastRead.comesFirst;
+}
+
+/** The tools that only come closest, or a window: they stand before the paid way, under a line that says they are free. */
+export function readFreeTools(offer: AskToolOffer | null, commands: readonly PaletteCommand[]) {
+  const areNearest = offer?.nearest === true, opensWindow = commands[0]?.opensWindow === true, areFree = areNearest || opensWindow;
+  return { areNearest, opensWindow, areFree, line: offer?.numbered ? ASK_COPY.editorToolsInOrder : areFree ? ASK_COPY.freeTools(commands.length) : ASK_COPY.editorTools };
+}
+
+/** Null where a plan with the image engine names no tool: the ones that come closest are then looked for as for any other wish. */
+export function retouchOrFallbackTools(commands: readonly PaletteCommand[], words: string, message: string, isRetouch: boolean): readonly PaletteCommand[] | null {
+  const tools = askToolsFor(commands, words, message);
+  return !isRetouch && tools.length === 0 ? null : tools;
+}
+
 /** Ask has made nothing to undo: the session says so in its hint, or the host at once, on the message itself. */
 export function hasNothingOfAsksToUndo(view: AskExperienceProps['view'], reply: string | null | undefined): boolean {
   return view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;
@@ -52,6 +74,7 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
   const nothingOfAsks = hasNothingOfAsksToUndo(view, reply);
   if (view.currentDraft || view.decision?.kind === 'constraint' || !(nothingOfAsks || notUnderstood || view.refusal !== null || asksBack || needsArea || reply === ASK_COPY.photoEditsOnly)) return null;
   const offer = withoutOtherUndo(readAskToolOffer(commands, [words], words, false, last), words);
+  if (offer.commands.some(command => command.opensWindow)) return offer;
   // With nothing to undo, a gray Undo button says less than Ask's own hint.
   if (nothingOfAsks) return offer.complete && offer.commands.some(command => command.enabled) ? offer : null;
   if (needsArea && (

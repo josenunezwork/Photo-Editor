@@ -19,7 +19,7 @@ export function sentencesOfMessage(text: string): readonly string[] {
 }
 
 /** A piece that orders, compares or repeats. "My go-to airport shoe" and "I need it for Friday" do none of it. */
-export const asksForSomething = (piece: string): boolean => !ASKS_FOR_HELP.test(cutChat(piece)) && (hasOwnVerb(piece) || /\b(?:again|twice|once more|undo|\p{L}+er)\b/iu.test(piece));
+export const asksForSomething = (piece: string): boolean => !ASKS_FOR_HELP.test(cutChat(piece)) && (hasOwnVerb(piece) || /\b(?:again|twice|once more|undo|(?!(?:\p{L}*(?:mother|father|sister|daughter|other|ever)|after|over|under|her|later|together)\b)\p{L}+er)\b/iu.test(piece));
 
 const CHAT_BEFORE = /^(?:(?:ok|okay|hmm+|ah|yes|yeah|so|also|and|but|then|hey|hi|oh|well|like|maybe|perhaps|honestly|basically|actually|just|kinda|kind of|sort of|if (?:u|you) can|if possible|let['’]?s(?: also)?|(?:can|could|would|will) (?:u|you|we)(?: (?:also|maybe|please|pls|just))*|please|pls)[\s,]+)+(?=\S)/iu;
 const CHAT_AFTER = /[\s,]+(?:lol|haha+|tho|though|tbh|ngl|please|pls|too|perhaps|as well|a bit too|if (?:u|you) can|if possible|or something|if (?:that|it)(?:['’]s| is) (?:ok(?:ay)?|easy|possible)|sweetheart|dear|coach|mate|(?:that )?would be (?:great|nice|lovely|amazing)[^,]*)[\s,.!?]*$/iu;
@@ -123,8 +123,8 @@ const SPEAKS_OF = /(?:^|\b(?:says?|said|think|thinks) )((?:the|my|our) (?:[\p{L}
 const BEHIND = /\b(?:background|backdrop|walls?|bricks?)$/iu;
 /** "Can you fix that?" after what is wrong adds nothing to it. */
 const MEND_THAT = /^(?:fix|sort|change|correct|get|clean|take|bring|help|do something about)(?: \p{L}+)? (?:that|it|this|the (?:exposure|light|lighting|colou?rs?))(?: (?:out|up|off|away|for me))*$|^tone (?:it|that|this) down(?: a (?:bit|little))?$/iu;
-/** "Can you help me?" says nothing of what to do. */
-const ASKS_FOR_HELP = /^help(?: (?:me|us))?(?: (?:out|with (?:this|that|it)))?$/iu;
+/** "Can you help me?", "would anyone be able to help?" and "can anybody do that?" say nothing of what to do. */
+const ASKS_FOR_HELP = /^(?:(?:can|could|would|will|is|are) (?:(?:you|u|we|someone|somebody|anyone|anybody)(?: (?:here|please))? )?)?(?:(?:be )?(?:able|willing) to )?(?:help(?: (?:me|us|him|her|them))?(?: (?:out|with (?:this|that|it)))?|do (?:that|this|it)|(?:is )?(?:that|this|it) (?:be )?possible)$/iu;
 /** "It's a moody shot" praises, and "the green" names: neither asks for it. */
 const NO_ORDER = /^(?:it|this)(?:['’]?s| is) an? |^the (?:red|green|blue|yellow|orange|pink|purple|black|white|gr[ae]y)s?(?: behind\b.*)?$/iu;
 /** "Would you wipe them away?" orders, whatever its verb is. */

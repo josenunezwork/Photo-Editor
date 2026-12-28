@@ -29,6 +29,8 @@ import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandEx
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
 import { areSeveralJobs, isHeardIn, isProbablyAJob, likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, surelyNoJob, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
+import { asksSomebodyForAJob, clearlyMeantInstead, nearestFreeTools } from './nearestFreeTools';
+import { windowsWishedFor } from '@/lib/command/windowWishes';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
@@ -118,7 +120,7 @@ export function engineWaitsForAPress(text: string): boolean {
 /** Requests for other kinds of work should never open the image engine. "How do I save it for my son" is a job of the app. */
 export function isNonPhotoRequest(text: string): boolean {
   if (isUnreadableAskWords(text)) return true;
-  if (surelyMeansACommand(text) || isProbablyAJob(text)) return false;
+  if (surelyMeansACommand(text) || isProbablyAJob(text) || asksSomebodyForAJob(text)) return false;
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
   if (politeOnlyKind(text) !== null || politeOnlyKind(words) !== null) return true;
@@ -135,9 +137,11 @@ export function isNonPhotoRequest(text: string): boolean {
  */
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
+  if (windowsWishedFor(commands, words).length > 0) return 'tool';
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
   const surely = surelyMeansACommand(words) || isProbablyAJob(words);
-  if (!surely && !ordersTheAppItself(words)) return 'nothing';
+  // "Is it possible for anyone to remove the box?" is built like a question and is a wish.
+  if (!surely && !ordersTheAppItself(words)) return nearestFreeTools(commands, words).length > 0 ? 'tool' : 'nothing';
   // Of "is it on the desktop, I need it as a jpg" the first half stays open; the button for the other is an answer all the same.
   const offer = readAskToolOffer(commands, [words], words, false, null);
   return offer.complete || surely && offer.commands.length > 0 || askEditorCommands(commands, words, true).length > 0 ? 'tool' : 'nothing';
@@ -272,6 +276,8 @@ export interface AskToolOffer {
   readonly complete: boolean;
   /** It goes on from the last command, so what Ask says of its own drafts ("nothing to repeat") does not apply. */
   readonly followsUp?: true;
+  /** Nothing answered the words, and these come closest. The paid way stands below them, one press away. */
+  readonly nearest?: true;
   /** "Never mind" after this button, which nobody pressed: it goes away, and there is nothing to undo. */
   readonly takesAway?: PressedCommand;
 }
@@ -281,6 +287,16 @@ export interface AskToolOffer {
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
  */
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+  const windows = windowsWishedFor(commands, typed);
+  if (windows.length > 0) return { commands: windows, words: new Map(windows.map(({ id }) => [id, typed])), numbered: false, missed: [], answersMessage: true, complete: true };
+  const offer = readToolOffer(commands, left, typed, drafted, last);
+  // What a tap or a brush will answer stays theirs, and beside a draft a guess would only be in the way.
+  if (offer.takesAway || offer.followsUp || drafted || needsBrush(typed) || offer.commands.some(command => isForNamedLayer(command) || command.id === 'editor.edit.content-aware-fill')) return offer;
+  const nearest = offer.commands.length > 0 ? clearlyMeantInstead(commands, typed, offer.commands) : nearestFreeTools(commands, typed);
+  return nearest.length === 0 ? offer : { commands: nearest, words: new Map(nearest.map(({ id }) => [id, typed])), numbered: false, missed: [], answersMessage: true, complete: true, nearest: true };
+}
+
+function readToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   const message = onlyWishOfStoryV1(typed) ?? typed;
   const plain = drafted ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
   // A wish for one thing in the photo is answered with the brush; a button beside it would change all of the photo.

@@ -31,6 +31,8 @@ export interface PaletteCommand {
   run: () => unknown | Promise<unknown>;
   automation?: EditorCommandAutomationMeta;
   humanOnly?: boolean;
+  /** A `humanOnly` command that only opens a window. Ask may show its button; programs never get it. */
+  opensWindow?: true;
 }
 
 /** Presentation aliases share one result; the command registry retains every original id. */
