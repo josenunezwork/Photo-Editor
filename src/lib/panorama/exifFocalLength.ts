@@ -217,17 +217,6 @@ export function parseExifFocalLength(bytes: Uint8Array, width: number, height: n
   }
 }
 
-/** Reads EXIF focal length from the first 256 KiB of a photo file. */
-export async function readExifFocalLength(file: Blob, width: number, height: number): Promise<ExifFocalInfo | null> {
-  try {
-    const head = file.size > MAX_SCAN_BYTES ? file.slice(0, MAX_SCAN_BYTES) : file;
-    const bytes = new Uint8Array(await head.arrayBuffer());
-    return parseExifFocalLength(bytes, width, height);
-  } catch {
-    return null;
-  }
-}
-
 /** Reads the first 256 KiB header of a photo file once for EXIF probing. */
 export async function readPhotoHeaderPrefix(file: Blob): Promise<Uint8Array | null> {
   try {

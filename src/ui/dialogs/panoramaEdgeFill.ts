@@ -20,13 +20,12 @@ interface RetainedBorderTile extends TileRect {
   readonly rgba: Uint8Array;
 }
 
-/** Counts transparent (`alpha < 250`) border pixels in an RGBA buffer. */
-export function countTransparentPixels(rgba: Uint8Array | Uint8ClampedArray): number {
-  let empty = 0;
+/** Returns true when an RGBA buffer contains any transparent (`alpha < 250`) border pixel. */
+function hasTransparentPixels(rgba: Uint8Array | Uint8ClampedArray): boolean {
   for (let i = 3; i < rgba.length; i += 4) {
-    if (rgba[i]! < 250) empty += 1;
+    if (rgba[i]! < 250) return true;
   }
-  return empty;
+  return false;
 }
 
 /** Builds the fill state map (`FILL_HOLE` on empty pixels + 1-px fringe cleanup) and transfers it to the fill worker. */
@@ -37,7 +36,7 @@ export async function fillPanoramaBorderRgba(
   signal: AbortSignal,
   onProgress?: (fraction: number) => void,
 ): Promise<Uint8Array> {
-  if (countTransparentPixels(rgba) === 0) return rgba;
+  if (!hasTransparentPixels(rgba)) return rgba;
   const n = width * height;
   const rawEmpty = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) {

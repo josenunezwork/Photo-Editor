@@ -1445,12 +1445,19 @@ export function classifyExcludedPhoto(
   if (pairs.some((p) => (p.i === shotIndex || p.j === shotIndex) && p.rejectReason === 'too-little-overlap')) {
     return { reason: 'too-little-overlap', suggestedSide };
   }
-  const matchedCounts = geometry.orderedIndices.map((idx) => features[idx]!.keypoints.length).sort((a, b) => a - b);
-  const medianMatched = matchedCounts[Math.floor(matchedCounts.length * 0.5)] ?? 0;
   const kpCount = features[shotIndex]!.keypoints.length;
   const bestSim = Math.max(leftSim, rightSim);
-  const isLowDetail = (kpCount < 220 && bestSim >= 0.60)
-    || (medianMatched > 0 && kpCount < medianMatched * 0.45 && bestSim >= 0.82);
+  let b1 = 0;
+  let b2 = 0;
+  let b3 = 0;
+  const hist = features[shotIndex]!.hist;
+  for (let k = 0; k < 16; k += 1) {
+    const v = hist[k]!;
+    if (v >= b1) { b3 = b2; b2 = b1; b1 = v; }
+    else if (v >= b2) { b3 = b2; b2 = v; }
+    else if (v > b3) { b3 = v; }
+  }
+  const isLowDetail = bestSim >= 0.60 && (kpCount < 220 || b1 + b2 + b3 >= 0.72);
   return { reason: isLowDetail ? 'low-detail' : 'different-scene', suggestedSide };
 }
 

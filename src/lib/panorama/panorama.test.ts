@@ -557,6 +557,14 @@ describe('joining photos into a panorama', () => {
     if (!solved.ok) throw new Error(solved.message);
     expect(solved.excludedIndices).toEqual([2]);
     expect(classifyExcludedPhoto(2, solved, [fL, fR, fS], [fbGood]).reason).toBe('different-scene');
+    const smoothHist = new Float32Array(fL.hist.length);
+    smoothHist[8] = 0.5;
+    smoothHist[9] = 0.35;
+    smoothHist[10] = 0.15;
+    smoothHist.set(fL.hist.slice(16), 16);
+    const fWall = { ...fL, hist: smoothHist };
+    const fNeighbor = { ...fL, hist: smoothHist };
+    expect(classifyExcludedPhoto(2, solved, [fNeighbor, fR, fWall], [fbGood]).reason).toBe('low-detail');
     const placed = placeManualPanoramaShot(solved, 2, dims[2]!, 'left', 0.3, 0);
     expect(placed.orderedIndices).toEqual([2, 0, 1]);
     expect(placed.excludedIndices).toEqual([]);

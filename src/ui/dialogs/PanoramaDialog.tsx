@@ -396,6 +396,22 @@ function PanoramaVisit({ chosen, onClose, open }: {
     void drainManual();
   };
 
+  // Escape dismisses manual placement first instead of closing the whole panorama window.
+  useEffect(() => {
+    if (!manual) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setManual(null);
+      wantedManual.current = { draft: null, commit: false };
+      void drainManual();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `drainManual` reads refs directly; re-bind only while manual placement is open.
+  }, [manual !== null]);
+
   const shown = joined && picture ? { ...joined, picture, size: picture.sizeInfo } : null;
   const working = progress !== null;
   const excludedPhotos = joined?.excludedPhotos ?? [];
@@ -403,7 +419,7 @@ function PanoramaVisit({ chosen, onClose, open }: {
   return (
     <Dialog
       dismissable={photos.length === 0}
-      escapeDismissable
+      escapeDismissable={!manual}
       footer={shown ? (
         <>
           <button
@@ -434,6 +450,7 @@ function PanoramaVisit({ chosen, onClose, open }: {
       subtitle={shown ? COPY.subtitlePreview(shown.matchedCount, shown.size.finalWidth, shown.size.finalHeight) : COPY.subtitlePick(photos.length)}
       surfaceWidthClass={shown ? 'w-[min(1040px,calc(100vw-32px))]' : 'w-[min(680px,calc(100vw-32px))]'}
       title={COPY.title}
+      tone="tool"
     >
       {shown ? (
         <form
@@ -443,18 +460,18 @@ function PanoramaVisit({ chosen, onClose, open }: {
         >
           {notice ? <p className="rounded-floating bg-danger-surface px-3.5 py-2 text-[12px] leading-4 text-primary" role="alert">{notice}</p> : null}
           {!manual && ((joined?.unreadableNames.length ?? 0) > 0 || excludedPhotos.length > 0) ? (
-            <div className="space-y-1.5 rounded-floating bg-control-fill px-3.5 py-2 text-[12px] leading-4 text-secondary" role="status">
-              <div className="space-y-1" data-panorama-excluded="">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-floating bg-control-fill px-3.5 py-2 text-[12px] leading-4 text-secondary" role="status">
+              <div className="min-w-0 flex-1 space-y-1" data-panorama-excluded="">
                 {joined?.unreadableNames.length ? <p>{COPY.unreadable(joined.unreadableNames)}</p> : null}
                 {excludedPhotos.map((item) => (
                   <p key={item.shotIndex}>{COPY.leftOutReason(item.name, item.reason)}</p>
                 ))}
               </div>
               {excludedPhotos.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex shrink-0 flex-wrap gap-1.5">
                   {excludedPhotos.map((item) => (
                     <button
-                      className="rounded-control bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-control-fill-hover disabled:opacity-50"
+                      className="btn focus-ring rounded bg-elevated px-2.5 py-1 text-[12px] font-medium text-primary shadow-[0_0_0_1px_var(--control-hairline)] hover:bg-control-fill-hover disabled:opacity-50"
                       data-panorama-place-manual={item.name}
                       disabled={working}
                       key={item.shotIndex}
@@ -476,9 +493,9 @@ function PanoramaVisit({ chosen, onClose, open }: {
               ) : null}
             </div>
           ) : null}
-          <PanoramaPreview key={`${shown.matchedCount}-${String(shown.picture.uneven)}`} lines={leveling} picture={shown.picture} />
-          {manual ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-floating bg-control-fill px-3.5 py-2 text-[12px]" data-panorama-manual-bar="">
+          <PanoramaPreview key={shown.matchedCount} lines={leveling} picture={shown.picture} />
+          {progress ? <PhotoWorkProgress beside progress={progress} /> : manual ? (
+            <div className="flex min-h-9 flex-wrap items-center justify-between gap-3 px-1 text-[12px]" data-panorama-manual-bar="">
               <ToggleGroup
                 items={[
                   {
@@ -528,12 +545,24 @@ function PanoramaVisit({ chosen, onClose, open }: {
                 <span className="numeric w-9 text-right text-primary">{shiftYPctText(manual.shiftYPct)}</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => updateManual(null)} type="button">{COPY.leaveOut}</button>
-                <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-manual-keep="" onClick={() => updateManual(manual, true)} type="button">{COPY.keepPlacement}</button>
+                <button
+                  className="btn btn-ghost focus-ring min-h-8 rounded px-2.5 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary"
+                  onClick={() => updateManual(null)}
+                  type="button"
+                >
+                  {COPY.leaveOut}
+                </button>
+                <button
+                  className="btn focus-ring min-h-8 rounded bg-control-fill px-3 text-[12px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--control-hairline)] hover:bg-control-fill-hover"
+                  data-panorama-manual-keep=""
+                  onClick={() => updateManual(manual, true)}
+                  type="button"
+                >
+                  {COPY.keepPlacement}
+                </button>
               </div>
             </div>
-          ) : null}
-          {progress ? <PhotoWorkProgress beside progress={progress} /> : <div className="flex min-h-9 flex-wrap items-center justify-between gap-4 px-1">
+          ) : <div className="flex min-h-9 flex-wrap items-center justify-between gap-4 px-1">
             <div className="flex items-center gap-2.5 text-[12px]" data-panorama-edge="">
               <span className="text-secondary">{COPY.edges}</span>
               <ToggleGroup
