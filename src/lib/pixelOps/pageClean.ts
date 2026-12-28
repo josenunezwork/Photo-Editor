@@ -619,6 +619,119 @@ export function estimatePageIllumination(img: RgbaImage): PageIlluminationField 
     lumB[i] = Math.max(24, lumB[i]!);
   }
 
+  // Refine narrow edge-to-edge paper fold creases (horizontal or vertical) bridged by morphological closing.
+  // Requires a narrow, peaked trough flanked immediately by clean paper on both sides so flat gray banners, table
+  // headers, and borders stay intact, and uses smooth gates + 1D smoothing to avoid row-to-row jumps.
+  if (paperCells >= cells * 0.25 && w >= 24 && h >= 24) {
+    const isNeutralPaper = new Uint8Array(cells);
+    const ratioY = new Float32Array(cells);
+    for (let i = 0; i < cells; i += 1) {
+      const dRg = Math.log((r[i]! + 10) / (g[i]! + 10)) - paperRG;
+      const dGb = Math.log((g[i]! + 10) / (b[i]! + 10)) - paperGB;
+      const warmCool = (dRg + dGb) * 0.7071;
+      const ortho = (dRg - dGb) * 0.7071;
+      const chromaErr = Math.hypot(warmCool < 0 ? warmCool * 0.55 : warmCool * 1.15, ortho * 1.35);
+      const rawY = r[i]! * RED + g[i]! * GREEN + b[i]! * BLUE;
+      const estY = lumR[i]! * RED + lumG[i]! * GREEN + lumB[i]! * BLUE;
+      ratioY[i] = rawY / Math.max(24, estY);
+      if (chromaErr <= 0.135) isNeutralPaper[i] = 1;
+    }
+
+    const applyCreaseAxis = (horizontal: boolean, updateRatio: boolean): void => {
+      const axisLen = horizontal ? h : w;
+      const crossLen = horizontal ? w : h;
+      const margin = Math.max(3, Math.floor(crossLen * 0.12));
+      const pAll = new Float32Array(axisLen).fill(1);
+      const localWeight = new Float32Array(axisLen);
+
+      for (let a = 0; a < axisLen; a += 1) {
+        const all: number[] = [];
+        const startM: number[] = [];
+        const endM: number[] = [];
+        for (let c = 0; c < crossLen; c += 1) {
+          const idx = horizontal ? a * w + c : c * w + a;
+          if (!isNeutralPaper[idx]) continue;
+          const rv = ratioY[idx]!;
+          all.push(rv);
+          if (c < margin) startM.push(rv);
+          if (c >= crossLen - margin) endM.push(rv);
+        }
+        if (all.length === 0 || startM.length < 2 || endM.length < 2) continue;
+        const pa = quantile(all, 0.75);
+        const ps = quantile(startM, 0.75);
+        const pe = quantile(endM, 0.75);
+        pAll[a] = pa;
+        const wDepth = 1 - smoothstep(0.925, 0.965, pa);
+        const wFloor = smoothstep(0.40, 0.52, pa);
+        const wStart = 1 - smoothstep(0.925, 0.965, ps);
+        const wEnd = 1 - smoothstep(0.925, 0.965, pe);
+        const wSym = 1 - smoothstep(0.12, 0.22, Math.abs(ps - pe));
+        const wCov = smoothstep(0.40, 0.52, all.length / crossLen);
+        localWeight[a] = wDepth * wFloor * wStart * wEnd * wSym * wCov;
+      }
+
+      const rawFactor = new Float32Array(axisLen).fill(1);
+      const flankWin = Math.max(3, Math.round(axisLen * 0.025));
+      let a = 0;
+      while (a < axisLen) {
+        if (pAll[a]! >= 0.975) { a += 1; continue; }
+        let b = a;
+        while (b + 1 < axisLen && pAll[b + 1]! < 0.975) b += 1;
+        const runLen = b - a + 1;
+        // Reject bands touching either edge (page headers/footers/borders) and broad flat banners.
+        if (a > 0 && b < axisLen - 1) {
+          let flankBefore = 0;
+          for (let k = Math.max(0, a - flankWin); k < a; k += 1) flankBefore = Math.max(flankBefore, pAll[k]!);
+          let flankAfter = 0;
+          for (let k = b + 1; k <= Math.min(axisLen - 1, b + flankWin); k += 1) flankAfter = Math.max(flankAfter, pAll[k]!);
+          let sumDepth = 0;
+          let maxDepth = 0;
+          for (let k = a; k <= b; k += 1) {
+            const d = Math.max(0, 1 - pAll[k]!);
+            sumDepth += d;
+            if (d > maxDepth) maxDepth = d;
+          }
+          const fillRatio = maxDepth > 1e-4 ? (sumDepth / runLen) / maxDepth : 1;
+          const wFlanks = smoothstep(0.94, 0.985, Math.min(flankBefore, flankAfter));
+          const wWidth = 1 - smoothstep(axisLen * 0.038, axisLen * 0.055, runLen);
+          const wShape = 1 - smoothstep(0.68, 0.78, fillRatio);
+          const wRun = wFlanks * wWidth * wShape;
+          if (wRun > 1e-4) {
+            for (let k = a; k <= b; k += 1) {
+              const blend = localWeight[k]! * wRun;
+              rawFactor[k] = 1 - blend * (1 - pAll[k]!);
+            }
+          }
+        }
+        a = b + 1;
+      }
+
+      // Light 1-2-1 smoothing across neighboring lines prevents single-row light/dark jumps.
+      const factor = new Float32Array(axisLen);
+      for (let k = 0; k < axisLen; k += 1) {
+        const prev = k > 0 ? rawFactor[k - 1]! : 1;
+        const curr = rawFactor[k]!;
+        const next = k + 1 < axisLen ? rawFactor[k + 1]! : 1;
+        factor[k] = 0.25 * prev + 0.5 * curr + 0.25 * next;
+      }
+
+      for (let k = 0; k < axisLen; k += 1) {
+        const f = factor[k]!;
+        if (f >= 0.999) continue;
+        for (let c = 0; c < crossLen; c += 1) {
+          const idx = horizontal ? k * w + c : c * w + k;
+          lumR[idx] = Math.max(24, lumR[idx]! * f);
+          lumG[idx] = Math.max(24, lumG[idx]! * f);
+          lumB[idx] = Math.max(24, lumB[idx]! * f);
+          if (updateRatio) ratioY[idx] = ratioY[idx]! / f;
+        }
+      }
+    };
+
+    applyCreaseAxis(true, true);
+    applyCreaseAxis(false, false);
+  }
+
   // Measure normalized content fractions on the downsampled copy to guide automatic mode choice.
   // Use morphologically closed luminance (`clY`) for `midGrayFraction` so thin text strokes (including dense or pale
   // receipts) never inflate mid-gray via downsampling blur, while genuine shaded grayscale sketches/photos do.

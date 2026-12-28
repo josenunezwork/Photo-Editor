@@ -42,7 +42,7 @@ import {
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { createReadNativeRect, findPrivateRegions, isSurelyPrivate, PREVIEW_MAX_EDGE } from './findPrivateRegions';
-import { commitHiddenDetailsToDocument, pickThingAtClick } from './hidePrivateDetailsCommit';
+import { cleanedPageHiddenSourceRootIds, commitHiddenDetailsToDocument, pickThingAtClick } from './hidePrivateDetailsCommit';
 import { HIDE_PRIVATE_COPY as COPY } from './hidePrivateDetailsCopy';
 import { useDialogVisit } from './useDialogVisit';
 
@@ -268,6 +268,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
     };
   }, [actions, doc, open, resourceBridge]);
 
+  const hiddenCleanedSourceCount = useMemo(() => (doc ? cleanedPageHiddenSourceRootIds(doc).length : 0), [doc]);
   const hiddenRegions = useMemo(() => regions.filter((r) => r.status === 'hidden'), [regions]);
   const suggestedRegions = useMemo(() => regions.filter((r) => r.status === 'suggested'), [regions]);
   const hiddenCount = hiddenRegions.length;
@@ -750,7 +751,9 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
             label={COPY.keepBelowLabel}
             onChange={(event) => setKeepBelow(event.target.checked)}
           />
-          <p className="text-[12px] leading-4 text-secondary">{keepBelow ? COPY.keptBelowNote : COPY.goneNote}</p>
+          <p className="text-[12px] leading-4 text-secondary">
+            {keepBelow ? COPY.keptBelowNote : hiddenCleanedSourceCount > 0 ? COPY.goneWithCleanedSourceNote : COPY.goneNote}
+          </p>
         </div>
 
         <p className="mt-auto text-[11px] leading-4 text-muted">

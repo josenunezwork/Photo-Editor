@@ -12,12 +12,12 @@ export const RECENT_TOOL_ALIASES: Readonly<Record<string, string>> = {
   'join into a panorama': 'panorama panoramic stitch stitch photos wide photo photomerge merge panorama',
   'move a thing': 'move object move something move person move part of photo rearrange content aware move',
   'change words in photo': 'change words change text replace words replace text edit text in photo change sign change label change price tag fix typo wrong word',
-  'hide private details': 'censor pixelate mosaic blur face hide faces blur license plate number plate redact anonymize privacy private details',
+  'hide private details': 'censor pixelate mosaic blur face hide faces hide names cover text cover names black out blur license plate number plate redact anonymize privacy private details',
   'combine group photos': 'group photo group shot blinking blinked closed eyes open eyes swap face face swap best take everyone smiling merge group',
   'touch up portrait': 'portrait face shine eye bags',
   'add light': 'add light lamp relight fill light brighten corner dark corner face in shade studio light',
   'choose by eye': 'variations compare versions which looks better lighter or darker warmer or cooler',
-  'clean up a page': 'clean up page receipt scan page scan receipt whiteboard flatten page whiten paper paper shadow',
+  'clean up a page': 'clean up page receipt scan scan page scan receipt whiteboard flatten page whiten paper make page white paper shadow fold crease',
   'restore old photo': 'restore old photo old family photo old print photo restoration fix old photo repair old photo faded family picture old snapshot',
   sky: 'change sky better sky blue sky bluer sky gray sky dull sky dramatic sky golden hour sky evening sky sunset sky',
   'add from another photo': 'from another photo another picture add object add person composite compositing match lighting',
@@ -65,7 +65,7 @@ export const RECENT_TOOL_PHRASES: Readonly<Record<string, readonly string[]>> = 
   'hide private details': [
     'hide private details', 'hide private info', 'censor private info', 'blur license plate', 'blur licence plate',
     'blur number plate', 'hide license plate', 'hide plate', 'blur plate', 'blur face', 'blur faces', 'hide face',
-    'hide faces', 'pixelate face', 'redact', 'redact address', 'censor', 'anonymize', 'blur out',
+    'hide faces', 'hide names', 'hide the names', 'cover text', 'cover names', 'black out', 'pixelate face', 'redact', 'redact address', 'censor', 'anonymize', 'blur out',
   ],
   'combine group photos': [
     'combine group photos', 'combine group', 'merge group', 'group photo', 'group shot', 'fix blinking',
@@ -93,9 +93,9 @@ export const RECENT_TOOL_PHRASES: Readonly<Record<string, readonly string[]>> = 
   ],
   'clean up a page': [
     'clean up page', 'clean up a page', 'clean page', 'clean up a receipt', 'clean up receipt', 'clean receipt',
-    'scan receipt', 'flatten page', 'flatten photographed page', 'photographed page', 'whiten paper',
-    'whiten paper background', 'white paper', 'whiteboard', 'scan whiteboard', 'scan whiteboard notes', 'whiteboard notes',
-    'clean document', 'scan document', 'scan page',
+    'scan', 'scan receipt', 'flatten page', 'flatten photographed page', 'photographed page', 'whiten paper',
+    'whiten paper background', 'white paper', 'make page white', 'make this page white', 'whiteboard', 'scan whiteboard', 'scan whiteboard notes', 'whiteboard notes',
+    'clean document', 'scan document', 'scan page', 'straighten page',
   ],
   'restore old photo': [
     'restore old photo', 'fix old photo', 'repair old photo', 'repair old print', 'fix faded family picture',
@@ -134,12 +134,21 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
   [['File > Convert Photos'], ['turn photos into pdf', 'photos into pdf', 'compress many photos']],
   [['Filter > Touch Up Portrait'], ['remove face shine', 'less face shine', 'fix dark circles']],
   [['Image > Clean Up a Page'], [
-    'clean up receipt', 'clean receipt', 'whiten paper background', 'scan whiteboard', 'scan whiteboard notes', 'whiteboard notes',
+    'clean up receipt', 'clean receipt', 'whiten paper background', 'make page white', 'make this page white', 'scan', 'scan whiteboard', 'scan whiteboard notes', 'whiteboard notes',
+  ]],
+  [['Edit > Hide Private Details'], [
+    'cover text', 'cover names', 'hide names', 'hide the names', 'hide phone number',
+  ]],
+  [['File > Replace Contents'], [
+    'replace picture', 'swap picture', 'swap photo', 'change picture',
+  ]],
+  [['File > Print'], [
+    'two pages', 'a4 pdf', 'export a4 pdf', 'print two pages',
   ]],
   [['Image > Restore Old Photo'], ['fix faded family picture', 'faded family picture', 'faded family photo', 'repair old print', 'bring back old snapshot', 'old snapshot']],
   [['Image > Sky'], ['fix dull gray sky', 'make sky dramatic', 'sky dramatic', 'golden hour sky']],
   [['Layer > Add from Another Photo'], ['from another picture', 'another picture', 'put object from another picture', 'add person from another photo', 'composite into photo', 'bring someone in and match lighting']],
-  [['Layer > Turn into Shapes'], ['turn signature into vector', 'signature into vector', 'trace drawing to svg']],
+  [['Layer > Turn into Shapes'], ['turn signature into vector', 'signature into vector', 'trace drawing to svg', 'extract drawing']],
   [['Looks > Browse Looks'], ['make a look from photos', 'look from photos', 'match mood from photos', 'copy look from photos', 'match style from photos']],
   [['Image > Same in Another Size'], ['postcard', 'make postcard', 'postcard size', 'collage size', 'resize collage', 'collage in another size']],
 ];
@@ -207,7 +216,7 @@ const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^put (?:it|this|that|(?:the|a|an|this|that|my) [\p{L}-]+) (?:elsewhere|somewhere else)\b/u, 'editor.edit.move-a-thing'],
   [/^(?:change|replace|edit|fix) (?:the |a |an )?(?:words?|typo|sign|label|price tag|text(?! (?:colou?r|size|font|layer|style|alignment|weight|spacing|opacity)\b))\b/u, 'editor.edit.change-words-in-photo'],
   [/^(?:relight(?: (?:the |this |my )?(?:face|portrait|photo|image|picture|subject))?|fill light\b|(?:put|add) (?:a )?(?:lamp|light) (?:on|to|in) (?:the )?(?:left|right|dark|corner|face))/u, 'editor.image.add-light'],
-  [/^(?:(?:clean up|whiten|scan) (?:a |the |this |my )?(?:receipt|page|photographed page|paper|whiteboard|document)|flatten (?:a |the |this |my )?(?:receipt|page|photographed page|paper))\b/u, 'editor.image.clean-up-page'],
+  [/^(?:(?:clean up|whiten|scan) (?:a |the |this |my )?(?:receipt|page|photographed page|paper|whiteboard|document)|flatten (?:a |the |this |my )?(?:receipt|page|photographed page|paper)|(?:make|turn) (?:the |this |my )?(?:page|paper|document|worksheet) white)\b/u, 'editor.image.clean-up-page'],
   [/^(?:restore|repair|fix|bring back) (?:an? |the |this |my )?(?:old|faded) (?:photo|picture|print|snapshot|family)\b/u, 'editor.image.restore-old-photo'],
   [/^(?:(?:add|put|bring|place|insert) .*\bfrom another (?:photo|picture|image)\b|composite into\b|bring someone in\b)/u, 'editor.layer.add-from-another-photo'],
   [/^(?:(?:turn|convert|trace) (?:(?:the|a|an|this|my) )?(?:[\p{L}-]+ )?(?:into|to) (?:vector|svg|shapes)|(?:vectori[sz]e|image trace)\b)/u, 'editor.layer.turn-into-shapes'],
@@ -215,7 +224,7 @@ const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(?:(?:(?:add|make|create|generate|put|insert) (?:a |an )?)?(?:wifi |wi-fi )?(?:qr ?code|qr|bar ?code))$/u, 'editor.layer.add-qr-code'],
   [/^(?:(?:(?:make|create|join|merge|build) (?:a |into a )?)?(?:panorama|photomerge|wide panorama)|stitch (?:photos|pictures|images)|join wide(?: photos| pictures| images)?)$/u, 'editor.file.join-panorama'],
   [/^(?:(?:combine|merge) (?:the |these |my )?group (?:photos?|shots?)|(?:fix |open )?(?:blinking|closed eyes)(?: in (?:a |the |this |my )?group (?:photo|shot))?|swap face(?: from another shot)?|everyone smiling|combine group|merge group|group photo)$/u, 'editor.edit.combine-group-photos'],
-  [/^(?:(?:blur|hide|censor|pixelate|redact|cover|anonymize) (?:the |a |all |my )?(?:licen[cs]e plate|number plate|plate|faces?|address|private (?:details|info|data))|(?:hide|censor) private (?:details|info)|redact\b)/u, 'editor.edit.hide-private-details'],
+  [/^(?:(?:blur|hide|censor|pixelate|redact|cover|anonymize|black out) (?:the |a |all |my )?(?:licen[cs]e plate|number plate|plate|faces?|names?|phone numbers?|address|private (?:details|info|data))|(?:hide|censor) private (?:details|info)|redact\b)/u, 'editor.edit.hide-private-details'],
   [/^(?:(?:fix|remove|reduce) (?:dark circles|under[- ]?eye bags?|eye bags?|face shine|shiny (?:skin|face))|(?:retouch|touch up) (?:the |this |my )?(?:portrait|face)|look less tired)$/u, 'editor.filter.touch-up-portrait'],
   [/^(?:choose by eye|show variations|compare (?:versions|lighter or darker)|which looks better|warmer or cooler versions|let me pick which looks better)$/u, 'editor.image.choose-by-eye'],
   [/^(?:(?:batch )?convert (?:photos|images|pictures)|heic to jp(?:g|eg)|compress many photos|(?:turn|convert) photos (?:into|to) pdf|photos to pdf)$/u, 'editor.file.convert-photos'],

@@ -132,7 +132,7 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
       }
       return created;
     },
-    readPhotos: async (photos, signal) => (await import('@/ui/canvas/photoVersionPictures')).photosAsFiles(portsRef.current.otherPhotoPorts, photos, signal),
+    readPhotos: async (photos, signal, options) => (await import('@/ui/canvas/photoVersionPictures')).photosAsFiles(portsRef.current.otherPhotoPorts, photos, signal, options),
     readPicture: async (layer, edge) => {
       const { w, h } = layerSourceSize(layer);
       const scale = Math.min(1, edge / Math.max(w, h));

@@ -10,6 +10,7 @@ export const PRINT_COPY = {
   cancel: 'Cancel',
   photos: 'Photos',
   thisPhoto: 'This photo',
+  openTabs: (count: number) => `Open tabs (${count.toString()})`,
   chosenPhotos: (count: number) => `Chosen (${count.toString()})`,
   projectPhotos: (count: number) => `Project (${count.toString()})`,
   layout: 'Layout',

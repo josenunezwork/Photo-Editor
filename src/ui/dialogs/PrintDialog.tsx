@@ -25,7 +25,7 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 import { PRINT_COPY as COPY } from './printCopy';
-import { dataUrlToBlob, loadProjectPreviewBlobs, projectRefsToPrintItems, resolvePrintableProjectContext, resolveProjectPhotoBlob, type OpenProjectLinkRef } from './printProjectPhotos';
+import { dataUrlToBlob, loadProjectPreviewBlobs, openTabPrintEntries, projectRefsToPrintItems, resolveOpenTabPhotoBlob, resolvePrintableProjectContext, resolveProjectPhotoBlob, type OpenProjectLinkRef } from './printProjectPhotos';
 import { PrintSheetPortal } from './PrintSheetPortal';
 import { PrintSheetStage } from './PrintSheetStage';
 import { useDialogVisit } from './useDialogVisit';
@@ -34,7 +34,7 @@ const PREVIEW_MAX_EDGE = 1200;
 const PROGRESS_DELAY_MS = 1000;
 /** Exact size that keeps the photo's own shape: typing one side sets the other, so nothing is cropped. */
 const PHOTO_SHAPE = 'photo-shape';
-type PrintSourceChoice = 'current' | 'chosen' | 'project';
+type PrintSourceChoice = 'current' | 'open' | 'chosen' | 'project';
 type PrintBusyKind = 'idle' | 'print' | 'pdf';
 
 function replaceUrls(store: Set<string>, blobs: Readonly<Record<string, Blob>>): Record<string, string> {
@@ -95,6 +95,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
   const doc = useEditorStore((s) => s.document);
   const hubOpen = useEditorStore((s) => s.hubOpen);
   const projectCtx = useMemo(() => resolvePrintableProjectContext(openProjectLink), [openProjectLink]);
+  const openTabs = useMemo(() => openTabPrintEntries(), []);
   const linkedRefId = actions && doc ? (projectCtx?.openDocRefId ?? null) : null;
 
   const initialSource: PrintSourceChoice = !doc || hubOpen
@@ -105,11 +106,12 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
   const activePhotos = useMemo(() => {
     const withLive = (items: ReturnType<typeof projectRefsToPrintItems>) =>
       doc && linkedRefId ? items.map((i) => (i.id === linkedRefId ? { id: i.id, name: doc.name, widthPx: doc.width, heightPx: doc.height } : i)) : items;
+    if (sourceChoice === 'open' && openTabs.length > 1) return openTabs.map((entry) => entry.item);
     if (sourceChoice === 'chosen' && projectCtx?.chosenRefs.length) return withLive(projectRefsToPrintItems(projectCtx.chosenRefs));
     if (sourceChoice === 'project' && projectCtx?.allRefs.length) return withLive(projectRefsToPrintItems(projectCtx.allRefs));
     if (doc) return [{ id: doc.id, name: doc.name, widthPx: doc.width, heightPx: doc.height }];
     return projectCtx?.allRefs.length ? withLive(projectRefsToPrintItems(projectCtx.allRefs)) : [{ id: 'empty', name: 'Photo', widthPx: 1, heightPx: 1 }];
-  }, [doc, linkedRefId, projectCtx, sourceChoice]);
+  }, [doc, linkedRefId, openTabs, projectCtx, sourceChoice]);
 
   const primary = activePhotos[0]!, isMulti = activePhotos.length > 1;
   const photoShape = Math.max(0.05, primary.widthPx / Math.max(1, primary.heightPx));
@@ -179,6 +181,15 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
   }, []);
 
   useEffect(() => {
+    const nextTabUrls: Record<string, string> = {}, nextTabBlobs: Record<string, Blob> = {};
+    for (const tab of openTabs) {
+      if (tab.documentId === doc?.id || !tab.preview) continue;
+      nextTabUrls[tab.documentId] = tab.preview;
+      const blob = tab.preview.startsWith('data:') ? dataUrlToBlob(tab.preview) : null;
+      if (blob) nextTabBlobs[tab.documentId] = blob;
+    }
+    if (Object.keys(nextTabUrls).length > 0) setBaseUrls((p) => ({ ...nextTabUrls, ...p }));
+    if (Object.keys(nextTabBlobs).length > 0) setBaseBlobs((p) => ({ ...nextTabBlobs, ...p }));
     if (!actions || !doc) return undefined;
     let active = true;
     void actions.snapshotComposite({ maxEdge: PREVIEW_MAX_EDGE, scope: 'document' }).then((snap) => {
@@ -189,7 +200,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
       if (blob) setBaseBlobs((p) => ({ ...p, [doc.id]: blob, ...(linkedRefId ? { [linkedRefId]: blob } : {}) }));
     }, () => undefined);
     return () => { active = false; };
-  }, [actions, doc, linkedRefId]);
+  }, [actions, doc, linkedRefId, openTabs]);
 
   const contactGrid = CONTACT_SHEET_PRESETS.find((p) => p.id === contactPresetId) ?? CONTACT_SHEET_PRESETS[3]!;
   const effectiveArr: PrintArrangement = arrangement === 'copies' && isMulti ? 'pack' : arrangement === 'pack' && !isMulti ? 'copies' : arrangement;
@@ -202,7 +213,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
     exactWidthMm: draftW ?? (keepsShape && draftH !== null ? draftH * photoShape : exactWidthMm),
     exactHeightMm: draftH ?? (keepsShape && draftW !== null ? draftW / photoShape : exactH), copies,
     contactCols: contactGrid.cols, contactRows: contactGrid.rows, contactShowNames,
-    projectTitle: sourceChoice !== 'current' ? projectCtx?.project.name : undefined,
+    projectTitle: sourceChoice !== 'current' && sourceChoice !== 'open' ? projectCtx?.project.name : undefined,
     bleed: effectiveBleed, cutMarks: cutMarks && effectiveArr !== 'contact',
     displayUnit: mode === 'exact' ? unit : sheetUnit(sheet, unit), cropOffsets,
   }), [activePhotos, contactGrid.cols, contactGrid.rows, contactShowNames, copies, cropOffsets, customSheetMm, cutMarks, draftH, draftW, effectiveArr, effectiveBleed, exactH, exactWidthMm, fitMarginMm, keepsShape, mode, orientation, orientationPinned, photoShape, printerMarginMm, projectCtx?.project.name, sheet, sourceChoice, unit]);
@@ -210,6 +221,35 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
   const safePage = Math.max(0, Math.min(plan.pages.length - 1, pageIndex));
   const currentPage = plan.pages[safePage];
   const visiblePhotoKey = currentPage ? [...new Set(currentPage.cells.map((c) => c.photoId))].join('\0') : '';
+
+  useEffect(() => {
+    if (sourceChoice !== 'open' || !visiblePhotoKey || !actions) return undefined;
+    const ids = visiblePhotoKey.split('\0').filter(Boolean);
+    const missing = ids
+      .filter((id) => id !== doc?.id && !resolvedRef.current.has(id) && !inFlightRef.current.has(id))
+      .map((id) => openTabs.find((tab) => tab.documentId === id && !tab.preview))
+      .filter((tab): tab is NonNullable<typeof tab> => Boolean(tab));
+    if (missing.length === 0) return undefined;
+    const controller = new AbortController(), inFlight = inFlightRef.current;
+    for (const tab of missing) inFlight.add(tab.documentId);
+    void (async () => {
+      for (const tab of missing) {
+        if (controller.signal.aborted) break;
+        const blob = await resolveOpenTabPhotoBlob(tab.tabId, actions, { maxEdge: PREVIEW_MAX_EDGE, format: 'jpeg', quality: 0.88, signal: controller.signal }).catch(() => null);
+        if (controller.signal.aborted) break;
+        resolvedRef.current.add(tab.documentId);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          managedUrlsRef.current.add(url);
+          setBaseUrls((p) => ({ ...p, [tab.documentId]: url }));
+          setBaseBlobs((p) => ({ ...p, [tab.documentId]: blob }));
+        } else {
+          setUnavailableIds((p) => new Set([...p, tab.documentId]));
+        }
+      }
+    })().finally(() => { for (const tab of missing) inFlight.delete(tab.documentId); });
+    return () => { controller.abort(); for (const tab of missing) inFlight.delete(tab.documentId); };
+  }, [actions, doc?.id, openTabs, sourceChoice, visiblePhotoKey]);
 
   useEffect(() => {
     if (!visiblePhotoKey || !projectCtx) return undefined;
@@ -302,6 +342,14 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
           if (controller.signal.aborted) return;
           if (!captured) throw new Error(out.reason?.trim() || COPY.prepareFailed);
           sources.push({ photoId, blob: (captured as { readonly blob: Blob }).blob });
+        } else if (sourceChoice === 'open') {
+          const tab = openTabs.find((entry) => entry.documentId === photoId);
+          if (!tab) throw new Error(COPY.prepareFailed);
+          const { width, height } = printLiveDocExportSize(tab.item.widthPx, tab.item.heightPx, plan.pages.flatMap((p) => p.cells).filter((c) => c.photoId === photoId));
+          const blob = await resolveOpenTabPhotoBlob(tab.tabId, actions, { maxEdge: Math.max(width, height), format: 'jpeg', quality: 0.98, signal: controller.signal });
+          if (controller.signal.aborted) return;
+          if (!blob) throw new Error(`Could not read ${tab.item.name} from this tab.`);
+          sources.push({ photoId, blob });
         } else {
           const ref = projectCtx?.allRefs.find((r) => r.id === photoId);
           if (!ref) throw new Error(COPY.prepareFailed);
@@ -314,7 +362,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
       if (kind === 'pdf') {
         const reply = await runPrintWorker({ kind: 'build-pdf', plan, sources, shadowLift, paperStock, jpegQuality: 0.95 }, 'pdf-ready', controller.signal, onProgress);
         if (controller.signal.aborted || !reply) return;
-        const base = sanitizeFileName(stripExportExtension((sourceChoice !== 'current' && projectCtx ? projectCtx.project.name : primary.name).trim())) || 'print';
+        const base = sanitizeFileName(stripExportExtension((sourceChoice !== 'current' && sourceChoice !== 'open' && projectCtx ? projectCtx.project.name : primary.name).trim())) || 'print';
         const fileName = `${base}${effectiveArr === 'contact' ? '-contact-sheet' : effectiveBleed ? '-print-bleed' : '-print'}.pdf`;
         downloadBlob(new Blob([new Uint8Array(reply.bytes)], { type: 'application/pdf' }), fileName);
         onStatusMessage(COPY.pdfSaved(fileName));
@@ -330,7 +378,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
     } finally {
       stop();
     }
-  }, [actions, cancelPrepareRef, currentSig, doc, effectiveArr, effectiveBleed, linkedRefId, onBusyChange, onStatusMessage, paperStock, plan, prepared, primary.name, printReady, projectCtx, shadowLift, sourceChoice, triggerBrowserPrint]);
+  }, [actions, cancelPrepareRef, currentSig, doc, effectiveArr, effectiveBleed, linkedRefId, onBusyChange, onStatusMessage, openTabs, paperStock, plan, prepared, primary.name, printReady, projectCtx, shadowLift, sourceChoice, triggerBrowserPrint]);
 
   useEffect(() => { triggerPdfRef.current = () => { void runJob('pdf'); }; return () => { triggerPdfRef.current = null; }; }, [runJob, triggerPdfRef]);
 
@@ -345,10 +393,17 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
   const hasCropShift = Object.values(cropOffsets).some((o) => Math.abs(o.x) > 0.005 || Math.abs(o.y) > 0.005);
   const sourceOptions = [
     ...(doc ? [{ label: COPY.thisPhoto, value: 'current' as const }] : []),
+    ...(openTabs.length > 1 ? [{ label: COPY.openTabs(openTabs.length), value: 'open' as const }] : []),
     ...(projectCtx?.chosenRefs.length ? [{ label: COPY.chosenPhotos(projectCtx.chosenRefs.length), value: 'chosen' as const }] : []),
     ...(projectCtx?.allRefs.length && projectCtx.allRefs.length !== projectCtx.chosenRefs.length ? [{ label: COPY.projectPhotos(projectCtx.allRefs.length), value: 'project' as const }] : []),
   ];
 
+  const handleSourceChange = useCallback((v: string) => {
+    if (v !== 'current' && v !== 'open' && v !== 'chosen' && v !== 'project') return;
+    setSourceChoice(v); setPageIndex(0);
+    if (v !== 'current' && v !== 'open' && arrangement === 'single') setArrangement('pack');
+    if (v !== 'current' && copies === 'fill-sheet') setCopies(4);
+  }, [arrangement, copies]);
   const handleCropOffsetChange = useCallback((id: string, next: PrintCropOffset) => setCropOffsets((p) => ({ ...p, [id]: next })), []);
 
   return (
@@ -411,13 +466,11 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
           {sourceOptions.length > 1 ? (
             <div className="flex flex-col gap-1.5">
               <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.photos}</div>
-              <ToggleGroup coarse="floor" items={sourceOptions} label={COPY.photos} onValueChange={(v) => {
-                if (v === 'current' || v === 'chosen' || v === 'project') {
-                  setSourceChoice(v); setPageIndex(0);
-                  if (v !== 'current' && arrangement === 'single') setArrangement('pack');
-                  if (v !== 'current' && copies === 'fill-sheet') setCopies(4);
-                }
-              }} value={sourceChoice} />
+              {sourceOptions.length > 2 ? (
+                <Select label={COPY.photos} onChange={handleSourceChange} options={sourceOptions} value={sourceChoice} />
+              ) : (
+                <ToggleGroup coarse="floor" items={sourceOptions} label={COPY.photos} onValueChange={handleSourceChange} value={sourceChoice} />
+              )}
             </div>
           ) : null}
 

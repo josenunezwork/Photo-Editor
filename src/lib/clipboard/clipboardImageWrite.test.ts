@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { ImageCopyRefusal, imageCopyInProgress, writeImageToClipboard, type PreparedImageCopy } from './clipboardImageWrite';
+import { clearLastCopiedImage, ImageCopyRefusal, imageCopyInProgress, lastCopiedImage, writeImageToClipboard, type PreparedImageCopy } from './clipboardImageWrite';
 import { lastCopiedRegion, rememberCopiedRegion } from './pastePlacement';
 
 function deferred<T>() {
@@ -19,6 +19,7 @@ const copyOf = (text: string): PreparedImageCopy => ({ blob: png(text), region: 
 beforeEach(() => {
   held.length = 0;
   write.mockClear();
+  clearLastCopiedImage();
   rememberCopiedRegion(null);
   vi.stubGlobal('navigator', { clipboard: { write } });
   vi.stubGlobal('ClipboardItem', class { constructor(readonly items: Record<string, Promise<Blob>>) {} });
@@ -36,6 +37,7 @@ it('starts the write inside the press, before the picture is ready', async () =>
   expect(lastCopiedRegion()).toBe(region);
   await imageCopyInProgress();
   expect(imageCopyInProgress()).toBeNull();
+  expect(await lastCopiedImage()?.text()).toBe('a');
 });
 
 it('leaves the later copy on the clipboard when the earlier one is slower', async () => {
@@ -73,6 +75,7 @@ it('keeps what goes with a copy until the next one, and drops it when the clipbo
   write.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
   await expect(writeImageToClipboard(keeping('refused'))).rejects.toThrow('blocked');
   expect(seen).toEqual(['layers taken', 'refused dropped']);
+  expect(await lastCopiedImage()?.text()).toBe('layers');
   await writeImageToClipboard(Promise.resolve(copyOf('merged')));
   expect(seen).toEqual(['layers taken', 'refused dropped', 'layers dropped']);
 });

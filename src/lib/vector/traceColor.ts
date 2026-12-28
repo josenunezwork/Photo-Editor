@@ -1300,12 +1300,14 @@ export function quantizeWorkingImage(
 
     let minShare = 0.35;
     let totalVotes = borderOpaque;
+    let rimSeeds: readonly number[] | null = null;
     if (borderTotal > 0 && borderOpaque / borderTotal < 0.30) {
       // Canvas border is mostly transparent: vote along the outer opaque rim instead.
       borderVotes.fill(0);
       totalVotes = 0;
       minShare = 0.75;
       const { rim } = collectOpaqueRimIndices(alpha, width, height);
+      rimSeeds = rim;
       for (const idx of rim) {
         const lbl = rawLabels[idx]!;
         if (lbl >= 0) {
@@ -1326,20 +1328,63 @@ export function quantizeWorkingImage(
     if (bestBg >= 0 && totalVotes > 0 && bestVotes / totalVotes >= minShare) {
       omittedBgIndex = bestBg;
       omittedBgLinear = finalLinear[bestBg]!;
-      for (let i = 0; i < n; i += 1) {
-        if (rawLabels[i] === omittedBgIndex) rawLabels[i] = -1;
+      if (options.preset === 'print') {
+        // Print mode (illustrations/drawings): remove only background pixels connected to the outer border/rim so
+        // enclosed interior shapes of the same color (white eyes, bellies, highlights) stay intact.
+        const queue = new Int32Array(n);
+        let head = 0;
+        let tail = 0;
+        const pushSeed = (idx: number) => {
+          if (rawLabels[idx] === omittedBgIndex) {
+            rawLabels[idx] = -1;
+            queue[tail] = idx;
+            tail += 1;
+          }
+        };
+        if (rimSeeds) {
+          for (const idx of rimSeeds) pushSeed(idx);
+        } else {
+          for (let x = 0; x < width; x += 1) {
+            pushSeed(x);
+            pushSeed((height - 1) * width + x);
+          }
+          for (let y = 1; y < height - 1; y += 1) {
+            pushSeed(y * width);
+            pushSeed(y * width + width - 1);
+          }
+        }
+        while (head < tail) {
+          const cur = queue[head]!;
+          head += 1;
+          const x = cur % width;
+          const y = (cur - x) / width;
+          if (x > 0) pushSeed(cur - 1);
+          if (x + 1 < width) pushSeed(cur + 1);
+          if (y > 0) pushSeed(cur - width);
+          if (y + 1 < height) pushSeed(cur + width);
+        }
+      } else {
+        // Logo mode: remove the background color globally so enclosed counters (O, A, B, rings) stay transparent.
+        for (let i = 0; i < n; i += 1) {
+          if (rawLabels[i] === omittedBgIndex) rawLabels[i] = -1;
+        }
       }
     }
   }
 
-  // Never emit more color layers than the user asked for: if an extra background slot was reserved and no uniform border
-  // cluster was omitted, merge the closest pairs in OKLab.
+  // Never emit more color layers than the user asked for: count the clusters still active after background omission
+  // and merge the closest pairs in OKLab whenever more than `most` survive.
   const most = wantForeground + (keptGround ? 1 : 0);
-  if (omittedBgIndex < 0 && kFinal > most) {
-    const active = new Set<number>();
-    for (let k = 0; k < kFinal; k += 1) {
-      if (allCount[k]! > 0) active.add(k);
-    }
+  const remainingCount = new Int32Array(kFinal);
+  for (let i = 0; i < n; i += 1) {
+    const lbl = rawLabels[i]!;
+    if (lbl >= 0) remainingCount[lbl] = remainingCount[lbl]! + 1;
+  }
+  const active = new Set<number>();
+  for (let k = 0; k < kFinal; k += 1) {
+    if (remainingCount[k]! > 0) active.add(k);
+  }
+  if (active.size > most) {
     const okColors = finalLinear.map((lin) => linearRgbToOklab(lin.r, lin.g, lin.b));
     const mergeMap = new Int32Array(kFinal);
     for (let k = 0; k < kFinal; k += 1) mergeMap[k] = k;
@@ -1363,10 +1408,10 @@ export function quantizeWorkingImage(
           }
         }
       }
-      const keep = allCount[bestU]! >= allCount[bestV]! ? bestU : bestV;
+      const keep = remainingCount[bestU]! >= remainingCount[bestV]! ? bestU : bestV;
       const drop = keep === bestU ? bestV : bestU;
-      const wKeep = allCount[keep]!;
-      const wDrop = allCount[drop]!;
+      const wKeep = remainingCount[keep]!;
+      const wDrop = remainingCount[drop]!;
       const wTot = wKeep + wDrop;
       finalLinear[keep] = {
         r: (finalLinear[keep]!.r * wKeep + finalLinear[drop]!.r * wDrop) / wTot,
@@ -1374,8 +1419,8 @@ export function quantizeWorkingImage(
         b: (finalLinear[keep]!.b * wKeep + finalLinear[drop]!.b * wDrop) / wTot,
       };
       okColors[keep] = linearRgbToOklab(finalLinear[keep]!.r, finalLinear[keep]!.g, finalLinear[keep]!.b);
-      allCount[keep] = wTot;
-      allCount[drop] = 0;
+      remainingCount[keep] = wTot;
+      remainingCount[drop] = 0;
       active.delete(drop);
       for (let k = 0; k < kFinal; k += 1) {
         if (mergeMap[k] === drop) mergeMap[k] = keep;
