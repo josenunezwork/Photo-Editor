@@ -1512,7 +1512,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...[
     'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'deliveryStep.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
-    'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'catalogueKeepAllReady.ts',
+    'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'findPassingSamples.ts', 'catalogueKeepAllReady.ts',
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
     // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
     'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
@@ -2930,6 +2930,9 @@ export default defineConfig(({ command }) => {
           if (pinnedChunk !== undefined) return pinnedChunk;
           // The generated helper depends on the core preload guard and has no source map of its own.
           if (id === '\0vite/preload-helper.js') return 'worker-codec-core';
+          // The manual's pages, read as text by `manualPages.ts`. Not a source pin, those name files below src/; on their own
+          // they join a file of the offline install, 80 kB that nothing there can open.
+          if (id.includes('/docs/manual/')) return 'menu-rare-manual';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.
