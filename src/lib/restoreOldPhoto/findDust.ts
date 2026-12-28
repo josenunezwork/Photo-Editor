@@ -16,6 +16,8 @@ const GAP = 2;
 const PLAIN = { ground: 16, lightest: 5, changes: 1.2 } as const;
 /** From this logarithm of its odds on a mark is cleaned: on a dusty print about five small things of the photo with some thirty marks. */
 const SURE = 1;
+/** A light mark of so many pixels with a rim this soft glows: it is a lamp in the photo. It costs one of a hundred marks of dust. */
+const GLOW = { size: 14, steep: 0.8 } as const;
 
 /** `crowd` is how many marks of its kind lie around it: leaves, stitches and lights come in crowds. */
 interface DustLook {
@@ -40,6 +42,7 @@ const middleOf = (values: readonly number[]): number => values.slice().sort((a, 
 export function findDust(look: RestoreImage, up: number): SpeckFind[] {
   const marks = [...marksOf(look, false), ...marksOf(look, true)], near = Math.max(look.width, look.height) / 25;
   return marks.filter((mark) => {
+    if (!mark.look.isDark && mark.look.size >= GLOW.size && mark.look.steep < GLOW.steep) return false;
     const crowd = marks.filter((other) => other !== mark && other.look.isDark === mark.look.isDark && Math.hypot(other.x - mark.x, other.y - mark.y) < near && other.look.contrast > 0.5 * mark.look.contrast && other.look.size < 4 * mark.look.size).length;
     return oddsOf({ ...mark.look, crowd }) >= SURE;
   }).map((mark) => onPage(mark, look.width, up));
