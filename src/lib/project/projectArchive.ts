@@ -250,19 +250,59 @@ export async function buildPreparedProjectArchive(
   return finishProjectArchive(writer, project, documents, excluded);
 }
 
-function finishProjectArchive(
-  writer: StreamingZipWriter,
+/** The manifest as it will be read back: opening reads it under its own cap and strict shape, so both are checked before a file exists. */
+function checkedProjectArchiveManifest(
   project: ProjectArchiveManifest['project'],
   documents: ProjectArchiveDocumentEntry[],
   excluded: ProjectArchiveExclusion[],
-): BuiltProjectArchive {
+): { manifest: ProjectArchiveManifest; bytes: Uint8Array } {
   const manifest = { format: ARCHIVE_FORMAT, version: ARCHIVE_VERSION, detailsVersion: PROJECT_ARCHIVE_DETAILS_VERSION, project, documents, excluded } satisfies ProjectArchiveManifest;
   const bytes = strToU8(JSON.stringify(manifest));
   // Opening reads the manifest under its own cap and strict shape, so both are checked here before the file exists.
   if (bytes.byteLength > MAX_MANIFEST_BYTES) {
     throw new ArchiveLimitError({ actual: bytes.byteLength, code: 'entry-expanded-limit', entryName: MANIFEST_PATH, label: ARCHIVE_LABEL, limit: MAX_MANIFEST_BYTES });
   }
-  parseManifest(JSON.parse(strFromU8(bytes)));
+  parseProjectArchiveManifest(JSON.parse(strFromU8(bytes)));
+  return { manifest, bytes };
+}
+
+/** A project's own details as a full backup holds them. */
+function projectForArchive(project: LibraryProject, fullBackup: BuildProjectArchiveOptions['fullBackup']): ProjectArchiveManifest['project'] {
+  return {
+    name: project.name,
+    ...(project.notes !== undefined ? { notes: project.notes } : {}),
+    ...(project.colorTag !== undefined ? { colorTag: project.colorTag } : {}),
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+    ...(fullBackup ? projectDetailsForArchive(project, fullBackup) : {}),
+    ...(fullBackup?.looksLeftOut ? { looksLeftOut: true } : {}),
+  };
+}
+
+/** Where a photo's bytes go inside an archive, or beside a manifest that lies in a folder (`safetyCopies/`). */
+export function projectArchiveEntryPath(refId: string, sourceKind: ProjectArchiveSourceKind, fileName: string): string {
+  return sourceKind === 'snapshot' ? `documents/${refId}.gimpshop` : `files/${refId}/${sanitizePathSegment(fileName)}`;
+}
+
+/** The manifest of a full backup whose photos are stored outside a ZIP, checked as strictly as one inside. */
+export function fullBackupManifest(
+  project: LibraryProject,
+  photos: readonly { ref: LibraryDocumentRef; sourceKind: ProjectArchiveSourceKind; entry: string }[],
+  excluded: ProjectArchiveExclusion[],
+  details: NonNullable<BuildProjectArchiveOptions['fullBackup']>,
+): ProjectArchiveManifest {
+  assertProjectArchiveDocumentCount(photos.length);
+  const documents = photos.map(({ ref, sourceKind, entry }) => ({ ...documentEntry(ref, sourceKind, entry), ...documentDetailsForArchive(ref) }));
+  return checkedProjectArchiveManifest(projectForArchive(project, details), documents, excluded).manifest;
+}
+
+function finishProjectArchive(
+  writer: StreamingZipWriter,
+  project: ProjectArchiveManifest['project'],
+  documents: ProjectArchiveDocumentEntry[],
+  excluded: ProjectArchiveExclusion[],
+): BuiltProjectArchive {
+  const { manifest, bytes } = checkedProjectArchiveManifest(project, documents, excluded);
   writer.add(MANIFEST_PATH, { bytes, deflate: true });
   return { archive: writer.finish(PROJECT_ARCHIVE_MIME), manifest };
 }
@@ -351,7 +391,7 @@ export async function buildProjectArchiveWithManifest(
           continue;
         }
 
-        const entry = `files/${ref.id}/${sanitizePathSegment(file.name)}`;
+        const entry = projectArchiveEntryPath(ref.id, 'handle', file.name);
         addDocument(ref, storedThumbnail, 'handle', entry, new Uint8Array(await file.arrayBuffer()));
       } else {
         excluded.push({ title: ref.title, reason: placeholderReason(ref.source.reason) });
@@ -371,15 +411,7 @@ export async function buildProjectArchiveWithManifest(
     excluded.push({ title: photo.title?.slice(0, 256) ?? 'Untitled photo', reason: UNREADABLE_PHOTO_REASON });
   }
   options.onProgress?.(project.documents.length, project.documents.length);
-  return finishProjectArchive(writer, {
-    name: project.name,
-    ...(project.notes !== undefined ? { notes: project.notes } : {}),
-    ...(project.colorTag !== undefined ? { colorTag: project.colorTag } : {}),
-    createdAt: project.createdAt,
-    updatedAt: project.updatedAt,
-    ...(options.fullBackup ? projectDetailsForArchive(project, options.fullBackup) : {}),
-    ...(options.fullBackup?.looksLeftOut ? { looksLeftOut: true } : {}),
-  }, documents, excluded);
+  return finishProjectArchive(writer, projectForArchive(project, options.fullBackup), documents, excluded);
 }
 
 /** Whether the project or a photo has something stored that no rule lets into a backup and the person should hear about. */
@@ -427,7 +459,7 @@ export async function openProjectArchive(
   } catch {
     throw new Error('This project archive has a damaged manifest.json.');
   }
-  return { ...parseManifest(parsed), readEntry: reader.read };
+  return { ...parseProjectArchiveManifest(parsed), readEntry: reader.read };
 }
 
 /** Injected side effects for {@link importProjectArchive} (store + persistence seams). */
@@ -802,7 +834,8 @@ function messageOf(error: unknown): string {
 // Strict manifest validation (unknown-narrowing, no `any`).
 // ---------------------------------------------------------------------------
 
-function parseManifest(value: unknown): { manifest: ProjectArchiveManifest; unread: ProjectArchiveUnread } {
+/** Reads a manifest strictly, wherever it was stored. */
+export function parseProjectArchiveManifest(value: unknown): { manifest: ProjectArchiveManifest; unread: ProjectArchiveUnread } {
   if (!isRecord(value)) {
     throw new Error('This project archive has an invalid manifest.');
   }
