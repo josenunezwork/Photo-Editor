@@ -40,3 +40,13 @@ export function withoutPraiseV1(pieces: readonly string[]): readonly string[] {
   const asked = pieces.filter(piece => !PRAISE.test(piece.replace(/[’‘]/gu, "'")));
   return asked.length > 0 && asked.length < pieces.length ? asked : pieces;
 }
+
+const TONE_COMPARATIVE = '(?:brighter|lighter|darker|warmer|cooler|colder)';
+const GENTLE_TONE_CHAIN = new RegExp(
+  '\\b(a (?:bit|little|touch|tad)|slightly)\\s+' + TONE_COMPARATIVE
+  + '(?:\\s+and\\s+' + TONE_COMPARATIVE + ')+(?=\\s*(?:$|[.!?,;\\n])|\\s+(?:and|then|but|plus|with)\\b)',
+  'giu',
+);
+/** "A bit warmer and brighter" is a bit of both. An amount of its own, another thing, or "then" starts its own step. */
+export const sayAmountOfEachV1 = (text: string): string => text.replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
+  phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));

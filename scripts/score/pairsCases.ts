@@ -12,7 +12,7 @@ export interface Case {
   readonly steps: readonly TrueStep[];
   /** Shares cut off on each side, and degrees turned. */
   readonly crop: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly turn: number } | null;
-  /** By its name in `pickOutlines.json`: the thing is taken away, or everything round it is replaced by a color or another photo. */
+  /** By its name in `pickLines.json`: the thing is taken away, or everything round it is replaced by a color or another photo. */
   readonly replaced: { readonly thing: string; readonly how: 'gone' | 'ground'; readonly by: string } | null;
 }
 

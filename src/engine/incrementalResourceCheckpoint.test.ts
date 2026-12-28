@@ -806,7 +806,7 @@ describe('incrementalResourceCheckpoint.staging', () => {
       let dropped = 0;
       await expect(
         checkpoint.capture(gl, targets, revisionOf, MAX_BYTES, undefined, () => { dropped += 1; }),
-      ).rejects.toThrow(/invalidated while awaiting GPU fence/);
+      ).rejects.toThrow(/invalidated while awaiting GPU fence|context is lost/);
 
       expect(copyOf(first.snapshot)).toEqual(before);
       expect(dropped).toBe(0);

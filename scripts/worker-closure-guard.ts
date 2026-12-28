@@ -183,11 +183,14 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/movingPictureEncode.worker': 20 * KB,
   // 2026-12-26: raised from 9 kB; it lines the shots up before it merges them (21.55 kB measured). It loads only when someone merges or lines up shots.
   // 2026-12-27: raised from 22 kB; Exposure Fusion keeps skies free of halos and Less Noise leaves shaken shots out (26.79 kB measured).
-  'worker-lazy/multiLayerMerge.worker': 28 * KB,
+  // 2026-12-27: raised from 28 kB; Focus Stack tells which shot is sharp where, also at crossing edges (33.54 kB measured on the joined build).
+  'worker-lazy/multiLayerMerge.worker': 34 * KB,
   // 2026-12-26: raised from 12 kB; Move a Thing takes the thing off its photo here instead of on the page (20.69 kB esbuild gzip-9).
   // 2026-12-26: raised from 22 kB; the edge of a thing between leaves, curls and fur is worked out here (23.00 kB measured).
   // 2026-12-27: 25 kB for a day, back to 24 kB; Move a Thing compares two looks of the finder and closes its holes here (23.62 kB measured on the joined build).
-  'worker-lazy/otherPhoto.worker': 24 * KB,
+  // 2026-12-27: raised from 24 kB; Move a Thing takes a photo with even ground apart into ground, shade and thing here (7.7 kB more by esbuild gzip-9).
+  // 2026-12-27: raised from 33 kB; a moved thing keeps its loose hair and its soft shadow (39.23 kB measured on the joined build). It loads with the first such move, never at the start.
+  'worker-lazy/otherPhoto.worker': 41 * KB,
   'worker-lazy/openRasterLooksDifferent.worker': 5 * KB,
   'worker-lazy/panorama.worker': 30 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast and surface-blur filters (~17.57 kB esbuild gzip-9).
@@ -220,7 +223,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: raised from 54 kB; the same worker now also mends torn edges, evens out folds and finds faint lines (54.6 kB measured).
   // 2026-12-27: raised from 56 kB; the finder of faint lines weighs several scratches together and mends their rims (56.51 kB measured).
   // 2026-12-27: raised from 58 kB; it evens out stains and folds of badly worn prints as well (62.78 kB measured). It loads only with that window.
-  'worker-lazy/restoreOldPhoto.worker': 64 * KB,
+  // 2026-12-27: raised from 64 kB; it follows long scratches across a face and cleans the dust beside them (72.44 kB measured on the joined build).
+  'worker-lazy/restoreOldPhoto.worker': 74 * KB,
   'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   // 2026-12-26: raised from 29 kB; it carries the round rims of plates and cups on as well (31.19 kB measured).

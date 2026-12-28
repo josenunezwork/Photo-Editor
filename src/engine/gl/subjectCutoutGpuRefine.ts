@@ -3,6 +3,7 @@ import { withCreativePartnerCaptureGlStateV1 } from './creativePartnerCaptureLea
 import { discardStaleGlErrors, glBatchClean } from './glErrorPolicy';
 import type { Texture } from './texture';
 import { waitGpuFenceAsync } from './waitGpuFence';
+import { rememberedParameter } from './rememberedGlState';
 
 const quadVertexShader = `#version 300 es
 void main() {
@@ -744,7 +745,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
         let packedTarget: ScratchFbo | null = null;
         const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
         const packFields = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_PIXELS, gl.PACK_SKIP_ROWS];
-        const previousPack = packFields.map(field => gl.getParameter(field) as number);
+        const previousPack = packFields.map(field => rememberedParameter(gl, field) as number);
 
         try {
           const rendered = renderPackedTarget(sourceTexture, seed, grid, radius);
@@ -804,7 +805,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
           let packedTarget: ScratchFbo | null = null;
           const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
           const packFields = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_PIXELS, gl.PACK_SKIP_ROWS];
-          const previousPack = packFields.map(field => gl.getParameter(field) as number);
+          const previousPack = packFields.map(field => rememberedParameter(gl, field) as number);
 
           try {
             const rendered = renderPackedTarget(sourceTexture, seed, grid, radius);

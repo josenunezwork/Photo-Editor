@@ -99,6 +99,17 @@ Hide Private Details covers only what it is sure of. Everything else it saw is i
 `not asked for`. Look at those places, and at the whole picture: it can miss some. What it hid cannot be brought back from an
 exported picture.
 
+### A folder, one photo at a time
+
+Open the photos you need, run the command on each, and save each one. Numbers of open photos are in `getStatus().openPhotos`.
+
+- **Like this one.** Open the photo before and after your edit first, then each other photo:
+  `editor.image.learn-from-pair` with `before: 1, after: 2` reads what light and color were changed and does the same to the photo
+  in front, as adjustments. It learns light and color only, not a crop or a repair. No model is asked.
+- **Straighten.** The editor does not measure how crooked a photo is. Read the angle off an edge that should be level or upright,
+  then `editor.image.rotate-by-angle` with `degrees` (above 0 turns clockwise) and `corners: 'crop'`. Look at the result: a thing that
+  stands near the border can lose a piece, and `'keep'` keeps all of it.
+
 ### More functions
 
 | For | Functions |

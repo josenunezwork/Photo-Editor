@@ -221,7 +221,6 @@ function createStoreHarness(photo: RgbaImage, options?: Readonly<{ selection?: D
       const bak = store.get(backupId);
       return !!now && !!bak && now.every((v, i) => v === bak[i]);
     },
-    prepareWholeLayerPixelsAsync: async () => false,
     installPreparedWholeLayerPixelsChecked: () => false,
   } as unknown as Compositor;
 

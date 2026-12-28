@@ -8,15 +8,23 @@ const SPOT_RAYS = 24, SPOT_STEPS = [0.22, 0.44, 0.62, 0.76, 0.88] as const;
 export const SPOTS = SPOT_RAYS * SPOT_STEPS.length;
 const RAY = 2 * Math.PI / OUTLINE_RAYS;
 
-/** The mean color of the brightest hundredth of the product, a little inside its rim. */
-function glintOf({ product, width, height }: PhotoPaper, data: Uint8Array): [number, number, number] {
-  const inside: { readonly at: number; readonly level: number }[] = [];
-  for (let y = 2; y < height - 2; y += 1) for (let x = 2; x < width - 2; x += 1) {
-    const i = y * width + x;
-    if (product[i] && product[i - 2] && product[i + 2] && product[i - 2 * width] && product[i + 2 * width]) inside.push({ at: i * 4, level: 0.2126 * data[i * 4]! + 0.7152 * data[i * 4 + 1]! + 0.0722 * data[i * 4 + 2]! });
-  }
+/**
+ * The mean color of the brightest hundredth of the product, a good way inside its rim: along the rim the outline takes a
+ * strip of paper along, which would pass for a white glint in the light of just that paper.
+ */
+export function glintOf({ product, width, height }: PhotoPaper, data: Uint8Array): [number, number, number] {
+  const steps = stepsInside(product, width, height), least = Math.max(3, steps.reduce((most, own) => Math.max(most, own), 0) / 4), inside: { readonly at: number; readonly level: number }[] = [];
+  for (let i = 0; i < steps.length; i += 1) if (steps[i]! >= least) inside.push({ at: i * 4, level: 0.2126 * data[i * 4]! + 0.7152 * data[i * 4 + 1]! + 0.0722 * data[i * 4 + 2]! });
   const bright = inside.sort((a, b) => b.level - a.level).slice(0, Math.max(5, Math.round(inside.length / 100)));
   return [0, 1, 2].map(c => bright.reduce((sum, { at }) => sum + data[at + c]!, 0) / Math.max(1, bright.length)) as [number, number, number];
+}
+
+/** How many steps each pixel of `mask` lies from the nearest one that is not in it. */
+function stepsInside(mask: Uint8Array, width: number, height: number): Int32Array {
+  const steps = Int32Array.from(mask, on => on ? width + height : 0);
+  for (let i = 0; i < steps.length; i += 1) if (steps[i]) steps[i] = Math.min(steps[i]!, i % width ? steps[i - 1]! + 1 : 1, i >= width ? steps[i - width]! + 1 : 1);
+  for (let i = steps.length - 1; i >= 0; i -= 1) if (steps[i]) steps[i] = Math.min(steps[i]!, i % width < width - 1 ? steps[i + 1]! + 1 : 1, i < steps.length - width ? steps[i + width]! + 1 : 1);
+  return steps;
 }
 
 /** Reads the product standing on the paper, or null when there is too little of it, or it runs out of the frame. */
@@ -51,7 +59,7 @@ export function readProduct(paper: PhotoPaper, data: Uint8Array): ConsistencyPro
     if (on > seen * 0.9) for (let c = 0; c < 3; c += 1) spots[spot * 3 + c] = Math.max(1, Math.round(sum[c]! / seen));
     spot += 1;
   }
-  return { spots, outline: Uint8Array.from(far, reach => Math.round(reach / most * 255)), glint: glintOf(paper, data), reach: most / Math.max(width, height), x: midX / width, y: midY / height };
+  return { spots, outline: Uint8Array.from(far, reach => Math.round(reach / most * 255)), reach: most / Math.max(width, height), x: midX / width, y: midY / height };
 }
 
 type Rgb = readonly [number, number, number];

@@ -13,6 +13,7 @@ import type {
 import type { CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { namesMissingFromUndoneKeepV1 } from '@/lib/automation/agent/creativePartner/undoneKeepNames';
 import { parseCreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentCoordinatorV1, preserveScopedUndoReplyV1 } from './assignmentCoordinator';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
@@ -566,6 +567,22 @@ describe('Undo words that name a look', () => {
     expect(f.controller.host.refersToKeep?.('undo the bright look')).toBe(false);
   });
 
+  it.each([
+    [['Make it warmer'], 'undo the warmth and vignette', ['vignette']],
+    [['Make it warmer'], 'undo the vignette and the warmth', ['vignette']],
+    [['Make it warmer'], 'undo the warmth', []],
+    [['Make it warmer', 'add a vignette'], 'undo the warmth and vignette', []],
+    [['Make it warmer', 'add a vignette'], 'undo the warmth', null],
+    [['Make it warmer'], 'undo the vignette', null],
+    [['Make it warmer'], 'undo the warmth and make it darker', null],
+    [['Make it warmer'], 'undo the coolness', null],
+  ])('after %j kept, "%s" names what that Keep never held: %j', async (words, undo, missing) => {
+    const f = fixture();
+    for (const text of words) await f.say(text);
+    f.keep();
+    expect(namesMissingFromUndoneKeepV1(undo, f.controller.host.peekRestorableKeep!()!)).toEqual(missing);
+  });
+
   it('never drafts a counter-step for an earlier visit\'s Keep: the host takes it off exactly', async () => {
     const f = fixture();
     f.controller.host.rememberEarlierKeep?.(() => ({ operations: [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }], wordings: ['Make it warmer'], onPhoto: true }));
@@ -1016,6 +1033,47 @@ describe('Ask back-references through the coordinator', () => {
     expect(f.stages.interpret.mock.calls.map(([request]) => request.text)).toEqual([
       'only the crop part', 'now the same for the right side', 'less blur',
     ]);
+  });
+
+  it('keeps brief.clauses clean after unrecognized steer, cancelled wish, or failed render so next wishes and a bit more work', async () => {
+    // 1. Unrecognized steer over an open draft ("blargle florp", "asd qwe") never pollutes brief.clauses.
+    const f = fixture();
+    await f.say('Make it warmer');
+    expect(f.warmth()).toBe(480);
+    await sayNothing(f, 'blargle florp');
+    expect(f.view().brief?.clauses.every(clause => clause.support === 'executable')).toBe(true);
+    await f.say('a bit more');
+    expect(f.warmth()).toBe(600);
+    expect(f.view().brief?.clauses.every(clause => clause.support === 'executable')).toBe(true);
+
+    // 2. Cancelled wish (Stop mid-render) over an open draft keeps "a bit more" following the prior draft.
+    let releaseStopped!: () => void;
+    const stopGate = new Promise<void>(resolve => { releaseStopped = resolve; });
+    const realRender = f.stages.render.getMockImplementation()!;
+    f.stages.render.mockImplementationOnce(async (request, signal) => {
+      await stopGate;
+      if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+      return realRender(request, signal);
+    });
+    const steerDispatch = f.controller.client.dispatch({ type: 'steer', text: 'more contrast', context: f.view().inputContext! });
+    expect(steerDispatch.code).toBe('accepted');
+    await until(f.controller, view => view.execution === 'rendering');
+    expect(f.controller.client.dispatch({ type: 'stop' }).code).toBe('accepted');
+    releaseStopped();
+    await until(f.controller, view => view.execution === 'stopped');
+    await f.say('a bit more');
+    expect(f.warmth()).toBe(720);
+    expect(f.view().brief?.clauses.every(clause => clause.support === 'executable')).toBe(true);
+
+    // 3. Failed render on a first wish never blocks the next plain wish.
+    const fresh = fixture();
+    fresh.stages.render.mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
+    fresh.controller.client.dispatch({ type: 'submit', text: 'Make it warmer', context: null });
+    await until(fresh.controller, view => view.refusal === 'proof-unavailable');
+    await fresh.say('make it brighter');
+    expect(fresh.view().currentDraft).not.toBeNull();
+    expect(fresh.view().refusal).toBeNull();
+    expect(fresh.view().brief?.clauses.every(clause => clause.support === 'executable')).toBe(true);
   });
 });
 });

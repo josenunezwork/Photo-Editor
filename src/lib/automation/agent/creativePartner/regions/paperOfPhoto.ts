@@ -1,9 +1,7 @@
-import { linearToSrgbChannel } from '@/lib/color/color';
 import { fitBackdrop, LINEAR, type BackdropSurface } from './replacementBackdropSurface';
 
 // The paper a product stands on, read as one lit surface, and what in the photo is not that paper. The set match measures
-// products with it and brings one paper to another's color by changing the light on it: nothing is cut out, so a pixel
-// taken for the wrong side is a shade off and never a white shred.
+// products with it, and `relightPaper` brings one paper to another's color by changing the light on it.
 
 type Rgb = readonly [number, number, number];
 interface Pixels { readonly width: number; readonly height: number; readonly data: Uint8Array }
@@ -19,6 +17,8 @@ export interface PhotoPaper {
   readonly band: Uint8Array;
   /** `product`, and the sharp edges that belong to it where it is as pale as the paper: a white sole, a white cup. */
   readonly outline: Uint8Array;
+  /** 1 on every edge, also the faint ones long enough to be an outline. */
+  readonly edges: Uint8Array;
 }
 
 /** A shadow is the paper with less light: relative to the paper its color stays gray. Past these it is something else. */
@@ -134,7 +134,7 @@ function joined(mask: Uint8Array, more: (i: number) => boolean, width: number, h
 }
 
 /** Each region of the pixels `inside` accepts, as its list of pixels; neighbors share a side. */
-function regions(inside: (i: number) => boolean, from: Iterable<number>, width: number, count: number): number[][] {
+export function regions(inside: (i: number) => boolean, from: Iterable<number>, width: number, count: number): number[][] {
   const seen = new Uint8Array(count), out: number[][] = [];
   for (const start of from) {
     if (seen[start] || !inside(start)) continue;
@@ -149,7 +149,7 @@ function regions(inside: (i: number) => boolean, from: Iterable<number>, width: 
 }
 
 /** `mask` widened by whole pixels to every side. */
-function widened(mask: Uint8Array, by: number, width: number, height: number): Uint8Array {
+export function widened(mask: Uint8Array, by: number, width: number, height: number): Uint8Array {
   const across = new Uint8Array(mask.length), out = new Uint8Array(mask.length);
   for (let y = 0; y < height; y += 1) for (let x = 0, left = 0; x < width + by; x += 1) { if (x < width && mask[y * width + x]) left = 2 * by + 1; if (left > 0) { if (x >= by) across[y * width + x - by] = 1; left -= 1; } }
   for (let x = 0; x < width; x += 1) for (let y = 0, left = 0; y < height + by; y += 1) { if (y < height && across[y * width + x]) left = 2 * by + 1; if (left > 0) { if (y >= by) out[(y - by) * width + x] = 1; left -= 1; } }
@@ -242,6 +242,31 @@ function takeBackBites(silhouette: Uint8Array, band: Uint8Array, { level, tint }
   for (let i = 0; i < own.length; i += 1) if (band[i] && most[i]! > 0.5) silhouette[i] = 1;
 }
 
+/** A run this long, as a share of the product's width, is a shadow's; and how much of the product's height its rows must take up. */
+const RUN_LONG = 0.05, RUN_ROWS = 0.03, RUN_TINT = 0.05;
+/**
+ * The shadow beside a gray product, which is the very color of a shadow: along each row a shadow begins softly and goes on
+ * so up to the product's own edge, where a product begins with an edge at once. Only about the foot.
+ */
+function softRunIn(silhouette: Uint8Array, { level, tint }: Pick<Beside, 'level' | 'tint'>, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(silhouette.length), top = Math.floor(silhouette.indexOf(1) / width), foot = Math.floor(silhouette.lastIndexOf(1) / width);
+  const from = Array.from({ length: height }, (_, y) => silhouette.subarray(y * width, (y + 1) * width).indexOf(1)), to = from.map((_, y) => silhouette.subarray(y * width, (y + 1) * width).lastIndexOf(1));
+  const wide = middle(from.flatMap((x, y) => x < 0 ? [] : [to[y]! - x + 1]));
+  for (const way of [1, -1]) {
+    const runs: { readonly start: number; readonly length: number }[] = [];
+    for (let y = Math.ceil((top + foot) / 2); y <= foot; y += 1) {
+      if (from[y]! < 0) continue;
+      const start = y * width + (way > 0 ? from[y]! : to[y]!), most = to[y]! - from[y]! + 1;
+      let length = 0;
+      for (let at = start; length < most && silhouette[at] && tint[at]! < RUN_TINT && level[at]! < 1.02 && Math.abs(Math.sqrt(level[at + 1]!) - Math.sqrt(level[at - 1]!)) <= SHARP; at += way) length += 1;
+      if (length >= wide * RUN_LONG) runs.push({ start, length });
+    }
+    if (runs.length < Math.max(3, (foot - top) * RUN_ROWS)) continue;
+    for (const { start, length } of runs) for (let k = 0; k < length; k += 1) out[start + k * way] = 1;
+  }
+  return out;
+}
+
 /** So close to the color of the paper's own shadow, and the rest of the product so far from it, that the two cannot be mixed up. */
 const SHADOW_NEAR = 0.022, SHADOW_FAR = 0.05, SHADOW_LEVEL = 0.965, SHADOW_SOFT = 0.6, SHADOW_DARK = 0.8, SHADOW_LEAST = 0.006, RUN_OUT = 8, SHADOW_TOLD = 0.007;
 /**
@@ -277,11 +302,10 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   const like = (i: number, lightest = SHADOW_LEVEL, loose = 1) => silhouette[i] === 1 && level[i]! < lightest && off[i]! < near * loose;
   const rest: number[] = [];
   for (let i = 0; i < silhouette.length; i += 2) if (silhouette[i] && !like(i) && !sharp[i]) rest.push(off[i]!);
-  if (rest.length < 50 || middle(rest) < SHADOW_FAR) return out;
+  if (rest.length < 50 || middle(rest) < SHADOW_FAR) return softRunIn(silhouette, { level, tint }, width, height);
   // The shaded side of a white vase comes close to a cream paper's shadow: there only what is nearer still is shadow. (`middle` sorted them.)
   near = Math.min(SHADOW_NEAR, rest[Math.floor(rest.length * 0.15)]! * 0.45);
-  // A gray product is the very color of a shadow. By color the two cannot be told apart, so nothing is taken from it.
-  if (near < SHADOW_TOLD) return out;
+  if (near < SHADOW_TOLD) return softRunIn(silhouette, { level, tint }, width, height);
   // It lies about the foot: the pale side of a candle higher up can have the very color of a faint shadow.
   const low = (Math.floor(silhouette.indexOf(1) / width) + Math.floor(silhouette.lastIndexOf(1) / width)) / 2 * width, every = Array.from({ length: silhouette.length }, (_, i) => i);
   const whole = silhouette.reduce((sum, on) => sum + on, 0);
@@ -311,7 +335,7 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
       }
       if ((dark >= list.length * 0.1 && list.length > whole * SHADOW_LEAST || touching) && (rim >= 4 || touching) && rim * rim > list.length * (dark > list.length * 0.9 ? 0.1 : 0.3) && soft > rim * SHADOW_SOFT && sure > list.length * (rim * rim > list.length * 5 ? 0.15 : 0.5)) found.push(list);
     }
-    if (!pass && !found.length) return out;
+    if (!pass && !found.length) return softRunIn(silhouette, { level, tint }, width, height);
     for (const list of found) for (const at of list) out[at] = 1;
     // Its steep sides, and the slivers close beside it.
     const close = widened(out, 3, width, height), about = widened(out, 12, width, height);
@@ -410,65 +434,5 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
   const fringe = widened(shadow, 4, width, height);
   // The product as the paper's color tells it apart, with the pale edges that hang on it; a faint one past the band is its shadow's.
   const apart = product.map((on, i) => on && (tint[i]! > otherTint || level[i]! < OTHER_DARKER || level[i]! > 1.1 || level[i]! > PALE && !sharp[i]) ? 1 : 0);
-  return { width, height, surface, product, silhouette, band, outline: joined(apart, i => edges[i] === 1 && (!fringe[i] || silhouette[i] === 1) && level[i]! > PALE && (strong || band[i] === 1), width, height) };
-}
-
-/** `product` widened (+) or narrowed (-) by whole pixels, as shares of 0 to 1 that run over one pixel. */
-function grown({ product, width, height }: PhotoPaper, by: number): Float32Array {
-  const across = new Float32Array(product.length), out = new Float32Array(product.length), reach = Math.abs(by), pick = by > 0 ? Math.max : Math.min;
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    let value = product[y * width + x]!;
-    for (let k = -reach; k <= reach; k += 1) value = pick(value, product[y * width + Math.max(0, Math.min(width - 1, x + k))]!);
-    across[y * width + x] = value;
-  }
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    let value = across[y * width + x]!;
-    for (let k = -reach; k <= reach; k += 1) value = pick(value, across[Math.max(0, Math.min(height - 1, y + k)) * width + x]!);
-    out[y * width + x] = value;
-  }
-  return out;
-}
-
-/** How far inside an outline, in pixels of the small picture, a rim of bare paper is looked for. */
-const RIM = 3;
-const BYTE = Uint8Array.from({ length: 4097 }, (_, i) => Math.round(linearToSrgbChannel(i / 4096) * 255));
-const ramp = (value: number, from: number, to: number) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
-
-/**
- * Lights the paper of a photo so that it has the one color `to` everywhere, shadows and all. The product keeps its light and
- * color, and its rim follows by how much paper each of its pixels shows. `small` is the photo's paper at a few hundred pixels.
- */
-export function relightPaper(rgba: Uint8Array, { width, height }: { readonly width: number; readonly height: number }, small: PhotoPaper, to: Rgb): Uint8Array {
-  const out = new Uint8Array(rgba.length), target = to.map(channel => LINEAR[Math.round(channel)]!) as [number, number, number], { surface } = small;
-  const outer = grown(small, 2), inner = grown(small, -1), core = grown(small, -RIM), kx = small.width / width, ky = small.height / height;
-  // Where each column reads the small picture, and between which two of its pixels.
-  const at = new Int32Array(width), next = new Int32Array(width), between = new Float32Array(width);
-  for (let x = 0; x < width; x += 1) { const u = Math.max(0, Math.min(small.width - 1, (x + 0.5) * kx - 0.5)); at[x] = Math.floor(u); next[x] = Math.min(small.width - 1, at[x]! + 1); between[x] = u - at[x]!; }
-  // How much more light each spot of a row of paper needs, and the product's share there: wider by a little, and narrower.
-  const gain = new Float32Array(small.width * 3), paper = new Float32Array(small.width * 3), wide = new Float32Array(small.width), tight = new Float32Array(small.width), deep = new Float32Array(small.width);
-  for (let y = 0, p = 0; y < height; y += 1) {
-    const v = Math.max(0, Math.min(small.height - 1, (y + 0.5) * ky - 0.5)), y0 = Math.floor(v) * small.width, y1 = Math.min(small.height - 1, Math.floor(v) + 1) * small.width, fy = v - Math.floor(v);
-    for (let x = 0; x < small.width; x += 1) {
-      for (let c = 0; c < 3; c += 1) { paper[x * 3 + c] = surface.at(x, v, c); gain[x * 3 + c] = target[c]! / paper[x * 3 + c]!; }
-      deep[x] = core[y0 + x]! * (1 - fy) + core[y1 + x]! * fy;
-      wide[x] = outer[y0 + x]! * (1 - fy) + outer[y1 + x]! * fy; tight[x] = inner[y0 + x]! * (1 - fy) + inner[y1 + x]! * fy;
-    }
-    for (let x = 0; x < width; x += 1, p += 4) {
-      const i = at[x]!, j = next[x]!, f = between[x]!, near = wide[i]! * (1 - f) + wide[j]! * f, within = tight[i]! * (1 - f) + tight[j]! * f, middle = deep[i]! * (1 - f) + deep[j]! * f;
-      out[p + 3] = rgba[p + 3]!;
-      if (middle >= 1) { out[p] = rgba[p]!; out[p + 1] = rgba[p + 1]!; out[p + 2] = rgba[p + 2]!; continue; }
-      let share = 1;
-      if (near > 0) {
-        const { level, tint } = against(rgba, p, paper[i * 3]! * (1 - f) + paper[j * 3]! * f, paper[i * 3 + 1]! * (1 - f) + paper[j * 3 + 1]! * f, paper[i * 3 + 2]! * (1 - f) + paper[j * 3 + 2]! * f);
-        const asPaper = (1 - ramp(tint, 0.035, 0.2)) * ramp(level, 0.2, 0.5) * (1 - ramp(level, 1.08, 1.3));
-        // An outline runs a little wide of the product: just inside it, what is bare paper to the eye is lit along.
-        const bare = (1 - ramp(tint, 0.012, 0.03)) * (1 - ramp(Math.abs(level - 1), 0.03, 0.08));
-        share = 1 - near + near * Math.max((1 - within) * asPaper, (1 - middle) * bare);
-      }
-      // Half a step of scatter: a smooth change of light over an even paper would show as bands.
-      const scatter = ((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 256 / 256;
-      for (let c = 0; c < 3; c += 1) out[p + c] = BYTE[Math.max(0, Math.min(4096, LINEAR[rgba[p + c]!]! * (1 + share * (gain[i * 3 + c]! * (1 - f) + gain[j * 3 + c]! * f - 1)) * 4096 + scatter | 0))]!;
-    }
-  }
-  return out;
+  return { width, height, surface, product, silhouette, band, edges, outline: joined(apart, i => edges[i] === 1 && (!fringe[i] || silhouette[i] === 1) && level[i]! > PALE && (strong || band[i] === 1), width, height) };
 }

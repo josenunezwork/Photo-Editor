@@ -11,6 +11,7 @@ export type TakeBackFollowUp =
 export const ASK_TAKE_BACK_COPY = Object.freeze({
   tookBack: (name: string) => (name ? `Took back ${name}.` : 'Took back the last step.'),
   withOpen: (line: string, open: string | null) => (open ? `${line} Still open: ${open}.` : line),
+  withMissing: (line: string, missing: readonly string[]) => (missing.length > 0 ? `${line} There was no ${missing.join(' or ')} to undo.` : line),
   droppedDraft: 'Dropped the draft.',
   dropDraftFailed: 'Couldn’t drop the draft right now.',
   undoFailed: 'Couldn’t undo that step right now.',

@@ -491,6 +491,8 @@ export async function renderSetTilePreviewInWorker(
   if (frame) {
     // The cut comes first, from the larger pixels, then the adjustments on what is left: the order Keep commits.
     const cut = cutAskSetFrame(input.rgba, input, frame);
+    // Seen before anyone is told the photo is ready: it stays as it was, with the reason.
+    if (cut.torn) { const { data, width, height } = downsampleRgbaBox(input.rgba, input.width, input.height, previewMaxEdge); return encodeSetTilePreview(data, width, height, SET_FRAMING_COPY.outlineLost); }
     const small = downsampleRgbaBox(cut.data, cut.width, cut.height, previewMaxEdge);
     return encodeSetTilePreview(applySetPreviewOperationsRgba(small.data, small.width, small.height, withoutSetGeometry(input.operations)),
       small.width, small.height);

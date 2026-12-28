@@ -97,22 +97,30 @@ function wordsIn(text: string, isKnown?: (word: string) => boolean): string[] {
   });
 }
 
+/** The words of the commands' own names: they hardly change, while the list of commands is a new one after every edit. */
+const nameWords = new Map<string, readonly string[]>();
+function wordsOfName(text: string): readonly string[] {
+  let words = nameWords.get(text);
+  if (!words) nameWords.set(text, words = wordsIn(text));
+  return words;
+}
+
 function readCommandWords(commands: readonly PaletteCommand[]): CommandWords {
   const raw: Omit<Name, 'weight'>[] = [];
   const known = commands.map((command, entry) => {
     const all = new Set<string>();
     const name = (text: string, trust: number, title = false) => {
-      const words = new Set(wordsIn(text));
+      const words = new Set(wordsOfName(text));
       // "Find my photos" leaves a bare verb, which would answer to every sentence that begins with it.
       if (words.size > 0 && (title || [...words].some(word => !VERBS.has(word) && !PLACES.has(word) && !COLORS.test(word)))) raw.push({ entry, words, trust, title });
       words.forEach(word => all.add(word));
     };
     // "Move a Thing" without its thing is only "move", which is no name of it.
-    name(command.title, 1, wordsIn(command.title).length >= (command.title.match(TOKEN) ?? []).filter(word => !/^(?:a|an|the|to|in|of|from|on)$/iu.test(word)).length);
+    name(command.title, 1, wordsOfName(command.title).length >= (command.title.match(TOKEN) ?? []).filter(word => !/^(?:a|an|the|to|in|of|from|on)$/iu.test(word)).length);
     if (/^(?:Apply .+|Go to .+)$/u.test(command.title)) name(command.title.replace(/ (?:Look|FX|Type Style|Panel)$/u, ''), 0.95);
     (COMMAND_PHRASES[commandAliasTitle(command.title)] ?? []).forEach(phrase => name(phrase, 1));
     searchPhraseTargets(searchPhraseKey(command.group, command.title)).forEach(({ phrase, place }) => name(phrase, place === 0 ? 0.98 : 0.8));
-    wordsIn(`${command.keywords ?? ''} ${commandAliasKeywords(command.title) ?? ''}`).forEach(word => all.add(word));
+    wordsOfName(`${command.keywords ?? ''} ${commandAliasKeywords(command.title) ?? ''}`).forEach(word => all.add(word));
     return all;
   });
   const holders = new Map<string, number>();
@@ -124,7 +132,7 @@ function readCommandWords(commands: readonly PaletteCommand[]): CommandWords {
   names.forEach(({ words }, at) => words.forEach(word => { const list = namesWith.get(word); if (list) list.push(at); else namesWith.set(word, [at]); }));
   const vocabulary = new Map<string, string[]>();
   for (const word of new Set([...holders.keys(), ...SAME_WORD.keys()])) if (word.length > 3) { const list = vocabulary.get(word[0]!); if (list) list.push(word); else vocabulary.set(word[0]!, [word]); }
-  return { names, namesWith, known, all: new Set(holders.keys()), titled: commands.map(command => wordsIn(command.title).filter(amount)), weightOf, vocabulary };
+  return { names, namesWith, known, all: new Set(holders.keys()), titled: commands.map(command => wordsOfName(command.title).filter(amount)), weightOf, vocabulary };
 }
 
 const read = new WeakMap<readonly PaletteCommand[], CommandWords>();

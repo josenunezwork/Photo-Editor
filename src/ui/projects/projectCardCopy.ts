@@ -51,7 +51,7 @@ export const PROJECT_CARD_COPY = {
     stopping ? PROJECT_STATUS_BAND_COPY.stoppingKeep : PROJECT_STATUS_BAND_COPY.keeping(done, total),
   ready: (count: number) => `${countText(count)} ready to keep`,
   cardReady: (count: number) => `${countText(count)} ready`,
-  held: (count: number) => `${count} held`,
+  held: (count: number) => `${countText(count)} set aside`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
   stoppedResumable: (done: number, total: number) => `Stopped at ${done} of ${total} · can resume`,
   // A resumable stop or pause says where it stopped, why when known, and what is ready, so ready photos never hide it.

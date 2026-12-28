@@ -1,4 +1,4 @@
-import { countText } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import type { ProjectHoldGlyphFamily } from '@/ui/projects/projectHoldGlyphs';
 
@@ -52,9 +52,15 @@ export const NEED_YOU_COPY = {
   heading: (count: number) => count === 1 ? '1 needs you' : `${countText(count)} need you`,
   /** The visible title of the panel of held photos, and the line beside it; the counted `heading` stays for screen readers. */
   title: 'Needs you',
+  /** Over photos of a look run before the newest one, which keep their reasons and decisions. */
+  titleEarlier: 'Still needs you from an earlier run',
+  headingEarlier: (count: number) => `${count === 1 ? '1 needs you' : `${countText(count)} need you`} from an earlier run`,
   /** Left out when nothing is ready to keep; while a run holds the decisions, why they wait stands here instead. */
   titleHint: 'Decide these now or after you keep the ready ones.',
   fixWithAsk: 'Fix with Ask',
+  /** Review's window of the same name, for photos held because the product was not found on its background. */
+  showProduct: 'Show the Product…',
+  showProductTitle: (count: number) => count === 1 ? 'Point at the product, and the look is applied to it' : `Point at the product in ${countNoun(count, 'photo')}, one after another`,
   /** A reason with several photos: the button opens only the first of them (the tooltip says how many). */
   fixFirstWithAsk: 'Fix First with Ask',
   fixWithAskTitle: (count: number) => `Opens the first of ${count} in Ask`,

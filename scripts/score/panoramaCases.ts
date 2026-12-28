@@ -5,8 +5,8 @@
  * views, moving objects in the overlap, two-row grids, low-texture walls/skies, and 4 sets with an unrelated photo.
  */
 
-export type Half = 'work' | 'count';
-export type Kind = 'narrow' | 'wide' | 'moving' | 'two rows' | 'plain' | 'stranger';
+export type Half = 'work' | 'count' | 'new';
+export type Kind = 'narrow' | 'wide' | 'moving' | 'two rows' | 'plain' | 'stranger' | 'dim';
 export type Orientation = 'landscape' | 'upright';
 
 export interface PanoramaCase {
@@ -49,6 +49,8 @@ export interface PanoramaCase {
   readonly moverPhoto?: string;
   /** For `stranger`: unrelated film photo from the same half mixed into the input set. */
   readonly strangerPhoto?: string;
+  /** Optional global exposure offset in stops (e.g. -1.4 for dim rooms). */
+  readonly dimStops?: number;
   /** Deterministic seed for view jitter, exposure/WB variation, noise, and order shuffle. */
   readonly seed: number;
 }
@@ -345,6 +347,104 @@ export function panoramaCases(): readonly PanoramaCase[] {
       rows: 1, cols: 3, orientation: 'landscape', focalMm: 32, withExif: false,
       overlap: 0.36, baseRollDeg: 1.3, jitterDeg: 1.1, exposureStops: 0.50, wbSpreadK: 410,
       vignette: 0.18, noise: 0.009, large: false, shuffle: true, strangerPhoto: 'cream-headphones', seed: 220,
+    },
+
+    // ── NEW BLIND HALF (16 fresh sets: 2 two-view, 2 dim rooms, 2 walking, 3 wide, 2 two-row, 3 plain, 2 stranger) ─
+    {
+      id: 'n01-two-50mm-land', half: 'new', kind: 'narrow', photo: 'bath-bottle',
+      rows: 1, cols: 2, orientation: 'landscape', focalMm: 50, withExif: true,
+      overlap: 0.35, baseRollDeg: 2.0, jitterDeg: 0.7, exposureStops: 0.50, wbSpreadK: 420,
+      vignette: 0.18, noise: 0.008, large: false, shuffle: false, seed: 301,
+    },
+    {
+      id: 'n02-two-35mm-upright', half: 'new', kind: 'narrow', photo: 'cream-headphones',
+      rows: 1, cols: 2, orientation: 'upright', focalMm: 35, withExif: false,
+      overlap: 0.34, baseRollDeg: -1.8, jitterDeg: 0.9, exposureStops: 0.48, wbSpreadK: 380,
+      vignette: 0.16, noise: 0.009, large: false, shuffle: true, seed: 302,
+    },
+    {
+      id: 'n03-dim-room-3v-35mm', half: 'new', kind: 'dim', photo: 'candle-amber',
+      rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
+      overlap: 0.36, baseRollDeg: 1.3, jitterDeg: 1.0, exposureStops: 0.62, wbSpreadK: 540,
+      vignette: 0.22, noise: 0.022, large: false, shuffle: true, dimStops: -1.4, seed: 303,
+    },
+    {
+      id: 'n04-dim-room-4v-28mm', half: 'new', kind: 'dim', photo: 'desk-lamp',
+      rows: 1, cols: 4, orientation: 'upright', focalMm: 28, withExif: false,
+      overlap: 0.35, baseRollDeg: -1.5, jitterDeg: 1.1, exposureStops: 0.58, wbSpreadK: 560,
+      vignette: 0.24, noise: 0.024, large: false, shuffle: true, dimStops: -1.5, seed: 304,
+    },
+    {
+      id: 'n05-walking-3v-35mm', half: 'new', kind: 'moving', photo: 'alpine-lake',
+      rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
+      overlap: 0.38, baseRollDeg: 1.1, jitterDeg: 1.0, exposureStops: 0.48, wbSpreadK: 360,
+      vignette: 0.18, noise: 0.008, large: false, shuffle: false, moverPhoto: 'portrait-day', seed: 305,
+    },
+    {
+      id: 'n06-walking-4v-28mm', half: 'new', kind: 'moving', photo: 'city-rain',
+      rows: 1, cols: 4, orientation: 'upright', focalMm: 28, withExif: true,
+      overlap: 0.36, baseRollDeg: -1.2, jitterDeg: 1.0, exposureStops: 0.56, wbSpreadK: 440,
+      vignette: 0.20, noise: 0.009, large: true, shuffle: true, moverPhoto: 'portrait-curls', seed: 306,
+    },
+    {
+      id: 'n07-wide-4v-24mm', half: 'new', kind: 'wide', photo: 'brunch',
+      rows: 1, cols: 4, orientation: 'upright', focalMm: 24, withExif: true,
+      overlap: 0.36, baseRollDeg: 2.1, jitterDeg: 0.9, exposureStops: 0.64, wbSpreadK: 520,
+      vignette: 0.24, noise: 0.009, large: true, shuffle: true, seed: 307,
+    },
+    {
+      id: 'n08-wide-5v-28mm', half: 'new', kind: 'wide', photo: 'green-sofa',
+      rows: 1, cols: 5, orientation: 'upright', focalMm: 28, withExif: false,
+      overlap: 0.35, baseRollDeg: -1.7, jitterDeg: 1.2, exposureStops: 0.54, wbSpreadK: 460,
+      vignette: 0.22, noise: 0.010, large: false, shuffle: true, seed: 308,
+    },
+    {
+      id: 'n09-wide-4v-24mm-land', half: 'new', kind: 'wide', photo: 'watch-desk',
+      rows: 1, cols: 4, orientation: 'landscape', focalMm: 24, withExif: true,
+      overlap: 0.42, baseRollDeg: 1.8, jitterDeg: 0.8, exposureStops: 0.52, wbSpreadK: 400,
+      vignette: 0.22, noise: 0.008, large: false, shuffle: false, seed: 309,
+    },
+    {
+      id: 'n10-tworows-2x2-35mm', half: 'new', kind: 'two rows', photo: 'old-print',
+      rows: 2, cols: 2, orientation: 'upright', focalMm: 35, withExif: true,
+      overlap: 0.36, rowOverlap: 0.36, baseRollDeg: 1.4, jitterDeg: 1.0, exposureStops: 0.48, wbSpreadK: 380,
+      vignette: 0.18, noise: 0.008, large: false, shuffle: true, seed: 310,
+    },
+    {
+      id: 'n11-tworows-2x3-40mm', half: 'new', kind: 'two rows', photo: 'mug-spoon',
+      rows: 2, cols: 3, orientation: 'landscape', focalMm: 40, withExif: false,
+      overlap: 0.36, rowOverlap: 0.34, baseRollDeg: -1.4, jitterDeg: 0.9, exposureStops: 0.52, wbSpreadK: 420,
+      vignette: 0.20, noise: 0.009, large: false, shuffle: true, seed: 311,
+    },
+    {
+      id: 'n12-plain-wall-3v', half: 'new', kind: 'plain', photo: 'linen-lamp',
+      rows: 1, cols: 3, orientation: 'upright', focalMm: 40, withExif: true,
+      overlap: 0.34, baseRollDeg: 1.2, jitterDeg: 1.0, exposureStops: 0.54, wbSpreadK: 460,
+      vignette: 0.20, noise: 0.010, large: false, shuffle: true, bandBiasY: -0.06, seed: 312,
+    },
+    {
+      id: 'n13-plain-sky-3v', half: 'new', kind: 'plain', photo: 'beach-dog',
+      rows: 1, cols: 3, orientation: 'upright', focalMm: 32, withExif: false,
+      overlap: 0.36, baseRollDeg: -1.3, jitterDeg: 1.0, exposureStops: 0.50, wbSpreadK: 440,
+      vignette: 0.20, noise: 0.009, large: false, shuffle: false, bandBiasY: -0.12, seed: 313,
+    },
+    {
+      id: 'n14-plain-bokeh-4v', half: 'new', kind: 'plain', photo: 'skin/woman-dark-skin',
+      rows: 1, cols: 4, orientation: 'landscape', focalMm: 28, withExif: true,
+      overlap: 0.42, baseRollDeg: 1.5, jitterDeg: 0.9, exposureStops: 0.46, wbSpreadK: 360,
+      vignette: 0.20, noise: 0.008, large: false, shuffle: true, seed: 314,
+    },
+    {
+      id: 'n15-stranger-3plus1', half: 'new', kind: 'stranger', photo: 'cat-cushion',
+      rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
+      overlap: 0.36, baseRollDeg: -1.1, jitterDeg: 1.0, exposureStops: 0.46, wbSpreadK: 360,
+      vignette: 0.17, noise: 0.008, large: false, shuffle: true, strangerPhoto: 'steel-bottle', seed: 315,
+    },
+    {
+      id: 'n16-stranger-4plus1', half: 'new', kind: 'stranger', photo: 'box-sneakers',
+      rows: 1, cols: 4, orientation: 'upright', focalMm: 32, withExif: false,
+      overlap: 0.35, baseRollDeg: 1.4, jitterDeg: 1.0, exposureStops: 0.50, wbSpreadK: 400,
+      vignette: 0.18, noise: 0.009, large: false, shuffle: true, strangerPhoto: 'blue-candle', seed: 316,
     },
   ];
 }

@@ -88,6 +88,20 @@ export function saveLastPrintChoice(choice: PrintLastUsed): boolean {
   }
 }
 
+/** At fewer pixels to the inch a size is one for screens, whatever inches it comes to. */
+const MADE_FOR_PAPER_PPI = 150;
+
+/** The paper a picture was made for, when its own size in inches is one: a card made as A5 is printed as A5. */
+export function paperMadeFor({ dpi, height, width }: { readonly dpi: number; readonly height: number; readonly width: number }): PrintPaperId | null {
+  if (!(dpi >= MADE_FOR_PAPER_PPI)) return null;
+  const short = Math.min(width, height) / dpi * MM_PER_INCH, long = Math.max(width, height) / dpi * MM_PER_INCH;
+  const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+  return (Object.keys(EXPORT_PAPERS) as PrintPaperId[]).find((paper) => {
+    const { heightMm, widthMm } = paperSizeMm(paper, 'portrait');
+    return near(short, widthMm) && near(long, heightMm);
+  }) ?? null;
+}
+
 export const unitToMm = (value: number, unit: PrintUnit): number => value * (unit === 'cm' ? MM_PER_CM : MM_PER_INCH);
 export const mmToUnit = (mm: number, unit: PrintUnit): number => mm / (unit === 'cm' ? MM_PER_CM : MM_PER_INCH);
 export const paperUnit = (paper: PrintPaperId): PrintUnit => (EXPORT_PAPERS[paper].perInch === CM ? 'cm' : 'in');
