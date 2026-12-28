@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyHomography, type Homography } from '@/lib/homography';
+import { applyHomography, invertHomography, type Homography } from '@/lib/homography';
 import { buildLineUpDocumentPlan } from '@/lib/layer/lineUpDocumentPlan';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import {
@@ -13,7 +13,16 @@ import { chooseDefaultLineUpBaseId } from '@/ui/canvas/line-up-lazy/lineUpBase';
 import { manualStageDisplaySize } from '@/ui/canvas/line-up-lazy/ManualPointsStage';
 import { buildLayerPhotographicMergeReview } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewModel';
 
-import { alignPhotoPair, computeSharedCropRect, fitManualAlignment, warpRgbaHomography } from './photoAlign';
+import { gaussianBlurPlane } from '@/lib/pixelOps/imagePyramid';
+import { alignFocusPairNgf } from './focusStackAlign';
+import {
+  alignForPhotographicMerge,
+  alignPhotoPair,
+  alignPhotoStack,
+  computeSharedCropRect,
+  fitManualAlignment,
+  warpRgbaHomography,
+} from './photoAlign';
 
 /** Generates a rich textured synthetic scene with sharp multi-scale corners across the whole frame. */
 function makeTexturedScene(width: number, height: number, seed = 7): RgbaImage {
@@ -301,5 +310,133 @@ describe('src/lib/align photo alignment', () => {
     expect(rev12.frameBytes).toBeLessThanOrEqual(rev12.inputLimit);
     expect(rev12.workingBytesByKind['less-noise']).toBeLessThanOrEqual(rev12.workingLimit);
     expect(rev12.memoryBlockedByKind['less-noise']).toBe(false);
+  });
+
+  it('keeps stationary focus stacks exact identity, aligns handheld focus-breathing stacks, and refuses unrelated shots', () => {
+    const W = 280;
+    const H = 200;
+    const bg = makeTexturedScene(W, H, 37);
+    const blurRgb = (src: RgbaImage, sigma: number): RgbaImage => {
+      if (sigma < 0.2) return { width: src.width, height: src.height, data: new Uint8ClampedArray(src.data) };
+      const n = src.width * src.height;
+      const out = new Uint8ClampedArray(src.data.length);
+      for (let c = 0; c < 3; c += 1) {
+        const ch = new Float32Array(n);
+        for (let i = 0; i < n; i += 1) ch[i] = src.data[i * 4 + c]! / 255;
+        const bl = gaussianBlurPlane({ width: src.width, height: src.height, data: ch }, sigma).data;
+        for (let i = 0; i < n; i += 1) out[i * 4 + c] = Math.max(0, Math.min(255, Math.round(bl[i]! * 255)));
+      }
+      for (let i = 0; i < n; i += 1) out[i * 4 + 3] = 255;
+      return { width: src.width, height: src.height, data: out };
+    };
+    const makeFocusSlice = (focusIdx: number): RgbaImage => {
+      // Three depth zones (left, middle, right) blurred proportionally to focus distance.
+      const s0 = blurRgb(bg, Math.abs(focusIdx - 0) * 2.2);
+      const s1 = blurRgb(bg, Math.abs(focusIdx - 1) * 2.2);
+      const s2 = blurRgb(bg, Math.abs(focusIdx - 2) * 2.2);
+      const data = new Uint8ClampedArray(bg.data.length);
+      for (let y = 0; y < H; y += 1) {
+        for (let x = 0; x < W; x += 1) {
+          const src = x < 95 ? s0.data : x < 185 ? s1.data : s2.data;
+          const p = (y * W + x) * 4;
+          data[p] = src[p]!; data[p + 1] = src[p + 1]!; data[p + 2] = src[p + 2]!; data[p + 3] = 255;
+        }
+      }
+      return { width: W, height: H, data };
+    };
+
+    const stationary = [0, 1, 2, 3].map(makeFocusSlice);
+    const statMerge = alignForPhotographicMerge('focus-stack', stationary);
+    expect(statMerge.unalignedIndices).toEqual([]);
+    expect(statMerge.notice).toBeUndefined();
+    // Tripod/stationary focus stack must not bend adjacent slices: every adjacent pair stays under 0.5 px.
+    const corners = [
+      { x: 24, y: 24 },
+      { x: W - 24, y: 24 },
+      { x: W - 24, y: H - 24 },
+      { x: 24, y: H - 24 },
+    ];
+    for (let i = 0; i < stationary.length - 1; i += 1) {
+      const pair = alignFocusPairNgf(stationary[i]!, stationary[i + 1]!);
+      for (const pt of corners) {
+        const est = applyHomography(pair.backwardH, pt)!;
+        expect(Math.hypot(est.x - pt.x, est.y - pt.y)).toBeLessThan(0.5);
+      }
+    }
+
+    // Identical stationary shots must snap to exact identity (same image references, zero warp).
+    const exactTripod = alignForPhotographicMerge('focus-stack', [bg, bg, bg]);
+    expect(exactTripod.unalignedIndices).toEqual([]);
+    for (let i = 0; i < 3; i += 1) expect(exactTripod.images[i] === bg).toBe(true);
+
+    // Handheld focus-breathing stack: each slice shifted, rotated, and slightly scaled.
+    const poses: readonly Homography[] = [
+      buildH(W, H, -0.5, 0.992, -3.5, 2.8),
+      buildH(W, H, -0.2, 0.996, -1.6, 1.2),
+      [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      buildH(W, H, 0.4, 1.005, 3.2, -2.4),
+    ];
+    const handheld = stationary.map((img, i) => (i === 2 ? img : warpRgbaHomography(img, W, H, poses[i]!)));
+    const hhAligned = alignForPhotographicMerge('focus-stack', handheld);
+    expect(hhAligned.unalignedIndices).toEqual([]);
+    expect(hhAligned.referenceIndex).toBe(2);
+    expect(hhAligned.notice).toBeUndefined();
+    // Adjacent pair registration recovers focus-breathing similarity to < 0.5 px at corners.
+    const pair23 = alignFocusPairNgf(handheld[2]!, handheld[3]!);
+    expect(pair23.aligned).toBe(true);
+    const expectedBack23 = invertHomography(poses[3]!)!;
+    for (const pt of corners) {
+      const truth = applyHomography(expectedBack23, pt)!;
+      const est = applyHomography(pair23.backwardH, pt)!;
+      expect(Math.hypot(est.x - truth.x, est.y - truth.y)).toBeLessThan(0.5);
+    }
+
+    // Unrelated photos must be refused with a plain sentence and left unbent.
+    const unrelatedA = makeTexturedScene(W, H, 211);
+    const unrelatedB = makeTexturedScene(W, H, 887);
+    const refused = alignForPhotographicMerge('focus-stack', [unrelatedA, unrelatedB]);
+    expect(refused.unalignedIndices.length).toBeGreaterThan(0);
+    expect(refused.notice).toBeTruthy();
+    expect(refused.images[0] === unrelatedA).toBe(true);
+    expect(refused.images[1] === unrelatedB).toBe(true);
+
+    // Differently sized inputs must center `(u, v)` on `mov` rather than `base`.
+    const smallW = 240;
+    const smallH = 170;
+    const cropShiftX = (W - smallW) * 0.5 + 3.5;
+    const cropShiftY = (H - smallH) * 0.5 - 2.5;
+    const cropH: Homography = [1, 0, cropShiftX, 0, 1, cropShiftY, 0, 0, 1];
+    const croppedMov = warpRgbaHomography(bg, smallW, smallH, cropH);
+    const diffSizePair = alignFocusPairNgf(bg, croppedMov);
+    expect(diffSizePair.aligned).toBe(true);
+    const expectedDiffBack = invertHomography(cropH)!;
+    for (const pt of [
+      { x: W * 0.35, y: H * 0.35 },
+      { x: W * 0.65, y: H * 0.35 },
+      { x: W * 0.65, y: H * 0.65 },
+      { x: W * 0.35, y: H * 0.65 },
+    ]) {
+      const truth = applyHomography(expectedDiffBack, pt)!;
+      const est = applyHomography(diffSizePair.backwardH, pt)!;
+      expect(Math.hypot(est.x - truth.x, est.y - truth.y)).toBeLessThan(0.75);
+    }
+
+    // Chained alignment must reject cumulative warps that drift past sanity bounds rather than warping wildly.
+    const stepShift = buildH(W, H, 0, 1.18, 0, 0);
+    const cumulativeChain: RgbaImage[] = [bg];
+    for (let k = 1; k < 5; k += 1) {
+      cumulativeChain.push(warpRgbaHomography(cumulativeChain[k - 1]!, W, H, stepShift));
+    }
+    const chainedOut = alignPhotoStack(cumulativeChain, { referenceIndex: 0, chainAdjacent: true });
+    // Link 4 compounds 1.18^4 = 1.94x (still within 2.5x), while a sharper zoom chain compounds out of bounds.
+    expect(chainedOut.images).toHaveLength(5);
+    const extremeStep = buildH(W, H, 0, 1.24, 0, 0);
+    const extremeChain: RgbaImage[] = [bg];
+    for (let k = 1; k < 6; k += 1) {
+      extremeChain.push(warpRgbaHomography(extremeChain[k - 1]!, W, H, extremeStep));
+    }
+    const extremeOut = alignPhotoStack(extremeChain, { referenceIndex: 0, chainAdjacent: true });
+    // 1.24^5 = 2.93x > 2.5x sanity limit: the outer frame must not be warped by an insane composed homography.
+    expect(extremeOut.unalignedIndices.includes(5) || extremeOut.images[5] === extremeChain[5]).toBe(true);
   });
 });
