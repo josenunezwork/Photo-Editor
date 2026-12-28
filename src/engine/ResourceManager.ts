@@ -193,8 +193,12 @@ export class ResourceManager {
   /** Private History backups follow their tab; an unrelated resource visit must not steal an existing owner. */
   residentLayerResourceIds(documentId?: string): readonly string[] {
     if (documentId === undefined) return [...this.resources.keys()];
-    const others = new Set([...this.documentPageResources].filter(([id]) => id !== documentId).flatMap(([, ids]) => ids));
+    const others = this.ownedByOthers(documentId);
     return [...this.resources.keys()].filter(id => !others.has(id));
+  }
+
+  private ownedByOthers(documentId: string): ReadonlySet<string> {
+    return new Set([...this.documentPageResources].filter(([id]) => id !== documentId).flatMap(([, ids]) => ids));
   }
 
   isLayerResourcePaged(id: string): boolean { return this.pagedResources.has(id); }
@@ -1176,8 +1180,15 @@ export class ResourceManager {
     return { byteLength, resources, selection: this.selection, ...(photoIds ? { photoIds } : {}) };
   }
 
-  /** True while a step in History may still need a copy that did not come back. {@link dispose} settles each one. */
-  hasLostCopies(): boolean { return this.lostCopies.size > 0; }
+  /**
+   * True while a step in History, or in the History of one photo, may still need a copy that did not come back.
+   * {@link dispose} settles each one. A copy counts for every photo unless another one is known to own it.
+   */
+  hasLostCopies(documentId?: string): boolean {
+    if (this.lostCopies.size === 0 || documentId === undefined) return this.lostCopies.size > 0;
+    const others = this.ownedByOthers(documentId);
+    return [...this.lostCopies].some(id => !others.has(id));
+  }
 
   forgetLostCopies(): void { this.lostCopies.clear(); }
 

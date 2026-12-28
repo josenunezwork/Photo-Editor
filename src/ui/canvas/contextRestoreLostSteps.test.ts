@@ -8,8 +8,8 @@ it('lets go of the steps up to the last one whose copy is lost, and keeps the ph
   const lost = new Set(['b']);
   const step = (label: string, holds?: string): Command => ({ label, do: () => undefined, undo: () => undefined, ...(holds ? { dispose: () => { lost.delete(holds); } } : {}) });
   const history: HistoryState = { ...createHistoryState(), undoStack: [step('one', 'a'), step('two', 'b'), step('three', 'c'), step('four')], redoStack: [step('undone')] };
-  const session = { document: { layers: [{ id: 'photo' }] }, history };
-  const resting = { document: { layers: [{ id: 'cold' }] }, history: { ...createHistoryState(), undoStack: [step('elsewhere', 'd')] } };
+  const session = { document: { id: 'open', layers: [{ id: 'photo' }] }, history };
+  const resting = { document: { id: 'cold-photo', layers: [{ id: 'cold' }] }, history: { ...createHistoryState(), undoStack: [step('elsewhere', 'd')] } };
   let tabs = [{ id: 'tab', session }, { id: 'resting', session: resting }];
   let shown = session;
   const drop = () => dropLostSteps({ hasLostCopies: () => lost.size > 0, forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: (id) => id === 'cold' }, () => ({
@@ -27,4 +27,25 @@ it('lets go of the steps up to the last one whose copy is lost, and keeps the ph
   lost.add('nobody');
   drop();
   expect(tabs[1]!.session).toBe(resting);
+});
+
+it('takes the steps of a lost copy only from the photo that owns it', () => {
+  const lost = new Set(['far']);
+  const photo = (id: string, ...holds: string[]) => ({ id, session: {
+    document: { id, layers: [{ id: `${id}-layer` }] },
+    history: { ...createHistoryState(), undoStack: holds.map((copy): Command => ({ label: copy, do: () => undefined, undo: () => undefined, dispose: () => { lost.delete(copy); } })) },
+  } });
+  let tabs = [photo('open', 'near'), photo('beside', 'far', 'later')];
+  const open = tabs[0]!;
+  const published: unknown[] = [];
+
+  expect(dropLostSteps({
+    hasLostCopies: (id) => lost.size > 0 && id !== 'open', forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: () => false,
+  }, () => ({
+    tabs, activeTabId: 'open', activeSession: open.session,
+    publishActiveSession: (next) => { published.push(next); }, publishTabs: (next) => { tabs = next; },
+  }))).toBe(true);
+
+  expect(published).toEqual([]);
+  expect(tabs.map(({ session }) => session.history.undoStack.map(({ label }) => label))).toEqual([['near'], ['later']]);
 });

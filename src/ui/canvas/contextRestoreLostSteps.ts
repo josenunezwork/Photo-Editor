@@ -8,14 +8,15 @@
 import { disposeHistoryCommands, estimateRetainedMemory, type Command, type HistoryState } from '@/state/history';
 
 export interface LostCopies {
-  hasLostCopies(): boolean;
+  /** With a photo's id: whether one of them may be that photo's. */
+  hasLostCopies(documentId?: string): boolean;
   forgetLostCopies(): void;
   isLayerResourcePaged(layerId: string): boolean;
 }
 
 interface TabWithHistory {
   readonly id: string;
-  readonly session: { readonly document: { readonly layers: readonly { readonly id: string }[] } | null; readonly history: HistoryState } | null;
+  readonly session: { readonly document: { readonly id: string; readonly layers: readonly { readonly id: string }[] } | null; readonly history: HistoryState } | null;
 }
 
 export interface LostStepsPorts<Tab extends TabWithHistory> {
@@ -33,11 +34,11 @@ function letGo(step: Command, retirement: 'bottom-eviction' | 'discard'): void {
   try { disposeHistoryCommands([step], { retirement }); } catch { /* The step goes either way. */ }
 }
 
-export function withoutLostSteps(history: HistoryState, copies: Pick<LostCopies, 'hasLostCopies'>): HistoryState {
+export function withoutLostSteps(history: HistoryState, copies: Pick<LostCopies, 'hasLostCopies'>, documentId?: string): HistoryState {
   const undoStack = [...history.undoStack], redoStack = [...history.redoStack];
   // The first of each stack is the one farthest from now. Redo goes first: it is worth less than Undo.
-  while (copies.hasLostCopies() && redoStack.some(holdsCopies)) letGo(redoStack.shift()!, 'discard');
-  while (copies.hasLostCopies() && undoStack.length > 0) letGo(undoStack.shift()!, 'bottom-eviction');
+  while (copies.hasLostCopies(documentId) && redoStack.some(holdsCopies)) letGo(redoStack.shift()!, 'discard');
+  while (copies.hasLostCopies(documentId) && undoStack.length > 0) letGo(undoStack.shift()!, 'bottom-eviction');
   if (undoStack.length === history.undoStack.length && redoStack.length === history.redoStack.length) return history;
   return { ...history, undoStack, redoStack, estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack) };
 }
@@ -46,13 +47,13 @@ export function withoutLostSteps(history: HistoryState, copies: Pick<LostCopies,
 export function dropLostSteps<Tab extends TabWithHistory>(copies: LostCopies, readPorts: () => LostStepsPorts<Tab>): boolean {
   if (!copies.hasLostCopies()) return false;
   const { activeSession, activeTabId, publishActiveSession, publishTabs, tabs } = readPorts();
-  const history = withoutLostSteps(activeSession.history, copies);
+  const history = withoutLostSteps(activeSession.history, copies, activeSession.document?.id);
   const session = { ...activeSession, history };
   // A photo resting on the disk has its copies there and lost none: letting go of its steps would only delete them.
   const next = tabs.map((tab): Tab => {
     if (tab.id === activeTabId) return { ...tab, session };
     if (!tab.session?.document?.layers.some(({ id }) => !copies.isLayerResourcePaged(id))) return tab;
-    const kept = withoutLostSteps(tab.session.history, copies);
+    const kept = withoutLostSteps(tab.session.history, copies, tab.session.document.id);
     return kept === tab.session.history ? tab : { ...tab, session: { ...tab.session, history: kept } };
   });
   copies.forgetLostCopies();

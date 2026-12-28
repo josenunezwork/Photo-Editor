@@ -909,6 +909,10 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(tight.leftOut).toEqual(['older-mask']);
     const withoutOlder = restore(tight);
     expect(withoutOlder.hasLostCopies()).toBe(true);
+    // Until somebody is known to own it, it may be anyone's; from then on only the owner's.
+    expect(withoutOlder.hasLostCopies('open-photo')).toBe(true);
+    withoutOlder.rememberDocumentResourceIds('resting-photo', ['older-mask']);
+    expect([withoutOlder.hasLostCopies('open-photo'), withoutOlder.hasLostCopies('resting-photo')]).toEqual([false, true]);
     withoutOlder.dispose('older-mask');
     expect(withoutOlder.hasLostCopies()).toBe(false);
 
