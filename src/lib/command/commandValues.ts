@@ -282,7 +282,7 @@ const ITEM_COUNT_FOLLOWS = /^\s+(?:photos?|pictures?|images?|shots?|files?|tabs?
 /** A figure nobody took. One that is part of the command's own name ("Rotate 90°", "4:5") was taken. */
 function leftover(text: string, title: string): string | null {
   const names: readonly string[] = title.match(/\d+/gu) ?? [];
-  const found = [...text.matchAll(/(?<![\w#.:-])([-+]?\d+(?:\.\d+)?) ?(%|percent|px|pixels?|°|degrees?|cm|mm|inch(?:es)?|stops?|levels|colors)?(?![\w.:])/gu)]
+  const found = [...text.matchAll(/(?<![\w#.:-])([-+]?\d+(?:\.\d+)?) ?(%|percent|px|pixels?|°|degrees?|cm|mm|inch(?:es)?|stops?|levels|colors|kb|mb)?(?![\w.:])/gu)]
     .filter((match) => {
       const [, number, unit] = match;
       if (names.includes(number!.replace(/^[-+]/u, ''))) return false;
@@ -290,7 +290,7 @@ function leftover(text: string, title: string): string | null {
       return true;
     });
   if (found.length === 0) return null;
-  const words = found.map(([, number, unit]) => `${number}${!unit ? '' : /^(?:%|percent)$/u.test(unit) ? '%' : /^(?:°|deg)/u.test(unit) ? '°' : /^p/u.test(unit) ? ' px' : ` ${unit}`}`);
+  const words = found.map(([, number, unit]) => `${number}${!unit ? '' : /^(?:%|percent)$/u.test(unit) ? '%' : /^(?:°|deg)/u.test(unit) ? '°' : /^p/u.test(unit) ? ' px' : /^(?:kb|mb)$/u.test(unit) ? ` ${unit.toUpperCase()}` : ` ${unit}`}`);
   return `Set ${words.join(' and ')} there.`;
 }
 

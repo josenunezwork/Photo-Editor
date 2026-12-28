@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { describeNearestOnDeviceV1, NEAREST_ON_DEVICE_COPY } from '@/lib/automation/agent/creativePartner/nearestOnDeviceReply';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentHintV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
 import { createDocument } from '@/model/Document';
@@ -199,5 +199,12 @@ describe('askUnreadWords and non-edit replies', () => {
     expect(offerThatAnswersAll(needsArea, null, commands, 'hide the return address on the letter', null)?.commands.map(c => c.id)).toEqual(['editor.edit.hide-private-details']);
     const asksBack = { currentDraft: null, decision: { kind: 'clarification', clauseIds: [] }, refusal: 'needs-clarification', reply: null } as never;
     expect(offerThatAnswersAll(asksBack, null, commands, yellowWords, null)?.commands.map(c => c.id)).toEqual(['editor.image.auto-white-balance']);
+    const listingHint = describeCreativeAssignmentHintV1({
+      unserved: [{ wording: listingWords, support: 'unsupported' }],
+      conversation: null,
+      requestText: listingWords,
+    });
+    expect(listingHint?.text).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestExport);
+    expect(offerThatAnswersAll({ currentDraft: null, decision: null, refusal: 'unsupported', reply: listingHint } as never, listingHint?.text ?? null, commands, listingWords, null)?.commands.map(c => c.id)).toEqual(['editor.file.convert-photos']);
   });
 });

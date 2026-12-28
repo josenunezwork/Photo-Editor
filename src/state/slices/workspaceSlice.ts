@@ -42,6 +42,8 @@ export interface WorkspaceSliceState {
   textFontSizeAutomatic: boolean;
   /** See `NextTextSize`. */
   textFontSizeSetOn: number | null;
+  /** True until the person picks a stroke width by hand; lines/arrows scale with photo size while automatic. */
+  vectorStrokeWidthAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
   /** See `PanelDockLayoutPrefs`; both belong to the Pro column. */
@@ -333,19 +335,16 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   const comparisonTurned = ({ canvasSize, document, viewport }: WorkspaceSliceState, compareEffectsEnabled: boolean) => ({ compareEffectsEnabled,
     compareEffectsSplit: compareEffectsEnabled && viewport && canvasSize ? effectComparisonSplitOnScreen(document, viewport, canvasSize) : DEFAULT_EFFECT_COMPARISON_SPLIT });
 
-  /** True until the person picks a stroke width by hand; lines/arrows scale with photo size while automatic. */
-  let vectorStrokeWidthAutomatic = true;
-
   const slice: WorkspaceSlice = {
     cloneSource: null,
     setCloneSource: (cloneSource) => set({ cloneSource }),
     ...loadColorPreferences(),
-    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, maskGrays: NO_MASK_GRAYS, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, textFontSizeSetOn: null, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelOrder: panelDockLayout.panelOrder, hiddenPanels: panelDockLayout.hiddenPanels, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
+    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, maskGrays: NO_MASK_GRAYS, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, textFontSizeSetOn: null, vectorStrokeWidthAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelOrder: panelDockLayout.panelOrder, hiddenPanels: panelDockLayout.hiddenPanels, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set((state) => ({ activeTool,
       ...(activeTool === 'text' && state.document
         ? { toolOptions: { ...state.toolOptions, textFontSize: textFontSizeOnPhoto(state, state.document) },
           ...(state.textFontSizeAutomatic ? {} : { textFontSizeSetOn: startingTextFontSize(state.document.width, state.document.height) }) }
-        : (activeTool === 'shape' || activeTool === 'pen') && vectorStrokeWidthAutomatic && state.document
+        : (activeTool === 'shape' || activeTool === 'pen') && state.vectorStrokeWidthAutomatic && state.document
           ? { toolOptions: { ...state.toolOptions, vectorStrokeWidth: activeTool === 'shape' && state.toolOptions.shapeKind === 'line' ? startingLineStrokeWidth(state.document.width, state.document.height) : DEFAULT_TOOL_OPTIONS.vectorStrokeWidth } }
           : {}),
     })),
@@ -384,13 +383,13 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
       });
     },
     updateToolOptions: (options) => set((state) => {
-      if (options.vectorStrokeWidth !== undefined) vectorStrokeWidthAutomatic = false;
-      const autoLineWidth = options.vectorStrokeWidth === undefined && options.shapeKind !== undefined && vectorStrokeWidthAutomatic && state.document
+      const autoLineWidth = options.vectorStrokeWidth === undefined && options.shapeKind !== undefined && state.vectorStrokeWidthAutomatic && state.document
         ? { vectorStrokeWidth: options.shapeKind === 'line' ? startingLineStrokeWidth(state.document.width, state.document.height) : DEFAULT_TOOL_OPTIONS.vectorStrokeWidth }
         : null;
       const merged = autoLineWidth ? { ...options, ...autoLineWidth } : options;
       return {
         toolOptions: toolOptionsChange(state.toolOptions, merged) ? { ...state.toolOptions, ...merged } : state.toolOptions,
+        ...(options.vectorStrokeWidth !== undefined ? { vectorStrokeWidthAutomatic: false } : {}),
         ...(options.textFontSize !== undefined ? { textFontSizeAutomatic: false, textFontSizeSetOn: state.document ? startingTextFontSize(state.document.width, state.document.height) : null } : {}),
       };
     }),

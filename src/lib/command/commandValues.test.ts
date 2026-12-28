@@ -84,9 +84,11 @@ describe('the figures of a sentence', () => {
     const panorama = command('editor.file.join-panorama', 'Join into a Panorama');
     const collage = command('editor.file.new-from-photos', 'New Collage from Photos');
     const print = command('editor.file.print', 'Print');
+    const convert = command('editor.file.convert-photos', 'Convert Photos');
     expect(read(panorama, 'join 2 photos into a panorama')).toBeNull();
     expect(read(collage, 'make a page of 6 photos to print on a4')).toBeNull();
     expect(read(print, 'print 2 copies')).toEqual({ said: {}, note: 'Set 2 there.' });
+    expect(read(convert, 'save all of these small enough for a listing, longest side 1600 pixels, under 500 KB, numbered')).toEqual({ said: {}, note: 'Set 1600 px and 500 KB there.' });
   });
 });
 

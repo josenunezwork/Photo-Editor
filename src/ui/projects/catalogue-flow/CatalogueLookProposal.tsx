@@ -708,18 +708,20 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
             {COPY.keepLogos}
           </button></p> : null}
       </div>
-      {waitsForModel && modelQuestion ? <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] leading-4 text-secondary [&>[data-object-model-ask]]:contents" data-catalogue-look-proposal-model-question>
-        {modelQuestion}
-        {onMakeShopReady ? <button className={SECONDARY} data-catalogue-look-proposal-shop-ready
-          disabled={committing} onClick={event => onMakeShopReady(event.currentTarget)} type="button">{COPY.makeShopReady}</button> : null}
-      </div> : null}
-      {asksForModel
-        ? <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] leading-4 text-secondary [&>[data-object-model-ask]]:contents">
-          <ObjectModelAsk quiet={quiet} onNotNow={() => proposal.goOnAfterModelAsk(true)} onReady={() => proposal.goOnAfterModelAsk(false)} />
-          {onMakeShopReady ? <button className={SECONDARY} data-catalogue-look-proposal-shop-ready
-            disabled={committing} onClick={event => onMakeShopReady(event.currentTarget)} type="button">{COPY.makeShopReady}</button> : null}
-        </div>
-        : proposal.appliesWithoutModel && !waitsForModel ? <p className="text-[11px] leading-4 text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
+      {(() => {
+        const modelRowClass = 'mb-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] leading-4 text-secondary [&>[data-object-model-ask]]:contents';
+        const shopReadyButton = onMakeShopReady ? <button className={SECONDARY} data-catalogue-look-proposal-shop-ready
+          disabled={committing} onClick={event => onMakeShopReady(event.currentTarget)} type="button">{COPY.makeShopReady}</button> : null;
+        return <>
+          {waitsForModel && modelQuestion ? <div className={modelRowClass} data-catalogue-look-proposal-model-question>{modelQuestion}{shopReadyButton}</div> : null}
+          {asksForModel
+            ? <div className={modelRowClass}>
+              <ObjectModelAsk quiet={quiet} onNotNow={() => proposal.goOnAfterModelAsk(true)} onReady={() => proposal.goOnAfterModelAsk(false)} />
+              {shopReadyButton}
+            </div>
+            : proposal.appliesWithoutModel && !waitsForModel ? <p className="text-[11px] leading-4 text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
+        </>;
+      })()}
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload && !asksForModel ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
         <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"

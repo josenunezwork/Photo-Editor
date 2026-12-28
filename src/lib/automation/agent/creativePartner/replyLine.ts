@@ -2,7 +2,8 @@ import { readPlacedWish } from '@/lib/command/steps/plainWish';
 import { NO_JPEG_SQUARES_COPY } from './photoJpegCheck';
 import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyFormat';
 import { hasJpegRepairClause, isJpegRepairRequest } from '@/lib/command/commandAliases';
-import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
 import { blurToUndo } from './photoSharpness';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
@@ -856,7 +857,11 @@ function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   if (/\b(?:add|put|place|insert)\b.*\blogos?\b/iu.test(wording)) return copy.nearestLogo;
   if (/\b(?:text|caption|title|logo|border|frame)\b|\b(?:add|put|write|type)\b.*\bwords?\b|\ba words? on (?:it|this|the photo)\b|\bwrite on (?:it|this|the photo)\b/iu.test(wording)) return copy.nearestTextFrame;
   const spoken = stripConversationalEdgesV1(wording);
-  if (/^(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(spoken)) return copy.nearestExport;
+  if (/^(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(spoken)) {
+    // Multi-photo batch exports belong to Convert Photos; never tell the person to use single-photo Export for Web.
+    if (sureToolIdForAsk(normalizeEverydayCommandWordsV1(spoken)) === 'editor.file.convert-photos') return null;
+    return copy.nearestExport;
+  }
   if (!/\b(?:don'?t|do not|never)\b/iu.test(spoken)
     && /\b(?:delete|remove|duplicate|copy|hide|show|rename|merge|flatten|add|new|lock|unlock)\b.*\blayers?\b/iu.test(spoken)) return copy.nearestLayer;
   const question = describeAskQuestionV1(wording);
