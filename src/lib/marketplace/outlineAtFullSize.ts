@@ -194,25 +194,27 @@ function filled(lines: readonly { readonly x: Float32Array; readonly y: Float32A
   return out;
 }
 
-export function isOnWhite({ width: w, height: h, rgba }: Photo): boolean {
+/** Whether the photo's rim shows a ground to read: not a white one, and not the colors hidden under a photo's own clear pixels. */
+function hasGround({ width: w, height: h, rgba }: Photo): boolean {
   const rim = Math.max(3, Math.round(Math.min(w, h) * 0.03));
   let all = 0, white = 0;
   for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
     if (y >= rim && y < h - rim && x >= rim && x < w - rim) continue;
     const p = (y * w + x) * 4;
+    if (rgba[p + 3]! < 128) return false;
     all++; if (Math.min(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!) >= WHITE) white++;
   }
-  return white >= all * WHITE_RIM;
+  return white < all * WHITE_RIM;
 }
 
 /**
- * The same outline drawn on the photo's own edge at full size, or null on a white ground. Outlines are found on a small
+ * The same outline drawn on the photo's own edge at full size, or null on a white ground and for a cut-out with its own transparency. Outlines are found on a small
  * grid, and enlarged they have steps, crumbs and bites. Which parts belong to the product does not change. Where the photo
  * shows no edge of its own the line only loses its steps, and where the colors on both sides speak against it, it stays.
  */
 export function outlineAtFullSize(photo: Photo, mask: Uint8Array, grid = FOUND_ON): Uint8Array | null {
   const { width: w, height: h } = photo;
-  if (isOnWhite(photo)) return null;
+  if (!hasGround(photo)) return null;
   const cell = Math.max(1, Math.max(w, h) / grid), reach = Math.round(Math.max(5, Math.min(18, cell * 1.7 + 2))), rings = ringsOf(mask, w, h);
   const largest = rings.reduce((most, { area }) => Math.max(most, area), 0);
   const lines = rings.filter(({ area }) => area > 0 ? area >= largest * SMALL_PART : -area >= largest * SMALL_OPENING).map(ring => onEdge(photo, mask, ring, reach, cell));

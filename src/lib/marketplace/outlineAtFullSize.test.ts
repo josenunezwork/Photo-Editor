@@ -31,6 +31,12 @@ describe('outlineAtFullSize', () => {
     for (let y = 100; y < 380; y += 20) expect(drawn.subarray(y * SIDE, (y + 1) * SIDE).reduce((sum, v) => sum + v, 0) / 255).toBeGreaterThan(10);
   });
 
+  it('leaves a cut-out with its own transparency as it is', () => {
+    const photo = photoOf(disc, 0, [60, 90, 160]);
+    for (let i = 0; i < SIDE * SIDE; i++) if (!disc(i % SIDE + 0.5, Math.floor(i / SIDE) + 0.5)) photo.rgba[i * 4 + 3] = 0;
+    expect(outlineAtFullSize(photo, steppedOutline(disc), GRID)).toBeNull();
+  });
+
   it('leaves a photo on white as it is, and an outline far from any edge near where it was', () => {
     expect(outlineAtFullSize(photoOf(disc, 255, [60, 90, 160]), steppedOutline(disc), GRID)).toBeNull();
     const plain = outlineAtFullSize(photoOf(() => false, 150, [0, 0, 0]), steppedOutline(disc, 0), GRID)!;
