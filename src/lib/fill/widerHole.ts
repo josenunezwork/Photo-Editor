@@ -16,6 +16,8 @@ const AROUND = 0.8;
 const RECTANGLE = 0.97;
 /** The selection's own soft edge within so many pixels of what is added has to go as well. */
 const SOFT_EDGE = 4;
+/** The hole's own cells within so many of what is added hang together with it. */
+const JOINED = 2;
 
 type Size = Pick<TextureFillImage, 'width' | 'height'>;
 
@@ -24,9 +26,21 @@ export const isRectangle = (state: Uint8Array, width: number): boolean => {
   return !!box && box.pixels >= RECTANGLE * (box.x1 - box.x0) * (box.y1 - box.y0);
 };
 
+/** `cells` with those beside them that show any of the hole: else a thin line of the photo stays between the two. */
+function joined({ width, height }: Size, state: Uint8Array, view: HoleView, cells: Uint8Array, across: number): Uint8Array {
+  const down = cells.length / across, out = cells.slice(), third = [1 / 6, 1 / 2, 5 / 6];
+  const at = (i: number, start: number, length: number, n: number, most: number): number => Math.min(most - 1, Math.max(0, Math.floor(start + (i * length) / n)));
+  const showsHole = (i: number, j: number): boolean => third.some((v) => third.some((u) => state[at(j + v, view.y, view.h, down, height) * width + at(i + u, view.x, view.w, across, width)] === FILL_HOLE));
+  for (let q = 0; q < cells.length; q += 1) if (cells[q]) {
+    const i = q % across, j = Math.floor(q / across);
+    for (let v = Math.max(0, j - JOINED); v <= Math.min(down - 1, j + JOINED); v += 1) for (let u = Math.max(0, i - JOINED); u <= Math.min(across - 1, i + JOINED); u += 1) if (!out[v * across + u] && showsHole(u, v)) out[v * across + u] = 1;
+  }
+  return out;
+}
+
 /** Makes the known pixels under `cells` (`across` to a row, over `view`) a part of the hole: changes `state`. Between the middles of the cells, so that the outline is no staircase. */
 export function takeCells({ width, height }: Size, state: Uint8Array, view: HoleView, cells: Uint8Array, across: number): void {
-  const down = cells.length / across, cell = (x: number, y: number): number => cells[Math.min(down - 1, Math.max(0, y)) * across + Math.min(across - 1, Math.max(0, x))]!;
+  const down = cells.length / across, wide = joined({ width, height }, state, view, cells, across), cell = (x: number, y: number): number => wide[Math.min(down - 1, Math.max(0, y)) * across + Math.min(across - 1, Math.max(0, x))]!;
   for (let y = Math.max(0, Math.floor(view.y)); y < Math.min(height, view.y + view.h); y += 1) {
     const v = ((y + 0.5 - view.y) * down) / view.h - 0.5, j = Math.floor(v), t = v - j;
     for (let x = Math.max(0, Math.floor(view.x)); x < Math.min(width, view.x + view.w); x += 1) {

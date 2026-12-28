@@ -21,6 +21,9 @@ describe('takeShadow', () => {
     expect(takeShadow(photo(shadow), state)).toBe(true);
     for (const x of [195, 205, 215]) expect(state[172 * W + x]).toBe(FILL_HOLE);
     expect(state[60 * W + 230]).not.toBe(FILL_HOLE);
+    // No thin line of the photo stays between the mark and what was added.
+    const row = [...state.slice(172 * W + 150, 172 * W + 216)];
+    expect(row.every((v) => v === FILL_HOLE)).toBe(true);
   });
   it('leaves a clean wall, a dark board and the shade that goes on past the thing', () => {
     expect(added(() => 1)).toBe(0);
