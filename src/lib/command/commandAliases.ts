@@ -558,7 +558,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = merg
   'color picker': ['color picker tool'],
   'healing brush': ['spot removal', 'spot remover', 'patch', 'patch tool', 'touch up', 'touch up photo'],
   'content-aware fill': ['magic eraser', 'object removal'],
-  shape: ['shapes', 'add shape', 'insert shape', 'add circle', 'add square', 'add line'],
+  shape: ['shapes', 'add shape', 'insert shape', 'add circle', 'add square'],
   invert: ['invert colors', 'invert image', 'invert photo'],
   'add contact shadow': ['add drop shadow'],
   'browse looks': ['browse effect presets', 'effect presets', 'save effect preset', 'filters', 'photo filters', 'effects', 'presets'],

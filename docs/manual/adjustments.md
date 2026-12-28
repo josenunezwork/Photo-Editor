@@ -136,5 +136,5 @@ Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are
 | Auto does nothing | Choose the photo's layer first, not a group or an adjustment |
 | A slider changes nothing | Its **Strength** is 0, its eye is closed, or the layer is hidden behind another |
 | With a group chosen, **Add** makes a new layer | A group holds no adjustments of its own, so it gets one in front |
-| *This adjustment has no settings* | **Invert** has none. Use **Strength** |
+| *This adjustment has no settings* | **Invert** has none. Use **Strength**. On an adjustment layer, ⌘I inverts its mask instead of the photo beneath |
 | An imported color table is refused | Only 3D tables with 2 to 32 steps are read |

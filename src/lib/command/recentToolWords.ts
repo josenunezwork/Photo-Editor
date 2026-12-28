@@ -24,7 +24,11 @@ export const RECENT_TOOL_ALIASES: Readonly<Record<string, string>> = {
   'turn into shapes': 'image trace trace logo trace drawing trace signature vectorize vectorise convert to vector turn into vector svg vector shapes',
   'words on photo': 'title headline subtitle quote magazine cover poster flyer invitation',
   shape: 'ready shape ready shapes heart speech bubble thought bubble callout badge sign',
-  'browse looks': 'make a look from photos look from photos match mood from photos copy look from photos match style from photos',
+  'draw line': 'line straight line rule divider segment draw line line tool shape',
+  'replace contents': 'replace photo swap photo replace image swap image replace picture swap picture change layer photo',
+  print: 'proof soft proof paper proof print proof',
+  'save look': 'save look save this look save my look save current look save preset save effect preset create look',
+  'browse looks': 'my looks saved looks custom looks make a look from photos look from photos match mood from photos copy look from photos match style from photos',
 };
 
 export const RECENT_TOOL_PHRASES: Readonly<Record<string, readonly string[]>> = {
@@ -141,7 +145,18 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
   [['Image > Sky'], ['fix dull gray sky', 'make sky dramatic', 'sky dramatic', 'golden hour sky']],
   [['Layer > Add from Another Photo'], ['from another picture', 'another picture', 'put object from another picture', 'add person from another photo', 'composite into photo', 'bring someone in and match lighting']],
   [['Layer > Turn into Shapes'], ['turn signature into vector', 'signature into vector', 'trace drawing to svg']],
-  [['Looks > Browse Looks'], ['make a look from photos', 'look from photos', 'match mood from photos', 'copy look from photos', 'match style from photos']],
+  [['Looks > Save Look'], ['save look', 'save this look', 'save my look', 'save current look', 'save as look', 'save effect preset']],
+  [['Looks > Browse Looks'], [
+    'my looks', 'saved looks', 'custom looks',
+    'make a look from photos', 'look from photos', 'match mood from photos', 'copy look from photos', 'match style from photos',
+  ]],
+  [['File > Replace Contents'], ['replace photo', 'swap photo', 'replace image', 'swap image', 'replace picture', 'swap picture']],
+  [['File > Print'], ['proof']],
+  [['Tool Options > Draw Line'], [
+    'draw line', 'draw a line', 'draw straight line', 'draw a straight line', 'straight line',
+    'add line', 'add a line', 'line tool', 'make a line', 'draw divider', 'horizontal line', 'vertical line',
+  ]],
+  [['Layer > New Layer'], ['add layer', 'create layer', 'blank layer', 'empty layer']],
   [['Image > Same in Another Size'], ['postcard', 'make postcard', 'postcard size', 'collage size', 'resize collage', 'collage in another size']],
   [['Select > Replace Background'], [
     'use another photo as the background', 'photo as background', 'photo as the background', 'another photo behind',
@@ -187,7 +202,6 @@ const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   // A flat thing seen from the side; the photo itself is straightened by turning it.
   [/^(?:make|get|turn|lay|have|show|see|view) (?:me )?(?:the|this|that|my|our|a) (?:\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard) .*(?:flat|straight|square|from the front|head[- ]on)$/u, 'editor.image.clean-up-page'],
   [/^(?:straighten|square)(?: out| up)? (?:the|this|that|my|our|a) (?:\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard)$/u, 'editor.image.clean-up-page'],
-  [/^(?:whiten|brighten|bleach) (?:the |my |his |her |their |our )?teeth$/u, 'editor.filter.touch-up-portrait'],
   [/^(?:move|bring|send|put) (?:the |this |my |that )?(?:group|layer) (?:all the way )?to (?:the )?(?:top|front)$/u, 'editor.layer.move-layer-to-top'],
   [/^(?:move|bring|send|put) (?:the |this |my |that )?(?:group|layer) (?:all the way )?to (?:the )?(?:bottom|back)$/u, 'editor.layer.move-layer-to-bottom'],
   [/^(?:straighten|fix) (?:up )?(?:the |these |those )?(?:walls?|buildings?|house|verticals|vertical lines)$/u, 'editor.filter.lens-correction'],
@@ -197,7 +211,6 @@ const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^make (?:the |this |my )?(?:photo|picture|image) (?:small|smaller|less big)$/u, 'editor.image.image-size'],
   [/^(?:send|share|mail|e-?mail) (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:by|via|through|over|as an?|in an?) (?:e-?mail|mail|whatsapp|message|text message)$/u, 'editor.file.export-as'],
   [/^make (?:the |those |these )?(?:vertical lines|verticals|walls|buildings?|lines) straight$/u, 'editor.filter.lens-correction'],
-  [/^(?:make (?:the |my |his |her |their )?(?:teeth|smile) (?:(?:a )?(?:bit|little) )?(?:white|whiter|brighter)|(?:whiten|brighten) (?:the |my |his |her |their )?(?:teeth|smile))$/u, 'editor.filter.touch-up-portrait'],
   // Things in the photo itself are healed away; a layer of that name is not meant.
   [/^(?:remove|erase|delete|take (?:out|away|off)|get rid of|clean (?:up|off)) (?:the |that |those |this |an? |all (?:the )?)?(?:(?:date|time) ?stamps?|date|price ?tags?|tags?|stickers?|trash(?: can)?|bin|garbage|sign|cars?|people|strangers?|tourists?|crumbs?|stains?|fingerprints?|smudges?|reflections?|(?:man|woman|person|guy|people|strangers?) (?:behind|beside|next to|in|on|from|at) .+)$/u, 'tool:heal'],
   [/^(?:put|write|add|type) (?:my name|our name|the name|the price|a price|the date|a date)(?: (?:on|in|at|over|under) .+)?$|^sign (?:it|the (?:photo|picture))$/u, 'editor.layer.words-on-photo'],

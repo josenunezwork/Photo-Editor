@@ -14,6 +14,7 @@ import { newNodeForPhoto } from '@/lib/effect/patternSize';
 import { AUTO_ENHANCE_COMMAND_LABELS } from './autoEnhanceCopy';
 import { requestProgramWarmup } from './programWarmupRequest';
 import { canvasDraftPresent } from './canvasDraftPresence';
+import { invertTargetsMask } from './keymap';
 import type { LookPresetPreviewRequest } from './lookPresetPreview';
 
 export type MenuEffectSource = { type: AdjustmentOpType } | { auto: 'levels' | 'color' | 'contrast' | 'white-balance' };
@@ -22,6 +23,7 @@ type MenuPreviewState = ReturnType<typeof useEditorStore.getState>;
 
 function samePreviewSource(state: MenuPreviewState, before: MenuPreviewState): boolean {
   return state.document === before.document && state.history === before.history
+    && state.activeEditTarget === before.activeEditTarget
     && state.documentReplacementEpoch === before.documentReplacementEpoch
     && state.resourceBridge === before.resourceBridge;
 }
@@ -83,7 +85,9 @@ export function menuEffectPreviewPreset(
   captureHistogram: () => HistogramData | null | undefined,
 ): OpPreset | null {
   const type = 'type' in source ? source.type : source.auto === 'white-balance' ? 'channel-mixer' : 'levels';
-  const photo = useEditorStore.getState().document;
+  const state = useEditorStore.getState();
+  const photo = state.document;
+  if ('type' in source && source.type === 'invert-perceptual' && invertTargetsMask(activeLayerOf(photo), state.activeEditTarget)) return null;
   const node = photo ? newNodeForPhoto(type, photo) : createNewAdjustmentNode(type);
   // Smooth Skin is not known before the skin is found, so a pointer passing over it shows nothing.
   if (node.type === '3d-lut' || opFindsItsArea(node.type)) return null;

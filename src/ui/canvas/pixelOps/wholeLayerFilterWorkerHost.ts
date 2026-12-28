@@ -28,6 +28,7 @@ import type {
   WholeLayerFilterJobIdentity,
   WholeLayerFilterMeasureNoiseRequest,
   WholeLayerFilterMeasureNoiseSuccess,
+  WholeLayerFilterNoOpReason,
   WholeLayerFilterResampleBandRequest,
   WholeLayerFilterRunRequest,
   WholeLayerFilterWorkerCoverage,
@@ -86,7 +87,13 @@ export interface WholeLayerFilterWorkerRunInput {
 }
 
 export type WholeLayerFilterWorkerOutcome =
-  | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
+  | {
+    readonly kind: 'ok';
+    readonly width: number;
+    readonly height: number;
+    readonly data: Uint8ClampedArray;
+    readonly noOpReason?: WholeLayerFilterNoOpReason;
+  }
   | { readonly kind: 'cancelled'; readonly reason: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -436,7 +443,10 @@ function isWorkerResponse(value: unknown): value is WholeLayerFilterWorkerRespon
   }
   if (candidate.kind !== 'ok') return false;
   const ok = candidate as Partial<Extract<WholeLayerFilterWorkerResponse, { kind: 'ok' }>>;
-  return Number.isInteger(ok.width) && Number.isInteger(ok.height) && ok.pixels instanceof ArrayBuffer;
+  return Number.isInteger(ok.width)
+    && Number.isInteger(ok.height)
+    && ok.pixels instanceof ArrayBuffer
+    && (ok.noOpReason === undefined || ok.noOpReason === 'no-haze' || ok.noOpReason === 'zero-strength');
 }
 
 interface PendingSingleJob {
@@ -1465,6 +1475,7 @@ export class WholeLayerFilterWorkerHost {
       width: response.width,
       height: response.height,
       data: new Uint8ClampedArray(response.pixels),
+      ...(response.noOpReason ? { noOpReason: response.noOpReason } : {}),
     });
   }
 

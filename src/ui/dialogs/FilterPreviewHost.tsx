@@ -56,6 +56,7 @@ const PHOTO_DRAFT_BUDGET_MS = 60;
 const APPLY_SHEEN_DELAY_MS = 150;
 const PREVIEW_UNAVAILABLE_NOTICE = 'Live preview unavailable — applying the filter still works.';
 const PREVIEW_NO_ROOM_NOTICE = 'This device is out of graphics memory, so there is no preview. Close other photos, then open this again.';
+const NO_HAZE_PREVIEW_NOTICE = 'This photo has no haze to clear.';
 
 type PreviewTier = 'draft' | 'refined';
 
@@ -298,6 +299,7 @@ export function FilterPreviewHost({
   const [loupe, setLoupe] = useState<LoupeAim | null>(null);
   const [comparingOriginal, setComparingOriginal] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
   const [previewState, setPreviewState] = useState<{
     ready: boolean;
     seq: number;
@@ -461,6 +463,7 @@ export function FilterPreviewHost({
         };
         if (!comparingOriginalRef.current) paintFrameRef.current(filteredFrameRef.current);
         setPreviewError(null);
+        setPreviewNotice(nextJob.method === 'dehazeImage' && outcome.noOpReason === 'no-haze' ? NO_HAZE_PREVIEW_NOTICE : null);
         setPreviewState((prev) => ({
           ready: true,
           seq: prev.seq + 1,
@@ -492,6 +495,7 @@ export function FilterPreviewHost({
     comparingOriginalRef.current = false;
     setComparingOriginal(false);
     setPreviewError(null);
+    setPreviewNotice(null);
     const lost = () => {
       onPhotoRef.current?.dispose();
       onPhotoRef.current = null;
@@ -771,8 +775,10 @@ export function FilterPreviewHost({
   // One row whatever the filter, so Before stands in the same place in every dialog.
   const canCompare = previewState.ready && previewError === null;
   const heading = (
-    <div className="flex h-7 items-center justify-between">
-      <span className="text-[12px] leading-4 text-secondary">{presets.length > 0 ? 'Presets' : ''}</span>
+    <div className="flex h-7 items-center justify-between gap-2">
+      {!previewError && previewNotice
+        ? <span className="truncate text-[12px] leading-4 text-secondary" role="status">{previewNotice}</span>
+        : <span className="text-[12px] leading-4 text-secondary">{presets.length > 0 ? 'Presets' : ''}</span>}
       <Tooltip content={comparingOriginal ? BEFORE_COPY.backTip : onPhoto ? 'Click to compare. Or hold the photo' : BEFORE_COPY.tip} side="top"><button
         aria-pressed={comparingOriginal}
         className={

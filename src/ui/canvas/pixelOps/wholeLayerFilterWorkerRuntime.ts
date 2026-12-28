@@ -462,8 +462,18 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
       ? finalData.buffer
       : finalData.slice().buffer;
 
+    const rawNoOp = (result as { readonly noOpReason?: unknown }).noOpReason;
+    const noOpReason = rawNoOp === 'no-haze' || rawNoOp === 'zero-strength' ? rawNoOp : undefined;
+
     scope.postMessage(
-      { kind: 'ok', identity: request.identity, width: result.width, height: result.height, pixels },
+      {
+        kind: 'ok',
+        identity: request.identity,
+        width: result.width,
+        height: result.height,
+        pixels,
+        ...(noOpReason ? { noOpReason } : {}),
+      },
       [pixels],
     );
   }

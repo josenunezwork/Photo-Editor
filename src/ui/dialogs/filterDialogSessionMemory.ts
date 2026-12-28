@@ -8,11 +8,15 @@ import { filterStartValues, growMarks } from './filterPatternSize';
  * starts where the person left off. Held in memory only: nothing is stored, and recipes and headless
  * commands keep resolving their own parameters from the table defaults.
  */
-const applied = new Map<string, { readonly growth: number; readonly values: EditorCommandParameters }>();
+type RememberedEntry = { readonly growth: number; readonly values: EditorCommandParameters };
+const applied = new Map<string, RememberedEntry>();
+let lastRemembered: { readonly method: string; readonly previous: RememberedEntry | undefined } | null = null;
+let applyRollback: { readonly method: string; readonly previous: RememberedEntry | undefined } | null = null;
 
 /** Records the values (`ownFilterValues`) a filter was just applied with, and how large marks stood on that photo. Cancel never calls this. */
 export function rememberFilterDialogValues(method: string, values: EditorCommandParameters, growth = 1): void {
   if (!WHOLE_LAYER_FILTER_PARAMS[method]) return;
+  lastRemembered = { method, previous: applied.get(method) };
   applied.set(method, { growth, values });
 }
 
@@ -25,6 +29,8 @@ export function rememberedFilterDialogValues(method: string, growth = 1): Editor
 /** Forgets every remembered filter value (tests). */
 export function forgetFilterDialogValues(): void {
   applied.clear();
+  lastRemembered = null;
+  applyRollback = null;
 }
 
 /**
@@ -36,10 +42,17 @@ const applyEnds = new Set<() => void>();
 
 export function beginFilterApply(): void {
   applying = true;
+  applyRollback = lastRemembered;
+  lastRemembered = null;
 }
 
-export function endFilterApply(): void {
+export function endFilterApply(appliedOk = true): void {
   applying = false;
+  if (!appliedOk && applyRollback) {
+    if (applyRollback.previous) applied.set(applyRollback.method, applyRollback.previous);
+    else applied.delete(applyRollback.method);
+  }
+  applyRollback = null;
   for (const settle of [...applyEnds]) settle();
   applyEnds.clear();
 }

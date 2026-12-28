@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { OpPreset } from '@/engine/ops/presets';
 import { captureLayerLook } from '@/lib/effect/lookOnLayer';
 import { includedLookNodes, type LookCaptureRow } from '@/lib/effect/lookPresetCapture';
@@ -109,6 +109,21 @@ export function useSaveLookWorkflow(active: boolean, documentId: string | null, 
       ...captured, stale: false,
       phase: 'review', candidate: null, result: null, message: '' });
   };
+  const openRef = useRef(open);
+  openRef.current = open;
+  const saveLookDockRequest = useEditorStore((state) => {
+    const request = state.panelDockFocusRequest;
+    return request?.panel === 'properties' && request.target?.kind === 'disclosure'
+      && request.target.id === 'looks' && request.target.openSaveLook
+      ? request : null;
+  });
+  useEffect(() => {
+    const target = saveLookDockRequest?.target;
+    if (!active || !saveLookDockRequest || target?.kind !== 'disclosure'
+      || target.documentId !== documentId || target.layerId !== layerId) return;
+    useEditorStore.getState().acknowledgePanelDockFocus(saveLookDockRequest.generation);
+    openRef.current();
+  }, [active, documentId, layerId, saveLookDockRequest]);
   const refresh = () => {
     const captured = reviewRef.current;
     if (!captured || captured.phase === 'writing' || captured.result?.code === 'stored') return;
