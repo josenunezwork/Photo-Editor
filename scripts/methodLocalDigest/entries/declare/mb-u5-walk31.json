@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-walk31",
-  "files": [
-    "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Only a photo whose outline a person drew in Show the Product is made differently, and only by Review's own Keep Own Size, Smaller Result and margin-text buttons: they now take that outline through shownOutlineEvidence, as the run's worker already does for the same photo (projectMethodPhotoPrepare.ts). With no drawn outline readShownOutline is null and the evidence is found exactly as before. No saved Look, sample proof or run goes through this file. projectMethodReviewResolve.test.ts proves both ways."
-}

@@ -1,4 +1,4 @@
-# Draft ADR (neon193): Chained NGF Focus-Stack Alignment and Physics Bokeh Un-Compositing
+# ADR 2159 — Draft ADR (neon193): Chained NGF Focus-Stack Alignment and Physics Bokeh Un-Compositing
 
 - **Status:** Draft (decided in lane `neon193`)
 - **Amends:** `GIMP_ALGORITHMS.md` §8.2 (Focus Stacking) and §8.5 (Focus-Stack Alignment)

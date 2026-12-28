@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
+import { onlyWishOfStoryV1, readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { splitCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { sentencesOfMessage } from './messageSentences';
 
@@ -19,6 +19,13 @@ describe('a message of several sentences', () => {
     expect(stepsOf('ok so i took this at the market. can u brighten it a bit? it’s so dark, and my aunt wants it for the church newsletter. thx!!')).toEqual(['brighten it a bit']);
     expect(stepsOf('Can you make the light a little warmer and brighter, like morning sun? It is for our menu.')).toEqual(['make it a little warmer', 'make it a little brighter']);
     expect(stepsOf('Remove the boxes on the left and the buckets in the back. Then brighten it!')).toEqual(['Remove the boxes on the left and the buckets in the back', 'brighten it']);
+  });
+
+  it('takes a call for help for no wish, and hears what somebody or anyone is asked to do', () => {
+    expect(onlyWishOfStoryV1('I found this old picture of my family. Can you help me? Thanks')).toBeNull();
+    expect(onlyWishOfStoryV1('Could someone add green elf ears and a beard to this lad please. Also colour him green')).toBeNull();
+    expect(onlyWishOfStoryV1('I need a sign with other words. Try and make it as authentic as possible')).toBeNull();
+    expect(onlyWishOfStoryV1('My aunt took this at the fair. Can you brighten it?')).toBe('brighten it');
   });
 
   it('gives a color to the background and a look to its own place', () => {

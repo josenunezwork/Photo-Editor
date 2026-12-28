@@ -207,9 +207,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
   ],
-  // Which layer holds the photo that a cut-out or a new background is for, and the color of its edge: on demand, for
-  // Replace Background, Ask, Fill and All Photos.
-  'menu-rare-photo-mask': ['src/lib/selection/cutoutEdgeColor.ts', 'src/ui/canvas/photoMask.ts'],
+  // Which layer holds the photo that a cut-out or a new background is for: on demand, for Replace Background, Ask, Fill
+  // and All Photos.
+  'menu-rare-photo-mask': ['src/ui/canvas/photoMask.ts'],
+  // The color of a cut-out's edge: the page reads it with the file above, the cut-out worker without it.
+  'menu-rare-edge-color': ['src/lib/selection/cutoutEdgeColor.ts'],
   // How far a wall or a table goes under a tap in Ask. It brings the Quick Selection kernel along, which the finder does without.
   'menu-rare-surface-at-click': ['src/ui/canvas/segmentation-lazy/surfaceAtClick.ts'],
   // Which layers show the photo: the tools above and All Photos, Smooth Skin and the hand ask it.
