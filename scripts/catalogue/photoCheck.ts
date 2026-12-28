@@ -1,7 +1,7 @@
 /** What `photos:check` says about a photo, from what `photoCheckMeasure.ts` read in it. A fault is named only where the measure is sure; else a person looks. */
 import type { PhotoMeasures } from './photoCheckMeasure';
 
-export type FaultWord = 'damaged' | 'not a photo' | 'twice' | 'blurred' | 'crooked' | 'too dark' | 'too bright' | 'too yellow' | 'too blue' | 'too green' | 'cut off' | 'too small';
+export type FaultWord = 'damaged' | 'not read' | 'not a photo' | 'twice' | 'blurred' | 'crooked' | 'too dark' | 'too bright' | 'too yellow' | 'too blue' | 'too green' | 'cut off' | 'too small';
 export interface Fault {
   readonly word: FaultWord;
   /** False: it may be meant so, a person looks. */
@@ -50,7 +50,8 @@ export function findFaults(seen: PhotoMeasures, least: number): Fault[] {
   else if (seen.onWhite && !seen.plain && !seen.cutout && seen.cutOffShare >= BRIGHT_ON_WHITE) add('too bright', false, 'It may be too bright: much of it is plain white', LIGHT);
   if (seen.cast) add(CAST[seen.cast], true, `The light in it is ${CAST[seen.cast]}`, LIGHT);
   // Two readings of the backdrop: where only one says that the thing leaves the photo, a person looks; where the other says no, nobody has to.
-  if (seen.cropped && seen.touches !== false) add('cut off', seen.touches === true, seen.touches ? 'The edge of the photo cuts something off' : 'The edge of the photo may cut something off', 'The missing part is not in the photo. Take it again with space around the product.');
+  const cut = seen.cropped && seen.touches === true;
+  if (cut || seen.cropped && seen.touches !== false || seen.runsOut) add('cut off', cut, cut ? 'Something in it is cut off by the edge' : 'Something in it may be cut off by the edge', 'The missing part is not in the photo. Take it again with space around the product.');
   if (Math.max(seen.width, seen.height) < least) add('too small', true, `It is too small: ${String(seen.width)} x ${String(seen.height)} pixels, and you asked for ${String(least)}`, 'Ask for the original file. Enlarging does not bring detail back.');
   return faults;
 }
@@ -74,11 +75,19 @@ export function findTwice(photos: readonly Known[]): Map<string, string> {
   return twice;
 }
 
-export function answerPhoto(measures: PhotoMeasures | null, least: number, same: string | undefined): PhotoAnswer {
+/** Reasons of the decoder that say the file is broken; the others say that this computer has no way to read it. */
+const BROKEN = /^(?:decode-failed|jpeg-no-frame-header|png-no-ihdr|unsupported-format)/u;
+const PLAINLY: readonly (readonly [RegExp, string])[] = [[/^too-large/u, 'it has more than 64 million pixels'], [/^cmyk/u, 'it is in printing colors (CMYK)']];
+
+/** `same`: the photo it repeats. `turned`: by how much it leaned before it was made straight. */
+export function answerPhoto(read: { readonly measures: PhotoMeasures } | { readonly unread: string }, least: number, { same, turned }: { readonly same?: string | undefined; readonly turned?: number | undefined } = {}): PhotoAnswer {
   const faults: Fault[] = same === undefined ? [] : [{ word: 'twice', sure: true, say: `It is the same photo as ${same}`, mend: 'Leave one of the two out.' }];
-  if (measures) faults.push(...findFaults(measures, least));
+  const measures = 'measures' in read ? read.measures : null;
+  if (measures) faults.push(...findFaults(measures, least).filter(({ word }) => turned === undefined || word !== 'crooked'));
+  else if ('unread' in read && !BROKEN.test(read.unread)) faults.push({ word: 'not read', sure: false, say: `This check cannot open it: ${PLAINLY.find(([reason]) => reason.test(read.unread))?.[1] ?? read.unread}`, mend: 'Save it as a JPEG or PNG and check that.' });
   else faults.push({ word: 'damaged', sure: true, say: 'The file cannot be read as a photo; it may be damaged', mend: 'Ask for the file again.' });
   const answer: Answer = faults.length === 0 ? 'goes as it is' : faults.some(({ sure }) => sure) ? 'not as it is' : 'look';
-  const cannotTell = measures && !faults.some(({ word }) => word === 'not a photo') ? [...(measures.lean.degrees === null ? ['level'] as const : []), ...(measures.plain || measures.cutout ? [] : ['cut off'] as const)] : [];
-  return { answer, say: faults.length === 0 ? 'Goes as it is.' : `${answer === 'look' ? 'Look at this one. ' : ''}${faults.map(({ say }) => say).join('. ')}.`, faults, cannotTell };
+  const cannotTell = measures && !faults.some(({ word }) => word === 'not a photo') ? [...(measures.lean.degrees === null ? ['level'] as const : []), ...(measures.plain || measures.cutout || typeof measures.runsOut === 'boolean' ? [] : ['cut off'] as const)] : [];
+  const said = [...(turned === undefined ? [] : [`It leaned ${angleText(turned)} and is straight now`]), ...faults.map(({ say }) => say)].join('. ');
+  return { answer, say: said ? `${answer === 'look' ? 'Look at this one. ' : ''}${said}.` : 'Goes as it is.', faults, cannotTell };
 }

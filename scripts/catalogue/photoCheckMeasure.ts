@@ -1,6 +1,7 @@
 /**
  * Reads one photo for `photos:check`. Every measure is one the app has: how Ask reads blur, light and color, how Crop's Auto
- * reads what is level, how a project reads a product that is cut off, how the shop check knows a poster.
+ * reads what is level, how a project reads a product that is cut off, how the shop check knows a poster, and the object model
+ * of `method` for what is cut off in front of a scene.
  */
 import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -8,15 +9,23 @@ import { measureConsistencyPhoto } from '@/lib/automation/agent/creativePartner/
 import { castNobodyNamed } from '@/lib/automation/agent/creativePartner/colorOfLight';
 import { enhancePhoto } from '@/lib/automation/agent/creativePartner/unnamedFaults';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
+import { encodeWebpLossless } from '@/lib/export/webpLossless';
 import { isWordsAndPictures, wordsOnGround } from '@/lib/marketplace/wordsAndPictures';
 import { readPhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
+import { chooseParts, SMALL_EDGE } from '@/lib/pixelOps/photoSoftnessSquares';
+import { objectModelDecisiveness } from '@/lib/segmentation/localObjectSubject';
+import { isAliveAlone } from '@/lib/segmentation/thingOrPerson';
+import { areaAverageAlpha } from '@/lib/selection/areaAverage';
 import { mean, photoLines, proposeSureStraightenFromLines, SURE_STRAIGHTEN_SAMPLE_EDGE, total, type PhotoLine } from '@/tools/sureStraighten';
-import { chooseParts, SMALL_EDGE } from '@/ui/canvas/pixelOps/photoSoftnessParts';
+import { sniffFormat } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
+import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 import { batchRead } from './batchJournal';
 import { hash } from './identity';
 import { findSubject } from './oneShapeSubject';
+import { turnPhoto } from './photoStraighten';
 import { decodeSourceSrgbOrRaw } from './rawSource';
+import { flattenStraightAlphaOverColor, hasTransparency } from './sourceAlpha';
 
 type Pixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
 /** The long side at which a photo is judged for blur: a shop shows no more, and 24 megapixels are never sharp to the pixel. */
@@ -69,13 +78,32 @@ function printedPage(photo: Pixels): { rows: number; flat: number } {
   return { rows, flat: most / (photo.width * photo.height) };
 }
 
-export type PhotoMeasures = ReturnType<typeof measurePixels>;
+/** From this share of an edge on, what runs along it is the thing and not its rim; and how decided the outline must be. */
+const RUNS_ALONG = 0.05, DECIDED = 0.7;
+let models: ReturnType<typeof openLocalObjectModel> | undefined;
+/**
+ * Whether the main thing runs out of the photo, in front of any background: 155 shop photos gave 9, all of them cut. People and
+ * animals are left out, a portrait ends at the edge. Null where the model draws nothing it is sure of.
+ */
+async function runsOut({ data, height, width }: Pixels): Promise<boolean | null> {
+  models ??= openLocalObjectModel();
+  const { alpha, width: side } = await models.segmentObject({ width, height, rgba: data });
+  if (!alpha.some((value) => value >= 128) || objectModelDecisiveness(alpha) < DECIDED) return null;
+  // The outermost lines of the plane are unsure of themselves; three further in they are not.
+  const along = (at: (k: number) => number) => { let longest = 0, now = 0; for (let k = 0; k < side; k += 1) { now = alpha[at(k)]! >= 128 ? now + 1 : 0; longest = Math.max(longest, now); } return longest / side; };
+  if (Math.max(along((k) => k * side + 3), along((k) => k * side + side - 4), along((k) => 3 * side + k), along((k) => (side - 4) * side + k)) < RUNS_ALONG) return false;
+  return !await isAliveAlone({ width, height, rgba: data }, areaAverageAlpha(alpha, side, side, width, height), models.segmentPeople, models.readBodyShare!);
+}
+
+export type PhotoMeasures = ReturnType<typeof measurePixels> & { /** Whether the object model sees the thing run out of the photo; null: not asked, or not sure. */ readonly runsOut?: boolean | null };
 export function measurePixels(photo: Pixels) {
-  const shown = downsamplePixelBuffer(photo, SHOWN), fine = downsamplePixelBuffer(shown, 640), coarse = downsamplePixelBuffer(fine, 320), small = downsamplePixelBuffer(shown, SMALL_EDGE);
+  // What lies hidden under clear pixels is nobody's fault: the photo is read as it is seen on white.
+  const shown = downsamplePixelBuffer(photo, SHOWN), seen = hasTransparency(shown.data) ? { ...shown, data: flattenStraightAlphaOverColor(shown.data, [255, 255, 255]) } : shown;
+  const fine = downsamplePixelBuffer(shown, 640), coarse = downsamplePixelBuffer(fine, 320), small = downsamplePixelBuffer(seen, SMALL_EDGE), fineSeen = downsamplePixelBuffer(seen, 640);
   const whole = { width: small.width, height: small.height }, stats = withExposureEvidence(analysePhotoStatistics(small.data, undefined, whole), small.data, undefined, whole)!;
-  const { spread, strongest } = chooseParts(shown, small), sample = downsamplePixelBuffer(shown, SURE_STRAIGHTEN_SAMPLE_EDGE), lines = photoLines(sample);
+  const { spread, strongest } = chooseParts(seen, small), sample = downsamplePixelBuffer(seen, SURE_STRAIGHTEN_SAMPLE_EDGE), lines = photoLines(sample);
   const { cropped, kind } = measureConsistencyPhoto(fine, coarse, photo.width, photo.height), subject = findSubject({ width: fine.width, height: fine.height, rgba: fine.data });
-  const { blur, sharpness } = readPhotoSoftness(strongest.map((one) => part(shown, one)), spread.map((one) => part(shown, one)));
+  const { blur, sharpness } = readPhotoSoftness(strongest.map((one) => part(seen, one)), spread.map((one) => part(seen, one)));
   const sure = proposeSureStraightenFromLines(lines, sample), cures = enhancePhoto(stats, 'all'), light = cures.find((cure) => cure.kind === 'exposure');
   return {
     width: photo.width, height: photo.height, shown: Math.max(shown.width, shown.height),
@@ -88,14 +116,26 @@ export function measurePixels(photo: Pixels) {
     cast: castNobodyNamed(stats), plain: kind === 'plain', cutout: kind === 'cutout',
     /** On a plain backdrop, whether the thing runs out of the photo: `subject` is null where one-shape finds no plain backdrop. */
     cropped, touches: subject && subject.touches,
-    poster: isWordsAndPictures(fine), page: { ...printedPage(downsamplePixelBuffer(shown, 1500)), color: stats.meanChroma ?? 1 }, print: printOf(coarse),
+    poster: isWordsAndPictures(fineSeen), page: { ...printedPage(downsamplePixelBuffer(seen, 1500)), color: stats.meanChroma ?? 1 }, print: printOf(coarse),
   };
 }
 
-/** What the photo worker does: reads one photo and gives a small picture of it for the sheet. */
-export async function checkPhoto({ source }: { readonly source: string }) {
+export interface PhotoCheckWork { readonly source: string; /** The object model is there. */ readonly model: boolean; /** Turn it by so much and give the picture back, instead of reading it. */ readonly turn?: number }
+export interface PhotoRead { readonly sha256: string; readonly unread?: string; readonly measures?: PhotoMeasures; readonly thumb?: Uint8Array; readonly made?: Uint8Array; readonly size?: { readonly width: number; readonly height: number } }
+const small = (photo: Pixels) => { const { data, height, width } = downsamplePixelBuffer(downsamplePixelBuffer(photo, SHOWN), THUMB), onWhite = flattenStraightAlphaOverColor(data, [255, 255, 255]); return encodeOutput(onWhite, width, height, 'jpeg', 85).bytes; };
+
+/** What the photo worker does: reads one photo, or turns it, and gives a small picture of it for the sheet. */
+export async function checkPhoto({ model, source, turn }: PhotoCheckWork): Promise<PhotoRead> {
   const bytes = await batchRead(source), sha256 = hash(bytes), decoded = await decodeSourceSrgbOrRaw(bytes);
   if (!decoded.ok) return { sha256, unread: decoded.reason };
-  const { height, rgba, width } = decoded.source, photo = { width, height, data: rgba }, small = downsamplePixelBuffer(downsamplePixelBuffer(photo, SHOWN), THUMB);
-  return { sha256, measures: measurePixels(photo), thumb: encodeOutput(small.data, small.width, small.height, 'jpeg', 85).bytes };
+  const { height, rgba, width } = decoded.source, photo = { width, height, data: rgba };
+  if (turn !== undefined) {
+    const turned = turnPhoto(photo, turn), format = sniffFormat(bytes);
+    const made = format === 'webp' ? encodeWebpLossless(turned) : encodeOutput(turned.data, turned.width, turned.height, format === 'png' ? 'png' : 'jpeg', 95).bytes;
+    return { sha256, made, size: { width: turned.width, height: turned.height }, thumb: small(turned) };
+  }
+  const measures: PhotoMeasures = measurePixels(photo), shown = downsamplePixelBuffer(photo, SHOWN);
+  // A plain backdrop with nothing at the edge has answered already.
+  const ask = model && !measures.cutout && measures.touches !== false, runs = ask ? await runsOut({ ...shown, data: flattenStraightAlphaOverColor(shown.data, [255, 255, 255]) }) : null;
+  return { sha256, measures: { ...measures, runsOut: runs }, thumb: small(photo) };
 }

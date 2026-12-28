@@ -1,6 +1,7 @@
 import { worker as consistencyWorker } from './consistencyIO';
 import { oneShapePhoto, type OneShapeWork } from './oneShapeIO';
 import { overlayPhoto, type OverlayWork } from './sharedOverlayIO';
+import type { PhotoCheckWork } from './photoCheckMeasure';
 import type { MarketplaceWork } from '../marketplaceBatch/pipeline';
 import type { RoleBatchWork } from './roleProgramBatch';
 import type { CatalogueEditorSession, EditorWork } from './editorSession';
@@ -9,6 +10,7 @@ type Request =
   | { operation: 'consistency'; work: Parameters<typeof consistencyWorker>[0] }
   | { operation: 'one-shape'; work: OneShapeWork }
   | { operation: 'overlay'; work: OverlayWork }
+  | { operation: 'photo-check'; work: PhotoCheckWork }
   | { operation: 'marketplace'; work: MarketplaceWork }
   | { operation: 'role'; work: RoleBatchWork }
   | { operation: 'editor'; work: EditorWork };
@@ -22,6 +24,7 @@ async function execute(request: Request) {
     case 'consistency': return consistencyWorker(request.work);
     case 'one-shape': return oneShapePhoto(request.work);
     case 'overlay': return overlayPhoto(request.work);
+    case 'photo-check': return (await import('./photoCheckMeasure')).checkPhoto(request.work);
     case 'marketplace': {
       const worker = await (marketplace ??= import('../marketplaceBatch/pipeline').then(module => module.marketplacePhotoWorker()));
       return worker.request(request.work);
