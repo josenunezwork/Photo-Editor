@@ -18,6 +18,12 @@ const SIDES = 0.06;
 const THIN = 0.06;
 /** Difference in Lab over three pixels from which the photo has an edge of its own. */
 const CLEAR = 7;
+/** A cut-out that fades over more than this many cells of its grid, and pixels more, is soft there by its own account and not because it was enlarged. */
+const FADES = 1.3, FADES_MORE = 1;
+/** A stretch the cut-out calls soft is drawn hard only where a hard line explains the photo's colors this much better than the cut-out does. */
+const HARD_FITS = 0.7;
+/** A cut-out that covers less than this well inside its edge lets the ground through there: glass, gauze. */
+const SOLID = 0.9;
 
 /** A closed walk round one part or opening: x, y, x, y, along the sides of the pixels. `area` is negative for an opening. */
 interface Ring { readonly points: Int32Array; readonly area: number }
@@ -72,7 +78,7 @@ function readLab({ width: w, height: h, rgba }: Photo, x: number, y: number, out
   out[at] = 116 * Y - 16; out[at + 1] = 500 * (X - Y); out[at + 2] = 200 * (Y - Z);
 }
 
-interface Line { readonly x: Float32Array; readonly y: Float32Array; /** Where the outline as it was is better. */ readonly stays: readonly boolean[] }
+interface Line { readonly x: Float32Array; readonly y: Float32Array; /** How far the line counts, 0 to 1: not where the outline as it was is better, nor where the edge is a soft one. */ readonly counts: Float32Array }
 
 /** The ring moved onto the photo's edge: each point at most `reach` along its normal, by the smoothest path along the strongest step of color. */
 function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell: number): Line {
@@ -167,8 +173,30 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   const stays = Array.from(is, (_, i) => cut(i) || good < all * SPEAKS_FOR || said[i]! < 0), apart = (i: number) => Math.abs(is[i]! - was[i]!) > 1;
   for (const way of [1, n - 1]) for (let k = 0, i = 0; k < 2 * n; k++, i = (i + way) % n) if (stays[i] && apart(i) && apart((i + way) % n)) stays[(i + way) % n] = true;
   const even = smoothed(off, 1.5);
+  // Hard or soft, stretch by stretch: hair, fur, blur and glass keep the cover they came with.
+  const cover = (i: number, j: number) => {
+    const u = Math.floor(x[i]! + nx[i]! * (j - mid) * FINE), v = Math.floor(y[i]! + ny[i]! * (j - mid) * FINE);
+    return u < 0 || v < 0 || u >= photo.width || v >= photo.height ? 0 : mask[v * photo.width + u]! / 255;
+  };
+  const fade = new Float32Array(n), asLine = new Float32Array(n), asCover = new Float32Array(n), within = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const inner = [0, 1, 2].map(c => product[c]![i]!), way = inner.map((v, c) => v - ground[c]![i]!), long = way.reduce((sum, v) => sum + v * v, 0), line = even[i]! / FINE + mid;
+    for (let j = 0; j < m; j++) {
+      const have = cover(i, j), at = (i * wide + deep + j) * 3;
+      fade[i] = fade[i]! + 4 * have * (1 - have) * FINE;
+      // How much of the thing the photo's own color shows there. Where the two sides look alike it says nothing, and the cut-out is believed.
+      if (long < CLEAR * CLEAR) continue;
+      const shows = Math.max(0, Math.min(1, way.reduce((sum, v, c) => sum + v * (lab[at + c]! - ground[c]![i]!), 0) / long));
+      asLine[i] = asLine[i]! + Math.abs(shows - Math.max(0, Math.min(1, (line - j) * FINE + 0.5))); asCover[i] = asCover[i]! + Math.abs(shows - have);
+    }
+    const depth = Math.min(m - 1 - mid + deep, thick[i]! * 0.5);
+    within[i] = cover(i, Math.round(was[i]! - depth));
+  }
+  const fades = smoothed(fade, 4), lineOff = smoothed(asLine, 4), coverOff = smoothed(asCover, 4), solid = smoothed(within, 4);
+  const hard = smoothed(Float32Array.from(x, (_, i) => fades[i]! <= cell * FADES + FADES_MORE || solid[i]! >= SOLID && lineOff[i]! < coverOff[i]! * HARD_FITS ? 1 : 0), 4);
+  const counts = hard.map((v, i) => stays[i] ? 0 : v);
   for (let i = 0; i < n; i++) { x[i] = x[i]! + nx[i]! * even[i]!; y[i] = y[i]! + ny[i]! * even[i]!; }
-  return { x, y, stays };
+  return { x, y, counts };
 }
 
 /** How much of each pixel lies inside the lines (0 to 255), openings taken out. */
@@ -223,9 +251,9 @@ export function outlineAtFullSize(photo: Photo, mask: Uint8Array, grid = FOUND_O
   const largest = rings.reduce((most, { area }) => Math.max(most, area), 0);
   const lines = rings.filter(({ area }) => area > 0 ? area >= largest * SMALL_PART : -area >= largest * SMALL_OPENING).map(ring => onEdge(photo, mask, ring, reach, cell));
   if (!lines.length) return null;
-  const drawn = filled(lines, w, h), trust = new Uint8Array(w * h), away = new Uint8Array(w * h).fill(255), near = reach + Math.ceil(cell);
-  for (const { x, y, stays } of lines) for (let i = 0; i < x.length; i++) {
-    const value = stays[i] ? 0 : 1;
+  const drawn = filled(lines, w, h), trust = new Float32Array(w * h), away = new Uint8Array(w * h).fill(255), near = reach + Math.ceil(cell);
+  for (const { x, y, counts } of lines) for (let i = 0; i < x.length; i++) {
+    const value = counts[i]!;
     for (let v = Math.max(0, Math.floor(y[i]! - near)); v <= Math.min(h - 1, y[i]! + near); v++) for (let u = Math.max(0, Math.floor(x[i]! - near)); u <= Math.min(w - 1, x[i]! + near); u++) {
       // The nearest point of all lines speaks for a pixel.
       const k = v * w + u, d = Math.hypot(u + 0.5 - x[i]!, v + 0.5 - y[i]!) / near * 254;
@@ -233,6 +261,6 @@ export function outlineAtFullSize(photo: Photo, mask: Uint8Array, grid = FOUND_O
     }
   }
   const out = mask.slice();
-  for (let i = 0; i < out.length; i++) if (trust[i]) out[i] = drawn[i]!;
+  for (let i = 0; i < out.length; i++) if (trust[i]) out[i] = Math.round(mask[i]! + (drawn[i]! - mask[i]!) * trust[i]!);
   return out;
 }
