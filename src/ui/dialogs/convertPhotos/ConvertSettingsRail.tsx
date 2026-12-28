@@ -33,17 +33,22 @@ function NumberField({ label, unit, min, max, value, onCommit }: {
   </>;
 }
 
-export function ConvertSettingsRail({ settings, onChange, limit, onLimitChange, limitInvalid }: {
+export function ConvertSettingsRail({ settings, onChange, limit, onLimitChange, limitInvalid, openTabsOnly = false }: {
   readonly settings: ConvertSettings;
   readonly onChange: (change: Partial<ConvertSettings>) => void;
   readonly limit: ExportByteLimitDraft;
   readonly onLimitChange: Dispatch<SetStateAction<ExportByteLimitDraft>>;
   readonly limitInvalid: boolean;
+  readonly openTabsOnly?: boolean;
 }) {
   const { format, size, names } = settings;
   // As in Export: most browsers read this format but cannot write it.
   const [avif, setAvif] = useState(false);
-  useEffect(() => { void isAvifExportSupported().then(setAvif); }, []);
+  useEffect(() => {
+    let live = true;
+    void isAvifExportSupported().then((supported) => { if (live) setAvif(supported); });
+    return () => { live = false; };
+  }, []);
   const onePdf = format === 'pdf' && settings.onePdf;
   const text = (value: string, label: string, change: (typed: string) => Partial<ConvertSettings>) =>
     <input aria-label={label} className={TEXT_FIELD_CLASS.panel} onChange={(event) => onChange(change(event.currentTarget.value))} spellCheck={false} type="text" value={value} />;
@@ -78,7 +83,8 @@ export function ConvertSettingsRail({ settings, onChange, limit, onLimitChange, 
       {names === 'ending' ? text(settings.ending, COPY.ending, (ending) => ({ ending })) : null}
       {names === 'numbered' ? text(settings.numbered, COPY.numbered, (numbered) => ({ numbered })) : null}
     </Row>}
-    <Switch checked={settings.keepCameraData && carriesCameraData(format)} disabled={!carriesCameraData(format)} disabledReason={COPY.noCameraData}
+    <Switch checked={settings.keepCameraData && carriesCameraData(format) && !openTabsOnly} disabled={!carriesCameraData(format) || openTabsOnly}
+      disabledReason={carriesCameraData(format) ? COPY.noCameraDataOpenTabs : COPY.noCameraData}
       label={COPY.cameraData} onChange={(event) => onChange({ keepCameraData: event.target.checked })} />
   </div>;
 }

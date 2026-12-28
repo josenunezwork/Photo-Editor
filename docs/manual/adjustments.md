@@ -115,8 +115,8 @@ It becomes an adjustment like the others.
 1. On the finished photo choose **Edit ▸ Copy & Paste Edits ▸ Copy Adjustments** (⇧⌘C).
 2. In another open photo choose **Edit ▸ Copy & Paste Edits ▸ Paste Adjustments…** (⇧⌘V), or **Paste Adjustments to Other Photos…** for all of
    them. A window shows each photo before and after; untick what you do not want.
-3. If the photo belongs to a project, **Edit ▸ Copy & Paste Edits ▸ Give This Edit to…** does it for the other photos of the project without
-   opening them. Each keeps its earlier version. In a photo with layers the edit goes on the layer that was chosen last.
+3. **Edit ▸ Copy & Paste Edits ▸ Give This Edit to…** copies the edit and offers it to the other photos of the project without
+   opening them, or to your other open photos when the photo is not in a project. Each keeps its earlier version. In a photo with layers the edit goes on the layer that was chosen last.
 
 Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are measured again on each photo that gets them. Save a mix you like as a [look](presets-and-looks.md) instead when you will need it again.
 

@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useStore } from 'zustand';
 
+import { openDocumentTabs } from '@/lib/document/documentTabLabels';
+import { formatExportBytes } from '@/lib/export/exportByteText';
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { saveToFolder } from '@/lib/export/convertPhotos/convertDelivery';
-import { CONVERT_DEFAULTS, convertPlan, pdfBytes, type ConvertSettings } from '@/lib/export/convertPhotos/convertPhotosModel';
+import { carriesCameraData, CONVERT_DEFAULTS, convertPlan, pdfBytes, type ConvertSettings } from '@/lib/export/convertPhotos/convertPhotosModel';
 import { createConvertSession, type PhotoToConvert } from '@/lib/export/convertPhotos/convertSession';
 import { storedZipBlob } from '@/lib/export/storedZip';
 import { aiMarkChoice } from '@/lib/layer/aiMark';
 import { isFsAccessAbort, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { readDroppedPhotos, type DroppedPhotos } from '@/ui/dialogs/convertPhotosState';
 import { INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from '@/ui/dialogs/exportByteLimitModel';
 import { QUIET_LINK_CLASS } from '@/ui/dialogs/exportPreviewStatus';
@@ -39,6 +44,7 @@ let lastConvertSettings: ConvertSettings = CONVERT_DEFAULTS;
 let lastConvertLimit = INITIAL_EXPORT_BYTE_LIMIT_DRAFT;
 
 interface Saving { readonly stop: AbortController; readonly saved: number; readonly total: number }
+interface OpenReading { readonly stop: AbortController; readonly current: number; readonly total: number }
 
 /**
  * Many photos to another format or size at once. There is no Convert button: the photos are made as the settings stand,
@@ -49,8 +55,20 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const photos = useSyncExternalStore(session.subscribe, session.photos);
   const [settings, setSettings] = useState(lastConvertSettings);
   const [limit, setLimit] = useState(lastConvertLimit);
-  const [reading, setReading] = useState(dropped !== undefined);
+  const [readingDrops, setReadingDrops] = useState(dropped !== undefined ? 1 : 0);
+  const [openReading, setOpenReading] = useState<OpenReading | null>(null);
+  const reading = readingDrops > 0 || openReading !== null;
   const [note, setNote] = useState('');
+  const [addedTabIds, setAddedTabIds] = useState<ReadonlySet<string>>(() => new Set());
+  const actions = useCanvasActions();
+  const tabs = useDocumentTabsStore((state) => state.tabs);
+  const activeTabId = useDocumentTabsStore((state) => state.activeTabId);
+  const activeDocument = useEditorStore((state) => state.document);
+  const openTabs = useMemo(() => openDocumentTabs(tabs, activeTabId, activeDocument), [tabs, activeTabId, activeDocument]);
+  const remainingOpenTabs = useMemo(() => openTabs.filter((tab) => !addedTabIds.has(tab.tabId)), [openTabs, addedTabIds]);
+  const openReadRef = useRef<AbortController | null>(null);
+  const tabByFileRef = useRef(new WeakMap<File, string>());
+  useEffect(() => () => { openReadRef.current?.abort(); openReadRef.current = null; }, []);
   const [dragging, setDragging] = useState(false);
   const [lookedAt, setLookedAt] = useState<number | null>(null);
   const [saving, setSaving] = useState<Saving | null>(null);
@@ -90,22 +108,83 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
 
   const take = useCallback((drop: DroppedPhotos) => {
     let live = true;
-    setReading(true);
+    setReadingDrops((count) => count + 1);
     void readDroppedPhotoFiles(drop).then((read) => {
       if (!live) return;
       add(read);
-      setReading(false);
+      setReadingDrops((count) => Math.max(0, count - 1));
+    }, () => {
+      if (!live) return;
+      setReadingDrops((count) => Math.max(0, count - 1));
     });
     return () => { live = false; };
   }, [add]);
   useEffect(() => dropped && take(dropped), [dropped, take]);
 
+  const addOpenPhotos = useCallback(() => {
+    const readPhotos = actions?.photoLayouts?.readPhotos;
+    if (!readPhotos || remainingOpenTabs.length === 0 || reading || locked) return;
+    openReadRef.current?.abort();
+    const controller = new AbortController();
+    openReadRef.current = controller;
+    const toRead = remainingOpenTabs;
+    setNote('');
+    setOpenReading({ stop: controller, current: 1, total: toRead.length });
+    void (async () => {
+      const missedNames: string[] = [];
+      let addedCount = 0;
+      try {
+        // Read open tabs one at a time so each file maps directly to its tab, streams into the list with progress, and can stop cleanly.
+        for (const [index, tab] of toRead.entries()) {
+          if (controller.signal.aborted) break;
+          setOpenReading({ stop: controller, current: index + 1, total: toRead.length });
+          try {
+            const { files } = await readPhotos([tab.tabId], controller.signal);
+            if (controller.signal.aborted) break;
+            const raw = files[0];
+            if (raw) {
+              const normalized = new File([raw], `${tab.title}.png`, {
+                type: raw.type || 'image/png',
+                lastModified: raw.lastModified,
+              });
+              tabByFileRef.current.set(normalized, tab.tabId);
+              setAddedTabIds((prev) => {
+                if (prev.has(tab.tabId)) return prev;
+                const next = new Set(prev);
+                next.add(tab.tabId);
+                return next;
+              });
+              addedCount += 1;
+              add({ photos: [normalized], note: missedNames.length > 0 ? COPY.leftOut(missedNames) : '' });
+            } else {
+              missedNames.push(tab.title);
+              setNote(COPY.leftOut(missedNames));
+            }
+          } catch {
+            if (controller.signal.aborted) break;
+            missedNames.push(tab.title);
+            setNote(COPY.leftOut(missedNames));
+          }
+        }
+        if (controller.signal.aborted && openReadRef.current === controller) {
+          setNote(COPY.stoppedReading(addedCount, toRead.length));
+        }
+      } finally {
+        if (openReadRef.current === controller) {
+          openReadRef.current = null;
+          setOpenReading(null);
+        }
+      }
+    })();
+  }, [actions, add, locked, reading, remainingOpenTabs]);
+
   // Nothing else can be reached while the window is open, so photos let go anywhere are for it. The page would open them.
+  const dropBlocked = locked || openReading !== null;
   useEffect(() => {
     const over = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes('Files')) return;
       event.preventDefault();
-      if (locked) event.dataTransfer.dropEffect = 'none';
+      if (dropBlocked) event.dataTransfer.dropEffect = 'none';
       else setDragging(true);
     };
     const leave = (event: DragEvent) => { if (event.relatedTarget === null) setDragging(false); };
@@ -113,7 +192,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
       setDragging(false);
       if (!event.dataTransfer?.types.includes('Files')) return;
       event.preventDefault();
-      if (!locked) take(readDroppedPhotos(event.dataTransfer));
+      if (!dropBlocked) take(readDroppedPhotos(event.dataTransfer));
     };
     window.addEventListener('dragenter', over, true);
     window.addEventListener('dragover', over, true);
@@ -125,7 +204,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
       window.removeEventListener('dragleave', leave, true);
       window.removeEventListener('drop', drop, true);
     };
-  }, [locked, take]);
+  }, [dropBlocked, take]);
 
   // A photo that cannot be read gets no file, so no name either.
   const readable = photos.filter((photo) => !photo.failure);
@@ -148,8 +227,17 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const remove = useCallback((id: number) => {
     const all = session.photos();
     const at = all.findIndex((photo) => photo.id === id);
+    const removedTabId = at >= 0 ? tabByFileRef.current.get(all[at]!.file) : undefined;
     const next = all[at + 1] ?? all[at - 1];
     session.remove(id);
+    if (removedTabId) {
+      setAddedTabIds((prev) => {
+        if (!prev.has(removedTabId)) return prev;
+        const copy = new Set(prev);
+        copy.delete(removedTabId);
+        return copy;
+      });
+    }
     setReceipt('');
     setReceiptIsError(false);
     // The button that was pressed is gone.
@@ -160,11 +248,16 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const unread = photos.filter((photo) => photo.failure).length;
   const made = photos.filter((photo) => photo.made);
   const settled = done === photos.length;
+  const isOpenTabPhoto = (photo: PhotoToConvert) => tabByFileRef.current.has(photo.file);
+  const allFromOpenTabs = photos.length > 0 && photos.every(isOpenTabPhoto);
+  const hasDiskPhotos = photos.some((photo) => !isOpenTabPhoto(photo));
+  const madeHasOpenTabs = made.some(isOpenTabPhoto);
+  const mixedCameraMissing = !allFromOpenTabs && settings.keepCameraData && carriesCameraData(format);
   const before = sum(made.map((photo) => photo.file.size));
   const after = onePdf ? pdfBytes(sum(made.map((photo) => photo.made!.file.size)), made.length) : sum(made.map((photo) => bytesOf(photo)!));
 
   const save = async (kind: 'folder' | 'file') => {
-    if (saving) return;
+    if (saving || openReading) return;
     const stop = new AbortController();
     running.current = stop;
     let saved = 0;
@@ -228,11 +321,14 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
 
   const footer = <>
     <div className="mr-auto min-w-0 flex-1">
-      {!settled ? <div className="flex items-center gap-3">
+      {openReading ? <div className="flex items-center gap-3">
+        <p className="numeric shrink-0 text-[13px] tabular-nums text-primary" role="status">{COPY.readingOpen(openReading.current, openReading.total)}</p>
+        <div className="min-w-0 max-w-80 flex-1"><PhotoArches done={Math.max(0, openReading.current - 1)} failed={0} total={openReading.total} /></div>
+      </div> : !settled ? <div className="flex items-center gap-3">
         <p className="numeric shrink-0 text-[13px] tabular-nums text-primary">{COPY.progress(done, photos.length)}</p>
         <div className="min-w-0 max-w-80 flex-1"><PhotoArches done={done} failed={unread} total={photos.length} /></div>
       </div> : <p className="flex min-w-0 items-baseline gap-3" role="status">
-        {made.length > 0 && !receiptIsError ? <span className="numeric shrink-0 text-[15px] font-semibold tabular-nums text-primary">{COPY.total(before, after)}</span> : null}
+        {made.length > 0 && !receiptIsError ? <span className="numeric shrink-0 text-[15px] font-semibold tabular-nums text-primary">{madeHasOpenTabs ? formatExportBytes(after) : COPY.total(before, after)}</span> : null}
         {!saving && !receipt && unread > 0 ? <button className={QUIET_LINK_CLASS} onClick={() => {
           look(null);
           requestAnimationFrame(() => list.current?.querySelector('[data-convert-photo="failed"]')?.scrollIntoView({ block: 'center' }));
@@ -240,7 +336,8 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
           : <span className={receiptIsError && !saving ? 'min-w-0 text-[12px] leading-4 text-primary' : 'min-w-0 truncate text-[12px] text-secondary'} title={saving ? undefined : receipt || undefined}>{saving ? toFolder && saving.total > 0 ? COPY.saving(saving.saved, saving.total) : COPY.packing : receipt}</span>}
       </p>}
     </div>
-    {saving ? <button className={BUTTON_SECONDARY_LARGE} onClick={() => saving.stop.abort()} type="button">{COPY.stop}</button> : <>
+    {openReading ? <button className={BUTTON_SECONDARY_LARGE} onClick={() => openReading.stop.abort()} type="button">{COPY.stop}</button>
+      : saving ? <button className={BUTTON_SECONDARY_LARGE} onClick={() => saving.stop.abort()} type="button">{COPY.stop}</button> : <>
       <button className={toFolder ? BUTTON_SECONDARY_LARGE : BUTTON_PRIMARY_LARGE} type="button"
         {...busyRefusal(nothing, () => { void save('file'); }, nothing ? COPY.nothing : undefined)}>{single ? format === 'pdf' ? COPY.savePdf : COPY.savePhoto : COPY.zip}</button>
       {toFolder ? <button className={BUTTON_PRIMARY_LARGE} type="button" {...busyRefusal(nothing, () => { void save('folder'); }, nothing ? COPY.nothing : undefined)}>{COPY.folder}</button> : null}
@@ -249,14 +346,14 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
 
   const leave = useLeaveQuestion({
     open: true,
-    hasWork: photos.length > 0 && !allSaved && !saving,
+    hasWork: photos.length > 0 && !allSaved && !saving && !openReading,
     title: LEAVE_QUESTION_COPY.saveTitle,
     body: LEAVE_QUESTION_COPY.body([countNoun(photos.length, 'photo')]),
     onLeave: onClose,
   });
 
-  return <><Dialog dismissable={photos.length === 0} escapeDismissable={!shown && !saving} footer={photos.length > 0 ? footer : undefined} icon={ConvertPhotos} initialFocusRef={start as RefObject<HTMLElement>}
-    onOpenChange={(open) => { if (!open) { if (saving) onClose(); else leave.ask(); } }} open subtitle={COPY.subtitle} title={COPY.title}
+  return <><Dialog dismissable={photos.length === 0 && !openReading} escapeDismissable={!shown && !saving && !openReading} footer={photos.length > 0 || openReading !== null ? footer : undefined} icon={ConvertPhotos} initialFocusRef={start as RefObject<HTMLElement>}
+    onOpenChange={(open) => { if (!open) { if (saving || openReading) onClose(); else leave.ask(); } }} open subtitle={COPY.subtitle} title={COPY.title}
     surfaceClassName="h-[min(760px,92dvh)] [&>div:nth-child(2)]:flex [&>div:nth-child(2)]:flex-1 [&>div:nth-child(2)]:overflow-hidden" surfaceWidthClass="w-[min(1080px,calc(100vw-24px))]">
     <input accept={PHOTO_FILES} aria-label={COPY.choose} hidden multiple onChange={(event) => {
       const chosen = Array.from(event.target.files ?? []);
@@ -272,26 +369,39 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
         rail?.toggleAttribute('inert', locked);
         if (dropped) start.current = rail?.querySelector<HTMLElement>('[aria-checked="true"]') ?? null;
       }}>
-        <ConvertSettingsRail limit={limit} limitInvalid={limitError !== null} onChange={change} onLimitChange={(next) => { setLimit(next); clearReceipt(); }} settings={settings} />
+        <ConvertSettingsRail limit={limit} limitInvalid={limitError !== null} onChange={change} onLimitChange={(next) => { setLimit(next); clearReceipt(); }} openTabsOnly={allFromOpenTabs || (photos.length === 0 && openReading !== null)} settings={settings} />
       </section>
       <div className="relative isolate flex min-h-0 min-w-0 flex-1">
         {dragging ? <div aria-hidden="true" className="absolute -inset-2 -z-10 animate-fade-in rounded-floating border-2 border-accent bg-accent-surface" /> : null}
-        {shown ? <ConvertCompare bytes={bytesOf(shown)} name={nameOf.get(shown.id) ?? shown.file.name} onBack={back} onStep={{ previous: step(readable[shownAt - 1]), next: step(readable[shownAt + 1]) }}
+        {shown ? <ConvertCompare bytes={bytesOf(shown)} fromOpenTab={isOpenTabPhoto(shown)} name={nameOf.get(shown.id) ?? shown.file.name} onBack={back} onStep={{ previous: step(readable[shownAt - 1]), next: step(readable[shownAt + 1]) }}
           photo={shown} position={COPY.progress(shownAt + 1, readable.length)} /> : null}
         {/* Hidden, not taken away, while one photo is looked at: the list is found again where it was left. */}
         <section aria-label={COPY.list} className={`${shown ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-1 flex-col`}>
           {photos.length > 0 ? <>
-            <div className="flex shrink-0 items-center gap-3 border-b border-hairline pb-2 pl-2">
+            <div className="flex shrink-0 items-center gap-2 border-b border-hairline pb-2 pl-2">
               <h3 className="text-[13px] font-medium tabular-nums text-primary">{countNoun(photos.length, 'photo')}</h3>
-              <p className="min-w-0 flex-1 truncate text-[12px] text-secondary" role="status" title={note}>{reading ? COPY.reading : note}</p>
-              <button className={BUTTON_SECONDARY} {...busyRefusal(locked, choose)} type="button">{COPY.add}</button>
+              <p className="min-w-0 flex-1 truncate text-[12px] text-secondary" role="status" title={note}>{openReading ? COPY.readingOpen(openReading.current, openReading.total) : reading ? COPY.reading : note}</p>
+              {remainingOpenTabs.length > 0 && actions?.photoLayouts && !openReading ? (
+                <button className={BUTTON_SECONDARY} data-convert-add-open="" {...busyRefusal(locked || reading, addOpenPhotos)} type="button">{COPY.addOpen(remainingOpenTabs.length)}</button>
+              ) : null}
+              <button className={BUTTON_SECONDARY} {...busyRefusal(locked || openReading !== null, choose)} type="button">{COPY.add}</button>
             </div>
             <ul aria-label={COPY.list} className="min-h-0 flex-1 overflow-y-auto" ref={list}>
-              {photos.map((photo) => <ConvertPhotoRow bytes={bytesOf(photo)} flat={plan.format === 'jpeg'} key={photo.id} locked={locked} longEdge={plan.longEdge} maxBytes={maxBytes} name={nameOf.get(photo.id) ?? photo.file.name} onLook={look} onRemove={remove} photo={photo} />)}
+              {photos.map((photo) => {
+                const fromOpenTab = isOpenTabPhoto(photo);
+                return <ConvertPhotoRow alignChangeColumn={hasDiskPhotos} bytes={bytesOf(photo)} cameraDataMissing={fromOpenTab && mixedCameraMissing} flat={plan.format === 'jpeg'} fromOpenTab={fromOpenTab} key={photo.id} locked={locked} longEdge={plan.longEdge} maxBytes={maxBytes} name={nameOf.get(photo.id) ?? photo.file.name} onLook={look} onRemove={remove} photo={photo} />;
+              })}
             </ul>
-          </> : reading ? <WaitRows name={COPY.title} rowClassName="h-12" rows={6} status={COPY.reading} />
+          </> : reading ? <WaitRows name={COPY.title} rowClassName="h-12" rows={6} status={openReading ? COPY.readingOpen(openReading.current, openReading.total) : COPY.reading} />
             : <div className={`grid flex-1 place-items-center rounded-floating border border-dashed ${dragging ? 'border-transparent' : 'border-control'}`}>
-              <DialogEmptyState action={<button className={BUTTON_SECONDARY_LARGE} onClick={choose} ref={(button) => { if (!dropped) start.current = button; }} type="button">{COPY.choose}</button>} message={note || COPY.drop} spot="photoDrop" />
+              <DialogEmptyState action={(
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button className={BUTTON_SECONDARY_LARGE} onClick={choose} ref={(button) => { if (!dropped && !(remainingOpenTabs.length > 0 && actions?.photoLayouts)) start.current = button; }} type="button">{COPY.choose}</button>
+                  {remainingOpenTabs.length > 0 && actions?.photoLayouts ? (
+                    <button className={BUTTON_PRIMARY_LARGE} data-convert-use-open="" onClick={addOpenPhotos} ref={(button) => { if (!dropped) start.current = button; }} type="button">{COPY.openPhotos(remainingOpenTabs.length)}</button>
+                  ) : null}
+                </div>
+              )} message={note || COPY.drop} spot="photoDrop" />
             </div>}
         </section>
       </div>
