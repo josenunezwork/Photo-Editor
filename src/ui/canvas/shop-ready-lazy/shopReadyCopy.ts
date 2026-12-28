@@ -9,7 +9,7 @@ export const SHOP_READY_COPY = {
   locked: (name: string) => `“${name}” is locked. Unlock it first.`,
   masked: 'This photo already has a mask. Apply or delete the mask first.',
   busy: 'Finish the edit you are in first.',
-  failed: 'The photo could not be made shop-ready. Nothing was changed.',
+  failed: 'The photo could not be made shop-ready, and nothing was changed. Try again, or edit the photo directly.',
   concerns: {
     blend: 'Parts of the product look just like the background. Check its cut-out first.',
     ground: 'The product is not on a plain background. Check its cut-out first.',

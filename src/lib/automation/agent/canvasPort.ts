@@ -224,6 +224,8 @@ export interface CanvasMutationOptions {
   readonly signal?: AbortSignal;
   /** Nobody is there to answer: no question may come up, and nothing may be downloaded. */
   readonly unattended?: boolean;
+  /** Content-Aware Fill: the thing a person clicked, filled in place of the open selection, which stays as it is. */
+  readonly clicked?: import('@/model/Selection').Selection;
   readonly onCheckedDocumentSuccessor?: (successor: Document) => void;
 }
 

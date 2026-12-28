@@ -6,7 +6,8 @@
 //! The output buffer is owned here and reused by the next call; `free` returns an input buffer.
 //!
 //! `mode` packs two choices: the low byte is the row filter (0 None, 1 Sub, 2 Up, 3 Average, 4 Paeth, 5 Adaptive,
-//! 6 MinEntropy) and the next byte the deflate setting (0 fdeflate ultra-fast, 1-9 a zlib level).
+//! 6 MinEntropy) and the next byte the deflate setting (0 fdeflate ultra-fast, 1-9 a zlib level). Bit 16 writes the same
+//! pixels without what they do not need: at most 256 colors as a palette, a picture without transparency without alpha.
 
 use png::{BitDepth, ColorType, DeflateCompression, Encoder, Filter};
 use std::alloc::{alloc as raw_alloc, dealloc, Layout};
@@ -76,15 +77,78 @@ fn deflate_of(mode: u32) -> Option<DeflateCompression> {
     })
 }
 
+struct Slim {
+    pixels: Vec<u8>,
+    /// Red, green and blue of each color, and its alpha.
+    palette: Option<(Vec<u8>, Vec<u8>)>,
+}
+
+/// The picture with one byte per pixel, or three, where that says everything. None: it needs all four.
+fn slim(pixels: &[u8]) -> Option<Slim> {
+    const SLOTS: usize = 1024;
+    let slot_of = |color: u32| (color.wrapping_mul(0x9e37_79b1) >> 22) as usize;
+    let mut slots = [(0u32, u16::MAX); SLOTS];
+    let (mut colors, mut alphas, mut numbers) = (Vec::new(), Vec::new(), Vec::new());
+    let mut last = (0u32, u16::MAX);
+    let mut few = true;
+    for pixel in pixels.chunks_exact(4) {
+        let color = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
+        if last.1 == u16::MAX || last.0 != color {
+            let mut at = slot_of(color);
+            while slots[at].1 != u16::MAX && slots[at].0 != color {
+                at = (at + 1) % SLOTS;
+            }
+            if slots[at].1 == u16::MAX {
+                if alphas.len() == 256 {
+                    few = false;
+                    break;
+                }
+                slots[at] = (color, alphas.len() as u16);
+                colors.extend_from_slice(&pixel[..3]);
+                alphas.push(pixel[3]);
+            }
+            last = slots[at];
+        }
+        numbers.push(last.1 as u8);
+    }
+    if few {
+        return Some(Slim { pixels: numbers, palette: Some((colors, alphas)) });
+    }
+    if pixels.chunks_exact(4).any(|pixel| pixel[3] != 255) {
+        return None;
+    }
+    let mut pixels_without = Vec::with_capacity(pixels.len() / 4 * 3);
+    for pixel in pixels.chunks_exact(4) {
+        pixels_without.extend_from_slice(&pixel[..3]);
+    }
+    Some(Slim { pixels: pixels_without, palette: None })
+}
+
 fn encode(pixels: &[u8], width: u32, height: u32, mode: u32) -> bool {
     let (Some(filter), Some(deflate)) = (filter_of(mode), deflate_of(mode)) else { return false };
     let buffer = out();
     buffer.clear();
+    let slim = if mode & 0x1_0000 != 0 { slim(pixels) } else { None };
     let mut encoder = Encoder::new(&mut *buffer, width, height);
     encoder.set_color(ColorType::Rgba);
     encoder.set_depth(BitDepth::Eight);
     encoder.set_deflate_compression(deflate);
     encoder.set_filter(filter);
+    let mut pixels = pixels;
+    if let Some(slim) = &slim {
+        pixels = &slim.pixels;
+        if let Some((colors, alphas)) = &slim.palette {
+            encoder.set_color(ColorType::Indexed);
+            encoder.set_palette(&colors[..]);
+            if alphas.iter().any(|&alpha| alpha != 255) {
+                encoder.set_trns(&alphas[..]);
+            }
+            // Neighbouring numbers of a palette are not neighbouring colors: a row filter only makes noise of them.
+            encoder.set_filter(Filter::NoFilter);
+        } else {
+            encoder.set_color(ColorType::Rgb);
+        }
+    }
     let Ok(mut writer) = encoder.write_header() else { return false };
     if writer.write_image_data(pixels).is_err() {
         return false;

@@ -1,5 +1,6 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { COLOR_RANGES, keptColorOfV1, type ColorRange } from '@/lib/automation/agent/creativePartner/colorTreatments';
+import { COLOR_RANGES, type ColorRange } from '@/lib/automation/agent/creativePartner/colorRanges';
+import { keptColorOfV1 } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { signedPercentText } from '@/lib/shell/copyFormat';
 import { ASK_DRAFT_PARTS_COPY as COPY } from './askDraftPartsCopy';

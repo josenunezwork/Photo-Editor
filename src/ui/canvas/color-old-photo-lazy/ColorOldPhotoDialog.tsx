@@ -100,6 +100,12 @@ function ColorOldPhotoSheet() {
   const questionSeat = useRef<HTMLDivElement>(null);
   const touchAgain = useRef<(at: Point, mode: 'replace' | 'add' | 'subtract') => void>(() => undefined);
   const isAsked = useAsksForModel();
+  const openDocId = useEditorStore((state) => (state.hubOpen ? null : state.document?.id ?? null));
+
+  // Close the sheet cleanly if the person switches tabs or opens Start while coloring.
+  useEffect(() => {
+    if (ready && sessionRef.current && openDocId !== sessionRef.current.photo.document.id) closeColorOldPhoto();
+  }, [openDocId, ready]);
 
   // Open the photo and warm local priors + worker once when the sheet mounts.
   useEffect(() => {
@@ -446,7 +452,7 @@ function ColorOldPhotoSheet() {
 
   const activeThing = active?.thingId ? things.find((t) => t.id === active.thingId) ?? null : null;
   const hasAnyChange = removePaperTone || things.some((t) => t.visible && t.strength > 0);
-  const canKeep = ready && trouble === null && keepingShare === null && rendering === 0 && hasAnyChange;
+  const canKeep = ready && !busyTouch && trouble === null && keepingShare === null && rendering === 0 && hasAnyChange;
   const materialButtons = showAllMaterials ? MATERIAL_CATALOG.map((m) => m.id) : (active ? [...new Set([active.material, ...active.suggestions])].slice(0, 4) : []);
   const customColorValue = active?.customHex ?? activeThing?.hex ?? (active ? materialEntry(active.material).swatches[2].hex : '#9c6a3e');
 
@@ -475,7 +481,7 @@ function ColorOldPhotoSheet() {
       title={COPY.title}
       tone="tool"
     >
-      <div aria-busy={!ready && !trouble} className="flex flex-col gap-3.5 outline-none" data-busy-touch={busyTouch ? 'true' : undefined} data-color-old-photo-sheet="" ref={sheetBodyRef} tabIndex={-1}>
+      <div aria-busy={!ready && !trouble} className="flex max-h-[calc(100vh-196px)] flex-col gap-3 overflow-y-auto outline-none" data-busy-touch={busyTouch ? 'true' : undefined} data-color-old-photo-sheet="" ref={sheetBodyRef} tabIndex={-1}>
         {!ready && !trouble ? (
           <div className="wait-quiet space-y-2.5" role="status">
             <p className="text-[12px] leading-4 text-secondary">{COPY.reading}</p>
@@ -596,13 +602,13 @@ function ColorOldPhotoSheet() {
         ) : null}
 
         {ready && things.length > 0 ? (
-          <section className="flex flex-col gap-1 border-t border-hairline pt-2.5" data-color-old-photo-list="">
+          <section className="flex flex-col gap-1 border-t border-hairline pt-2" data-color-old-photo-list="">
             <span className="text-[11px] font-medium uppercase tracking-wide text-secondary">{COPY.coloredThings}</span>
-            <ul className="max-h-28 space-y-1 overflow-y-auto pr-0.5">
+            <ul className="max-h-[120px] space-y-0.5 overflow-y-auto pr-0.5">
               {things.map((thing) => {
                 const isCurrent = active?.thingId === thing.id;
                 return (
-                  <li className={`flex items-center gap-2 rounded px-2 py-1 text-[12px] ${isCurrent ? 'bg-control-fill text-primary' : 'hover:bg-control-fill text-primary'}`} data-colored-item={thing.id} key={thing.id}>
+                  <li className={`flex items-center gap-2 rounded px-2 py-0.5 text-[12px] ${isCurrent ? 'bg-control-fill text-primary' : 'hover:bg-control-fill text-primary'}`} data-colored-item={thing.id} key={thing.id}>
                     <button className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded text-left" onClick={() => handlePickExisting(thing)} type="button">
                       <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-[var(--tile-edge)]" style={{ backgroundColor: thing.hex }} />
                       <span className={`truncate ${thing.visible ? '' : 'opacity-dim'}`}>{thing.name}</span>

@@ -3,7 +3,7 @@ import type { EditorCommandParameters } from '@/lib/automation/recipe/editorComm
 import { handOverAskedValues } from '@/lib/command/askedValues';
 import { ADJUSTMENT_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/adjustments';
 import { readSaidWords } from '@/lib/command/values/spokenWords';
-import { startValuesOf } from '@/lib/command/values/startValues';
+import { newTextSize, startValuesOf } from '@/lib/command/values/startValues';
 import { readCommandValues, type AskedExport, type CommandValues, type PhotoSize } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { applyTextLayerPatch, readTextLayerValues } from '@/lib/command/values/textLayerWishes';
@@ -33,7 +33,15 @@ export function readToolValues(command: PaletteCommand, words: string, photo: Ph
   const { id, parameters = [] } = editorCommandDescriptor(command);
   const method = methodOf(id), start = method ? filterStartValues(method, 1) : startValuesOf(id, photo, readSaidWords(words, command.title).text);
   const isWhole = parameters.length === 1 || start !== null || parameters.every(spec => spec.default !== undefined);
-  return readCommandValues(command, words, photo, all, { specs: isWhole ? parameters : [], start: start ?? {}, staysInSelection: Object.hasOwn(ADJUSTMENT_COMMAND_VALUES, id) });
+  const values = readCommandValues(command, words, photo, all, { specs: isWhole ? parameters : [], start: start ?? {}, staysInSelection: Object.hasOwn(ADJUSTMENT_COMMAND_VALUES, id) });
+  return id === 'editor.layer.add-text-layer' && values?.parameters ? { ...values, ...lookOfNewWords(values, readSaidWords(words, command.title), photo) } : values;
+}
+
+/** "Big" and "in a curve" say how new words look: their size, and the arc they bend in ("circle" and "wave" the command reads itself). */
+function lookOfNewWords({ label, parameters }: CommandValues, { around, text }: ReturnType<typeof readSaidWords>, photo: PhotoSize): Partial<CommandValues> {
+  const curve = /\b(?:in|on|along)\s+(?:the\s+|an?\s+)(curve|arch?)\b/u.exec(around)?.[1];
+  const size: EditorCommandParameters = /\b(?:big|bigger|large|larger|huge|giant)\b/u.test(around) ? { size: newTextSize(photo, text, true) } : {};
+  return curve ? { label: `${label ?? ''}, ${curve}`, parameters: { ...size, ...parameters, bend: 'arc' } } : { parameters: { ...size, ...parameters } };
 }
 
 const methodOf = (id: string): string | undefined => Object.keys(WHOLE_LAYER_FILTER_COMMAND_IDS).find(name => WHOLE_LAYER_FILTER_COMMAND_IDS[name] === id);

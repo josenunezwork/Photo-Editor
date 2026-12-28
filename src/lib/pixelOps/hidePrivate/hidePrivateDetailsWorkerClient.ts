@@ -4,6 +4,7 @@
  */
 
 import HidePrivateDetailsWorker from './hidePrivateDetails.worker?worker';
+import HidePrivateFindWorker from './hidePrivateFind.worker?worker';
 import {
   serializeRegionForWorker,
   type HidePrivateWorkerRequest,
@@ -29,16 +30,26 @@ function ownsWholeArrayBuffer(view: ArrayBufferView): boolean {
   return view.buffer instanceof ArrayBuffer && view.byteOffset === 0 && view.byteLength === view.buffer.byteLength;
 }
 
+export interface FindTextAndPlatesOptions {
+  readonly skipAttack?: boolean;
+  readonly maxAttackPasses?: number;
+  readonly wantSmallPrintSeeds?: boolean;
+  readonly onProgress?: (fraction: number) => void;
+}
+
+export interface FindTextAndPlatesResult {
+  readonly items: readonly DetectedTextOrPlate[];
+  readonly smallPrintSeeds: readonly HidePrivateRect[];
+}
+
 export class HidePrivateDetailsWorkerClient {
   private worker: Worker | null = null;
+  private findWorker: Worker | null = null;
   private nextId = 0;
   private readonly pending = new Map<number, PendingCall>();
   private disposed = false;
 
-  private ensureWorker(): Worker {
-    if (this.disposed) throw new DOMException('Cancelled', 'AbortError');
-    if (this.worker) return this.worker;
-    const worker = new HidePrivateDetailsWorker();
+  private wireWorker(worker: Worker, kind: 'render' | 'find'): Worker {
     worker.onmessage = (event: MessageEvent<HidePrivateWorkerResponse>) => {
       const msg = event.data;
       const entry = this.pending.get(msg.id);
@@ -56,16 +67,29 @@ export class HidePrivateDetailsWorkerClient {
     };
     worker.onerror = (event) => {
       this.failAll(new Error(event.message || 'The privacy worker stopped unexpectedly.'));
-      this.resetWorker();
+      this.resetWorker(kind);
     };
-    this.worker = worker;
     return worker;
   }
 
-  private resetWorker(): void {
-    if (this.worker) {
+  private ensureWorker(kind: 'render' | 'find' = 'render'): Worker {
+    if (this.disposed) throw new DOMException('Cancelled', 'AbortError');
+    if (kind === 'find') {
+      this.findWorker ??= this.wireWorker(new HidePrivateFindWorker(), 'find');
+      return this.findWorker;
+    }
+    this.worker ??= this.wireWorker(new HidePrivateDetailsWorker(), 'render');
+    return this.worker;
+  }
+
+  private resetWorker(kind?: 'render' | 'find'): void {
+    if ((!kind || kind === 'render') && this.worker) {
       this.worker.terminate();
       this.worker = null;
+    }
+    if ((!kind || kind === 'find') && this.findWorker) {
+      this.findWorker.terminate();
+      this.findWorker = null;
     }
   }
 
@@ -80,11 +104,12 @@ export class HidePrivateDetailsWorkerClient {
     signal?: AbortSignal,
     onProgress?: (fraction: number) => void,
     terminateOnAbort = false,
+    workerKind: 'render' | 'find' = 'render',
   ): Promise<Extract<HidePrivateWorkerResponse, { kind: K }>> {
     if (signal?.aborted || this.disposed) {
       return Promise.reject(new DOMException('Cancelled', 'AbortError'));
     }
-    const worker = this.ensureWorker();
+    const worker = this.ensureWorker(workerKind);
     const id = ++this.nextId;
     const { request, transfer } = build(id);
 
@@ -93,7 +118,7 @@ export class HidePrivateDetailsWorkerClient {
         if (!this.pending.delete(id)) return;
         if (terminateOnAbort) {
           this.failAll(new DOMException('Cancelled', 'AbortError'));
-          this.resetWorker();
+          this.resetWorker(workerKind);
         }
         reject(new DOMException('Cancelled', 'AbortError'));
       };
@@ -127,25 +152,42 @@ export class HidePrivateDetailsWorkerClient {
     docHeight: number,
     faceRects: readonly HidePrivateRect[],
     signal?: AbortSignal,
-  ): Promise<readonly DetectedTextOrPlate[]> {
+    options?: FindTextAndPlatesOptions,
+  ): Promise<FindTextAndPlatesResult> {
     const copy = rgba.slice().buffer;
     const res = await this.send(
       (id) => ({
-        request: { id, kind: 'find-text-and-plates', width, height, docWidth, docHeight, rgba: copy, faceRects },
+        request: {
+          id,
+          kind: 'find-text-and-plates',
+          width,
+          height,
+          docWidth,
+          docHeight,
+          rgba: copy,
+          faceRects,
+          ...(options?.skipAttack ? { skipAttack: true } : {}),
+          ...(options?.maxAttackPasses !== undefined ? { maxAttackPasses: options.maxAttackPasses } : {}),
+          ...(options?.wantSmallPrintSeeds ? { wantSmallPrintSeeds: true } : {}),
+        },
         transfer: [copy],
       }),
       'found-text-and-plates',
       signal,
-      undefined,
+      options?.onProgress,
       true,
+      'find',
     );
-    return res.items.map(({ kind, rect, score, mask, contours }): DetectedTextOrPlate => ({
-      kind,
-      rect,
-      score,
-      ...(mask ? { mask: { width: mask.width, height: mask.height, alpha: new Uint8Array(mask.alpha) } } : {}),
-      ...(contours ? { contours } : {}),
-    }));
+    return {
+      items: res.items.map(({ kind, rect, score, mask, contours }): DetectedTextOrPlate => ({
+        kind,
+        rect,
+        score,
+        ...(mask ? { mask: { width: mask.width, height: mask.height, alpha: new Uint8Array(mask.alpha) } } : {}),
+        ...(contours ? { contours } : {}),
+      })),
+      smallPrintSeeds: res.smallPrintSeeds ?? [],
+    };
   }
 
   /** Transfers a freshly returned document-sized `askObjectSelector` mask to the worker for compaction. */

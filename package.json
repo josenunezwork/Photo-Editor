@@ -16,7 +16,7 @@
     "catalogue:one-shape": "vite-node scripts/catalogue/oneShapeCli.ts",
     "catalogue:unmark": "vite-node scripts/catalogue/unmarkCli.ts",
     "method": "vite-node scripts/method.ts",
-    "hand": "vite-node scripts/hand/cli.ts",
+    "hand": "node scripts/hand/start.mjs",
     "automation:run": "vite-node scripts/automation/recordedRun.ts",
     "catalogue:release": "vite-node scripts/catalogue/releaseCli.ts",
     "catalogue:review": "vite-node scripts/catalogue/catalogueReleaseReviewCli.ts",

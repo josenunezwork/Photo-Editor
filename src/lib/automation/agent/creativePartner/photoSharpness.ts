@@ -1,4 +1,5 @@
-import type { BlurToUndo, PhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
+import { blurFromSteps, blurInSteps, SOFT_PERMILLE, type BlurInSteps, type BlurToUndo } from '@/lib/photoBlurShape';
+import type { PhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
 import { complainsOfLostFocus } from './namedProblems';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
@@ -6,8 +7,8 @@ import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssi
 
 /** Up to here all of a photo is soft. Above it, one in which no blur was found is sharp, however few edges it has. */
 const SOFT = 0.48;
-/** Ask's step for a soft photo, and the one a sharp photo takes without rims, wiry hair and rough skin. */
-const SOFT_PERMILLE = 900, SHARP_PERMILLE = 150;
+/** The step a sharp photo takes without rims, wiry hair and rough skin. */
+const SHARP_PERMILLE = 150;
 /** The step for a soft, grainy photo whose blur cannot be read: what is left of the grain would take rims from a harder one. */
 const SOFT_GRAINY_PERMILLE = 450;
 /** As much as "remove the noise" takes out: what was measured in the photo. */
@@ -42,12 +43,9 @@ export async function withMeasuredSharpening<T extends Readonly<{ graph: Creativ
   if (!softness) return read;
   const { sharpness, grain, blur: found } = softness;
   if (had && (typeof found === 'object' || sharpness === null || sharpness <= SOFT)) return read;
-  let measured: Readonly<{ scalePermille: number; blurMilliPixels?: number; blurDegrees?: number; blurHeldBack?: 1 }>;
-  if (typeof found === 'object') {
-    const { blur, amount, heldBack } = found, scalePermille = Math.round(SOFT_PERMILLE * amount);
-    measured = { scalePermille, blurMilliPixels: Math.round((blur.kind === 'disk' ? blur.radius : blur.length) * 1000),
-      ...(blur.kind === 'smear' ? { blurDegrees: Math.round(blur.degrees) % 180 } : {}), ...(heldBack ? { blurHeldBack: 1 as const } : {}) };
-  } else {
+  let measured: BlurInSteps;
+  if (typeof found === 'object') measured = blurInSteps(found);
+  else {
     const soft = found !== 'rims' && (complains || sharpness === null || sharpness <= SOFT);
     if (soft && !grain) return read;
     measured = { scalePermille: had + (soft ? SOFT_GRAINY_PERMILLE : SHARP_PERMILLE) };
@@ -68,16 +66,5 @@ export async function withMeasuredSharpening<T extends Readonly<{ graph: Creativ
   return { ...read, graph: { ...graph, operations }, brief: { ...brief, clauses } };
 }
 
-/** History steps that undid a blur. While one of them stands, what is left of the blur is not undone again: that draws rims. */
-export const BLUR_UNDONE_BY = new WeakSet<object>();
-
 /** The blur a sharpening undoes and how much of it, or null when it only draws edges harder. */
-export function blurToUndo(operation: Operation): BlurToUndo | null {
-  if (operation.kind !== 'sharpen' || !operation.blurMilliPixels || operation.scalePermille <= 0) return null;
-  const size = operation.blurMilliPixels / 1000;
-  return {
-    blur: operation.blurDegrees === undefined ? { kind: 'disk', radius: size } : { kind: 'smear', length: size, degrees: operation.blurDegrees },
-    amount: Math.min(1.3, operation.scalePermille / SOFT_PERMILLE),
-    heldBack: operation.blurHeldBack === 1,
-  };
-}
+export const blurToUndo = (operation: Operation): BlurToUndo | null => (operation.kind === 'sharpen' ? blurFromSteps(operation) : null);

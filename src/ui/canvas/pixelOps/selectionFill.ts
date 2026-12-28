@@ -20,6 +20,7 @@ import {
   type RegionTileHistoryPlan,
   type TileCaptureRect,
 } from './regionTileHistory';
+import type { RestOfThing } from './restOfThing';
 import { SOLID_ALPHA, selectionFillMargin, type SelectionFillKind } from './selectionFillWorkerProtocol';
 
 /** Less coverage than this cannot change a byte. */
@@ -506,7 +507,8 @@ export async function applySelectionFillAsync(
 }
 
 export type InteractiveSelectionFillReady =
-  | { readonly ok: true; readonly result: { output: Uint8Array; rect: RectShape }; readonly backupId: string }
+  /** `other`: the same pixels filled the other way (selectionFillWorkerHost.ts), where there are two; `rest` as there. */
+  | { readonly ok: true; readonly result: { output: Uint8Array; rect: RectShape }; readonly other: Uint8Array | null; readonly rest: RestOfThing | null | undefined; readonly backupId: string }
   | { readonly ok: false; readonly message: string; readonly tone: ToastTone; readonly action?: NotificationAction };
 
 /**
@@ -521,7 +523,7 @@ export async function runInteractiveSelectionFill(steps: {
   readonly isLive: () => boolean;
   readonly prepare: () => Promise<PreparedSelectionFill | SelectionFillSkip>;
   readonly runWorker: (prepared: PreparedSelectionFill) => Promise<
-    | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray }
+    | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray; readonly rest?: RestOfThing | null }
     | { readonly kind: 'cancelled' }
     | { readonly kind: 'failed'; readonly reason: string }
   >;
@@ -540,6 +542,7 @@ export async function runInteractiveSelectionFill(steps: {
     return filled.kind === 'failed' ? { ok: false, message: filled.reason, tone: 'error' } : cancelled();
   }
   const result = await applySelectionFillAsync(prepared, filled.pixels, steps.signal, steps.isLive);
+  const other = filled.other ? (await applySelectionFillAsync(prepared, filled.other, steps.signal, steps.isLive))?.output ?? null : null;
   steps.assertActive();
   if (!result || steps.signal.aborted || !steps.isLive()) return cancelled();
   const backupId = steps.stageBackup();
@@ -556,7 +559,7 @@ export async function runInteractiveSelectionFill(steps: {
     throw error;
   }
   if (steps.signal.aborted || !steps.isLive()) { steps.disposeBackup(backupId); return cancelled(); }
-  return { ok: true, result, backupId };
+  return { ok: true, result, other, rest: filled.rest, backupId };
 }
 
 export interface SelectionFillHistorySettlement {

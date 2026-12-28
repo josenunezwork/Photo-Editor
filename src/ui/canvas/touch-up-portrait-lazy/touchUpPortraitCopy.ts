@@ -15,7 +15,7 @@ export const TOUCH_UP_PORTRAIT_COPY = {
   noSkin: (isSelected: boolean) => (isSelected ? 'No skin found in the selection.' : 'No face or skin found in this photo.'),
   offline: MODEL_START_COPY.message,
   busy: 'Finish the current edit first.',
-  unread: 'This photo could not be read.',
+  unread: 'This photo could not be read, and nothing was changed. Close this window and try again.',
   changed: 'The photo has changed. Open this window again.',
   failed: 'That did not work. The photo is as it was.',
   occupied: 'Turn off Before/After compare to see the touch-up.',

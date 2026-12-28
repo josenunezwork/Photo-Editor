@@ -5962,7 +5962,7 @@ export function CanvasView() {
         showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
         return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);
       }
-      const selection = currentDocument.selection;
+      const selection = options?.clicked ?? currentDocument.selection;
       if (!selection?.bounds) {
         showToast(messages.noSelection, 'info');
         return canvasActionNoOp(messages.noSelection, revisionBefore);
@@ -6108,7 +6108,11 @@ export function CanvasView() {
               [finalId, backupId], fullLayerHistoryBytes(layerSize.w, layerSize.h), isolation,
             );
           }
-          showDocumentEditSuccess(showToast, messages.success, witness);
+          engine.tellOfFill({
+            notify: showToast, message: messages.success, witness, label, documentId: currentDocument.id, layerId: layer.id, width: layerSize.w, height: layerSize.h, rect: result.rect,
+            output: result.output, other: regionUploaded && !nobodyAnswers ? ready.other : null, rest: ready.rest, again: () => { void runSelectionFill(kind, label, messages); }, commit: commitLayerTileCommand, plan: planLayerTileHistory,
+            stage: engine.stageSelectionFillBackup, settle: engine.settleSelectionFillHistory,
+          });
         };
         if (regionUploaded) {
           setCancellableBusyWork((current) => current?.owner === controller ? null : current);
@@ -7748,7 +7752,7 @@ export function CanvasView() {
     markAskSpot: point => {
       const renderer = compositorRef.current;
       return markAskSpot(point, renderer ? {
-        renderer, preview: previewTransientDocument,
+        renderer, redraw: () => { dirtyRef.current = true; }, preview: previewTransientDocument,
         awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
       } : null);
     },

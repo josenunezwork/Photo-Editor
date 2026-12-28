@@ -2,7 +2,7 @@ import { eyeColor } from './snapPath';
 import { feelFor, LEAST_SURE } from './feel';
 import { cutOut, LINEAR, shrunk, toByteFast } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
-import { coverInside, rectAround } from './shape';
+import { coverInside, rectAround, type PressedPoint } from './shape';
 import { gauss } from './shadowRim';
 import type { HandPoint } from './snapPath';
 
@@ -28,6 +28,21 @@ const STEEP = 4;
 const DEEPEST = 0.23;
 /** Beside the thing a shadow lies flat: how steeply, seen from the end of the foot, it may still climb, and from where on there is none. A belly that hangs out over the foot stays clear, also one with the color of the ground. */
 const FLAT = 0.4, STEEPEST = 0.85;
+
+/** So much of a circle's roundness a foot shows where the ground is seen as steeply as `FALLS` supposes; what is seen nearly from the side throws a flat shadow, but never a line. */
+const FROM_ABOVE = 0.27, LOWEST = 0.2;
+
+/**
+ * How steeply the ground is seen, from the curve of the foot's middle part: 1 as `FALLS` supposes, less from lower down. Its
+ * ends often run up a round corner of the thing: `foot` comes back without what is higher than that curve would go.
+ */
+function onGround(foot: readonly PressedPoint[]): { readonly foot: readonly PressedPoint[]; readonly steep: number } {
+  const a = foot[0]!, b = foot.at(-1)!, half = (b.x - a.x) / 2, mid = a.x + half, OUT = 0.6;
+  const heightAt = (x: number): number => { const i = Math.max(1, foot.findIndex((p) => p.x >= x)), p = foot[i - 1]!, q = foot[i]!; return p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x || 1); };
+  const left = heightAt(mid - half * OUT), right = heightAt(mid + half * OUT), low = heightAt(mid), lean = (right - left) / (2 * half * OUT);
+  const round = Math.max(LOWEST * FROM_ABOVE, (low - (left + right) / 2) / (half * (1 - Math.sqrt(1 - OUT * OUT))));
+  return { foot: foot.map((p) => ({ ...p, y: Math.max(p.y, low + lean * (p.x - mid) - round * half) })), steep: Math.min(1, round / FROM_ABOVE) };
+}
 
 /** How much the ground right under the foot differs from place to place: a carpet is no less ground for its dark tufts. */
 function grainUnder(photo: HandTask['photo'], line: readonly HandPoint[], wide: number): number {
@@ -82,19 +97,19 @@ export async function castShadow({ photo, stroke, scale }: HandTask): Promise<Ha
     }
   };
   onward(1); onward(-1);
-  const a = foot[0]!, b = foot.at(-1)!;
+  const { foot: resting, steep } = onGround(foot), a = resting[0]!, b = resting.at(-1)!;
   // What the ground looks like at each place, from the ground around it: the thing's edge is told from it pixel by pixel.
   const near = Math.max(2, long * 0.03), spread = gauss(ground, w, h, near), looks = [0, 1, 2].map((c) => gauss(ground.map((v, i) => v * eye[i * 3 + c]!), w, h, near));
 
   // The place the thing covers on the ground: its foot in front, and as much again behind it.
-  const sag = Math.max(long * 0.1, ...foot.map((p) => p.y - (a.y + (b.y - a.y) * (p.x - a.x) / (b.x - a.x || 1)))), back = Array.from({ length: 24 }, (_, i) => { const t = 1 - (i + 0.5) / 24; return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t - sag * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)) }; });
+  const sag = Math.max(long * 0.1, ...resting.map((p) => p.y - (a.y + (b.y - a.y) * (p.x - a.x) / (b.x - a.x || 1)))), back = Array.from({ length: 24 }, (_, i) => { const t = 1 - (i + 0.5) / 24; return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t - sag * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)) }; });
   const print = (dx: number, dy: number, soft: number): Float32Array => {
-    const out = new Float32Array(w * h), cover = coverInside([...foot, ...back].map((p) => ({ x: p.x + dx, y: p.y + dy })), 0, { width: w, height: h });
+    const out = new Float32Array(w * h), cover = coverInside([...resting, ...back].map((p) => ({ x: p.x + dx, y: p.y + dy })), 0, { width: w, height: h });
     if (cover) for (let y = 0; y < cover.rect.h; y += 1) out.set(cover.data.subarray(y * cover.rect.w, (y + 1) * cover.rect.w), (y + cover.rect.y) * w + cover.rect.x);
     return gauss(out, w, h, Math.max(0.6, soft));
   };
   // On the side of the light the ground is lit up to the foot.
-  const falls = FALLS[stroke.lightFrom!], lee = falls.x * long * 0.09, touch = print(lee / 3, long * 0.006, long * 0.02), around = print(lee, long * 0.02, long * 0.11), away = new Float32Array(w * h), STEPS = 14;
+  const fall = FALLS[stroke.lightFrom!], falls = { x: fall.x, y: fall.y * steep }, lee = falls.x * long * 0.09, touch = print(lee / 3, long * 0.006, long * 0.02), around = print(lee, long * 0.02, long * 0.11), away = new Float32Array(w * h), STEPS = 14;
   if (falls.x || falls.y) for (let s = 1; s <= STEPS; s += 1) { const t = s / STEPS, one = print(falls.x * long * t, falls.y * long * t, long * (0.03 + 0.1 * t)), strong = (1 - t) ** 0.5; for (let i = 0; i < w * h; i += 1) away[i] = Math.max(away[i]!, one[i]! * strong); }
   // A running mean may end a hair below nothing.
   const deep = Float32Array.from(touch, (v, i) => 1 - (1 - Math.min(1, Math.max(0, 2 * v)) ** 1.5) * (1 - AROUND * Math.min(1, 2 * around[i]!)) * (1 - AWAY * away[i]!));

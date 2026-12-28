@@ -3,6 +3,7 @@
  *   npx vite-node scripts/command-reader/train.ts            the same sentences give the same file, byte for byte
  *   … --check 3                                              holds back one sentence in five of every command (0 to 4: which one),
  *                                                            writes nothing, and prints how it reads those; the limits come from all five turns
+ * Beside the sentences it learns from the way real people talk (`realFrames.txt`).
  * The two parts learn apart from each other, each in a process of its own.
  */
 import { spawn } from 'node:child_process';
@@ -17,9 +18,10 @@ import { guessCommands, openCommandReader, readerPlaces, readerWords, type Comma
 import { LIMITS } from '@/lib/command/learned/learnedCommands';
 import { timesAsked } from './everyday';
 import { packCommandReader } from './packCommandReader';
+import { fillGaps, readRealFrames } from './realFrames';
 import { readSentences, sameAction, type Said } from './sentences';
 
-const PARTS = 2, PLACES = 16_384, WIDTH = 64, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, OTHER_WORD = 0.2, SWAP = 0.5, DROP = 0.4, WRAP = 0.2, QUIET = 3, SETTLED = 5;
+const PARTS = 2, PLACES = 16_384, WIDTH = 64, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, OTHER_WORD = 0.2, SWAP = 0.5, DROP = 0.5, WRAP = 0.2, QUIET = 3, SETTLED = 5;
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] ?? ''; };
 const part = option('--part'), fold = option('--check');
@@ -95,12 +97,13 @@ function changed(text: string): string {
 }
 
 const ids = [...new Set([...taught, ...heldBack, ...names].map(({ id }) => id))].sort();
+const frames = readRealFrames().filter(({ id }) => ids.includes(id));
 const numberOf = new Map(ids.map((id, at) => [id, at]));
 
 function train(salt: number): ReaderPart {
-  const examples = [...taught, ...names], own = new Set(names);
+  const examples: Said[] = [...taught, ...names, ...frames], own = new Set(names), seen = new Map<Said, number>(frames.map(frame => [frame, frame.times]));
   // How often each sentence is seen in one round; what is no command counts more, since a wrong offer is worse than none.
-  const times = examples.map(one => own.has(one) || one.or ? 1 : one.id.startsWith('none.') ? QUIET : timesAsked(one.id));
+  const times = examples.map(one => seen.get(one) ?? (own.has(one) || one.or ? 1 : one.id.startsWith('none.') ? QUIET : timesAsked(one.id)));
   const vectors = Float32Array.from({ length: PLACES * WIDTH }, () => (chance() - 0.5) * 0.6), pull = new Float32Array(PLACES);
   const answers = new Float32Array(ids.length * WIDTH), bias = new Float32Array(ids.length);
   // Adagrad: every number has its own step, which shrinks as it learns.
@@ -114,7 +117,7 @@ function train(salt: number): ReaderPart {
     for (let at = order.length - 1; at > 0; at -= 1) { const other = Math.floor(chance() * (at + 1)); [order[at], order[other]] = [order[other]!, order[at]!]; }
     let loss = 0;
     for (const one of order) {
-      const { text, id, or } = examples[one]!;
+      const { text: said, id, or } = examples[one]!, text = seen.has(examples[one]!) ? fillGaps(said, pick) : said;
       const want = numberOf.get(id)!, other = or === undefined ? -1 : numberOf.get(or)!;
       // Some places are left out each time, so that no answer hangs on one word alone.
       const found = readerPlaces(readerWords(chance() < CHANGED ? changed(text) : text), PLACES, salt).filter(() => chance() >= DROP);
@@ -177,9 +180,9 @@ function report(reader: CommandReader): void {
     const offered = guesses.filter(({ guess }) => !guess[0]!.id.startsWith('none.') && guess[0]!.share >= least);
     console.log(`  one button from ${least}: ${count(commands, ({ guess, said }) => guess[0]!.share >= least && guess[0]!.id === said.id)} of commands right, ${count(offered, ({ said, guess }) => said.id !== guess[0]!.id)} of ${offered.length} offers wrong, ${count(quiet, ({ guess }) => guess[0]!.share >= least && !guess[0]!.id.startsWith('none.'))} of none disturbed`);
   }
-  const row = (guess: ReturnType<typeof guessCommands>) => guess.filter(({ id }) => !id.startsWith('none.')).slice(0, 3).filter(({ share }) => share >= LIMITS.each);
-  const rows = guesses.filter(({ guess }) => guess.reduce((sum, { id, share }) => id.startsWith('none.') ? sum + share : sum, 0) <= LIMITS.quiet && guess[0]!.share < LIMITS.sure && row(guess).length > 1 && row(guess).reduce((sum, { share }) => sum + share, 0) >= LIMITS.together);
-  console.log(`  a row of buttons: ${rows.length}, ${count(rows, ({ said, guess }) => row(guess).some(({ id }) => id === said.id))} with the right one among them`);
+  const row = (guess: ReturnType<typeof guessCommands>) => guess.filter(({ id }) => !id.startsWith('none.')).slice(0, 3);
+  const rows = guesses.filter(({ guess }) => row(guess).reduce((sum, { share }) => sum + share, 0) >= LIMITS.row);
+  console.log(`  a row of up to three: ${rows.length}, ${count(rows, ({ said, guess }) => row(guess).some(({ id }) => id === said.id))} with the right one among them`);
 }
 
 const TABLES = ['pull', 'bias', 'answers', 'vectors'] as const;

@@ -16,7 +16,7 @@ import {
 import { fitReferenceLookToTarget, type ReferenceLookProfile } from './referenceLookDerivation';
 
 import { compileDirectWords, type SetPhotoGeometryEvidence } from './setDirectWords';
-import { hasSetGeometry, withoutSetGeometry } from './setPhotoGeometry';
+import { hasSetGeometry, setMatchRedrawOf, withoutSetGeometry } from './setPhotoGeometry';
 import type { AskSetCompiledIntent } from './setRequestCompiler';
 
 function mergeOperationList(
@@ -122,10 +122,18 @@ function wholeCast(operations: Operations, stats: PhotoStatistics): Operations |
   return exposureMilliEv ? [{ kind: 'exposure', exposureMilliEv }, cast] : null;
 }
 
-/** A measured frame moves no pixel value, so no limit on light or color applies to it. */
+/**
+ * A measured frame moves no pixel value, so no limit on light or color applies to it. Contrast and color strength keep to
+ * the limits they were read with, and only on a photo whose tones could be read at all.
+ */
 function safeMeasuredOperations(operations: Operations, stats: PhotoStatistics | null): Operations {
   const values = withoutSetGeometry(operations), frame = operations.filter(op => !values.includes(op));
-  return [...frame, ...(stats && wholeCast(values, stats) || safeValues(values, stats))];
+  const isLight = (op: CreativeAssignmentOperationValueV1) => op.kind === 'exposure' || op.kind === 'temperature';
+  // The limits are read from the photo with its old paper. Where the paper is lit anew, the change was found from the
+  // product and that new paper together, and both end inside the range.
+  if (stats && frame.some(op => op.kind === 'crop' && setMatchRedrawOf(op)?.paper)) return operations;
+  const light = values.filter(isLight);
+  return [...frame, ...(stats && wholeCast(light, stats) || safeValues(light, stats)), ...(stats ? values.filter(op => !isLight(op)) : [])];
 }
 
 /**

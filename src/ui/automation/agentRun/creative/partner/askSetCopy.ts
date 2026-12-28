@@ -5,7 +5,7 @@ export const ASK_SET_COPY = {
   description: 'Preview this edit on each photo. Keep changes only the selected photos, one Undo each. Everything stays on this device.',
   same: 'Same settings', sameMeaning: 'Every photo gets the same edits.',
   match: 'Match this photo', matchMeaning: 'Adjust each photo’s tone and color balance toward this one; creative effects stay.',
-  add: 'Add photos…', stop: 'Stop', close: 'Done',
+  add: 'Add Photos…', stop: 'Stop', close: 'Done',
   empty: 'Open or add another photo to try this edit.', unavailable: 'Keep an on-device, whole-photo edit first.',
   unsupported: 'This edit uses a selected area. Keep a whole-photo edit to use it on a set.',
   changed: 'The photo changed after its preview. Open this sheet again to review it.',
@@ -62,7 +62,9 @@ export { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 export const ASK_SET_SCOPE_COPY = {
   all: (count: number) => count === 1 ? 'The one photo in this project' : `All ${countNoun(count, 'photo')}`,
   these: (count: number) => count === 1 ? 'This photo' : `These ${countNoun(count, 'photo')}`,
+  otherPhotos: (count: number) => count === 1 ? 'The other photo' : `The other ${countNoun(count, 'photo')}`,
   openTabs: (count: number) => count === 1 ? 'The open photo' : `The ${countNoun(count, 'open photo')}`,
+  otherOpenTabs: (count: number) => count === 1 ? 'The other open photo' : `The other ${countNoun(count, 'open photo')}`,
   /** Words that name a subject leave out the photos without one; which those are is known only once each is read. */
   only: { product: 'products only', portrait: 'portraits only', dark: 'only the dark ones', bright: 'only the bright ones', blur: 'only the soft ones' },
   drafts: (count: number) => count === 1 ? 'This draft' : `These ${countNoun(count, 'draft')}`,

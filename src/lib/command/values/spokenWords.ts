@@ -9,8 +9,8 @@ export interface SaidWords {
   readonly around: string;
 }
 
-/** "c. 300" is no end of a sentence, "in a curly font" says how the words look, and "on it" is the photo. */
-const TAIL = String.raw`(?=\s*(?:,\s|(?<!\b(?:ca?|st|nr|mrs?|dr|vol))[.!]\s|[.!]?$|\bin\s+(?:the\s+|an?\s+)?(?:[\p{L}-]+\s+){1,2}(?:letters|lettering|font|type|writing|script|capitals)\b|\b(?:on|onto|over|across)\s+(?:it|this|that|here|there)(?=\s*(?:[,.!]|$|\b(?:in|on|at|to|with|using|near|please|and)\b))|\b(?:in|on|at|to|into|across|with|using|over|near|down|under)\s+(?:the\s+|my\s+|this\s+|an?\s+|big\s+|large\s+|small\s+)?(?:very\s+)?(?:top|bottom|bot+om|upper|lower|left|right|middle|center|centre|corner|photo|picture|photograph|pic|image|white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|gold|big|bold|size)\b))`;
+/** "c. 300" is no end of a sentence, "in a curly font" and "in a curve" say how the words look, and "on it" is the photo. */
+const TAIL = String.raw`(?=\s*(?:,\s|(?<!\b(?:ca?|st|nr|mrs?|dr|vol))[.!]\s|[.!]?$|\bin\s+(?:the\s+|an?\s+)?(?:[\p{L}-]+\s+){1,2}(?:letters|lettering|font|type|writing|script|capitals)\b|\b(?:in|on|along)\s+(?:the\s+|an?\s+)(?:curve|arc|arch|circle|wave)\b|\b(?:big|large|huge)\s+(?:at|in|across|over)\s|\b(?:on|onto|over|across)\s+(?:it|this|that|here|there)(?=\s*(?:[,.!]|$|\b(?:in|on|at|to|with|using|near|please|and)\b))|\b(?:in|on|at|to|into|across|with|using|over|near|down|under)\s+(?:the\s+|my\s+|this\s+|an?\s+|big\s+|large\s+|small\s+)?(?:very\s+)?(?:top|bottom|bot+om|upper|lower|left|right|middle|center|centre|corner|photo|picture|photograph|pic|image|white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|gold|big|bold|size)\b))`;
 const QUOTED = /["“”]([^"“”]+)["“”]|(?<=^|\s)['‘]([^'‘’]+)['’](?=\s|$|[,.!])/u;
 const SAYING = new RegExp(String.raw`\b(?:that\s+(?:says|reads)|saying|reading|which\s+says|says|with\s+the\s+(?:words?|text))\s+(.+?)${TAIL}`, 'iu');
 const WRITTEN = new RegExp(String.raw`\b(?:write|wite|type|add|put|place|insert)\s+(?:down\s+)?(?:the\s+|a\s+|some\s+)?(?:words?|text|title|headline|caption)\s+(?!layer\b|box\b|in\b|on\b|at\b|to\b|above\b|below\b|behind\b|over\b|around\b|under\b)(.+?)${TAIL}`, 'iu');
@@ -21,12 +21,24 @@ const NAMED = /\b(?:rename\s+(?:it|(?:the|this|my)\s+(?:.+?\s+)?(?:layer|group))
 const ADDRESS = /\b(?:https?:\/\/\S+|(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?|[\w.+-]+@[\w-]+\.\w+)/iu;
 const BADGE = /\bbadge\s+(?:with\s+|for\s+)?(.+?)\s*[.!]?$/iu;
 
+/** "Write SALE and under it 20 percent off": two lines of one text. */
+export const NEXT_LINE = /\s*,?\s+(?:(?:and|then|with)\s+)?(?:(?:right |just )?(?:under(?:neath)?|below|beneath)\s+(?:it|that|this)|(?:on|in) the (?:next|second) line)\s*[,:]?\s+(?:(?:write|put|add|type|the words?)\s+)?/iu;
+const LINE_TO_WRITE = new RegExp(String.raw`^(.+?)${TAIL}`, 'iu');
+
 /** "At the botom" still ends the words; the words themselves keep their spelling. */
 const withoutSlips = (text: string): string => text.replace(/(?<=\b(?:at|in|on|to) the )\p{L}+(?: \p{L}+)?$/iu, place => withoutUnitSlips(place));
 
 const EDGES = /^["“”'‘’\s]+|["“”'‘’\s.,]+$/gu;
 
 export function readSaidWords(sentence: string, title: string): SaidWords {
+  const [above, below, ...more] = /\b(?:text|words)\b/iu.test(title) ? sentence.split(NEXT_LINE) : [sentence];
+  if (above && below && more.length === 0) {
+    const first = readSaidWords(above, title), quoted = QUOTED.exec(below), second = (quoted?.[1] ?? quoted?.[2] ?? LINE_TO_WRITE.exec(below)?.[1])?.replace(EDGES, '');
+    if (first.text && second) {
+      const words = `${first.text}\n${second}`, at = below.indexOf(second);
+      return { text: words, words, title: words, content: words, name: words, around: `${first.around} ${below.slice(0, at)} ${below.slice(at + second.length)}`.toLowerCase() };
+    }
+  }
   const plain = withoutSlips(sentence.replace(/\s+/gu, ' ').trim()), found = (text: string | undefined): SaidWords => {
     const words = text?.replace(EDGES, '');
     if (!words) return { around: plain.toLowerCase() };

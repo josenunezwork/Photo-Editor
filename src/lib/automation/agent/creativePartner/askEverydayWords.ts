@@ -12,6 +12,7 @@ import { normalizeMindGerundV1, stripPoliteClosing, stripPoliteLead, stripPolite
 import { joinSpokenStops, readSpokenAmounts } from '@/lib/command/spokenNumbers';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import { SUBJECT_PERSON_NOUN_SOURCE, SUBJECT_PRODUCT_NOUN_SOURCE, SUBJECT_SCENE_NOUN_SOURCE } from './regions/subjectNouns';
+import { rewriteLookSentenceV1 } from './askLookSentence';
 
 const ADJECTIVES = 'dark|bright|light|warm|cold|cool|yellow|blue|orange|green|pink|red|saturated|harsh|flat|noisy|grainy|blurry|soft|dull';
 const DEGREE = '(?:a bit|a little|slightly|kinda|bit)';
@@ -19,7 +20,7 @@ const DEGREE = '(?:a bit|a little|slightly|kinda|bit)';
 const POLITE_START = String.raw`(?:(?:can|could|would) you )?(?:(?:please|maybe) )*`;
 const LEADING_POLITE_REQUEST = /^(?:(?:can|could|would) you )?(?:(?:please|pls|plz|maybe),?\s+)*/iu;
 const POLITE_END = String.raw`(?=\s*[.!?]?$)`;
-const NEGATED_OPENING = /^\s*(?:(?:no|nope|please|just|actually),?\s+)*(?:don'?t|do not|never|i (?:don'?t|do not) want)\b/iu;
+const NEGATED_OPENING = /^\s*(?:(?:no|nope|please|just|actually),?\s+)*(?:don['’]?t|do not|never|i (?:don['’]?t|do not) want)\b/iu;
 /** Known foreground subjects that map "blur everything except …" to background blur; never background, sky, sides, faces, or unknown parts. */
 const BG_BLUR_SUBJECT = `(?:it|them|him|her|me|us|(?:(?:the|this|that|my|our|her|his|their|a|an) )?(?:main subject|foreground|object|model|woman|man|girl|boy|child|kid|baby|couple|${SUBJECT_PERSON_NOUN_SOURCE}|${SUBJECT_PRODUCT_NOUN_SOURCE}|${SUBJECT_SCENE_NOUN_SOURCE}))`;
 const BG_BLUR_DEGREE = '(?:(?:(a bit|a little|slightly)|(so|really|very|way|super|a lot|much)) )?';
@@ -123,6 +124,8 @@ const EVERYDAY: readonly Rewrite[] = [
   [/\bmake it look (?:old|aged|vintage|retro)\b/giu, 'vintage'],
   [/\b(?:sunset|golden hour) (?:vibe|look|feel|tones?|glow)\b/giu, 'golden hour look'],
   [/\b(?:a )?warm sepia\b/giu, 'sepia'],
+  // "Turn it into / change it to / I want it as a <look> picture/photo/image" for every look "make it …" drafts.
+  [/[\s\S]+/u, rewriteLookSentenceV1],
   [/^((?:(?:can|could|would) you )?(?:please )?)(?:turn|convert|make|change) (it|this|that|(?:the|this|that|my) (?:photo|image|picture))(?: (?:in|into|to))? an? (black and white|b ?& ?w|b\/w|bw|monochrome|gr[ae]yscale|sepia) (?:photo|image|picture|one|version)\b/iu, '$1make $2 $3'],
   [/\bchange the background colou?r to (?=[a-z])/iu, 'change the background to '],
   [/\bmake the colou?rs? less (?:strong|intense|bright|vivid|saturated|loud)\b/iu, 'less saturation'],

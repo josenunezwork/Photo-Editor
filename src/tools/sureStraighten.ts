@@ -25,6 +25,8 @@ export interface PhotoLine {
   readonly crosses: boolean;
   /** How strongly the photo changes across it, in levels a pixel. */
   readonly contrast: number;
+  /** Radians its end leans away from its beginning: a horizon that runs on into a dune is no level. */
+  readonly kink?: number;
 }
 interface Piece { from: number; to: number; at: number; slope: number; sign: number; points: number[] }
 
@@ -41,6 +43,8 @@ const SQUARE = 0.3 * DEGREE;
 const TEXTURE = 0.5;
 /** A lone edge that is half hidden and slopes more than this is as likely a wall seen from the side. */
 const HALF_HIDDEN = 4 * DEGREE;
+/** The two ends of one line further apart than this are two edges that happen to meet. */
+const KINK = 0.4 * DEGREE;
 const MIN_PIECE = 0.05, MIN_LINE = 0.1;
 
 function luminance({ width, height, data }: StraightenSample): Float32Array {
@@ -158,7 +162,13 @@ function levelLines(soft: Float32Array, width: number, height: number, shorter: 
     if (columns.size < MIN_LINE * shorter) continue;
     let contrast = 0, points = 0;
     for (const piece of members) for (let i = 0; i < piece.points.length; i += 2, points++) contrast += Math.abs(change[Math.round(piece.points[i + 1]!) * width + piece.points[i]!]!);
+    const first: number[] = [], last: number[] = [];
+    for (const piece of members) for (let i = 0; i < piece.points.length; i += 2) {
+      const along = (piece.points[i]! - from) / (to - from);
+      if (along < 0.4) first.push(piece.points[i]!, piece.points[i + 1]!); else if (along > 0.6) last.push(piece.points[i]!, piece.points[i + 1]!);
+    }
     lines.push({
+      kink: first.length > 8 && last.length > 8 ? Math.atan(fit(last).slope) - Math.atan(fit(first).slope) : 0,
       lean: Math.atan(line.slope),
       seen: columns.size / shorter,
       contrast: contrast / points,
@@ -249,7 +259,7 @@ export function proposeSureStraightenFromLines(
   const turn = (lines: readonly PhotoLine[]) => ({ angle: -mean(lines) || 0 });
   // The grain of a table top runs across the photo too, much fainter than the table's edge.
   const edge = Math.max(0, ...level.filter(line => line.crosses).map(line => line.contrast)) * TEXTURE;
-  const crossing = level.filter(line => line.crosses && line.contrast >= edge);
+  const crossing = level.filter(line => line.crosses && line.contrast >= edge && Math.abs(line.kink ?? 0) < KINK);
 
   const middle = size.width / 2 / Math.min(size.width, size.height);
   const longest = Math.max(0, ...upright.map(line => line.seen));

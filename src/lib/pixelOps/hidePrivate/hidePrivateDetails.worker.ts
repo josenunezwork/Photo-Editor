@@ -1,6 +1,6 @@
-/** The worker of Edit ▸ Hide Private Details: finds plates and writing, packs the mask of a clicked thing, draws the cover. */
+/** The worker of Edit ▸ Hide Private Details: packs the mask of a clicked thing and draws the cover. */
 
-import { compactPromptMask, detectTextAndPlates } from './findPrivateDetails';
+import { compactPromptMask } from './compactClickMask';
 import {
   deserializeRegionInWorker,
   type HidePrivateWorkerRequest,
@@ -22,20 +22,6 @@ function reply(message: HidePrivateWorkerResponse, transfer: Transferable[] = []
 self.addEventListener('message', (event: MessageEvent<HidePrivateWorkerRequest>) => {
   const req = event.data;
   try {
-    if (req.kind === 'find-text-and-plates') {
-      const rgba = new Uint8Array(req.rgba);
-      const found = detectTextAndPlates(rgba, req.width, req.height, req.docWidth, req.docHeight, req.faceRects);
-      const transfers: Transferable[] = [];
-      const items = found.map(({ kind, rect, score, mask, contours }) => {
-        if (!mask) return { kind, rect, score, ...(contours ? { contours } : {}) };
-        const buf = mask.alpha.buffer as ArrayBuffer;
-        transfers.push(buf);
-        return { kind, rect, score, mask: { width: mask.width, height: mask.height, alpha: buf }, ...(contours ? { contours } : {}) };
-      });
-      reply({ id: req.id, kind: 'found-text-and-plates', items }, transfers);
-      return;
-    }
-
     if (req.kind === 'compact-click-mask') {
       const fullMask = new Float32Array(req.mask);
       const compacted = compactPromptMask(fullMask, req.docWidth, req.docHeight, req.docX, req.docY);

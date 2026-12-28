@@ -96,6 +96,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/project/jobs/projectMethodExecutor.ts',
   'src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts',
   'src/lib/automation/project/jobs/projectMethodPrepareItem.ts',
+  'src/lib/automation/project/jobs/shownOutlineEvidence.ts',
   'src/lib/automation/project/jobs/projectMethodResources.ts',
   'src/lib/automation/project/jobs/projectMethodReviewRasters.ts',
   'src/lib/automation/project/jobs/projectMethodSourceReader.ts',

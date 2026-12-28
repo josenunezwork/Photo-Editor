@@ -69,6 +69,7 @@ import { hasSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoG
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetProjectLookSettings } from './askSetToProjectLook';
 import type { AskSetUndoReceipt, InternalTileData, AskSetTileView, PreservedKeptRecord } from './askSetTypes';
+import type { AskSetRememberedScope } from './askSetTargets';
 import { askSetGeometrySize, photoWriteRefusalNote, isPhotoWriteRefusalNote, hasRegionalTone, photoRecordKey } from './askSetTilePure';
 import type { AskActiveScope } from './askSetProjectScope';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -109,6 +110,7 @@ interface AskSetKeepUndoNeeds {
   readonly setUndoingActionId: Dispatch<SetStateAction<string | null>>;
   readonly setUndoProgress: Dispatch<SetStateAction<{ readonly done: number; readonly total: number; } | null>>;
   readonly setKeepAllActionId: Dispatch<SetStateAction<string | null>>;
+  readonly chosenScopeRef: MutableRefObject<AskSetRememberedScope | null>;
   readonly scopeRef: MutableRefObject<AskActiveScope>;
   readonly newSetPendingRef: MutableRefObject<object | null>;
   readonly keepAbortRef: MutableRefObject<AbortController | null>;
@@ -116,6 +118,7 @@ interface AskSetKeepUndoNeeds {
   readonly keepingAll: boolean;
   readonly undoingAll: boolean;
   readonly pendingTileOpsRef: MutableRefObject<number>;
+  readonly isSettled: () => boolean;
 }
 
 function storedKeepEntryOf(
@@ -427,7 +430,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
 }
 
 export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
-  const { transientLeaseDepthRef, tilesRef, reviewRevisionRef, preparingRef, keptRecordsRef, internalMapRef, actionsRef, retire, resolveLiveTileSource, oldSetWritable, commitTiles, boundSetStays, boundProjectId, engineControllersRef, withEngineSourceGate, followUpStateRef, followUpLogRef, refuseWhileBusy, intent, fidelity, clearPendingEngineReply, captureReply, setStorageNotice, setKeepingAll, setKeepProgress, setUndoingAll, setUndoingActionId, setUndoProgress, setKeepAllActionId, scopeRef, newSetPendingRef, keepAbortRef, undoAbortRef, keepingAll, undoingAll, pendingTileOpsRef } = needs;
+  const { transientLeaseDepthRef, tilesRef, reviewRevisionRef, preparingRef, keptRecordsRef, internalMapRef, actionsRef, retire, resolveLiveTileSource, oldSetWritable, commitTiles, boundSetStays, boundProjectId, engineControllersRef, withEngineSourceGate, followUpStateRef, followUpLogRef, refuseWhileBusy, intent, fidelity, clearPendingEngineReply, captureReply, setStorageNotice, setKeepingAll, setKeepProgress, setUndoingAll, setUndoingActionId, setUndoProgress, setKeepAllActionId, chosenScopeRef, scopeRef, newSetPendingRef, keepAbortRef, undoAbortRef, keepingAll, undoingAll, pendingTileOpsRef, isSettled } = needs;
   const keepSingleTileInternal = useCallback(
     async (
       tileId: string,
@@ -1177,6 +1180,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: [tile.ordinal] };
           internal.keptSeq = reserveSetFollowUpSeq(followUpLogRef.current);
           if (tile.engineDraft) clearPendingEngineReply();
+          if (isSettled()) chosenScopeRef.current = null;
           actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
         } else if (!kept && refusalNote && reviewRevisionRef.current === capturedReviewRevision) {
           const live = tilesRef.current.find(item => item.id === tileId) ?? tile;
@@ -1190,7 +1194,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         pendingTileOpsRef.current = Math.max(0, pendingTileOpsRef.current - 1);
       }
     },
-    [captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, pendingTileOpsRef, refuseWhileBusy, savedPhotosForTiles, tileReplyName, withEngineSourceGate, followUpLogRef, followUpStateRef, internalMapRef, reviewRevisionRef, tilesRef],
+    [captureReply, chosenScopeRef, clearPendingEngineReply, fidelity, intent, isSettled, keepSingleTileInternal, pendingTileOpsRef, refuseWhileBusy, savedPhotosForTiles, tileReplyName, withEngineSourceGate, followUpLogRef, followUpStateRef, internalMapRef, reviewRevisionRef, tilesRef],
   );
 
   /** Keep All itself; `keepAll` (a click) and "keep it" (a typed message, already the change in progress) call it. */
@@ -1272,6 +1276,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       }
       // The photos this Keep All kept share one place in the log's order, a Stop part-way included.
       if (reviewRevisionRef.current === batchReviewRevision && keptOrdinals.length > 0) {
+        if (!controller.signal.aborted) chosenScopeRef.current = null;
         const keptSeq = reserveSetFollowUpSeq(followUpLogRef.current);
         for (const { tile } of batchSnapshots) {
           const kept = keptOrdinals.includes(tile.ordinal) ? internalMapRef.current.get(tile.id) : undefined;
@@ -1318,7 +1323,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       }
     }
   }, [boundProjectId, boundSetStays, captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, tileReplyName,
-    withEngineSourceGate, followUpLogRef, followUpStateRef, internalMapRef, keepAbortRef, newSetPendingRef, preparingRef, reviewRevisionRef, scopeRef, setKeepAllActionId, setKeepProgress, setKeepingAll, setStorageNotice, tilesRef]);
+    withEngineSourceGate, chosenScopeRef, followUpLogRef, followUpStateRef, internalMapRef, keepAbortRef, newSetPendingRef, preparingRef, reviewRevisionRef, scopeRef, setKeepAllActionId, setKeepProgress, setKeepingAll, setStorageNotice, tilesRef]);
   const keepAll = useCallback(async () => {
     if (!intent || refuseWhileBusy()) return;
     await keepAllNow();
@@ -1379,7 +1384,22 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
             : UNDO_ALL_COPY.replyUndoneAll(undoneCount));
         }
         // Refresh the active keepAllActionId to the newest remaining batch (or null) so the button never sticks.
-        setKeepAllActionId(newestKeepAllActionId(tilesRef.current, internalMapRef.current));
+        const nextActionId = newestKeepAllActionId(tilesRef.current, internalMapRef.current);
+        setKeepAllActionId(nextActionId);
+        // Once Undo All has reverted the whole kept set with no other kept, drafted or unresolved photos left, the set ends.
+        const batchTileIds = new Set(batchTiles.map(tile => tile.id));
+        const hasOtherActiveTiles = tilesRef.current.some(tile => {
+          if (batchTileIds.has(tile.id)) return false;
+          if (tile.status === 'kept' || tile.status === 'preparing' || tile.status === 'needs-engine' || tile.engineTaskOpen || tile.busyAction !== null) {
+            return true;
+          }
+          if (tile.status === 'error' && !tile.skipped) return true;
+          return tile.status === 'ready' && !tile.skipped && !tile.isReferenceSource && !tile.noChange;
+        });
+        if (!controller.signal.aborted && !stoppedByStorage && remainingInBatch.length === 0 && nextActionId === null && !hasOtherActiveTiles) {
+          chosenScopeRef.current = null;
+          retire();
+        }
       }
     } finally {
       endHubKeep?.();
@@ -1390,7 +1410,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         setUndoProgress(null);
       }
     }
-  }, [captureReply, internalMapRef, refuseWhileBusy, reviewRevisionRef, setKeepAllActionId, setUndoProgress, setUndoingActionId, setUndoingAll, tilesRef, undoAbortRef, undoSingleTileInternal, undoingAll]);
+  }, [captureReply, chosenScopeRef, internalMapRef, refuseWhileBusy, retire, reviewRevisionRef, setKeepAllActionId, setUndoProgress, setUndoingActionId, setUndoingAll, tilesRef, undoAbortRef, undoSingleTileInternal, undoingAll]);
 
   const undoTile = useCallback(
     async (tileId: string) => {

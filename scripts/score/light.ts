@@ -3,7 +3,7 @@
  * a person would find first (words to Ask, or a menu command), kept, and compared with the photo as it was. No model
  * judges, nothing leaves this computer.
  *   npx vite-node scripts/score/light.ts -- --url http://127.0.0.1:5173/       every case, first the table, last one line of JSON
- *   … --half work | count       one half; look at the pictures of the work half only
+ *   … --half work | count | new | auto | "auto work"        one part; look at the pictures of the work parts only (`lightNewCases.ts`)
  *   … --only <text>             cases whose photo and fault match this pattern
  *   … --road "<words>" | "<words> > <button>" | editor.image.auto-color        one road for every case instead of its first one
  *   … --out <folder>            writes each case as pictures (was, damaged, now) and `cases.json`
@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { FIRST_ROAD, lightCases, type Case, type Damage, type Road } from './lightCases';
+import { newLightCases } from './lightNewCases';
 import { complaint, distance, type Distance, type Picture } from './lightMeasure';
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
@@ -51,9 +52,10 @@ async function openDamaged({ photo, name, damage, longEdge, edge, known }: { pho
   if (damage.shade !== undefined || damage.backlit) {
     const mask = new OffscreenCanvas(width, height), pen = mask.getContext('2d')!;
     pen.fillStyle = '#fff'; pen.fillRect(0, 0, width, height);
-    pen.filter = `blur(${(width * (damage.backlit ? 0.004 : 0.02)).toString()}px)`;
+    const edge = damage.edge ?? { side: 'left', top: 0.55, bottom: 0.45, soft: 0.02 }, far = edge.side === 'left' ? -0.2 : 1.2, lean = (edge.bottom - edge.top) / 5;
+    pen.filter = `blur(${(width * (damage.backlit ? 0.004 : edge.soft)).toString()}px)`;
     pen.fillStyle = '#000'; pen.beginPath();
-    const corners = damage.backlit?.outline ?? [[-0.2, -0.2], [0.57, -0.2], [0.43, 1.2], [-0.2, 1.2]];
+    const corners = damage.backlit?.outline ?? [[far, -0.2], [edge.top - lean, -0.2], [edge.bottom + lean, 1.2], [far, 1.2]];
     corners.forEach(([x, y], i) => { if (i) pen.lineTo(x! * width, y! * height); else pen.moveTo(x! * width, y! * height); });
     pen.closePath(); pen.fill();
     left = pen.getImageData(0, 0, width, height).data;
@@ -108,7 +110,7 @@ interface Result { readonly case: Case; readonly road: Road; readonly megapixels
 
 async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   const started = Date.now();
-  const road: Road = !given ? FIRST_ROAD[one.kind](one) : given.startsWith('editor.') ? { command: given } : { say: given.split(' > ')[0]!, ...(given.includes(' > ') ? { press: given.split(' > ')[1]! } : {}) };
+  const road: Road = !given ? one.say ? { say: one.say } : FIRST_ROAD[one.kind](one) : given.startsWith('editor.') ? { command: given } : { say: given.split(' > ')[0]!, ...(given.includes(' > ') ? { press: given.split(' > ')[1]! } : {}) };
   const key = `${one.photo} ${String(one.large)}`, known = undamaged.get(key);
   const opened = await page.evaluate(openDamaged, { photo: readFileSync(join(photos, `${one.photo}.jpg`)).toString('base64'), name: one.photo, damage: one.damage, longEdge: one.large ? 6000 : null, edge: EDGE, known: known !== undefined });
   const good = known ?? opened.was!;
@@ -149,7 +151,7 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
 async function main(): Promise<void> {
   const earlier = option('--read');
   if (earlier) { report(JSON.parse(readFileSync(join(earlier, 'cases.json'), 'utf8')) as (Result & { index: number })[]); return; }
-  const cases = lightCases().map((one, index) => ({ one, index })).filter(({ one }) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(`${one.photo} ${one.kind}`)));
+  const cases = [...lightCases(), ...newLightCases()].map((one, index) => ({ one, index })).filter(({ one }) => (half ? one.half === half : one.half === 'work' || one.half === 'count') && (!only || new RegExp(only, 'u').test(`${one.photo} ${one.kind}`)));
   if (out) mkdirSync(out, { recursive: true });
   const running = option('--browser');
   const browser = running ? await chromium.connectOverCDP(running) : await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
@@ -200,13 +202,14 @@ function report(results: readonly (Result & { index: number })[]): void {
     console.log(`${String(r.index).padStart(3)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(13)} ${r.case.photo.padEnd(19)}${n(r.before.apart)} →${n(d.apart)} | light${n(d.light)} (${n(d.darks)}${n(d.middle)}${n(d.lights)} ) gray${n(d.gray)} tint${n(d.tint)} colorful ${d.colorful.toFixed(2)} skin${n(d.skinColor)}${n(d.skinLight)} | ${r.why ?? r.answer ?? ''}`);
   }
   const count = (some: typeof marked, mark: Mark) => some.filter(r => r.mark === mark).length;
-  console.log(`\n${'fault'.padEnd(15)}${['cases', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}   work  count`);
+  const parts = [...new Set(marked.map(r => r.case.half))];
+  console.log(`\n${'fault'.padEnd(15)}${['cases', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}${parts.map(which => which.padStart(10)).join('')}`);
   for (const kind of [...new Set(marked.map(r => r.case.kind))]) {
-    const some = marked.filter(r => r.case.kind === kind), part = (which: string) => { const of = some.filter(r => r.case.half === which); return `${count(of, 'right')}/${of.length}`.padStart(7); };
-    console.log(`${kind.padEnd(15)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map(value => String(value).padStart(8)).join('')}${part('work')}${part('count')}`);
+    const some = marked.filter(r => r.case.kind === kind), part = (which: string) => { const of = some.filter(r => r.case.half === which); return `${count(of, 'right')}/${of.length}`.padStart(10); };
+    console.log(`${kind.padEnd(15)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map(value => String(value).padStart(8)).join('')}${parts.map(part).join('')}`);
   }
   const line = (some: typeof marked) => ({ of: some.length, right: count(some, 'right'), wrong: count(some, 'wrong'), stopped: count(some, 'stopped') });
-  const both = (['work', 'count'] as const).map(which => [which, line(marked.filter(r => r.case.half === which))]);
+  const both = parts.map(which => [which, line(marked.filter(r => r.case.half === which))]);
   console.log(JSON.stringify({ area: 'light and color', ...line(marked), ...Object.fromEntries(both) }));
 }
 await main();

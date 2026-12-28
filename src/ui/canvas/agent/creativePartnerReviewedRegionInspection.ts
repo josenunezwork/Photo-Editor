@@ -18,6 +18,10 @@ export interface AcceptedRegionInspectionV1 {
   copyCoverage(): ReviewedRegionCoverageV1 | CreativeAssignmentRefusedV1;
   release(): void;
 }
+export interface MeasurableRegionInspectionV1 extends AcceptedRegionInspectionV1 {
+  /** The part at so many points of the photo, for measuring it. It reads only these, so it is as quick on the largest photo. */
+  sampleCoverage(width: number, height: number): Uint8Array | null;
+}
 interface Capture {
   readonly mask: CreativePartnerAcceptedMaskV1;
   readonly source: CreativeAssignmentSourceV1;
@@ -52,7 +56,7 @@ export function createReviewedRegionInspectionV1(ports: Readonly<{
         finally { working--; }
       };
     },
-    inspect(region: CreativeAssignmentRegionV1, source: CreativeAssignmentSourceV1): AcceptedRegionInspectionV1 | CreativeAssignmentRefusedV1 {
+    inspect(region: CreativeAssignmentRegionV1, source: CreativeAssignmentSourceV1): MeasurableRegionInspectionV1 | CreativeAssignmentRefusedV1 {
       retire();
       if (working) return { code: 'refused', reason: 'busy' };
       let captured = capture(region, source);
@@ -65,8 +69,17 @@ export function createReviewedRegionInspectionV1(ports: Readonly<{
         const live = capture(binding, captured.source);
         return !!live && live.mask === captured.mask && live.source === captured.source && live.anchor === captured.anchor;
       };
-      const inspection: AcceptedRegionInspectionV1 = Object.freeze({
+      const inspection: MeasurableRegionInspectionV1 = Object.freeze({
         isCurrent,
+        sampleCoverage(across: number, down: number) {
+          if (!isCurrent() || !captured) return null;
+          const { alpha8, region: { width, height } } = captured.mask, out = new Uint8Array(across * down);
+          for (let y = 0; y < down; y++) {
+            const row = Math.floor((y + 0.5) * height / down) * width;
+            for (let x = 0; x < across; x++) out[y * across + x] = alpha8[row + Math.floor((x + 0.5) * width / across)]!;
+          }
+          return out;
+        },
         copyCoverage() {
           if (!isCurrent() || !captured) return { code: 'refused' as const, reason: 'stale-region' as const };
           if (copied) return { code: 'refused' as const, reason: 'busy' as const };

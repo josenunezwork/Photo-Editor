@@ -6,6 +6,7 @@ import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyR
 import { lastCommand, lastCommandIsNewestHistory, pressedCommandMovedLast, recordAskHistoryFollowUpCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { ASK_TAKE_BACK_COPY, isOnDeviceFollowUpSentence, readTakeBackFollowUp, takeBackStepName } from '@/lib/command/steps/takeBackFollowUp';
+import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { effectName } from '@/lib/effect/effectName';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { currentAppliedEffect } from '@/lib/shell/lastAppliedEffect';
@@ -155,7 +156,8 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
     // A numeric command button (e.g. "gaussian blur 40 px") offers the halved button only when it is still the newest step.
     const pressedIsCurrent = input.lastPressed !== undefined ? store.history.undoStack.length === 0 : pressed !== null && lastCommandIsNewestHistory();
     if (pressed && pressedIsCurrent) {
-      const full = sayFollowUpInFull(input.text, pressed.words);
+      // "A third brighter" has a number too, only not in figures.
+      const full = sayFollowUpInFull(input.text, withPartsInFigures(pressed.words));
       if (full !== null && full !== 'half as much') return null;
     }
     const top = store.history.undoStack.at(-1);

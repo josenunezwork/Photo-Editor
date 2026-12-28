@@ -11,14 +11,16 @@ export interface Damage {
   readonly gain?: readonly [number, number, number];
   readonly power?: readonly [number, number, number];
   readonly veil?: readonly [number, number, number];
-  /** The left part of the photo lies in shade: this share of its light is left. */
+  /** One side of the photo, the left one unless `edge` says otherwise, lies in shade: this share of its light is left. */
   readonly shade?: number;
+  /** Where the shade ends at the top and at the bottom, and how soft it is, all in widths. */
+  readonly edge?: Readonly<{ side: 'left' | 'right'; top: number; bottom: number; soft: number }>;
   /** The thing inside this outline stands against the light: this share of its light is left. */
   readonly backlit?: Readonly<{ outline: readonly Point[]; share: number }>;
 }
-export type Kind = 'dark 1 stop' | 'dark 2 stops' | 'too bright' | 'yellow lamp' | 'blue shade' | 'green tubes' | 'foggy' | 'half in shade' | 'faded print' | 'backlit' | 'nothing wrong';
-export type Half = 'work' | 'count';
-export interface Case { readonly photo: string; readonly half: Half; readonly kind: Kind; readonly damage: Damage; readonly large: boolean; readonly subject?: Subject; readonly face?: Box }
+export type Kind = 'dark 1 stop' | 'dark 2 stops' | 'too bright' | 'yellow lamp' | 'blue shade' | 'green tubes' | 'foggy' | 'half in shade' | 'faded print' | 'backlit' | 'two faults' | 'nothing wrong';
+export type Half = 'work' | 'count' | 'new' | 'auto' | 'auto work';
+export interface Case { readonly photo: string; readonly half: Half; readonly kind: Kind; readonly damage: Damage; readonly large: boolean; readonly say?: string; readonly subject?: Subject; readonly face?: Box }
 
 interface Subject { readonly name: string; readonly at: Point; readonly outline: readonly Point[] }
 /** Outlines drawn by hand, in hundredths. */
@@ -40,17 +42,17 @@ const FACES: Readonly<Record<string, Box>> = {
 };
 
 /** Both halves show other things: near twins (two mugs on one table, two lamps on one desk) stay in the same half. */
-const DAMAGED: Readonly<Record<Half, readonly string[]>> = {
+const DAMAGED: Readonly<Record<'work' | 'count', readonly string[]>> = {
   work: ['alpine-lake', 'bath-bottle', 'brunch', 'cat-bowl', 'cat-cushion', 'clay-mug', 'coral-shoe', 'green-sofa', 'cat-sneaker', 'desk-lamp', 'portrait-curls', 'mug-spoon', 'linen-lamp', 'ribbed-vase', 'woman-dark-skin'],
   count: ['beach-dog', 'box-sneakers', 'candle-fur', 'cat-basket', 'cat-candle', 'cat-lamp', 'cat-mug', 'city-rain', 'floor-backpack', 'freckles-fair-skin', 'knit-sneaker', 'man-dark-skin', 'navy-backpack', 'seaside-1960s', 'steel-bottle'],
 };
-const GOOD: Readonly<Record<Half, readonly string[]>> = {
+const GOOD: Readonly<Record<'work' | 'count', readonly string[]>> = {
   work: ['cat-vase', 'desk-lamp2', 'green-mug', 'portrait-day', 'dark-headphones'],
   count: ['candle-amber', 'sneaker', 'watch-desk', 'cream-headphones', 'blue-candle'],
 };
 
 /** Every fault in two strengths, taken in turn. */
-const FAULTS: Readonly<Record<Exclude<Kind, 'backlit' | 'nothing wrong'>, readonly [Damage, Damage]>> = {
+const FAULTS: Readonly<Record<Exclude<Kind, 'backlit' | 'two faults' | 'nothing wrong'>, readonly [Damage, Damage]>> = {
   'dark 1 stop': [{ gain: [0.5, 0.5, 0.5] }, { gain: [0.42, 0.42, 0.42] }],
   'yellow lamp': [{ gain: [1.3, 1, 0.5] }, { gain: [1.2, 1, 0.65] }],
   foggy: [{ gain: [0.5, 0.5, 0.5], veil: [0.2, 0.205, 0.215] }, { gain: [0.62, 0.62, 0.62], veil: [0.13, 0.132, 0.137] }],
@@ -100,5 +102,6 @@ export const FIRST_ROAD: Readonly<Record<Kind, (one: Case) => Road>> = {
   'half in shade': () => ({ say: 'one side is too dark' }),
   'faded print': () => ({ say: 'bring back the color' }),
   backlit: (one) => ({ say: `${one.subject!.name} is too dark` }),
+  'two faults': (one) => ({ say: one.say! }),
   'nothing wrong': () => ({ say: 'enhance' }),
 };

@@ -102,7 +102,7 @@ More: [Take something away](painting.md#take-something-away), [Filters](filters.
 
 ## Hide private details
 
-**Edit ▸ Retouch & Fix ▸ Hide Private Details…** covers faces, number plates and writing. **Find** looks for them on your computer and can miss some; click a thing or drag a box over the rest. What you hide is cut out of the photo as well, so no file you save still holds it.
+**Edit ▸ Retouch & Fix ▸ Hide Private Details…** covers faces, number plates and writing. **Find** looks for them on your computer and can miss some; places it is not sure about count below **Find** with a dashed outline, and you can click one or drag a box over the rest. What you hide is cut out of the photo as well, so no file you save still holds it.
 
 ## Prepare a print
 

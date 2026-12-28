@@ -69,6 +69,7 @@ the same switch in Export, Export Photos, Export Layered File and Moving Picture
 - **Long edge** makes the longer side that many pixels. **Square** puts the photo in the middle of a square.
 - **Largest file** is for sites that accept, say, no more than 500 KB: type the limit, and the quality goes just as low as it must.
 - **Add a Second Size** writes a big and a small picture in one go.
+- **Quality** asks for a look, not for a size: each photo gets as much as it needs, and red letters keep their color.
 - **Compare Formats…** shows two formats side by side with their file sizes. Click the better one.
 - **Print** lets you choose a paper size and says if the photo has enough pixels for it. **Crop to Fill the Paper** cuts the photo to the shape of the paper.
 

@@ -1,6 +1,7 @@
 import type { PreparedAlignPhoto } from '@/lib/align/photoAlign';
 import {
   MULTI_LAYER_MERGE_MAX_INPUTS,
+  multiLayerMergeMaxInputs,
   multiLayerMergeMinInputs,
   type MultiLayerMergeKind,
 } from '@/lib/multiLayerMerge';
@@ -8,7 +9,6 @@ import { fuseExposures } from '@/lib/pixelOps/exposureFusion';
 import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
 import { focusStack } from '@/lib/pixelOps/focusStack';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
-import { countNoun } from '@/lib/shell/copyFormat';
 import type {
   AlignedLayerOutcome,
   MultiLayerMergeJobIdentity,
@@ -34,6 +34,7 @@ interface RawMergeEnvelope {
 }
 
 const scope = globalThis as unknown as MultiLayerMergeWorkerScope;
+const EMPTY_IMAGE: RgbaImage = { width: 0, height: 0, data: new Uint8ClampedArray(0) };
 let filters2LoadSettled = false;
 let pendingTail = null as Promise<void> | null;
 let cachedPrepared: readonly PreparedAlignPhoto[] | null = null;
@@ -74,123 +75,143 @@ scope.addEventListener('message', (event: MessageEvent) => {
   if (maybePromise) enqueueAfter(maybePromise, () => undefined);
 });
 
-function postMergeResult(req: MultiLayerMergeWorkerRequest, result: RgbaImage, notices: readonly string[]): void {
-  if (result.width !== req.width || result.height !== req.height || result.data.byteLength !== req.width * req.height * 4) {
-    scope.postMessage({ kind: 'failed', identity: req.identity, reason: 'bad-output' }, []);
+function postFailure(identity: MultiLayerMergeJobIdentity, reason: MultiLayerMergeWorkerFailure['reason']): void {
+  scope.postMessage({ kind: 'failed', identity, reason }, []);
+}
+
+function postProgress(identity: MultiLayerMergeJobIdentity, fraction: number, step: string): void {
+  scope.postMessage({ kind: 'progress', identity, fraction, step }, []);
+}
+
+function postMergeResult(
+  identity: MultiLayerMergeJobIdentity,
+  width: number,
+  height: number,
+  result: RgbaImage,
+  notices: readonly string[],
+): void {
+  if (result.width !== width || result.height !== height || result.data.byteLength !== width * height * 4) {
+    postFailure(identity, 'bad-output');
     return;
   }
   const pixels = result.data.buffer instanceof ArrayBuffer && result.data.byteOffset === 0 && result.data.byteLength === result.data.buffer.byteLength
     ? result.data.buffer : result.data.slice().buffer;
   const notice = notices.length > 0 ? notices.join(' ') : undefined;
-  scope.postMessage({ kind: 'ok', identity: req.identity, width: result.width, height: result.height, pixels, ...(notice ? { notice } : {}) }, [pixels]);
+  scope.postMessage({ kind: 'ok', identity, width: result.width, height: result.height, pixels, ...(notice ? { notice } : {}) }, [pixels]);
 }
 
-function runSyncPyramidMerge(req: MultiLayerMergeWorkerRequest & { kind: 'exposure-fusion' | 'focus-stack' }): void {
-  const images: RgbaImage[] = req.inputs.map((buf) => ({ width: req.width, height: req.height, data: new Uint8ClampedArray(buf) }));
+function runSyncPyramidMerge(
+  kind: 'exposure-fusion' | 'focus-stack',
+  identity: MultiLayerMergeJobIdentity,
+  width: number,
+  height: number,
+  inputBuffers: ArrayBuffer[],
+): void {
+  const images: RgbaImage[] = inputBuffers.map((buf) => ({ width, height, data: new Uint8ClampedArray(buf) }));
+  inputBuffers.length = 0;
   let result: RgbaImage;
   try {
-    result = req.kind === 'exposure-fusion' ? fuseExposures(images) : focusStack(images);
+    result = kind === 'exposure-fusion' ? fuseExposures(images) : focusStack(images);
   } catch {
-    scope.postMessage({ kind: 'failed', identity: req.identity, reason: 'kernel-threw' }, []);
+    postFailure(identity, 'kernel-threw');
     return;
   }
-  postMergeResult(req, result, []);
+  postMergeResult(identity, width, height, result, []);
+}
+
+/**
+ * Runs an async merge job without retaining the incoming message envelope, so unaligned input
+ * buffers are released one by one as alignment warps each frame (keeping at most N + 1 frames live).
+ */
+async function runAsyncMergeJob(
+  kind: MultiLayerMergeKind,
+  identity: MultiLayerMergeJobIdentity,
+  width: number,
+  height: number,
+  align: boolean,
+  inputBuffers: ArrayBuffer[],
+): Promise<void> {
+  if (!filters2LoadSettled && (kind === 'exposure-fusion' || kind === 'focus-stack')) {
+    await loadFilters2Wasm().catch(() => false);
+    filters2LoadSettled = true;
+  }
+  const workImages: RgbaImage[] = inputBuffers.map((buf) => ({ width, height, data: new Uint8ClampedArray(buf) }));
+  inputBuffers.length = 0;
+
+  let result: RgbaImage;
+  let notice: string | undefined;
+  try {
+    const { runPhotographicMerge } = await import('@/lib/pixelOps/multiShotStacks');
+    const merged = runPhotographicMerge(kind, workImages, {
+      align,
+      onProgress: (f, step) => postProgress(identity, f, step),
+      releaseInput: (index) => { workImages[index] = EMPTY_IMAGE; },
+    });
+    workImages.length = 0;
+    result = merged.image;
+    notice = merged.notice;
+  } catch { postFailure(identity, 'kernel-threw'); return; }
+
+  postMergeResult(identity, width, height, result, notice ? [notice] : []);
 }
 
 function dispatchMessage(raw: unknown): Promise<void> | void {
   if (!isEnvelope(raw)) return;
-  const fail = (reason: MultiLayerMergeWorkerFailure['reason']) => {
-    scope.postMessage({ kind: 'failed', identity: raw.identity, reason }, []);
-  };
-  const postProgress = (fraction: number, step: string) => {
-    scope.postMessage({ kind: 'progress', identity: raw.identity, fraction, step }, []);
-  };
+  const { identity, width, height } = raw;
 
   if (raw.kind === 'align' || raw.kind === 'realign') {
+    const kind = raw.kind;
+    const refIdx = raw.referenceIndex ?? 0;
+    const skipSet = new Set(raw.skipIndices ?? []);
+    const alignInputs = [...raw.inputs];
     return (async () => {
       try {
         const { alignPreparedPair, IDENTITY_HOMOGRAPHY, prepareAlignPhoto } = await import('@/lib/align/photoAlign');
-        const refIdx = raw.referenceIndex ?? 0;
-        const skipSet = new Set(raw.skipIndices ?? []);
-        if (raw.kind === 'align') {
-          if (raw.inputs.length < 2 || raw.inputs.length > MULTI_LAYER_MERGE_MAX_INPUTS || refIdx < 0 || refIdx >= raw.inputs.length) {
-            fail('bad-request'); return;
+        if (kind === 'align') {
+          if (alignInputs.length < 2 || alignInputs.length > MULTI_LAYER_MERGE_MAX_INPUTS || refIdx < 0 || refIdx >= alignInputs.length) {
+            postFailure(identity, 'bad-request'); return;
           }
-          postProgress(0.08, 'Finding shared points…');
-          cachedPrepared = raw.inputs.map((buf, i) => {
-            postProgress(0.08 + (0.38 * i) / raw.inputs.length, 'Finding shared points…');
-            return prepareAlignPhoto({ width: raw.width, height: raw.height, data: new Uint8ClampedArray(buf) }, 900, 800);
+          postProgress(identity, 0.08, 'Finding shared points…');
+          cachedPrepared = alignInputs.map((buf, i) => {
+            postProgress(identity, 0.08 + (0.38 * i) / alignInputs.length, 'Finding shared points…');
+            return prepareAlignPhoto({ width, height, data: new Uint8ClampedArray(buf) }, 900, 800);
           });
+          alignInputs.length = 0;
         }
-        if (!cachedPrepared || refIdx < 0 || refIdx >= cachedPrepared.length) { fail('bad-request'); return; }
+        if (!cachedPrepared || refIdx < 0 || refIdx >= cachedPrepared.length) { postFailure(identity, 'bad-request'); return; }
         const ref = cachedPrepared[refIdx]!;
         const alignments: AlignedLayerOutcome[] = cachedPrepared.map((item, i) => {
           if (i === refIdx || skipSet.has(i)) return { layerIndex: i, aligned: i === refIdx, forwardH: IDENTITY_HOMOGRAPHY, isIdentity: true };
-          postProgress(0.46 + (0.48 * i) / cachedPrepared!.length, 'Refining alignment…');
+          postProgress(identity, 0.46 + (0.48 * i) / cachedPrepared!.length, 'Refining alignment…');
           const res = alignPreparedPair(ref, item);
           return { layerIndex: i, aligned: res.aligned, forwardH: res.forwardH, isIdentity: res.isIdentity };
         });
-        scope.postMessage({ kind: 'aligned', identity: raw.identity, alignments }, []);
-      } catch { fail('kernel-threw'); }
+        scope.postMessage({ kind: 'aligned', identity, alignments }, []);
+      } catch { postFailure(identity, 'kernel-threw'); }
     })();
   }
 
-  if (!isMergeKind(raw.kind)) { fail('unknown-operation'); return; }
+  if (!isMergeKind(raw.kind)) { postFailure(identity, 'unknown-operation'); return; }
   const req = raw as MultiLayerMergeWorkerRequest & { kind: MultiLayerMergeKind };
-  if (req.inputs.length < multiLayerMergeMinInputs(req.kind) || req.inputs.length > MULTI_LAYER_MERGE_MAX_INPUTS) {
-    fail('bad-request'); return;
+  if (req.inputs.length < multiLayerMergeMinInputs(req.kind) || req.inputs.length > multiLayerMergeMaxInputs(req.kind)) {
+    postFailure(identity, 'bad-request'); return;
   }
 
+  const kind = req.kind;
+  const align = Boolean(req.align);
+  const inputBuffers = [...req.inputs];
+
   // Fast synchronous path once filters2.wasm is settled and no async alignment or dynamic module is required.
-  if (!req.align && (req.kind === 'exposure-fusion' || req.kind === 'focus-stack')) {
-    const syncReq = req as MultiLayerMergeWorkerRequest & { kind: 'exposure-fusion' | 'focus-stack' };
+  if (!align && (kind === 'exposure-fusion' || kind === 'focus-stack')) {
     if (filters2LoadSettled) {
-      runSyncPyramidMerge(syncReq);
+      runSyncPyramidMerge(kind, identity, width, height, inputBuffers);
       return;
     }
     return loadFilters2Wasm().catch(() => false).then(() => {
       filters2LoadSettled = true;
-      runSyncPyramidMerge(syncReq);
+      runSyncPyramidMerge(kind, identity, width, height, inputBuffers);
     });
   }
 
-  return (async () => {
-    if (!filters2LoadSettled && (req.kind === 'exposure-fusion' || req.kind === 'focus-stack')) {
-      await loadFilters2Wasm().catch(() => false);
-      filters2LoadSettled = true;
-    }
-    let images: readonly RgbaImage[] = req.inputs.map((buf) => ({ width: req.width, height: req.height, data: new Uint8ClampedArray(buf) }));
-    const notices: string[] = [];
-    if (req.align) {
-      try {
-        const { alignPhotoStack, pickMiddleExposureIndex } = await import('@/lib/align/photoAlign');
-        const aligned = alignPhotoStack(images, {
-          referenceIndex: req.kind === 'exposure-fusion' ? pickMiddleExposureIndex(images) : 0,
-          onProgress: (f, step) => postProgress(f * 0.72, step),
-        });
-        images = aligned.images;
-        if (aligned.unalignedIndices.length > 0) {
-          const n = aligned.unalignedIndices.length;
-          notices.push(`${n === 1 ? 'One photo' : countNoun(n, 'photo')} had too little in common to line up and ${n === 1 ? 'was' : 'were'} kept as placed.`);
-        }
-        postProgress(0.75, 'Combining photos…');
-      } catch { fail('kernel-threw'); return; }
-    }
-
-    let result: RgbaImage;
-    try {
-      if (req.kind === 'exposure-fusion') result = fuseExposures(images);
-      else if (req.kind === 'focus-stack') result = focusStack(images);
-      else {
-        const { removeMovingObjects, stackDenoise } = await import('@/lib/pixelOps/multiShotStacks');
-        if (req.kind === 'take-people-away') {
-          const rm = removeMovingObjects(images);
-          result = rm.image;
-          if (rm.notice) notices.push(rm.notice);
-        } else result = stackDenoise(images);
-      }
-    } catch { fail('kernel-threw'); return; }
-
-    postMergeResult(req, result, notices);
-  })();
+  return runAsyncMergeJob(kind, identity, width, height, align, inputBuffers);
 }

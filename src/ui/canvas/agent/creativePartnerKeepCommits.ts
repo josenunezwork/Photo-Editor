@@ -3,7 +3,7 @@
 // another download: the person may be offline, or a deploy may have replaced the files.
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { BLUR_UNDONE_BY } from '@/lib/automation/agent/creativePartner/photoSharpness';
+import { BLUR_UNDONE_BY } from '@/lib/photoBlurShape';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 /** For the adapter's crop Keep, which names its geometry step through this lazy module rather than loading replyLine eagerly. */
 export { creativeAssignmentHistoryLabelV1 };

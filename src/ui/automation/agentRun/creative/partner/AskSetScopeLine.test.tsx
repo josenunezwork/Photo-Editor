@@ -9,6 +9,8 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
+import { createBlankDocument } from '@/model/Document';
+import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { publishShownGridPhotos } from '@/ui/projects/askSetGridBridge';
 import { resetAskProjectStanding } from '@/ui/projects/askProjectStanding';
 import { AskSetScopeLine, type AskSetScopeLineProps } from './AskSetScopeLine';
@@ -74,4 +76,22 @@ it('takes the photos Ask’s own review lists, until another choice puts the rev
     expect(useProjectTriageStore.getState().view).toBeNull();
     expect(trigger().textContent).toContain('All 5 photos');
   } finally { act(() => { publishShownGridPhotos(project.id, null); useProjectTriageStore.setState({ view: null }); }); }
+});
+
+it('names the other photos for "now the others too", all photos for "make all of them brighter", and other open tabs for tabsReuse="others"', () => {
+  const openDoc = createBlankDocument(40, 30, 'Birch Bench 1');
+  rememberProjectDocumentLink(openDoc.id, { projectId: project.id, refId: 'p1', projectCreatedAt: project.createdAt });
+  useEditorStore.setState({ document: openDoc, hubOpen: false });
+  line({ request: readAskSetRequest('now the others too', { hasOpenDocument: true, availableSetCount: 5 }) });
+  expect(trigger().textContent).toBe('The other 4 photos');
+  cleanup();
+  line({ request: readAskSetRequest('make all of them brighter', { hasOpenDocument: true, availableSetCount: 5 }) });
+  expect(trigger().textContent).toBe('All 5 photos');
+  cleanup();
+  useDocumentTabsStore.setState({
+    activeTabId: 't1',
+    tabs: ['t1', 't2', 't3'].map(id => ({ id, kind: 'document' as const, title: id, dirty: false, memoryBytes: 0, session: null })),
+  });
+  line({ tabsReuse: 'others' });
+  expect(document.querySelector('[data-ask-set-scope="tabs"]')?.textContent).toBe('The other 2 open photos');
 });

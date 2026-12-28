@@ -14,7 +14,8 @@ export interface PairwiseMatchResult {
   readonly i: number; readonly j: number; readonly matched: boolean; readonly hIJ: Homography | null;
   readonly inliers: readonly PointMatch[]; readonly tentativeCount: number; readonly overlapFraction: number;
   readonly medianErrorPx: number; readonly overlapZncc: number; readonly edgeAgreement: number;
-  readonly usedOutlineFallback: boolean; readonly rejectReason: 'none' | 'too-little-overlap' | 'parallax' | 'unrelated';
+  readonly usedOutlineFallback: boolean; readonly isSimilarity?: boolean;
+  readonly rejectReason: 'none' | 'too-little-overlap' | 'parallax' | 'unrelated';
 }
 
 const DESC_LEN = 128;
@@ -411,26 +412,117 @@ function collectMatches(
   return out.slice(0, 300);
 }
 
+function fitSimilarityIrls(matches: readonly PointMatch[], indices: readonly number[]): Homography | null {
+  if (indices.length < 2) return null;
+  const wts = new Float64Array(indices.length).fill(1);
+  let a = 1, b = 0, tx = 0, ty = 0;
+  for (let it = 0; it < 4; it += 1) {
+    let sw = 0, mx1 = 0, my1 = 0, mx2 = 0, my2 = 0;
+    for (let k = 0; k < indices.length; k += 1) {
+      const m = matches[indices[k]!]!, w = wts[k]!;
+      sw += w; mx1 += w * m.x1; my1 += w * m.y1; mx2 += w * m.x2; my2 += w * m.y2;
+    }
+    if (sw < 1e-9) return null;
+    mx1 /= sw; my1 /= sw; mx2 /= sw; my2 /= sw;
+    let den = 0, na = 0, nb = 0;
+    for (let k = 0; k < indices.length; k += 1) {
+      const m = matches[indices[k]!]!, w = wts[k]!;
+      const x1 = m.x1 - mx1, y1 = m.y1 - my1, x2 = m.x2 - mx2, y2 = m.y2 - my2;
+      den += w * (x1 * x1 + y1 * y1);
+      na += w * (x1 * x2 + y1 * y2);
+      nb += w * (x1 * y2 - y1 * x2);
+    }
+    if (den < 1e-6) return null;
+    a = na / den; b = nb / den;
+    const sc = Math.hypot(a, b);
+    if (!Number.isFinite(sc) || sc < 0.25 || sc > 4) return null;
+    tx = mx2 - (a * mx1 - b * my1);
+    ty = my2 - (b * mx1 + a * my1);
+    for (let k = 0; k < indices.length; k += 1) {
+      const m = matches[indices[k]!]!;
+      const ex = a * m.x1 - b * m.y1 + tx - m.x2, ey = b * m.x1 + a * m.y1 + ty - m.y2;
+      wts[k] = 1 / (1 + (ex * ex + ey * ey) / 2.25);
+    }
+  }
+  return [a, -b, tx, b, a, ty, 0, 0, 1];
+}
+
 function runRansac(
   i: number, j: number, fI: FeatureSet, fJ: FeatureSet, gI: GrayFloatImage, gJ: GrayFloatImage,
   tentative: readonly PointMatch[], minOverlap: number, usedOutlineFallback: boolean,
 ): PairwiseMatchResult {
   const fail = (rejectReason: PairwiseMatchResult['rejectReason'], extra?: Partial<PairwiseMatchResult>): PairwiseMatchResult => ({
     i, j, matched: false, hIJ: null, inliers: [], tentativeCount: tentative.length, overlapFraction: 0,
-    medianErrorPx: Infinity, overlapZncc: 0, edgeAgreement: 0, usedOutlineFallback, rejectReason, ...extra,
+    medianErrorPx: Infinity, overlapZncc: 0, edgeAgreement: 0, usedOutlineFallback, isSimilarity: false, rejectReason, ...extra,
   });
   const nT = tentative.length;
   if (nT < 8) return fail('unrelated');
   const thresh = Math.max(3, Math.min(5.5, Math.max(fI.width, fI.height) * 0.0045)), tSq = thresh * thresh;
-  let seed = (((i + 1) * 73856093) ^ ((j + 1) * 19349663) ^ (nT * 83492791) ^ (usedOutlineFallback ? 997 : 0)) >>> 0;
-  const rng = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const seed = (((i + 1) * 73856093) ^ ((j + 1) * 19349663) ^ (nT * 83492791) ^ (usedOutlineFallback ? 997 : 0)) >>> 0;
+  const makeRng = (init: number) => {
+    let s = init >>> 0;
+    return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  };
+  const simRng = makeRng(seed ^ 0x51f23);
+  const rng = makeRng(seed);
 
-  let maxIters = 1800, bestScore = -1, bestH: Homography | null = null, bestIdx: number[] = [];
-  const sample = [0, 0, 0, 0];
   const symErr = (H: Homography, Hinv: Homography, m: PointMatch) => {
     const p2 = applyHomography(H, { x: m.x1, y: m.y1 }), p1 = p2 ? applyHomography(Hinv, { x: m.x2, y: m.y2 }) : null;
     return p2 && p1 ? 0.5 * ((p2.x - m.x2) ** 2 + (p2.y - m.y2) ** 2 + (p1.x - m.x1) ** 2 + (p1.y - m.y1) ** 2) : Infinity;
   };
+  const collectInliers = (H: Homography) => {
+    const Hinv = invertHomography(H), inl: PointMatch[] = [], errs: number[] = [], idx: number[] = [];
+    if (!Hinv) return { inliers: inl, medianErrorPx: Infinity, indices: idx };
+    for (let k = 0; k < nT; k += 1) {
+      const m = tentative[k]!, e = symErr(H, Hinv, m);
+      if (e <= (thresh * 1.05) ** 2) { inl.push(m); errs.push(Math.sqrt(e)); idx.push(k); }
+    }
+    errs.sort((a, b) => a - b);
+    return { inliers: inl, medianErrorPx: errs.length > 0 ? errs[errs.length >> 1]! : Infinity, indices: idx };
+  };
+
+  // Pass 1: 2-point similarity RANSAC — far higher clean-sample probability on noisy low-light scenes
+  // and immune to corner perspective blow-up when real features cluster on a central subject.
+  let bestSimScore = -1, bestSimH: Homography | null = null, bestSimIdx: number[] = [];
+  const simMaxIters = Math.min(700, Math.max(120, Math.floor((nT * (nT - 1)) / 2)));
+  for (let it = 0; it < simMaxIters; it += 1) {
+    const pool = it < 220 ? Math.min(nT, Math.max(10, Math.floor(10 + ((nT - 10) * it) / 220))) : nT;
+    const pA = Math.floor(simRng() * pool);
+    let pB = Math.floor(simRng() * pool);
+    if (pB === pA) pB = (pA + 1) % pool;
+    const mA = tentative[pA]!, mB = tentative[pB]!;
+    const dx1 = mB.x1 - mA.x1, dy1 = mB.y1 - mA.y1, len1 = dx1 * dx1 + dy1 * dy1;
+    if (len1 < 64) continue;
+    const dx2 = mB.x2 - mA.x2, dy2 = mB.y2 - mA.y2;
+    const a = (dx1 * dx2 + dy1 * dy2) / len1, b = (dx1 * dy2 - dy1 * dx2) / len1;
+    const sc = Math.hypot(a, b);
+    if (sc < 0.35 || sc > 2.8) continue;
+    const H: Homography = [a, -b, mA.x2 - (a * mA.x1 - b * mA.y1), b, a, mA.y2 - (b * mA.x1 + a * mA.y1), 0, 0, 1];
+    const Hinv = invertHomography(H);
+    if (!Hinv) continue;
+    let score = 0;
+    const list: number[] = [];
+    for (let k = 0; k < nT; k += 1) {
+      const e = symErr(H, Hinv, tentative[k]!);
+      if (e <= tSq) { list.push(k); score += 1 - e / tSq; }
+    }
+    if (score > bestSimScore && list.length >= 6) { bestSimScore = score; bestSimH = H; bestSimIdx = list; }
+  }
+  let simH: Homography | null = null;
+  let simInliers: PointMatch[] = [], simMedErr = Infinity;
+  if (bestSimH && bestSimIdx.length >= 8) {
+    const refined = fitSimilarityIrls(tentative, bestSimIdx) ?? bestSimH;
+    const c1 = collectInliers(refined);
+    if (c1.inliers.length >= 8) {
+      simH = fitSimilarityIrls(tentative, c1.indices) ?? refined;
+      const c2 = collectInliers(simH);
+      simInliers = c2.inliers; simMedErr = c2.medianErrorPx;
+    }
+  }
+
+  // Pass 2: 4-point perspective homography RANSAC for genuine tilted/panoramic pairs.
+  let maxIters = 1800, bestScore = -1, bestH: Homography | null = null, bestIdx: number[] = [];
+  const sample = [0, 0, 0, 0];
   for (let it = 0; it < maxIters; it += 1) {
     const pool = it < 450 ? Math.min(nT, Math.max(12, Math.floor(12 + ((nT - 12) * it) / 450))) : nT;
     let ok = true;
@@ -457,31 +549,65 @@ function runRansac(
       if (frac > 0.14) maxIters = Math.max(it + 30, Math.min(maxIters, Math.ceil(Math.log(0.001) / Math.log(Math.max(1e-9, 1 - frac ** 4))) + 30));
     }
   }
-  if (!bestH || bestIdx.length < 8) return fail(nT >= 20 ? 'parallax' : 'unrelated');
-
-  let refH = refineHomographyLm(fitHomographyDlt(tentative, bestIdx) ?? bestH, bestIdx.map((idx) => tentative[idx]!));
-  if (!isSaneHomography(refH, fI.width, fI.height, fJ.width, fJ.height)) return fail('parallax');
-  const refInv = invertHomography(refH), inliers: PointMatch[] = [], errs: number[] = [];
-  for (const m of tentative) {
-    const e = refInv ? symErr(refH, refInv, m) : Infinity;
-    if (e <= (thresh * 1.05) ** 2) { inliers.push(m); errs.push(Math.sqrt(e)); }
+  let homH: Homography | null = null;
+  let homInliers: PointMatch[] = [], homMedErr = Infinity;
+  if (bestH && bestIdx.length >= 8) {
+    const initH = refineHomographyLm(fitHomographyDlt(tentative, bestIdx) ?? bestH, bestIdx.map((idx) => tentative[idx]!));
+    if (isSaneHomography(initH, fI.width, fI.height, fJ.width, fJ.height)) {
+      const c1 = collectInliers(initH);
+      homH = c1.inliers.length >= 8 ? refineHomographyLm(initH, c1.inliers) : initH;
+      if (isSaneHomography(homH, fI.width, fI.height, fJ.width, fJ.height)) {
+        const c2 = collectInliers(homH);
+        homInliers = c2.inliers; homMedErr = c2.medianErrorPx;
+      } else { homH = null; }
+    }
   }
-  if (inliers.length >= 8) refH = refineHomographyLm(refH, inliers);
-  errs.sort((a, b) => a - b);
-  const medianErrorPx = errs.length > 0 ? errs[errs.length >> 1]! : Infinity;
+
+  if ((!homH || homInliers.length < 8) && (!simH || simInliers.length < 8)) {
+    return fail(nT >= 20 ? 'parallax' : 'unrelated');
+  }
+
+  // Model selection: prefer 4-DOF similarity whenever it explains the inliers cleanly or improves
+  // full-frame photometric agreement (preventing 8-DOF corner perspective blow-up on clustered features).
+  const simOv = simH && simInliers.length >= 8 ? measureOverlap(gI, gJ, fI.width, fI.height, fJ.width, fJ.height, simH) : null;
+  const homOv = homH && homInliers.length >= 8 ? measureOverlap(gI, gJ, fI.width, fI.height, fJ.width, fJ.height, homH) : null;
+  const homSpread = (() => {
+    if (homInliers.length === 0) return 0;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const m of homInliers) { if (m.x1 < x0) x0 = m.x1; if (m.x1 > x1) x1 = m.x1; if (m.y1 < y0) y0 = m.y1; if (m.y1 > y1) y1 = m.y1; }
+    return ((x1 - x0) * (y1 - y0)) / Math.max(1, fI.width * fI.height);
+  })();
+  const useSim = Boolean(
+    simH && simOv && simInliers.length >= 8 && (
+      !homH || !homOv || homInliers.length < 8
+      || (simInliers.length >= homInliers.length * 0.92 && simMedErr <= homMedErr * 1.15 + 0.15)
+      || (simOv.zncc > 0.4 && homOv.zncc > 0.4 && simOv.zncc > homOv.zncc + 0.012 && simInliers.length >= homInliers.length * 0.72)
+      || (simOv.edgeAgreement > homOv.edgeAgreement + 0.02 && simOv.zncc >= homOv.zncc - 0.01 && simInliers.length >= homInliers.length * 0.65)
+      || (homSpread < 0.35 && simInliers.length >= homInliers.length * 0.85 && simMedErr <= homMedErr * 1.35 + 0.35)
+    ),
+  );
+
+  const refH = useSim ? simH! : homH!;
+  const inliers = useSim ? simInliers : homInliers;
+  const medianErrorPx = useSim ? simMedErr : homMedErr;
+  const { overlapFraction, zncc, edgeAgreement } = useSim ? simOv! : homOv!;
 
   let overlapTent = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const m of tentative) { const p = applyHomography(refH, { x: m.x1, y: m.y1 }); if (p && p.x >= 0 && p.y >= 0 && p.x < fJ.width && p.y < fJ.height) overlapTent += 1; }
   for (const m of inliers) { if (m.x1 < minX) minX = m.x1; if (m.x1 > maxX) maxX = m.x1; if (m.y1 < minY) minY = m.y1; if (m.y1 > maxY) maxY = m.y1; }
   const spread = inliers.length > 0 ? ((maxX - minX) * (maxY - minY)) / Math.max(1, fI.width * fI.height) : 0;
-  const { overlapFraction, zncc, edgeAgreement } = measureOverlap(gI, gJ, fI.width, fI.height, fJ.width, fJ.height, refH);
   const probMin = Math.max(9, 5.5 + 0.16 * overlapTent);
-  if (overlapFraction < minOverlap) return fail(inliers.length >= 8 && (zncc > 0.25 || edgeAgreement > 0.22) ? 'too-little-overlap' : 'unrelated', { hIJ: refH, inliers, overlapFraction, medianErrorPx, overlapZncc: zncc, edgeAgreement });
+  if (overlapFraction < minOverlap) return fail(inliers.length >= 8 && (zncc > 0.25 || edgeAgreement > 0.22) ? 'too-little-overlap' : 'unrelated', { hIJ: refH, inliers, overlapFraction, medianErrorPx, overlapZncc: zncc, edgeAgreement, isSimilarity: useSim });
 
-  const matched = inliers.length >= probMin && medianErrorPx <= thresh * 0.85 && spread >= 0.03
+  // Noisy low-light scenes with smooth backgrounds can yield many false noise tentative matches,
+  // pushing `probMin` above the real corner count even when full-frame photometric and edge
+  // agreement are strong. Requiring edgeAgreement >= 0.22 prevents accepting bad warps across
+  // heavily defocused focus-stack slices (where low-frequency luma ZNCC stays deceptively high).
+  const strongOverlapMatch = useSim && zncc >= 0.72 && edgeAgreement >= 0.22 && overlapFraction >= 0.5 && inliers.length >= 12 && medianErrorPx <= thresh * 0.75;
+  const matched = (inliers.length >= probMin || strongOverlapMatch) && medianErrorPx <= thresh * 0.85 && spread >= 0.03
     && (zncc >= 0.30 || edgeAgreement >= 0.22 || ((edgeAgreement >= 0.14 || zncc >= 0.15) && inliers.length >= Math.max(18, probMin * 1.4)));
   const rejectReason = matched ? 'none' : (overlapTent >= 18 && inliers.length < probMin) || medianErrorPx > thresh * 0.85 ? 'parallax' : 'unrelated';
-  return { i, j, matched, hIJ: refH, inliers, tentativeCount: nT, overlapFraction, medianErrorPx, overlapZncc: zncc, edgeAgreement, usedOutlineFallback, rejectReason };
+  return { i, j, matched, hIJ: refH, inliers, tentativeCount: nT, overlapFraction, medianErrorPx, overlapZncc: zncc, edgeAgreement, usedOutlineFallback, isSimilarity: useSim, rejectReason };
 }
 
 function foldUnsigned(kps: readonly AlignKeypoint[]): Float32Array {

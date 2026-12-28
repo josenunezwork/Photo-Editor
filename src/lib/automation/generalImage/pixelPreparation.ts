@@ -38,6 +38,7 @@ import {
 } from './pixels';
 import { GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, GENERAL_IMAGE_PREVIEW_EDGE } from './types';
 import type { GeneralImageInspectionRect, GeneralImageMeasurement, GeneralImageVerifiedFacts, GeneralImagePixels, GeneralImagePreview } from './types';
+import { renderOwnDetail, type OwnDetailJob } from './replyAtFullSize';
 import { findGeneralImageRecolorResidue } from './recolorResidue';
 
 interface RecentWorkerRaster extends PreparedPacketRaster {
@@ -157,6 +158,7 @@ export type PixelPreparation =
   | { readonly kind: 'encode'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'encodeSource'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'preview'; readonly criticOverview?: boolean; readonly pixels: GeneralImagePixels; readonly assetId: string; readonly role: GeneralImagePreview['role']; readonly rect?: GeneralImageInspectionRect; readonly zoom?: import('./types').GeneralImageInspectionZoom }
+  | { readonly kind: 'ownDetail'; readonly job: OwnDetailJob }
   | { readonly kind: 'digest'; readonly pixels: GeneralImagePixels }
   | { readonly kind: 'measure'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly baseline: GeneralImagePixels; readonly comparisonMask: GeneralImagePixels | null; readonly inspectRecolor?: true }
   | { readonly kind: 'changeRects'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly k: number }
@@ -168,6 +170,7 @@ export async function preparePixels(input: PixelPreparation) {
   const start = performance.now();
   try {
     switch (input.kind) {
+      case 'ownDetail': return renderOwnDetail(input.job).data;
       case 'partial': {
         const { source, candidate, effectiveMask, protectionMask } = input;
         if (source.width !== candidate.width || source.height !== candidate.height) return null;
@@ -388,6 +391,7 @@ export interface PixelPreparationResults {
   readonly encode: GeneralImagePixels | null;
   readonly encodeSource: EncodedSourcePreparation | null;
   readonly preview: GeneralImagePreview;
+  readonly ownDetail: Uint8Array;
   readonly digest: string;
   readonly measure: {
     readonly measurement: GeneralImageMeasurement | null;

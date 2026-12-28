@@ -1,4 +1,4 @@
-import { COLOR_RANGES } from './colorTreatments';
+import { COLOR_RANGES } from './colorRanges';
 import { defaultCurveMap, getOpDefinition, isCurveMap } from '@/engine/ops/registry';
 import { evaluateNormalizedCurve } from '@/engine/ops/curveMath';
 import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';

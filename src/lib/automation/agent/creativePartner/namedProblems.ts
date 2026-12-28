@@ -1,4 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import { colorOfLight } from './colorOfLight';
 import type { PhotoStatistics } from './photoStatistics';
 import { boundedEditDistanceV1, repairAskSpellingV1 } from './spellingRepair';
 import { readVagueAsk } from './vagueAskReading';
@@ -87,16 +88,10 @@ export function whiteBalanceOf(red: number, blue: number): readonly [number, num
   return [(r - b) * (1 - 0.12 * tint) / 0.6 * 1000, tint * 1000];
 }
 
-/** What a lamp takes from the blue of a white thing, and how much of that it adds to the red, as logarithms of the encoded color. */
-const YELLOWEST_LAMP = 0.34, LAMP_RED = [0.3, 0.45] as const;
-/**
- * The light of a lamp, from the brightest things in the photo: edges show too little of it. Where these are yellower than any
- * lamp they are a painted wall or skin, and the correction steps back so that the skin does not turn blue.
- */
-function lampLight([red, blue]: readonly [number, number]): readonly [number, number] {
-  const seen = Math.max(0, -Math.log(blue));
-  const yellow = 0.95 * (seen <= YELLOWEST_LAMP ? seen : Math.max(0.25, 2 * YELLOWEST_LAMP - seen));
-  return [Math.exp(clamp(0.95 * Math.log(red), LAMP_RED[0] * yellow, LAMP_RED[1] * yellow)), Math.exp(-yellow)];
+/** Brings the grays of a photo lit in this color back to gray. */
+export function castOperation(light: readonly [red: number, blue: number]): CreativeAssignmentOperationValueV1 {
+  const [temperaturePermille, tintPermille] = whiteBalanceOf(...light).map(value => Math.round(clamp(value, -1000, 1000)) || 0) as [number, number];
+  return { kind: 'temperature', temperaturePermille, tintPermille };
 }
 
 /**
@@ -109,8 +104,8 @@ export function measuredColourCastCorrection(
   cast: ColourCast,
   existing?: ExistingWhiteBalance,
 ): CreativeAssignmentOperationValueV1 {
-  const [r, g, b] = stats.neutralMean, bright = stats.brightColor;
-  const light = bright && (cast === 'yellow' || cast === 'orange') ? lampLight(bright) : stats.lightColor;
+  const [r, g, b] = stats.neutralMean;
+  const light = (cast === 'yellow' || cast === 'orange' ? colorOfLight(stats, 'yellow') : cast === 'blue' || cast === 'green' ? colorOfLight(stats, cast) : null) ?? stats.lightColor;
   const weight = light ? 1 : stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
   const [temperature, tint] = (light ? whiteBalanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? whiteBalanceOf(r / g, b / g) : [0, 0])
     .map(value => value * weight) as [number, number];
@@ -146,6 +141,9 @@ const FADED_RE = /^(?:(?:bring|get|give me) (?:back )?(?:the |its |my )?(?:origi
 const HAZE_RE = /^(?:(?:remove|clear|take away|get rid of|reduce) (?:the |this |that )?(?:haze|fog)|dehaze(?: (?:it|this|the photo))?|(?:make it )?less (?:hazy|foggy|washed out))$/u;
 /** Light that is missing on a side of the photo; "her face is too dark" names a thing and still wants its click. */
 const UNEVEN_RE = /^(?:(?:one|the (?:left|right|other)|the (?:left|right)[- ]hand) (?:side|half)(?: (?:of|in) (?:it|the (?:photo|image|picture)))?|half(?: of)? (?:it|the (?:photo|image|picture))|(?:a )?part of (?:it|the (?:photo|image|picture))) (?:is|looks|seems) (?:(?:too|very|so|much too|way too|a bit too|a bit) )?(?:dark|in (?:the )?shade|in (?:the )?shadow)$|^(?:the )?light(?:ing)? is (?:too |very |so )?uneven$|^even out the light(?:ing)?$/u;
+const DARK_THING_RE = /^(?:the|her|his|my|their|its|this|that) (?!(?:whole |entire )?(?:photo|image|picture|shot|pic)\b)[a-z]+(?: [a-z]+){0,3} (?:is|are|looks?|seems?) (?:(?:(?:much |way |far )?too|very|so|really) )?dark$/u;
+/** "Her face is too dark", about a thing that is chosen: it gets the light it lacks. "A bit dark" and "still too dark" stay one step. */
+export const saysThingIsDark = (text: string): boolean => { const words = wordsOf(repairAskSpellingV1(text).text); return !/\bstill\b/u.test(words) && DARK_THING_RE.test(words); };
 /** The words of the sentences about light on one side and about lost color. Typed wrong they are read as these, but only in such a sentence. */
 const SENTENCE_WORDS = 'side half part left right hand photo image picture dark shade shadow light lighting uneven bring back original color colors restore faded fading'.split(' ');
 const mended = (words: string) => words.replace(/[a-z]{4,}/gu, word => SENTENCE_WORDS.includes(word) ? word

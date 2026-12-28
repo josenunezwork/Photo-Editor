@@ -1,4 +1,5 @@
 import { readKeptColorV1 } from './colorTreatments';
+import { needsBrush } from '@/lib/command/steps/plainWish';
 import type { CreativeAssignmentSourceV1 } from './assignmentTypes';
 import { isStraightenRequestV1, readCropIntentV1 } from './geometryAndNoise';
 import { canDraftCreativeAssignmentInRegionV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
@@ -50,6 +51,8 @@ export function readCreativeAssignmentCompoundStepsV1(
   text: string,
   size?: Pick<CreativeAssignmentSourceV1, 'width' | 'height'>,
 ): CreativeAssignmentCompoundStepsV1 {
+  // “Warmer at: the napkin on the right” is one thing to mark; its “right” is no side of the photo.
+  if (text.includes(' at: ') && needsBrush(text)) return { steps: [text], unboundProtection: null };
   const parts = splitLocalCreativeAssignmentSubmissionV1(text, true);
   const steps: string[] = [];
   const excluded: LookExclusionV1[] = [];

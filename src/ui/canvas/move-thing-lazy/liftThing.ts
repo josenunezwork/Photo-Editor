@@ -7,6 +7,7 @@ import type { Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { insertionIndexAboveClippingRun } from '@/model/LayerClipping';
 import { useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import type { DrawnLayer } from '@/state/slices/addFromAnotherPhoto';
 import { createSelectionFillWorker, runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 import { holdPhoto, type OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto';
@@ -50,15 +51,19 @@ export async function openPhotoHere(signal: AbortSignal): Promise<PhotoHere | nu
 /**
  * Takes what `mark` covers off the photo, in one step: the thing comes to lie on a layer of its own with its shadow, and
  * under it a layer with the place it leaves, filled. The photo itself stays as it is. Null when nothing was changed.
+ * With `by`, from a program, the thing lies that far from its place at once, and nobody is asked for a download. `ways` lays the two layers again: with this ground, and with the other one where the place was filled two ways.
  */
-export async function liftThing({ at, document, parentId, photo }: PhotoHere, mark: Float32Array, guessed: boolean, signal: AbortSignal): Promise<LiftedThing | null> {
+export async function liftThing({ at, document, parentId, photo }: PhotoHere, mark: Float32Array, guessed: boolean, signal: AbortSignal, by?: { readonly x: number; readonly y: number }): Promise<LiftedThing & { readonly ways: readonly [() => Command | null, (() => Command | null) | null] } | null> {
   const lifted = await photo.lift(mark, guessed, async ({ fill: { h, w }, onlyToLook, pixels, state }) => {
-    const outcome = await runSelectionFillWorker(createSelectionFillWorker, { kind: 'texture', region: { x: 0, y: 0, w, h }, pixels, state }, { signal, ...(onlyToLook ? {} : { idea: 'ask' }) });
-    return outcome.kind === 'ok' ? outcome.pixels : null;
+    const outcome = await runSelectionFillWorker(createSelectionFillWorker, { kind: 'texture', region: { x: 0, y: 0, w, h }, pixels, state }, { signal, ...(onlyToLook ? {} : { idea: by ? 'if-here' : 'ask' }) });
+    return outcome.kind === 'ok' ? outcome : null;
   });
   if (!lifted || signal.aborted) return null;
   const layer = (name: string, { box, data }: LiftedPart): DrawnLayer =>
     ({ data, layer: createRasterLayer({ ...photo.origin, name, parentId, width: box.w, height: box.h, offset: { x: box.x, y: box.y } }) });
-  const { ground, thing } = lifted;
-  return useEditorStore.getState().addDrawnLayers(document, COPY.step, [layer(COPY.behind, ground), layer(COPY.thing, thing)], at) ? lifted : null;
+  const { ground, otherGround } = lifted, { box } = lifted.thing, thing = { ...lifted.thing, box: { ...box, x: box.x + (by?.x ?? 0), y: box.y + (by?.y ?? 0) } };
+  const layOn = (source: Document | null, behind: LiftedPart): Command | null =>
+    (source && useEditorStore.getState().addDrawnLayers(source, COPY.step, [layer(COPY.behind, behind), layer(COPY.thing, thing)], at) ? useEditorStore.getState().history.undoStack.at(-1) ?? null : null);
+  const again = (behind: LiftedPart) => (): Command | null => layOn(useEditorStore.getState().document, behind);
+  return layOn(document, ground) ? { ...lifted, ways: [again(ground), otherGround && again(otherGround)] } : null;
 }

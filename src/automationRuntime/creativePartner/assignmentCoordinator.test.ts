@@ -1,4 +1,4 @@
-import { COLOR_NEUTRAL } from '@/lib/automation/agent/creativePartner/colorTreatments';
+import { COLOR_NEUTRAL } from '@/lib/automation/agent/creativePartner/colorRanges';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it, vi } from 'vitest';
 import { clearDiagnostics, getDiagnostics } from '@/lib/platform/errorLog';

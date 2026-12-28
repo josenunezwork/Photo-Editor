@@ -26,7 +26,8 @@ function lift(size: number) {
   let step = work.next(null);
   while (!step.done) {
     asked.push(step.value);
-    step = work.next(new Uint8ClampedArray(step.value.pixels).map((_, i) => (i % 4 === 3 ? 255 : GROUND[i % 4]!)));
+    const pixels = new Uint8ClampedArray(step.value.pixels).map((_, i) => (i % 4 === 3 ? 255 : GROUND[i % 4]!));
+    step = work.next({ pixels, other: pixels.map((tone, i) => (i % 4 === 3 ? tone : 255 - tone)) });
   }
   return { asked, lifted: step.value!, photo };
 }
@@ -44,4 +45,8 @@ it('looks for the shadow on a small ground on a large photo, and draws the groun
   // What lies on the photo afterwards is ground of its own color.
   const { box, data } = large.lifted.ground, middle = (Math.floor(box.h / 2) * box.w + Math.floor(box.w / 2)) * 4;
   expect([...data.subarray(middle, middle + 4)]).toEqual([...GROUND, 255]);
+  // The other fill lies in the same place.
+  const other = large.lifted.otherGround!;
+  expect(other.box).toEqual(box);
+  expect([...other.data.subarray(middle, middle + 4)]).toEqual([...GROUND.map((tone) => 255 - tone), 255]);
 });

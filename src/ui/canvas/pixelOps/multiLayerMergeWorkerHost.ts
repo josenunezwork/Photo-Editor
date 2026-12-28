@@ -1,5 +1,5 @@
 import {
-  MULTI_LAYER_MERGE_MAX_INPUTS,
+  multiLayerMergeMaxInputs,
   multiLayerMergeMinInputs,
   type MultiLayerMergeKind,
 } from '@/lib/multiLayerMerge';
@@ -171,11 +171,12 @@ export class MultiLayerMergeWorkerHost {
       });
     }
     const minInputs = multiLayerMergeMinInputs(input.kind);
+    const maxInputs = multiLayerMergeMaxInputs(input.kind);
     if (
       !Number.isInteger(input.width) || input.width <= 0
       || !Number.isInteger(input.height) || input.height <= 0
       || input.inputs.length < minInputs
-      || input.inputs.length > MULTI_LAYER_MERGE_MAX_INPUTS
+      || input.inputs.length > maxInputs
     ) {
       return Promise.resolve({
         kind: 'failed',

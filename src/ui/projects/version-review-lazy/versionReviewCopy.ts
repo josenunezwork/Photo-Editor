@@ -35,7 +35,7 @@ export const VERSION_REVIEW_COPY = {
   missing: 'This version’s preview is unavailable on this device.',
   corrupt: 'This version could not be read, so it can’t be shown.',
   oversize: 'Too large to preview here. Choose Open Copy to see it in the editor.',
-  displayUnavailable: 'This version could not be shown here. The saved version has not changed.',
+  displayUnavailable: 'This preview could not be shown here, and the saved version is unchanged. Close Version Review and try again.',
   open: 'Open Copy',
   restore: 'Restore…',
   actionNotice: 'Open Copy creates a new editing tab. Restore replaces the current version after you confirm.',

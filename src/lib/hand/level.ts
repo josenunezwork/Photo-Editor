@@ -43,6 +43,65 @@ function fitRim(sm: readonly Float32Array[], rim: readonly number[], sw: number)
   return { coef: bestCoef, r: bestR, thr: Math.min(1.85, Math.max(0.35, 2.5 * bestS)), cx, cy, ix, iy };
 }
 
+/** Skin rounds by no more than this many stops between the outline and its middle. */
+const ROUNDEST = 0.6;
+/**
+ * A forehead or a cheek is round: it is lighter in the middle than at its rim, in one broad swell. That is no blotch, and
+ * without it a face looks pressed flat. So how high the swell stands is read from the light between rim and middle, where
+ * a mark covers the lesser part, and from the middle itself; the lower one counts, for a shining spot rises in the middle
+ * only. Null where the outline does not lie on skin.
+ */
+function roundness(light: readonly Float32Array[], even: readonly Float32Array[], inside: Float32Array, dist: Float32Array, sw: number, sh: number): Float32Array | null {
+  const known: number[] = [];
+  let deep = 0, r = 0, g = 0, b = 0;
+  for (let i = 0; i < inside.length; i += 1) if (inside[i]) { known.push(i); deep = Math.max(deep, dist[i]!); r += light[0]![i]!; g += light[1]![i]!; b += light[2]![i]!; }
+  const n = known.length, redder = (r - g) / Math.max(1, n), yellower = (g - b) / Math.max(1, n);
+  if (n < 40 || deep < 4 || redder < 0.25 || redder > 2.2 || yellower < 0.05 || yellower > 2) return null;
+  const swell = new Float32Array(inside.length);
+  for (const i of known) swell[i] = 1 - (1 - dist[i]! / deep) ** 2;
+  boxBlurPlane(swell, sw, sh, Math.max(1, Math.round(deep / 5)), 3, true);
+  const between: number[] = [], middle: number[] = [];
+  for (const i of known) {
+    const high = swell[i]!, more = (light[0]![i]! - even[0]![i]!) * 0.2126 + (light[1]![i]! - even[1]![i]!) * 0.7152 + (light[2]![i]! - even[2]![i]!) * 0.0722;
+    if (high > 0.25) (high < 0.7 ? between : middle).push(more / high);
+  }
+  const half = (of: number[]) => of.sort((x, y) => x - y)[of.length >> 1] ?? 0, stands = Math.min(ROUNDEST, half(between), half(middle));
+  return stands > 0.02 ? swell.map((v) => v * stands) : null;
+}
+
+/**
+ * Light that comes from the side crosses a forehead from bright to dark, and its rim shows both. An even surface between
+ * the two would be a patch with an edge. So where the rim itself differs by more than the inside lies away from it, the
+ * broad run of the inside stays, read without what is redder or darker than the skin round it: that alone is evened out.
+ * Null where the light does not cross, or where the outline does not lie on skin.
+ */
+function crossingLight(light: readonly Float32Array[], even: readonly Float32Array[], inside: Float32Array, known: Float32Array, dist: Float32Array, sw: number, sh: number): readonly Float32Array[] | null {
+  const size = inside.length, off = light.map((plane, c) => plane.map((v, i) => (inside[i] || known[i] ? v - even[c]![i]! : 0)));
+  const luma = (of: readonly Float32Array[], i: number) => of[0]![i]! * 0.2126 + of[1]![i]! * 0.7152 + of[2]![i]! * 0.0722;
+  const rim: number[] = [], away: number[] = [], reds: number[] = [], redder = new Float32Array(size);
+  let deep = 0, n = 0, warm = 0;
+  for (let i = 0; i < size; i += 1) {
+    if (known[i]) rim.push(luma(light, i));
+    if (!inside[i]) continue;
+    n += 1; deep = Math.max(deep, dist[i]!); warm += light[0]![i]! - light[1]![i]!;
+    away.push(Math.abs(luma(off, i)));
+    reds.push(redder[i] = off[0]![i]! - off[1]![i]! - 0.85 * (off[1]![i]! - off[2]![i]!));
+  }
+  const at = (of: number[], share: number) => of.sort((x, y) => x - y)[Math.floor(share * (of.length - 1))] ?? 0;
+  if (n < 40 || deep < 4 || warm / n < 0.1 || warm / n > 2.2) return null;
+  const spread = at(rim, 0.9) - at(rim, 0.1), usual = at(reds, 0.4), crosses = Math.min(1, Math.max(0, spread / Math.max(0.1, at(away, 0.5)) - 1.2));
+  if (!(crosses > 0) || spread < 0.3) return null;
+  const weight = Float32Array.from(inside, (v, i) => (v ? 1 - Math.min(1, Math.max(0, (redder[i]! - usual - 0.08) / 0.2)) : known[i]!)), reach = Math.max(2, Math.round(deep * 0.28)), least = Math.max(0.02, 0.045 * spread);
+  let run: Float32Array[] = [];
+  for (let turn = 0; turn < 3; turn += 1) {
+    const under = boxBlurPlane(weight, sw, sh, reach, 3);
+    run = off.map((plane) => boxBlurPlane(plane.map((v, i) => v * weight[i]!), sw, sh, reach, 3).map((v, i) => (under[i]! > 1e-3 ? v / under[i]! : 0)));
+    // A crease or a dark spot is no part of the run of light either; where light falls off steeply, more counts as its run.
+    for (let i = 0; i < size; i += 1) if (inside[i]) weight[i]! *= 1 - Math.min(1, Math.max(0, (luma(run, i) - luma(off, i) - least) / 0.18));
+  }
+  return run.map((plane) => plane.map((v) => v * crosses));
+}
+
 /** Evens out blotches, creases and uneven skin on one material by carrying the slow light of its rim smoothly over the outline. */
 export function playLevel({ photo, stroke, scale, thing }: HandTask): HandAnswer {
   const held = stroke.hold !== 'none', felt = feelFor(photo, stroke, scale), line = felt.line;
@@ -68,6 +127,9 @@ export function playLevel({ photo, stroke, scale, thing }: HandTask): HandAnswer
   for (let i = 0; i < size; i += 1) for (let c = 0, ux = ((i % sw) - cx) * ix, vy = (((i / sw) | 0) - cy) * iy; c < 3; c += 1) { const p = coef[c]! + coef[3 + c]! * ux + coef[6 + c]! * vy; u[c][i] = p; if (known[i]) gain[c][i] = sm[c][i]! - p; }
   const spread = spreadKnown(gain, known, sw, sh), { dist } = gridDepth(m, sw, sh, 1.414, 1e6);
   for (let c = 0; c < 3; c += 1) { for (let i = 0; i < size; i += 1) u[c][i] = known[i] ? sm[c][i]! : u[c][i]! + spread[c]![i]!; boxBlurPlane(u[c], sw, sh, blurR, 3, true); }
+  const inside = Float32Array.from(m, (v, i) => (v && cnt[i]! > 0 ? 1 : 0)), run = crossingLight(sm, u, inside, known, dist, sw, sh), swell = run ? null : roundness(sm, u, inside, dist, sw, sh);
+  if (run) for (let c = 0; c < 3; c += 1) for (let i = 0; i < size; i += 1) if (m[i]) u[c]![i]! += run[c]![i]!;
+  if (swell) for (const p of u) for (let i = 0; i < size; i += 1) if (m[i]) p[i]! += swell[i]!;
   const measure = (p: readonly Float32Array[], setGain = false) => {
     for (let c = 0; c < 3; c += 1) { for (let i = 0; i < size; i += 1) if (!(m[i] && cnt[i]! > 0) && !known[i]) p[c]![i] = u[c][i]!; boxBlurPlane(p[c]!, sw, sh, blurR, 3, true); }
     let sum = 0, n = 0;
@@ -78,8 +140,8 @@ export function playLevel({ photo, stroke, scale, thing }: HandTask): HandAnswer
     } else if (setGain) gain[0][i] = gain[1][i] = gain[2][i] = 0;
     return { n, rms: rounded(Math.sqrt(sum / Math.max(1, n))) };
   };
-  const { n: inside, rms: unevenBefore } = measure(sm, true);
-  if (!inside) return { say: OUTSIDE, patch: null, path: line };
+  const { n: cells, rms: unevenBefore } = measure(sm, true);
+  if (!cells) return { say: OUTSIDE, patch: null, path: line };
   numbers.unevenBefore = unevenBefore;
   const copy = { width: inner.w, height: inner.h, data: cutOut(photo, inner) };
   applyLight(copy, { rect: { x: 0, y: 0, w: inner.w, h: inner.h }, from: { x: rect.x - inner.x, y: rect.y - inner.y }, cell: { x: rect.w / sw, y: rect.h / sh }, gridWidth: sw, gridHeight: sh, gain, sign: 1, step: [0, 0, 0] }, stroke.amount);

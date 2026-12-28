@@ -20,7 +20,7 @@ export const PROJECT_OPEN_SESSION_COPY = {
   refused: 'Could not switch to that tab. Check your open tabs before trying again.',
   uncertain: 'Could not confirm the switch to that tab. Check your open tabs before trying again.',
   cleanup: 'Switched to that tab, but some cleanup didn’t finish. Projects is still open.',
-  closeRefused: 'Switched to that tab, but Projects could not be closed.',
+  closeRefused: 'Switched to that tab, but Projects could not close. Close Projects to continue editing.',
   dismiss: 'Dismiss',
   pending: (title: string) => `Continuing “${title}”…`,
   chooserLabel: (title: string) => `Choose an editing session for “${title}”`,

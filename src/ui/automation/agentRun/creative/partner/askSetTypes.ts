@@ -185,6 +185,11 @@ export interface AskSetSessionView {
    * Absent means in scope. The runtime hides on it and decides nothing about scope itself.
    */
   readonly outOfScope?: boolean;
+  /**
+   * Every draft of this set was kept and no work remains: Undo All still stands on the project page, but opening a
+   * single photo retires the set and any new wish starts fresh.
+   */
+  readonly settled?: boolean;
   readonly intent: AskSetCompiledIntent | null;
   readonly scope: AskActiveScope;
   readonly projectId: string | null;

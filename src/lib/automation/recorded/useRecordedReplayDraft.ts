@@ -37,7 +37,7 @@ export const RECORDED_REPLAY_DRAFT_COPY = Object.freeze({
   /** Behind the card's "?": the limit and what does not change live here, not on the card. */
   body: 'Pick up to 3 photos to see what each step would do. Nothing is saved and your open photo does not change.',
   help: 'What this does',
-  pick: 'Choose photos…',
+  pick: 'Choose Photos…',
   trying: 'Trying…',
   before: 'Before',
   after: 'After',

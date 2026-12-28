@@ -1,5 +1,5 @@
 import { encodeSparsePrompt, parseSam2PromptConstants, sampleStrokePrompts, type Sam2PromptConstants } from '@/lib/segmentation/sam2PromptEncode';
-import { clickFollowUpPoint, clickSeedPoints, resolveClickMarkMask, resolvePartMask, resolveStrokeMask, type PromptPointDecode, type PromptPointsDecode } from '@/lib/segmentation/sam2MaskSelection';
+import { clickFollowUpPoint, clickSeedPoints, resolveClickMarkMask, resolvePartMask, resolveStrokeMask, resolveSurfaceMask, type PromptPointDecode, type PromptPointsDecode } from '@/lib/segmentation/sam2MaskSelection';
 import { resolveZoomMask, zoomPlan, zoomProbeNeeded, type PromptZoomDecode, type PromptZoomStep } from '@/lib/segmentation/sam2ZoomSelection';
 import { clickNudgePoints, resolveClickNudges } from '@/lib/segmentation/sam2ClickNudge';
 import type { PromptMode, PromptPoint } from './promptSegmentationProtocol';
@@ -44,10 +44,11 @@ export const PROMPT_MASK_MATH: PromptMaskMath = {
   clickSeeds: (decodes, width, height) => clickSeedPoints(decodes, width, height),
   resolve: (mode, decodes, width, height) => (mode === 'click' ? resolveClickMarkMask(decodes, width, height)
     : mode === 'part' ? resolvePartMask(decodes[0]!, width, height)
+    : mode === 'surface' ? resolveSurfaceMask(decodes[0]!, width, height)
     : resolveStrokeMask(decodes, width, height))?.alpha ?? null,
-  zoomPlan: (mode, decodes, width, height) => zoomPlan(mode, decodes, width, height),
+  zoomPlan: (mode, decodes, width, height) => (mode === 'surface' ? [] : zoomPlan(mode, decodes, width, height)),
   zoomPromptNeeded: (lead, prompt, width, height) => zoomProbeNeeded(lead, prompt[0]!, width, height),
   clickNudges: (click, width, height) => clickNudgePoints(click, width, height),
   resolveNudges: (click, decodes, width, height) => resolveClickNudges(click, decodes, width, height),
-  resolveZoom: (mode, decodes, zooms, width, height) => resolveZoomMask(mode, decodes, zooms, width, height),
+  resolveZoom: (mode, decodes, zooms, width, height) => (mode === 'surface' ? null : resolveZoomMask(mode, decodes, zooms, width, height)),
 };

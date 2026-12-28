@@ -8,6 +8,7 @@ export function startValuesOf(id: string, photo: Readonly<{ width: number; heigh
   const shorter = Math.min(photo.width, photo.height);
   switch (id) {
     case 'editor.filter.background-blur': return { blur: 50, ground: 'found', groundHeight: 0 };
+    case 'editor.filter.recover-detail': return { strength: 100 };
     case 'editor.image.rotate-by-angle': return { corners: 'crop' };
     case 'editor.select.replace-background': return { background: 'color', color: '#ffffff' };
     case 'editor.edit.fill': return { with: 'color', color: '#000000', blend: 'normal', opacity: 100, preserveTransparency: false, onNewLayer: false };
@@ -15,14 +16,18 @@ export function startValuesOf(id: string, photo: Readonly<{ width: number; heigh
     case 'editor.layer.new-layer': return { fill: 'transparent' };
     case 'editor.layer.new-group': case 'editor.layer.change-text': return {};
     case 'editor.layer.add-text-layer': {
-      // Wide capitals still fit into nine tenths of the photo.
-      const longest = Math.max(1, ...(text ?? '').split('\n').map(line => line.length));
-      return { size: Math.max(6, Math.min(2000, Math.round(Math.min(photo.height * 0.1, photo.width * 0.9 / (longest * 0.75))))), color: '#ffffff', align: 'center', place: 'center', font: 'Sans (Inter)' };
+      // No color: the command takes the one that shows up on the photo.
+      return { size: newTextSize(photo, text), align: 'center', place: 'center', font: 'Sans (Inter)' };
     }
     case 'editor.layer.add-badge': return { design: (text ?? '').length > 8 ? 'pill' : 'circle', colors: 'photo' };
     case 'editor.layer.add-qr-code': return { holds: /^[^\s/]+@/u.test(text ?? '') ? 'email' : 'url', width: Math.max(48, Math.round(shorter * 0.28)), foreground: '#000000', background: '#ffffff' };
     default: return null;
   }
+}
+/** How large new words start, or "big" ones. Wide capitals still fit into nine tenths of the photo. */
+export function newTextSize(photo: Readonly<{ width: number; height: number }>, text: string | undefined, isBig = false): number {
+  const longest = Math.max(1, ...(text ?? '').split('\n').map(line => line.length));
+  return Math.max(6, Math.min(2000, Math.round(Math.min(photo.height * (isBig ? 0.2 : 0.1), photo.width * 0.9 / (longest * 0.75)))));
 }
 /** A command that needs these said, or its window has to ask for them. */
 export const NEEDED: Readonly<Record<string, string>> = {

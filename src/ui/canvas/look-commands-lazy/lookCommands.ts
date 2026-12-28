@@ -24,7 +24,7 @@ const COPY = {
   noCanvas: 'The photo cannot be read right now. Run the command again in a moment.',
   failed: 'That did not work. The photo is as it was.',
   compare: 'Before/After compare is on. Run editor.view.toggle-before-after-compare, then this command again.',
-  noSubject: 'The app cannot tell what the subject is. Select it first, for example with editor.select.color-range on the background and then editor.select.invert.',
+  noSubject: 'The app cannot tell what the subject is. Select it first: editor.select.subject with a box close around it, or editor.select.parts by its numbers.',
   selectThing: 'Nothing is selected. Select the thing first, for example with editor.select.color-range, then run this command again.',
   notAThing: 'The selection is the surroundings and not a thing in them. Run editor.select.invert, or select less.',
   face: 'The selection holds a face. Faces and skin are never changed. Select only the thing.',
@@ -37,6 +37,7 @@ const COPY = {
   emptySubjectBox: 'Nothing stands out in this box. Send a box close around the one thing, in pixels of the photo.',
   sameColor: 'This color already lies behind the photo.',
   alreadyClear: 'Nothing lies behind the cut-out already.',
+  samePhoto: 'Before and after are the same photo. Send the places of two open photos.',
   photoLayer: 'Choose an unlocked photo layer first.',
 } as const;
 
@@ -49,7 +50,7 @@ interface Job {
   readonly values: EditorCommandParameters;
 }
 /** What was made. `found` counts what the app looked for itself; `note` is what a person would be told about it. */
-interface Made { readonly found?: number; readonly note?: string }
+interface Made { readonly found?: number; readonly note?: string; /** What a program may look at, as the address of a JPEG. */ readonly picture?: string; /** For a command that only reads: what it read. The photo stays as it is. */ readonly read?: object }
 
 /** Why the photo stays as it was, for a program to read. */
 class Refusal extends Error {}
@@ -158,6 +159,31 @@ async function selectSubject({ actions, port, renderer, signal, source, values }
   applySelection(found, mode, 'Select Subject');
   port.markDirty();
   return { found: 1 };
+}
+
+async function photoMap({ renderer, signal, source, values }: Job): Promise<Made> {
+  const { readPhotoMap } = await import('./photoMapCommands');
+  const read = await readPhotoMap(source, renderer, { picture: values.picture as boolean, renew: values.renew as boolean }, signal);
+  if ('wrong' in read) throw new Refusal(read.wrong);
+  return { read };
+}
+
+async function selectParts({ port, renderer, signal, source, values }: Job): Promise<Made> {
+  const { selectPartsBySum } = await import('./photoMapCommands');
+  const found = await selectPartsBySum(source, renderer, values.parts as string, values.picture as boolean, signal);
+  if ('wrong' in found) throw new Refusal(found.wrong);
+  const { applySelection, document } = useEditorStore.getState();
+  if (document !== source) throw new Refusal(COPY.changed);
+  applySelection(found.selection, values.mode as SelectionCombineMode, 'Select parts');
+  port.markDirty();
+  return { note: found.note, ...(found.picture ? { picture: found.picture } : {}) };
+}
+
+async function moveThing({ signal, source, values }: Job): Promise<Made> {
+  const { moveSelectedThing } = await import('@/ui/canvas/move-thing-lazy/moveSelectedThing');
+  const moved = await moveSelectedThing(source, { x: values.right as number, y: values.down as number }, signal);
+  if ('wrong' in moved) throw new Refusal(moved.wrong);
+  return moved;
 }
 
 async function changeSky({ renderer, signal, source, values }: Job): Promise<Made> {
@@ -314,14 +340,48 @@ async function turnIntoShapes({ signal, source, values }: Job): Promise<Made> {
   } finally { tracer.close(); }
 }
 
+async function learnFromPair({ actions, signal, values }: Job): Promise<Made> {
+  const [{ learnPair, readPairTab }, { LEARN_FROM_PAIR_COPY, notExplained, stepName, stepValues }, { photoInTab }, { layStepsDown }, { useDocumentTabsStore }] = await Promise.all([
+    import('@/ui/dialogs/learn-from-pair-lazy/pairPhotos'), import('@/ui/dialogs/learn-from-pair-lazy/learnFromPairCopy'), import('@/ui/dialogs/pasteAdjustments'),
+    import('@/ui/dialogs/learn-from-pair-lazy/layStepsDown'), import('@/state/documentTabsStore'),
+  ]);
+  const { tabs } = useDocumentTabsStore.getState();
+  const read = (place: number) => {
+    const tab = tabs[place - 1], document = tab && photoInTab(tab);
+    if (!tab) throw new Refusal(`There is no photo ${String(place)}: ${String(tabs.length)} are open. Open it in a tab of its own first.`);
+    if (!document) throw new Refusal(`Photo ${String(place)} cannot be read. Bring its tab to the front once, then go back and run this command again.`);
+    return readPairTab(document, actions, signal);
+  };
+  if (values.before === values.after) throw new Refusal(COPY.samePhoto);
+  const { learned } = await learnPair(await read(values.before as number), await read(values.after as number), signal);
+  if (!learned.ok) throw new Refusal(LEARN_FROM_PAIR_COPY.otherPhoto);
+  if (learned.nodes.length === 0) throw new NothingFound(LEARN_FROM_PAIR_COPY.noSteps);
+  const refused = layStepsDown(learned.nodes);
+  if (refused) throw new Refusal(refused);
+  return { found: learned.nodes.length, note: [...learned.nodes.map((node) => `${stepName(node)}: ${stepValues(node)}.`), ...notExplained(learned)].join(' ') };
+}
+
+async function recoverDetail({ actions, signal, values }: Job): Promise<Made> {
+  const { runRecoverDetailCommand } = await import('@/ui/canvas/recover-detail-lazy/recoverDetailRun');
+  const outcome = await runRecoverDetailCommand(values.strength as number, signal, actions.showToast);
+  if (outcome.kind === 'nothing') throw new NothingFound(outcome.reason);
+  if (outcome.kind === 'refused') throw new Refusal(outcome.reason);
+  return { found: 1 };
+}
+
 const RUN = {
   'add-light': addLight,
   'background-blur': blurBackground,
   'change-words': changeWords,
+  'learn-from-pair': learnFromPair,
   'match-color': matchColor,
+  'move-thing': moveThing,
+  'photo-map': photoMap,
   'quiet-a-thing': quietThing,
+  'recover-detail': recoverDetail,
   'replace-background': replaceBackground,
   screenshot: frameScreenshot,
+  'select-parts': selectParts,
   'select-sky': selectSky,
   'select-subject': selectSubject,
   sky: changeSky,
@@ -341,6 +401,7 @@ export async function runLookCommand(command: LookCommand, values: EditorCommand
     await graphicsCaughtUp(renderer);
     if (useEditorStore.getState().document !== source) throw new Refusal(COPY.changed);
     const made = await RUN[command]({ actions, port, renderer, signal: stop.signal, source, values });
+    if (made.read) return { ...made.read, status: 'applied', sideEffect: 'view' };
     const { document: after } = useEditorStore.getState();
     if (!after || after === source) throw new Refusal(COPY.failed);
     return { ...made, status: 'applied', sideEffect: 'document', documentRevisionBefore: source.revision, documentRevisionAfter: after.revision };

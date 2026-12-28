@@ -25,7 +25,9 @@ import {
 import { copyLayerEdgeReplay } from './matteEdge';
 import { canSnapRetainedMask } from './nativeMaskReplay';
 import { removalZoneReach, type PaidRemovalZone } from './paidMarkFootprint';
+import { preparePixelsInWorker } from './pixelPreparationClient';
 import { encodeGeneralImagePixels } from './pixels';
+import { ownDetailJob, renderOwnDetail, withOwnDetail, type OwnDetailJob } from './replyAtFullSize';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
 import { renderLayerUpscaleRaster, replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
 
@@ -391,7 +393,7 @@ function* renderPublication(
   const framedSize = frame?.requestedSize ?? frame?.transform.output;
   // Every step copies on write, so a raster never changes after it is yielded: upscale each one once per run.
   const upscaled = new Map<RgbaImage, RgbaImage>();
-  function* frameRaster(raster: RgbaImage): Generator<ModelFrame, RgbaImage, RgbaImage> {
+  function* frameRaster(raster: RgbaImage): Generator<ModelFrame | OwnDetailJob, RgbaImage, RgbaImage> {
     if (!frame || !framedSize) return raster;
     if (!retainedLayerUpscale(frame)) return renderRetainedOperationFrame(raster, framedSize, frame);
     const known = upscaled.get(raster);
@@ -450,6 +452,8 @@ function* renderPublication(
       current = applyRetainedMaskedPatch(current, step.patch,
         step.patch.frameExteriorOnly ? exterior : activePermission, false, postReframe ? frame : undefined,
         region => written.push(region));
+      const own = postReframe ? null : ownDetailJob(before, current, step.patch, written);
+      if (own) current = withOwnDetail(current, written[0]!, yield own);
       carryLinearSteps(before, current, written);
       const { aiMade } = step.patch;
       if (!hasAdjustment) {
@@ -484,6 +488,7 @@ export function renderLayerProgramPublication(
   const render = renderPublication(source, steps, permission, productInterior);
   let step = render.next();
   while (!step.done) {
+    if (!('frame' in step.value)) { step = render.next(renderOwnDetail(step.value)); continue; }
     const { raster, output, frame } = step.value;
     step = render.next(renderRetainedOperationFrame(raster, output, frame));
   }
@@ -499,6 +504,12 @@ export async function renderNativeLayerProgramPublication(
   const render = renderPublication(source, steps, permission, productInterior);
   let step = render.next();
   while (!step.done) {
+    if (!('frame' in step.value)) {
+      const { width, height } = step.value.photo, data = await preparePixelsInWorker({ kind: 'ownDetail', job: step.value });
+      signal.throwIfAborted();
+      step = render.next({ width, height, data });
+      continue;
+    }
     const { raster, output, frame } = step.value;
     const retained = retainedLayerUpscale(frame)!;
     const result = replayLayerUpscale(frame, raster, output)

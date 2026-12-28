@@ -12,7 +12,7 @@ export const NOTIFICATION_CENTER_COPY = {
   repeated: (count: number) => 'Repeated ' + count.toString() + ' times',
   diagnosticsCopied: 'Diagnostic details copied.',
   diagnosticsDownloaded: 'Diagnostic details downloaded.',
-  diagnosticsUnavailable: 'Diagnostic details could not be exported.',
+  diagnosticsUnavailable: 'Diagnostic details could not be exported, and your work is unchanged. Try again.',
   /** The card that counts the notices past the ones shown. */
   more: (hidden: number) => hidden.toString() + ' more',
   liveOverflow: (hidden: number) => hidden.toString() + ' more in Recent notifications',

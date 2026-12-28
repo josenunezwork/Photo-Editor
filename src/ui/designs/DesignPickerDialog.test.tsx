@@ -293,4 +293,40 @@ describe('DesignPickerDialog open-photo loading', () => {
     expect(readPhotos).not.toHaveBeenCalled();
     expect(createDesignDocumentMock.mock.calls[0]![0].photos).toEqual({});
   });
+
+  it('keeps the design gallery as one Tab stop and moves selection with arrow keys', () => {
+    render(<DesignPickerDialog onOpenChange={vi.fn()} open />);
+    const gallery = document.querySelector<HTMLElement>('[data-design-gallery]')!;
+    const tiles = [...gallery.querySelectorAll<HTMLButtonElement>('[data-design-tile]')];
+    expect(tiles.length).toBeGreaterThan(3);
+    expect(tiles.filter((tile) => tile.tabIndex === 0)).toHaveLength(1);
+    expect(tiles[0]!.tabIndex).toBe(0);
+
+    tiles[0]!.focus();
+    const edgeUp = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true });
+    tiles[0]!.dispatchEvent(edgeUp);
+    expect(edgeUp.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(tiles[0]);
+
+    fireEvent.keyDown(tiles[0]!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tiles[1]);
+    expect(tiles[1]!.tabIndex).toBe(0);
+    expect(tiles[0]!.tabIndex).toBe(-1);
+
+    fireEvent.keyDown(tiles[1]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(tiles[4]);
+    expect(tiles[4]!.tabIndex).toBe(0);
+
+    fireEvent.keyDown(tiles[4]!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(tiles[1]);
+    expect(tiles[1]!.tabIndex).toBe(0);
+
+    fireEvent.keyDown(tiles[1]!, { key: 'End' });
+    expect(document.activeElement).toBe(tiles.at(-1));
+    expect(tiles.at(-1)!.tabIndex).toBe(0);
+
+    fireEvent.keyDown(tiles.at(-1)!, { key: 'Home' });
+    expect(document.activeElement).toBe(tiles[0]);
+    expect(tiles[0]!.tabIndex).toBe(0);
+  });
 });

@@ -57,7 +57,10 @@ export function ConvertSettingsRail({ settings, onChange, limit, onLimitChange, 
     <Row label={COPY.size}>
       <ToggleGroup label={COPY.size} onValueChange={(value) => onChange({ size: value as ConvertSettings['size'] })} value={size}
         items={[{ value: 'original', label: COPY.original }, { value: 'long-edge', label: COPY.longEdge }, { value: 'percent', label: COPY.percent }]} />
-      {size === 'long-edge' ? <NumberField key={size} label={COPY.longEdge} max={LONG_EDGE_RANGE[1]} min={LONG_EDGE_RANGE[0]} onCommit={(longEdge) => onChange({ longEdge: Math.round(longEdge) })} unit="px" value={settings.longEdge} /> : null}
+      {size === 'long-edge' ? <>
+        <NumberField key={size} label={COPY.longEdge} max={LONG_EDGE_RANGE[1]} min={LONG_EDGE_RANGE[0]} onCommit={(longEdge) => onChange({ longEdge: Math.round(longEdge) })} unit="px" value={settings.longEdge} />
+        <p className="text-[11px] leading-4 text-secondary">{COPY.longEdgeHint}</p>
+      </> : null}
       {size === 'percent' ? <NumberField key={size} label={COPY.percent} max={100} min={1} onCommit={(percent) => onChange({ percent })} unit="%" value={settings.percent} /> : null}
     </Row>
     {format === 'png' ? null : <Row label={COPY.quality}>

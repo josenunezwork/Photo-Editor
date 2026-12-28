@@ -64,6 +64,8 @@ export interface GeneralImageMaskedPatchStep {
   readonly nativeProtection?: (roi: PixelRect, size: Size) => Uint8Array | null;
   /** A trained image model painted this patch, so the layer Keep writes it into says so (`Layer.aiMade`). */
   readonly aiMade?: true;
+  /** The patch is a whole picture painted anew: where its edges are still the photo's, Keep takes the photo's own pixels (`replyAtFullSize.ts`). */
+  readonly ownDetail?: true;
 }
 
 export interface GeneralImageRetainedMaskedAdjustment {

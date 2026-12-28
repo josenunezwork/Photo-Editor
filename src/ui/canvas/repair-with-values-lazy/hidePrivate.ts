@@ -4,7 +4,7 @@ import type { HidePrivateKind, HidePrivateStyle } from '@/lib/pixelOps/hidePriva
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { findPrivateRegions, isSurelyPrivate, PREVIEW_MAX_EDGE, type PrivateFind } from '@/ui/dialogs/findPrivateRegions';
+import { createReadNativeRect, findPrivateRegions, isSurelyPrivate, PREVIEW_MAX_EDGE, type PrivateFind } from '@/ui/dialogs/findPrivateRegions';
 import { commitHiddenDetailsToDocument } from '@/ui/dialogs/hidePrivateDetailsCommit';
 import { HIDE_PRIVATE_COPY as COPY } from '@/ui/dialogs/hidePrivateDetailsCopy';
 
@@ -22,8 +22,9 @@ export async function hidePrivate(actions: CanvasActions, values: HidePrivateVal
   const sample = await resourceBridge?.captureCompositeSampleAsync?.(PREVIEW_MAX_EDGE, signal) ?? actions.sampleMergedPixels(PREVIEW_MAX_EDGE);
   if (!sample) return refused(COPY.noPhoto);
   const preview = { width: sample.width, height: sample.height, data: new Uint8Array(sample.data) }, worker = new HidePrivateDetailsWorkerClient();
+  const readNativeRect = createReadNativeRect(actions, document, signal);
   try {
-    const { finds, faceUnavailable } = await findPrivateRegions(preview, document.width, document.height, worker, signal);
+    const { finds, faceUnavailable } = await findPrivateRegions(preview, document.width, document.height, worker, signal, undefined, readNativeRect);
     // To go on would leave every face in a photo whose caller believes them hidden.
     if (values.face && faceUnavailable) return refused(`${COPY.noFaceFinder} Nothing was hidden. Run it again with faces false to hide the rest.`);
     const isAsked = ({ region: { kind } }: PrivateFind) => (kind === 'face' || kind === 'plate' || kind === 'text') && values[kind];

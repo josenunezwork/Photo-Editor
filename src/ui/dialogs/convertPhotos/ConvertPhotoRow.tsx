@@ -18,11 +18,12 @@ function failureText({ name, size }: File, failure: Error): string {
   return reason === 'damaged' && isModulePreloadError(failure) ? COPY.offline : openFailureWords({ name, reason });
 }
 
-function detail({ file, made, failure }: PhotoToConvert, flat: boolean, maxBytes: number | undefined): string {
+function detail({ file, made, failure, settled }: PhotoToConvert, flat: boolean, maxBytes: number | undefined, longEdge: number | undefined): string {
   if (failure) return `${failureText(file, failure)} · skipped`;
   if (!made) return '';
   return [
     dimensionText(made.width, made.height, ''),
+    settled && longEdge !== undefined && !made.shrunk && Math.max(made.width, made.height) < longEdge ? COPY.notEnlarged : '',
     made.over && maxBytes !== undefined ? COPY.over(maxBytes) : made.shrunk ? COPY.shrunk : '',
     flat && made.transparent ? COPY.whiteBackground : '',
     made.cameraDataLeftOut ? COPY.cameraDataLeftOut : '',
@@ -30,7 +31,7 @@ function detail({ file, made, failure }: PhotoToConvert, flat: boolean, maxBytes
 }
 
 /** One photo: what it was, what it becomes, and what a person has to know about it. */
-export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, bytes, flat, maxBytes, locked, onLook, onRemove }: {
+export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, bytes, flat, maxBytes, longEdge, locked, onLook, onRemove }: {
   readonly photo: PhotoToConvert;
   readonly name: string;
   /** The size of the file it becomes; null until there is one. */
@@ -38,6 +39,7 @@ export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, byte
   /** The format has no see-through parts. */
   readonly flat: boolean;
   readonly maxBytes: number | undefined;
+  readonly longEdge?: number;
   readonly locked: boolean;
   readonly onLook: (id: number) => void;
   readonly onRemove: (id: number) => void;
@@ -53,7 +55,7 @@ export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, byte
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] text-primary" title={name}>{name}</span>
-        <span className={`block h-4 truncate text-[11px] leading-4 ${failure ? 'text-danger' : made?.over ? 'text-warn' : 'text-secondary'}`}>{detail(photo, flat, maxBytes)}</span>
+        <span className={`block h-4 truncate text-[11px] leading-4 ${failure ? 'text-danger' : made?.over ? 'text-warn' : 'text-secondary'}`}>{detail(photo, flat, maxBytes, longEdge)}</span>
       </span>
       <span className={`numeric flex shrink-0 items-baseline gap-2 whitespace-nowrap text-[12px] tabular-nums text-secondary ${settled ? '' : 'opacity-50'}`}>
         {formatExportBytes(file.size)}

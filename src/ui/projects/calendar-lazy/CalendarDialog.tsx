@@ -153,7 +153,7 @@ function CalendarBody({ mode, editCalendarId, formId, choosePhotosRef, initialOp
   useEffect(() => {
     const pText = spec.design === 'poster' ? (activePhoto ? ' · 1 photo' : '') : pool.length > 0 ? ` · ${countNoun(pool.length, 'photo')}` : '';
     onSubtitle(`${formatPaperSizeCaption(spec.paper, spec.orientation)} · ${countNoun(totalPages, 'page')}${pText}`);
-    onPrimaryLabel(mode === 'edit' ? 'Apply to all pages' : spec.design === 'poster' ? 'Create poster' : 'Create calendar');
+    onPrimaryLabel(mode === 'edit' ? 'Apply to All Pages' : 'Create');
   }, [activePhoto, mode, onPrimaryLabel, onSubtitle, pool.length, spec.design, spec.orientation, spec.paper, totalPages]);
 
   const addFiles = useCallback((files: readonly File[], targetSlot?: number) => {
@@ -261,7 +261,7 @@ function CalendarBody({ mode, editCalendarId, formId, choosePhotosRef, initialOp
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <button className={`btn focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded border px-2.5 text-[12px] font-medium ${BUTTON_FILL.secondary}`} data-calendar-choose-photos="true" onClick={() => fileRef.current?.click()} ref={choosePhotosRef} type="button">
-              {spec.design === 'poster' ? (activePhoto ? 'Replace photo…' : 'Choose photo…') : mode === 'edit' && activePhoto ? 'Replace photo…' : pool.length > 0 ? 'Add photos…' : 'Choose photos…'}
+              {spec.design === 'poster' ? (activePhoto ? 'Replace Photo…' : 'Choose Photo…') : mode === 'edit' && activePhoto ? 'Replace Photo…' : pool.length > 0 ? 'Add Photos…' : 'Choose Photos…'}
             </button>
             <input accept="image/*,.avif,.heic,.heif,.hif,.tif,.tiff" aria-label="Choose photos" className="hidden" data-calendar-photo-input="true" multiple={spec.design !== 'poster'} onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} ref={fileRef} tabIndex={-1} type="file" />
             <span className="truncate text-[11px] text-secondary">
@@ -402,7 +402,7 @@ export function CalendarDialog({ open, mode, editCalendarId, onOpenChange }: { r
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit so initial focus matches the opening state.
   const initialOpenPhotos = useMemo(() => (mode === 'create' && open ? readOpenTabPhotos() : []), [mode, visit]);
   const [subtitle, setSubtitle] = useState('');
-  const [primaryLabel, setPrimaryLabel] = useState(mode === 'edit' ? 'Apply to all pages' : 'Create calendar');
+  const [primaryLabel, setPrimaryLabel] = useState(mode === 'edit' ? 'Apply to All Pages' : 'Create');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<CalendarBuildProgress | null>(null);
   const [leaveState, setLeaveState] = useState<{ visit: unknown; body: string | null }>({ visit: null, body: null });

@@ -28,7 +28,7 @@ export async function startSetMatch(input: {
   const { project, refIds, reply, other } = input;
   // Loaded here and not above: Ask's own chunk would otherwise bring the whole check of a project along.
   const [{ matchProjectPhotos }, { MIN_SET_PHOTOS }, { SET_MATCH_COPY }] = await Promise.all([
-    import('@/ui/projects/consistency/matchProject'), import('@/ui/projects/consistency/consistencyFindings'), import('@/ui/projects/consistency/setMatchCopy')]);
+    import('@/ui/projects/consistency/matchProject'), import('@/lib/automation/agent/creativePartner/photoSet/consistencyFindings'), import('@/ui/projects/consistency/setMatchCopy')]);
   if (!input.current()) { reply(ASK_SET_REVIEW_COPY.measuringEnded, false); return; }
   // Two or three photos are too few to say what they share: nothing is measured, and what the words mean for them still serves.
   if (input.match.pattern === null && refIds.length < MIN_SET_PHOTOS) { if (other) input.onOther(other, reply); else reply(SET_MATCH_COPY.few, false); return; }

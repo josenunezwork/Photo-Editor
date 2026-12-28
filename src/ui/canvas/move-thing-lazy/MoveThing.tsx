@@ -12,6 +12,7 @@ import { createThingPick } from '@/ui/dialogs/add-from-photo-lazy/pickThing';
 import { PhotoPickSurface, photoPointAt } from '@/ui/panels/adjust/PhotoPickSurface';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
+import { offerOtherVersion } from '@/ui/canvas/otherVersion';
 import { liftThing, openPhotoHere, type PhotoHere } from './liftThing';
 
 const COPY = {
@@ -50,7 +51,9 @@ export function MoveThing({ documentId }: { documentId: string }) {
     if (!lifted) { setHint(COPY.failed); return; }
     close();
     useEditorStore.getState().setActiveTool('move');
-    showDocumentEditSuccess(actions?.showToast, COPY.done + (guessed || lifted.hardPlace ? COPY.touchUp : ''), before);
+    const message = COPY.done + (guessed || lifted.hardPlace ? COPY.touchUp : ''), [shown, other] = lifted.ways;
+    if (other) offerOtherVersion(actions?.showToast, useEditorStore.getState().history.undoStack.at(-1) ?? null, { message, lay: [shown, other] });
+    else showDocumentEditSuccess(actions?.showToast, message, before);
   };
   const latest = useRef(lift);
   latest.current = lift;

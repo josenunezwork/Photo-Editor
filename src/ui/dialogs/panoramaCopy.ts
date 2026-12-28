@@ -20,7 +20,7 @@ export const PANORAMA_COPY = {
   join: 'Join Photos',
   reading: (index: number, total: number) => `Reading photo ${index.toString()} of ${total.toString()}…`,
   changePhotos: 'Change Photos',
-  create: 'Create Panorama',
+  create: 'Create',
   creating: 'Creating the panorama…',
   cancel: 'Cancel',
   cutToRectangle: 'Cut to a Full Rectangle',

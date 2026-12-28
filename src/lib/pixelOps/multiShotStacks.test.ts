@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { alignPhotoStack, warpRgbaHomography } from '@/lib/align/photoAlign';
+import { alignPhotoStack, pickSharpestFrameIndex, warpRgbaHomography } from '@/lib/align/photoAlign';
 
-import { exposureFusionWeights, fuseExposures } from './exposureFusion';
+import { exposureFusionWeights } from './exposureFusion';
 import { focusStack, focusStackWeights } from './focusStack';
 import { blendImagesByWeightMaps } from './imagePyramid';
-import { removeMovingObjects, stackDenoise } from './multiShotStacks';
+import { buildExposureEqualizationLuts, removeMovingObjects, stackDenoise } from './multiShotStacks';
 import type { RgbaImage } from './rgbaImage';
 
 function makeStaticBase(w: number, h: number): RgbaImage {
@@ -158,7 +158,7 @@ describe('Take People Away and Less Noise kernels', () => {
     expect(res.notice).toBeNull();
   });
 
-  it('matches streaming pyramid output to multi-weight blend for 4+ shots in Exposure Fusion and Focus Stack', () => {
+  it('matches streaming pyramid output to multi-weight blend for 4+ shots', () => {
     const base = makeStaticBase(64, 48);
     const frames: RgbaImage[] = [0.65, 0.9, 1.15, 1.35].map((gain, idx) => {
       const d = new Uint8ClampedArray(base.data.length);
@@ -175,7 +175,7 @@ describe('Take People Away and Less Noise kernels', () => {
       return { width: base.width, height: base.height, data: d };
     });
 
-    const hdrStream = fuseExposures(frames);
+    const hdrStream = blendImagesByWeightMaps(frames, (i) => exposureFusionWeights(frames[i]!));
     const hdrDirect = blendImagesByWeightMaps(frames, frames.map((f) => exposureFusionWeights(f)));
     for (let i = 0; i < hdrStream.data.length; i += 1) {
       expect(Math.abs(hdrStream.data[i]! - hdrDirect.data[i]!)).toBeLessThanOrEqual(1);
@@ -186,5 +186,120 @@ describe('Take People Away and Less Noise kernels', () => {
     for (let i = 0; i < focusStream.data.length; i += 1) {
       expect(Math.abs(focusStream.data[i]! - focusDirect.data[i]!)).toBeLessThanOrEqual(1);
     }
+  });
+
+  it('admits 10-12 dark noisy shots, skips a shaken shot 0, and strongly reduces noise', () => {
+    const w = 160;
+    const h = 120;
+    const baseData = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const p = (y * w + x) * 4;
+        const stripe = ((x >> 4) + (y >> 4)) & 1 ? 68 : 26;
+        baseData[p] = stripe;
+        baseData[p + 1] = Math.round(stripe * 0.9);
+        baseData[p + 2] = Math.round(stripe * 0.8);
+        baseData[p + 3] = 255;
+      }
+    }
+    const base: RgbaImage = { width: w, height: h, data: baseData };
+    // Motion-smear shot 0 horizontally by 9 px.
+    const shakenData = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        let r = 0, g = 0, b = 0;
+        for (let dx = -4; dx <= 4; dx += 1) {
+          const sx = Math.max(0, Math.min(w - 1, x + dx));
+          const sp = (y * w + sx) * 4;
+          r += baseData[sp]!; g += baseData[sp + 1]!; b += baseData[sp + 2]!;
+        }
+        const dp = (y * w + x) * 4;
+        shakenData[dp] = Math.round(r / 9);
+        shakenData[dp + 1] = Math.round(g / 9);
+        shakenData[dp + 2] = Math.round(b / 9);
+        shakenData[dp + 3] = 255;
+      }
+    }
+
+    let seed = 109;
+    const rand = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const gauss = () => Math.sqrt(-2 * Math.log(Math.max(1e-7, rand()))) * Math.cos(2 * Math.PI * rand());
+
+    const frames: RgbaImage[] = Array.from({ length: 10 }, (_, k) => {
+      const src = k === 0 ? shakenData : baseData;
+      const d = new Uint8ClampedArray(src.length);
+      for (let i = 0; i < d.length; i += 4) {
+        d[i] = Math.max(0, Math.min(255, Math.round(src[i]! + gauss() * 18)));
+        d[i + 1] = Math.max(0, Math.min(255, Math.round(src[i + 1]! + gauss() * 18)));
+        d[i + 2] = Math.max(0, Math.min(255, Math.round(src[i + 2]! + gauss() * 18)));
+        d[i + 3] = 255;
+      }
+      return { width: w, height: h, data: d };
+    });
+
+    const refIdx = pickSharpestFrameIndex(frames);
+    expect(refIdx).not.toBe(0);
+    const out = stackDenoise(frames);
+
+    let errSingle = 0;
+    let errOut = 0;
+    for (let y = 10; y < h - 10; y += 1) {
+      for (let x = 10; x < w - 10; x += 1) {
+        const p = (y * w + x) * 4;
+        for (let c = 0; c < 3; c += 1) {
+          errSingle += (frames[refIdx]!.data[p + c]! - base.data[p + c]!) ** 2;
+          errOut += (out.data[p + c]! - base.data[p + c]!) ** 2;
+        }
+      }
+    }
+    expect(Math.sqrt(errOut)).toBeLessThan(Math.sqrt(errSingle) * 0.45);
+  });
+
+  it('picks the reference frame rather than blending a ghost when all active frames disagree locally', () => {
+    const w = 24;
+    const h = 24;
+    const base = makeStaticBase(w, h);
+    // Four frames (< 32 px so pixel-level consensus runs directly) with [10, 10, 245, 245] hitting sW <= 0.
+    const frames = [
+      paintBox(base, 6, 6, 12, 12, [10, 10, 10]),
+      paintBox(base, 6, 6, 12, 12, [10, 10, 10]),
+      paintBox(base, 6, 6, 12, 12, [245, 245, 245]),
+      paintBox(base, 6, 6, 12, 12, [245, 245, 245]),
+    ];
+    const out = stackDenoise(frames, { referenceIndex: 0 });
+    const p = (12 * w + 12) * 4;
+    // Must pick the reference frame (10), never a blended gray ghost (~180).
+    expect(out.data[p]!).toBeLessThanOrEqual(15);
+    expect(out.data[p + 1]!).toBeLessThanOrEqual(15);
+    expect(out.data[p + 2]!).toBeLessThanOrEqual(15);
+  });
+
+  it('excludes masked shaken frames from noiseSigma estimation', () => {
+    const w = 128;
+    const h = 96;
+    const sharpData = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const p = (y * w + x) * 4;
+        const v = ((x >> 2) + (y >> 2)) & 1 ? 180 : 40;
+        sharpData[p] = v; sharpData[p + 1] = v; sharpData[p + 2] = v; sharpData[p + 3] = 255;
+      }
+    }
+    // Heavily blurred shot 1 sits between sharp shots 0 and 2, polluting pairs (0,1) and (1,2) unless masked out.
+    const blurredData = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < blurredData.length; i += 4) {
+      blurredData[i] = 110; blurredData[i + 1] = 110; blurredData[i + 2] = 110; blurredData[i + 3] = 255;
+    }
+    const sharpImg: RgbaImage = { width: w, height: h, data: sharpData };
+    const frames: RgbaImage[] = [sharpImg, { width: w, height: h, data: blurredData }, sharpImg, sharpImg];
+    const unmasked = buildExposureEqualizationLuts(frames, 0);
+    const masked = buildExposureEqualizationLuts(frames, 0, new Uint8Array([1, 0, 1, 1]));
+    expect(unmasked.noiseSigma).toBeGreaterThan(10);
+    expect(masked.noiseSigma).toBeLessThanOrEqual(3);
   });
 });

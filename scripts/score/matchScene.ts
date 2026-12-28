@@ -34,7 +34,9 @@ export interface Shot {
   /** Not of this set at all: the photo as it is, never harmed. */
   readonly stranger?: boolean;
 }
-export interface Scene { readonly backdrop: Rgb; readonly width: number; readonly height: number; readonly fill: number; readonly shots: readonly Shot[] }
+export interface Scene { readonly backdrop: Rgb; readonly width: number; readonly height: number; readonly fill: number; readonly shots: readonly Shot[]; readonly cast?: Cast }
+/** A hard light from one side: how dark the shadow is that the product throws to its right, and how far it reaches in halves of the product's width. 0 dark: no shadow at all. */
+export interface Cast { readonly dark: number; readonly reach: number }
 
 export interface Read { readonly width: number; readonly height: number; readonly rgba: string }
 export interface Built { readonly file: { name: string; type: 'image/jpeg'; bytes: string }; readonly was: Read; readonly harmed: Read; readonly product: string | null }
@@ -106,13 +108,27 @@ function onePiece(mask: Uint8Array, width: number, height: number): Uint8Array {
 
 /**
  * Drawn by hand, in hundredths of the photo: where the product may be, so that its colored shadow is not taken for it.
- * `alone`: the product is as pale as its backdrop, so the outline itself is the edge.
+ * `alone`: the product is as pale as its backdrop, so the outline itself is the edge. `drawnShadow`: it stands on no plain
+ * backdrop to read a shadow from, so a soft one is laid at its foot.
  */
-const OUTLINES: Readonly<Record<string, { readonly alone?: true; readonly points: readonly number[] }>> = {
+const OUTLINES: Readonly<Record<string, { readonly alone?: true; readonly drawnShadow?: true; readonly points: readonly number[] }>> = {
+  'linen-lamp': { alone: true, drawnShadow: true, points: [32, 17, 36, 16.2, 50, 15.9, 63, 16.2, 67.8, 17.2, 69, 27, 70.9, 46, 70.9, 48, 67, 50, 58, 51.2, 51.7, 51.6, 51.7, 53.7, 55.8, 54.3, 56.5, 57.5, 61, 61, 64, 66, 64.6, 72, 64, 79, 62.5, 84, 60.5, 87.6, 56, 89.3, 50, 89.8, 44, 89.2, 40, 87.5, 37.5, 84, 35.8, 78, 35.3, 72, 36, 66, 39, 61, 43.2, 57.5, 43.9, 54.2, 48, 53.6, 48.3, 51.6, 41, 51, 33, 50, 29.2, 48, 29.1, 46, 31, 27] },
+  'cat-lamp': { alone: true, drawnShadow: true, points: [30, 26.4, 40, 25.8, 60, 25.8, 70, 26.5, 71.5, 40, 73.3, 54, 70, 55.6, 60, 56.6, 52.3, 56.9, 53, 57.8, 57, 58.2, 58, 60, 63, 63, 67, 68, 68, 73, 66.5, 78, 63, 83, 60, 85.5, 55, 86.6, 50, 86.8, 44, 86.5, 39.5, 85.2, 35, 81.5, 32, 76, 31.6, 71, 33.5, 66, 38, 62, 42, 60, 42.6, 58, 47, 57.7, 47.8, 56.9, 38, 56.5, 30, 55.5, 26.5, 54, 28.5, 40] },
+  'cat-candle': { alone: true, drawnShadow: true, points: [35.2, 35, 38, 33, 43, 31.7, 50, 31.4, 57, 31.8, 62, 33, 64.8, 35, 64.8, 55.2, 70, 57, 74.5, 60, 76, 63, 75.8, 67.5, 73, 71.5, 67, 75, 59, 77, 50, 77.5, 41, 77, 33, 75, 27, 71.5, 24.3, 67.5, 24, 62.5, 26, 59.5, 30, 57, 35.2, 55.2] },
+  'blue-candle': { alone: true, drawnShadow: true, points: [33.9, 32, 35.5, 29, 40, 26.2, 45, 25.1, 50, 24.9, 55, 25.2, 60, 26.3, 64.5, 29, 66, 32, 66, 40, 65.4, 55, 64.9, 66, 63.8, 72.5, 61.5, 78, 58, 81.5, 54, 83, 50, 83.3, 46, 83, 42, 81.5, 38.3, 78, 36, 72.5, 35, 65, 34.3, 50] },
+  'bath-bottle': { alone: true, drawnShadow: true, points: [34.3, 20.6, 36, 19.7, 40, 19.5, 43, 19.8, 43.9, 20.8, 43.9, 27.5, 43, 28.7, 45, 31, 46.2, 35.5, 46.4, 50, 46.5, 77, 45.5, 80, 43, 81.6, 39.8, 82, 36, 81.5, 33.8, 79.8, 33.1, 77, 32.6, 60, 32.2, 45, 32.1, 36, 33, 31.5, 35, 28.8, 34.3, 27.5] },
   'cat-mug': { points: [24.5, 33, 28, 31, 40, 30, 50, 29.8, 62, 30.5, 70, 32, 73.5, 35, 74, 38, 80, 38, 86, 42, 91, 48, 91, 53, 86, 59, 78, 65, 73, 69, 71, 73, 67, 77, 58, 79.2, 50, 79.8, 40, 79, 31, 76, 26.5, 72, 25, 60] },
   'clay-mug': { points: [28.5, 30, 33, 26, 42, 24.5, 52, 24.3, 62, 25.5, 69, 28.5, 71, 31, 71, 35, 77, 34, 83, 36.5, 87.5, 42, 87.5, 48, 84, 56, 77, 62, 70, 66.5, 68.5, 71, 65.5, 75.5, 58, 78.5, 50, 79.5, 41, 78.5, 34, 75.5, 31, 70, 29.5, 55] },
   'ribbed-vase': { alone: true, points: [38, 21.8, 44, 20.8, 50, 20.6, 57, 20.8, 62, 21.8, 62, 27, 63, 31, 65.5, 36, 66.5, 45, 67, 60, 67, 78, 65, 81.5, 61.5, 84.5, 56, 85.3, 50, 85.7, 43, 85.2, 38, 84, 35, 81.5, 33.2, 78, 33.2, 60, 33.6, 45, 34.8, 37, 37.4, 31, 38.2, 27] },
   'knit-sneaker': { alone: true, points: [10, 58, 12, 55, 17, 52.5, 25, 50.5, 31, 49, 33, 45, 38, 42, 42, 39, 46, 35, 49, 32.5, 52, 28, 56, 24, 60, 22.5, 61.7, 26, 61.5, 31, 63, 36, 68, 40.5, 73, 41, 77, 38, 78, 33, 80, 30.5, 80.5, 27.5, 83, 26, 86, 27, 86, 32, 85, 36, 86.5, 43, 87.3, 50, 87.5, 57, 88.5, 60, 89.8, 66, 89.5, 71, 87, 74.5, 80, 77.5, 70, 78, 60, 77.5, 50, 77.3, 44, 79, 35, 79.2, 29, 78.7, 20, 75, 14, 70, 11, 66] },
+  'cat-vase': { alone: true, drawnShadow: true, points: [44.9, 29.8, 46, 28.9, 49, 28.3, 54, 28, 60, 27.9, 66, 28.1, 71, 28.6, 74, 29.4, 74.5, 30.3, 75, 36, 76, 50, 77.2, 62, 77.8, 70, 77.8, 75, 76.8, 78, 74, 80.5, 72.4, 81.8, 70.5, 83, 66, 84, 60, 84.4, 53, 84.1, 48, 83.1, 46, 82, 45, 81, 42.5, 79, 40.9, 76.5, 40.5, 74, 40.6, 68, 41.5, 60, 42.6, 50, 44, 38] },
+  'cat-sneaker': { alone: true, drawnShadow: true, points: [10, 66, 10.3, 63, 12, 60.8, 16, 59, 22, 56.5, 30, 53, 33, 51.2, 36.5, 48.5, 41, 45, 45, 42, 48, 39, 51, 37, 53.5, 36.5, 56, 34.5, 59, 33.8, 62, 34.3, 65, 36, 67, 38, 67.6, 40.5, 70, 39, 72.5, 36.8, 76, 35.7, 79.8, 35.9, 80, 34, 82, 33.3, 85, 33.7, 85.8, 35.5, 85.2, 39, 86.3, 45, 87.5, 52, 88.5, 54, 89.8, 56, 90, 60, 89.3, 62.5, 87, 64, 80, 65.8, 72, 67.2, 66, 68, 62, 70, 58, 71.5, 52, 73.5, 46, 74.4, 40, 74.8, 33, 74.2, 26, 73.3, 19, 71.5, 13, 69.3, 10.5, 67.7] },
+  'steel-bottle': { alone: true, drawnShadow: true, points: [38.8, 22, 42, 21.2, 50, 20.9, 58, 21.2, 61.2, 22, 61, 28, 59.6, 28.6, 59.8, 33.3, 62.5, 34.8, 64.3, 37, 65, 40, 64.8, 55, 64.2, 70, 63.9, 78, 62.5, 80, 59, 81.7, 53, 82.6, 47, 82.5, 41, 81.5, 37.5, 79.8, 36.1, 78, 35.9, 65, 35.3, 50, 35.1, 39.5, 36, 36.5, 38, 34.6, 40.2, 33.3, 40.3, 28.6, 39, 28] },
+  'new-sneaker': { alone: true, drawnShadow: true, points: [13.6, 58.8, 16.2, 38.8, 17, 31.9, 18.8, 28.5, 20.2, 27.8, 20.7, 30.6, 23.8, 31.9, 25.4, 35.6, 28.3, 37.8, 33.3, 37.8, 37.9, 35, 39.8, 31.9, 40.4, 26.3, 42.3, 24.1, 45.8, 28.1, 50, 33.1, 52, 33.5, 53.7, 36.3, 57.5, 39.4, 61.2, 43.1, 65.4, 45, 67, 47.8, 73.3, 49.8, 80, 51.3, 85, 52.8, 87.9, 55.4, 89.5, 58.8, 89.4, 63, 86.7, 68, 83.3, 73.8, 77.5, 78, 69, 81.3, 61.7, 81.9, 51.7, 80.9, 41.7, 79.4, 31.7, 79.8, 23.3, 79.8, 17, 78, 13.3, 74.4, 11.3, 69.4, 11.5, 63] },
+  'cat-bowl': { alone: true, drawnShadow: true, points: [12.7, 45.8, 14, 43, 20, 39.5, 30, 36.8, 42, 35.6, 51, 35.3, 62.5, 35.8, 73, 37.5, 82.5, 40.8, 86.5, 43.8, 87.3, 46, 86.3, 49.6, 83.5, 55.8, 79.3, 60.8, 74, 64.6, 69, 67, 67.8, 68.5, 62.5, 70.4, 55, 71.7, 47, 71.7, 38.5, 70.4, 34, 68.3, 31.3, 67, 25, 63.8, 19.3, 58.3, 15.6, 52.5, 13.3, 48.3] },
+  'cat-cushion': { alone: true, drawnShadow: true, points: [20.5, 15.3, 25, 15.5, 35.5, 19.2, 50, 21.8, 54.2, 23.7, 58.4, 22.7, 72, 21.8, 86.5, 20.2, 92, 20.5, 91.8, 24.2, 86.5, 35, 82.9, 48.3, 80, 53, 80.7, 57.5, 80, 69.6, 82.2, 76.7, 80.8, 81, 76, 80, 70, 78, 56.3, 75.7, 43.8, 73.3, 31.3, 71.8, 10.4, 70.8, 6.9, 70, 8.3, 66.7, 13.6, 63, 16.7, 53.3, 21.2, 45.4, 20.4, 37.5, 21.5, 30, 20, 19.2] },
+  // Round the handle's opening the other way, so that it stays open.
+  'green-mug': { alone: true, drawnShadow: true, points: [38.2, 38.8, 39, 36.4, 42.1, 33.4, 46.7, 31.9, 50, 31.8, 55, 32.4, 58.8, 34.4, 61, 36.8, 61.5, 39.4, 61.6, 41.6, 61.2, 48.4, 60.8, 55, 61, 58.9, 63.3, 57.2, 66.3, 55, 67.9, 52.5, 68.1, 49.4, 67.3, 46.6, 65.4, 45.3, 62.9, 45.9, 61.2, 48.4, 61.6, 41.6, 63.3, 41.4, 65.8, 41.4, 68.1, 43.1, 69.6, 46.3, 70, 50, 69.2, 54.4, 67.3, 57.8, 64.6, 60.3, 61.9, 62.2, 61, 64.4, 59.8, 66.3, 58.8, 69.4, 55.8, 72.2, 51.7, 73.8, 47.9, 73.8, 44.2, 72.2, 41.3, 69.7, 39.8, 66.3, 38.8, 55, 38.3, 45] },
 };
 
 interface Cut { readonly width: number; readonly height: number; readonly pixels: Float32Array; readonly shade: Float32Array; readonly alpha: Float32Array; readonly box: readonly [number, number, number, number] }
@@ -150,6 +166,12 @@ async function cutOut(folder: string, photo: string): Promise<Cut> {
     mask[i] = (!within || within[i * 4 + 3]! > 127) && (outline?.alone || apart > 0.075 || ratio > 1.09 || ratio < 0.42) ? 1 : 0;
   }
   onePiece(mask, width, height);
+  if (outline?.drawnShadow) {
+    const [across, along] = [0, 1].map(k => outline.points.filter((_, i) => i % 2 === k)) as [number[], number[]], left = Math.min(...across) / 100 * width, right = Math.max(...across) / 100 * width;
+    const middle = (left + right) / 2, half = (right - left) / 2, foot = Math.max(...along) / 100 * height - half * 0.05;
+    const fall = (x: number, y: number, wide: number, tall: number) => Math.exp(-(((x - middle) / (half * wide)) ** 2 + ((y - foot) / (half * tall)) ** 2));
+    for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) shade[i] = 1 - 0.42 * fall(x, y, 0.8, 0.1) - 0.12 * fall(x, y, 1.15, 0.3);
+  }
   const soften = (from: Float32Array, reach: number) => {
     const across = new Float32Array(count), down = new Float32Array(count);
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { let sum = 0; for (let k = -reach; k <= reach; k += 1) sum += from[y * width + Math.min(width - 1, Math.max(0, x + k))]!; across[y * width + x] = sum / (2 * reach + 1); }
@@ -176,6 +198,9 @@ function draw(cut: Cut, scene: Scene, shot: Shot, harm: Harm): { canvas: Offscre
   const scale = Math.max((x1 - x0) / width, (y1 - y0) / height) / (scene.fill * (harm.size ?? 1));
   const midX = (x0 + x1) / 2, midY = (y0 + y1) / 2, turn = (harm.turn ?? 0) * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn);
   const paper = light(scene.backdrop), over = harm.paper ? light(harm.paper) : paper, gain = 2 ** (harm.stops ?? 0), tint = harm.tint ?? [1, 1, 1];
+  const half = (x1 - x0) / 2, ease = (v: number, from: number, to: number) => { const t = Math.min(1, Math.max(0, (v - from) / (to - from))); return t * t * (3 - 2 * t); };
+  // Along the ground from the foot, wider and paler the farther it runs, as a lamp at one side makes it.
+  const thrown = ({ dark, reach }: Cast, x: number, y: number) => { const out = (x - midX) / half, up = (y1 - y) / half - 0.08 - 0.16 * Math.max(0, out - 0.6); return 1 - dark * ease(out, -0.9, 0.2) * (1 - ease(out, reach * 0.45, reach)) * Math.exp(-((up / (0.13 + 0.05 * Math.max(0, out))) ** 2)); };
   const context = new OffscreenCanvas(width, height).getContext('2d')!, image = context.createImageData(width, height), product = new Uint8Array(count);
   const at = [0, 0, 0];
   for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
@@ -188,7 +213,7 @@ function draw(cut: Cut, scene: Scene, shot: Shot, harm: Harm): { canvas: Offscre
     const covers = inside ? four(k => cut.alpha[k]!) : 0;
     // Toward the photo's own edge the shadow runs out, so no edge of it shows on the wider backdrop.
     const edge = Math.min(1, Math.min(sx, sy, cut.width - 1 - sx, cut.height - 1 - sy) / (cut.width * 0.06));
-    const shade = 1 + (four(k => cut.shade[k]!) - 1) * (inside ? edge : 0);
+    const own = scene.cast?.dark === 0 ? 1 : 1 + (four(k => cut.shade[k]!) - 1) * (inside ? edge : 0), shade = scene.cast ? own * thrown(scene.cast, u * cos * (shot.mirrored ? -1 : 1) + v * sin * (shot.mirrored ? -1 : 1) + midX, -u * sin + v * cos + midY) : own;
     if (covers > 0.02) {
       const lab = oklab(four(k => cut.pixels[k * 3]!), four(k => cut.pixels[k * 3 + 1]!), four(k => cut.pixels[k * 3 + 2]!));
       const hue = (shot.hue ?? 0) * Math.PI / 180;

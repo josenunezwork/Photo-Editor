@@ -25,6 +25,8 @@ export type Desktop = Readonly<{
   project?: readonly string[];
   /** The commands to which the person said yes in the job's words. */
   agreed?: RegExp;
+  /** Commands the program does not get to see. */
+  hidden?: RegExp;
   /** The photo's file says where it was taken. */
   place?: boolean;
 }>;
@@ -139,6 +141,7 @@ export class Desk {
     }
     if (tool === 'project_photos') return this.projectId === null ? { refused: 'No project belongs to this job.' } : this.ask('listProjectDocuments', { projectId: this.projectId });
     if (tool === 'open_project_photo') return this.projectId === null ? { refused: 'No project belongs to this job.' } : this.ask('openProjectDocument', this.projectId, String(input.documentId));
+    if (this.more?.hidden?.test(String(input.id))) return { refused: `Editor command "${String(input.id)}" was not found.` };
     // The person's yes stands in the words of the job, or there is none.
     const confirmed = tool === 'run_command' && input.confirmed === true && (this.more?.agreed?.test(String(input.id)) ?? false);
     if (tool === 'run_command' && input.confirmed === true && !confirmed) return { refused: 'The person has not said yes to this command. [code: confirmation-required]' };
@@ -164,7 +167,19 @@ export class Desk {
       }
     }, { tool, input, confirmed });
     await this.settle();
-    return answer;
+    return this.withPicture(this.withoutHidden(tool, answer));
+  }
+
+  private withoutHidden(tool: string, answer: ToolAnswer): ToolAnswer {
+    if (tool !== 'find_commands' || !this.more?.hidden || !answer.text) return answer;
+    const found = JSON.parse(answer.text) as { commands: { id: string }[] };
+    return { text: JSON.stringify({ ...found, commands: found.commands.filter(({ id }) => !this.more!.hidden!.test(id)) }) };
+  }
+
+  /** A picture that comes with an answer is shown as a picture, as a companion for programs does it, and not as letters. */
+  private withPicture(answer: ToolAnswer): ToolAnswer {
+    const jpeg = /"picture":"data:image\/jpeg;base64,([^"]+)"/u.exec(answer.text ?? '');
+    return jpeg ? { text: answer.text!.replace(jpeg[0], '"picture":"shown"'), jpeg: jpeg[1]! } : answer;
   }
 
   /** One of the other functions every copy of the app gives a program. */

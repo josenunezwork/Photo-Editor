@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { clsx } from 'clsx';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -15,6 +15,7 @@ import { editPhotos, photoRefusal } from '@/ui/projects/give-edit-lazy/giveEdit'
 import { GIVE_EDIT_COPY } from '@/ui/projects/give-edit-lazy/giveEditCopy';
 import { PhotoChoice } from '@/ui/projects/give-edit-lazy/PhotoChoice';
 import { tellPhotosEdited } from '@/ui/projects/give-edit-lazy/tellPhotosEdited';
+import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL, subscribeProjectShopReady } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
 import { ALL_PHOTOS_COPY as COPY, type AllPhotosWork } from './allPhotosCopy';
 import { allPhotosEdit } from './allPhotosEdit';
 import { searchAllPhotos, watchForRest, type AllPhotosSearch, type PhotoAnswer } from './allPhotosSearch';
@@ -105,7 +106,7 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
   const found = rows.filter(({ photo }) => answers.get(photo.id)?.thing), rest = rows.filter(({ photo }) => !answers.get(photo.id)?.thing);
   const willing = found.filter(({ refusal }) => !refusal), chosen = willing.filter(({ photo }) => ticked.has(photo.id));
   const lookedAt = wanted.filter(({ photo }) => answers.has(photo.id)).length;
-  const refusal = !actions ? GIVE_EDIT_COPY.unavailable : chosen.length === 0 ? GIVE_EDIT_COPY.noPhotos : null;
+  const refusal = useSyncExternalStore(subscribeProjectShopReady, () => isProjectShopReadyRunning(project.id)) ? SHOP_READY_RUNNING_REFUSAL : !actions ? GIVE_EDIT_COPY.unavailable : chosen.length === 0 ? GIVE_EDIT_COPY.noPhotos : null;
 
   const press = (photo: LibraryDocumentRef) => (event: MouseEvent<HTMLElement>) => {
     const answer = answers.get(photo.id), at = placeOn(event, answer?.thing ? answer.size : photo);
@@ -125,7 +126,7 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
     setRun((current) => current && { ...current, isStopping: true });
   };
   const start = async () => {
-    if (refusal || !actions || run) return;
+    if (refusal || !actions || run || isProjectShopReadyRunning(project.id)) return;
     const abort = new AbortController();
     const things = new Map(chosen.map(({ photo: { id } }) => {
       const { thing, was } = answers.get(id) as FoundThing;

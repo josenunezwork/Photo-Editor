@@ -37,6 +37,8 @@ export interface SelectMenuContext extends Pick<EditorState,
  * The Select menu's rows.
  * Called inside the menu bar's memo; pass the context as shorthand names only, so lint checks the memo's list.
  */
+const pickWand = () => { useEditorStore.getState().setActiveTool('wand'); };
+
 export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, canReselect, colorRangeCommand, document, hasDocument, hasSavedSelection, hasSelection,
@@ -251,6 +253,9 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
         disabledReason: noDocumentReason,
         onSelect: selectRectangleCommand(),
       },
+      // For programs, which point badly and count well. A person who runs one gets the tool that selects what they click.
+      { commandId: 'editor.select.photo-map', label: 'Map of the Photo', requiresInput: true, sideEffect: 'view', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: lookCommand('photo-map', actions, pickWand) },
+      { commandId: 'editor.select.parts', label: 'Select Parts by Number', requiresInput: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: lookCommand('select-parts', actions, pickWand) },
     ],
   };
 }

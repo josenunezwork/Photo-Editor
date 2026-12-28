@@ -135,12 +135,45 @@ describe('one-click local subject selection', () => {
   });
 });
 
-it('idle preparation shares the working cutout without publishing and a later click reuses it', async () => {
-  const f = fixture(), service = createSubjectSelection(f.ports);
-  await service.warmPhoto(new AbortController().signal);
-  expect(f.publish).not.toHaveBeenCalled(); expect(f.cutout).toHaveBeenCalledOnce();
-  await service.select('subject', 'replace');
-  expect(f.publish).toHaveBeenCalledOnce(); expect(f.cutout).toHaveBeenCalledOnce(); service.dispose();
+it('prepares a photo once without a word, gives the press the same outline, and lets a press take over a look that waits for quiet', async () => {
+  const quiet = () => Promise.resolve();
+  const plain = fixture(), prepared = fixture(), taken = fixture(), idle = new AbortController();
+  const looks = [plain, prepared, taken].map(f => createSubjectSelection(f.ports));
+  await looks[1]!.lookAhead(idle.signal, quiet);
+  await looks[1]!.lookAhead(idle.signal, quiet);
+  expect(prepared.publish).not.toHaveBeenCalled(); expect(prepared.notify).not.toHaveBeenCalled(); expect(prepared.cutout).toHaveBeenCalledOnce();
+  // Never quiet again: only the press can bring this one to its end.
+  void looks[2]!.lookAhead(idle.signal, () => new Promise(() => undefined));
+  await vi.waitFor(() => expect(taken.cutout).toHaveBeenCalledOnce());
+  for (const service of looks) { await service.select('subject', 'replace'); await service.select('background', 'replace'); }
+  const planes = [plain, prepared, taken].map(f => f.publish.mock.calls.map(([, selection]) => selection.data));
+  expect(planes[1]).toEqual(planes[0]); expect(planes[2]).toEqual(planes[0]);
+  for (const f of [prepared, taken]) expect(f.cutout).toHaveBeenCalledOnce();
+  for (const service of looks) service.dispose();
+});
+
+it('lets Ask wait for the cut-out that is being prepared, and make its own where that is stopped', async () => {
+  const f = fixture(), idle = new AbortController(), service = createSubjectSelection(f.ports), ask = createSubjectBackgroundPreparation(f.ports), { signal } = new AbortController();
+  const ahead = service.lookAhead(idle.signal, () => Promise.resolve());
+  expect((await ask.getWorking(signal))?.alpha).toBeDefined();
+  await ahead;
+  expect(f.cutout).toHaveBeenCalledOnce();
+  f.change({ versionKey: 'edited' });
+  f.cutout.mockImplementationOnce(() => new Promise(() => undefined));
+  void service.lookAhead(idle.signal, () => Promise.resolve());
+  await vi.waitFor(() => expect(f.cutout).toHaveBeenCalledTimes(2));
+  const joined = ask.getWorking(signal);
+  setTimeout(() => idle.abort(), 20);
+  expect((await joined)?.alpha).toBeDefined();
+  service.dispose(); ask.dispose();
+});
+
+it('forgets a preparation that was stopped, and looks again when asked', async () => {
+  const f = fixture(), idle = new AbortController(), service = createSubjectSelection(f.ports);
+  const ahead = service.lookAhead(idle.signal, () => new Promise(resolve => { idle.signal.addEventListener('abort', () => resolve()); }));
+  idle.abort(); await ahead;
+  await expect(service.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });
+  service.dispose();
 });
 
 it('cancels an unfinished click immediately and never publishes its eventual inference', async () => {

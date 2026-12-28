@@ -52,6 +52,23 @@ describe('PNG export through the png-encoder WASM module', () => {
     expect(Buffer.from(decodedWasm.data).equals(Buffer.from(decodedJs.data))).toBe(true);
   });
 
+  it.each([
+    ['a logo as a palette', 3, (i: number) => [i % 7 * 30, 10, 200, 255]],
+    ['a logo on nothing as a palette, with the color under the clear places', 3, (i: number) => [i % 7 * 30, 10, 200, i % 5 * 60]],
+    ['exactly 256 colors as a palette', 3, (i: number) => [i % 256, 0, 0, 255]],
+    ['257 colors without alpha', 2, (i: number) => [i % 257 & 255, i % 257 >> 8, 0, 255]],
+    ['many colors with a clear place with alpha', 6, (i: number) => [i & 255, i >> 8, 0, i === 700 ? 0 : 255]],
+  ] as const)('writes %s and reads back every pixel, tagged as sRGB', async (_name, colorType, pixel) => {
+    const image = { width: 40, height: 30, data: Uint8Array.from({ length: 40 * 30 * 4 }, (_, at) => pixel(at >> 2)[at % 4]!) };
+    const png = await bytesOf(await encodePixelsToBlob(image, { format: 'png', resolution: 300 }));
+    expect(png[25]).toBe(colorType);
+    expect(same((await decodePngPixels(png)).data as Uint8Array, image.data)).toBe(true);
+    // The profile has to stand before a palette.
+    const text = new TextDecoder('latin1').decode(png), palette = text.indexOf('PLTE');
+    expect(text.indexOf('iCCP')).toBeGreaterThan(0);
+    if (palette > 0) expect(text.indexOf('iCCP')).toBeLessThan(palette);
+  });
+
   it('writes the quick PNG of a copy with the same pixels', async () => {
     const image = synthetic(173, 91);
     const quick = await bytesOf(await encodePixelsToBlob(image, { format: 'png', quickPng: true }));

@@ -59,10 +59,10 @@ async function findSubject(compositor: Compositor, signal: AbortSignal): Promise
 
 const photoForFinder = (compositor: Compositor, photo: Document, readAt: PhotoForFinder['readAt']): PhotoForFinder => ({ name: nameForFinder(compositor, photo), width: photo.width, height: photo.height, readAt });
 
-/** Gets the photo ready for the first click where the object finder is on this device. */
-export async function prepareThingAtClick(compositor: Compositor, document: Document, onDrawn: () => void): Promise<void> {
+/** Gets the photo ready for the first click where the object finder is on this device; `signal` ends that when the photo is closed. */
+export async function prepareThingAtClick(compositor: Compositor, document: Document, onDrawn: () => void, signal?: AbortSignal): Promise<void> {
   const photo: Document = { ...document, selection: null };
-  await readPhotoForFinder(photoForFinder(compositor, photo, async (edge) => { const read = await compositor.captureCompositeSampleAsync(photo, edge, undefined, undefined, true); onDrawn(); return read; }));
+  await readPhotoForFinder(photoForFinder(compositor, photo, async (edge) => { const read = await compositor.captureCompositeSampleAsync(photo, edge, signal, undefined, true); onDrawn(); return read; }), signal);
 }
 
 /**

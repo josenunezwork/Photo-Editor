@@ -21,8 +21,8 @@ const STARTS = 4;
 const SOFTEST = 0.065, FANS = 0.9;
 /** The longest side of the picture on which the edge is looked for. */
 const SMALL = 256;
-/** So much of the passage has to look as a shade's edge does. */
-const LEAST_AGREED = 0.38;
+/** So much of the passage has to look as a shade's edge does. Where a face or a pattern crosses it, less does if the shade explains the photo this much better, for each row. */
+const LEAST_AGREED = 0.38, CLEARLY_BETTER = 0.5;
 /** The light ends this many columns early, for a trace of shade is natural and a streak of light is not, and earlier still in a part whose ground would show a crest. */
 const EARLY = [0.5, 0.75, 1, 1.35, 1.9, 2.6] as const, CREST_STOPS = 0.025, PARTS = 8;
 
@@ -226,7 +226,8 @@ export function sideInShade(photo: Photo): SideShade | null {
   const by = Math.max(1, Math.round(Math.max(photo.width, photo.height) / SMALL)), small = lightOf(photo, by), rough = changes(small);
   const fits = firstGuesses(rough, small.width, small.height).map(guess => fitted(rough, small.width, small.height, guess, [[0.12, 1, 6], [0.06, 0.4, 7]]))
     .filter(fit => fit.soft < small.width * SOFTEST * 0.95 && fit.at > small.width * EDGES[0] && fit.at < small.width * EDGES[1] && Math.abs(fit.stops) >= LEAST_STOPS
-      && agreement(rough, small.width, small.height, fit) >= LEAST_AGREED && Math.abs(fit.stops) <= stopsToWhite(photo, enlarged(fit, by)) + SPARE_STOPS);
+      && (agreement(rough, small.width, small.height, fit) >= LEAST_AGREED || misfit(rough, small.width, small.height, fit, 0.06, 2) < -CLEARLY_BETTER * small.height)
+        && Math.abs(fit.stops) <= stopsToWhite(photo, enlarged(fit, by)) + SPARE_STOPS);
   if (!fits.length) return null;
   const errors = fits.map(fit => misfit(rough, small.width, small.height, fit, 0.06, 2)), found = enlarged(fits[errors.indexOf(Math.min(...errors))]!, by);
   const light = by > 1 ? lightOf(photo, 1) : small, { width, height } = light;

@@ -106,49 +106,10 @@ async function resolveMergeWorkerHost(
 }
 
 async function loadMergeFallbackKernel(kind: MultiLayerMergeKind): Promise<MergeKernel> {
-  const { alignPhotoStack, pickMiddleExposureIndex } = await import('@/lib/align/photoAlign');
-  const alignFirst = (
-    inputs: readonly { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }[],
-  ) => {
-    const refIdx = kind === 'exposure-fusion' ? pickMiddleExposureIndex(inputs) : 0;
-    const aligned = alignPhotoStack(inputs, { referenceIndex: refIdx });
-    const n = aligned.unalignedIndices.length;
-    const notice = n > 0
-      ? `${n === 1 ? 'One photo' : countNoun(n, 'photo')} had too little in common to line up and ${n === 1 ? 'was' : 'were'} kept as placed.`
-      : undefined;
-    return { images: aligned.images, notice };
-  };
-
-  if (kind === 'exposure-fusion') {
-    const { fuseExposures } = await import('@/lib/pixelOps/exposureFusion');
-    return (inputs) => {
-      const { images, notice } = alignFirst(inputs);
-      const out = fuseExposures(images);
-      return notice ? { ...out, notice } : out;
-    };
-  }
-  if (kind === 'focus-stack') {
-    const { focusStack } = await import('@/lib/pixelOps/focusStack');
-    return (inputs) => {
-      const { images, notice } = alignFirst(inputs);
-      const out = focusStack(images);
-      return notice ? { ...out, notice } : out;
-    };
-  }
-  if (kind === 'take-people-away') {
-    const { removeMovingObjects } = await import('@/lib/pixelOps/multiShotStacks');
-    return (inputs) => {
-      const { images, notice: alignNotice } = alignFirst(inputs);
-      const rm = removeMovingObjects(images);
-      const notices = [alignNotice, rm.notice].filter((s): s is string => Boolean(s));
-      return notices.length > 0 ? { ...rm.image, notice: notices.join(' ') } : rm.image;
-    };
-  }
-  const { stackDenoise } = await import('@/lib/pixelOps/multiShotStacks');
+  const { runPhotographicMerge } = await import('@/lib/pixelOps/multiShotStacks');
   return (inputs) => {
-    const { images, notice } = alignFirst(inputs);
-    const out = stackDenoise(images);
-    return notice ? { ...out, notice } : out;
+    const merged = runPhotographicMerge(kind, inputs, { align: true });
+    return merged.notice ? { ...merged.image, notice: merged.notice } : merged.image;
   };
 }
 
@@ -196,10 +157,36 @@ export async function executeReviewedMerge(
         let myGeneration = null as number | null;
         if (!reviewed.onExecuting() || !owns('execution')) { outcome = { kind: 'retired' }; return; }
         started = true;
+        let userCancelled = false;
+        const readController = new AbortController();
+        const cancelActiveMerge = () => {
+          userCancelled = true;
+          readController.abort();
+          workerHost?.cancel('The merge was canceled.');
+        };
         try {
+          reviewed.onCancelReady?.(cancelActiveMerge);
+          unsubscribeWorkerWatch = useEditorStore.subscribe(() => {
+            if (!owns('execution')) {
+              readController.abort();
+              workerHost?.cancel('The document or review context changed before the merge finished.');
+            }
+          });
           compositor.invalidate();
-          const inputs = summary.layerIds.map((layerId, index) => {
-            if (!owns('execution')) throw new Error('Retired photographic merge.');
+          const largePhoto = source.width * source.height >= 4_000_000;
+          const inputs: { width: number; height: number; data: Uint8ClampedArray }[] = [];
+          for (let index = 0; index < summary.layerIds.length; index += 1) {
+            if (userCancelled || !owns('execution')) throw new Error('Retired photographic merge.');
+            if (largePhoto) {
+              reviewed.onProgress?.(
+                Math.max(0.01, (index / summary.layerIds.length) * 0.14),
+                `Reading photo ${index + 1} of ${summary.layerIds.length}…`,
+              );
+              await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+              if (userCancelled || !owns('execution')) throw new Error('Retired photographic merge.');
+              rollBackLiveRasterGesture('arrival');
+            }
+            const layerId = summary.layerIds[index]!;
             const layer = findLayerById(source.layers, layerId);
             if (!layer) throw new Error('Missing photographic merge input.');
             const isolated: EditorDocument = {
@@ -207,11 +194,20 @@ export async function executeReviewedMerge(
               ...source, layers: [{ ...layer, parentId: null, clipToBelow: false }], activeLayerId: layer.id, selection: null,
               revision: source.revision + 1000003 + index,
             };
-            const readback = readPixelOnlyDocumentOutput('flatten', isolated, (target) => compositor.readCompositePixelsSrgb(target));
-            return { width: readback.width, height: readback.height,
-              data: new Uint8ClampedArray(readback.data.buffer, readback.data.byteOffset, readback.data.length) };
-          });
-          if (!owns('execution')) throw new Error('Retired photographic merge.');
+            const readback = largePhoto && typeof compositor.readCompositePixelsSrgbAsync === 'function'
+              ? await readPixelOnlyDocumentOutput(
+                'flatten',
+                isolated,
+                (target) => compositor.readCompositePixelsSrgbAsync(target, readController.signal),
+              )
+              : readPixelOnlyDocumentOutput('flatten', isolated, (target) => compositor.readCompositePixelsSrgb(target));
+            if (!readback || userCancelled || !owns('execution')) throw new Error('Retired photographic merge.');
+            inputs.push({
+              width: readback.width, height: readback.height,
+              data: new Uint8ClampedArray(readback.data.buffer, readback.data.byteOffset, readback.data.length),
+            });
+          }
+          if (userCancelled || !owns('execution')) throw new Error('Retired photographic merge.');
           let output: MergeKernelResult;
           if (workerHost) {
             if (workerHost.busy || hostRefs.mergeActiveRef.current) {
@@ -220,23 +216,21 @@ export async function executeReviewedMerge(
             const identity = workerHost.nextIdentity(source.id, source.revision);
             myGeneration = identity.generation;
             hostRefs.mergeActiveRef.current = true;
-            unsubscribeWorkerWatch = useEditorStore.subscribe(() => {
-              if (!owns('execution')) {
-                workerHost.cancel('The document or review context changed before the merge finished.');
-              }
-            });
-            reviewed.onCancelReady?.(() => {
-              workerHost.cancel('The merge was canceled.');
-            });
-            reviewed.onProgress?.(0.05, 'Finding shared points…');
+            const progressBase = largePhoto ? 0.15 : 0;
+            const progressSpan = 1 - progressBase;
+            reviewed.onProgress?.(Math.max(0.05, progressBase), 'Finding shared points…');
+            const inputViews = inputs.map((input) => input.data);
+            inputs.length = 0;
             const workerOutcome = await workerHost.run({
               identity,
               kind: reviewed.kind,
               width: source.width,
               height: source.height,
               align: true,
-              onProgress: reviewed.onProgress,
-              inputs: inputs.map((input) => input.data),
+              onProgress: reviewed.onProgress
+                ? (fraction, step) => reviewed.onProgress?.(progressBase + fraction * progressSpan, step)
+                : undefined,
+              inputs: inputViews,
             });
             reviewed.onCancelReady?.(null);
             unsubscribeWorkerWatch();
@@ -257,6 +251,9 @@ export async function executeReviewedMerge(
               ...(workerOutcome.notice ? { notice: workerOutcome.notice } : {}),
             };
           } else {
+            reviewed.onCancelReady?.(null);
+            unsubscribeWorkerWatch();
+            unsubscribeWorkerWatch = () => undefined;
             output = merge!(inputs);
           }
           // Post-compute publication fence: zero awaits from here through commitCompletedDocumentResourceCommand.
@@ -391,9 +388,11 @@ export async function executeMultiLayerMerge(
 
   let workPromise = null as Promise<void> | null;
   let userCancelled = false;
+  const readController = new AbortController();
   const busyOwner = {};
   const cancelActiveMerge = () => {
     userCancelled = true;
+    readController.abort();
     workerHost?.cancel('The merge was canceled.');
   };
   const updateBusyProgress = (label: string) => {
@@ -466,7 +465,7 @@ export async function executeMultiLayerMerge(
               ? await readPixelOnlyDocumentOutput(
                 'flatten',
                 isolated,
-                (target) => compositor.readCompositePixelsSrgbAsync(target),
+                (target) => compositor.readCompositePixelsSrgbAsync(target, readController.signal),
               )
               : readPixelOnlyDocumentOutput(
                 'flatten',
@@ -502,6 +501,8 @@ export async function executeMultiLayerMerge(
                 workerHost.cancel('The photo changed before the merge could finish, so nothing was merged. Try again.');
               }
             });
+            const inputViews = inputs.map((input) => input.data);
+            inputs.length = 0;
             const workerOutcome = await workerHost.run({
               identity,
               kind,
@@ -512,7 +513,7 @@ export async function executeMultiLayerMerge(
                 const pct = Math.max(1, Math.min(99, Math.round(fraction * 100)));
                 updateBusyProgress(`${step} (${pct}%)`);
               },
-              inputs: inputs.map((input) => input.data),
+              inputs: inputViews,
             });
             unsubscribeWorkerWatch();
             unsubscribeWorkerWatch = () => undefined;

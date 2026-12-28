@@ -23,7 +23,7 @@ import { useViewAndStatusCommands } from '@/ui/layout/menuBar/useViewAndStatusCo
 
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
-import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { editorCommandAutomationMeta, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { APP_SLUG } from '@/lib/brand';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
@@ -72,6 +72,7 @@ import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta } from '@/lib/layer/layerMerge';
 import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
+import { commandWithValues } from '@/ui/layout/menuBar/commandWithValues';
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/adjustPanelState';
@@ -206,7 +207,7 @@ import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroup
 import { useHidePrivateDetailsDialog } from '@/ui/layout/menuBar/useHidePrivateDetailsDialog';
 import { usePanoramaDialog } from '@/ui/layout/menuBar/usePanoramaDialog';
 import { layerCommandBlocks } from '@/ui/layout/menuBar/layerCommandBlocks';
-import { changeWordsCommand, pasteToOthersCommand, subjectCommand } from '@/ui/layout/menuBar/lookCommand';
+import { changeWordsCommand, lookCommand, pasteToOthersCommand, subjectCommand } from '@/ui/layout/menuBar/lookCommand';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
 import { usePassportPhotoDialog } from '@/ui/layout/menuBar/usePassportPhotoDialog';
 import { useMovingPictureDialog } from '@/ui/layout/menuBar/useMovingPictureDialog';
@@ -1163,18 +1164,10 @@ export function MenuBar() {
    * parameter gets the headless run. The zero-argument shape is what the menu,
    * the palette, and every other `run-editor-command` call still take.
    */
-  const colorRangeCommand = useCallback((parameters?: unknown) => {
-    // The menu primitive hands `onSelect` a DOM Event and the command palette
-    // calls `run()` with nothing, so an argument alone proves nothing. Only the
-    // frozen, prototype-less record minted by `parseEditorCommandParameters`
-    // takes the headless path; everything else opens the dialog, as today.
-    if (!isEditorCommandParameters(parameters)) {
-      openColorRangeDialog();
-      return undefined;
-    }
-
-    return runColorRangeWithParameters(parameters);
-  }, [openColorRangeDialog, runColorRangeWithParameters]);
+  const colorRangeCommand = useMemo(
+    () => commandWithValues(() => { openColorRangeDialog(); }, runColorRangeWithParameters),
+    [openColorRangeDialog, runColorRangeWithParameters],
+  );
 
   const openSelectionAdjustDialog = useCallback((kind: SelectionAdjustKind) => {
     actions?.openSelectionRefinement(kind);
@@ -1793,10 +1786,11 @@ export function MenuBar() {
             children: [
               { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
               { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
+              { commandId: 'editor.edit.check-last-removal', label: 'Check Last Removal', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: () => import('@/ui/canvas/pixelOps/lastRemoval').then(({ checkLastRemoval }) => checkLastRemoval(actions?.showToast)) },
               { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
               { label: '-' },
               { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : undefined, onSelect: menuRepairCommand(actions, 'specks', openFindSpecks) },
-              { commandId: 'editor.edit.move-a-thing', label: 'Move a Thing…', managesFocusOnClose: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: () => document && openMoveThing(document.id) },
+              { commandId: 'editor.edit.move-a-thing', label: 'Move a Thing…', managesFocusOnClose: true, requiresInput: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: lookCommand('move-thing', actions, () => { if (document) openMoveThing(document.id); }) },
               { commandId: 'editor.edit.hide-private-details', label: 'Hide Private Details…', sideEffect: 'reversible-edit', opensDialog: true, disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: menuRepairCommand(actions, 'private', openHidePrivateDetails) },
               { label: 'Change Words in Photo…', opensDialog: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: changeWordsCommand(actions) },
               { commandId: 'editor.edit.combine-group-photos', label: 'Combine Group Photos…', opensDialog: true, onSelect: openCombineGroupPhotos },
@@ -2179,13 +2173,13 @@ export function MenuBar() {
         ...command,
         ...(command.id === 'editor.edit.undo' ? { title: documentUndoLabel ? 'Undo ' + documentUndoLabel : 'Undo' } : {}),
         ...(canUndo || !command.enabled ? {} : { enabled: false, disabledReason: 'Nothing to undo' }),
-        run: () => { if (!openTextEditRefusesUndo()) undo('press'); },
+        run: () => useEditorStore.getState().stepHistoryForAutomation('undo', () => !openTextEditRefusesUndo()),
       };
       if (command.id === 'editor.edit.redo' || command.id === 'editor.edit.step-forward') return {
         ...command,
         ...(command.id === 'editor.edit.redo' ? { title: documentRedoLabel ? 'Redo ' + documentRedoLabel : 'Redo' } : {}),
         ...(canRedo || !command.enabled ? {} : { enabled: false, disabledReason: 'Nothing to redo' }),
-        run: () => { if (!openTextEditRefusesUndo()) redo('press'); },
+        run: () => useEditorStore.getState().stepHistoryForAutomation('redo', () => !openTextEditRefusesUndo()),
       };
       // Automation awaits the whole selection in one call; only manual entry points offer a choice.
       // A program says from which photo to which, so nothing has to be copied first.
@@ -2193,7 +2187,7 @@ export function MenuBar() {
       if (command.id === 'editor.select.subject') return { ...command, run: subjectCommand(actions) };
       return command;
     }),
-    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hasDocument, hubScopedPaletteCommands, redo, undo],
+    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hasDocument, hubScopedPaletteCommands],
   );
 
   // MAGIC2 N1 — the newest change, read off History (the top entry, only while

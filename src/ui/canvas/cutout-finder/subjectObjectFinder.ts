@@ -20,7 +20,7 @@ export interface SubjectObjectFinderPorts {
   ) => Promise<SubjectBackgroundCutoutResult | null>;
   readonly isModelAllowed?: () => boolean;
   readonly isModelOnDevice?: () => Promise<boolean>;
-  readonly segmentObject?: (source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal: AbortSignal) => Promise<SalientObjectProbability>;
+  readonly segmentObject?: (source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal: AbortSignal, storedOnly?: boolean) => Promise<SalientObjectProbability>;
 }
 
 /** True only when this browser's model cache holds the pinned 176 MB object model. Never fetches. */
@@ -86,15 +86,18 @@ async function runQuickCutout(
 async function defaultSegmentObject(
   source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
   signal: AbortSignal,
+  storedOnly = false,
 ): Promise<SalientObjectProbability> {
   const { pageObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient');
-  return pageObjectSegmentation().model(signal).segmentObject(source);
+  return pageObjectSegmentation().model(signal, storedOnly).segmentObject(source);
 }
 
 /**
  * Shared cut-out computation for Ask, Select Subject, Replace Background, Cut Out and layer cut-outs:
  * - For background warming / starter thumbnails (`options.quickOnly`), runs ONLY the quick cutout and never checks
  *   consent, starts a download, or runs the 176 MB object model (ADR 0319).
+ * - While a photo is prepared before anybody asks (`options.storedOnly`), consults the object model from this device's
+ *   store alone, and fails where that cannot answer.
  * - For explicit person-started cut-outs, when the on-device object model is already stored or explicitly allowed by
  *   the person, asks it in parallel and offloads mask stripping, upsampling, choosing and ring cleanup to
  *   `subjectCutout.worker`. Without the model and without a recorded yes, nothing touches the network or object worker.
@@ -128,9 +131,10 @@ export async function computeSubjectCutoutWithFinder(
   let finderUnavailable = false;
   const runFinder = async (): Promise<SalientObjectProbability | null> => {
     try {
-      return await (ports.segmentObject ?? defaultSegmentObject)({ width: source.width, height: source.height, rgba }, signal);
+      return await (ports.segmentObject ?? defaultSegmentObject)({ width: source.width, height: source.height, rgba }, signal, options?.storedOnly);
     } catch (error) {
-      if (signal.aborted) throw error;
+      // Prepared for later, an answer without the finder would be a poorer one than the press gives.
+      if (signal.aborted || options?.storedOnly) throw error;
       if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) finderUnavailable = true;
       return null;
     }
