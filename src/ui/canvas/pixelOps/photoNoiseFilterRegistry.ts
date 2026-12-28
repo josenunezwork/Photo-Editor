@@ -1,4 +1,4 @@
-import { photoNoiseWindow } from '@/lib/photoNoise';
+import { decodeNoiseProfile, encodeNoiseProfile, isGrainyPhoto, measurePhotoNoise, photoNoiseWindow } from '@/lib/photoNoise';
 import { photoDenoise } from '@/lib/pixelOps/photoDenoise';
 import {
   blitRgba,
@@ -10,7 +10,7 @@ import {
 } from '@/lib/pixelOps/photoJpegRepair';
 import { numberParam } from './wholeLayerFilterParamReaders';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
-import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
+import { BM3D_LOUPE_HALO_PX, PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 
 const finiteOrigin = (p: Readonly<Record<string, boolean | number | string>>, k: string): number =>
   typeof p[k] === 'number' && Number.isInteger(p[k]) && (p[k] as number) >= 0 ? (p[k] as number) : 0;
@@ -38,18 +38,26 @@ export const PHOTO_NOISE_FILTER: WholeLayerFilterSpec = {
     // In Ask's JPEG-artifact repair mode, lightly saved photos (strength < 0.95) skip post-deblock
     // whole-photo noise reduction so pixels outside the squares change by at most two levels.
     if (jpegMode && (!plan || plan.strength < 0.95)) return source;
-    const noise = typeof p.noise === 'string' ? p.noise : undefined;
-    const { patchRadius, searchRadius } = p.grainWindow === 1 && noise ? photoNoiseWindow(noise)
+    const rawNoise = typeof p.noise === 'string' ? p.noise : undefined;
+    const profile = (rawNoise ? decodeNoiseProfile(rawNoise) : null) ?? measurePhotoNoise(img);
+    const noise = rawNoise ?? encodeNoiseProfile(profile);
+    const grainy = isGrainyPhoto(profile);
+    const { patchRadius, searchRadius } = grainy || p.grainWindow === 1
+      ? photoNoiseWindow(noise)
       : { patchRadius: numberParam(p, 'patchRadius'), searchRadius: numberParam(p, 'searchRadius') };
     if (jpegMode && plan?.regions) {
       const rois = plan.regions.filter(r => r.strength >= 0.95);
-      const halo = 2 * (Math.max(1, Math.floor(patchRadius)) + Math.max(1, Math.floor(searchRadius)));
+      const halo = Math.max(
+        2 * (Math.max(1, Math.floor(patchRadius)) + Math.max(1, Math.floor(searchRadius))),
+        grainy ? BM3D_LOUPE_HALO_PX : 0,
+      );
       let data: Uint8ClampedArray | null = null;
       for (const { roi } of rois) {
         const ix0 = Math.max(0, roi.x0 - ox); const iy0 = Math.max(0, roi.y0 - oy);
         const ix1 = Math.min(source.width, roi.x1 - ox); const iy1 = Math.min(source.height, roi.y1 - oy);
         if (ix1 <= ix0 || iy1 <= iy0) continue;
-        const wx0 = Math.max(0, ix0 - halo); const wy0 = Math.max(0, iy0 - halo);
+        const rawX0 = Math.max(0, ix0 - halo); const rawY0 = Math.max(0, iy0 - halo);
+        const wx0 = grainy ? rawX0 & ~1 : rawX0; const wy0 = grainy ? rawY0 & ~1 : rawY0;
         const sub = sliceRgba(source, wx0, wy0, Math.min(source.width, ix1 + halo) - wx0, Math.min(source.height, iy1 + halo) - wy0);
         const denoised = photoDenoise(sub, { patchRadius, searchRadius, strength, noise });
         data ??= new Uint8ClampedArray(source.data);

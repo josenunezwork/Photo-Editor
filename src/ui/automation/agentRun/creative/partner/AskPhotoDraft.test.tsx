@@ -92,6 +92,48 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
   });
 
+  it('re-captures the before picture when the graphics bridge returns after context loss on the same photo', async () => {
+    skippableClock();
+    let generation = 1;
+    const captureBefore = vi.fn(async () => {
+      const capturedGeneration = generation;
+      return beforeImage(true) && { ...beforeImage(true), isCurrent: () => capturedGeneration === generation };
+    });
+    const photo = ports({ captureBefore });
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    act(() => useEditorStore.setState({ resourceBridge: {} as never }));
+    try {
+      render(<AskExperience {...props(checked, { photo })} />);
+      await waitFor(() => expect(captureBefore).toHaveBeenCalledTimes(1));
+      const beforeButton = () => within(bar()!).getByRole('button', { name: ASK_COPY.before });
+      expect(off(beforeButton())).toBe(false);
+
+      // Context lost: the old before picture is no longer current, and no capture is scheduled during loss.
+      generation = 2;
+      act(() => useEditorStore.setState({ resourceBridge: null }));
+      expect(off(beforeButton())).toBe(true);
+      await act(async () => { await passTime(400); });
+      expect(captureBefore).toHaveBeenCalledTimes(1);
+
+      // Context restored on the same document: before image re-captures and Before works again.
+      act(() => useEditorStore.setState({ resourceBridge: {} as never }));
+      await waitFor(() => expect(captureBefore).toHaveBeenCalledTimes(2));
+      expect(off(beforeButton())).toBe(false);
+    } finally {
+      act(() => useEditorStore.setState({ resourceBridge: null }));
+    }
+  });
+
+  it('shows a calm waiting state instead of Open a photo first while the display is interrupted, and blocks sending', () => {
+    const onInput = vi.fn();
+    const unavailable = creativeAssignmentViewFixtureV1({ sourceStatus: 'unavailable', refusal: null, displayedFrame: null, publicationReview: null });
+    render(<AskExperience {...props(unavailable, { onInput, displayInterrupted: true, draft: { text: 'Make it brighter', context: null } })} />);
+    expect(screen.queryByText(ASK_COPY.noSource)).toBeNull();
+    expect(screen.getByText(ASK_COPY.waitingForDisplay)).not.toBeNull();
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    expect(onInput).not.toHaveBeenCalled();
+  });
+
   it('keeps Keep disabled in a quiet checking state, in the same place, until the check finishes', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const checking: CreativeAssignmentViewV1 = { ...checked, execution: 'evaluating', publicationReview: null,

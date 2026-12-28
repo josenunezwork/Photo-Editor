@@ -166,7 +166,7 @@ export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { void preloadAskOpenSurfaces(); }, []);
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine: sendToEngineNow, onOpenEngine: openEngineNow, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
-    progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, findingProduct = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
+    progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, displayInterrupted = false, findingProduct = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, engineDiscard, enginePicture = null, photo, keptUndo = null } = props;
   // A person's press that sends to the engine at once waits for a click mark as the box's Send does (`holdPick`).
   const onSendToEngine = sendToEngineNow && ((words: string) => { if (!holdPick(words)) sendToEngineNow(words); });
@@ -330,13 +330,13 @@ export function AskExperience(props: AskExperienceProps) {
   const sourceMismatch = !setReviewOpen && draft.text.trim().length > 0 && !inputContextMatches;
   // Ask's own Undo or Keep again changed the photo and the host's read of it is in flight: never "The photo changed".
   const ownPhotoChange = (keptUndo?.restoring === true || keptUndo?.redone === true && keptUndo.readingOwnChange === true) && view.sourceStatus === 'changed';
-  const unsafe = !setReviewOpen && ((!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch || (!taskWorkspaceActive && keptUndo?.restoring === true));
+  const unsafe = !setReviewOpen && (displayInterrupted || (!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch || (!taskWorkspaceActive && keptUndo?.restoring === true));
   const projectReview = props.canReviewProject && parsePhotoTriageRequest(draft.text) !== null;
   // Project questions route before project exports, so a triage question never becomes an export plan.
-  const projectRequestReady = !projectReview && props.projectRequest?.matches(draft.text) === true, takeBackWhileChanged = !setReviewOpen && !taskWorkspaceActive && Boolean(view.source) && view.sourceStatus === 'changed' && view.publication !== 'committing' && view.publication !== 'uncertain' && keptUndo?.restoring !== true && !checkingPhoto && isWayBack(draft.text);
+  const projectRequestReady = !projectReview && props.projectRequest?.matches(draft.text) === true, takeBackWhileChanged = !setReviewOpen && !taskWorkspaceActive && !displayInterrupted && Boolean(view.source) && view.sourceStatus === 'changed' && view.publication !== 'committing' && view.publication !== 'uncertain' && keptUndo?.restoring !== true && !checkingPhoto && isWayBack(draft.text);
   const readsPhoto = (checkingPhoto && !unboundAdmission || view.publication === 'committing' && isWayBack(draft.text)) && !setReviewOpen && !taskWorkspaceActive; // It takes no words then: a send is held and goes out after it. A way back waits for the Keep under way: it is a step of its own.
   const canSubmit = projectReview || projectRequestReady || takeBackWhileChanged || (setReviewOpen || ((Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission) && !unsafe && !readsPhoto)) && draft.text.trim().length > 0;
-  const disabledReason = projectReview || setReviewOpen || takeBackWhileChanged ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? (checkingPhoto ? ASK_COPY.checkingPhoto : ASK_COPY.noSource)
+  const disabledReason = projectReview || setReviewOpen || takeBackWhileChanged ? null : displayInterrupted ? ASK_COPY.waitingForDisplay : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? (checkingPhoto ? ASK_COPY.checkingPhoto : ASK_COPY.noSource)
     : view.sourceStatus === 'changed' ? (ownPhotoChange ? ASK_COPY.checkingPhoto : ASK_COPY.sourceChanged) : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
     : !taskWorkspaceActive && keptUndo?.restoring === true ? ASK_COPY.checkingPhoto : !availability.enabled ? askRefusalLine(view, availability.reason) : sourceMismatch ? ASK_COPY.staleDraft : null;
   const currentDraft = view.currentDraft;
@@ -1403,13 +1403,13 @@ export function AskExperience(props: AskExperienceProps) {
   // The adapter shows the draft from the same answer: no frame means the draft is already cropped.
   const draftCrop = draftOnPhoto && view.currentDraft ? creativeAssignmentDraftCropFrameV1(view.currentDraft.graph) : null;
   const draftStraightenOp = view.currentDraft?.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
-  const draftStraightenAngle = draftStraightenOp?.kind === 'straighten' ? draftStraightenOp.angleMillidegrees : 0;
+  const [draftStraightenAngle, draftStraightenTip] = draftStraightenOp?.kind === 'straighten' ? [draftStraightenOp.angleMillidegrees, draftStraightenOp.tipMillidegrees ?? 0] : [0, 0];
   const spotlight = !showProgressive && view.presentation === 'exact-draft' && displayedFrame?.quality === 'exact'
     && displayedFrame.branchId === currentDraft?.branchId && displayedFrame.graphDigest === currentDraft.graphDigest
-    && photo?.captureSpotlight && !draftCrop && !draftStraightenAngle && !orderedCreativeAssignmentFrameV1(currentDraft.graph)
+    && photo?.captureSpotlight && !draftCrop && !draftStraightenAngle && !draftStraightenTip && !orderedCreativeAssignmentFrameV1(currentDraft.graph)
     && (currentDraft.graph.protection || currentDraft.graph.operations.some(op => op.kind === 'mark-removal' || op.scope.kind === 'region'))
     ? { frameId: displayedFrame.frameId, capture: photo.captureSpotlight } : undefined;
-  const pureStraightenDraft = draftStraightenOp?.kind === 'straighten' && draftStraightenAngle !== 0 && view.currentDraft?.graph.operations.length === 1;
+  const pureStraightenDraft = draftStraightenOp?.kind === 'straighten' && (draftStraightenAngle !== 0 || draftStraightenTip !== 0) && view.currentDraft?.graph.operations.length === 1;
   // Try Again resends a discarded turn's words only where the failure retry would: never Keep, project or review words.
   const discardedTurn = !setReviewOpen && !taskWorkspaceActive && latestMessage?.discarded === true && view.currentDraft === null && viewSettled
     && latestWords.trim().length > 0 && !isAskKeepConfirmation(latestWords) && props.projectRequest?.matches(latestWords) !== true
@@ -1488,7 +1488,7 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence the composer's reason carries, so the column printed "Open or create a document to
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
-  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? (projectSetWords && setJobSize > 1 ? ASK_COPY.readyToAdmitSet : ASK_COPY.readyToAdmit))) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : findingProduct && view.execution === 'interpreting' ? ASK_COPY.findingProduct : askStageCopy(view);
+  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : displayInterrupted ? ASK_COPY.waitingForDisplay : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? (projectSetWords && setJobSize > 1 ? ASK_COPY.readyToAdmitSet : ASK_COPY.readyToAdmit))) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : findingProduct && view.execution === 'interpreting' ? ASK_COPY.findingProduct : askStageCopy(view);
   const quietStage = setReviewOpen || nativeSpotRequest || nativeCableRequest || stageLine === ASK_COPY.checkingPhoto || stageLine === ASK_COPY.fullSizeDraft || stageLine === ASK_COPY.draftPreview
     || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit || stageLine === ASK_COPY.readyToAdmitSet
     // A partial draft on the photo: its card and the bar say what is wanted; "Your choice is needed below" over it said nothing more.
@@ -1874,7 +1874,7 @@ export function AskExperience(props: AskExperienceProps) {
     shareDocumentShortcuts={!taskWorkspaceActive && !liveDraftActive && !showProgressive && !setReviewOpen}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
-      canAdmitCurrentPhoto={canAdmitCurrentPhoto || checkingPhoto}
+      canAdmitCurrentPhoto={canAdmitCurrentPhoto || checkingPhoto || displayInterrupted}
       projectScopeLabel={props.projectScopeLabel}
       simplifiedEmpty={simplifiedEmpty}
       hideEditorPanels={props.hideEditorPanels}
@@ -1882,10 +1882,10 @@ export function AskExperience(props: AskExperienceProps) {
       engineChip={slots?.engineStatus && !taskWorkspaceActive ? <AskEngineChip onOpenEngineOptions={onOpenEngineDoor ?? openEngineOptions} /> : null}
       titleId={`${id}-title`} />}
     body={<>
-      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} ${hasRequests && (bannerShown(statusShown && !questionInConversation && failureOutcome === null) || !subjectBackgroundFailure && !simplifiedEmpty && !quietStage && workingLine === null && outcomeLine === null || showProgressive && !draftOnPhoto) ? 'border-b border-border pb-2' : ''}`}>
+      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown && !displayInterrupted ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} ${hasRequests && (bannerShown(statusShown && !questionInConversation && failureOutcome === null) || !subjectBackgroundFailure && !simplifiedEmpty && !quietStage && workingLine === null && outcomeLine === null || showProgressive && !draftOnPhoto) ? 'border-b border-border pb-2' : ''}`}>
         {/* MAGIC1 A1: a routine stage (a draft showing, checking, checked, ready) is said by the photo and the bar, so the
             line leaves the view; it stays for assistive technology and for the composer's reason. */}
-        <p id={stageId} className={subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage || workingLine !== null || stoppedOutcome !== null ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
+        <p id={stageId} className={displayInterrupted ? 'text-[12px] leading-5 text-secondary' : subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage || workingLine !== null || stoppedOutcome !== null ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
         {showProgressive && !draftOnPhoto ? <p data-ask-draft-label="true" className="w-fit rounded bg-panel-raised px-2 py-0.5 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
@@ -1903,7 +1903,7 @@ export function AskExperience(props: AskExperienceProps) {
           pinned={hasRequests} label={projectSetLabel} sendable={starterSendable} onChoose={chooseStarter}
           onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} imageRouteAvailable={props.imageRouteAvailable === true} onLeave={onClose} /></Suspense> : null}
         {!view.source && canAdmitProjectSet && !setReviewOpen && !jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
-        {!view.source && !unboundAdmission && !checkingPhoto ? <AskOpenPhotoTarget onOpenPhoto={onOpenPhoto}
+        {!view.source && !unboundAdmission && !checkingPhoto && !displayInterrupted ? <AskOpenPhotoTarget onOpenPhoto={onOpenPhoto}
           onCreateDocument={onCreateDocument} onTrySample={onTrySample} waitingWords={Boolean(draft.text)} /> : null}
         {!setReviewOpen && view.sourceStatus === 'changed' && !ownPhotoChange && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
@@ -2071,12 +2071,12 @@ export function AskExperience(props: AskExperienceProps) {
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
           : pureStraightenDraft
-            ? <Suspense fallback={null}><AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} /></Suspense>
+            ? <Suspense fallback={null}><AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} tipMillidegrees={draftStraightenTip} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} /></Suspense>
             : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
         discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef} seamLoupeRef={seamLoupeRef} shareRedoShortcut={canShareRedoShortcut}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} spotlight={spotlight} /> : null}
-      {draftCrop ? <Suspense fallback={null}><AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
+      {draftCrop ? <Suspense fallback={null}><AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle} tipMillidegrees={draftStraightenTip}
         disabled={keepControl.pending || view.publication === 'committing' || view.execution !== 'idle'}
         holding={holding} onReposition={photo?.onRepositionCrop} /></Suspense> : null}
       {hadDraft.current || photo && presentation === 'column' && !taskWorkspaceActive ? <Suspense fallback={null}><AskBeforePreview

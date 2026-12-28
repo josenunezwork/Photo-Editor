@@ -1,4 +1,5 @@
 import { cloneParamValue, splitOpVersionedParams, stableParamHash } from '@/engine/ops/registry';
+import { BLOOD_BLOTCHES_PARAM } from '@/engine/ops/smoothSkin';
 import { startSpecs, type PhotoSize } from '@/lib/effect/patternSize';
 import { isSeedLocked } from '@/lib/effect/seedLock';
 import {
@@ -106,8 +107,11 @@ function effectResetParams(node: AdjustmentNode, photo: PhotoSize): AdjustmentNo
     params[spec.name] = spec.name === 'seed' && isSeedLocked(node.id) && typeof node.params.seed === 'number'
       ? node.params.seed : cloneParamValue(spec.defaultValue);
   }
-  // Reset returns the settings, not an older rule: hidden versioned settings (edge-safe Sharpen) stay.
+  // Reset returns the settings, not an older rule or per-photo fitted map: hidden versioned settings and detected blotches stay.
   Object.assign(params, splitOpVersionedParams(node.type, node.params).versioned);
+  if (node.type === 'smooth-skin' && BLOOD_BLOTCHES_PARAM in node.params) {
+    params[BLOOD_BLOTCHES_PARAM] = cloneParamValue(node.params[BLOOD_BLOTCHES_PARAM]!);
+  }
   return params;
 }
 

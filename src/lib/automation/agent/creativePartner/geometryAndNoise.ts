@@ -16,7 +16,7 @@ export {
 } from './cropOperationRect';
 
 export type CreativeAssignmentStraightenProposalV1 =
-  | Readonly<{ confident: true; angleMillidegrees: number }>
+  | Readonly<{ confident: true; angleMillidegrees: number; tipMillidegrees?: number }>
   | Readonly<{ confident: false }>;
 
 /** Each Less/More nudge on a straighten draft steps by 0.25 degrees (250 millidegrees). */
@@ -456,6 +456,16 @@ export function readStraightenIntentV1(wording: string): StraightenIntentV1 | nu
   if (/^(?:straighten(?: (?:it|this|that|the (?:photo|image|picture|horizon|lines)))?|level(?: (?:it|this|that|the (?:photo|image|picture|horizon)))?|fix (?:the )?(?:horizon|tilt)|make (?:it|the (?:photo|image|horizon)) (?:straight|level)|(?:(?:it(?:'s| is)|the (?:photo|image|horizon) is) )?(?:crooked|tilted)(?: horizon)?)$/u.test(text)) {
     return { kind: 'auto' };
   }
+  // Leaning walls, buildings, verticals, and perspective wording all use the same turn-and-tip auto-level.
+  if (
+    /^(?:fix|correct|straighten|adjust|undo|reduce) (?:(?:the|this|that|vertical|camera|wide[- ]angle) )*(?:perspective|keyston(?:e|ing))(?: distortion)?$/u.test(text)
+    || /^(?:straighten|align|level) (?:(?:the|this|that|these|those|my) )?(?:(?:vertical|falling|leaning|tilted|slanted|crooked) )?(?:lines|edges|walls?|buildings?|houses?|towers?|pillars?|columns?|doorways?|verticals)(?: (?:up|out))?$/u.test(text)
+    || /^(?:fix|correct) (?:(?:the|this|that|these|those|my) )?(?:(?:vertical|falling|leaning|tilted|slanted|crooked) (?:lines|edges|walls?|buildings?|houses?|towers?|pillars?|columns?|doorways?|verticals)|verticals)$/u.test(text)
+    || /^(?:make|set|stand) (?:(?:the|this|that|these|those|my) )?(?:(?:vertical|falling|leaning|tilted|slanted|crooked) )?(?:lines|edges|walls?|buildings?|houses?|towers?|pillars?|columns?|doorways?|verticals) (?:stand )?(?:straight|upright|vertical|plumb|level)$/u.test(text)
+    || /^(?:(?:the|this|that|these|those|my) )?(?:(?:vertical|falling) )?(?:lines|walls?|buildings?|houses?|towers?|pillars?|columns?|doorways?|verticals) (?:(?:is|are|looks?|seems?) (?:(?:a (?:bit|little|touch|tad)|slightly|kinda|kind of|sort of|so|really|very|pretty|quite|too) )?(?:leaning|tilted|slanted|crooked|skewed|falling(?: in| inward| back| backwards?)?|not straight|not upright|not vertical)|(?:leans?|slants?|tilts?))(?: (?:a (?:bit|little|touch|tad)|slightly|in|inward|outward|back|backwards?|to the (?:left|right)))*$/u.test(text)
+  ) {
+    return { kind: 'auto' };
+  }
   return null;
 }
 
@@ -565,7 +575,7 @@ export function formatStraightenDegreesV1(angleMillidegrees: number): string {
 export function orderedCreativeAssignmentFrameV1(graph: CreativeAssignmentGraphV1): boolean {
   return graph.operationOrder === 'request'
     && graph.operations.some(op => op.kind === 'crop' && (op.leftPixels || op.topPixels || op.rightPixels || op.bottomPixels || op.outputHeightPixels)
-      || op.kind === 'straighten' && op.angleMillidegrees !== 0)
+      || op.kind === 'straighten' && (op.angleMillidegrees !== 0 || (op.tipMillidegrees ?? 0) !== 0))
     && graph.operations.some(op => op.kind !== 'crop' && op.kind !== 'straighten');
 }
 

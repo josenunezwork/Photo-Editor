@@ -56,6 +56,51 @@ function blockSteps(values: Float64Array): readonly [number, number] {
 interface BlockReading { readonly variance: number; readonly across: number; readonly down: number }
 
 /**
+ * Pure-luma interquartile lag-1/lag-3 residual correlation check for photo-wide blurred 2D coarse weave (4:2:0-safe).
+ * Called only when midtone luma reads above `GRAINY`, so clean and light-grain photos pay zero cost.
+ */
+function hasBlurredWeave(image: RgbaImage, across: number, down: number, step: number): boolean {
+  const { width, data } = image;
+  const y = new Float64Array(BLOCK_PIXELS), res = new Float64Array(BLOCK_PIXELS);
+  const varied: { readonly normVar: number; readonly r1: number; readonly r3: number }[] = [];
+  for (let by = 0; by < down; by += step) {
+    blocks: for (let bx = 0; bx < across; bx += step) {
+      let sum = 0, squares = 0, sx = 0, sy = 0;
+      for (let i = 0; i < BLOCK_PIXELS; i += 1) {
+        const p = ((by * BLOCK + (i >> 3)) * width + bx * BLOCK + (i & 7)) * 4;
+        if (data[p + 3] === 0) continue blocks;
+        const v = data[p]! + 2 * data[p + 1]! + data[p + 2]!;
+        y[i] = v; sum += v; squares += v * v; sx += v * ((i & 7) - 3.5); sy += v * ((i >> 3) - 3.5);
+      }
+      const mean = sum / BLOCK_PIXELS, knot = Math.round(mean / KNOT_STEP);
+      if (knot === 0 || knot === NOISE_KNOTS - 1) continue;
+      const variance = Math.max(0, squares - (sum * sum) / BLOCK_PIXELS - (sx * sx + sy * sy) / 336) / BLOCK_FREEDOM;
+      if (variance <= ROUNDING_LUMA / 2) continue;
+      const gx = sx / 336, gy = sy / 336;
+      for (let i = 0; i < BLOCK_PIXELS; i += 1) res[i] = y[i]! - (mean + gx * ((i & 7) - 3.5) + gy * ((i >> 3) - 3.5));
+      let c1 = 0, c3 = 0;
+      for (let r = 0; r < BLOCK; r += 1) {
+        for (let c = 0; c < BLOCK; c += 1) {
+          const a = res[r * BLOCK + c]!;
+          if (c < 7) c1 += a * res[r * BLOCK + c + 1]!;
+          if (r < 7) c1 += a * res[(r + 1) * BLOCK + c]!;
+          if (c < 5) c3 += a * res[r * BLOCK + c + 3]!;
+          if (r < 5) c3 += a * res[(r + 3) * BLOCK + c]!;
+        }
+      }
+      const norm = variance * (BLOCK_FREEDOM / BLOCK_PIXELS);
+      varied.push({ normVar: variance / noiseShape(knot), r1: c1 / (112 * norm), r3: c3 / (80 * norm) });
+    }
+  }
+  if (varied.length < MIN_BLOCKS) return false;
+  varied.sort((a, b) => a.normVar - b.normVar);
+  const mid = varied.slice(Math.floor(varied.length * 0.25), Math.max(MIN_BLOCKS, Math.floor(varied.length * 0.75)));
+  const meanR1 = mid.reduce((s, b) => s + b.r1, 0) / mid.length;
+  const meanR3 = mid.reduce((s, b) => s + b.r3, 0) / mid.length;
+  return meanR1 > 0.50 && meanR3 < -0.16;
+}
+
+/**
  * Noise variance of a group of blocks, from its flattest ones. Noise steps equally across and down; wood grain, ribs and
  * brushed metal do not, so a lopsided group is read at the level of its calmer direction.
  */
@@ -130,7 +175,11 @@ export function measurePhotoNoise(image: RgbaImage): NoiseProfile {
     return fillKnots(bins.map(list => (list.length >= MIN_BLOCKS ? groupLevel(list) : null)), overall)
       .map((value, knot) => Math.max(0, Math.min(value, overall * noiseShape(knot) * KNOT_HEADROOM) - rounding));
   };
-  profile.set(read(luma, ROUNDING_LUMA), 0);
+  const lumaKnots = read(luma, ROUNDING_LUMA);
+  if (lumaKnots[(NOISE_KNOTS - 1) / 2]! > GRAINY && hasBlurredWeave(image, across, down, step)) {
+    for (let k = 0; k < lumaKnots.length; k += 1) lumaKnots[k] = lumaKnots[k]! * 0.15;
+  }
+  profile.set(lumaKnots, 0);
   profile.set(read(chroma, ROUNDING_CHROMA), NOISE_KNOTS);
   return profile;
 }
@@ -138,7 +187,7 @@ export function measurePhotoNoise(image: RgbaImage): NoiseProfile {
 /** Tone noise in the middle tones, as a variance of Y, from which grain is plain to see: about three and a half steps of 255. */
 const GRAINY = 14 ** 2;
 /** Whether a photo is so grainy that a small patch cannot tell weave from noise any more. Fine texture alone stays below. */
-const isGrainyPhoto = (profile: NoiseProfile): boolean => profile[(NOISE_KNOTS - 1) / 2]! > GRAINY;
+export const isGrainyPhoto = (profile: NoiseProfile): boolean => profile[(NOISE_KNOTS - 1) / 2]! > GRAINY;
 
 /** How wide noise reduction looks around: in strong grain a larger patch still tells weave from noise, and a wider search finds enough of its like. */
 export function photoNoiseWindow(noise: string): Readonly<{ patchRadius: number; searchRadius: number }> {

@@ -137,19 +137,25 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
 
   const mp4Supported = useMp4Support(mp4TargetDims, () => setFormat('gif'));
 
+  const resourceBridge = useEditorStore((state) => state.resourceBridge);
+  const capturedKeyRef = useRef<{ readonly doc: typeof doc; readonly undoStack: typeof undoStack } | null>(null);
   // Capture ONLY the initial preview sources on open (`after`, plus `before` only if eligible — never `stages` upfront).
   useEffect(() => {
-    if (!doc) return undefined;
+    const sameSource = capturedKeyRef.current?.doc === doc && capturedKeyRef.current?.undoStack === undoStack;
+    if (!sameSource) {
+      capturedKeyRef.current = null;
+      highResCacheRef.current = null;
+      kindInitializedRef.current = false;
+      setSources(null);
+      setLoadError(null);
+    }
+    if (!doc || !resourceBridge || sameSource) return undefined;
     const controller = new AbortController();
-    highResCacheRef.current = null;
-    kindInitializedRef.current = false;
-    setSources(null);
-    setLoadError(null);
     const initialHasBefore = canCompareBeforeAfter(doc);
     void (async () => {
       for (let attempt = 0; attempt < LOAD_RETRIES && !controller.signal.aborted; attempt += 1) {
         const compositor = shopReadyPort()?.renderer();
-        if (compositor) {
+        if (compositor && !compositor.isContextLost() && useEditorStore.getState().resourceBridge) {
           const captured = await captureMovingPictureSources({
             compositor,
             document: doc,
@@ -161,9 +167,10 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
           }).catch(() => null);
           if (controller.signal.aborted) return;
           if (captured) {
+            capturedKeyRef.current = { doc, undoStack };
             setSources(captured);
-            setFocus(captured.autoFocus);
             if (!kindInitializedRef.current) {
+              setFocus(captured.autoFocus);
               setKind(captured.hasBefore ? 'before-after' : 'slow-zoom');
               kindInitializedRef.current = true;
             }
@@ -175,17 +182,17 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
       if (!controller.signal.aborted) setLoadError(COPY.loadFailed);
     })();
     return () => { controller.abort(); };
-  }, [doc, undoStack]);
+  }, [doc, resourceBridge, undoStack]);
 
   // Lazily capture preview `stages` (or `before`) only when the person switches to a movement that needs them.
   const needsLazyPreviewBefore = sources !== null && kind === 'before-after' && sources.hasBefore && sources.before === null;
   const needsLazyPreviewStages = sources !== null && kind === 'built-up' && sources.hasBuiltUp && sources.stages.length < 2;
 
   useEffect(() => {
-    if (!doc || !sources || (!needsLazyPreviewBefore && !needsLazyPreviewStages)) return undefined;
+    if (!doc || !sources || !resourceBridge || (!needsLazyPreviewBefore && !needsLazyPreviewStages)) return undefined;
     const controller = new AbortController();
     const compositor = shopReadyPort()?.renderer();
-    if (!compositor) return undefined;
+    if (!compositor || compositor.isContextLost()) return undefined;
     void captureMovingPictureSources({
       compositor,
       document: doc,
@@ -201,7 +208,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
       }
     }).catch(() => undefined);
     return () => { controller.abort(); };
-  }, [doc, needsLazyPreviewBefore, needsLazyPreviewStages, sources, undoStack]);
+  }, [doc, needsLazyPreviewBefore, needsLazyPreviewStages, resourceBridge, sources, undoStack]);
 
   const previewReady = sources !== null && !needsLazyPreviewBefore && !needsLazyPreviewStages;
   const effectiveFormat: MovingPictureFormat = mp4Supported === false ? 'gif' : format;
@@ -250,7 +257,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     if (highResCacheRef.current && satisfies(highResCacheRef.current)) return highResCacheRef.current;
 
     const compositor = shopReadyPort()?.renderer();
-    if (!compositor) return sources;
+    if (!compositor || compositor.isContextLost() || !useEditorStore.getState().resourceBridge) return sources;
 
     const reusableExisting = highResCacheRef.current && highResCacheRef.current.sourceLongEdge >= needed - 2
       ? highResCacheRef.current

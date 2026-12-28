@@ -50,6 +50,9 @@ export function useAskBeforeImage(capture: AskPhotoPorts['captureBefore'] | null
   const document = useDocumentExceptEffectPreview();
   const viewport = useEditorStore(state => state.viewport);
   const canvasSize = useEditorStore(state => state.canvasSize);
+  const resourceBridge = useEditorStore(state => state.resourceBridge);
+  const seenBridgeRef = useRef(resourceBridge !== null);
+  if (resourceBridge !== null) seenBridgeRef.current = true;
   // The held document does not change during a slider drag, so a pending read would capture the live mid-drag photo;
   // skip while a draft is open and read again when it settles (Escape restores the same document object).
   const drafting = useEditorStore(state => state.effectDraft !== null);
@@ -65,13 +68,13 @@ export function useAskBeforeImage(capture: AskPhotoPorts['captureBefore'] | null
   useEffect(() => {
     // Never while Ask is working or a draft's check is running: the read renders the photo once, and a proof in flight
     // must see only its own frame. Measured: a read during the check withdrew the draft as unproven.
-    if (!capture || !document || !quiet || drafting) return undefined;
+    if (!capture || !document || !quiet || drafting || (seenBridgeRef.current && !resourceBridge)) return undefined;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void Promise.resolve(capture(controller.signal)).then(next => accept.current(next ?? null, controller.signal), () => undefined);
     }, BEFORE_REFRESH_DELAY_MS);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [capture, document, viewport, canvasSize, quiet, drafting]);
+  }, [capture, document, viewport, canvasSize, quiet, drafting, resourceBridge]);
   // Send time: the request was just recorded and nothing of it is drawn or checked yet. The read's render runs
   // synchronously inside `capture`, so it sees the committed photo before the request's first frame.
   const lastSent = useRef(sent);
@@ -79,7 +82,7 @@ export function useAskBeforeImage(capture: AskPhotoPorts['captureBefore'] | null
   useLayoutEffect(() => {
     if (sent === lastSent.current) return;
     lastSent.current = sent;
-    if (!capture || drafting) return;
+    if (!capture || drafting || (seenBridgeRef.current && !useEditorStore.getState().resourceBridge)) return;
     if (held.current && held.current.isCurrent()) return;
     sendRead.current?.abort();
     const controller = new AbortController();
@@ -212,6 +215,7 @@ export function AskBeforePreview({ capture, quiet, engaged = true, draftKey, hol
   // Re-render on view and photo changes so a picture that no longer fits is dropped at once.
   useEditorStore(state => state.viewport);
   useEditorStore(state => state.document);
+  useEditorStore(state => state.resourceBridge);
   const [episode, setEpisode] = useState<Episode | null>(null);
   const episodeRef = useRef(episode);
   episodeRef.current = episode;

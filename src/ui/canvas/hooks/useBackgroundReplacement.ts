@@ -26,7 +26,7 @@ const WHITE = '#ffffff';
 const WORKSPACE_ID = 'canvas-workspace';
 const topUndoCommand = () => useEditorStore.getState().history.undoStack.at(-1) ?? null;
 
-interface BackdropReview {
+export interface BackdropReview {
   readonly source: EditorDocument;
   readonly bridge: LayerResourceBridge;
   readonly target: PhotoMaskTarget;
@@ -41,6 +41,8 @@ interface BackdropReview {
   readonly ground: string | null;
   /** Whether no color at all can be kept: not over a ground that is locked. */
   readonly canClear: boolean;
+  /** Present when Ask routed directly into Photo… mode (with optional single open tab id). */
+  readonly photoStart?: { readonly tabId: string | null } | null;
 }
 
 interface Ports {
@@ -63,6 +65,16 @@ function mendBackdrop(backdrop: string | null): CutoutMendView['backdrop'] {
 
 /** Here from the first Replace Background on. Loaded only when a mending opens, it would let the color flash over the whole picture. */
 let mendInFrame: typeof import('@/ui/canvas/photoMask')['mendInFrame'] | null = null;
+let activeBackdropReview: BackdropReview | null = null;
+let pendingPhotoStart: { readonly tabId: string | null } | null = null;
+
+export const currentBackdropReview = (): BackdropReview | null => activeBackdropReview;
+export function requestPhotoBackdropStart(tabId: string | null = null): void { pendingPhotoStart = { tabId }; }
+function takePhotoBackdropStart(): { readonly tabId: string | null } | null {
+  const taken = pendingPhotoStart;
+  pendingPhotoStart = null;
+  return taken;
+}
 
 /** Has the screen show a cut-out that is being mended, or the photo as it is again. */
 export function showCutoutMend(review: SubjectReview | null, shownRef: MutableRefObject<CutoutMendView | null>, renderer: Compositor | null, dirtyRef: Ports['dirtyRef']): void {
@@ -82,6 +94,7 @@ export function useBackgroundReplacement({
 
   const clearBackdropReview = useCallback(() => {
     backdropPreviewRef.current = null;
+    pendingPhotoStart = null;
     setBackdropReview(null);
     dirtyRef.current = true;
   }, [backdropPreviewRef, dirtyRef]);
@@ -95,6 +108,8 @@ export function useBackgroundReplacement({
   }, [backdropReview, canvasGeneration, closeBackdropReview, document]);
 
   const choosing = backdropReview !== null;
+  activeBackdropReview = backdropReview;
+  useEffect(() => () => { activeBackdropReview = null; }, []);
   useEffect(() => {
     publishCutoutMending(choosing, 'backdrop');
     return () => publishCutoutMending(false, 'backdrop');
@@ -114,7 +129,7 @@ export function useBackgroundReplacement({
   }, [backdropPreviewRef, dirtyRef]);
 
   const reviewBackdrop = useCallback((source: EditorDocument, target: PhotoMaskTarget, selection: Selection | null,
-    { canClear = true, color = WHITE, doubt = null, ground = null, mend: mended = null }: Partial<Pick<BackdropReview, 'canClear' | 'color' | 'doubt' | 'ground' | 'mend'>> = {}) => {
+    { canClear = true, color = WHITE, doubt = null, ground = null, mend: mended = null, photoStart = null }: Partial<Pick<BackdropReview, 'canClear' | 'color' | 'doubt' | 'ground' | 'mend' | 'photoStart'>> = {}) => {
     // Returning from Mend Cut-Out with manual strokes supersedes any in-flight Download auto-rerun so hand edits are never wiped.
     if (mended?.canUndo) {
       cancelPendingFinderRef.current?.();
@@ -123,8 +138,8 @@ export function useBackgroundReplacement({
     const present = () => {
       const { document: live, resourceBridge: bridge } = useEditorStore.getState();
       if (live !== source || !bridge) return;
-      const review = { source, bridge, target, selection, doubt, mend: mended, color, ground, canClear };
-      show(review, color);
+      const review = { source, bridge, target, selection, doubt, mend: mended, color, ground, canClear, photoStart };
+      show(review, photoStart ? null : color);
       setBackdropReview(review);
     };
     // On > 4 MP photos, let one frame paint between `findPhotoMaskTarget` readback and the 24 MP backdrop texture upload.
@@ -143,12 +158,12 @@ export function useBackgroundReplacement({
     void import('@/ui/canvas/photoMask').then(({ showWithoutGround }) => showWithoutGround(backdropReview, compositorRef.current, backdropPreviewRef, asked)).then(() => { dirtyRef.current = true; }, () => undefined);
   }, [backdropPreviewRef, backdropReview, compositorRef, dirtyRef, show]);
 
-  const receive = useCallback(async (color: string | null): Promise<ReviewedSubjectReceiver> => {
+  const receive = useCallback(async (color: string | null, photoStart: { readonly tabId: string | null } | null = null): Promise<ReviewedSubjectReceiver> => {
     const { findPhotoMaskTarget, mendInFrame: inFrame } = await import('@/ui/canvas/photoMask');
     mendInFrame = inFrame;
     return (source, selection, doubt, mended) => {
       const target = findPhotoMaskTarget(source, selection, compositorRef.current, showToast);
-      if (target) reviewBackdrop(source, target, selection, { color, doubt, mend: mended });
+      if (target) reviewBackdrop(source, target, selection, { color, doubt, mend: mended, photoStart });
       return target !== null;
     };
   }, [compositorRef, reviewBackdrop, showToast]);
@@ -163,16 +178,23 @@ export function useBackgroundReplacement({
   }, [editIsActive, showToast]);
 
   const openBackgroundReplacement = useCallback(async () => {
+    // Consume photo-start intent atomically at entry so early exits or cancelled mends never leak it into later manual runs.
+    const photoStart = takePhotoBackdropStart();
     const source = photoToCut();
     if (!source) return;
     try {
-      const { findCutOutPhoto, groundUnder } = await import('@/ui/canvas/photoMask');
-      const accept = await receive(WHITE);
+      const { backdropUnder, findCutOutPhoto } = await import('@/ui/canvas/photoMask');
+      const accept = await receive(WHITE, photoStart);
       if (useEditorStore.getState().document !== source || editIsActive()) return;
       const cutOut = findCutOutPhoto(source, compositorRef.current, showToast);
       if (cutOut) {
-        const ground = groundUnder(source, cutOut.layer, compositorRef.current);
-        reviewBackdrop(source, ground && !ground.layer.locked ? { ...cutOut, ground: ground.layer } : cutOut, null, { canClear: !ground?.layer.locked, color: ground?.color ?? WHITE, ground: ground?.fills ? ground.color : null });
+        const ground = backdropUnder(source, cutOut.layer, compositorRef.current);
+        reviewBackdrop(source, ground && !ground.layer.locked ? { ...cutOut, ground: ground.layer } : cutOut, null, {
+          canClear: !ground?.layer.locked,
+          color: ground?.color ?? WHITE,
+          ground: ground?.fills ? ground.color : null,
+          photoStart,
+        });
       }
       if (cutOut !== undefined) return;
       if (source.selection?.bounds) accept(source, source.selection, null, null);

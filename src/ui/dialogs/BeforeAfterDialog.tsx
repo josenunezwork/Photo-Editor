@@ -162,18 +162,24 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
 
   const mp4Supported = useMp4Support(mp4TargetDims, () => setMotionFormat('gif'));
 
+  const resourceBridge = useEditorStore((state) => state.resourceBridge);
+  const capturedKeyRef = useRef<{ readonly doc: typeof doc; readonly undoStack: typeof undoStack } | null>(null);
   // Capture read-only Before, After, and step-by-step sources on open without touching the open photo or History.
   useEffect(() => {
-    if (!doc) return undefined;
+    const sameSource = capturedKeyRef.current?.doc === doc && capturedKeyRef.current?.undoStack === undoStack;
+    if (!sameSource) {
+      capturedKeyRef.current = null;
+      highResCacheRef.current = null;
+      kindInitializedRef.current = false;
+      setSources(null);
+      setLoadError(null);
+    }
+    if (!doc || !resourceBridge || sameSource) return undefined;
     const controller = new AbortController();
-    highResCacheRef.current = null;
-    kindInitializedRef.current = false;
-    setSources(null);
-    setLoadError(null);
     void (async () => {
       for (let attempt = 0; attempt < LOAD_RETRIES && !controller.signal.aborted; attempt += 1) {
         const compositor = shopReadyPort()?.renderer();
-        if (compositor) {
+        if (compositor && !compositor.isContextLost() && useEditorStore.getState().resourceBridge) {
           const captured = await captureBeforeAfterSources({
             compositor,
             document: doc,
@@ -184,9 +190,10 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
           }).catch(() => null);
           if (controller.signal.aborted) return;
           if (captured) {
+            capturedKeyRef.current = { doc, undoStack };
             setSources(captured);
-            setFocus(captured.autoFocus);
             if (!kindInitializedRef.current) {
+              setFocus(captured.autoFocus);
               if (captured.hasSteps) {
                 setKind('film');
                 setDurationSec(BEFORE_AFTER_DEFAULT_FILM_DURATION_SEC);
@@ -206,7 +213,7 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
       if (!controller.signal.aborted) setLoadError(COPY.loadFailed);
     })();
     return () => { controller.abort(); };
-  }, [doc, reducedMotion, undoStack]);
+  }, [doc, reducedMotion, resourceBridge, undoStack]);
 
   const effectiveFormat: BeforeAfterFormat = kind === 'still'
     ? stillFormat
@@ -258,7 +265,7 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
     if (beforeAfterSourcesSatisfy(highResCacheRef.current, needed, needSteps)) return highResCacheRef.current!;
 
     const compositor = shopReadyPort()?.renderer();
-    if (!compositor) return sources;
+    if (!compositor || compositor.isContextLost() || !useEditorStore.getState().resourceBridge) return sources;
 
     const reusableExisting = highResCacheRef.current && highResCacheRef.current.sourceLongEdge >= needed - 2
       ? highResCacheRef.current

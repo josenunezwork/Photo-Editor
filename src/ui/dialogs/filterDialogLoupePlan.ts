@@ -3,7 +3,7 @@ import { interpolateRgbaLinearPremultiplied, linearToSrgbByteFast } from '@/lib/
 import type { SelectionEditCoverage } from '@/ui/canvas/pixelOps/coverage';
 import { mergeInsideSelection } from '@/ui/canvas/pixelOps/wholeLayerFilterMerge';
 import type { WholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
-import { isJpegRepairParamActive, JPEG_REPAIR_HALO_PX } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
+import { BM3D_LOUPE_HALO_PX, isGrainyNoiseParam, isJpegRepairParamActive, JPEG_REPAIR_HALO_PX } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 
 /** The area the loupe shows, in photo pixels and in CSS pixels alike: that equality is what makes it 1:1. */
 export const LOUPE_WIDTH = 308;
@@ -42,12 +42,15 @@ const whole = (params: EditorCommandParameters, name: string): number => Math.ma
  */
 export const LOUPE_FILTERS: Readonly<Record<string, LoupeFilterSpec>> = Object.freeze({
   anisotropicSmooth: { margin: (p) => whole(p, 'iterations'), workingEdge: 2048 },
-  // Twice the window, because color is cleaned in two passes (photoDenoise.ts); when whole-photo JPEG repair is active,
-  // add its serial support radius and align the crop origin to 8 px so block seams match Apply bit-for-bit.
+  // Twice the window, because color is cleaned in two passes (photoDenoise.ts); on heavy grain BM3D searches 10 px
+  // horizontally per pass on a 2-px grid (32 px across 2 passes, even-aligned); when whole-photo JPEG repair is active,
+  // add its serial support radius and align to 8 px so block seams match Apply bit-for-bit.
   denoiseImage: {
-    margin: (p) => 2 * (whole(p, 'patchRadius') + whole(p, 'searchRadius'))
-      + (isJpegRepairParamActive(p.jpegRepair) ? JPEG_REPAIR_HALO_PX : 0),
-    align: (p) => (isJpegRepairParamActive(p.jpegRepair) ? 8 : 1),
+    margin: (p) => Math.max(
+      2 * (whole(p, 'patchRadius') + whole(p, 'searchRadius')),
+      isGrainyNoiseParam(p.noise) ? BM3D_LOUPE_HALO_PX : 0,
+    ) + (isJpegRepairParamActive(p.jpegRepair) ? JPEG_REPAIR_HALO_PX : 0),
+    align: (p) => (isJpegRepairParamActive(p.jpegRepair) ? 8 : isGrainyNoiseParam(p.noise) ? 2 : 1),
     needsPhotoNoise: true,
   },
   generateNormalMap: { margin: () => 1 },

@@ -178,18 +178,25 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
     };
   }, []);
 
+  const resourceBridge = useEditorStore((state) => state.resourceBridge);
+  const seenBridgeRef = useRef(resourceBridge !== null);
+  if (resourceBridge !== null) seenBridgeRef.current = true;
+  const capturedDocRef = useRef<typeof doc>(null);
+
   useEffect(() => {
-    if (!actions || !doc) return undefined;
+    if (capturedDocRef.current !== doc) capturedDocRef.current = null;
+    if (!actions || !doc || capturedDocRef.current === doc || (seenBridgeRef.current && !resourceBridge)) return undefined;
     let active = true;
     void actions.snapshotComposite({ maxEdge: PREVIEW_MAX_EDGE, scope: 'document' }).then((snap) => {
       if (!snap || !active) { if (snap?.objectUrl) URL.revokeObjectURL(snap.objectUrl); return; }
+      capturedDocRef.current = doc;
       const url = snap.objectUrl ?? snap.dataUrl, blob = snap.blob ?? (snap.dataUrl ? dataUrlToBlob(snap.dataUrl) : null);
       if (snap.objectUrl) managedUrlsRef.current.add(snap.objectUrl);
       if (url) setBaseUrls((p) => ({ ...p, [doc.id]: url, ...(linkedRefId ? { [linkedRefId]: url } : {}) }));
       if (blob) setBaseBlobs((p) => ({ ...p, [doc.id]: blob, ...(linkedRefId ? { [linkedRefId]: blob } : {}) }));
     }, () => undefined);
     return () => { active = false; };
-  }, [actions, doc, linkedRefId]);
+  }, [actions, doc, linkedRefId, resourceBridge]);
 
   const contactGrid = CONTACT_SHEET_PRESETS.find((p) => p.id === contactPresetId) ?? CONTACT_SHEET_PRESETS[3]!;
   const effectiveArr: PrintArrangement = arrangement === 'copies' && isMulti ? 'pack' : arrangement === 'pack' && !isMulti ? 'copies' : arrangement;

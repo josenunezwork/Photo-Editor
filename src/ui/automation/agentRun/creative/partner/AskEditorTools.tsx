@@ -9,7 +9,10 @@ import { rememberMadeStep, rememberPressedCommand } from '@/lib/command/commandF
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
+import { isPhotoBackdropRequest } from '@/lib/command/recentToolWords';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { hasCableProbe, openFindCablesIfFound, takeLastRemovedCablesCount, useFindCablesOpen } from '@/ui/canvas/findSpecksState';
+import { requestPhotoBackdropStart } from '@/ui/canvas/hooks/useBackgroundReplacement';
 export const cableRequestKeyFor = (eligible: boolean, words: string, key: string | undefined): string | undefined =>
   eligible && key && hasCableProbe() && isCableRemovalRequest(words) ? key : undefined;
 import { useInspectorEffectUndo } from '@/ui/panels/adjust/useInspectorEffectUndo';
@@ -136,6 +139,9 @@ export function AskEditorTools({
     const isBeside = commandWords !== undefined && !commandWords.has(id), words = commandWords?.get(id) ?? wish;
     // The selection or the crop beside a wish is a part of it: "a bit less" goes on from the wish.
     if (!isBeside) rememberPressedCommand(named ? { ...command, id } : command, words ?? command.title, answers);
+    if (commandId === 'editor.select.replace-background' && words && isPhotoBackdropRequest(stripConversationalEdgesV1(words))) {
+      requestPhotoBackdropStart(null);
+    }
     persistRecentCommands(recentCommandsWith(loadRecentCommands(), commandId));
     try {
       let invoked = false, asyncResult = false;

@@ -1,5 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
+import { BLOOD_BLOTCHES_PARAM } from '@/engine/ops/smoothSkin';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { documentSelectionToSource, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
@@ -172,7 +173,10 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
     if (others.length && adjustmentAreaBytesTotal([...others, record]) > MAX_ADJUSTMENT_AREA_DOCUMENT_BYTES) { say(ADJUSTMENT_AREA_LIMIT_MESSAGE, 'refused'); return; }
     const node = createNewAdjustmentNode('smooth-skin');
     const source = layer.sourceSize ?? layer.size;
-    if (skin) node.params.spotSize = Math.min(200, Math.max(2, Math.round(skin.face * SPOT_SHARE * source.w / photo.width)));
+    if (skin) {
+      node.params.spotSize = Math.min(200, Math.max(2, Math.round(skin.face * SPOT_SHARE * source.w / photo.width)));
+      if (skin.blotches?.length) node.params[BLOOD_BLOTCHES_PARAM] = [...skin.blotches];
+    }
     if (settings) { node.params.amount = settings.amount; node.opacity = settings.opacity; }
     const placed = { ...node, area: adjustmentAreaFor(record, [record.width, 0, 0, 0, record.height, 0, 0, 0, 1]) };
     const worn = updateLayer(document, layer.id, (current) => ({ ...current, effects: [...current.effects, placed] }));

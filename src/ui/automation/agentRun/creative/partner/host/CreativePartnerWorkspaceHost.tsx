@@ -3,7 +3,7 @@ import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
-import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
+import { askPerspectiveServedOnDevice, perspectiveRequestForCardOrEngine } from './askPerspectiveFaceRoute';
 import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { useEngineThreadSeat } from './useEngineThreadSeat';
@@ -146,6 +146,7 @@ import { ASK_UNREADABLE_REPLY, askCompoundHandoffs, askNoChangeReply, hardlyANew
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { scheduleAskFirstRequestWarmupV1 } from '@/ui/automation/agentRun/creative/partner/askWordReaderWarmup';
 import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
@@ -835,7 +836,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * column and the canvas strip alike. Read twice it drifted once already: the
    * strip kept announcing a missing document while the document was on screen.
    */
-  const canAdmitCurrentPhoto = currentDocumentName !== null && !checking;
+  useEditorStore(state => state.resourceBridge !== null);
+  const displayLost = currentDocumentName !== null && session?.contextLost?.() === true; const canAdmitCurrentPhoto = currentDocumentName !== null && !checking && !displayLost;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerCompositionRef = useRef(false);
   const [composerComposing, setComposerComposing] = useState(false);
@@ -1135,6 +1137,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         announcement: { id: `${view.sessionId}:instant-${messages.length}`, code: 'idle' },
       });
     }
+    if (displayLost) return withoutClearedUnmet({ ...view, viewRevision: view.viewRevision + 1, refusal: view.refusal === 'needs-source' ? null : view.refusal, announcement: null });
     if (restoring) {
       return withoutClearedUnmet({
         ...view,
@@ -1176,7 +1179,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
     }
     return withoutClearedUnmet(view);
-  }, [activeInstantUnserved, clearedUnmetIds, failure, latestUserMessage, messages.length, restoring, reuseReplyOverride, view]);
+  }, [activeInstantUnserved, clearedUnmetIds, displayLost, failure, latestUserMessage, messages.length, restoring, reuseReplyOverride, view]);
   const photoNow = (): AskOnDevicePhotoV1 | null => {
     const source = sessionRef.current?.client.getView().source ?? null;
     if (source) return { source };
@@ -1236,21 +1239,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // draw with. The first draft of a session otherwise waits on those compiles. Opening is never held for it.
   useEffect(() => {
     if (!active || !session?.warmAudition || currentDocumentId === null) return;
-    const warm = () => {
-      const document = useEditorStore.getState().document;
-      if (!document || document.id !== currentDocumentId) return;
-      const photo = { documentId: document.id, width: document.width, height: document.height };
-      for (const words of FIRST_REQUEST_WARM_WORDS) {
-        const graph = askOnDeviceGraphV1(words, photo, session.peekPhotoStatistics?.() ?? null);
-        if (graph) session.warmAudition?.(graph);
-      }
-    };
-    if (typeof requestIdleCallback !== 'function') {
-      const timer = window.setTimeout(warm, 600);
-      return () => window.clearTimeout(timer);
-    }
-    const idle = requestIdleCallback(warm, { timeout: 3000 });
-    return () => cancelIdleCallback(idle);
+    return scheduleAskFirstRequestWarmupV1(
+      FIRST_REQUEST_WARM_WORDS,
+      () => {
+        const document = useEditorStore.getState().document;
+        return document && document.id === currentDocumentId ? { documentId: document.id, width: document.width, height: document.height } : null;
+      },
+      () => session.peekPhotoStatistics?.() ?? null,
+      askOnDeviceGraphV1,
+      graph => session.warmAudition?.(graph),
+    );
   }, [active, currentDocumentId, session]);
   const readPhotoStatistics = useCallback(() => session?.peekPhotoStatistics?.() ?? null, [session]);
   // Rendered off-screen on this device for the engine panel's stand-in; nothing is sent, kept or recorded.
@@ -2490,7 +2488,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return onInput(input, scopeSettled, expectedSession);
     };
     const canvas = actions?.generalImage;
-    const perspective = input.type === 'submit' ? readPerspectiveStraightenRequest(input.text) : null;
+    const perspective = input.type === 'submit' ? perspectiveRequestForCardOrEngine(input.text) : null;
     const resize = input.type === 'submit' ? readLocalResizeRequest(input.text) : null;
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
     if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || askFrameGoesToCard(input.text))
@@ -3287,7 +3285,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {hostStatusInConversation ? null : hostStatusNotice}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} onGoBack={goBackToNamedStep} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
+        handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,
@@ -3511,7 +3509,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             onCancel={() => { session.provider.cancel(); onInput({ type: 'stop' }); }} />,
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
           sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}</div> }} />
-      {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={displayView} onInput={input => onInput(input)} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
+      {compact && peek.peekHost && !displayLost ? createPortal(<AskCanvasStatus view={displayView} onInput={input => onInput(input)} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
       {hand.onPhoto}
       <Suspense fallback={null}><AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}

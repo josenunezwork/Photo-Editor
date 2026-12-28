@@ -142,7 +142,32 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
   [['Layer > Turn into Shapes'], ['turn signature into vector', 'signature into vector', 'trace drawing to svg']],
   [['Looks > Browse Looks'], ['make a look from photos', 'look from photos', 'match mood from photos', 'copy look from photos', 'match style from photos']],
   [['Image > Same in Another Size'], ['postcard', 'make postcard', 'postcard size', 'collage size', 'resize collage', 'collage in another size']],
+  [['Select > Replace Background'], [
+    'use another photo as the background', 'photo as background', 'photo as the background', 'another photo behind',
+    'put me in front of this picture', 'swap background with photo', 'replace background with another photo',
+  ]],
 ];
+
+/** Own-photo noun phrase: requires an own-photo determiner or source qualifier, so bare "a beach photo" stays with the paid engine. */
+const PHOTO_NOUN = '(?:photo|photograph|picture|pic|image|shot|file)s?';
+const PHOTO_SOURCE = '(?:of mine|i (?:have|took|opened|already have)|from (?:my )?(?:computer|disk|files?|tabs?)|in (?:the )?(?:other|another|second) tab)';
+const OWN_PHOTO_REF = `(?:(?:(?:another|the other|other|different|second|open|that|this|my|our|one of (?:my|our|the)(?: other)?|an? (?:other|different|second|own|separate|local|saved|open)) (?:(?:[\\p{L}-]+ ){0,2})?${PHOTO_NOUN}(?: ${PHOTO_SOURCE})?)|(?:(?:an?|the) (?:(?:[\\p{L}-]+ ){0,2})?${PHOTO_NOUN} ${PHOTO_SOURCE}))`;
+const BACKDROP_SUBJECT = '(?:me|us|him|her|them|it|this|that|(?:the|this|that|my|our) (?:[\\p{L}-]+ ){0,2}[\\p{L}-]+)';
+const TRAILING_SAFE = '(?: (?:instead|here|now))?';
+const BACKDROP_COMPOUND_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|erase|delete|brighten|darken|lighten|blur|sharpen|crop|rotate|straighten|flip|resize|replace|change|add|put|write|export|save|fix|clean|warm|cool|adjust|retouch|smooth|whiten)\b/u;
+const PHOTO_BACKDROP_PATTERNS: readonly RegExp[] = [
+  new RegExp(`^(?:use|set|make|pick|choose) ${OWN_PHOTO_REF} (?:as|for) (?:the |my |this |a )?(?:background|backdrop)${TRAILING_SAFE}$`, 'u'),
+  new RegExp(`^(?:replace|change|swap|switch|trade) (?:(?:the |this |my |its )?(?:background|backdrop)|what(?:'s| is) behind ${BACKDROP_SUBJECT}) (?:with|to|for|into) ${OWN_PHOTO_REF}${TRAILING_SAFE}$`, 'u'),
+  new RegExp(`^(?:put|place|set|stand|drop) ${BACKDROP_SUBJECT} (?:in front of|against) ${OWN_PHOTO_REF}${TRAILING_SAFE}$`, 'u'),
+  new RegExp(`^(?:put|place|set|stick|drop|use|add) ${OWN_PHOTO_REF} (?:(?:behind|in the background(?: of| behind)?) ${BACKDROP_SUBJECT}|as (?:the |a )?(?:background|backdrop))${TRAILING_SAFE}$`, 'u'),
+];
+
+/** True when the person asks to put one of their own photos behind the subject (never compound requests or invented scenes). */
+export function isPhotoBackdropRequest(spoken: string): boolean {
+  const clean = spoken.trim().toLowerCase().replace(/[’‘]/gu, "'").replace(/[.!?]+$/u, '');
+  if (BACKDROP_COMPOUND_RE.test(clean)) return false;
+  return PHOTO_BACKDROP_PATTERNS.some((pattern) => pattern.test(clean));
+}
 
 /**
  * Whole sentences that mean one command and nothing else. They stand above the names of layers and above what the
@@ -193,7 +218,8 @@ const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(?:put|place|add|stick) (?:my|our|a|your) (?:\p{L}+ )?logo (?:on|onto|over) (?:it|this|that|(?:the|this|my) (?:photo|picture|image))$/u, 'editor.file.place-as-layer'],
 ];
 
-export const sureToolIdForAsk = (spoken: string): string | null => SURE_ASK_PATTERNS.find(([pattern]) => pattern.test(spoken))?.[1] ?? null;
+export const sureToolIdForAsk = (spoken: string): string | null =>
+  (isPhotoBackdropRequest(spoken) ? 'editor.select.replace-background' : SURE_ASK_PATTERNS.find(([pattern]) => pattern.test(spoken))?.[1] ?? null);
 
 /**
  * Anchored everyday Ask sentences for the recently added on-device tools where the person names an arbitrary
@@ -227,6 +253,7 @@ const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 export function recentToolIdForAsk(spoken: string): string | null {
+  if (isPhotoBackdropRequest(spoken)) return 'editor.select.replace-background';
   for (const [pattern, id] of RECENT_ASK_PATTERNS) {
     if (pattern.test(spoken)) return id;
   }

@@ -34,6 +34,16 @@ const cbrtFast = (v: number): number => {
   return CBRT[i]! + (CBRT[i + 1]! - CBRT[i]!) * (f - i);
 };
 
+/** Converts linear RGB (`0..1`) to cube-root light and two opponent colors, about evenly spaced for the eye. */
+export function linearToEye(r: number, g: number, b: number, out: Float32Array, at: number): void {
+  const L = cbrtFast(Math.max(0, 0.4122 * r + 0.5363 * g + 0.0515 * b));
+  const M = cbrtFast(Math.max(0, 0.2119 * r + 0.6807 * g + 0.1074 * b));
+  const S = cbrtFast(Math.max(0, 0.0883 * r + 0.2817 * g + 0.63 * b));
+  out[at] = 0.2105 * L + 0.7936 * M - 0.0041 * S;
+  out[at + 1] = 2 * (1.978 * L - 2.4286 * M + 0.4506 * S);
+  out[at + 2] = 2 * (0.0259 * L + 0.7828 * M - 0.8087 * S);
+}
+
 /** Cube-root light and two opponent colors, about evenly spaced for the eye. */
 export function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Array, at: number): void {
   const { width, height, data } = photo;
@@ -45,10 +55,7 @@ export function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Arr
   const r = LINEAR[data[a]!]! * wa + LINEAR[data[b]!]! * wb + LINEAR[data[c]!]! * wc + LINEAR[data[d]!]! * wd;
   const g = LINEAR[data[a + 1]!]! * wa + LINEAR[data[b + 1]!]! * wb + LINEAR[data[c + 1]!]! * wc + LINEAR[data[d + 1]!]! * wd;
   const l = LINEAR[data[a + 2]!]! * wa + LINEAR[data[b + 2]!]! * wb + LINEAR[data[c + 2]!]! * wc + LINEAR[data[d + 2]!]! * wd;
-  const L = cbrtFast(0.4122 * r + 0.5363 * g + 0.0515 * l), M = cbrtFast(0.2119 * r + 0.6807 * g + 0.1074 * l), S = cbrtFast(0.0883 * r + 0.2817 * g + 0.63 * l);
-  out[at] = 0.2105 * L + 0.7936 * M - 0.0041 * S;
-  out[at + 1] = 2 * (1.978 * L - 2.4286 * M + 0.4506 * S);
-  out[at + 2] = 2 * (0.0259 * L + 0.7828 * M - 0.8087 * S);
+  linearToEye(r, g, l, out, at);
 }
 
 /** Packed perceptual eye-color plane (3 floats per pixel) for the whole photo. */
@@ -58,14 +65,7 @@ export function eyePlane(photo: HandPhoto): Float32Array {
   const out = new Float32Array(n * 3);
   for (let i = 0; i < n; i += 1) {
     const p = i * 4;
-    const r = LINEAR[data[p]!]!, g = LINEAR[data[p + 1]!]!, b = LINEAR[data[p + 2]!]!;
-    const L = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * b);
-    const M = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b);
-    const S = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
-    const o = i * 3;
-    out[o] = 0.2105 * L + 0.7936 * M - 0.0041 * S;
-    out[o + 1] = 2 * (1.978 * L - 2.4286 * M + 0.4506 * S);
-    out[o + 2] = 2 * (0.0259 * L + 0.7828 * M - 0.8087 * S);
+    linearToEye(LINEAR[data[p]!]!, LINEAR[data[p + 1]!]!, LINEAR[data[p + 2]!]!, out, i * 3);
   }
   return out;
 }

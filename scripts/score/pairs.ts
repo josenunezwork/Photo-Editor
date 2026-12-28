@@ -2,8 +2,8 @@
  * How well the app works out the steps between a photo before and after an edit. A photo is edited by known steps of the
  * app, sometimes cropped or with a thing taken away or another ground, and saved as most programs save it; the found steps
  * on the before are compared with the true ones. No model judges, nothing leaves this computer.
- *   npx vite-node scripts/score/pairs.ts -- --url http://127.0.0.1:5173/ --out <folder>     every pair, last one line of JSON
- *   … --half work | count      one half; look at the pairs of the work half only
+ *   npx vite-node scripts/score/pairs.ts -- --url http://127.0.0.1:5173/ --out <folder>     work + count (40 pairs), last one line of JSON
+ *   … --half work | count | pale | fresh | all   one half (or all 68); look at work and pale only
  *   … --only <pattern>         pairs whose photo matches; --steps prints the true and the found steps
  *   … --pages 3                windows side by side
  * Pairs once made in the folder are read from there again. Needs a development server and the demo photos
@@ -32,9 +32,10 @@ const MEAN = 2, WORST = 6;
 
 const fileText = (name: string) => readFileSync(join(photos, `${name}.jpg`)).toString('base64');
 const rasterOf = ({ width, height, rgba }: Picture): Raster => ({ width, height, data: new Uint8Array(Buffer.from(rgba, 'base64')) });
+const caseFile = ({ half, photo }: Case): string => join(out, `${half === 'work' || half === 'count' ? photo : `${half}-${photo}`}.json`);
 
 async function makeAll(cases: readonly Case[]): Promise<void> {
-  const waiting = cases.filter(({ photo }) => !existsSync(join(out, `${photo}.json`)));
+  const waiting = cases.filter(one => !existsSync(caseFile(one)));
   if (!waiting.length) return;
   const browser = await chromium.launch(headlessLaunchOptions({ args: [] }));
   try {
@@ -47,8 +48,8 @@ async function makeAll(cases: readonly Case[]): Promise<void> {
         const by = one.replaced && /^[a-z]/u.test(one.replaced.by) ? fileText(one.replaced.by) : null;
         const outline = one.replaced ? outlineOf(one.replaced.thing) : null;
         const made = await page.evaluate(asked => (window as unknown as { pairsScore: typeof import('./pairsPage') }).pairsScore.makePair(asked), { photo: fileText(one.photo), by, one, outline });
-        writeFileSync(join(out, `${one.photo}.json`), JSON.stringify(made));
-        console.error(`made ${one.photo}`);
+        writeFileSync(caseFile(one), JSON.stringify(made));
+        console.error(`made ${one.half}/${one.photo}`);
       }
     }));
   } finally { await browser.close(); }
@@ -57,7 +58,7 @@ async function makeAll(cases: readonly Case[]): Promise<void> {
 interface Measured { readonly one: Case; readonly learned: LearnedFromPair; readonly mean: number; readonly worst: number; readonly ms: number }
 
 function measure(one: Case): Measured {
-  const made = JSON.parse(readFileSync(join(out, `${one.photo}.json`), 'utf8')) as MadePair;
+  const made = JSON.parse(readFileSync(caseFile(one), 'utf8')) as MadePair;
   const picture = (from: Picture) => { const { width, height, data } = rasterOf(from); return { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }; };
   const before = picture(made.before), after = picture(made.after), began = performance.now();
   const learned = learnStepsFromPair(before, after), ms = performance.now() - began;
@@ -79,7 +80,7 @@ const short = (params: object): string => JSON.stringify(params, (key, value: un
 
 async function main(): Promise<void> {
   mkdirSync(out, { recursive: true });
-  const cases = pairCases().filter(one => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(one.photo)));
+  const cases = pairCases().filter(one => (half === 'all' || (half ? one.half === half : one.half === 'work' || one.half === 'count')) && (!only || new RegExp(only, 'u').test(one.photo)));
   await makeAll(cases);
   const results = cases.map(measure), marks = { right: 0, wrong: 0, stopped: 0 };
   for (const { one, learned, mean, worst, ms } of results) {
