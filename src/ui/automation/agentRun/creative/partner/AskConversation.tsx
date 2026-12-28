@@ -184,9 +184,9 @@ export interface AskConversationProps {
   readonly turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   readonly view: CreativeAssignmentViewV1;
   readonly messages?: readonly AskMessage[];
-  /** Absent where no runtime is bound; the control is then not rendered rather than inert. */
   /** The wordings a tap on the photo is being asked for: those are not listed as left out. */
   readonly asked?: readonly string[] | undefined;
+  /** Absent where no runtime is bound; the control is then not rendered rather than inert. */
   readonly onWithdrawClause?: (input: Extract<CreativeAssignmentInputV1, { type: 'withdraw-clause' }>) => void;
   readonly latestRequestRef?: Ref<HTMLLIElement>;
   /** Ask's line after the latest request; see `AskReply`. */

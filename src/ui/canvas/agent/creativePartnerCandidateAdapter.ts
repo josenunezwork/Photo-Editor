@@ -157,8 +157,8 @@ export interface CreativePartnerManualDemonstrationV1 {
   readonly isCurrent: () => boolean;
 }
 export interface CreativePartnerCandidateAdapterV1 {
-  /** `markedArea` is the person's marked area as source-size alpha (0–255); with it the area names the mark. */
-  /** `earlier`: the removal the draft has already, by its instance. The new patch covers both places. */
+  /** `markedArea` is the person's marked area as source-size alpha (0–255); with it the area names the mark.
+   * `earlier`: the removal the draft has already, by its instance. The new patch covers both places. */
   prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal, markedArea?: Uint8Array | null, earlier?: string | null, joinsLooks?: boolean):
     Promise<'ready' | 'not-isolated' | 'unavailable'>;
   inspectAcceptedRegion(region: CreativeAssignmentRegionV1, expectedSource: CreativeAssignmentSourceV1): MeasurableRegionInspectionV1 | CreativeAssignmentRefusedV1;
