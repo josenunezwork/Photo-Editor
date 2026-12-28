@@ -28,9 +28,10 @@ export function maskBoxIn({ data, height, width }: { readonly data: Uint8Array; 
 /**
  * What a layer's mask leaves of it, in top-left source pixels, so that a cut-out is measured, outlined and lined up by the
  * thing a person sees and not by the hidden photo around it. The mask is read once for each change of it, and not while a
- * brush is on it: the marks on the canvas ask on every frame.
+ * brush is on it: the marks on the canvas ask on every frame. Reading waits for the graphics card, so while the photos
+ * change nothing is read, and the box measured before the photo was left is taken over, as `keepPixelBounds` does.
  */
-export function keepMaskBounds(compositor: Compositor, isBeingEdited: () => boolean): (layer: Layer) => MaskBox | null {
+export function keepMaskBounds(compositor: Compositor, isBeingEdited: () => boolean, photosAreChanging: () => boolean): (layer: Layer) => MaskBox | null {
   const kept = new Map<string, { readonly box: MaskBox | null; readonly key: string }>();
   return (layer) => {
     const before = kept.get(layer.id);
@@ -39,6 +40,10 @@ export function keepMaskBounds(compositor: Compositor, isBeingEdited: () => bool
     if (token === null) return null;
     const { h, w } = layerSourceSize(layer), key = `${token}|${JSON.stringify(layer.maskProperties ?? null)}|${w.toString()}x${h.toString()}`;
     if (before?.key === key) return before.box;
+    if (photosAreChanging()) {
+      if (before) kept.set(layer.id, { box: before.box, key });
+      return before?.box ?? null;
+    }
     const sample = compositor.captureEffectiveMaskSample(layer, LOOK_EDGE), seen = sample && maskBoxIn(sample);
     const across = sample ? w / sample.width : 1, down = sample ? h / sample.height : 1;
     const box = seen && { x: seen.x * across, y: seen.y * down, w: seen.w * across, h: seen.h * down };

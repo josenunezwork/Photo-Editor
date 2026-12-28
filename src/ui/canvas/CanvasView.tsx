@@ -2630,7 +2630,7 @@ export function CanvasView() {
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixelBounds: keepPixelBounds(compositor, () => tabOperationBusyRef.current),
-        readLayerMaskBounds: keepMaskBounds(compositor, sourceDocumentEditIsActive),
+        readLayerMaskBounds: keepMaskBounds(compositor, sourceDocumentEditIsActive, () => tabOperationBusyRef.current),
         readLayerAlphaNear: (layer, point, reach, maskOnly) => compositor.readLayerAlphaNear(layer, point, reach, maskOnly),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readLayerPixelsAsync: async (layer) => {
