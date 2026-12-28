@@ -33,14 +33,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/hand/guide.ts',
     'src/lib/hand/letters.ts',
     'src/lib/hand/look.ts',
-    'src/lib/hand/patch.ts',
     'src/lib/hand/pickPlace.ts',
     'src/lib/hand/readPlaces.ts',
-    'src/lib/hand/shape.ts',
     'src/lib/hand/signs.ts',
     'src/lib/hand/snapLine.ts',
     'src/lib/hand/softLight.ts',
-    'src/lib/hand/snapPath.ts',
     'src/lib/hand/strokePieces.ts',
     'src/lib/hand/write.ts',
     'src/ui/canvas/hand/handCanvas.ts',
@@ -212,6 +209,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-photo-mask': ['src/ui/canvas/photoMask.ts'],
   // The color of a cut-out's edge: the page reads it with the file above, the cut-out worker without it.
   'menu-rare-edge-color': ['src/lib/selection/cutoutEdgeColor.ts'],
+  // The shadow that a thing already has, with the small geometry it is read with: Contact Shadow looks for one without loading the hand.
+  'menu-rare-foot-shadow': [
+    'src/lib/hand/existingShadow.ts',
+    'src/lib/hand/patch.ts',
+    'src/lib/hand/shadowRim.ts',
+    'src/lib/hand/shape.ts',
+    'src/lib/hand/snapPath.ts',
+  ],
   // How far a wall or a table goes under a tap in Ask. It brings the Quick Selection kernel along, which the finder does without.
   'menu-rare-surface-at-click': ['src/ui/canvas/segmentation-lazy/surfaceAtClick.ts'],
   // Which layers show the photo: the tools above and All Photos, Smooth Skin and the hand ask it.
