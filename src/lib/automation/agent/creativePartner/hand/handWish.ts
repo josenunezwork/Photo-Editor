@@ -2,6 +2,7 @@ import type { HandFault, HandPlan } from '@/lib/hand/contract';
 import { drawPlaces } from '@/lib/hand/drawPlaces';
 import type { HandLook } from '@/lib/hand/look';
 import type { OfferedPlace } from '@/lib/hand/placesStain';
+import { isClosed } from '@/lib/hand/pickPlace';
 import type { HandReport } from '@/lib/hand/play';
 import { rectAround, type HandRect } from '@/lib/hand/shape';
 import type { HandAgreement, HandRefusal } from './handAgreement';
@@ -82,7 +83,7 @@ export async function runHandWish({ wish, change = null, ports, signal, onStage,
     if (!shown) return null;
     const told = reports.map((report, n): HandTold => {
       const rect = rectAround(report.path, plan.strokes[n]!.size, photo), at = rect ? places.findIndex((p) => rect.x < p.x + p.w && rect.x + rect.w > p.x && rect.y < p.y + p.h && rect.y + rect.h > p.y) : -1;
-      return { say: report.say, numbers: report.numbers, place: rect && at >= 0 ? handColors(shown[at * 2]!.look, shown[at * 2 + 1]!.look, rect) : null, strength: strengths?.[n] ?? 1 };
+      return { say: report.say, numbers: report.numbers, check: report.check, place: rect && at >= 0 ? handColors(shown[at * 2]!.look, shown[at * 2 + 1]!.look, rect) : null, strength: strengths?.[n] ?? 1 };
     });
     return { shown, last: { input, said, told } };
   };
@@ -100,7 +101,7 @@ export async function runHandWish({ wish, change = null, ports, signal, onStage,
   onStage('looking');
   const plain = await seat('the whole photo', null, false), what = faultIn(wish), found = plain && what && await ports.offer?.(what, plain.look, signal);
   if (what && found?.length) offer = { what, places: found };
-  const whole = plain && offer ? { ...plain, shows: 'the whole photo, with numbered places drawn in', drawn: drawPlaces(plain.look, offer.places, offer.what !== 'missing shadow') } : plain, now = whole && change ? await compare(change.strokes, change.reports, change.strengths) : null;
+  const whole = plain && offer ? { ...plain, shows: 'the whole photo, with numbered places drawn in', drawn: drawPlaces(plain.look, offer.places, isClosed(offer.what)) } : plain, now = whole && change ? await compare(change.strokes, change.reports, change.strengths) : null;
   if (!whole || (change && !now)) return ended('stale-request');
   let shown: readonly Seat[] = now ? [whole, ...now.shown.filter((_, i) => i % 2 === 1)] : [whole], step: HandStep = 'look', refused: string | undefined, first: HandTry | null = null, reports: readonly HandReport[] = [];
   while (!first) {

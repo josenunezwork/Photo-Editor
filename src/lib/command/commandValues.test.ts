@@ -3,6 +3,7 @@ import { askedValuesFor, clearAskedValues, handOverAskedValues } from './askedVa
 import type { PaletteCommand } from './commandPaletteCore';
 import { commandForFigures, readCommandValues } from './commandValues';
 import { splitWishes } from './steps/splitWishes';
+import { readPlace } from './values/places';
 import { asTyped, readSaidWords } from './values/spokenWords';
 import { readColor } from './values/tableValues';
 
@@ -76,6 +77,10 @@ it('the words for the photo stay the person\'s own, and a color may be three num
   expect(readSaidWords('write c. 300 BC in a curly font', 'Add Text Layer').text).toBe('c. 300 BC');
   expect(readColor('make it rgb 200 180 90')?.hex).toBe('#c8b45a');
   expect(readColor('add 3, 4, 5')).toBeNull();
+});
+
+it('of two photos side by side, words go to the one that is named', () => {
+  expect(['write "Summer 1962" at the bottom of the left photo', 'put a title on the top of the right one', 'write it at the bottom of the photo'].map((words) => readPlace(words)?.anchor)).toEqual(['bottom-left', 'top-right', 'bottom']);
 });
 
 describe('values handed to a window', () => {

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
+import { encodeJpegRepairPlan, measurePhotoJpegRepair } from '@/lib/pixelOps/photoJpegRepair';
+import { cropPixels, loupeKernelInput, loupeResult, planLoupe } from '@/ui/dialogs/filterDialogLoupePlan';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { PHOTO_NOISE_FILTER, WHOLE_LAYER_FILTERS, workerFilterSpec } from './wholeLayerFilterRegistry';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
@@ -147,8 +149,11 @@ async function loadRealWorkerHandler(): Promise<{
   listener = null;
   await import('./photoLayerFilter.worker');
   const photoListener = listener;
+  listener = null;
+  await import('./photoNoiseFilter.worker');
+  const noiseListener = listener;
 
-  if (!wholeListener || !photoListener) {
+  if (!wholeListener || !photoListener || !noiseListener) {
     if (origAdd === undefined) delete scope.addEventListener; else scope.addEventListener = origAdd;
     if (origPost === undefined) delete scope.postMessage; else scope.postMessage = origPost;
     throw new Error('filter worker did not register a message listener');
@@ -156,7 +161,8 @@ async function loadRealWorkerHandler(): Promise<{
   return {
     dispatch: (kind: WholeLayerFilterWorkerKind | undefined, data: unknown, reply: (msg: unknown) => void) => {
       replyQueue.push(reply);
-      (kind === 'photo' ? photoListener : wholeListener)({ data });
+      const target = kind === 'noise' ? noiseListener : kind === 'photo' ? photoListener : wholeListener;
+      target({ data });
     },
     setWasmEnabled: (enabled: boolean) => { workerWasm.setFiltersWasmEnabled(enabled); },
     cleanup: () => {
@@ -724,6 +730,87 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
               .toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
           }
         }
+      }
+    } finally {
+      workerEnv.cleanup();
+    }
+  }, 30_000);
+
+  it('matches 1-worker vs K-worker bit-for-bit on a JPEG-blocked raster (with blocked top + quiet bottom, ringing, and chroma bleed)', async () => {
+    const workerEnv = await loadRealWorkerHandler();
+    try {
+      workerEnv.setWasmEnabled(true);
+      const width = 160;
+      const height = 320;
+      const src = new Uint8ClampedArray(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        const by = y >> 3;
+        for (let x = 0; x < width; x += 1) {
+          const bx = x >> 3;
+          const i = (y * width + x) * 4;
+          const quietBottom = y >= 220;
+          const block = quietBottom ? 0 : ((bx * 7 + by * 11 + ((bx * by + bx) % 5) * 5) % 19);
+          const strongEdge = !quietBottom && x >= 72 && x < 88 ? 70 : 0;
+          const ring = !quietBottom && (x === 70 || x === 90) ? 9 : 0;
+          const chromaBleed = !quietBottom && Math.abs(x - 72) <= 2 ? 32 : 0;
+          src[i] = Math.min(255, 90 + block + strongEdge + ring);
+          src[i + 1] = Math.min(255, 92 + block + strongEdge - Math.floor(chromaBleed / 2));
+          src[i + 2] = Math.min(255, 95 + block + strongEdge + chromaBleed);
+          src[i + 3] = 255;
+        }
+      }
+      const runWithPool = async (hardwareConcurrency: number) => {
+        const workers: InProcessRealWorker[] = [];
+        const host = new WholeLayerFilterWorkerHost(
+          (kind) => {
+            const w = new InProcessRealWorker((data, reply) => workerEnv.dispatch(kind, data, reply));
+            workers.push(w);
+            return w as unknown as Worker;
+          },
+          { hardwareConcurrency, minBandPixels: 100 },
+        );
+        const outcome = await host.run({
+          identity: host.nextIdentity('doc-jpeg-parity', 'layer-1', 1),
+          method: 'denoiseImage',
+          params: { patchRadius: 2, searchRadius: 5, h: 32 },
+          width,
+          height,
+          pixels: src.slice(),
+        });
+        host.dispose();
+        return { outcome, workers };
+      };
+      const single = await runWithPool(3);
+      const banded = await runWithPool(8);
+      expect(single.outcome.kind).toBe('ok');
+      expect(banded.outcome.kind).toBe('ok');
+      expect(banded.workers.length).toBeGreaterThan(1);
+      if (single.outcome.kind === 'ok' && banded.outcome.kind === 'ok') {
+        expect(diffStats(single.outcome.data, banded.outcome.data)).toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
+        // Confirm JPEG repair actually ran (seam at col 8 shrank).
+        const seamBefore = Math.abs(src[(32 * width + 8) * 4]! - src[(32 * width + 7) * 4]!);
+        const seamAfter = Math.abs(single.outcome.data[(32 * width + 8) * 4]! - single.outcome.data[(32 * width + 7) * 4]!);
+        expect(seamAfter).toBeLessThan(seamBefore);
+
+        // Loupe preview with whole-photo noise + jpegRepair plan matches whole-photo Apply bit-for-bit at unaligned coordinates.
+        const noise = encodeNoiseProfile(measurePhotoNoise({ width, height, data: src }));
+        const jpegRepair = encodeJpegRepairPlan(measurePhotoJpegRepair({ width, height, data: src }));
+        expect(jpegRepair.length).toBeGreaterThan(0);
+        const loupeParams = { patchRadius: 2, searchRadius: 5, h: 32, noise, jpegRepair };
+        const region = { x: 43, y: 45, w: 72, h: 88 };
+        const plan = planLoupe('denoiseImage', loupeParams, { width, height }, region)!;
+        expect(plan.read.x % 8).toBe(0);
+        expect(plan.read.y % 8).toBe(0);
+        const read = cropPixels(src, { x: 0, y: 0, w: width, h: height }, plan.read);
+        const kernelInput = loupeKernelInput(plan, read);
+        const loupeFiltered = PHOTO_NOISE_FILTER.process(
+          { width: kernelInput.width, height: kernelInput.height, data: kernelInput.pixels },
+          { ...loupeParams, jpegOriginX: plan.read.x, jpegOriginY: plan.read.y },
+          false,
+        );
+        const loupeOut = loupeResult(plan, read, loupeFiltered.data, 'whole');
+        const wholeRegion = cropPixels(single.outcome.data, { x: 0, y: 0, w: width, h: height }, region);
+        expect(diffStats(loupeOut, wholeRegion)).toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
       }
     } finally {
       workerEnv.cleanup();

@@ -908,6 +908,7 @@ describe('the reserved roots agree across all four registration files', () => {
  */
 const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts',
+  'src/ui/canvas/pixelOps/photoNoiseFilterRegistry.ts',
   'src/ui/canvas/pixelOps/wholeLayerFilterCoreRegistry.ts',
   'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts',
   'src/lib/pixelOps/anisotropic.ts',
@@ -929,6 +930,7 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/photoDehaze.ts',
   'src/lib/pixelOps/photoDeblur.ts',
   'src/lib/pixelOps/photoDenoise.ts',
+  'src/lib/pixelOps/photoJpegRepair.ts',
   'src/lib/pixelOps/pixelArt.ts',
   'src/lib/pixelOps/pixelSort.ts',
   'src/lib/pixelOps/retinex.ts',
@@ -1002,6 +1004,7 @@ describe('the pinned filter set is derived from the registry, not remembered', (
       'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts',
       'src/ui/canvas/pixelOps/wholeLayerFilterCoreRegistry.ts',
       'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts',
+      'src/ui/canvas/pixelOps/photoNoiseFilterRegistry.ts',
     ];
     const sharedPixelOps = new Set(['rgbaImage', 'filtersWasm', 'filters2Wasm']);
     const imported = new Set<string>();
@@ -1230,6 +1233,12 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/nearestOnDeviceReply.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/operationOrder.ts': ['look-photo-analysis', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/consistencyFindings.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/consistencyFixes.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/consistencyMatch.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/productLight.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/productOutline.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts': ['agent-leaf', 'agent-ask-rules'],
@@ -1245,14 +1254,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/cutoutLastLook.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/replacementBackdropSurface.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/paperOfPhoto.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/consistencyFindings.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/consistencyFixes.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/consistencyMatch.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/productLight.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/productOutline.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/replacementBackdropSurface.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/replacementFloorShadow.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/replacementSubjectMatte.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-ask-rules'],
@@ -1736,6 +1739,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/photoDeblur.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/photoJpegRepair.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelProvenance.ts': ['pixel-provenance', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelSort.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -2106,9 +2110,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/canvas/agent/partner/askSetWorkerOps.ts': ['agent-set-pixels', 'agent-run'],
   'src/ui/canvas/agent/partner/carryBackdropOn.ts': ['agent-set-pixels', 'agent-run'],
-  'src/ui/canvas/agent/partner/redrawForSet.ts': ['agent-set-pixels', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts': ['agent-leaf', 'agent-run'],
+  'src/ui/canvas/agent/partner/redrawForSet.ts': ['agent-set-pixels', 'agent-run'],
   'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['segmentation-worker-math', 'marketplace-batch'],
@@ -2637,6 +2641,7 @@ describe('vite.config.ts worker-build output route', () => {
     }
     expect(workerEntryFileName({ name: 'wholeLayerFilter.worker' })).toBe(workerOutputFileName('entry'));
     expect(workerEntryFileName({ name: 'photoLayerFilter.worker' })).toBe(workerOutputFileName('entry'));
+    expect(workerEntryFileName({ name: 'photoNoiseFilter.worker' })).toBe(workerOutputFileName('entry'));
     expect(workerEntryFileName({ name: 'askPreparation.worker-other' })).toBe(workerOutputFileName('entry'));
     expect(workerOutput.chunkFileNames).toBe(workerOutputFileName('chunk'));
     expect(workerOutput.assetFileNames).toBe(workerOutputFileName('asset'));

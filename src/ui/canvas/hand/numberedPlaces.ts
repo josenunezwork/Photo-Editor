@@ -1,5 +1,4 @@
 import type { HandFault, HandLightFrom } from '@/lib/hand/contract';
-import { lightSeen } from '@/lib/hand/lightSeen';
 import { shrunk } from '@/lib/hand/patch';
 import { strokePicked } from '@/lib/hand/pickPlace';
 import { findStains, type OfferedPlace } from '@/lib/hand/placesStain';
@@ -18,19 +17,14 @@ const openCanvas = (name: string) => {
   return port && openHandCanvas(port, { name, strokeName: () => name, presentation: { announceShown: '', announceCleared: '', visualLabel: name } }, handCanvasPorts, () => undefined);
 };
 
-/** A found place, and for a missing shadow the side its thing is lit from. */
-export interface NumberedPlace { readonly place: OfferedPlace; readonly lightFrom: HandLightFrom }
-
 /** The places in the open photo that `what` could be meant by, looked for on this device; null when the photo cannot be read now. */
-export async function findNumberedPlaces(what: HandFault, signal: AbortSignal): Promise<readonly NumberedPlace[] | null> {
+export async function findNumberedPlaces(what: HandFault, signal: AbortSignal): Promise<readonly OfferedPlace[] | null> {
   const canvas = openCanvas(''), look = await canvas?.look(undefined, signal);
   canvas?.release();
   const found = look && await handCanvasPorts.offer!(what, look, signal);
   if (!found) return null;
-  const { seen: { box: [, , across], size: [width, height] }, pixels: data } = look, k = width / across;
-  const lightOf = (place: OfferedPlace) => lightSeen({ width, height, data }, place.outline.map((p) => ({ x: p.x * k, y: p.y * k })));
   const best = Math.max(0, ...found.map((one) => one.score));
-  return found.filter((one) => one.score >= NEAR_BEST * best && (what !== 'stain' || one.score >= LEAST_STAIN)).map((place) => ({ place, lightFrom: what === 'missing shadow' ? lightOf(place) : 'above' }));
+  return found.filter((one) => one.score >= NEAR_BEST * best && (what !== 'stain' || one.score >= LEAST_STAIN));
 }
 
 /** The picture a pointed place is looked for in, and how much of it around the point, as in `offerPlaces`. */

@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
-import { isGrainyPhoto, measurePhotoNoise } from '@/lib/photoNoise';
+import { encodeNoiseProfile, measurePhotoNoise, photoNoiseWindow } from '@/lib/photoNoise';
 import type { PhotoBlur } from '@/lib/photoBlurShape';
 import { photoDeblur } from '@/lib/pixelOps/photoDeblur';
 import { photoDenoise } from '@/lib/pixelOps/photoDenoise';
@@ -72,7 +72,7 @@ function prepare(part: Part, index: number): Ready {
 /** What Ask does about noise, and about a blur it has read (`creativePartnerGeometryAndDenoise.ts`). */
 function mend({ damaged, blur }: Ready): Pixels {
   if (blur) return photoDeblur(damaged, { blur, amount: 1 });
-  return photoDenoise(damaged, { ...(isGrainyPhoto(measurePhotoNoise(damaged)) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 }), strength: 1 });
+  return photoDenoise(damaged, { ...photoNoiseWindow(encodeNoiseProfile(measurePhotoNoise(damaged))), strength: 1 });
 }
 /** How near each complaint of `detailBar.ts` is, as shares of its bar, and how far the result is from the piece as it was. */
 function strain(kind: Kind, before: Reading, now: Reading): number {

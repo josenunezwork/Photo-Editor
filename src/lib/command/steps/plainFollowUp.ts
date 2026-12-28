@@ -21,6 +21,12 @@ const SWAP: Readonly<Record<string, string>> = { left: 'right', right: 'left', c
 const figured = (value: number): string => String(Math.round(value * 10) / 10);
 const COLOR = /\b(?:(?:soft|light|pale|dark|warm|off)[- ])*(?:white|black|gray|beige|cream|blue|green|red|pink|yellow|orange|brown|purple|teal|navy)\b/u;
 
+/** A sentence that says a color and nothing else: "no, a warmer gray please", "make the backdrop more like cream". With any other word in it, "add a red hat" would paint the background red. */
+const COLOR_TALK = new Set(('white black gray beige cream blue green red pink yellow orange brown purple teal navy soft light pale dark warm off a an the it that this to of in on and or but so no nah nope not now '
+  + 'wait ok okay hmm well maybe perhaps please just actually instead rather again still too very really more less much pure plain solid bit little touch like with try make made go use do want need have be is was look looks should would could can '
+  + "you we i i'd i'll it's that's let's color shade tone one background backdrop behind her him them than darker lighter warmer cooler softer brighter something closer kind sort think prefer change turn for me").split(' '));
+const saysOnlyAColor = (text: string): boolean => text.split(/[^a-z']+/u).every(word => word === '' || COLOR_TALK.has(word));
+
 const FORMAT = /\b(?:jpe?g|png|webp|tiff?|pdf|avif)\b/gu;
 /** "Put some back", "leave a little color in there": some of what was taken away returns. */
 const SOME_BACK = /\b(?:put|bring|leave|keep|give)\b.*\b(?:some|little|bit)\b.*\b(?:back|in)\b|\b(?:put|bring|give) back (?:some|a (?:little|bit|touch))\b/u;
@@ -62,6 +68,8 @@ export function sayNextPlainly(message: string, last: string): string | null {
   // "Undo that but keep the crop" keeps one step of several, which Ask reads by its steps.
   if (/\bundo\b.*\b(?:but|and) (?:keep|leave)\b/u.test(text)) return null;
   const isTurn = /\b(?:rotate|turn|tilt)\b.*\d/u.test(before), degrees = /(\d+(?:\.\d+)?) ?(?:degrees?|°)/u, turned = degrees.exec(before)?.[1];
+  // "Make the logo bigger", "at a higher quality" after a look: a size is no more of that look.
+  if (/\b(?:bigger|larger|higher)\b/u.test(text) && !/\b(?:size|big|small|wide|px|border|bigger|smaller|posterize|pixelate|\d)/u.test(before)) return null;
   // Flipped twice is as it was.
   if (/\b(?:flip|mirror)\b/u.test(before) && (OTHER_WAY.test(text) || PUT_BACK.test(text))) return 'undo that';
   if (OTHER_WAY.test(text) && (isTurn || !PUT_BACK.test(text))) {
@@ -75,7 +83,7 @@ export function sayNextPlainly(message: string, last: string): string | null {
   const isColorAtPlace = /\bcolors? (?:back )?(?:in|on|to) (?:the|her|his|their|my) (?!photo|picture|image|whole|rest)[a-z]+/u.test(text);
   const isColorless = /\bblack and white\b|\bsepia\b/u.test(before);
   if (isColorless && !SOME_BACK.test(text) && /\bcolou?rs? (?:back|again)\b|\bback (?:to |in )?(?:the )?(?:full )?colou?r\b/u.test(text) && !/\b(?:some|bit|little)\b/u.test(text)) return 'undo that';
-  if (/\b(?:just |plain |only )black and white\b/u.test(text) && !/\bblack and white\b/u.test(before)) return 'black and white';
+  if (/\b(?:just |plain |only )black and white\b/u.test(text) && saysOnlyAColor(text) && !/\bblack and white\b/u.test(before)) return 'black and white';
   const isLessColor = /\b(?:take|less|reduce)\b.*\bcolors?\b/u.test(before);
   const isNotLast = /\b(warmth|contrast|color|light)\b/u.exec(text)?.[1];
   if (isColorless && isColorAtPlace) return null;
@@ -84,9 +92,9 @@ export function sayNextPlainly(message: string, last: string): string | null {
   if (KEEPS_SOME.test(text)) return null;
   // "No, not square", "I don't want it to look like a movie": the look itself was wrong.
   const isLook = /\b(?:cinematic|vintage|black and white|sepia|posterize|pixelate)\b/u.test(before);
-  const notThat = /\bnot ([a-z]+)\b/u.exec(text)?.[1], isRefused = !!notThat && notThat.length > 3 && before.includes(notThat) && !/\bbackground\b/u.test(before) || isLook && /\b(?:(?:don't|dont|didn't) want it|don't make it|smooth again)\b/u.test(text);
+  const notThat = /\bnot ([a-z]+)\b/u.exec(text)?.[1], isRefused = !!notThat && notThat.length > 3 && !/^(?:make|want|like|that|this|turn|give)$/u.test(notThat) && before.includes(notThat) && !/\bbackground\b/u.test(before) || isLook && /\b(?:(?:don't|dont|didn't) want it|don't make it|smooth again)\b/u.test(text);
   const named = NAMED_AWAY.exec(text)?.[1];
-  const isUndo = isRefused || PUT_BACK.test(text) || named !== undefined && before.includes(named) || /\bremove the background\b/u.test(before) && GONE_TOO.test(text) && /^(?:no|nope|nah|wait|oh|oops|why|ugh)\b/u.test(text) || /^hide\b/u.test(before) && /\bi (?:need|want) (?:it|that|the)\b|\bback\b|\bnot hide\b/u.test(text);
+  const isUndo = isRefused || PUT_BACK.test(text) || named !== undefined && named !== 'background' && before.includes(named) || /\bremove the background\b/u.test(before) && GONE_TOO.test(text) && /^(?:no|nope|nah|wait|oh|oops|why|ugh)\b/u.test(text) || /^hide\b/u.test(before) && /\bi (?:need|want) (?:it|that|the)\b|\bback\b|\bnot hide\b/u.test(text);
   const jobs = readPlainWish(isUndo ? text.replace(new RegExp(PUT_BACK, 'gu'), ', ').replace(/\bundo (?:it|that|this)\b(?: whole thing)?(?: and)?/gu, ', ') : text, true);
   if (isUndo) {
     const next = jobs?.filter(({ place }) => place === null);
@@ -129,15 +137,15 @@ export function sayNextPlainly(message: string, last: string): string | null {
   if (/\bhalf (?:the|its) size\b/u.test(before) && /\b(?:smaller|too big)\b/u.test(text) && !part) return 'resize it to 50%';
   if (/\bhalf (?:the|its) size\b/u.test(before) && (/\b(?:bigger|larger|too small)\b/u.test(text) && !part || /\bhalfway\b/u.test(text))) return 'resize it to 75%';
   if (/\b(?:size|big|small|wide)\b/u.test(before) && !SIZE_BEFORE.test(before) && part) return `resize it to ${part}%`;
-  if (/\bbackground\b/u.test(before) && COLOR.test(before)) {
-    // Said in full, it needs nobody to say it again.
-    if (new RegExp(`^(?:make|change|turn) (?:the|my) background (?:to )?${COLOR.source}$`, 'u').test(text)) return null;
+  if (/\bbackground\b/u.test(before) && COLOR.test(before) && saysOnlyAColor(text) && !/\b(?:don't|do not)\b/u.test(text)) {
+    // Said in full, it needs nobody to say it again: "make the background a lighter gray" would lose "lighter".
+    if (/^(?:please )?(?:make|change|turn|set) (?:the|my) back(?:ground|drop)\b/u.test(text)) return null;
     // "There's still gray behind her", "a bit whiter": the same once more.
     if (/\bstill\b.*\b(?:gray|there|dark|showing)\b|\bwhiter\b/u.test(text)) return last;
     const colors = [...text.replace(/\bnot (?:pure )?[a-z]+\b|\b[a-z]+ is \w+|\b(?:looks?|too|so|went|still) (?:\w+ )?[a-z]+/gu, ' ').matchAll(new RegExp(COLOR, 'gu'))].map(([color]) => color);
     if (colors.length > 0) return `make the background ${colors.at(-1)!.replace(/^(?:soft|warm) /u, '')}`;
   }
-  if (/\bblack and white\b/u.test(text) && !/\b(?:not|keep|except)\b/u.test(text)) return 'black and white';
+  if (/\bblack and white\b/u.test(text) && !/\b(?:not|don't|keep|except)\b/u.test(text) && saysOnlyAColor(text)) return 'black and white';
   if (/^(?:save|export|download)\b/u.test(before) || /\bfile\b/u.test(text)) {
     if (/\b(?:smaller|too (?:big|large|heavy)|huge)\b/u.test(text)) return 'make the file smaller';
     const format = text.replace(/\b(?:not|instead of|(?:saved|came out)(?: as)?)(?: an?)? \w+/gu, ' ').match(FORMAT)?.[0] ?? text.match(FORMAT)?.at(-1);

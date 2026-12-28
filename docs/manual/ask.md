@@ -40,7 +40,7 @@ moods.
 | One color of the photo | "deeper blues", "greener grass", "less red". It changes every blue in the photo, also a blue shirt |
 | A mood | "golden hour", "noir", "cinematic", "vintage", "pastel", "moody", "low key" |
 | One color kept | "black and white but keep the red" |
-| Finish | "vignette", "film grain", "glow", "sharper", "reduce the noise" |
+| Finish | "vignette", "film grain", "glow", "sharper", "reduce the noise", "remove the JPEG squares" |
 | Shape and size | "crop to a square", "crop to 4:5", "rotate it 3 degrees", "resize it to 1200 wide" |
 | A selection | "select the sky", "select everything but the dog", "select the mug" |
 | A page or a sign | "make the page flat", "straighten the receipt" |
@@ -50,6 +50,9 @@ moods.
 
 Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence: they
 become one draft, with one **Keep** and one **Undo**. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
+
+Before it removes JPEG squares, Ask looks whether the photo has any. A clean photo stays as it is and Ask says so; a badly saved
+picture inside a good photo is cleaned alone.
 
 Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so and
 changes nothing. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the
@@ -104,9 +107,9 @@ request can cover up to 300 photos. Write what should always hold for a project,
 
 To carry over a change you just kept to other photos, use **Apply to Other Photos…**.
 
-## A stain, a dark face or a missing shadow
+## A stain, a scratch, a gray patch, a dark face or a missing shadow
 
-Without a model and without sending anything, say "take out the stain", "her face is too dark" or "the shoe has no shadow". Ask
+Without a model and without sending anything, say "take out the stain", "remove the scratch on the wall", "the bag has a gray patch", "her face is too dark" or "the shoe has no shadow". Ask
 draws a thin line around each place it could be and gives it a number. Click the right one, or press its number: each click is
 one step in History, and **Smaller**, **Larger** and **Undo** stand beside it. A shadow falls
 away from the bright side of the thing; if that is wrong, choose where the light comes from. Esc takes the numbers away. If a
@@ -163,10 +166,9 @@ it. What comes back is a draft like any other, and only **Keep** changes the pho
 With your key there, Ask also works by hand. Say "take the cable away", "lighten the shadow under the chair" or "write
 mine next to it". Plain repairs such as "iron the shirt", "the wall is blotchy" or "clean the shoe" also go this way
 instead of asking for a new picture. A card asks before your photo and close-ups of it go out. Then strokes appear on the photo as a draft,
-and each has a switch and a slider. It can also even out blotches, creases or uneven skin while pores and weave stay, give a
-thing the shadow it lacks, take out a stain, or bring back a window that light has washed out. For a stain, a dark face or a
-missing shadow the app first looks for the place itself and draws
-thin numbered lines into the picture that goes out, never into your photo. Add "by hand" to any wish to have it done this way. For dust, an old print's scratches
+and each has a switch and a slider. It can also give a thing the shadow it lacks, take out a stain, or bring back a window
+that light has washed out, or even out blotches on a wall, creases in cloth and uneven skin while pores and weave stay. For a stain, a scratch, a stray hair, a gray patch, a dark face or a missing shadow the app first looks for the place itself and draws
+thin numbered lines into the picture that goes out, never into your photo. After its strokes the app measures what still stands out and tells the model, which may mend it once. A stroke that would leave a place worse than it was is taken back, and the photo stays as it was. Add "by hand" to any wish to have it done this way. For dust, an old print's scratches
 and red spots on skin Ask may use the app's own tool, and that line then bears the tool's name. Larger removals can fill
 cleaner with a one-time 16 MB on-device download when you agree.
 

@@ -1,5 +1,5 @@
 /**
- * How well does an AI work with the brush? Ninety photos with a damage of our own making and a wish in plain words. Any program
+ * How well does an AI work with the brush? A hundred and fifty photos with a damage of our own making and a wish in plain words. Any program
  * that has the command `hand` may be the one that works: it reads `DIR/cases/KEY.jpg` and `KEY.txt` and leaves its finished
  * photo in `DIR/rounds/ROUND/KEY/result.jpg`. The photo as it was is the answer; no model judges. By hand only, all of it offline:
  *
@@ -51,23 +51,23 @@ async function threeAtATime<T>(list: readonly T[], work: (one: T) => Promise<voi
 }
 
 async function replay([round, next, ...names]: readonly string[]): Promise<void> {
-  await threeAtATime(chosen(names), async ([key]) => {
+  await threeAtATime(chosen(names).filter(([key]) => existsSync(photoOf(key))), async ([key]) => {
     const result = resultIn(placeOf(round!, key)), folder = placeOf(next!, key);
     if (!result) return;
     const { entries } = JSON.parse(readFileSync(`${result}.hand.json`, 'utf8')) as { entries: { seen?: unknown; stroke: object; strength: number }[] }, plan = join(folder, 'plan.json');
     mkdirSync(folder, { recursive: true });
     writeFileSync(plan, JSON.stringify({ strokes: entries.filter((one) => one.strength > 0).map((one) => ({ ...one.stroke, ...(one.seen ? { seen: one.seen } : {}) })) }));
-    writeFileSync(join(folder, 'said.txt'), await run('npm', ['--silent', 'run', 'hand', '--', 'play', photoOf(key), plan, '--out', join(folder, 'result.jpg')], process.env, 5));
+    writeFileSync(join(folder, 'said.txt'), await run('node', ['scripts/hand/start.mjs', 'play', photoOf(key), plan, '--out', join(folder, 'result.jpg')], process.env, 5));
   });
 }
 
 async function score([round, ...names]: readonly string[]): Promise<void> {
-  const count = { of: 0, right: 0, wrong: 0, stopped: 0 };
-  for (const [key, one] of chosen(names)) {
+  const count = { of: 0, right: 0, better: 0, untouched: 0, worse: 0 };
+  for (const [key, one] of chosen(names).filter(([name]) => existsSync(photoOf(name)))) {
     const result = resultIn(placeOf(round!, key)), truth = loadHandImage(truthOf(key)).photo, photo = loadHandImage(photoOf(key)).photo;
-    const { verdict, why, numbers, box } = judge(one.damage, photo, result ? loadHandImage(result).photo : photo, truth);
-    count.of += 1; count[verdict] += 1;
-    console.log(JSON.stringify({ key, half: one.half, verdict, why, ...numbers }));
+    const { verdict, outcome, why, numbers, box } = judge(one.damage, photo, result ? loadHandImage(result).photo : photo, truth);
+    count.of += 1; count[outcome] += 1;
+    console.log(JSON.stringify({ key, half: one.half, verdict, outcome, why, ...numbers }));
     const row = picture([photo, result ? loadHandImage(result).photo : photo, truth], box);
     await saveHandImage(join(DIR, 'rounds', round!, 'sheets', `${key}.jpg`), row.width, row.height, row.data, { quality: 90 });
   }

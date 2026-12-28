@@ -43,7 +43,7 @@ function pressAlong(rough: readonly (HandPoint & { readonly press: number })[], 
  * The exact edge or thin line near a rough path. `scale` is photo pixels for each pixel of the picture the points were
  * placed in: they are matched at that size first, where they are nearly right, and then once more at full size.
  */
-export function feelFor(photo: HandPhoto, { hold, area, path, corners }: Pick<HandStroke, 'hold' | 'area' | 'path' | 'corners'>, scale: number): FeltLine {
+export function feelFor(photo: HandPhoto, { hold, area, path, corners }: Pick<HandStroke, 'hold' | 'area' | 'path' | 'corners'>, scale: number, reachForLine = REACH_FOR_LINE): FeltLine {
   // Treat an outline stroke whose first and last point meet as a closed loop so snapping leaves no stray seam tail.
   const loop = !area && path.length >= 4 && Math.hypot(path[0]!.x - path.at(-1)!.x, path[0]!.y - path.at(-1)!.y) <= Math.max(8, 8 * scale);
   const closed = area || loop, source = loop ? path.slice(0, -1) : path;
@@ -56,7 +56,7 @@ export function feelFor(photo: HandPhoto, { hold, area, path, corners }: Pick<Ha
   // On a small thing the other side is near: there an edge may lie no further off than a third of its size.
   const span = (of: 'x' | 'y') => rough.reduce((most, p) => Math.max(most, p[of]), -Infinity) - rough.reduce((least, p) => Math.min(least, p[of]), Infinity);
   const size = (closed ? Math.min(span('x'), span('y')) : Math.max(span('x'), span('y'))) / scale, twice = scale > 1.6;
-  const far = hold === 'line' ? REACH_FOR_LINE : Math.round(Math.min(REACH_FOR_EDGE, Math.max(REACH, size / 3)));
+  const far = hold === 'line' ? reachForLine : Math.round(Math.min(REACH_FOR_EDGE, Math.max(REACH, size / 3)));
   let line: readonly HandPoint[] = rough, widest = 24, view: FeltLine['view'];
   if (twice) {
     const rect = rectAround(rough, (far + 40) * scale, photo);

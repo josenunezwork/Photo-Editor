@@ -40,7 +40,7 @@ import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorF
 import { edgeSafeDetailFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
 import { clarityGuideSigma, sharpenCalmFloor } from './edgeSafeDetail';
 import { CLARITY_GUIDE, guidedCoefficients, type PassArea, type PassTools, smoothSkinCoefficients, smoothSkinPass } from './guidedPasses';
-import { smoothSkinAmount, smoothSkinSpotSigma } from './smoothSkin';
+import { smoothSkinAmount, smoothSkinSpotSigma, usesBloodIndex } from './smoothSkin';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { areaLuminancePasses, areaWindow } from './areaLightnessPasses';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
@@ -1705,7 +1705,7 @@ export class OpExecutor {
   private applySmoothSkin(node: AdjustmentNode, source: Texture, width: number, height: number, area: PassArea | null): Framebuffer {
     if (smoothSkinAmount(node) <= 0) return this.copyToTemp(source, width, height);
     const tools = this.passTools(width, height);
-    return this.withIntermediateBlur(`skin:${String(smoothSkinSpotSigma(node))}:${adjustmentAreaKey(node.area)}`, width, height,
+    return this.withIntermediateBlur(`skin:${usesBloodIndex(node) ? 'blood:' : ''}${String(smoothSkinSpotSigma(node))}:${adjustmentAreaKey(node.area)}`, width, height,
       () => smoothSkinCoefficients(tools, source, node, area), (coefficients) => smoothSkinPass(tools, source, coefficients, node, area !== null));
   }
 

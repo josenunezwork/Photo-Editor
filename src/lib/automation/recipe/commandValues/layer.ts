@@ -4,7 +4,7 @@ import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorComma
 import { MAX_AUTOMATION_TEXT_FONT_SIZE, MIN_AUTOMATION_TEXT_FONT_SIZE } from '@/lib/automation/recipe/recipeValidation';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import type { CanvasAnchor, LayerFill } from '@/model/EditorValueTypes';
-import type { TextAlign } from '@/model/Layer';
+import { TEXT_BEND_STYLES, type TextAlign } from '@/model/Layer';
 import type { QrContentType } from '@/model/VectorCode';
 
 const FILLS: readonly LayerFill[] = ['transparent', 'white', 'foreground', 'background'];
@@ -57,10 +57,12 @@ export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorComman
   ],
   'editor.layer.add-text-layer': [
     { kind: 'text', maxLength: LONGEST_TEXT, minLength: 1, multiline: true, name: 'words' },
-    // Color and place have to be chosen for the photo: the Text tool's black, in the middle, runs across a face. The rest is as the tool has it.
-    color('color'), oneOf('place', PLACES),
+    // The place has to be chosen for the photo: in the middle, words run across a face. The rest is as the tool has it.
+    oneOf('place', PLACES),
     ...[
+      { ...color('color'), about: 'white or black, whichever shows up on the photo there, when left out' },
       whole('size', MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE), oneOf('align', ALIGNS), oneOf('font', TEXT_FONT_OPTIONS.map(({ label }) => label)),
+      { ...oneOf('bend', TEXT_BEND_STYLES), about: 'the words along a curve, round a circle or in a wave; straight when left out' },
       { ...whole('edge', 0, 100_000), about: 'pixels between the words and the edge of the photo; 5 percent of its shorter side when left out' },
     ].map((spec): EditorCommandParamSpec => ({ ...spec, optional: true })),
   ],
