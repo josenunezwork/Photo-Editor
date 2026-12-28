@@ -661,6 +661,35 @@ async function commitPhotoBackdrop(params: {
   return true;
 }
 
+/** Shared fit measurement and LUT hashing for both interactive sessions and headless command runs. */
+async function measureBackdropFit(
+  source: Document,
+  target: PhotoMaskTarget,
+  samples: Pick<ReadSubjectSamples, 'thingWhole' | 'thingNear' | 'thingBox'>,
+  other: OtherPhoto,
+  options: Pick<PhotoBackdropOptions, 'panX' | 'panY' | 'zoom'>,
+  signal: AbortSignal,
+): Promise<{ readonly frame: Rect; readonly fit: BackdropFitSummary }> {
+  const frame = backdropFrameRect(source, target);
+  const basePlacement = coverPlacement(frame, { w: other.fullWidth, h: other.fullHeight }, options.panX, options.panY, options.zoom);
+  const measured = await computeBackdropFitFromOtherPhoto({
+    thingWhole: samples.thingWhole,
+    thingNear: samples.thingNear,
+    thingBox: samples.thingBox,
+    layer: target.layer,
+    canvas: { w: source.width, h: source.height },
+    bgRect: basePlacement,
+    bgName: other.name,
+  }, other, signal);
+  signal.throwIfAborted();
+  const rawLightAsset = await createLutAsset(createId(PLACED_LIGHT_LUT_ID), measured.lightCube);
+  const lightAsset = lutAssetForDigest(source.lutAssets, rawLightAsset.digest) ?? rawLightAsset;
+  return {
+    frame,
+    fit: { light: lightAsset, blur: measured.blur, grain: measured.grain, shadow: measured.shadow },
+  };
+}
+
 /**
  * Prepares an interactive Photo Background session backed by `otherPhoto.ts`'s worker,
  * with live preview and an abort-safe, atomic 1-Undo Keep.
@@ -708,27 +737,7 @@ export async function createPhotoBackdropSession(
       throw new Error(BACKGROUND_REPLACEMENT_COPY.unavailable);
     }
 
-    const frame = backdropFrameRect(source, target);
-    const basePlacement = coverPlacement(frame, { w: other.fullWidth, h: other.fullHeight }, initialOptions.panX, initialOptions.panY, initialOptions.zoom);
-    const measured = await computeBackdropFitFromOtherPhoto({
-      thingWhole: subjectSamples.thingWhole,
-      thingNear: subjectSamples.thingNear,
-      thingBox: subjectSamples.thingBox,
-      layer: target.layer,
-      canvas: { w: source.width, h: source.height },
-      bgRect: basePlacement,
-      bgName: other.name,
-    }, other, signal);
-    signal.throwIfAborted();
-
-    const rawLightAsset = await createLutAsset(createId(PLACED_LIGHT_LUT_ID), measured.lightCube);
-    const lightAsset = lutAssetForDigest(source.lutAssets, rawLightAsset.digest) ?? rawLightAsset;
-    const fit: BackdropFitSummary = {
-      light: lightAsset,
-      blur: measured.blur,
-      grain: measured.grain,
-      shadow: measured.shadow,
-    };
+    const { fit, frame } = await measureBackdropFit(source, target, subjectSamples, other, initialOptions, signal);
 
     // Clean edges of the <=2048px subject preview via the existing cutout edge worker, then spread colors if softness blur is active.
     const { previewMask, previewPhoto } = subjectSamples;
@@ -961,27 +970,7 @@ export async function applyPhotoBackdropFromTab(
     if (signal.aborted) return false;
     if (!subjectSamples) return BACKGROUND_REPLACEMENT_COPY.unavailable;
 
-    const frame = backdropFrameRect(source, target);
-    const basePlacement = coverPlacement(frame, { w: other.fullWidth, h: other.fullHeight }, options.panX, options.panY, options.zoom);
-    const measured = await computeBackdropFitFromOtherPhoto({
-      thingWhole: subjectSamples.thingWhole,
-      thingNear: subjectSamples.thingNear,
-      thingBox: subjectSamples.thingBox,
-      layer: target.layer,
-      canvas: { w: source.width, h: source.height },
-      bgRect: basePlacement,
-      bgName: other.name,
-    }, other, signal);
-    if (signal.aborted) return false;
-
-    const rawLightAsset = await createLutAsset(createId(PLACED_LIGHT_LUT_ID), measured.lightCube);
-    const lightAsset = lutAssetForDigest(source.lutAssets, rawLightAsset.digest) ?? rawLightAsset;
-    const fit: BackdropFitSummary = {
-      light: lightAsset,
-      blur: measured.blur,
-      grain: measured.grain,
-      shadow: measured.shadow,
-    };
+    const { fit, frame } = await measureBackdropFit(source, target, subjectSamples, other, options, signal);
 
     return await commitPhotoBackdrop({
       source,

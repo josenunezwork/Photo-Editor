@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
-import { Check, Image as ImageIcon, RotateCcw } from 'lucide-react';
+import { Check, RotateCcw } from 'lucide-react';
 
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -33,7 +33,7 @@ const COPY = {
   openPhotos: 'Open photos',
   drop: 'Drop a photo here',
   choose: 'Choose Photo…',
-  chooseAnother: 'Change',
+  chooseAnother: 'Change photo',
   opening: (name: string) => `Opening “${name}”…`,
   unreadable: (name: string) => `“${name}” could not be opened. Choose another photo.`,
   matchHeading: 'Match to photo',
@@ -42,8 +42,8 @@ const COPY = {
   grain: 'Grain',
   shadow: 'Shadow',
   size: 'Size',
-  dragHint: 'Drag on the photo to position the background.',
-  zoomToDragHint: 'Increase Size to reposition this photo.',
+  dragHint: 'Drag the photo to move it.',
+  zoomToDragHint: 'Zoom in to move the photo.',
   reset: 'Reset',
 } as const;
 
@@ -51,6 +51,7 @@ export interface PhotoBackdropControl {
   readonly ready: boolean;
   readonly busy: boolean;
   readonly photoName: string | null;
+  readonly dimensions: string | null;
   readonly thumbnailUrl: string | null;
   readonly keep: (onProgress?: (fraction: number) => void, signal?: AbortSignal) => Promise<boolean | string>;
 }
@@ -104,13 +105,15 @@ export function PhotoBackdropSection({ disabled = false, initialTabId, onControl
     releaseSession();
   }, [releaseSession]);
 
-  // Publish live keep handle, thumbnail, and readiness back to BackgroundReplacementDialog.
+  // Publish live keep handle, thumbnail, dimensions, and readiness back to BackgroundReplacementDialog.
   useEffect(() => {
+    const active = session !== null && !pickingAnother;
     onControlChange({
-      ready: session !== null && openingName === null && !pickingAnother,
+      ready: active && openingName === null,
       busy: openingName !== null,
-      photoName: session?.name ?? null,
-      thumbnailUrl: session && !pickingAnother ? thumbnail : null,
+      photoName: active ? session.name : null,
+      dimensions: active ? `${session.width} × ${session.height}` : null,
+      thumbnailUrl: active ? thumbnail : null,
       keep: async (onProgress, signal) => {
         const live = sessionRef.current;
         if (!live) return false;
@@ -338,66 +341,66 @@ export function PhotoBackdropSection({ disabled = false, initialTabId, onControl
         </div>
       ) : session && !pickingAnother ? (
         <>
-          <div className="flex items-center gap-2.5 rounded-floating bg-control-fill p-2.5">
-            <span className="flex h-8 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-panel shadow-[inset_0_0_0_1px_var(--control-edge)]">
-              {thumbnail ? (
-                <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail} />
-              ) : (
-                <ImageIcon aria-hidden="true" className="h-4 w-4 text-secondary" />
-              )}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[12px] font-medium text-primary" data-backdrop-photo-name="">{session.name}</div>
-              <div className="text-[11px] tabular-nums text-secondary">{session.width} × {session.height}</div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.matchHeading}</div>
+              <button
+                className="btn btn-ghost focus-ring mo-press -mr-2 inline-flex h-6 shrink-0 items-center rounded px-2 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary disabled:opacity-dim"
+                data-backdrop-photo-change=""
+                disabled={disabled}
+                onClick={() => {
+                  if (otherTabs.length > 0) setPickingAnother(true);
+                  else fileInputRef.current?.click();
+                }}
+                type="button"
+              >
+                {COPY.chooseAnother}
+              </button>
             </div>
-            <button
-              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:opacity-dim"
-              data-backdrop-photo-change=""
-              disabled={disabled}
-              onClick={() => {
-                if (otherTabs.length > 0) setPickingAnother(true);
-                else fileInputRef.current?.click();
-              }}
-              type="button"
-            >
-              {COPY.chooseAnother}
-            </button>
+            <div className="flex flex-wrap gap-1.5" data-backdrop-photo-toggles="">
+              {fitToggles.map(({ key, label }) => {
+                const active = options[key];
+                return (
+                  <button
+                    aria-pressed={active}
+                    className={
+                      'btn focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded-floating px-2.5 text-[12px] font-medium transition-colors duration-150 disabled:opacity-dim '
+                      + (active
+                        ? 'bg-accent-surface-strong text-primary shadow-[inset_0_0_0_1px_var(--control-edge)]'
+                        : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary')
+                    }
+                    data-backdrop-photo-toggle={key}
+                    disabled={disabled}
+                    key={key}
+                    onClick={() => toggle(key)}
+                    type="button"
+                  >
+                    {active ? <Check aria-hidden="true" className="h-3 w-3" strokeWidth={2.5} /> : null}
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {fitToggles.length > 0 && (
-            <div className="space-y-1.5">
-              <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.matchHeading}</div>
-              <div className="flex flex-wrap gap-1.5" data-backdrop-photo-toggles="">
-                {fitToggles.map(({ key, label }) => {
-                  const active = options[key];
-                  return (
-                    <button
-                      aria-pressed={active}
-                      className={
-                        'focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded-floating px-2.5 text-[12px] font-medium transition-colors duration-150 disabled:opacity-dim '
-                        + (active
-                          ? 'bg-action text-on-action'
-                          : 'bg-control-fill text-secondary hover:bg-button-fill-hover hover:text-primary')
-                      }
-                      data-backdrop-photo-toggle={key}
-                      disabled={disabled}
-                      key={key}
-                      onClick={() => toggle(key)}
-                      type="button"
-                    >
-                      {active ? <Check aria-hidden="true" className="h-3 w-3" strokeWidth={2.75} /> : null}
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-1.5 rounded-floating bg-control-fill px-3 py-2.5" data-backdrop-photo-zoom="">
+          <div className="space-y-1.5" data-backdrop-photo-zoom="">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] text-secondary">{COPY.size}</span>
-              <span className="text-[11px] font-medium tabular-nums text-primary">{Math.round(options.zoom * 100)}%</span>
+              <span className="text-[12px] leading-4 text-secondary">{COPY.size}</span>
+              <div className="flex items-center gap-2">
+                {movedOrZoomed ? (
+                  <button
+                    className="btn btn-ghost focus-ring inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-secondary hover:bg-button-fill hover:text-primary disabled:opacity-dim"
+                    data-backdrop-photo-reset=""
+                    disabled={disabled}
+                    onClick={() => setOptions((prev) => ({ ...prev, panX: 0, panY: 0, zoom: 1 }))}
+                    type="button"
+                  >
+                    <RotateCcw aria-hidden="true" className="h-3 w-3" />
+                    {COPY.reset}
+                  </button>
+                ) : null}
+                <span className="text-[12px] font-medium tabular-nums text-primary">{Math.round(options.zoom * 100)}%</span>
+              </div>
             </div>
             <Slider
               defaultValue={100}
@@ -416,21 +419,7 @@ export function PhotoBackdropSection({ disabled = false, initialTabId, onControl
               value={Math.round(options.zoom * 100)}
               valueText={`${Math.round(options.zoom * 100)}%`}
             />
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              <span className="text-[11px] text-muted">{canDragPhoto ? COPY.dragHint : COPY.zoomToDragHint}</span>
-              {movedOrZoomed ? (
-                <button
-                  className="focus-ring inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-button-fill-hover hover:text-primary disabled:opacity-dim"
-                  data-backdrop-photo-reset=""
-                  disabled={disabled}
-                  onClick={() => setOptions((prev) => ({ ...prev, panX: 0, panY: 0, zoom: 1 }))}
-                  type="button"
-                >
-                  <RotateCcw aria-hidden="true" className="h-3 w-3" />
-                  {COPY.reset}
-                </button>
-              ) : null}
-            </div>
+            <p className="text-[11px] leading-4 text-muted">{canDragPhoto ? COPY.dragHint : COPY.zoomToDragHint}</p>
           </div>
         </>
       ) : (
@@ -438,7 +427,7 @@ export function PhotoBackdropSection({ disabled = false, initialTabId, onControl
           {otherTabs.length > 0 && (
             <div className="space-y-1.5">
               <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.openPhotos}</div>
-              <div className="grid max-h-[144px] grid-cols-3 gap-2 overflow-y-auto p-0.5">
+              <div className="grid max-h-[120px] grid-cols-3 gap-2 overflow-y-auto p-0.5">
                 {otherTabs.map((tab) => {
                   const title = tab.displayTitle ?? tab.title;
                   return (
@@ -461,7 +450,7 @@ export function PhotoBackdropSection({ disabled = false, initialTabId, onControl
             </div>
           )}
 
-          <div className="flex flex-col items-center justify-center gap-2 rounded-floating bg-control-fill px-4 py-4 text-center text-[12px] text-secondary shadow-[inset_0_0_0_1px_var(--control-hairline)]">
+          <div className="flex flex-col items-center justify-center gap-2 rounded-floating bg-control-fill px-4 py-3 text-center text-[12px] text-secondary shadow-[inset_0_0_0_1px_var(--control-hairline)]">
             <p>{COPY.drop}</p>
             <div className="flex items-center gap-2">
               <button

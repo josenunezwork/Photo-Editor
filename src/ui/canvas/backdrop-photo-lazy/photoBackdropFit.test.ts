@@ -10,7 +10,7 @@ import { backdropUnder, findCutOutPhoto } from '@/ui/canvas/photoMask';
 import type { Picture } from '@/ui/dialogs/add-from-photo-lazy/fitToPlace';
 
 import {
-  buildSpreadEdgeTiles,
+  buildSpreadEdgeTilesAsync,
   clampBackdropPan,
   computePhotoBackdropFit,
   coverPlacement,
@@ -119,7 +119,7 @@ describe('photo backdrop geometry, fit, edge spread and layer plan', () => {
     expect(noShadow.shadow).toBeNull();
   });
 
-  it('spreads foreground colors outward so softness blur pulls no old background rim', () => {
+  it('spreads foreground colors outward so softness blur pulls no old background rim', async () => {
     const w = 16, h = 16;
     const rgba = solidPicture(w, h, 250, 250, 250).data; // bright white old background
     const mask = new Uint8Array(w * h);
@@ -132,7 +132,7 @@ describe('photo backdrop geometry, fit, edge spread and layer plan', () => {
     }
     expect(rgba[(4 * w + 7) * 4]).toBe(250);
 
-    const tiles = buildSpreadEdgeTiles(rgba, mask, w, h, [], 3);
+    const tiles = await buildSpreadEdgeTilesAsync(rgba.slice(), mask, w, h, [], 3, new AbortController().signal);
     expect(tiles.length).toBeGreaterThan(0);
 
     spreadEdgeColors(rgba, mask, w, h, 3);

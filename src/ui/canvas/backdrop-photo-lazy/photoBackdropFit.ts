@@ -83,14 +83,10 @@ export function clampBackdropPan(frame: Rect, photo: Size, panX: number, panY: n
 /** Places a background photo to fill `frame` (cover fit), centered plus clamped user pan and zoom. */
 export function coverPlacement(frame: Rect, photo: Size, panX = 0, panY = 0, zoom = 1): CoverPlacement {
   const safeW = Math.max(1, photo.w), safeH = Math.max(1, photo.h);
-  const baseScale = Math.max(frame.w / safeW, frame.h / safeH);
-  const scale = baseScale * Math.max(1, zoom);
+  const scale = Math.max(frame.w / safeW, frame.h / safeH) * Math.max(1, zoom);
   const w = Math.max(frame.w, Math.round(safeW * scale));
   const h = Math.max(frame.h, Math.round(safeH * scale));
-  const maxPanX = Math.max(0, (w - frame.w) / 2);
-  const maxPanY = Math.max(0, (h - frame.h) / 2);
-  const clampedX = Math.max(-maxPanX, Math.min(maxPanX, panX));
-  const clampedY = Math.max(-maxPanY, Math.min(maxPanY, panY));
+  const { maxPanX, maxPanY, panX: clampedX, panY: clampedY } = clampBackdropPan(frame, photo, panX, panY, zoom);
   const x = Math.round(frame.x + (frame.w - w) / 2 + clampedX);
   const y = Math.round(frame.y + (frame.h - h) / 2 + clampedY);
   return { x, y, w, h, scale, maxPanX, maxPanY };
@@ -315,56 +311,10 @@ export function spreadEdgeColors(
   });
 }
 
-/** Applies edge decontamination tiles onto `baseRgba`, spreads foreground colors outward by `spreadRadius`, and returns compact changed tiles. */
-export function buildSpreadEdgeTiles(
-  baseRgba: Uint8Array,
-  maskAlpha: Uint8Array,
-  width: number,
-  height: number,
-  baseTiles: readonly CutoutEdgeTile[],
-  spreadRadius: number,
-): CutoutEdgeTile[] {
-  const work = baseRgba.slice();
-  const dirtyTiles = new Set<number>();
-  const cols = Math.ceil(width / TILE);
-  const markTile = (x: number, y: number) => dirtyTiles.add(((y / TILE) | 0) * cols + ((x / TILE) | 0));
-
-  for (const { pixels, rect } of baseTiles) {
-    for (let row = 0; row < rect.h; row += 1) {
-      const dst = ((rect.y + row) * width + rect.x) * 4;
-      work.set(pixels.subarray(row * rect.w * 4, (row + 1) * rect.w * 4), dst);
-    }
-    const tyEnd = Math.floor((rect.y + rect.h - 1) / TILE);
-    const txEnd = Math.floor((rect.x + rect.w - 1) / TILE);
-    for (let ty = Math.floor(rect.y / TILE); ty <= tyEnd; ty += 1) {
-      for (let tx = Math.floor(rect.x / TILE); tx <= txEnd; tx += 1) {
-        dirtyTiles.add(ty * cols + tx);
-      }
-    }
-  }
-
-  if (spreadRadius > 0) {
-    spreadEdgeColors(work, maskAlpha, width, height, spreadRadius, markTile);
-  }
-
-  const out: CutoutEdgeTile[] = [];
-  for (const key of dirtyTiles) {
-    const ty = Math.floor(key / cols), tx = key % cols;
-    const x = tx * TILE, y = ty * TILE;
-    const w = Math.min(TILE, width - x), h = Math.min(TILE, height - y);
-    const pixels = new Uint8Array(w * h * 4);
-    for (let row = 0; row < h; row += 1) {
-      const src = ((y + row) * width + x) * 4;
-      pixels.set(work.subarray(src, src + w * 4), row * w * 4);
-    }
-    out.push({ rect: { x, y, w, h }, pixels });
-  }
-  return out;
-}
-
 /**
- * Non-blocking in-place version of `buildSpreadEdgeTiles` for large (24 MP) Keep runs:
- * mutates `work` directly (avoiding an extra 96 MB copy) and yields between row bands so rAF never stalls.
+ * Non-blocking in-place edge-spread tile builder for Keep:
+ * applies edge decontamination tiles onto `work` directly (avoiding an extra full-size copy),
+ * spreads foreground colors outward under softness blur, and yields between row bands so rAF stays smooth.
  */
 export async function buildSpreadEdgeTilesAsync(
   work: Uint8Array,

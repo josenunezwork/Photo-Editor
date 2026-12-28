@@ -147,12 +147,12 @@ export function BackgroundReplacementDialog({ existingMask, canClear = true, gro
     : backdrop === 'custom'
       ? COPY.color
       : backdrop === 'photo'
-        ? 'Photo background'
+        ? (photoControl?.photoName ?? 'Photo background')
         : 'Transparent background';
   const previewDetail = backdrop === 'none'
     ? COPY.noFill
     : backdrop === 'photo'
-      ? (photoControl?.ready ? 'Lies behind the subject' : 'Choose a photo')
+      ? (photoControl?.dimensions ?? 'Choose a photo')
       : existingMask ? COPY.underPhoto : 'Adds a layer below';
 
   async function keepBackdrop() {
@@ -221,9 +221,9 @@ export function BackgroundReplacementDialog({ existingMask, canClear = true, gro
         </>
       }
     >
-      <div className="space-y-4 text-[12px] text-primary">
+      <div className="space-y-3.5 text-[12px] text-primary">
         <div
-          className="flex items-center gap-3 rounded-floating bg-control-fill p-3"
+          className="flex items-center gap-3 rounded-floating bg-control-fill p-2.5"
           data-backdrop-preview={backdrop}
         >
           <div
@@ -265,7 +265,12 @@ export function BackgroundReplacementDialog({ existingMask, canClear = true, gro
             )}
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-[13px] font-medium text-primary">{previewTitle}</span>
+            <span
+              className="truncate text-[13px] font-medium text-primary"
+              data-backdrop-photo-name={backdrop === 'photo' && photoControl?.photoName ? '' : undefined}
+            >
+              {previewTitle}
+            </span>
             <span className="text-[11px] leading-4 tabular-nums text-secondary">{previewDetail}</span>
           </div>
           {existingMask || doubt || !mend ? null : (
@@ -287,11 +292,15 @@ export function BackgroundReplacementDialog({ existingMask, canClear = true, gro
           >
             {choices.map((choice, index) => {
               const selected = index === selectedIndex;
+              const compactGrid = choices.length === 4;
               return (
                 <button
                   aria-checked={selected}
                   className={
-                    'relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' + choiceCard(selected)
+                    (compactGrid
+                      ? 'relative flex min-w-0 flex-row items-center gap-2.5 rounded-floating px-2.5 py-2 pr-6 text-left '
+                      : 'relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ')
+                    + choiceCard(selected)
                   }
                   data-backdrop-choice={choice.value}
                   key={choice.value}
@@ -312,7 +321,8 @@ export function BackgroundReplacementDialog({ existingMask, canClear = true, gro
                   <span
                     aria-hidden="true"
                     className={
-                      'mb-1 flex h-7 w-7 shrink-0 items-center justify-center rounded shadow-[inset_0_0_0_1px_var(--control-edge)]'
+                      (compactGrid ? 'flex h-7 w-7 shrink-0 items-center justify-center rounded shadow-[inset_0_0_0_1px_var(--control-edge)]'
+                        : 'mb-1 flex h-7 w-7 shrink-0 items-center justify-center rounded shadow-[inset_0_0_0_1px_var(--control-edge)]')
                       + (choice.swatch === 'photo' ? ' bg-control-fill text-secondary' : '')
                     }
                     data-backdrop-choice-swatch={choice.swatch ?? 'transparent'}
@@ -320,8 +330,10 @@ export function BackgroundReplacementDialog({ existingMask, canClear = true, gro
                   >
                     {choice.swatch === 'photo' ? <ImageIcon className="h-3.5 w-3.5" /> : null}
                   </span>
-                  <span className="max-w-full truncate text-[13px] font-medium text-primary">{choice.label}</span>
-                  <span className={'max-w-full truncate text-[11px] leading-4 ' + (selected ? 'text-primary' : 'text-muted')}>{choice.hint}</span>
+                  <span className={compactGrid ? 'flex min-w-0 flex-1 flex-col' : 'contents'}>
+                    <span className="max-w-full truncate text-[13px] font-medium text-primary">{choice.label}</span>
+                    <span className={'max-w-full truncate text-[11px] leading-4 ' + (selected ? 'text-primary' : 'text-muted')}>{choice.hint}</span>
+                  </span>
                   {selected ? (
                     <span
                       aria-hidden="true"
