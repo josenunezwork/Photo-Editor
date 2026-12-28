@@ -1,8 +1,4 @@
-import type {
-  CreativeAssignmentBriefV1,
-  CreativeAssignmentGraphV1,
-  CreativeAssignmentOperationValueV1,
-} from './assignmentTypes';
+import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import {
   readStraightenIntentV1,
@@ -39,8 +35,7 @@ const clampMillidegrees = (value: number, limit: number): number => {
 /**
  * Feeds `intentCompiler.ts` a non-zero angle placeholder when auto-level finds pure vertical tip
  * (`angleMillidegrees === 0` with non-zero `tipMillidegrees`), so the compiler creates the straighten
- * clause and checks capability release without treating it as already level. `withMeasuredStraightenTipV1`
- * then installs the true `angleMillidegrees` and `tipMillidegrees`.
+ * clause without treating it as already level. `withMeasuredStraightenTipV1` then installs the true values.
  */
 export function straightenProposalForCompilerV1(
   proposal: CreativeAssignmentStraightenProposalV1 | null,
@@ -61,15 +56,12 @@ export function withMeasuredStraightenTipV1<
     brief: CreativeAssignmentBriefV1;
     submittedClauseIds: readonly string[];
   }>,
->(
-  interpreted: T,
-  proposal: CreativeAssignmentStraightenProposalV1 | null,
-): T {
+>(interpreted: T, proposal: CreativeAssignmentStraightenProposalV1 | null): T {
   if (!proposal || !proposal.confident) return interpreted;
   const tipMillidegrees = clampMillidegrees(proposal.tipMillidegrees ?? 0, MAX_TIP_MILLIDEGREES);
   if (tipMillidegrees === 0) return interpreted;
   const submitted = new Set(interpreted.submittedClauseIds);
-  const autoStraightenClauseIds = new Set(
+  const autoIds = new Set(
     interpreted.brief.clauses
       .filter(clause => submitted.has(clause.clauseId)
         && clause.scope.kind === 'whole-photo'
@@ -77,23 +69,18 @@ export function withMeasuredStraightenTipV1<
         && readStraightenIntentV1(clause.wording)?.kind === 'auto')
       .map(clause => clause.clauseId),
   );
-  if (autoStraightenClauseIds.size === 0) return interpreted;
+  if (autoIds.size === 0) return interpreted;
   const angleMillidegrees = clampMillidegrees(proposal.angleMillidegrees, MAX_STRAIGHTEN_MILLIDEGREES);
   const nextValue: StraightenOperationValueV1 = { kind: 'straighten', angleMillidegrees, tipMillidegrees };
-  const updateOp = (op: CreativeAssignmentOperationValueV1): CreativeAssignmentOperationValueV1 =>
-    op.kind === 'straighten' ? nextValue : op;
-  const operations = interpreted.graph.operations.map(op =>
-    op.kind === 'straighten' && op.scope.kind === 'whole-photo'
-      ? { ...op, angleMillidegrees, tipMillidegrees }
-      : op,
-  );
-  const clauses = interpreted.brief.clauses.map(clause =>
-    autoStraightenClauseIds.has(clause.clauseId) && clause.operation?.kind === 'straighten'
-      ? { ...clause, operation: updateOp(clause.operation) }
-      : clause,
-  );
-  const graph = parseCreativeAssignmentGraphV1({ ...interpreted.graph, operations });
-  const brief = parseCreativeAssignmentBriefV1({ ...interpreted.brief, clauses });
-  if (!graph || !brief) return interpreted;
-  return { ...interpreted, graph, brief };
+  const graph = parseCreativeAssignmentGraphV1({
+    ...interpreted.graph,
+    operations: interpreted.graph.operations.map(op =>
+      op.kind === 'straighten' && op.scope.kind === 'whole-photo' ? { ...op, angleMillidegrees, tipMillidegrees } : op),
+  });
+  const brief = parseCreativeAssignmentBriefV1({
+    ...interpreted.brief,
+    clauses: interpreted.brief.clauses.map(clause =>
+      autoIds.has(clause.clauseId) && clause.operation?.kind === 'straighten' ? { ...clause, operation: nextValue } : clause),
+  });
+  return graph && brief ? { ...interpreted, graph, brief } : interpreted;
 }

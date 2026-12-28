@@ -363,8 +363,6 @@ export function AskSquareCropChoice({ choice, disabled, onChoose }: Readonly<{
   );
 }
 
-const STRAIGHTEN_UPRIGHT_LABEL = 'Upright Tilt';
-
 export function AskStraightenNudgeControl({
   angleMillidegrees,
   tipMillidegrees = 0,
@@ -392,8 +390,9 @@ export function AskStraightenNudgeControl({
     : tipMillidegrees !== 0
       ? `${formatStraightenDegreesV1(angleMillidegrees)} · ${formatStraightenDegreesV1(tipMillidegrees)}`
       : formatStraightenDegreesV1(angleMillidegrees);
+  const groupLabel = pureTip ? 'Vertical' : tipMillidegrees !== 0 ? 'Straighten and Vertical' : ASK_COPY.straightenAngle;
   return (
-    <div role="group" aria-label={pureTip ? STRAIGHTEN_UPRIGHT_LABEL : ASK_COPY.straightenAngle} data-ask-straighten-nudge="true" className="flex shrink-0 items-center gap-1.5">
+    <div role="group" aria-label={groupLabel} data-ask-straighten-nudge="true" className="flex shrink-0 items-center gap-1.5">
       <button
         type="button"
         className={STEP_BUTTON_CLASS}
@@ -403,7 +402,7 @@ export function AskStraightenNudgeControl({
         disabled={disabled}
         onClick={() => onNudge('less')}
       >−</button>
-      <span data-ask-straighten-value="true" className="min-w-14 text-center text-[11px] tabular-nums text-secondary">
+      <span data-ask-straighten-value="true" className="min-w-12 whitespace-nowrap text-center text-[11px] tabular-nums text-secondary">
         {readout}
       </span>
       <button

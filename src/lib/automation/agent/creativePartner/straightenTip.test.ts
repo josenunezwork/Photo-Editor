@@ -138,7 +138,7 @@ describe('Ask straighten with vertical tip', () => {
     if (tipped.code === 'interpreted') {
       expect(tipped.graph.operations[0]).toMatchObject({ kind: 'straighten', angleMillidegrees: 0, tipMillidegrees: 8000 });
       expect(splitCreativeAssignmentGraphV1(tipped.graph).straighten).toEqual({ kind: 'straighten', angleMillidegrees: 0, tipMillidegrees: 8000 });
-      expect(describeCreativeAssignmentDraftReplyV1({ text: 'the building leans', before: EMPTY_GRAPH, after: tipped.graph })?.text).toBe('Set leaning lines upright, +8°');
+      expect(describeCreativeAssignmentDraftReplyV1({ text: 'the building leans', before: EMPTY_GRAPH, after: tipped.graph })?.text).toBe('Set upright, +8°');
     }
 
     // Turn + tip carries both and names both.
@@ -148,7 +148,7 @@ describe('Ask straighten with vertical tip', () => {
     if (combined.code === 'interpreted') {
       expect(combined.graph.operations[0]).toMatchObject({ kind: 'straighten', angleMillidegrees: -2500, tipMillidegrees: 11000 });
       expect(describeCreativeAssignmentDraftReplyV1({ text: 'straighten it', before: EMPTY_GRAPH, after: combined.graph })?.text)
-        .toBe('Straightened, −2.5°, and set leaning lines upright (+11°)');
+        .toBe('Leveled −2.5°, upright +11°');
     }
 
     // When canTip refuses on a pure-tip photo, it reports not sure rather than already level; turn+tip keeps only turn.
