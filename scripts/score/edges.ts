@@ -10,8 +10,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { outlineAtFullSize } from '../../src/lib/marketplace/outlineAtFullSize';
-
+import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
 import { EDGE_SEED, edgeError, edgeScene, GROUNDS, H, KINDS, W } from './edgeScene';
 
 const only = process.argv.includes('--only') ? new RegExp(process.argv[process.argv.indexOf('--only') + 1]!, 'u') : null;

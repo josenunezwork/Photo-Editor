@@ -164,14 +164,6 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
     if (i >= half && i < half + n) off[i % n] = (j - mid) * FINE;
     j += came[i * m + j]!;
   }
-  // Where the colors still speak against the line the outline stays as it was, from one crossing of the two to the next.
-  const is = off.map(v => Math.round(v / FINE) + mid), speaks = is.map((j, i) => -votes[i * m + j]!), said = smoothed(speaks, 4);
-  let good = 0, all = 0;
-  for (const v of speaks) { good += v; all += Math.abs(v); }
-  // Where the photo itself cuts the product off there is no edge to find.
-  const cut = (i: number) => px[i]! < 1 || py[i]! < 1 || px[i]! > photo.width - 1 || py[i]! > photo.height - 1;
-  const stays = Array.from(is, (_, i) => cut(i) || good < all * SPEAKS_FOR || said[i]! < 0), apart = (i: number) => Math.abs(is[i]! - was[i]!) > 1;
-  for (const way of [1, n - 1]) for (let k = 0, i = 0; k < 2 * n; k++, i = (i + way) % n) if (stays[i] && apart(i) && apart((i + way) % n)) stays[(i + way) % n] = true;
   const even = smoothed(off, 1.5);
   // Hard or soft, stretch by stretch: hair, fur, blur and glass keep the cover they came with.
   const cover = (i: number, j: number) => {
@@ -194,6 +186,15 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   }
   const fades = smoothed(fade, 4), lineOff = smoothed(asLine, 4), coverOff = smoothed(asCover, 4), solid = smoothed(within, 4);
   const hard = smoothed(Float32Array.from(x, (_, i) => fades[i]! <= cell * FADES + FADES_MORE || solid[i]! >= SOLID && lineOff[i]! < coverOff[i]! * HARD_FITS ? 1 : 0), 4);
+  // Where the colors still speak against the line the outline stays as it was, from one crossing of the two to the next.
+  const is = off.map(v => Math.round(v / FINE) + mid), speaks = is.map((j, i) => -votes[i * m + j]!), said = smoothed(speaks, 4);
+  // Only the hard stretches are asked: what lies across a soft one is neither side's color.
+  let good = 0, all = 0;
+  speaks.forEach((v, i) => { good += v * hard[i]!; all += Math.abs(v) * hard[i]!; });
+  // Where the photo itself cuts the product off there is no edge to find.
+  const cut = (i: number) => px[i]! < 1 || py[i]! < 1 || px[i]! > photo.width - 1 || py[i]! > photo.height - 1;
+  const stays = Array.from(is, (_, i) => cut(i) || good < all * SPEAKS_FOR || said[i]! < 0), apart = (i: number) => Math.abs(is[i]! - was[i]!) > 1;
+  for (const way of [1, n - 1]) for (let k = 0, i = 0; k < 2 * n; k++, i = (i + way) % n) if (stays[i] && apart(i) && apart((i + way) % n)) stays[(i + way) % n] = true;
   const counts = hard.map((v, i) => stays[i] ? 0 : v);
   for (let i = 0; i < n; i++) { x[i] = x[i]! + nx[i]! * even[i]!; y[i] = y[i]! + ny[i]! * even[i]!; }
   return { x, y, counts };

@@ -1,5 +1,5 @@
 /** The made scenes of `edges.ts`, with their true cover, and how far a cut-out lies from it. */
-import { FOUND_ON } from '../../src/lib/marketplace/outlineAtFullSize';
+import { FOUND_ON } from '@/lib/marketplace/outlineAtFullSize';
 
 export const EDGE_SEED = 20261229;
 export const W = 1920, H = 1440, CELL = W / FOUND_ON;
