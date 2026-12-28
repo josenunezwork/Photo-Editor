@@ -144,6 +144,7 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
   }, [changed, old, open]);
 
   const leave = () => { keeping?.stop.abort(); closeRestoreOldPhoto(); };
+  const paintOver = () => { leave(); useEditorStore.getState().setActiveTool('heal'); };
   const keep = async () => {
     if (reading.kind !== 'read') return;
     if (shopReadyPort()?.editIsActive() || hasPendingRasterCommit()) { setProblem(COPY.busy); return; }
@@ -190,7 +191,8 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
           {[0, 1, 2].map((index) => <WaitBlock className="h-12" index={index} key={index} />)}
         </div> : null}
         {reading.kind === 'refused' ? <p className="px-3 text-[13px] leading-5 text-primary" role="alert">{reading.reason}</p> : null}
-        {isClean ? <p className="px-3 text-[13px] font-medium leading-5 text-primary" role="status">{COPY.noneNeeded}</p> : null}
+        {isClean ? <p className="px-3 text-[13px] font-medium leading-5 text-primary" role="status">{old.isDoubtful ? COPY.noneSure : COPY.noneNeeded}</p> : null}
+        {isClean && old.isDoubtful ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mx-3 mt-3`} disabled={keeping !== null} onClick={paintOver} type="button">{COPY.paintOver}</button> : null}
         {sureFaults.length ? <ul className="space-y-1">{sureFaults.map(renderRow)}</ul> : null}
         {optionalFaults.length ? <>
           <p className="mb-2 mt-3 px-3 text-[12px] leading-4 text-secondary">{COPY.tryAnyway}</p>

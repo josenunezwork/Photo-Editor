@@ -54,6 +54,10 @@ const PAIR = { lines: 2, among: 0.8, certainty: 0.2, long: 0.08 } as const;
 
 /** The most faint lines that are offered: what is found beyond them is the pattern of a cloth. */
 const MOST_FAINT = 6;
+/** From this on a line may be a scratch, whether or not anything else speaks for damage. */
+const MAYBE = { like: 0.5, long: 0.08 } as const;
+/** What is found but not sure, and would be damage if it were. */
+const DAMAGE: readonly RestoreFaultId[] = ['dust', 'lines', 'faintLines', 'stains'];
 /** A hair this near to a line is a part of it. */
 const NEAR = 8;
 /** The rim of dried water is lifted by a gain of blue below this. What needs more is a thing with a color of its own, as syrup is. */
@@ -126,7 +130,7 @@ function changedPart(before: RestoreImage, after: RestoreImage): RestoreImage {
 export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onProgress = () => undefined }: OldPhotoOptions): OldPhoto {
   const { width, height } = photo, smallPhoto = shrink(photo, SMALL_EDGE), sizes = { photo: { width, height } };
   const nothing: OldPhoto = {
-    ...sizes, page: { width, height }, corners: null, straight: null, faults: [], dust: [], lines: [], faintLines: [], torn: [], stains: [], stainRims: [], contrast: null, faded: null, yellowing: null, soft: null,
+    ...sizes, page: { width, height }, corners: null, straight: null, faults: [], isDoubtful: false, dust: [], lines: [], faintLines: [], torn: [], stains: [], stainRims: [], contrast: null, faded: null, yellowing: null, soft: null,
     small: { photo: smallPhoto, angle: null, dust: null, lines: null, faintLines: null, torn: null, stainRims: null },
   };
   if (Math.min(width, height) < LEAST_EDGE) return nothing;
@@ -204,8 +208,9 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   if (soft) add('soft', isDamaged);
   if (faults.length && colors.isMonochrome) add('toning', false);
 
+  const hasDoubt = faults.some(({ id, isSure }) => !isSure && DAMAGE.includes(id)) || all.some((line) => !taken.includes(line) && Math.max(line.certainty, line.among, line.weighed) >= MAYBE.like && isAsLong(line, MAYBE.long));
   return {
-    ...sizes, page: { width: page.width, height: page.height }, corners: print?.corners ?? null, straight, faults, dust, lines, faintLines, torn, stains, stainRims, soft,
+    ...sizes, isDoubtful: hasDoubt, page: { width: page.width, height: page.height }, corners: print?.corners ?? null, straight, faults, dust, lines, faintLines, torn, stains, stainRims, soft,
     contrast: colors.contrast, faded: colors.faded, yellowing: colors.yellowing,
     small: {
       photo: smallPhoto, angle: print ? smallPage : null,
