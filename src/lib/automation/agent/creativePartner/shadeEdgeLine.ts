@@ -11,12 +11,15 @@ export interface RoughEdge {
   light(z: number): number;
 }
 /** The same edge as the photo itself shows it. */
-export type PlacedEdge = Pick<RoughEdge, 'line' | 'soft'>;
+export interface PlacedEdge extends Pick<RoughEdge, 'line' | 'soft'> {
+  /** How much lighter the photo is on the right side of the edge than on the left, in stops. */
+  readonly stops: number;
+}
 
 /** The strips that are read, how far beside the guessed line the edge is looked for in columns of the sample, and the rows that are taken together. */
 const STRIPS = 16, AWAY = 2.6, GROUPS = 900;
 /** What a change of light may be off by before it no longer counts, and what a bend of one pixel from one group to the next costs. */
-const NEAR = 0.09, BEND = 0.35;
+const NEAR = 0.09, BEND = 3;
 /** Softnesses that are tried, in pixels, and over how many groups one is held. */
 const SOFTS = [0.4, 0.6, 0.9, 1.3, 1.9, 2.7, 3.9, 5.5, 7.8, 11, 15.6, 22, 31], PARTS = 8;
 
@@ -35,7 +38,7 @@ export function stripsAlong(edge: RoughEdge, width: number, height: number): rea
 }
 
 /** The light along the edge, straightened: each group of rows is one row, and column `reach` lies on the guessed line. */
-function straightened(edge: RoughEdge, strips: readonly Strip[], pixels: readonly Photo[], height: number, reach: number): Readonly<{ steps: Float32Array; across: number; groups: number }> {
+function straightened(edge: RoughEdge, strips: readonly Strip[], pixels: readonly Photo[], height: number, reach: number): Readonly<{ light: Float32Array; steps: Float32Array; across: number; groups: number }> {
   const across = 2 * reach + 1, groups = Math.min(height, GROUPS), light = new Float32Array(across * groups), seen = new Uint16Array(across * groups);
   strips.forEach((strip, i) => {
     const { data, width } = pixels[i]!;
@@ -50,7 +53,7 @@ function straightened(edge: RoughEdge, strips: readonly Strip[], pixels: readonl
   for (let i = 0; i < light.length; i++) light[i] = seen[i] ? Math.log2(0.0005 + light[i]! / seen[i]!) : NaN;
   const steps = new Float32Array(light.length).fill(NaN);
   for (let g = 0; g < groups; g++) for (let i = g * across + 1, to = (g + 1) * across - 1; i < to; i++) if (light[i - 1]! > -8 && light[i + 1]! > -8) steps[i] = light[i + 1]! - light[i - 1]!;
-  return { steps, across, groups };
+  return { light, steps, across, groups };
 }
 
 /** For each group and each place of the edge, how much worse the light is explained with it there than with no edge at all, below 0 is better. */
@@ -95,7 +98,7 @@ function bestPath(cost: Float32Array, places: number, groups: number): { path: I
 /** The hard edge of a shade, placed on the photo at full size. Null where the strips do not show it. */
 export function placeEdge(edge: RoughEdge, strips: readonly Strip[], pixels: readonly Photo[], height: number): PlacedEdge | null {
   const reach = reachOf(edge), away = Math.ceil(edge.column * AWAY + 4), places = 2 * away + 1;
-  const { steps, across, groups } = straightened(edge, strips, pixels, height, reach);
+  const { light, steps, across, groups } = straightened(edge, strips, pixels, height, reach);
   const tried = SOFTS.filter(soft => soft <= Math.max(1.3, 2.5 * edge.column)).map(soft => { const cost = costs(steps, across, groups, away, soft, edge.light); return { soft, cost, ...bestPath(cost, places, groups) }; });
   const best = tried.reduce((a, b) => b.total < a.total ? b : a);
   if (best.total > -0.5 * groups) return null;
@@ -114,6 +117,14 @@ export function placeEdge(edge: RoughEdge, strips: readonly Strip[], pixels: rea
     const shift = a === undefined || c === undefined || a - 2 * b + c < 1e-6 ? 0 : (a - c) / (2 * (a - 2 * b + c));
     return tried[i]!.soft * 1.42 ** shift;
   });
+  // Right beside the edge the ground is the same on both sides more often than anywhere else.
+  const beside = Math.ceil(2.5 * Math.max(...softs)) + 2, depths: number[] = [];
+  for (let g = 0; g < groups; g++) {
+    const middle = g * across + reach + best.path[g]! - away;
+    let sum = 0;
+    for (let d = beside; d < beside + 3; d++) sum += light[middle + d]! - light[middle - d]!;
+    if (!Number.isNaN(sum)) depths.push(sum / 3);
+  }
   const between = (list: ArrayLike<number>, at: number): number => { const low = Math.max(0, Math.min(list.length - 1, Math.floor(at))), high = Math.min(list.length - 1, low + 1); return list[low]! + (list[high]! - list[low]!) * Math.max(0, Math.min(1, at - low)); };
-  return { line: v => Math.round(edge.line(v)) + between(even, v * groups - 0.5), soft: v => between(softs, v * PARTS - 0.5) };
+  return { line: v => Math.round(edge.line(v)) + between(even, v * groups - 0.5), soft: v => between(softs, v * PARTS - 0.5), stops: depths.sort((a, b) => a - b)[depths.length >> 1] ?? NaN };
 }

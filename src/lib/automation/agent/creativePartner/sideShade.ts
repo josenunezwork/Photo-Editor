@@ -244,13 +244,15 @@ const enlarged = (edge: Edge, by: number): Edge => ({ ...edge, at: (edge.at + 0.
 /** The edge of a shade that explains the photo, on the light it was measured on. Null when none does. */
 function edgeIn(photo: Photo, softened: boolean): Readonly<{ light: Light; edge: Edge; agreed: number; better: number }> | null {
   // Found on a small picture, where the noise is gone, then measured on the large one: a hard edge is placed as finely as it is seen.
+  // The edge of a thing can pass for a hard one, so that has to explain the photo as well.
+  const agreedOn = (alike: boolean, explained: boolean) => softened ? alike && explained : alike || explained;
   const by = Math.max(1, Math.round(Math.max(photo.width, photo.height) / SMALL)), small = lightOf(photo, by, softened), rough = changes(small);
   const fits = firstGuesses(rough, small.width, small.height).map(guess => {
     const first = fitted(rough, small.width, small.height, guess, [[0.12, 1, 6], [0.06, 0.4, 7]]);
     return softened ? fitted(rough, small.width, small.height, deepened(small, first), [[0.12, 0.4, 5], [0.06, 0.2, 7]]) : first;
   })
     .filter(fit => fit.soft < small.width * SOFTEST * 0.95 && fit.at > small.width * EDGES[0] && fit.at < small.width * EDGES[1] && Math.abs(fit.stops) >= LEAST_STOPS
-      && (agreement(rough, small.width, small.height, fit) >= LEAST_AGREED || misfit(rough, small.width, small.height, fit, 0.06, 2) < -CLEARLY_BETTER * small.height)
+      && agreedOn(agreement(rough, small.width, small.height, fit) >= LEAST_AGREED, misfit(rough, small.width, small.height, fit, 0.06, 2) < -CLEARLY_BETTER * small.height)
         && Math.abs(fit.stops) <= stopsToWhite(photo, enlarged(fit, by)) + SPARE_STOPS);
   if (!fits.length) return null;
   const errors = fits.map(fit => misfit(rough, small.width, small.height, fit, 0.06, 2)), found = enlarged(fits[errors.indexOf(Math.min(...errors))]!, by);
@@ -266,14 +268,15 @@ function edgeIn(photo: Photo, softened: boolean): Readonly<{ light: Light; edge:
  * that much more light is not in shade; it only holds darker things.
  */
 export function sideInShade(photo: Photo): SideShade | null {
-  const soft = edgeIn(photo, false), found = soft ?? edgeIn(photo, true);
+  const plain = edgeIn(photo, false), hard = plain && plain.edge.soft > HARD * 1.5 ? null : edgeIn(photo, true);
+  const found = !plain || hard && hard.better > plain.better ? hard : plain, soft = found === plain;
   if (!found) return null;
-  const { light, edge } = found, { width } = light, stops = Math.abs(edge.stops);
-  const given = Math.min(MOST_STOPS, stops, stopsToWhite(photo, edge) + SPARE_STOPS), profile = profileOf(edge.stops), way = Math.sign(edge.stops);
+  const { light, edge } = found, { width } = light, way = Math.sign(edge.stops), white = stopsToWhite(photo, edge) + SPARE_STOPS;
+  const givenOf = (stops: number): number => Math.min(MOST_STOPS, Math.abs(stops), white);
   /** The light that every place gets, from the middle line and the softness of the edge in pixels of the photo as it is lit. */
-  const lit = (line: (v: number, w: number) => number, soft: (v: number, w: number) => number): SideShade['mask'] => (w, h, full) => {
-    const out = new Uint8Array(w * h), most = 2 ** full - 1;
-    const table = Uint8Array.from(profile, light => Math.min(255, Math.floor((2 ** (-light * given / stops) - 1) / most * 255)));
+  const lit = (stops: number, line: (v: number, w: number) => number, soft: (v: number, w: number) => number): SideShade['mask'] => (w, h, full) => {
+    const out = new Uint8Array(w * h), most = 2 ** full - 1, share = givenOf(stops) / Math.abs(stops);
+    const table = Uint8Array.from(profileOf(stops), light => Math.min(255, Math.floor((2 ** (-light * share) - 1) / most * 255)));
     for (let y = 0; y < h; y++) {
       const v = (y + 0.5) / h, middle = line(v, w), wide = soft(v, w);
       const from = Math.max(0, Math.min(w, Math.ceil(middle - SPAN * wide))), to = Math.max(from, Math.min(w, Math.floor(middle + SPAN * wide)));
@@ -285,8 +288,8 @@ export function sideInShade(photo: Photo): SideShade | null {
   };
   const early = earlyEnds(light, edge);
   const shade: SideShade = {
-    side: edge.stops > 0 ? 'left' : 'right', stops: given, sure: found.agreed >= SURE_AGREED && found.better >= CLEARLY_BETTER || found.better >= SURE_BETTER, closer: null,
-    mask: lit((v, w) => {
+    side: edge.stops > 0 ? 'left' : 'right', stops: givenOf(edge.stops), sure: found.agreed >= SURE_AGREED && found.better >= CLEARLY_BETTER || found.better >= SURE_BETTER, closer: null,
+    mask: lit(edge.stops, (v, w) => {
       const part = Math.max(0, Math.min(PARTS - 1, v * PARTS - 0.5)), upper = Math.floor(part), lower = Math.min(PARTS - 1, upper + 1);
       const ends = early[upper]! + (early[lower]! - early[upper]!) * (part - upper);
       return (lineAt(edge, v) + 0.5 - ends * way) * w / width - 0.5;
@@ -295,11 +298,13 @@ export function sideInShade(photo: Photo): SideShade | null {
   const real = (v: number): number => Math.sqrt(Math.max(0, softAt(edge, v) ** 2 - (soft ? 0 : SOFTENED ** 2)));
   if (Math.max(real(0), real(0.5), real(1)) > HARD) return shade;
   return { ...shade, closer(w, h) {
-    const column = w / width, rough = { column, line: (v: number) => (lineAt(edge, v) + 0.5) * column - 0.5, soft: (v: number) => real(v) * column, light: (z: number) => read(profile, z) };
+    const column = w / width, profile = profileOf(edge.stops), rough = { column, line: (v: number) => (lineAt(edge, v) + 0.5) * column - 0.5, soft: (v: number) => real(v) * column, light: (z: number) => read(profile, z) };
     const strips = stripsAlong(rough, w, h);
     return { strips, placed(pixels) {
       const placed = placeEdge(rough, strips, pixels, h);
-      return placed ? { ...shade, closer: null, mask: lit((v, to) => (placed.line(v) + 0.5) * to / w - 0.5, (v, to) => Math.max(0.4, placed.soft(v) * to / w)) } : shade;
+      if (!placed) return shade;
+      const stops = Math.abs(placed.stops - edge.stops) < 0.4 ? placed.stops : edge.stops;
+      return { ...shade, closer: null, stops: givenOf(stops), mask: lit(stops, (v, to) => (placed.line(v) + 0.5) * to / w - 0.5, (v, to) => Math.max(0.4, placed.soft(v) * to / w)) };
     } };
   } };
 }
