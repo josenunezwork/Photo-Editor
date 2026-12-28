@@ -2370,7 +2370,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           leaving: captured, readTab: openTab, tabInFrontNow,
           mayStayLoaded: (arriving) => staysLoadedBeside(arriving) || leftLoaded(arriving).size > 0,
           writeLeaving: (stayLoaded) => pageSourceForTransition(captured, stayLoaded), load: hydratePagedDocument,
-          unload: async (document) => { if (renderer) await paging.pageInactiveDocument(renderer, document); },
+          ...paging.pageOutForArrival(renderer, () => documentTabsRef.current, (next) => { releaseResourceVisit?.(); releaseResourceVisit = next; }),
         })).id;
         if (front === currentTabId) {
           // The person came back before anything was published, so the open photo never changed.

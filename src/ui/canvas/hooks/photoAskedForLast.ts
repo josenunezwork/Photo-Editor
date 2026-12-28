@@ -35,18 +35,21 @@ export function showPhotosOnTheirWay(openTabId: string, readTab: ReadTab): () =>
  * they came back to it. Every wait may end with another photo asked for, so each is followed by the question; the caller
  * publishes without a further wait.
  */
-export async function loadPhotoAskedForLast({ leaving, readTab, tabInFrontNow, mayStayLoaded, writeLeaving, load, unload }: Readonly<{
+export async function loadPhotoAskedForLast({ leaving, readTab, tabInFrontNow, mayStayLoaded, writeLeaving, writeLeftEarlier, load, unload }: Readonly<{
   leaving: DocumentTabSession;
   readTab: ReadTab;
   tabInFrontNow: () => string;
   /** Whether the photo being left may stay in memory beside this one. */
   mayStayLoaded: (arriving: DocumentTabSession) => boolean;
   writeLeaving: (stayLoaded: boolean) => Promise<void>;
+  /** Writes away the photos left before this one. Only after a refusal: otherwise nobody waits for it. */
+  writeLeftEarlier: () => Promise<void>;
   load: (document: EditorDocument) => Promise<void>;
   unload: (document: EditorDocument) => Promise<unknown>;
 }>): Promise<DocumentTabSession> {
   let leftWritten = false;
   let stayedLoaded = false;
+  let madeRoom = false;
   for (;;) {
     const front = tabInFrontNow();
     const tab = readTab(front);
@@ -63,15 +66,19 @@ export async function loadPhotoAskedForLast({ leaving, readTab, tabInFrontNow, m
     // A photo nobody waits for any more may also fail to load.
     if (arriving) try { await load(arriving); } catch (error) {
       if (tabInFrontNow() === front) {
-        if (!stayedLoaded || front === leaving.id || !(error instanceof TextureRefusedError)) throw error;
-        // The graphics card has no room for both, so the photo being left goes first after all.
-        stayedLoaded = false;
-        await writeLeaving(false);
+        if (madeRoom || !(error instanceof TextureRefusedError)) throw error;
+        // The graphics card has no room for all of them, so every photo but the one asked for goes first after all.
+        madeRoom = true;
+        if (stayedLoaded && front !== leaving.id) {
+          stayedLoaded = false;
+          await writeLeaving(false);
+        }
+        await writeLeftEarlier();
         continue;
       }
     }
     if (tabInFrontNow() === front) return tab;
-    if (front === leaving.id) leftWritten = false;
+    if (front === leaving.id) leftWritten = madeRoom = false;
     // Read for nothing: its pixels go back before another photo's come in.
     else if (arriving) try { await unload(arriving); } catch { /* The next visit tries again. */ }
   }

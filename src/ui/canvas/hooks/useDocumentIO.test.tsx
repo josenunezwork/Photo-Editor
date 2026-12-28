@@ -2267,6 +2267,36 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(ports.showToast).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('a refusal also writes away the photos left earlier (the one being left stayed loaded: %s)', async (stayedLoaded) => {
+    const [earlier, source, target] = ['Earlier', 'Source', 'Target'].map((name) => createBlankDocument(8, 8, name)) as [ReturnType<typeof createBlankDocument>, ReturnType<typeof createBlankDocument>, ReturnType<typeof createBlankDocument>];
+    const sessionOf = (document: ReturnType<typeof createBlankDocument>, dirty: boolean) => {
+      useEditorStore.getState().setDocument(document, { dirty });
+      return useEditorStore.getState().captureDocumentSession();
+    };
+    const [earlierSession, targetSession, sourceSession] = [sessionOf(earlier, true), sessionOf(target, false), sessionOf(source, true)];
+    if (!stayedLoaded) vi.spyOn(documentPaging, 'photosLeftLoaded').mockReturnValue(new Set());
+    useDocumentTabsStore.getState().publish([sessionTab('earlier', earlierSession), sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
+    const [before, leaving, next] = [earlier, source, target].map((document) => document.layers[0]!.id) as [string, string, string];
+    const stored = new Set([next]);
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = { invalidate: vi.fn(), getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), resources: {
+      documentResourceIds: () => undefined, rememberDocumentResourceIds: vi.fn(), residentLayerResourceIds: () => [],
+      pageLayerResource: vi.fn(async (id: string) => { stored.add(id); return true; }),
+      hydrateLayerResource: vi.fn(async (id: string) => {
+        if (id === next && !(stored.has(leaving) && stored.has(before))) throw new TextureRefusedError('The graphics card has room for one photo.');
+        stored.delete(id);
+      }),
+      isLayerResourcePaged: (id: string) => stored.has(id),
+    } } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await result.current.switchDocumentTab('target');
+
+    expect(useEditorStore.getState().document?.id).toBe(target.id);
+    expect([before, leaving, next].map((id) => stored.has(id))).toEqual([true, true, false]);
+    expect(ports.showToast).not.toHaveBeenCalled();
+  });
+
   it.each(['red', 'green', 'blue'] as const)('retains a %s-only paint target across tab switches', async (channel) => {
     const source = createBlankDocument(8, 8, 'Source');
     const target = createBlankDocument(8, 8, 'Target');

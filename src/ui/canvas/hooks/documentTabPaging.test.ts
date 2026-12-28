@@ -2,7 +2,7 @@
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerRecoveryCopyWriter } from '@/lib/platform/recoveryCheckpointPort';
+import { changeOfPhotosWaitsForCopies, registerRecoveryCopyWriter } from '@/lib/platform/recoveryCheckpointPort';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
@@ -16,7 +16,7 @@ import { historyCopiesNotice } from './documentHistoryCopies';
 import { copyLayersIntoOpenPhoto } from './copyLayersBetweenPhotos';
 import {
   acquireDocumentResourceVisit, armDeferredPagingSlot, canKeepLeavingPhotoLoaded, captureDocumentTabPreview, DEFERRED_PAGING_DELAY_MS,
-  hydrateDocumentResources, pageInactiveDocument, pageOtherDocuments, pageOtherTabsForVisit, pageTransitionDocument, photosLeftLoaded, residentTabBytes, scheduleDeferredPaging,
+  hydrateDocumentResources, pageInactiveDocument, pageOtherDocuments, pageOtherTabsForVisit, pageOutForArrival, pageTransitionDocument, photosLeftLoaded, residentTabBytes, scheduleDeferredPaging,
 } from './documentTabPaging';
 
 const withoutCopy = vi.hoisted(() => new Set<string>());
@@ -534,6 +534,7 @@ describe('deferred paging on new-tab open', () => {
       leaving: tabs[0]!, readTab: (id) => tabs.find((tab) => tab.id === id), tabInFrontNow: () => front,
       mayStayLoaded: (arriving) => arriving.id === 'small',
       writeLeaving: async (stayLoaded) => { steps.push(stayLoaded ? 'kept' : 'written'); },
+      writeLeftEarlier: async () => { steps.push('others written'); },
       load: async (document) => { steps.push(`load ${document.name}`); front = 'otherLarge'; },
       unload: async (document) => { steps.push(`unload ${document.name}`); },
     });
@@ -668,6 +669,28 @@ describe('a photo left loaded and its recovery copy', () => {
     await visit(fake, tab);
     stop();
     expect([loadedAtCopy, isLoaded()]).toEqual([true, false]);
+  });
+
+  it.each([true, false])('is copied before a refused photo takes its memory, for a second at most (copy ends in time: %s)', async (inTime) => {
+    vi.useFakeTimers();
+    const { fake, tab, isLoaded } = leftWithoutCopy();
+    let held: (() => void) | undefined = await acquireDocumentResourceVisit(fake.renderer);
+    const atCopy: boolean[] = [];
+    const stop = registerRecoveryCopyWriter(async () => {
+      const release = await acquireDocumentResourceVisit(fake.renderer);
+      atCopy.push(isLoaded(), changeOfPhotosWaitsForCopies());
+      // One that takes longer reads on until it is told to give way.
+      while (!inTime && changeOfPhotosWaitsForCopies()) await new Promise((resolve) => { setTimeout(resolve, 100); });
+      release();
+    });
+    let done = false;
+    const written = pageOutForArrival(fake.renderer, () => [tab], (next) => { held?.(); held = next; }).writeLeftEarlier().then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(900);
+    expect([done, isLoaded()]).toEqual([inTime, !inTime]);
+    await vi.advanceTimersByTimeAsync(300);
+    await written;
+    stop();
+    expect([atCopy, isLoaded(), changeOfPhotosWaitsForCopies(), typeof held]).toEqual([[true, true], false, false, 'function']);
   });
 
   it('holds the writing that waits for rest, however long the copy takes', async () => {

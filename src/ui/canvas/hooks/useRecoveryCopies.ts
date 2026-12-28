@@ -4,7 +4,7 @@ import type { Compositor } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { reportLateRecoveryCopies } from '@/lib/platform/autosaveStatus';
-import { registerRecoveryCopyWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
+import { changeOfPhotosWaitsForCopies, registerRecoveryCopyWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import { lookWhetherStorageIsKept } from '@/lib/platform/storageOutlivesWindow';
 import type { Document } from '@/model/Document';
@@ -69,7 +69,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
           onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', port.showToast); },
           onTabSaved: (tabId) => { saved.push(tabId); },
           onTabStored: (tabId) => { stored.add(tabId); },
-          mustGiveWay: () => tabTransitionRef.current,
+          mustGiveWay: () => tabTransitionRef.current && !changeOfPhotosWaitsForCopies(),
           // On another renderer the session has come back, perhaps from before this copy, and goes on from there. While none has, the copy is all there is.
           beforeLanding: (document) => {
             if (port.rendererIsWhole() && compositorRef.current !== compositor) return false;

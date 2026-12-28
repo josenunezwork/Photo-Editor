@@ -1,6 +1,6 @@
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { writeRecoveryCopies } from '@/lib/platform/recoveryCheckpointPort';
+import { writeRecoveryCopies, writeRecoveryCopiesWithin } from '@/lib/platform/recoveryCheckpointPort';
 import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import { releaseAskDocumentForPaging } from '@/lib/shell/askDocumentPaging';
 import type { Compositor } from '@/engine/Compositor';
@@ -484,6 +484,28 @@ export async function pageOtherDocuments(renderer: Compositor, tabs: readonly Do
     } catch { /* Failed scratch writes retain their textures; the next resource visit retries them. */ }
   }
 }
+
+/** The longest a person waits for recovery copies when the graphics card refused the photo they asked for. */
+const COPIES_BEFORE_ARRIVAL_MS = 1000;
+
+/**
+ * What `loadPhotoAskedForLast` gives back while a photo is on its way: one read for nothing, or all those left earlier. Those
+ * are copied first, because beside the arriving photo there may be no room to load them again for it. `holdVisit` lets go of
+ * the resource visit held so far and holds the one given: a copy needs a visit of its own.
+ */
+export const pageOutForArrival = (renderer: Compositor | null, tabs: () => readonly DocumentTabSession[], holdVisit: (next?: () => void) => void) => ({
+  unload: async (document: Document): Promise<void> => { if (renderer) await pageInactiveDocument(renderer, document); },
+  writeLeftEarlier: async (): Promise<void> => {
+    if (!renderer) return;
+    const waiting = photosAwaitingCopy(renderer, tabs());
+    if (waiting.length > 0) {
+      holdVisit();
+      await writeRecoveryCopiesWithin(waiting, COPIES_BEFORE_ARRIVAL_MS);
+      holdVisit(await acquireDocumentResourceVisit(renderer));
+    }
+    await pageOtherDocuments(renderer, tabs());
+  },
+});
 
 /** Only the fenced document transition may page the still-published source. */
 export async function pageTransitionDocument(renderer: Compositor, document: Document, history: HistoryState, ownsTransition: () => boolean): Promise<void> {
