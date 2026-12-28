@@ -41,6 +41,12 @@ describe('single hairs at the edge of a cut-out', () => {
     expect(keepStrands(part, { width: side, height: side, data })).not.toEqual(same);
   });
 
+  it('reads more boldly only where the people model saw hair, so that a dotted dress or a beard stays whole', () => {
+    const { mask, photo } = drawn(110), map = (hair: number) => ({ width: 1, height: 1, data: Uint8Array.of(hair) });
+    expect(keepStrands(mask, photo, map(255))).not.toBe(mask);
+    expect(keepStrands(mask, photo, map(0))).toBe(mask);
+  });
+
   it('leaves a thing without hair as it is', () => {
     const { mask, photo } = drawn(0);
     expect(keepStrands(mask, photo)).toBe(mask);
