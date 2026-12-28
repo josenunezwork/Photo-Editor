@@ -400,10 +400,19 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
 
   const handleSourceChange = useCallback((v: string) => {
     if (v !== 'current' && v !== 'open' && v !== 'chosen' && v !== 'project') return;
+    const nextArr = v !== 'current' && v !== 'open' && arrangement === 'single' ? 'pack' : arrangement;
+    const nextCopies = v !== 'current' && copies === 'fill-sheet' ? 4 : copies;
     setSourceChoice(v); setPageIndex(0);
-    if (v !== 'current' && v !== 'open' && arrangement === 'single') setArrangement('pack');
-    if (v !== 'current' && copies === 'fill-sheet') setCopies(4);
-  }, [arrangement, copies]);
+    if (nextArr !== arrangement) setArrangement(nextArr);
+    if (nextCopies !== copies) setCopies(nextCopies);
+    if (!orientationPinned) {
+      const nextPrimary = v === 'open' && openTabs.length > 1 ? openTabs[0]?.item
+        : v === 'chosen' && projectCtx?.chosenRefs[0] ? projectRefsToPrintItems([projectCtx.chosenRefs[0]])[0]
+        : v === 'project' && projectCtx?.allRefs[0] ? projectRefsToPrintItems([projectCtx.allRefs[0]])[0]
+        : doc ? { widthPx: doc.width, heightPx: doc.height } : null;
+      if (nextPrimary) setOrientation(defaultPrintOrientation(nextPrimary.widthPx, nextPrimary.heightPx, nextArr === 'single' ? 1 : nextCopies));
+    }
+  }, [arrangement, copies, doc, openTabs, orientationPinned, projectCtx]);
   const handleCropOffsetChange = useCallback((id: string, next: PrintCropOffset) => setCropOffsets((p) => ({ ...p, [id]: next })), []);
 
   return (

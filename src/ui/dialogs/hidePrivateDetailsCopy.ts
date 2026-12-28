@@ -33,7 +33,7 @@ export const HIDE_PRIVATE_COPY = {
   styleSolid: 'Solid',
   keepBelowLabel: 'Keep the Photo Underneath',
   goneNote: 'What you hide is cut from the photo too. Undo brings it back.',
-  goneWithCleanedSourceNote: 'What you hide is cut from the photo, and the hidden original behind Cleaned Page is removed too. Undo brings it back.',
+  goneWithCleanedSourceNote: 'What you hide is cut from the photo, and its hidden original is removed. Undo brings it back.',
   keptBelowNote: 'Files with layers (project, PSD, ORA, SVG) still hold it.',
   privacyFooter: 'Nothing leaves this computer. Finds faces, plates, and writing — never who they belong to.',
   zoomLabel: 'Preview zoom',

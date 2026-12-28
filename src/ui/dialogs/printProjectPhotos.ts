@@ -56,12 +56,16 @@ export function openTabPrintEntries(): readonly OpenTabPrintEntry[] {
   const { activeTabId, tabs } = useDocumentTabsStore.getState();
   const activeDoc = useEditorStore.getState().document;
   const tabById = new Map(tabs.map((tab) => [tab.id, tab] as const));
-  return openDocumentTabs(tabs, activeTabId, activeDoc).map(({ document, tabId, title }) => ({
-    tabId,
-    documentId: document.id,
-    preview: tabById.get(tabId)?.preview ?? null,
-    item: { id: document.id, name: title, widthPx: Math.max(1, document.width), heightPx: Math.max(1, document.height) },
-  }));
+  return openDocumentTabs(tabs, activeTabId, activeDoc).map(({ document, tabId, title }) => {
+    const tab = tabById.get(tabId);
+    const preview = tab?.preview && (tab.previewRevision === undefined || tab.previewRevision === document.revision) ? tab.preview : null;
+    return {
+      tabId,
+      documentId: document.id,
+      preview,
+      item: { id: document.id, name: title, widthPx: Math.max(1, document.width), heightPx: Math.max(1, document.height) },
+    };
+  });
 }
 
 /** Reads an inactive open tab's composited picture at the requested print/preview cap, honoring Cancel. */
