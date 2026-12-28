@@ -78,6 +78,19 @@ it('evens out a folder without a rules file: corrects the photo that is off and 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+it('leaves a photo as it is when evening it out would turn much of it into pure white, and says so', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-white-')), input = join(root, 'input');
+  const dark = shot([170, 90, 60], 0.55), renderer = fakeRenderer();
+  try {
+    await mkdir(input);
+    for (const [name, bytes] of Object.entries({ bag: shot([40, 60, 110]), candle: shot([60, 90, 150]), dark, mug: shot([90, 140, 80]) })) await writeFile(join(input, `${name}.png`), bytes);
+    const summary = await runCatalogueTone({ input, out: join(root, 'out'), cohere: true, assumeSrgb: true }, { ...renderer,
+      render: async (source, operations, pixels, ...rest) => ({ ...await renderer.render(source, operations, pixels, ...rest), ...(operations.length ? { rgba: new Uint8Array(source.rgba.length).fill(255) } : {}) }) });
+    expect(summary.photos!.find(({ source }) => source === 'dark.png')).toEqual({ source: 'dark.png', status: 'look', change: 'copied', file: 'dark.png', look: 'would-wash-out' });
+    expect(new Uint8Array(await readFile(join(root, 'out', 'dark.png')))).toEqual(dark);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 describe('catalogue:tone preflight and --dry-run', () => {
   it('lists the same files a run reads, reports unsupported formats clearly, and never creates --out during dry-run', async () => {
     const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-dryrun-'));

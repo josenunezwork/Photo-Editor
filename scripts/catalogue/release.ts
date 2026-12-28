@@ -347,6 +347,7 @@ function overEnlargedRelease(size: ReleasedSize, frame: ReleaseFrame | undefined
   const scale = size.scale ?? Number(needs), limit = frame?.limit ?? Number(most);
   if (!held && !(scale > limit + 1e-6)) return undefined;
   return { review: true, note: `enlarged ${scale.toFixed(2)}x, past the ${limit.toFixed(2)}x limit: check that it is sharp enough`
+    + (held ? ' and that no old background is left at its edge or in an opening, such as a handle' : '')
     + (methodReasons.length ? ` (not finished within the limit: ${methodReasons.join('; ')})` : '') };
 }
 
@@ -375,8 +376,13 @@ function smallerRelease(size: ReleasedSize, row: MethodRunRow | undefined, frame
 }
 
 const LOGO_KEPT = 'logo kept: removal unsafe', CUT_OFF = 'the photo cuts the product off at the ';
-/** Says at which sides Prepare saw the product run out of its original (`prepareRenderNotes`), whichever stage finished the picture. */
-function cutOffByPhoto(entries: readonly PrepareRow[]): string {
+/**
+ * Says at which sides Prepare saw the product run out of its original (`prepareRenderNotes`), whichever stage finished the
+ * picture. Not where Method finished it with an outline of its own that stays clear of the border: Prepare's outline, which
+ * it refused, held backdrop, and that is what ran out of the photo.
+ */
+function cutOffByPhoto(entries: readonly PrepareRow[], written: MethodRunRow | undefined): string {
+  if ((written?.execution as LocalMethodReceipt | undefined)?.subject?.borderContact === 0) return '';
   const measured = entries.flatMap(row => row.exceptions.map(entry => /product-touches-photo-edge\((.*),limit=/u.exec(entry.reason)?.[1] ?? ''));
   const sides = [...new Set(measured.flatMap(sizes => sizes.match(/top|right|bottom|left/gu) ?? []))];
   return sides.length ? CUT_OFF + sides.join(' and ') : '';
@@ -463,7 +469,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const outlined = draft?.stage === 'outline';
     const execution = (outlined ? second : written)?.execution as { catalogueLogo?: { status?: string } } | undefined;
     const advisory = released || outlined ? [outlined ? MODEL_OUTLINE_NOTE : '', !approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? LOGO_KEPT : '',
-      cutOffByPhoto(entries)].filter(Boolean).join('; ') : '';
+      cutOffByPhoto(entries, finished ? undefined : written)].filter(Boolean).join('; ') : '';
     return {
       source, status: released ? 'released' : 'held', route: !released ? null : finished ? 'prepare' : 'method',
       listingIds: [...new Set(entries.map(row => row.listingId))], imageIds: entries.map(row => row.imageId),
