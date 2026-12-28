@@ -13,7 +13,7 @@ import { startBrowserColorDecoder } from '../../marketplaceBatch/decode';
 import { openLocalObjectModel } from '../../marketplaceBatch/localObjectModel';
 import { batchJson, batchRead, batchWrite, missing, refuseHeldOutPath } from '../batchJournal';
 import { hash } from '../identity';
-import { runMethodFiles, type MethodRunRow } from '../methodRun';
+import { runMethodFiles, type MethodRunOptions, type MethodRunRow } from '../methodRun';
 import { executeMethodWork } from '../methodWorker';
 import { decodeSourceSrgbOrRaw } from '../rawSource';
 import { readReleaseWork } from '../releaseReuse';
@@ -260,19 +260,24 @@ function middleOf(box: ShownBox, thing: Uint8Array | null, { width, height }: Sh
   return best;
 }
 
-/** The photo alone, with every setting of the finished run. Marks and captions are learned again only where the run had found some. */
+/** What to learn again for a photo that a finished run made before: marks and captions only where that run had found some. */
+export function learnedAsIn(binding: Record<string, unknown>, { brandMarks: marks }: Record<string, unknown>, everySource: readonly string[]): Pick<MethodRunOptions, 'witnessSources' | 'keepCaptions' | 'brandMarks'> {
+  const captions = binding.recurringCaptions, found = isRecord(marks) && marks.mode === 'auto' && Number(marks.templates) > 0 || isRecord(captions) && captions.digest != null;
+  return { ...(found ? { witnessSources: everySource } : {}), ...(captions ? {} : { keepCaptions: true }),
+    brandMarks: isRecord(marks) && marks.mode === 'file' ? String(marks.source) : isRecord(marks) && Number(marks.templates) > 0 ? 'auto' : 'off' };
+}
+
+/** The photo alone, with every setting of the finished run. */
 async function makeAgain(run: ReviewRun, photo: ReviewPhoto, out: string, execute: NonNullable<Parameters<typeof runMethodFiles>[0]['execute']>, method: unknown): Promise<MethodRunRow> {
   const localSource = localSourceOf(run, photo);
   const methodDir = run.kind === 'release' ? await releaseMethodDir(photo, localSource) : run.root;
   const read = async (name: string) => { const value: unknown = JSON.parse((await batchRead(join(methodDir, name))).toString('utf8')); if (!isRecord(value)) throw new Error(`${name} of this run cannot be read.`); return value; };
-  const [binding, receipt] = [await read('run.json'), await read('receipt.json')], marks = receipt.brandMarks, captions = binding.recurringCaptions;
-  const found = isRecord(marks) && marks.mode === 'auto' && Number(marks.templates) > 0 || isRecord(captions) && captions.digest != null;
+  const [binding, receipt] = [await read('run.json'), await read('receipt.json')];
   const input = typeof binding.input === 'string' ? binding.input : dirname(photo.original);
   const witnessSources = run.photos.filter(item => item.folder === photo.folder).map(item => localSourceOf(run, item));
   const { rows } = await runMethodFiles({
     method, input, out, sources: [localSource], parameters: binding.parameters as Parameters<typeof runMethodFiles>[0]['parameters'], execute,
-    ...(found ? { witnessSources } : {}), ...(captions ? {} : { keepCaptions: true }),
-    brandMarks: isRecord(marks) && marks.mode === 'file' ? String(marks.source) : isRecord(marks) && Number(marks.templates) > 0 ? 'auto' : 'off',
+    ...learnedAsIn(binding, receipt, witnessSources),
     ...(binding.allowSmaller ? { allowSmaller: true } : {}), ...(isRecord(binding.answers) ? { answers: binding.answers } : {}),
     ...(typeof binding.baseline === 'number' ? { baseline: binding.baseline } : {}), ...(binding.catalogueRelease ? { catalogueRelease: true } : {}),
   });

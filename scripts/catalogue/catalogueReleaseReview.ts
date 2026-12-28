@@ -9,7 +9,7 @@ import { readRegularMethodFile } from './methodFileIO';
 import { releaseForm, releaseRoot } from './releaseState';
 import { readReleaseShown, shownFiles } from './showProduct/record';
 import { parseSpec } from './spec';
-import { inside } from './storage';
+import { inside, shellQuote } from './storage';
 import { acceptedFolder } from './reviewPack/accepted';
 import type { NamedPicks } from './reviewPack/report';
 
@@ -114,6 +114,7 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
     const answered = standing === 'changed' ? null : standing;
     const note = standing === 'changed' ? ['The picture has changed since your answer. Look at it and answer again.']
       : answered?.disputed ? [DISPUTED] : [];
+    const asked = rowIn(folder, row).source;
     const rawReasons = held ? [...new Set([...row.reasons, ...row.prepareReasons, ...row.methodReasons])] : [];
     const plainReasons = held ? heldLabels(row) : [];
     const plainRowReasons = held ? heldLabels({ ...row, reasons: rawReasons }) : [];
@@ -128,6 +129,9 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
       rowReasons: [...new Set([...note, ...plainRowReasons, ...extra])],
       ...(rawReasons.length ? { reasonCodes: rawReasons } : {}),
       severity: [row.suggestedBy && !answered ? 1 : 0, held ? 1 : 0, row.reasons.length + outputChanged.length, marked || note.length ? 1 : 0],
+      ...(row.firstOutline && !answered && report.complete !== false ? { otherwise: { summary: 'Another thing is sold here',
+        words: 'This command writes numbered.jpg: the photo with a number on each thing in it. Run it again with --number and the right one, then with --finish. If you do nothing, the photo stays held.',
+        command: `npm run method -- show --out ${shellQuote(release)} --photo ${shellQuote(asked)} --pictures ${shellQuote(join(release + '-show', asked.replace(/[^\w.-]+/gu, '-')))}` } } : {}),
       ...(images.length && report.complete !== false ? { answer: { source: row.source, sourceSha256: row.sourceSha256 ?? null, pictures: images.map(image => image.sha256),
         ...(answered ? { saved: { decision: answered.decision, decidedAt: answered.decidedAt } } : {}) } } : {}),
     });

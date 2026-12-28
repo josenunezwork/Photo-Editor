@@ -17,7 +17,7 @@ import type { ReleaseMethodRow } from './releaseReuse';
 import { FIRST_OUTLINE_FOLDER, FIRST_OUTLINE_HOLD, type FirstOutlines } from './firstOutlineDraft';
 import { isDraftHeldFor } from './secondOutline';
 import { placesToName } from './showProduct/places';
-import { lookBackground, SHOWN_EDGE } from './showProduct/session';
+import { learnedAsIn, lookBackground, SHOWN_EDGE } from './showProduct/session';
 import { atomic, directory, message } from './storage';
 
 /**
@@ -34,11 +34,13 @@ export const firstOutlineAnswers = (row: MethodRunRow): boolean => row.status ==
 /** Tries every photo once. Never throws: what goes wrong is told in the summary, and each photo keeps what it had. */
 export async function runFirstOutlines(options: {
   readonly input: string; readonly out: string; readonly look: unknown; readonly rows: readonly ReleaseMethodRow[];
+  /** Every photo of the folder: what shared logos and captions are learned from. */
+  readonly everySource: readonly string[];
   /** Everything that decides a picture. Without the version of the code in it nothing of an earlier run is used again. */
   readonly engine: string | undefined; readonly binding: unknown;
   /** Photos the device is sure show no person. */
   readonly withoutPerson: (sources: readonly string[]) => Promise<ReadonlySet<string>>;
-  readonly method: (part: Pick<MethodRunOptions, 'out' | 'draftsOnly' | 'execute'> & { sources: string[] }) => Promise<readonly MethodRunRow[]>;
+  readonly method: (part: Pick<MethodRunOptions, 'out' | 'draftsOnly' | 'execute' | 'witnessSources' | 'keepCaptions' | 'brandMarks'> & { sources: string[] }) => Promise<readonly MethodRunRow[]>;
   readonly find?: FindObject; readonly log?: (line: string) => void;
 }): Promise<FirstOutlines | null> {
   const rows = options.rows.filter(firstOutlineAnswers);
@@ -78,10 +80,11 @@ export async function runFirstOutlines(options: {
       }
     }
     model?.close(); model = null;
-    const outlined = trying.filter(row => outlines.has(row.sourceSha256!));
-    if (outlined.length) {
-      const folder = `${place}/${hash(canonical([options.binding, outlined.map(row => [row.source, row.sourceSha256])])).slice(0, 16)}`;
-      const made = await options.method({ out: join(out, folder), sources: outlined.map(({ source }) => source), draftsOnly: FIRST_OUTLINE_HOLD,
+    const outlinedRows = trying.filter(row => outlines.has(row.sourceSha256!));
+    for (const from of new Set(outlinedRows.map(row => row.folder ?? 'method'))) {
+      const outlined = outlinedRows.filter(row => (row.folder ?? 'method') === from), [binding, receipt] = await Promise.all(['run.json', 'receipt.json'].map(async name => JSON.parse((await batchRead(join(out, from, name))).toString('utf8')) as Record<string, unknown>));
+      const folder = `${place}/${hash(canonical([options.binding, from, outlined.map(row => [row.source, row.sourceSha256])])).slice(0, 16)}`;
+      const made = await options.method({ out: join(out, folder), sources: outlined.map(({ source }) => source), draftsOnly: FIRST_OUTLINE_HOLD, ...learnedAsIn(binding!, receipt!, options.everySource),
         execute: async work => {
           const sourceSha256 = hash(work.bytes), outline = outlines.get(sourceSha256);
           if (!outline) throw new Error('The photo changed during the run.');

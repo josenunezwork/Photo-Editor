@@ -68,6 +68,8 @@ export interface TriagePhoto {
   durationMs?: number;
   timingsMs?: Readonly<Record<string, number>>;
   answer?: TriageAnswer;
+  /** Another way on for this photo: what it is for, and the command to copy. */
+  otherwise?: { summary: string; words: string; command: string };
 }
 
 const STATUS: { status: TriageStatus; name: string }[] = [
@@ -371,13 +373,14 @@ async function card(root: string, photo: TriagePhoto, getBrowserDecoder?: () => 
   const answerable = photo.answer && variants.length > 0 && variants.every(variant => rendered.get(variant)?.artifactStatus === 'verified');
   const answerHtml = answerable
     ? `<div class="answer" role="group" aria-label="${escape('Your answer for ' + photo.photo)}" data-answer="${escape(JSON.stringify(photo.answer))}"><button type="button" data-decision="accept" aria-pressed="false">Accept</button><button type="button" data-decision="reject" aria-pressed="false">Reject</button><span class="answer-state"></span></div>` : '';
-  const { variants: _variants, occlusionCrop: _occlusionCrop, ...row } = photo;
+  const otherwiseHtml = photo.otherwise ? `<details class="otherwise"><summary>${escape(photo.otherwise.summary)}</summary><p>${escape(photo.otherwise.words)}</p><pre><code>${escape(photo.otherwise.command)}</code></pre></details>` : '';
+  const { variants: _variants, occlusionCrop: _occlusionCrop, otherwise: _otherwise, ...row } = photo;
   const rowReasons = photo.rowReasons ?? photo.reasons;
   return {
     html: `<article><h3 title="${escape(photo.photo)}">${escape(photo.photo)}</h3>
 ${listingMetaHtml}<div class="pair">${figure('Before', photo.before, overviewBefore)}${figure(afterLabel, after, overviewAfter)}</div>
 ${occlusionHtml}${tierHtml}<p>${escape(photo.action)}</p>${variantList.length ? `<ul class="variants" aria-label="Output sizes">${variantList.map(item => item.html).join('')}</ul>` : ''}
-${rowReasons.length ? `<ul>${rowReasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>` : ''}${answerHtml}</article>`,
+${rowReasons.length ? `<ul>${rowReasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>` : ''}${answerHtml}${otherwiseHtml}</article>`,
     metadata: { ...row, before: photo.before && localLink(root, photo.before), after: after && localLink(root, after),
       ...(occlusionMetadata ? { occlusionCrop: occlusionMetadata } : {}),
       variants: photo.variants && variantList.map(item => item.metadata) },
@@ -403,7 +406,7 @@ function stageTimes(rows: readonly TriagePhoto[]) {
 
 const ANSWER_STYLE = `.answer{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px}.answer button{margin:0;padding:6px 14px;font-weight:600}
 .answer button[aria-pressed=true]{background:var(--action);border-color:var(--action);color:var(--on-action)}.answer button[data-decision=reject][aria-pressed=true]{background:#bd3028;border-color:#99241e;color:#fff}
-.answer-state{font-size:13px;color:var(--muted)}#answers{position:sticky;top:0;z-index:1;margin:0 0 12px;padding:10px 12px;background:var(--surface);border:1px solid var(--border-strong);border-radius:6px}
+.answer-state{font-size:13px;color:var(--muted)}.otherwise{margin-top:9px;font-size:13px}.otherwise summary{cursor:pointer}.otherwise pre{overflow-x:auto;user-select:all;padding:8px;border:1px solid var(--border-strong);border-radius:6px}#answers{position:sticky;top:0;z-index:1;margin:0 0 12px;padding:10px 12px;background:var(--surface);border:1px solid var(--border-strong);border-radius:6px}
 #answers p{margin:0 0 6px}#answers code{display:block;margin:6px 0;padding:8px;background:var(--subtle);border-radius:4px;overflow-wrap:anywhere;user-select:all}
 `;
 const ANSWER_BAR = `<section id="answers" aria-label="Your answers" hidden><p id="answers-count" aria-live="polite"></p><button type="button" class="export-action" id="save-answers">Save answers</button><div id="answers-next" hidden><p>Your answers are in your downloads. To record them, run:</p><code id="answers-command"></code></div></section>

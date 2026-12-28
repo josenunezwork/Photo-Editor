@@ -1002,11 +1002,10 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
         if (chosen) outline = await paidOutlines(cap, [...accepted.present, ...accepted.seconds.keys(), ...accepted.firsts.keys()]);
         // Last, and only for a photo no other stage has a picture of.
         const wanting = new Set(report().filter(row => row.status === 'held' && row.draft?.stage !== 'outline' && row.draft?.stage !== 'second-outline').map(row => row.source));
-        if (answersRead && ports.firstOutlines && ports.personCheck) first = await ports.firstOutlines({ input, out, look: invocation.method, engine, binding, log: line => console.error(line),
+        if (answersRead && ports.firstOutlines && ports.personCheck) first = await ports.firstOutlines({ input, out, everySource: sources.map(({ source }) => source), look: invocation.method, engine, binding, log: line => console.error(line),
           rows: method.filter(row => wanting.has(sourceName(row.source)) && !finished.has(sourceName(row.source))),
-          withoutPerson: async asked => new Set([...await readPeople(asked)].filter(([, reading]) => decisiveReading(reading) && reading.verdict === 'clear').map(([source]) => source)),
-          method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
-            catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) });
+          withoutPerson: async asked => new Set([...await readPeople(asked)].filter(([, reading]) => decisiveReading(reading) && reading.verdict !== 'person').map(([source]) => source)),
+          method: part => ports.method({ method: invocation.method, input, ...part, catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...baselineOption }) });
         if (accepted.firsts.size) first = { summary: first?.summary ?? { asked: 0, shown: 0 }, shown: new Map([...first?.shown ?? [], ...accepted.firsts]) };
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
