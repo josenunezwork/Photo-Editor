@@ -834,7 +834,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * column and the canvas strip alike. Read twice it drifted once already: the
    * strip kept announcing a missing document while the document was on screen.
    */
-  const canAdmitCurrentPhoto = currentDocumentName !== null && !checking;
+  useEditorStore(state => state.resourceBridge !== null);
+  const displayLost = currentDocumentName !== null && session?.contextLost?.() === true; const canAdmitCurrentPhoto = currentDocumentName !== null && !checking && !displayLost;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerCompositionRef = useRef(false);
   const [composerComposing, setComposerComposing] = useState(false);
@@ -1134,6 +1135,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         announcement: { id: `${view.sessionId}:instant-${messages.length}`, code: 'idle' },
       });
     }
+    if (displayLost) return withoutClearedUnmet({ ...view, viewRevision: view.viewRevision + 1, refusal: view.refusal === 'needs-source' ? null : view.refusal, announcement: null });
     if (restoring) {
       return withoutClearedUnmet({
         ...view,
@@ -1175,7 +1177,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
     }
     return withoutClearedUnmet(view);
-  }, [activeInstantUnserved, clearedUnmetIds, failure, latestUserMessage, messages.length, restoring, reuseReplyOverride, view]);
+  }, [activeInstantUnserved, clearedUnmetIds, displayLost, failure, latestUserMessage, messages.length, restoring, reuseReplyOverride, view]);
   const photoNow = (): AskOnDevicePhotoV1 | null => {
     const source = sessionRef.current?.client.getView().source ?? null;
     if (source) return { source };
@@ -3264,7 +3266,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {hostStatusInConversation ? null : hostStatusNotice}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
+        handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,
@@ -3488,7 +3490,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             onCancel={() => { session.provider.cancel(); onInput({ type: 'stop' }); }} />,
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
           sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}</div> }} />
-      {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={displayView} onInput={input => onInput(input)} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
+      {compact && peek.peekHost && !displayLost ? createPortal(<AskCanvasStatus view={displayView} onInput={input => onInput(input)} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
       {hand.onPhoto}
       <Suspense fallback={null}><AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}

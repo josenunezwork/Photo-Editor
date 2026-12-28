@@ -1143,6 +1143,7 @@ export function CanvasView() {
   const setCanvasSize = useEditorStore((state) => state.setCanvasSize);
   const setCursor = useEditorStore((state) => state.setCursor);
   const setResourceBridge = useEditorStore((state) => state.setResourceBridge);
+  const canvasResourceBridge = useEditorStore((state) => state.resourceBridge);
   const setLayerThumbnails = useEditorStore((state) => state.setLayerThumbnails);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const toolOptions = useEditorStore((state) => state.toolOptions);
@@ -2408,6 +2409,8 @@ export function CanvasView() {
       pending: contextRestorePendingRef, halted: renderHaltedRef, owner: contextResourceOwnerRef,
     };
 
+    type ContextReopenCompositor = import('@/engine/Compositor').Compositor;
+    let pendingCompositor: ContextReopenCompositor | null = null;
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       renderHaltedRef.current = true;
@@ -2431,7 +2434,7 @@ export function CanvasView() {
       touchPointersRef.current.clear();
       touchGesturePointerIdsRef.current.clear();
       setInteraction(null);
-      compositorRef.current = null;
+      pendingCompositor = null; compositorRef.current = null;
       setRenderPrecision(null);
       setResourceBridge(null);
       setEngineError(engineContextLostState());
@@ -2445,7 +2448,6 @@ export function CanvasView() {
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
 
-    type ContextReopenCompositor = import('@/engine/Compositor').Compositor;
     // Every await in the re-open is followed by these checks: the context it
     // started on is still live and still halted under this restore, no tab
     // change, draft or lease owns the stores, and the tab signature has not moved.
@@ -2466,7 +2468,7 @@ export function CanvasView() {
           storeBusy: contextRestoreStoreBusy(editor, useDocumentTabsStore.getState()),
         };
       },
-      stillAllowed: () => compositorRef.current === compositor && !compositor.isContextLost()
+      stillAllowed: () => pendingCompositor === compositor && !compositor.isContextLost()
         && renderHaltedRef.current && contextRestorePendingRef.current,
       resourceOwner: contextResourceOwnerRef.current,
       target: {
@@ -2496,7 +2498,7 @@ export function CanvasView() {
 
     const initialize = ({ Compositor }: typeof import('@/engine/Compositor')) => {
     try {
-      const compositor = new Compositor(canvas);
+      const compositor = new Compositor(canvas); pendingCompositor = compositor;
       noteEngineCanvas(compositor, canvas);
       compositor.scheduleProgramWarmup(() => dirtyRef.current || renderHaltedRef.current || sourceDocumentEditIsActive() || hasPendingRasterCommit());
       setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
@@ -2542,7 +2544,7 @@ export function CanvasView() {
       const restoreSettled = !restoringContext
         || settleContextRestore(contextRestoreRefs, exactContextRestore, compositor.isContextLost());
       if (!restoringContext) renderHaltedRef.current = false;
-      compositorRef.current = compositor;
+      if (restoreSettled) { pendingCompositor = null; compositorRef.current = compositor; }
 
       if (restoreSettled) {
         dirtyRef.current = true;
@@ -2569,7 +2571,7 @@ export function CanvasView() {
         const { channelTarget: target } = useEditorStore.getState(); compositor.setChannelTarget({ ...target, keepAlpha: true });
         try { return paint(); } finally { compositor.setChannelTarget(target); }
       });
-      setResourceBridge({
+      const publishBridge = () => { cloneCursorPreviewRef.current.reset(); compositorRef.current = compositor; setResourceBridge({
         executeManualDocumentGeometry: (operation, afterTransform, historyLabel) => manualDocumentGeometryRef.current?.(operation, afterTransform, historyLabel),
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
         installLayerPixelsChecked: (layer, width, height, pixels) => compositor.installLayerPixelsChecked(layer, width, height, pixels),
@@ -2698,18 +2700,19 @@ export function CanvasView() {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.runBenchmark(currentDocument, iterations) : null;
         },
-      });
+      }); };
+      if (restoreSettled) publishBridge();
       if (reopening && contextReopen) {
         // Only this restore may settle it: a later loss, teardown or new context
-        // replaces compositorRef and the late result is dropped.
+        // replaces pendingCompositor and the late result is dropped.
         const settleReopen = (outcome: ContextReopenOutcome) => {
-          if (compositorRef.current !== compositor || !contextRestorePendingRef.current) return;
+          if (pendingCompositor !== compositor || !contextRestorePendingRef.current) return;
           // Pending clears, and rendering resumes, only for a re-open on a live
           // context. Anything else stays halted and pending (degraded), so a
           // context lost again is retried by its next restore.
           if (settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())) {
-            dirtyRef.current = true;
-            setEngineError(null);
+            pendingCompositor = null; setEngineError(null);
+            compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme)); publishBridge(); dirtyRef.current = true;
             transientGpuTrimControllerRef.current?.sync();
             if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
           } else {
@@ -2722,7 +2725,7 @@ export function CanvasView() {
         );
       }
     } catch (error) {
-      compositorRef.current?.dispose();
+      pendingCompositor?.dispose(); pendingCompositor = null; compositorRef.current?.dispose();
       compositorRef.current = null;
       setResourceBridge(null);
       renderHaltedRef.current = true;
@@ -2751,7 +2754,7 @@ export function CanvasView() {
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       setResourceBridge(null);
-      compositorRef.current?.dispose();
+      pendingCompositor?.dispose(); pendingCompositor = null; compositorRef.current?.dispose();
       compositorRef.current = null;
       setRenderPrecision(null);
     };
@@ -4040,13 +4043,14 @@ export function CanvasView() {
     const compositor = compositorRef.current;
     const retention = layerThumbnailRetentionRef.current;
 
-    if (!compositor || thumbnailDocumentId === null || thumbnailDocumentRevision === null) {
+    if (thumbnailDocumentId === null || thumbnailDocumentRevision === null) {
       retention.documentId = null;
       retention.entries.clear();
       retention.published = null;
       setLayerThumbnails({});
       return undefined;
     }
+    if (!compositor || !canvasResourceBridge) return undefined;
 
     // captureLayerThumbnail issues a synchronous GPU readback per layer. During a
     // live preview (slider/scrub drags) the store stamps a transient (negative)
@@ -4152,7 +4156,7 @@ export function CanvasView() {
       controller.abort();
       window.cancelAnimationFrame(frame);
     };
-  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
+  }, [canvasResourceBridge, layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
 
   const stopAskAreaAnnouncementRef = useRef<() => void>(() => undefined);
   // Stable, so the memoised picker skips CanvasView's renders while closed.
@@ -5197,9 +5201,7 @@ export function CanvasView() {
   const { snapshotComposite, captureHistoryThumbnail } = useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDocumentEditIsActive });
 
   useEffect(() => {
-    if (!historyThumbnailCaptureTarget) {
-      return undefined;
-    }
+    if (!historyThumbnailCaptureTarget || !canvasResourceBridge) return undefined;
 
     // The continuous renderer owns the first frame. Queueing after it means
     // the exact pushed state has been composited before this cache asks for
@@ -5218,6 +5220,7 @@ export function CanvasView() {
       historyThumbnailCache.retain(new Set(historyTimelineEntries(current.history).map((entry) =>
         historyThumbnailKey(target.document.id, entry.command, entry.index),
       )));
+      historyThumbnailCache.allowRetry(target.key);
       historyThumbnailCache.schedule(target.key, (signal) => captureHistoryThumbnail({
         entryIndex: target.entryIndex,
         signal,
@@ -5228,7 +5231,7 @@ export function CanvasView() {
       window.cancelAnimationFrame(frame);
       historyThumbnailCache.cancelScheduledCapture();
     };
-  }, [captureHistoryThumbnail, historyThumbnailCache, historyThumbnailCaptureTarget]);
+  }, [canvasResourceBridge, captureHistoryThumbnail, historyThumbnailCache, historyThumbnailCaptureTarget]);
 
   /*
    * ── CR8 Cut B: the editor coach's one additive seam ──────────────────────
@@ -8297,7 +8300,7 @@ export function CanvasView() {
         {historyScrubPreview ? 'Previewing history step: ' + historyScrubPreview.label + '. Release or move focus away to restore the current canvas.' : ''}
       </div>
       <canvas
-        className="absolute inset-0 h-full w-full"
+        className={`absolute inset-0 h-full w-full${engineError ? ' opacity-0' : ''}`}
         data-canvas-tool-surface="true"
         data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
         data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}
