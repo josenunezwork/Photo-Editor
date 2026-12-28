@@ -158,6 +158,9 @@ that, **Export Photos…** stands at the top. While the page makes its own offer
 
 Location and camera details are always removed. After a change, **Export Again** sends only what changed.
 
+A photo kept from a look and exported as a PNG at full size is the same file the command line writes for it. Once you edit the
+photo, the export shows your edit.
+
 **Project options ▸ Destinations…** remembers where the photos go, such as a web shop, a marketplace and social media, each
 with its own size, and shows what each one still needs.
 
