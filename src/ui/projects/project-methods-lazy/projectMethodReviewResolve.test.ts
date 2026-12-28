@@ -8,6 +8,7 @@ import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automat
 import { readProjectMethodCoverage, readProjectPhotoLooks } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
+import * as shownOutlines from '@/lib/library/shownOutlineStore';
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import * as subjectCutout from '@/ui/projects/marketplace-batch-lazy/subjectCutout';
 import { passingOrdinals, projectMethodResultRows } from './projectMethodFlow';
@@ -482,8 +483,13 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect((await read())[ord]!.methodFailureJson).toBe(outline);
     expect(await update(tooSmall)).toMatchObject({ status: 'updated' });
     expect((await read())[ord]).toMatchObject({ status: 'skipped', needsCheck: true, methodFailureJson: tooSmall, skipReason: 'Too small.' });
+    // 18 px tall and 14 px wide, in the middle of 32, as the source draws it.
+    const alpha = Uint8Array.from({ length: 32 * 32 }, (_, i) => i % 32 >= 9 && i % 32 < 23 && i >= 7 * 32 && i < 25 * 32 ? 255 : 0);
+    const asked = vi.spyOn(shownOutlines, 'readShownOutline').mockResolvedValue({ width: 32, height: 32, alpha });
     expect(await resolveNeedCheckGroupInReview({ jobId: 'method-job', ordinals: [ord], override: 'keep-size', project: s.project, database: s.database,
       readSource: s.publication.readSource })).toEqual({ promoted: 1, stillNeedsCheck: 0, total: 1 });
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ photoId: 'small-shown' }), expect.objectContaining({ pixelDigest: (JSON.parse(tooSmall) as { pixelDigest: string }).pixelDigest }));
+    expect((JSON.parse((await read())[ord]!.methodResult!.executionJson) as { subject?: { route?: string } }).subject?.route).toBe('person-outline');
   });
 
   it('R5 writes nothing at all (no receipt rewrite or digest change) when an action is applied to a row it does not fit', async () => {

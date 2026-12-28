@@ -1,4 +1,4 @@
-import { countText } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import type { ProjectHoldGlyphFamily } from '@/ui/projects/projectHoldGlyphs';
 
@@ -60,7 +60,7 @@ export const NEED_YOU_COPY = {
   fixWithAsk: 'Fix with Ask',
   /** Review's window of the same name, for photos held because the product was not found on its background. */
   showProduct: 'Show the Product…',
-  showProductTitle: (count: number) => count === 1 ? 'Point at the product, and the look is applied to it' : `Point at the product in ${countText(count)} photos, one after another`,
+  showProductTitle: (count: number) => count === 1 ? 'Point at the product, and the look is applied to it' : `Point at the product in ${countNoun(count, 'photo')}, one after another`,
   /** A reason with several photos: the button opens only the first of them (the tooltip says how many). */
   fixFirstWithAsk: 'Fix First with Ask',
   fixWithAskTitle: (count: number) => `Opens the first of ${count} in Ask`,

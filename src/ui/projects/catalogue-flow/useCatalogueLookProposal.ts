@@ -391,7 +391,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   if (!chips.adjusted && version) ownMargin.current = handBuiltSettingsOf(version)?.margin ?? null;
   const widenedTo = useRef<number | null>(null);
   const widenedSizes = useRef(new Set<string>());
-  const sizeKey = authoring.settings.size ? `${authoring.settings.size.width}x${authoring.settings.size.height}` : '';
+  const sizeKey = authoring.settings.size ? `${authoring.settings.size.width},${authoring.settings.size.height}` : '';
   // A larger size keeps the margin that fitted the last one and then refuses every product as too small for it: the card
   // stood there with no result and no way on. It is widened once for that size, as the first look's own margin is.
   const sizeNeedsMargin = chips.adjusted && chips.fresh && canAdjust && step.kind === 'stuck' && sizingFix?.margin !== undefined
