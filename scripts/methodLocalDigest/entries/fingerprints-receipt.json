@@ -1,43 +1,14 @@
 {
-  "base": "5a74ee2105df7f7daa28fca30a53bc3aedaf837df7bb42835fc2da66ee7f9fc5",
-  "result": "0f178789040ee5e51d3cfd2a7cdba29fbfce0239861b92adef5918e772d30e4d",
+  "base": "0f178789040ee5e51d3cfd2a7cdba29fbfce0239861b92adef5918e772d30e4d",
+  "result": "e993f41ee46fe78c805a0ad8598f4812389f62a715e82e2830c1bef9a8d4fa56",
   "declarations": [
     {
-      "lane": "mb-u5-exportscore",
+      "lane": "mb-u5-walk31",
       "files": [
-        "scripts/catalogue/pngWasmEncoder.ts",
-        "src/lib/export/metadata.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
       ],
       "kind": "equivalent",
-      "reason": "The PNG binary only gained mode bit 16, which the command line never sets; its own modes (filter 5 with levels 2 and 3, and the quick one) wrote the same bytes as the old binary for five pictures. metadata.ts only accepts a palette after the header when it tags an exported PNG."
-    },
-    {
-      "lane": "mb-u5-face2",
-      "files": [
-        "src/engine/ops/registry.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "registry.ts only gains one hidden versioned setting (bloodIndex) on Smooth Skin. That operation finds its own area (findsItsArea), so no saved Look, recording or role method can hold it: captureLookPreset and the recipe routes leave it out (hiddenOpSettings.routes.test.ts, smoothSkinTravels.test.ts). A stored node without the setting runs the older shaders, whose five texts are the same as before, letter for letter."
-    },
-    {
-      "lane": "mb-u5-joinx",
-      "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-        "src/lib/automation/agent/creativePartner/colorTreatments.ts",
-        "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
-        "src/lib/automation/project/jobs/shownOutlineEvidence.ts",
-        "src/lib/segmentation/objectSegmentationPort.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "The list of color fields moved into colorRanges.ts with the same six ranges, fields and order; assignmentValidation.ts, treatmentMapping.ts and colorTreatments.ts change only the line that imports it. objectSegmentationPort.ts can ask for the model stored on this device only; that is asked when the app prepares a photo on its own, never by a saved Look or the command line, and without it the request is the same as before. shownOutlineEvidence.ts is only newly listed, now that the command line reads a shown outline through it too: its code is unchanged, and a run without a shown outline never reaches it."
-    },
-    {
-      "lane": "shophand",
-      "files": [
-        "scripts/catalogue/localMethod.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "The command line reads an outline shown with method show (route person-outline) through the code Review uses; a run without one never reaches it and gives the same bytes as before."
+      "reason": "Only a photo whose outline a person drew in Show the Product is made differently, and only by Review's own Keep Own Size, Smaller Result and margin-text buttons: they now take that outline through shownOutlineEvidence, as the run's worker already does for the same photo (projectMethodPhotoPrepare.ts). With no drawn outline readShownOutline is null and the evidence is found exactly as before. No saved Look, sample proof or run goes through this file. projectMethodReviewResolve.test.ts proves both ways."
     }
   ]
 }
