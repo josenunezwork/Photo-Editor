@@ -59,10 +59,16 @@ export interface PhotoStatistics {
 export type FaultEvidence = Readonly<{
   /** How much of what is neither black nor cut off is gray to within three hundredths. */
   grayShare: number;
-  /** The light a fifth of the photo reaches, against its lightest things. */
+  /** The light a fifth of the photo reaches, against its lightest things (after single-lamp rescue). */
   upperLight: number;
   /** How much of the photo has a channel that is cut off. */
   cutOffShare: number;
+  /** How much of the photo has at least one channel cut off (>= 254) while another stays below 235. */
+  partialClipShare?: number;
+  /** Highlight channel after single-lamp rescue (`p98` when a small lamp sits in an evenly dark photo). */
+  effectiveHighlight?: number;
+  /** Per-channel linear black floors measured at the same 0.55% tail fraction. */
+  channelVeil?: readonly [number, number, number];
 }>;
 export type ExposureEvidence = Readonly<{
   /** The backdrop may be white paper photographed dark. A lit grey wall measures the same, so nothing here says which it is. */

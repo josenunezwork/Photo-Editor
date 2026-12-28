@@ -1,3 +1,4 @@
+import { measurePhotoFaults } from '@/lib/color/photoLightFaults';
 import { isStudioLightBackground } from './photoCorrection';
 import { LINEAR, type ExposureEvidence, type FaultEvidence, type PhotoSampleDimensions, type PhotoStatistics } from './photoStatistics';
 
@@ -33,17 +34,8 @@ function thingsLight(rgba: Uint8Array | Uint8ClampedArray, coverage: Uint8Array)
 }
 
 function measureFaults(rgba: Uint8Array | Uint8ClampedArray): FaultEvidence {
-  const lights = new Uint32Array(4096);
-  let seen = 0, cut = 0, open = 0, gray = 0;
-  for (let at = 0; at < rgba.length; at += 4) {
-    if (rgba[at + 3] === 0) continue;
-    const r = rgba[at]!, g = rgba[at + 1]!, b = rgba[at + 2]!, top = Math.max(r, g, b), least = Math.min(r, g, b);
-    seen++; lights[Math.round((0.2126 * LINEAR[r]! + 0.7152 * LINEAR[g]! + 0.0722 * LINEAR[b]!) * 4095)]!++;
-    if (top >= 254) cut++;
-    if (top >= 40 && least <= 250) { open++; if (top - least <= top * 0.03) gray++; }
-  }
-  const reached = (share: number) => { let light = 4095; for (let sum = lights[light]!; light > 0 && sum < seen * share; sum += lights[light]!) light--; return light; };
-  return Object.freeze({ grayShare: open ? gray / open : 1, upperLight: reached(0.2) / Math.max(1, reached(0.01)), cutOffShare: seen ? cut / seen : 0 });
+  const { grayShare, upperLight, cutOffShare, partialClipShare, effectiveHighlight, channelVeil } = measurePhotoFaults(rgba);
+  return Object.freeze({ grayShare, upperLight, cutOffShare, partialClipShare, effectiveHighlight, channelVeil });
 }
 
 function measureBackdrop(rgba: Uint8Array | Uint8ClampedArray, { width, height }: PhotoSampleDimensions): Backdrop {

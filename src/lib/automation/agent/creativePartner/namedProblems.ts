@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { colorOfLight } from './colorOfLight';
+import { castNobodyNamed, colorOfLight } from './colorOfLight';
 import type { PhotoStatistics } from './photoStatistics';
 import { boundedEditDistanceV1, repairAskSpellingV1 } from './spellingRepair';
 import { readVagueAsk } from './vagueAskReading';
@@ -105,7 +105,8 @@ export function measuredColourCastCorrection(
   existing?: ExistingWhiteBalance,
 ): CreativeAssignmentOperationValueV1 {
   const [r, g, b] = stats.neutralMean;
-  const light = (cast === 'yellow' || cast === 'orange' ? colorOfLight(stats, 'yellow') : cast === 'blue' || cast === 'green' ? colorOfLight(stats, cast) : null) ?? stats.lightColor;
+  const detected = cast === 'neutral' ? castNobodyNamed(stats) : null;
+  const light = (cast === 'yellow' || cast === 'orange' ? colorOfLight(stats, 'yellow') : cast === 'blue' || cast === 'green' ? colorOfLight(stats, cast) : detected ? colorOfLight(stats, detected) : null) ?? stats.lightColor;
   const weight = light ? 1 : stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
   const [temperature, tint] = (light ? whiteBalanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? whiteBalanceOf(r / g, b / g) : [0, 0])
     .map(value => value * weight) as [number, number];

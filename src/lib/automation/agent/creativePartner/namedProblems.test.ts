@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from './assignmentTypes';
+import { autoCorrectionKind } from './autoCorrectionRequest';
 import { castNobodyNamed } from './colorOfLight';
 import { besideOtherFaults, inMendingOrder } from './faultsTogether';
+import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { measuredEnhancement } from './measuredEnhancement';
-import { colourCastOperations, readMeasuredWish } from './namedProblems';
+import { colourCastOperations, readColourCastRequest, readMeasuredWish } from './namedProblems';
 import { analysePhotoStatistics } from './photoStatistics';
 import { withExposureEvidence } from './photoStatisticsExposure';
 import { sideInShade } from './sideShade';
@@ -128,5 +131,92 @@ describe('what a person says is wrong is measured on the photo', () => {
       expect(now, `${x}, ${y}`).toBeLessThanOrEqual(wall + 4);
       expect(now, `${x}, ${y}`).toBeGreaterThan(wall - 25);
     }
+  });
+
+  it('routes everyday light and color phrases ("fix the light", "the colors look off") accurately without ruining balanced or sunset photos', () => {
+    expect(autoCorrectionKind('fix the light')).toBe('light');
+    expect(autoCorrectionKind('the colors look off')).toBe('all');
+    expect(autoCorrectionKind('colors look slightly off')).toBe('all');
+    expect(readColourCastRequest('the colors look off')).toBeNull();
+
+    const digest = '0'.repeat(64);
+    const source: CreativeAssignmentSourceV1 = {
+      documentId: 'doc-1', revision: 1, replacementEpoch: 0, historyEpoch: 0,
+      resourceGeneration: 1, rendererGeneration: 1, width: 96, height: 96,
+      sourceDigest: digest, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0',
+    };
+    const emptyGraph: CreativeAssignmentGraphV1 = {
+      version: 'creative-assignment-graph-v1', sourceDigest: digest, operations: [], regions: [], protection: null,
+    };
+    const runColorsOff = (stats: ReturnType<typeof room>) => {
+      const res = interpretCreativeAssignmentLocallyV1({
+        attempt: { sessionId: 's1', assignmentId: 'a1', intentRevision: 1, workEpoch: 1, attemptId: 'att1', source, parentBranchId: null, origin: 'local' },
+        brief: { version: 'creative-assignment-v1', assignmentId: 'a1', originalText: 'the colors look off', intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
+        graph: emptyGraph, currentDraft: null, scope: { kind: 'whole-photo' }, text: 'the colors look off', conversation: null, photoStatistics: stats,
+      });
+      return res.code === 'interpreted' ? res.graph.operations : null;
+    };
+
+    const neutral = roomPhoto([1, 1, 1], { ground: 200 });
+    const neutralStats = withExposureEvidence(analysePhotoStatistics(neutral.data, undefined, neutral), neutral.data, undefined, neutral)!;
+    expect(runColorsOff(neutralStats)).toEqual([]);
+
+    // Strong yellow lamp, blue shade, and green tubes get full measured white balance (not weak/uncertain fallback).
+    const yellow = roomPhoto([1.25, 1, 0.55], { ground: 200 });
+    const yellowOps = runColorsOff(withExposureEvidence(analysePhotoStatistics(yellow.data, undefined, yellow), yellow.data, undefined, yellow)!);
+    expect(yellowOps?.find(op => op.kind === 'temperature')).toMatchObject({ kind: 'temperature' });
+    expect((yellowOps?.find(op => op.kind === 'temperature') as { temperaturePermille: number }).temperaturePermille).toBeLessThan(-400);
+
+    const blue = roomPhoto([0.72, 0.98, 1.4], { ground: 200 });
+    const blueOps = runColorsOff(withExposureEvidence(analysePhotoStatistics(blue.data, undefined, blue), blue.data, undefined, blue)!);
+    expect((blueOps?.find(op => op.kind === 'temperature') as { temperaturePermille: number } | undefined)?.temperaturePermille).toBeGreaterThan(350);
+
+    const green = roomPhoto([0.82, 1.1, 0.76], { ground: 200 });
+    const greenOps = runColorsOff(withExposureEvidence(analysePhotoStatistics(green.data, undefined, green), green.data, undefined, green)!);
+    expect((greenOps?.find(op => op.kind === 'temperature') as { tintPermille: number } | undefined)?.tintPermille).toBeGreaterThan(350);
+
+    // Balanced sunset: warm orange sky over dark neutral foreground/hills.
+    const sunsetData = new Uint8Array(96 * 96 * 4);
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+      const sky = y < 52;
+      const rgb = sky ? [242, 148, 72] : y < 74 ? [72, 72, 76] : [115, 115, 118];
+      sunsetData.set([...rgb, 255], (y * 96 + x) * 4);
+    }
+    const sunsetStats = withExposureEvidence(analysePhotoStatistics(sunsetData, undefined, { width: 96, height: 96 }), sunsetData, undefined, { width: 96, height: 96 })!;
+    expect(runColorsOff(sunsetStats)).toEqual([]);
+  });
+
+  it('handles blue-clipped overexposure, neutral fog without bogus warming, and single-lamp dark rescue in Ask', () => {
+    // Blue-clipped subject on white backdrop must be dimmed by Ask, not left alone.
+    const blueBright = new Uint8Array(64 * 64 * 4);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const sub = x >= 20 && x < 44 && y >= 20 && y < 44;
+      blueBright.set(sub ? [170, 210, 255, 255] : [255, 255, 255, 255], (y * 64 + x) * 4);
+    }
+    const blueStats = withExposureEvidence(analysePhotoStatistics(blueBright, undefined, { width: 64, height: 64 }), blueBright, undefined, { width: 64, height: 64 })!;
+    expect(enhancePhoto(blueStats, 'light').length).toBeGreaterThan(0);
+
+    // 100% neutral fog must not inject bogus warming temperature.
+    const neutralFog = new Uint8Array(64 * 64 * 4);
+    for (let i = 0; i < 64 * 64; i++) {
+      const v = i < 32 ? 78 : i < 3600 ? 135 : 210;
+      neutralFog.set([v, v, v, 255], i * 4);
+    }
+    const fogStats = withExposureEvidence(analysePhotoStatistics(neutralFog, undefined, { width: 64, height: 64 }), neutralFog, undefined, { width: 64, height: 64 })!;
+    expect(measuredEnhancement(fogStats, 'vitality').some(op => op.kind === 'temperature')).toBe(false);
+
+    // Dark photo with a 1% bright lamp bulb is rescued in Ask while a dark night scene stays untouched.
+    const darkLamp = new Uint8Array(64 * 64 * 4);
+    const night = new Uint8Array(64 * 64 * 4);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const lv = x < 6 && y < 6 ? 255 : ((x >> 2) + (y >> 2)) % 3 === 0 ? 120 : 145;
+      darkLamp.set([lv, lv, lv, 255], (y * 64 + x) * 4);
+      const nv = x < 6 && y < 6 ? [255, 245, 220] : (x + y) % 5 === 0 ? [18, 18, 18] : [26, 26, 26];
+      night.set([...nv, 255], (y * 64 + x) * 4);
+    }
+    const lampStats = withExposureEvidence(analysePhotoStatistics(darkLamp, undefined, { width: 64, height: 64 }), darkLamp, undefined, { width: 64, height: 64 })!;
+    const nightStats = withExposureEvidence(analysePhotoStatistics(night, undefined, { width: 64, height: 64 }), night, undefined, { width: 64, height: 64 })!;
+    expect(enhancePhoto(lampStats, 'light')).toMatchObject([{ kind: 'exposure' }]);
+    expect(enhancePhoto(nightStats, 'light')).toEqual([]);
   });
 });
