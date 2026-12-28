@@ -1,6 +1,7 @@
 /** The whole thing under one click with Quick Selection. Loaded at the first such click; all of it on this device. */
 import type { Compositor } from '@/engine/Compositor';
 import type { ObjectOutline } from '@/lib/selection/objectMark';
+import type { SubjectFinishPorts } from '@/lib/selection/subjectFinish';
 import { subjectAlphaSelection } from '@/lib/selection/subjectSelection';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
@@ -17,8 +18,6 @@ const PLACES = 600;
 const PART = 0.9, WITHIN = 0.99, SHARED = 0.4;
 /** Less than this is missing from the object finder's thing: a sole it bit a piece off. */
 const BITTEN = 0.99;
-/** How long the object finder is waited for before the thing is shown without it, in milliseconds: it needs that once it has read the photo, and seconds when it has yet to start. */
-const FINDER_WAIT = 500;
 
 const areaOf = ({ data }: Selection): number => data.reduce((sum, v) => sum + Number(v >= 0.5), 0);
 
@@ -43,17 +42,23 @@ function isPartOf(subject: Selection, thing: Selection, most: number): boolean {
 /** Select Subject's own finder, kept for the open canvas so that a second click on the same photo does not wait for it again. */
 let finder: { readonly compositor: Compositor; readonly service: ReturnType<typeof createCanvasSubjectSelection> } | null = null;
 let drawn: () => void = () => undefined;
+/** The search for the subject that is under way: one that was stopped still ends, and until then another is refused. */
+let searching: Promise<unknown> = Promise.resolve();
 
 /** The photo's subject as Select Subject would take it, where it is sure of it; null otherwise. Nothing is selected by it. */
 async function findSubject(compositor: Compositor, signal: AbortSignal): Promise<Selection | null> {
+  await searching;
+  if (signal.aborted) return null;
   if (finder?.compositor !== compositor) {
     finder?.service.dispose();
     finder = { compositor, service: createCanvasSubjectSelection(() => compositor, () => false, () => undefined, () => drawn()) };
   }
   let subject: Selection | null = null;
-  await finder.service.select('subject', 'replace', signal, undefined, {
+  const search = finder.service.select('subject', 'replace', signal, undefined, {
     accept: (_, selection, doubt) => { if (!doubt) subject = selection; return true; }, action: '', backdrop: null, refused: () => undefined,
   });
+  searching = search.catch(() => undefined);
+  await search;
   return subject;
 }
 
@@ -82,42 +87,56 @@ export async function findThingAtClick(compositor: Compositor, document: Documen
     onDrawn();
     return signal.aborted ? null : read;
   };
-  const look = (told?: ToldThing) => runThingUnderClickWorker(x / width, y / height, false, width, height, {
-    preview: () => sample(LOOK_EDGE, told !== undefined), full: () => sample(Math.max(width, height)),
+  const portsOf = (w: number, h: number): SubjectFinishPorts => ({
+    preview: () => sample(LOOK_EDGE), full: () => sample(Math.max(w, h), w !== width),
+    part: async (part) => {
+      const read = signal.aborted ? null : await compositor.readCompositeRegionPixelsSrgbAsync(photo, part, signal);
+      onDrawn();
+      return read;
+    },
     refine: async (seed, grid) => {
-      const fitted = signal.aborted ? null : await compositor.refineSubjectCutoutGpu(photo, seed, grid, signal);
+      const fitted = signal.aborted || w !== width ? null : await compositor.refineSubjectCutoutGpu(photo, seed, grid, signal);
       onDrawn();
       return fitted;
     },
-  }, signal, told).catch(() => null);
-  const cut = async (told?: ToldThing) => (await look(told))?.thing ?? null;
-  const selectionOf = (thing: Uint8Array | null): Selection | null => {
+  });
+  /** The smaller photo is read once for all looks with the finder, which so reach the worker in the order they are asked in; it takes the pixels it is handed. */
+  let averaged: ReturnType<typeof sample> | null = null;
+  const preview = async () => { const read = await (averaged ??= sample(LOOK_EDGE, true)); return read && { ...read, data: read.data.slice() }; };
+  /** A worker that broke off is no answer: the look is asked for once more, of a new one. */
+  const look = async (told?: ToldThing, w = width, h = height) => {
+    const ask = () => runThingUnderClickWorker(x / width, y / height, false, w, h, { ...portsOf(w, h), ...(told || w !== width ? { preview } : {}) }, signal, told);
+    return ask().catch(() => (signal.aborted ? null : ask())).catch(() => null);
+  };
+  const selectionOf = (thing: Uint8Array | null | undefined): Selection | null => {
     const own = thing && !signal.aborted ? subjectAlphaSelection(width, height, thing) : null;
     return own?.bounds ? own : null;
   };
   const seen = photoForFinder(compositor, photo, edge => sample(edge, true)), closer = (outline: ObjectOutline) => closerByFinder(seen, outline, { x, y }, signal).catch(() => null);
-  const byFinder = outlineByFinder(seen, { x, y }, signal).catch(() => null);
-  let outline = await Promise.race([byFinder, new Promise<'late'>(resolve => { setTimeout(() => { resolve('late'); }, FINDER_WAIT); })]);
-  let thing: Selection | null = null, marked: Uint8Array | null = null, close: ObjectOutline | null = null;
-  if (outline === 'late' || !outline) {
-    thing = selectionOf(await cut());
-    if (thing) show(thing);
-    outline = await byFinder;
-  }
+  // The finder is waited for however long it takes to start: with another look shown first, the same click gave one thing on a rested finder and another on one just started.
+  const outline = await outlineByFinder(seen, { x, y }, signal).catch(() => null);
+  let thing: Selection | null = null, marked: Uint8Array | null = null;
   if (signal.aborted) return;
+  if (!outline) {
+    thing = selectionOf((await look())?.thing);
+    if (thing) show(thing);
+  }
   if (outline) {
-    const draft = selectionOf(await cut({ outline, draft: true }));
-    if (draft) {
-      show(draft);
-      close = await closer(outline);
-      const fine = await look({ outline, ...(close ? { close } : {}) });
+    // What color and edge tell is only held against the finder's looks, so the smaller photo is enough. The finder looks from close by meanwhile, in a worker of its own.
+    const scale = Math.min(1, LOOK_EDGE / Math.max(width, height)), w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+    const nearer = closer(outline), drafted = look({ outline }), byColor = look(undefined, w, h), draft = await drafted, shown = selectionOf(draft?.thing);
+    if (draft?.drawn && shown) {
+      show(shown);
+      const [near, plain] = await Promise.all([nearer, byColor]), own = plain && { alpha: plain.thing, width: w, height: h };
+      const fine = await look({ marked: draft.drawn, own, close: near ?? draft.drawn });
       marked = fine?.thing ?? null;
-      thing = selectionOf(marked) ?? draft;
+      thing = selectionOf(marked) ?? shown;
       show(thing);
       // One cushion, where color and edge tell the sofa: only then is the finder asked whether there is more of it.
-      const all = fine?.inLarger && !signal.aborted ? await wholeByFinder(seen, outline, fine.inLarger, signal).catch(() => null) : null, allClose = all && await closer(all);
-      const allCut = all && await cut({ outline: all, ...(allClose ? { close: allClose } : {}) }), whole = selectionOf(allCut);
-      if (whole && areaOf(whole) > areaOf(thing)) { marked = allCut; close = allClose; thing = whole; show(thing); }
+      const all = own && fine?.inLarger && !signal.aborted ? await wholeByFinder(seen, outline, own, signal).catch(() => null) : null;
+      const [allClose, allDraft] = all ? await Promise.all([closer(all), look({ outline: all })]) : [null, null];
+      const allFine = allDraft?.drawn && await look({ marked: allDraft.drawn, own, close: allClose ?? allDraft.drawn }), whole = selectionOf(allFine?.thing);
+      if (allFine && whole && areaOf(whole) > areaOf(thing)) { marked = allFine.thing; thing = whole; show(thing); }
     }
   }
   const subject = await findSubject(compositor, signal).catch(() => null);
@@ -125,6 +144,7 @@ export async function findThingAtClick(compositor: Compositor, document: Documen
   if (!thing || !marked) { if (!thing || isPartOf(subject, thing, PART)) show(subject); return; }
   if (!isPartOf(subject, thing, BITTEN)) return;
   // The finder's thing gets back what it lacks of the subject, but not the shade at the subject's foot.
-  const all = Uint8Array.from(subject.data, v => Math.round(v * 255)), whole = selectionOf(await cut({ marked, own: all, ...(close ? { close: { alpha: marked, width, height } } : {}) }));
+  const all = Uint8Array.from(subject.data, v => Math.round(v * 255)), now: ObjectOutline = { alpha: marked, width, height };
+  const whole = selectionOf((await look({ marked: now, own: { alpha: all, width, height }, close: now, isDrawn: true }))?.thing);
   if (whole) show(whole);
 }
