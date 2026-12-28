@@ -1,9 +1,9 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { encodeThumbnailDataUrl, type CompositorReadback, type LayerSelectionPixels, type ReadbackPixels, type PendingPboRead } from './CompositorReadback';
 import { Framebuffer } from './gl/framebuffer';
-import { glBatchClean } from './gl/glErrorPolicy';
+import { glBatchClean, glErrorsSeen } from './gl/glErrorPolicy';
 import type { Texture } from './gl/texture';
-import { waitGpuFenceAsync } from './gl/waitGpuFence';
+import { waitGpuFenceAsync, whenGpuCaughtUp } from './gl/waitGpuFence';
 
 export interface AsyncReadbackPorts {
   gl: WebGL2RenderingContext;
@@ -45,6 +45,8 @@ export async function readTextureSrgbAsync(
 
     const pbos: Array<{ pbo: WebGLBuffer | null; byteOffset: number; byteLength: number }> = [];
     let sync: WebGLSync | null = null;
+    let errorsBefore = 0;
+    const failed = () => gl.isContextLost() || !glBatchClean(gl) || glErrorsSeen(gl) !== errorsBefore;
     try {
       const exactSize = width === texture.width && height === texture.height;
       const rowBytes = width * 4;
@@ -54,6 +56,7 @@ export async function readTextureSrgbAsync(
 
       ports.withGlState(() => {
         ports.assertNoGlError('before async texture readback');
+        errorsBefore = glErrorsSeen(gl);
         gl.disable(gl.SCISSOR_TEST);
         const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
         const target = Framebuffer.create(gl, {
@@ -100,7 +103,6 @@ export async function readTextureSrgbAsync(
           sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
           if (!sync) throw new Error('Unable to create GPU fence sync.');
           gl.flush();
-          ports.assertNoGlError('during async texture readback submission');
         } finally {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
           target.destroy();
@@ -135,7 +137,7 @@ export async function readTextureSrgbAsync(
         const now = typeof performance !== 'undefined' ? performance.now() : 0;
         if (index + 1 < pbos.length && now - sliceStart >= 8) {
           // Boundary before yielding: another caller's entry discard would otherwise swallow a failed read.
-          if (gl.isContextLost() || !glBatchClean(gl)) return null;
+          if (failed()) return null;
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
           if (signal?.aborted || gl.isContextLost()) {
             return null;
@@ -144,9 +146,9 @@ export async function readTextureSrgbAsync(
         }
       }
 
-      if (gl.isContextLost() || !glBatchClean(gl)) {
-        return null;
-      }
+      // Others may have given the card work meanwhile; the last question waits for that without holding the page.
+      await whenGpuCaughtUp(gl, signal);
+      if (signal?.aborted || failed()) return null;
       if (byteLength > 4_194_304) {
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
         if (signal?.aborted || gl.isContextLost()) {

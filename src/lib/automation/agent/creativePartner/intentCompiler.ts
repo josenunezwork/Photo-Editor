@@ -11,7 +11,7 @@ import { repairAskSpellingV1 } from './spellingRepair';
 import { readEverydayWishesV1 } from './askEverydayWords';
 import { describeNearestOnDeviceV1 } from './nearestOnDeviceReply';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
-import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, isUndoSentence, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, type UndoReader } from './undoList';
+import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, isUndoSentence, movesNamed, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, type UndoReader } from './undoList';
 import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelectedAreaV1, namesCreativeAssignmentWholePhotoV1 } from './wordingQuestions';
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
@@ -704,7 +704,7 @@ function clearsDraft(wording: string, conversation: ProgramConversation | null |
 }
 
 /** The quality a clause asks to take back out ("undo the warmth" is temperature), or null when it names none. */
-function readNamedChange(wording: string): Readonly<{ property: CreativeAssignmentPropertyV1; implied: Implied }> | null {
+export function readNamedChange(wording: string): Readonly<{ property: CreativeAssignmentPropertyV1; implied: Implied }> | null {
   const match = NAMED_CHANGE_RE.exec(stripClauseEdges(repairAskSpellingV1(wording).text.toLowerCase()));
   if (!match) return null;
   const [, verb, name, suffix] = match;
@@ -720,6 +720,9 @@ const undoes = (wording: string): boolean => isUndoSentence(wording, UNDO_READER
 /** Whether the words only take changes back, one or a list of them. */
 export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => UNDO_READER.names(wording)
   || stripClauseEdges(wording) !== '' && splitLocalCreativeAssignmentSubmissionV1(wording, true).every(undoes);
+
+/** Whether words speak of this quality alone. */
+export const speaksOnlyOf = (wording: string, property: CreativeAssignmentPropertyV1): boolean => [...scanTokens(read(wording).tokens).properties.keys()].join() === property;
 
 /** A treatment a named undo left at zero is off the photo: asking for it again is a first request. Steering counts "undo that" too. */
 function draftedOperation(request: ProgramInput, kind: OperationKind, scope: CreativeAssignmentScopeV1, isUndo = UNDO_READER.names) {
@@ -739,10 +742,7 @@ function namedChangeRemoval(wording: string, request: ProgramInput): readonly Pa
   if (!baseline) return null;
   const changes = creativeAssignmentFieldChangesV1(baseline, request.program);
   const { property } = named;
-  const steps = property === 'exposure' || property === 'brightness'
-    ? [...CREATIVE_ASSIGNMENT_STEPS_V1.exposure.steps, ...CREATIVE_ASSIGNMENT_STEPS_V1.brightness.steps] : CREATIVE_ASSIGNMENT_STEPS_V1[property].steps;
-  const isNamed = (change: CreativeAssignmentFieldChangeV1) => steps.some(([kind, field, step]) => change.kind === kind && change.field === field
-    && (named.implied === 0 || step === 0 || (change.to - change.from) * step * named.implied > 0));
+  const isNamed = movesNamed(named, CREATIVE_ASSIGNMENT_STEPS_V1);
   // One request can move several controls (a warmer photo may be darkened a little to keep its highlights). Those its
   // clauses recorded under words naming the same quality go too.
   const clauses = request.brief.clauses.filter(clause => clause.operation !== null && scanTokens(read(clause.wording).tokens).properties.has(property));

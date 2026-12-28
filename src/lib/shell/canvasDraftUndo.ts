@@ -68,6 +68,9 @@ interface UndoneDraft {
 let clock = 0;
 const editTimes = new WeakMap<Command, number>();
 const undoTimes = new WeakMap<Command, number>();
+/** Document commands whose Redo ended because the person changed the draft Undo reopened for them. */
+const endedRedoCommands = new WeakSet<Command>();
+let endedRedoVersion = 0;
 /** When each point was placed, so a path put away under another tool keeps its place in time when it returns. */
 const pointTimes = new WeakMap<object, number>();
 const owned: Record<CanvasDraftOwner, OwnedDraft> = {
@@ -116,11 +119,16 @@ const newestUndone = (): UndoneDraft | null => {
   return null;
 };
 
+const isTopRedoEnded = (): boolean => {
+  const edit = useEditorStore.getState().history.redoStack.at(-1);
+  return edit !== undefined && endedRedoCommands.has(edit);
+};
+
 const refreshLabels = () => {
   pruneUndone();
   const text = useCanvasDraftHistoryStore.getState().draft;
   const nextUndo = text ? text.canUndo ? text.stepLabel : '' : dragPort?.label() ?? newestDraft()?.draft?.label ?? null;
-  const nextRedo = text ? text.canRedo ? text.stepLabel : '' : newestUndone()?.label ?? null;
+  const nextRedo = text ? text.canRedo ? text.stepLabel : '' : newestUndone()?.label ?? (isTopRedoEnded() ? '' : null);
   if (nextUndo === undoLabel && nextRedo === redoLabel) return;
   undoLabel = nextUndo;
   redoLabel = nextRedo;
@@ -135,12 +143,25 @@ useEditorStore.subscribe((state, previous) => {
   if (historyChanged) {
     const before = previous.history;
     const top = state.history.undoStack.at(-1);
+    let clearedEnded = false;
     if (top && !before.undoStack.includes(top)) {
+      for (let index = state.history.undoStack.length - 1; index >= 0; index -= 1) {
+        const command = state.history.undoStack[index]!;
+        if (before.undoStack.includes(command)) break;
+        if (endedRedoCommands.delete(command)) clearedEnded = true;
+      }
+      if (clearedEnded) endedRedoVersion += 1;
       editTimes.set(top, ++clock);
       if (!before.redoStack.includes(top)) undone = [];
     }
     const replayable = state.history.redoStack.at(-1);
     if (replayable && !before.redoStack.includes(replayable)) undoTimes.set(replayable, ++clock);
+    if (clearedEnded) {
+      const beforeRedo = redoLabel;
+      refreshLabels();
+      if (redoLabel === beforeRedo) listeners.forEach((listener) => listener());
+      return;
+    }
   }
   if (documentChanged || historyChanged
     || state.activeTool !== previous.activeTool
@@ -266,11 +287,37 @@ export function takeBackCanvasDraft(step: CanvasDraftPort['stepBack'], owner: Ca
   takeBack(owned[owner], step);
 }
 
+/** Ends document Redo for an undone Keep once the person changes the reopened draft, without mutating History. */
+export function endDocumentRedoForCommand(command: Command): void {
+  if (endedRedoCommands.has(command)) return;
+  endedRedoCommands.add(command);
+  endedRedoVersion += 1;
+  const before = redoLabel;
+  refreshLabels();
+  if (redoLabel === before) listeners.forEach((listener) => listener());
+}
+
+/** True when document Redo for `command` was ended by a change to its reopened draft. */
+export function isDocumentRedoEnded(command: Command | null | undefined): boolean {
+  return command != null && endedRedoCommands.has(command);
+}
+
+/** The redo steps still reachable: anything at or behind an ended Ask Keep is hidden without mutating History. */
+export function visibleDocumentRedoStack(redoStack: Command[]): Command[] {
+  for (let index = redoStack.length - 1; index >= 0; index -= 1) {
+    if (endedRedoCommands.has(redoStack[index]!)) return redoStack.slice(index + 1);
+  }
+  return redoStack;
+}
+
+/** Snapshot counter for subscribers that hide or disable ended redo entries. */
+export const documentRedoEndedSnapshot = (): number => endedRedoVersion;
+
 /** Brings back the point or box the last Undo took; false leaves Redo to History. */
 export function redoCanvasDraft(): boolean {
   if (stepOpenText('redo')) return true;
   const box = newestUndone();
-  if (!box) return false;
+  if (!box) return isTopRedoEnded();
   restoring = true;
   try {
     if (box.restore()) {

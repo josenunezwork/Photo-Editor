@@ -27,6 +27,7 @@ import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnKey } from './askTurnFate';
 import { rememberAskKeepReceipt, type AskKeptUndoReceipt } from './host/askDocumentConversations';
+import { endDocumentRedoForCommand } from '@/lib/shell/canvasDraftUndo';
 import type { Command } from '@/state/history';
 import { formatAskReplySentence } from './askTurnSummary';
 import { AskOptionAction } from './askOptionsClose';
@@ -659,6 +660,9 @@ describe('Ask controlled continuity and admission', () => {
   });
 
   it('gives Cmd+Z and Cmd+Shift+Z in an empty box to the photo, but leaves a box emptied by hand its own undo', async () => {
+    const beforeHub = useEditorStore.getState().hubOpen;
+    useEditorStore.setState({ hubOpen: false });
+    onTestFinished(() => { useEditorStore.setState({ hubOpen: beforeHub }); });
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const undo = { id: 'editor.edit.undo', title: 'Undo', group: 'Edit', keywords: '', enabled: true, run: vi.fn() } as PaletteCommand;
     const redo = { id: 'editor.edit.redo', title: 'Redo', group: 'Edit', keywords: '', enabled: true, run: vi.fn() } as PaletteCommand;
@@ -669,10 +673,37 @@ describe('Ask controlled continuity and admission', () => {
     expect(undo.run).toHaveBeenCalledOnce();
     fireEvent.keyDown(box, { key: 'z', metaKey: true, shiftKey: true });
     expect(redo.run).toHaveBeenCalledOnce();
-    // An open, unkept draft is never undone from under it.
-    rendered.rerender(<AskExperience {...props({ view, getEditorCommands: () => [undo, redo] })} />);
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'z', metaKey: true });
-    expect(undo.run).toHaveBeenCalledOnce();
+    // An open, unkept draft is never undone from under it, while Shift+Cmd+Z still redoes from the box and draft bar.
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
+    try {
+      rendered.rerender(<AskExperience {...props({ view, photo, getEditorCommands: () => [undo, redo] })} />);
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'z', metaKey: true });
+      expect(undo.run).toHaveBeenCalledOnce();
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'z', metaKey: true, shiftKey: true });
+      expect(redo.run).toHaveBeenCalledTimes(2);
+      const bar = workspace.querySelector<HTMLElement>('[data-ask-draft-bar="true"]')!;
+      expect(bar.getAttribute('data-ask-redo-shortcut')).toBe('true');
+      // Safety guards apply to the empty box too: IME (keyCode 229) and isolation block Redo.
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'z', metaKey: true, shiftKey: true, keyCode: 229 });
+      expect(redo.run).toHaveBeenCalledTimes(2);
+      act(() => { useEditorStore.setState({ automationDocumentIsolationActive: true }); });
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'z', metaKey: true, shiftKey: true });
+      expect(redo.run).toHaveBeenCalledTimes(2);
+      act(() => { useEditorStore.setState({ automationDocumentIsolationActive: false }); });
+      // Once a changed draft ends Redo for the undone Keep, Shift+Cmd+Z stops redoing it.
+      const keep = { label: 'Ask: Sharper', do: () => {}, undo: () => {} } as Command;
+      const before = useEditorStore.getState().history;
+      act(() => {
+        useEditorStore.setState({ history: { ...before, redoStack: [keep] } });
+        endDocumentRedoForCommand(keep);
+      });
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'z', metaKey: true, shiftKey: true });
+      expect(redo.run).toHaveBeenCalledTimes(2);
+      act(() => { useEditorStore.setState({ history: before }); });
+    } finally { workspace.remove(); }
     rendered.rerender(<AskExperience {...props({ view: kept, getEditorCommands: () => [undo, redo] })} />);
     // Typed, then emptied by hand: Cmd+Z brings the words back (the box's own undo), not a photo step.
     const typed = screen.getByRole('textbox');

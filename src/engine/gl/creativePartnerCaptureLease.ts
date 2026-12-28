@@ -1,5 +1,7 @@
 import type { Framebuffer } from './framebuffer';
 import type { Texture } from './texture';
+import { isLiveHandle } from './keptGlState';
+import { rememberedParameter } from './rememberedGlState';
 
 export interface CreativePartnerNativeCaptureV1 {
   readonly token: object;
@@ -40,7 +42,7 @@ export function createCreativePartnerCaptureRegistryV1(gl: WebGL2RenderingContex
     if (!entry || disposed) return false;
     try {
       if (!entry.isCurrent() || entry.signal.aborted || disposed || gl.isContextLost() || entries.get(ticket) !== entry
-        || entry.framebuffer.texture.storageMutationGeneration !== entry.generation || !gl.isTexture(entry.framebuffer.texture.handle)) {
+        || entry.framebuffer.texture.storageMutationGeneration !== entry.generation || !isLiveHandle(entry.framebuffer.texture.handle)) {
         release(ticket); return false;
       }
       return true;
@@ -94,13 +96,13 @@ export function withCreativePartnerCaptureGlStateV1<T>(gl: WebGL2RenderingContex
   const vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
   const active = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
   const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-  const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
-  const clear = gl.getParameter(gl.COLOR_CLEAR_VALUE) as Float32Array;
-  const colorMask = gl.getParameter(gl.COLOR_WRITEMASK) as boolean[];
+  const scissor = rememberedParameter(gl, gl.SCISSOR_BOX) as Int32Array;
+  const clear = rememberedParameter(gl, gl.COLOR_CLEAR_VALUE) as Float32Array;
+  const colorMask = rememberedParameter(gl, gl.COLOR_WRITEMASK) as boolean[];
   const flags = [gl.SCISSOR_TEST, gl.BLEND, gl.DEPTH_TEST, gl.STENCIL_TEST, gl.CULL_FACE, gl.RASTERIZER_DISCARD];
   const enabled = flags.map(flag => gl.isEnabled(flag));
   const unpackFields = [gl.UNPACK_ALIGNMENT, gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES, gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_COLORSPACE_CONVERSION_WEBGL];
-  const unpack = unpackFields.map(field => gl.getParameter(field) as number | boolean);
+  const unpack = unpackFields.map(field => rememberedParameter(gl, field) as number | boolean);
   const unpackBuffer = gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING) as WebGLBuffer | null;
   const units = gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) as number;
   const textures: Array<readonly [WebGLTexture | null, WebGLTexture | null]> = [];
@@ -116,8 +118,8 @@ export function withCreativePartnerCaptureGlStateV1<T>(gl: WebGL2RenderingContex
     for (const field of unpackFields) gl.pixelStorei(field, field === gl.UNPACK_ALIGNMENT ? 1 : field === gl.UNPACK_COLORSPACE_CONVERSION_WEBGL ? gl.NONE : 0);
     return operation();
   } finally {
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read && gl.isFramebuffer(read) ? read : null);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw && gl.isFramebuffer(draw) ? draw : null);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read && isLiveHandle(read) ? read : null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw && isLiveHandle(draw) ? draw : null);
     gl.useProgram(program); gl.bindVertexArray(vao);
     gl.viewport(viewport[0]!, viewport[1]!, viewport[2]!, viewport[3]!);
     gl.scissor(scissor[0]!, scissor[1]!, scissor[2]!, scissor[3]!);
@@ -129,8 +131,8 @@ export function withCreativePartnerCaptureGlStateV1<T>(gl: WebGL2RenderingContex
     for (let unit = 0; unit < units; unit += 1) {
       gl.activeTexture(gl.TEXTURE0 + unit);
       const [texture2d, texture3d] = textures[unit]!;
-      gl.bindTexture(gl.TEXTURE_2D, texture2d && gl.isTexture(texture2d) ? texture2d : null);
-      gl.bindTexture(gl.TEXTURE_3D, texture3d && gl.isTexture(texture3d) ? texture3d : null);
+      gl.bindTexture(gl.TEXTURE_2D, texture2d && isLiveHandle(texture2d) ? texture2d : null);
+      gl.bindTexture(gl.TEXTURE_3D, texture3d && isLiveHandle(texture3d) ? texture3d : null);
     }
     gl.activeTexture(active);
   }

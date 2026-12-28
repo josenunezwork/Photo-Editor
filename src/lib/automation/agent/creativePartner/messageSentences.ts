@@ -19,7 +19,7 @@ export function sentencesOfMessage(text: string): readonly string[] {
 }
 
 /** A piece that orders, compares or repeats. "My go-to airport shoe" and "I need it for Friday" do none of it. */
-export const asksForSomething = (piece: string): boolean => hasOwnVerb(piece) || /\b(?:again|twice|once more|undo|\p{L}+er)\b/iu.test(piece);
+export const asksForSomething = (piece: string): boolean => !ASKS_FOR_HELP.test(cutChat(piece)) && (hasOwnVerb(piece) || /\b(?:again|twice|once more|undo|\p{L}+er)\b/iu.test(piece));
 
 const CHAT_BEFORE = /^(?:(?:ok|okay|hmm+|ah|yes|yeah|so|also|and|but|then|hey|hi|oh|well|like|maybe|perhaps|honestly|basically|actually|just|kinda|kind of|sort of|if (?:u|you) can|if possible|let['’]?s(?: also)?|(?:can|could|would|will) (?:u|you|we)(?: (?:also|maybe|please|pls|just))*|please|pls)[\s,]+)+(?=\S)/iu;
 const CHAT_AFTER = /[\s,]+(?:lol|haha+|tho|though|tbh|ngl|please|pls|too|perhaps|as well|a bit too|if (?:u|you) can|if possible|or something|if (?:that|it)(?:['’]s| is) (?:ok(?:ay)?|easy|possible)|sweetheart|dear|coach|mate|(?:that )?would be (?:great|nice|lovely|amazing)[^,]*)[\s,.!?]*$/iu;
@@ -123,10 +123,12 @@ const SPEAKS_OF = /(?:^|\b(?:says?|said|think|thinks) )((?:the|my|our) (?:[\p{L}
 const BEHIND = /\b(?:background|backdrop|walls?|bricks?)$/iu;
 /** "Can you fix that?" after what is wrong adds nothing to it. */
 const MEND_THAT = /^(?:fix|sort|change|correct|get|clean|take|bring|help|do something about)(?: \p{L}+)? (?:that|it|this|the (?:exposure|light|lighting|colou?rs?))(?: (?:out|up|off|away|for me))*$|^tone (?:it|that|this) down(?: a (?:bit|little))?$/iu;
+/** "Can you help me?" says nothing of what to do. */
+const ASKS_FOR_HELP = /^help(?: (?:me|us))?(?: (?:out|with (?:this|that|it)))?$/iu;
 /** "It's a moody shot" praises, and "the green" names: neither asks for it. */
 const NO_ORDER = /^(?:it|this)(?:['’]?s| is) an? |^the (?:red|green|blue|yellow|orange|pink|purple|black|white|gr[ae]y)s?(?: behind\b.*)?$/iu;
 /** "Would you wipe them away?" orders, whatever its verb is. */
-const ORDERS = /^(?:[\p{L}]+,? )?(?:let['’]?s|(?:can|could|would|will) (?:u|you|we)) (?!believe|imagine|see\b|tell\b)/iu;
+const ORDERS = /^(?:[\p{L}]+,? )?(?:let['’]?s|(?:can|could|would|will) (?:u|you|we|someone|somebody|anyone|anybody)) (?!(?:(?:please|pls|kindly) )?(?:believe|imagine|see|tell|show)\b)/iu;
 /** "The sun came from behind" tells, and orders nothing. */
 const TELLS = /^(?:the|my|our|his|her|it|this|these|they|there|i|we|he|she)\b[^,]*?\b(?:came|was|were|is|are|has|have|had|goes|took|says?|said|gave|loved?|wants?|wanted)\b/iu;
 const cutChat = (piece: string): string => {
@@ -159,7 +161,7 @@ export function wishesOfMessage(text: string, split: (sentence: string) => reado
     // "A clean, bright white" is one color.
     for (const piece of split(sentence.replace(/\b(an? (?:clean|soft|light|warm|bright|pale|dark|deep|crisp|pure|nice|simple|plain)), (?=\p{L})/giu, '$1 '))) {
       const said = cutChat(piece);
-      if (!said) continue;
+      if (!said || ASKS_FOR_HELP.test(said)) continue;
       const add = (words: string, to = wishes) => { to.push(words); before = words; list = to; };
       const about = SPEAKS_OF.exec(said) ?? /^(the [\p{L}]+)( behind)\b/iu.exec(said), it = number - saidIn <= 1 ? spokenOf : null;
       if (about) { spokenOf = new RegExp(`^${PHOTO}$`, 'iu').test(about[1]!) ? null : BEHIND.test(about[1]!) || /^ (?:behind|around|in the back)/iu.test(about[2] ?? '') ? 'the background' : about[1]!; saidIn = number; }

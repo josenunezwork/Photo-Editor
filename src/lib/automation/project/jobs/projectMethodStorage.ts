@@ -243,7 +243,7 @@ async function readCandidateStorageTotal(items: IDBObjectStore, candidates: IDBO
   });
 }
 
-function nextMarginTextRevealedFailureValid(nextFailureJson: string, expectedPixelDigest: string): boolean {
+function nextRevealedFailureValid(nextFailureJson: string, expectedPixelDigest: string): boolean {
   try {
     const parsed = JSON.parse(nextFailureJson) as { failures?: unknown; pixelDigest?: unknown };
     if (!Array.isArray(parsed.failures) || parsed.failures.length === 0) return false;
@@ -530,18 +530,23 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       return result;
     },
 
-    /** Updates a still-held row's failure receipt only when a scoped margin-text action removed margin-text and revealed another cause. */
+    /**
+     * Updates a still-held row's failure receipt when the person's action answered its reason and another cause is left:
+     * a margin-text action that removed margin-text, or an outline the person showed that no longer stands in the way.
+     */
     async updateReviewedMethodFailure(
       jobId: string,
       ordinal: number,
-      override: ProjectMethodReviewOverride,
+      override: ProjectMethodReviewOverride | 'shown-outline',
       expectedFailureJson: string,
       nextFailureJson: string,
       nextReason: string,
     ): Promise<AutomationJobMutationResult> {
-      if (!isMarginTextReviewOverride(override)) return { status: 'invalid-transition' };
-      const expectedPixelDigest = methodReviewFailureDigest(expectedFailureJson, 'margin-text');
-      if (!expectedPixelDigest || !nextMarginTextRevealedFailureValid(nextFailureJson, expectedPixelDigest)) {
+      const outline = override === 'shown-outline';
+      if (!outline && !isMarginTextReviewOverride(override)) return { status: 'invalid-transition' };
+      const expectedPixelDigest = outline ? methodShownOutlineDigest(expectedFailureJson) : methodReviewFailureDigest(expectedFailureJson, 'margin-text');
+      if (!expectedPixelDigest || !nextRevealedFailureValid(nextFailureJson, expectedPixelDigest)
+        || (outline && methodShownOutlineDigest(nextFailureJson) !== null)) {
         return { status: 'invalid-transition' };
       }
       // The same proven read as the write below: a tampered, corrupt or changed plan still takes the full decoder.

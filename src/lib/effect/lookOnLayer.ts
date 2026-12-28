@@ -72,7 +72,15 @@ export const lookSeenOn = (document: Document, layerId: string): LookOnLayer | n
 
 /** What a look saved from this layer is made of: the layer's own adjustments, then those shown over it. */
 export function effectsSeenOn(document: Document, layerId: string): readonly AdjustmentNode[] {
-  return lookLayers(document, layerId).filter(({ id, visible }) => visible || id === layerId).reverse().flatMap(({ effects }) => effects);
+  return lookLayers(document, layerId).filter(({ id, visible }) => visible || id === layerId).reverse().flatMap(({ effects, id, opacity }) => (
+    // A fainter layer over the photo makes its adjustments fainter; the look has no layer to say so.
+    id === layerId || opacity === 1 ? effects : effects.map((node) => ({ ...node, opacity: opacityOf(node) * opacity }))));
+}
+
+/** Those of `effectsSeenOn` that a mask or a selected area keeps to a part of the photo. A look has neither, so they would cover all of it. */
+export function effectsOnPartOnly(document: Document, layerId: string): ReadonlySet<string> {
+  return new Set(lookLayers(document, layerId).flatMap(({ effects, hasMask, maskEnabled, type }) => (
+    effects.filter(({ area }) => area || (type === 'adjustment' && hasMask && maskEnabled)).map(({ id }) => id))));
 }
 
 /** The effects `preset` brings to the layer. The Look already on it keeps its own, only stronger or weaker. */

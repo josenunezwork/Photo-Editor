@@ -92,7 +92,30 @@ function Review({ request, projectId, projectName, onSettle }: ReviewProps) {
   );
 }
 
-function LiveProjectReview({ project, request, ...props }: ReviewProps & { project: LibraryProject }) {
+/**
+ * The request's own photos, order and names, with the picture each photo has now. A photo kept while the window was open
+ * has a new saved picture; the export refuses the one captured before it as changed, and would leave the photo out.
+ */
+function withLivePhotos(request: BatchExportReviewRequest, project: LibraryProject): BatchExportReviewRequest {
+  const stored = new Map(project.documents.map(ref => [ref.id, ref]));
+  const saved = ({ source }: LibraryDocumentRef) => source.kind === 'snapshot' ? source.tileDocumentId : null;
+  const now = (ref: LibraryDocumentRef) => {
+    const current = stored.get(ref.id);
+    return current && saved(current) !== null && saved(current) !== saved(ref) ? { ...current, title: ref.title, product: ref.product } : ref;
+  };
+  const live = (refs: readonly LibraryDocumentRef[]) => {
+    const next = refs.map(now);
+    return next.some((ref, index) => ref !== refs[index]) ? next : refs;
+  };
+  return {
+    ...request, documents: live(request.documents),
+    ...(request.namingUniverse ? { namingUniverse: live(request.namingUniverse) } : {}),
+    ...(request.scopeOptions ? { scopeOptions: request.scopeOptions.map(option => ({ ...option, documents: live(option.documents) })) } : {}),
+  };
+}
+
+function LiveProjectReview({ project, request: asked, ...props }: ReviewProps & { project: LibraryProject }) {
+  const request = useMemo(() => withLivePhotos(asked, project), [asked, project]);
   const snapshot = useProjectPhotoLookSnapshot(project);
   const { status } = snapshot;
   // Until this reader has its own look records, both come from the page: which answers still settle a photo depends on them.

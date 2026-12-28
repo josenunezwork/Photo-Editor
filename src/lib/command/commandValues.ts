@@ -181,6 +181,9 @@ function canvasSize(text: string, photo: PhotoSize): CommandValues | null {
   return color ? { said: { color: color.said }, note: 'Say how wide, or set it there.' } : null;
 }
 
+/** "A small one for e-mail": no figure is said, and the size of the last export would be sent. As the Web preset has it. */
+const FOR_MAIL = /\b(?:for|by|via|per|in|to) (?:an? |my )?e-?mail\b|\be-?mail (?:it|this)\b/u, MAIL = { longEdge: 2048, quality: 0.82 };
+
 function exportAs(text: string, photo: PhotoSize): CommandValues | null {
   const name = FORMAT.exec(text)?.[1], format = name ? FORMATS[name] : undefined;
   const limit = /\b(?:under|below|max(?:imum)?|at most|up to|less than|(?:no |not )?(?:smaller|bigger|larger|more|over) than|not over) (?:of )?(\d+(?:\.\d+)?) ?([km])b\b/u.exec(text);
@@ -199,7 +202,10 @@ function exportAs(text: string, photo: PhotoSize): CommandValues | null {
   const maxBytes = limit ? Math.round(Number(limit[1]) * (limit[2] === 'k' ? 1_000 : 1_000_000)) : undefined;
   const label = [format && FORMAT_NAMES[format], longEdge && long && `${said(long)} ${wide ? 'wide' : high ? 'high' : 'long edge'}`,
     hasQuality && `${shown(quality)}%`, limit && `under ${limit[1]} ${limit[2] === 'k' ? 'kB' : 'MB'}`].filter(Boolean).join(', ');
-  if (!label && notes.length === 0) return null;
+  if (!label && notes.length === 0) {
+    return FOR_MAIL.test(text) && Math.max(photo.width, photo.height) > MAIL.longEdge
+      ? { said: {}, label: `${shown(MAIL.longEdge)} px for e-mail`, export: { format: 'jpeg', ...MAIL } } : null;
+  }
   return {
     said: { ...(format ? { format: format === 'jpeg' ? 'jpg' : format } : {}), ...(hasQuality ? { percent: quality } : {}), ...(longEdge && long ? { [high ? 'height' : 'width']: long.value } : {}) },
     ...(label ? { label, export: { format, longEdge, maxBytes, ...(hasQuality ? { quality: quality / 100 } : {}) } } : {}),

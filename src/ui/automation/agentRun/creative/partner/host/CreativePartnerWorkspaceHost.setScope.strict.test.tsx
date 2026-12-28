@@ -812,6 +812,41 @@ describe('asking for a change on many photos beside the project page', () => {
     expect(screen.getByText(ASK_SET_REVIEW_COPY.nothingToRepeat)).toBeTruthy();
     expect(effects.clients).toBe(0);
   });
+
+  it('keeps plain project wishes on this device after nonsense, smiley, thanks, question, or an engine-only set', { timeout: 60_000 }, async () => {
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    renderAskHost();
+    await screen.findByRole<HTMLTextAreaElement>('textbox');
+
+    for (const nonEdit of ['   ', 'asdf qwer', 'asd qwe', 'blargle florp', '😊', 'thanks', 'what can you do?']) {
+      await askApp.send(nonEdit);
+      expect(screen.queryByText(ASK_SET_REVIEW_COPY.replyNeedsEngine(P.documents.length))).toBeNull();
+    }
+
+    // Even after a genuine engine-only set opens, "make them all look the same" runs on this device instead of the engine.
+    await askApp.send('remove the price sticker');
+    await waitFor(() => expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine(P.documents.length))).toBeTruthy());
+    await askApp.send('make them all look the same');
+    await waitFor(() => expect(screen.queryByText(ASK_SET_REVIEW_COPY.replyNeedsEngine(P.documents.length))).toBeNull());
+    expect(effects.clients).toBe(0);
+
+    // Over live on-device drafts, non-edit words never open Discard Drafts, and "a bit more" still follows on.
+    await askApp.send('make them all warmer');
+    await waitFor(() => expect(screen.getAllByText(/Prepared 5 drafts|Made all 5 warmer/i).length).toBeGreaterThan(0));
+    for (const nonEdit of ['asdf qwer', 'blargle florp', 'make all of them blargle florp', 'all of them asdf qwer', '😊', 'what can you do?']) {
+      await askApp.send(nonEdit);
+      expect(screen.queryByRole('dialog', { name: ASK_SET_REVIEW_COPY.replaceGuardTitle })).toBeNull();
+    }
+    await askApp.send('a bit more');
+    await waitFor(() => expect(screen.getAllByText(/Updated #1/i).length).toBeGreaterThan(0));
+
+    // Typed set Undo and per-photo complaints still reach the open set instead of being swallowed by photoEditsOnly.
+    await askApp.send('the first one looks different');
+    expect(screen.queryByText(ASK_COPY.photoEditsOnly)).toBeNull();
+    await askApp.send('undo the last change');
+    expect(screen.queryByText(ASK_COPY.photoEditsOnly)).toBeNull();
+  });
 });
 
 describe('after Keep All, Undo All and Discard, one open photo stays about that photo', () => {

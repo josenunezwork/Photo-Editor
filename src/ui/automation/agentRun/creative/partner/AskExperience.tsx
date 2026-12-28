@@ -54,7 +54,7 @@ import {
   useActiveAskArea,
 } from './area/askAreaState';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
-import { askEmptyBoxPhotoStep, watchAskBox } from './askBoxHistory';
+import { runAskEmptyBoxHistory, watchAskBox } from './askBoxHistory';
 import { AskConversation, AskRefusalChips, AskRequestOptions, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
 import { AskTapSeat, useAskTap } from './useAskTap';
 import { AskThreadScrollCues } from './AskThreadScrollCues';
@@ -90,7 +90,7 @@ import { AskEngineDoorPopover } from './AskEngineDoorPopover';
 import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askOptionGlyphs';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts, wordingsOfLatest } from './askRequestParts';
-import { askClarificationOptions, askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, askRefusalStartersFor, askUnclearWish, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
+import { askClarificationOptions, askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, askRefusalStartersFor, askUnclearWish, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations, ASK_OPTION_GROUP_CLASS, ASK_OPTION_GROUP_LABEL_CLASS } from './askExperienceHelpers';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
@@ -124,7 +124,6 @@ import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 // ── 1. Constants and Lazy Parts ──────────────────────────────────────────────────────────────────
 
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
-const ASK_OPTION_GROUP_CLASS = 'grid gap-0.5 border-t border-border pt-2', ASK_OPTION_GROUP_LABEL_CLASS = 'px-2 pb-0.5 text-[11px] font-medium leading-4 text-secondary';
 /** The phases in which a request is being worked on, so Ask narrates them under the request. */
 const ASK_RUNNING_PHASES: readonly CreativeAssignmentViewV1['execution'][] = ['interpreting', 'proposing', 'rendering', 'evaluating', 'pause-requested', 'stopping'];
 
@@ -333,7 +332,8 @@ export function AskExperience(props: AskExperienceProps) {
   const projectReview = props.canReviewProject && parsePhotoTriageRequest(draft.text) !== null;
   // Project questions route before project exports, so a triage question never becomes an export plan.
   const projectRequestReady = !projectReview && props.projectRequest?.matches(draft.text) === true, takeBackWhileChanged = !setReviewOpen && !taskWorkspaceActive && Boolean(view.source) && view.sourceStatus === 'changed' && view.publication !== 'committing' && view.publication !== 'uncertain' && keptUndo?.restoring !== true && readTakeBackFollowUp(draft.text) !== null;
-  const canSubmit = projectReview || projectRequestReady || takeBackWhileChanged || (setReviewOpen || ((Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission) && !unsafe)) && draft.text.trim().length > 0;
+  const readsPhoto = checkingPhoto && Boolean(view.source) && !setReviewOpen && !taskWorkspaceActive; // It takes no words then: a send is held and goes out after it.
+  const canSubmit = projectReview || projectRequestReady || takeBackWhileChanged || (setReviewOpen || ((Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission) && !unsafe && !readsPhoto)) && draft.text.trim().length > 0;
   const disabledReason = projectReview || setReviewOpen || takeBackWhileChanged ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? (checkingPhoto ? ASK_COPY.checkingPhoto : ASK_COPY.noSource)
     : view.sourceStatus === 'changed' ? (ownPhotoChange ? ASK_COPY.checkingPhoto : ASK_COPY.sourceChanged) : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
     : !taskWorkspaceActive && keptUndo?.restoring === true ? ASK_COPY.checkingPhoto : !availability.enabled ? askRefusalLine(view, availability.reason) : sourceMismatch ? ASK_COPY.staleDraft : null;
@@ -1723,9 +1723,8 @@ export function AskExperience(props: AskExperienceProps) {
   // Escape stops a running request first (no draft on the photo, an empty box), before it leaves the box or the column.
   const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || taskWorkspaceActive || setReviewOpen) return;
-    // Cmd+Z in an empty box undoes the photo's last step, as on the canvas (an open draft's Undo is Discard instead).
-    const photoStep = view.currentDraft !== null && view.publication !== 'committed' ? undefined : askEmptyBoxPhotoStep(event, inputRef.current, props.getEditorCommands?.());
-    if (photoStep) { event.preventDefault(); void photoStep.run(); return; }
+    // Cmd+Z in an empty box undoes the photo's last step when no draft stands open; Redo also works over an unchanged draft.
+    if (presentation === 'column' && view.publication !== 'committing' && !keepControl.pending && runAskEmptyBoxHistory(event, inputRef.current, props.getEditorCommands?.(), view.currentDraft !== null && view.publication !== 'committed')) return;
     const keyEvent = { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode };
     const action = askKeyAction(keyEvent, event.currentTarget);
@@ -1873,7 +1872,8 @@ export function AskExperience(props: AskExperienceProps) {
       </AskOptionsCloseContext.Provider>
     </details>
   </>;
-  return <><AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} onKeyDown={onAskKeyDown}
+  const canShareRedoShortcut = presentation === 'column' && !taskWorkspaceActive && !setReviewOpen && view.publication !== 'committing' && !keepControl.pending;
+  return <><AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} onKeyDown={onAskKeyDown} shareRedoShortcut={canShareRedoShortcut}
     shareDocumentShortcuts={!taskWorkspaceActive && !liveDraftActive && !showProgressive && !setReviewOpen}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
@@ -2061,7 +2061,7 @@ export function AskExperience(props: AskExperienceProps) {
           onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext });
         }}
         onSubmit={submitComposer} holdSend={holdSend} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
-        holdSendWhileReloading={view.publication === 'uncertain' || takeBackWhileChanged ? false : requestRuns || !setReviewOpen && !taskWorkspaceActive && keptUndo?.restoring === true ? 'active' : hasOpenPhoto && view.sourceStatus === 'changed'}
+        holdSendWhileReloading={view.publication === 'uncertain' || takeBackWhileChanged ? false : requestRuns || readsPhoto || !setReviewOpen && !taskWorkspaceActive && keptUndo?.restoring === true ? 'active' : hasOpenPhoto && view.sourceStatus === 'changed'} onSendHeld={!setReviewOpen && view.sourceStatus === 'changed' && !ownPhotoChange && view.actions['reconcile-source'].enabled ? onReconcileSource : undefined}
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }}
@@ -2077,7 +2077,7 @@ export function AskExperience(props: AskExperienceProps) {
             ? <Suspense fallback={null}><AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} /></Suspense>
             : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
-        discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef} seamLoupeRef={seamLoupeRef}
+        discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef} seamLoupeRef={seamLoupeRef} shareRedoShortcut={canShareRedoShortcut}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} spotlight={spotlight} /> : null}
       {draftCrop ? <Suspense fallback={null}><AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
         disabled={keepControl.pending || view.publication === 'committing' || view.execution !== 'idle'}

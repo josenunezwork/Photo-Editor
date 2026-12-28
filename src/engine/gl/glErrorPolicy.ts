@@ -11,8 +11,9 @@ import { noteGraphicsMemoryRefused, TextureRefusedError } from './textureRefused
  *   builds or with the debug flag on, where an error is blamed on the exact call.
  * - batch boundary ({@link glBatchClean}, {@link throwOnGlBatchError}): always
  *   runs, once at the end of a whole upload, conversion, allocation or readback,
- *   and before any await that hands the GL queue to other callers. It drains the
- *   queue, so a failed allocation still reaches the caller's fallback.
+ *   and before any await that hands the GL queue to other callers, except where the
+ *   caller goes by {@link glErrorsSeen}. It drains the queue, so a failed allocation
+ *   still reaches the caller's fallback.
  *
  * {@link discardStaleGlErrors} drains the queue at the start of an outermost
  * operation so an earlier caller's error is not blamed on this one. Never call it
@@ -37,9 +38,21 @@ export function glPerCallErrorChecksEnabled(): boolean {
   return import.meta.env.DEV === true;
 }
 
+const errorsSeen = new WeakMap<WebGL2RenderingContext, number>();
+
+/**
+ * How many errors anybody has found so far. A long read asks at its start and again behind its fence, instead of making the
+ * page wait at its submission: an error another caller drained meanwhile may have been its own, so the read then counts
+ * as failed too.
+ */
+export function glErrorsSeen(gl: WebGL2RenderingContext): number {
+  return errorsSeen.get(gl) ?? 0;
+}
+
 /** The one read of the error flag, so every caller's lack of memory is known to {@link noteGraphicsMemoryRefused}. */
 function readGlError(gl: WebGL2RenderingContext): number {
   const error = gl.getError();
+  if (error !== gl.NO_ERROR) errorsSeen.set(gl, glErrorsSeen(gl) + 1);
   if (error !== gl.NO_ERROR && error === gl.OUT_OF_MEMORY) noteGraphicsMemoryRefused();
   return error;
 }

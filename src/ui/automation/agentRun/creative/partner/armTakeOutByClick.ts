@@ -1,11 +1,10 @@
-import { growSelectionRound } from '@/lib/selection/roundSelectionResize';
 import { combineSelectionsOwned, rasterizeEllipse, type Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
 import type { AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
-import { armClickOnPhoto, fadeAround, MOST_OF_THE_PHOTO, RIM, shareOfPhoto, thingUnderClick } from './armClickOnPhoto';
+import { armClickOnPhoto, fadeAround, MOST_OF_THE_PHOTO, shareOfPhoto, thingUnderClick } from './armClickOnPhoto';
 import { finderForTakingOut, guessRunsOn } from './takeOutFinder';
 
 /** `aim`: the next click on the photo is waited for. `unclear`: nothing stood apart under the last one. `refused`: the fill said why itself. */
@@ -48,8 +47,8 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
       if (!found || (!sure && guessRunsOn(found)) || shareOfPhoto(found) > (before ? MOST_OF_A_REST : MOST_OF_THE_PHOTO)) { onStage('unclear'); return; }
       onStage('filling');
       choosePhotoLayer();
-      const rim = growSelectionRound(found, Math.max(2, Math.round(Math.max(document.width, document.height) * RIM)));
-      const faded = await fadeAround(port, document, rim, own.signal);
+      const { withSoftRim } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
+      const faded = await fadeAround(port, document, withSoftRim(found), own.signal);
       if (own.signal.aborted) return;
       const place = (before && combineSelectionsOwned(before, faded, 'add', document.width, document.height)) ?? faded;
       const last = newest();

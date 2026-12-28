@@ -8,12 +8,14 @@ import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
 
 import type { MoveCase } from './moveCases';
-import { measureMove, type MoveFaults } from './moveMeasure';
+import { furthestOff, measureMove, type MoveFaults } from './moveMeasure';
 import { buildMoveScene, type BuiltMoveScene } from './moveScene';
 
 interface ActiveCase {
   readonly one: MoveCase;
   readonly scene: BuiltMoveScene;
+  /** The photo as the app shows it before anything is lifted. */
+  readonly before: Uint8ClampedArray;
   result?: Uint8ClampedArray;
 }
 
@@ -27,12 +29,26 @@ export interface OpenedMoveCase {
 
 export async function openCase({ folder, one }: { folder: string; one: MoveCase }): Promise<OpenedMoveCase> {
   const scene = await buildMoveScene(folder, one);
-  active = { one, scene };
   const driver = window.__gimpshopDriver!;
   const { documentId } = await driver.seed!.openImage({ name: `${one.photo}-${one.thing}.jpg`, type: 'image/jpeg', bytes: scene.sceneAJpeg });
   await awaitPendingFullResolutionUpgrade(documentId);
   await driver.goto!('editor', { workspace: 'simple', ask: 'closed' });
+  active = { one, scene, before: await readUnion(scene) };
   return { width: scene.width, height: scene.height, clickA: scene.clickA };
+}
+
+async function readUnion({ union: { x0, x1, y0, y1 } }: BuiltMoveScene): Promise<Uint8ClampedArray> {
+  const doc = useEditorStore.getState().document, renderer = shopReadyPort()?.renderer();
+  if (!doc || !renderer) throw new Error('Editor document or renderer unavailable.');
+  const pixels = await renderer.readCompositeRegionPixelsSrgbAsync(doc, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+  if (!pixels) throw new Error('Composite readback returned null.');
+  return new Uint8ClampedArray(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength);
+}
+
+/** How far the photo with the thing lifted, and not moved yet, lies off the photo as it was. */
+export async function putBackOff(): Promise<number> {
+  if (!active) throw new Error('No active Move a Thing case.');
+  return furthestOff(active.before, await readUnion(active.scene));
 }
 
 export interface MovedLayerInfo {
@@ -65,17 +81,13 @@ export function moveThingToB(): MovedLayerInfo {
 }
 
 /** Reads the final WebGL2 composited union region at full 1:1 resolution and measures all MoveFaults against Truth B. */
-export async function measureNow(): Promise<MoveFaults> {
+export async function measureNow(putBack: number): Promise<MoveFaults> {
   if (!active) throw new Error('No active Move a Thing case.');
   const { scene } = active;
-  const doc = useEditorStore.getState().document, renderer = shopReadyPort()?.renderer();
-  if (!doc || !renderer) throw new Error('Editor document or renderer unavailable.');
-  const { x0, y0, x1, y1 } = scene.union;
-  const pixels = await renderer.readCompositeRegionPixelsSrgbAsync(doc, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
-  if (!pixels) throw new Error('Composite readback returned null.');
-  const result = new Uint8ClampedArray(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength);
+  const result = await readUnion(scene);
   active.result = result;
   return measureMove({
+    putBack,
     union: scene.union,
     ground: scene.ground,
     truthB: scene.truthB,

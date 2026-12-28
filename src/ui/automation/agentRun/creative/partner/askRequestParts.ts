@@ -1,3 +1,4 @@
+import { namesCreativeAssignmentChangeToUndoV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { asksForSomething, sentencesOfMessage } from '@/lib/automation/agent/creativePartner/messageSentences';
 import { thingAfter } from '@/lib/command/commandFollowUp';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
@@ -23,7 +24,8 @@ export function askRequestParts(words: string, unclear: readonly string[] = []):
   if (unclear.length >= 2 && areSeveralJobs(words, unclear)) return unclear;
   const spoken = stripConversationalEdgesV1(words).trim().replace(/[.!?]+$/u, '');
   // "Mix the red and blue channels" is one job of the app, whatever joins its words.
-  if (!spoken || meansOneCommand(words)) return null;
+  // "Undo the warmth and vignette" takes back; its second half alone would add one.
+  if (!spoken || meansOneCommand(words) || namesCreativeAssignmentChangeToUndoV1(words)) return null;
   const kept: string[] = [];
   const masked = spoken.replace(ONE_LOOK, match => { kept.push(match); return `\u0000${(kept.length - 1).toString()}\u0000`; });
   const pieces = masked.split(JOINERS);

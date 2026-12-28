@@ -183,3 +183,6 @@ export const graphSinceKeep = <G extends CreativeAssignmentGraphV1>(kept: Readon
       contrastPermille: op.contrastPermille === was.contrastPermille ? 0 : op.contrastPermille };
   }),
 });
+
+/** The group of answers under a question, and its heading. */
+export const ASK_OPTION_GROUP_CLASS = 'grid gap-0.5 border-t border-border pt-2', ASK_OPTION_GROUP_LABEL_CLASS = 'px-2 pb-0.5 text-[11px] font-medium leading-4 text-secondary';

@@ -1,7 +1,8 @@
 /**
- * The 36 Move-a-Thing cases: 18 in `work` (for calibrating the bar and finding causes) and 18 in `count` (held back until
+ * The first 36 Move-a-Thing cases: 18 in `work` (for calibrating the bar and finding causes) and 18 in `count` (held back until
  * the bar is written down and only counted before and after cures). Ground photos and moved things are completely disjoint
- * between the two halves; photos of the same place stay in one half.
+ * between the two halves; photos of the same place stay in one half. The 16 of `count 2` came later, on ten grounds none of
+ * the 36 uses, chosen by the bare photo alone and counted once; the 16 of `count 3` in the same way, on grounds or places not used before.
  */
 
 export type SurfaceKind = 'table' | 'wall' | 'floor';
@@ -10,8 +11,10 @@ export type LightKind = 'side' | 'above';
 export type MountKind = 'stand' | 'hang';
 export type MoveThingKind = 'mug' | 'shoe' | 'flask' | 'sign' | 'cup' | 'bag' | 'vase' | 'frame';
 
+export type MoveHalf = 'work' | 'count' | 'count 2' | 'count 3';
+
 export interface MoveCase {
-  readonly half: 'work' | 'count';
+  readonly half: MoveHalf;
   readonly photo: string;
   readonly surface: SurfaceKind;
   readonly ground: GroundKind;
@@ -33,14 +36,16 @@ export interface MoveCase {
   readonly scale?: number;
   /** True for 24-megapixel (~6000x4000) cases (12 of 36). */
   readonly large?: boolean;
-  /** True for the 6 overlap cases (moves half the thing's own width). */
+  /** A low side light: the shade is nearly twice as long as the thing is wide, widens and runs out softly, often over the photo's edge. */
+  readonly long?: boolean;
+  /** True for the overlap cases (moves half the thing's own width). */
   readonly overlap?: boolean;
 }
 
-type Extra = Partial<Pick<MoveCase, 'scale' | 'large' | 'lightDir'>>;
+type Extra = Partial<Pick<MoveCase, 'scale' | 'large' | 'lightDir' | 'long'>>;
 
 function makeCase(
-  half: 'work' | 'count',
+  half: MoveHalf,
   photo: string,
   surface: SurfaceKind,
   ground: GroundKind,
@@ -66,6 +71,7 @@ function makeCase(
     share,
     ...(extra.scale !== undefined ? { scale: extra.scale } : {}),
     ...(extra.large ? { large: true } : {}),
+    ...(extra.long ? { long: true } : {}),
     ...(typeof to === 'string' ? { overlap: true } : {}),
   };
 }
@@ -134,4 +140,44 @@ export const MOVE_CASES: readonly MoveCase[] = [
   makeCase('count', 'box-sneakers', 'floor', 'patterned', 'side', 'stand', 'cup', [0.15, 0.74], [0.84, 0.74], 0.024, { lightDir: 1 }),
   makeCase('count', 'city-rain', 'floor', 'patterned', 'above', 'stand', 'bag', [0.16, 0.84], [0.42, 0.84], 0.024, { large: true }),
   makeCase('count', 'box-sneakers', 'floor', 'patterned', 'above', 'stand', 'vase', [0.15, 0.72], [0.84, 0.72], 0.022),
+
+  // ── COUNT 2 (36..51), even ground
+  makeCase('count 2', 'linen-lamp', 'wall', 'even', 'side', 'hang', 'sign', [0.15, 0.30], [0.85, 0.30], 0.018, { lightDir: 1 }),
+  makeCase('count 2', 'portrait-day', 'wall', 'even', 'side', 'hang', 'frame', [0.20, 0.28], [0.20, 0.72], 0.022, { large: true, lightDir: -1 }),
+  makeCase('count 2', 'cat-mug', 'wall', 'even', 'above', 'hang', 'bag', [0.22, 0.14], [0.72, 0.14], 0.013),
+  makeCase('count 2', 'cat-vase', 'table', 'even', 'side', 'stand', 'shoe', [0.19, 0.80], [0.60, 0.93], 0.014, { lightDir: -1, long: true }),
+  makeCase('count 2', 'coral-shoe', 'table', 'even', 'side', 'stand', 'flask', [0.13, 0.48], [0.80, 0.80], 0.018, { large: true, lightDir: -1, long: true }),
+  makeCase('count 2', 'cat-sneaker', 'floor', 'even', 'above', 'stand', 'mug', [0.20, 0.88], [0.76, 0.90], 0.018),
+  makeCase('count 2', 'navy-backpack', 'floor', 'even', 'side', 'stand', 'mug', [0.17, 0.72], [0.86, 0.72], 0.024, { lightDir: -1, long: true }),
+  makeCase('count 2', 'knit-sneaker', 'table', 'even', 'side', 'stand', 'cup', [0.12, 0.30], [0.28, 0.26], 0.014, { lightDir: 1, long: true }),
+
+  // ── COUNT 2, patterned ground
+  makeCase('count 2', 'candle-amber', 'floor', 'patterned', 'above', 'stand', 'mug', [0.20, 0.76], [0.34, 0.60], 0.026),
+  makeCase('count 2', 'green-mug', 'table', 'patterned', 'side', 'stand', 'flask', [0.30, 0.74], [0.80, 0.62], 0.016, { lightDir: 1 }),
+  makeCase('count 2', 'new-sneaker', 'floor', 'patterned', 'above', 'stand', 'mug', [0.09, 0.84], [0.90, 0.88], 0.018),
+  makeCase('count 2', 'sneaker', 'floor', 'patterned', 'side', 'stand', 'shoe', [0.24, 0.92], [0.74, 0.92], 0.014, { large: true, lightDir: 1 }),
+  makeCase('count 2', 'cat-cushion', 'floor', 'patterned', 'side', 'stand', 'cup', [0.24, 0.90], [0.62, 0.90], 0.02, { lightDir: 1 }),
+  makeCase('count 2', 'alpine-lake', 'floor', 'patterned', 'above', 'stand', 'bag', [0.20, 0.88], [0.74, 0.90], 0.016, { large: true }),
+  makeCase('count 2', 'steel-bottle', 'wall', 'patterned', 'above', 'hang', 'sign', [0.24, 0.14], [0.74, 0.12], 0.022),
+  makeCase('count 2', 'steel-bottle', 'floor', 'patterned', 'side', 'stand', 'cup', [0.17, 0.82], [0.80, 0.80], 0.02, { lightDir: 1 }),
+
+  // ── COUNT 3 (52..67), even ground
+  makeCase('count 3', 'clay-mug', 'table', 'even', 'side', 'stand', 'bag', [0.14, 0.82], [0.55, 0.90], 0.012, { lightDir: 1, long: true }),
+  makeCase('count 3', 'clay-mug', 'wall', 'even', 'side', 'hang', 'flask', [0.15, 0.16], [0.72, 0.12], 0.012, { lightDir: -1 }),
+  makeCase('count 3', 'ribbed-vase', 'wall', 'even', 'above', 'hang', 'frame', [0.17, 0.32], [0.83, 0.32], 0.014, { large: true }),
+  makeCase('count 3', 'ribbed-vase', 'table', 'even', 'side', 'stand', 'mug', [0.17, 0.84], [0.46, 0.94], 0.012, { lightDir: -1, long: true }),
+  makeCase('count 3', 'cream-headphones', 'wall', 'even', 'above', 'hang', 'sign', [0.26, 0.10], [0.72, 0.10], 0.014),
+  makeCase('count 3', 'cream-headphones', 'table', 'even', 'side', 'stand', 'shoe', [0.28, 0.92], [0.72, 0.92], 0.014, { large: true, lightDir: 1 }),
+  makeCase('count 3', 'cat-mug', 'table', 'even', 'side', 'stand', 'cup', [0.18, 0.92], [0.74, 0.93], 0.012, { lightDir: 1, long: true }),
+  makeCase('count 3', 'navy-backpack', 'wall', 'even', 'side', 'hang', 'sign', [0.16, 0.26], [0.86, 0.26], 0.018, { lightDir: 1 }),
+
+  // ── COUNT 3, patterned ground
+  makeCase('count 3', 'bath-bottle', 'table', 'patterned', 'side', 'stand', 'flask', [0.20, 0.80], [0.84, 0.76], 0.016, { lightDir: 1 }),
+  makeCase('count 3', 'bath-bottle', 'table', 'patterned', 'above', 'stand', 'shoe', [0.84, 0.76], [0.20, 0.80], 0.014, { large: true }),
+  makeCase('count 3', 'watch-desk', 'table', 'patterned', 'side', 'stand', 'shoe', [0.82, 0.80], [0.18, 0.80], 0.018, { lightDir: -1 }),
+  makeCase('count 3', 'mug-spoon', 'table', 'patterned', 'above', 'stand', 'bag', [0.66, 0.90], [0.28, 0.88], 0.012),
+  makeCase('count 3', 'box-sneakers', 'floor', 'patterned', 'side', 'stand', 'flask', [0.14, 0.45], [0.88, 0.86], 0.014, { lightDir: -1 }),
+  makeCase('count 3', 'new-sneaker', 'floor', 'patterned', 'side', 'stand', 'bag', [0.30, 0.91], [0.90, 0.88], 0.012, { large: true, lightDir: 1 }),
+  makeCase('count 3', 'candle-amber', 'floor', 'patterned', 'side', 'stand', 'shoe', [0.90, 0.40], [0.30, 0.55], 0.016, { lightDir: 1 }),
+  makeCase('count 3', 'dark-headphones', 'floor', 'patterned', 'above', 'stand', 'mug', [0.84, 0.22], [0.14, 0.80], 0.018),
 ];

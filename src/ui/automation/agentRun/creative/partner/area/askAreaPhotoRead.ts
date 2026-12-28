@@ -16,15 +16,16 @@ export function isAskAreaPhotoOpen({ documentId, revision }: AskAreaPhotoRevisio
 /**
  * The photo's merged pixels at most `maxEdge` long, or null once the photo has changed. The window goes on while they are
  * read: right after an edit the graphics card is still drawing it, and any question put to it before it has finished holds
- * the window until it has. `readNow` serves where there is no such reader.
+ * the window until it has. `readNow` serves where there is no such reader. `averaged` for the object finder: it keeps one
+ * reading of a photo for Ask and for Quick Selection, and tells less in a jagged one.
  */
-export async function readAskAreaPhoto(photo: AskAreaPhotoRevision, maxEdge: number, readNow: ReadNow): Promise<PixelBuffer | null> {
+export async function readAskAreaPhoto(photo: AskAreaPhotoRevision, maxEdge: number, readNow: ReadNow, averaged = false): Promise<PixelBuffer | null> {
   if (!isAskAreaPhotoOpen(photo)) return null;
   const bridge = useEditorStore.getState().resourceBridge;
   if (!bridge?.captureCompositeSampleAsync) return readNow(maxEdge);
   await bridge.whenPhotoDrawn?.();
   if (!isAskAreaPhotoOpen(photo)) return null;
-  const pixels = await bridge.captureCompositeSampleAsync(maxEdge);
+  const pixels = await bridge.captureCompositeSampleAsync(maxEdge, undefined, averaged);
   if (!isAskAreaPhotoOpen(photo)) return null;
   return pixels ?? readNow(maxEdge);
 }
@@ -37,9 +38,9 @@ let picture: Readonly<{ key: string; pixels: Promise<PixelBuffer | null> }> | nu
  * a copy, because a worker takes the pixels it is handed.
  */
 export async function readAskAreaPickPhoto(photo: AskAreaPhotoRevision, readNow: ReadNow): Promise<PixelBuffer | null> {
-  if (!useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync) return readAskAreaPhoto(photo, ASK_AREA_PICK_SAMPLE_EDGE, readNow);
+  if (!useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync) return readAskAreaPhoto(photo, ASK_AREA_PICK_SAMPLE_EDGE, readNow, true);
   const key = askAreaPickSampleKey(photo);
-  if (picture?.key !== key) picture = { key, pixels: readAskAreaPhoto(photo, ASK_AREA_PICK_SAMPLE_EDGE, readNow).catch(() => null) };
+  if (picture?.key !== key) picture = { key, pixels: readAskAreaPhoto(photo, ASK_AREA_PICK_SAMPLE_EDGE, readNow, true).catch(() => null) };
   const mine = picture;
   const pixels = await mine.pixels;
   // What could not be read is asked for again by the next one.

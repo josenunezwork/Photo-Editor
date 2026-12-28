@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { pushCommand } from '@/state/history';
 import { decideAskEnginePrompt } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askTurnSummary } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
+import { askRequestParts } from '@/ui/automation/agentRun/creative/partner/askRequestParts';
 import { runAskTakeBackAction, tryAskTakeBackTurn } from './askTakeBackAction';
 
 const store = () => useEditorStore.getState();
@@ -17,6 +18,12 @@ afterEach(() => {
 });
 
 describe('askTakeBackAction', () => {
+  it('never reads the second half of an undo as something to add', () => {
+    expect(askRequestParts('undo the warmth and vignette')).toBeNull();
+    expect(askRequestParts('warm golden hour glow with a soft vignette')).not.toBeNull();
+    expect(ASK_TAKE_BACK_COPY.withMissing('Took back Make it warmer.', ['vignette', 'grain'])).toBe('Took back Make it warmer. There was no vignette or grain to undo.');
+  });
+
   it('takes back a button step via History Undo, says what was taken back, and offers Undo History when multiple steps exist', () => {
     store().setDocument(createBlankDocument(40, 30, 'Photo'));
     store().clearHistory();

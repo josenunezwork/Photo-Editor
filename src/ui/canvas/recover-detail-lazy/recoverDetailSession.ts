@@ -30,6 +30,7 @@ import {
 } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 import { eraseCoverageForTarget } from '@/ui/canvas/pixelOps/coverage';
 import { readLayerSoftness, SMALL_EDGE, type readSoftnessInWorker } from '@/ui/canvas/pixelOps/photoSoftnessParts';
+import { prepareLayerExchange } from '@/ui/canvas/pixelOps/preparedLayerExchange';
 import {
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
@@ -241,13 +242,10 @@ export async function commitRecoverDetailPixels(input: Readonly<{
   const regionExpected = regionPlan
     ? { width: regionPlan.rect.w, height: regionPlan.rect.h, data: imagePixelsRegion(outputBytes, width, regionPlan.rect) }
     : null;
-  const preparedUpload = !regionPlan && outputBytes.byteLength > 1_048_576
-    && await compositor.prepareWholeLayerPixelsAsync(backupId, finalId, width, height, outputBytes, signal);
+  const prepared = !regionPlan && outputBytes.byteLength > 1_048_576
+    ? await prepareLayerExchange(compositor, layer.id, backupId, finalId, { width, height, data: outputBytes }, signal) : null;
   if (signal.aborted) {
-    if (preparedUpload) {
-      try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
-      try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
-    }
+    prepared?.discard();
     return { ok: false, reason: COPY.changed };
   }
 
@@ -323,17 +321,13 @@ export async function commitRecoverDetailPixels(input: Readonly<{
         expectedRevision: document.revision + 1,
         original: null,
         expected: { width, height, data: outputBytes },
-        copyLayer: (sourceId, targetId) => (
-          preparedUpload && sourceId === layer.id && targetId === finalId
-            ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
-            : copyLayerChecked(sourceId, targetId)
-        ),
+        copyLayer: prepared?.copyLayer ?? copyLayerChecked,
         upload: () => compositor.uploadPixelsToLayer(layer.id, width, height, outputBytes),
         readback: () => compositor.readLayerPixelsSrgb(layer),
         uploadAndVerify: () => (regionExpected
           ? uploadRegion() && wholeLayerPixelOpReadbackMatches(regionExpected, readRegion())
-          : preparedUpload
-            ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, width, height)
+          : prepared
+            ? prepared.uploadAndVerify()
             : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, width, height, outputBytes)),
         verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
         restoreLayer: restoreLayerChecked,
@@ -377,9 +371,6 @@ export async function commitRecoverDetailPixels(input: Readonly<{
     }
     return { ok: false, reason: COPY.failed };
   } finally {
-    if (preparedUpload && !historyOwnsSnapshots) {
-      try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
-      try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
-    }
+    if (!historyOwnsSnapshots) prepared?.discard();
   }
 }
