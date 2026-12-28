@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
-import { smoothSkinBlotches } from '@/engine/ops/smoothSkin';
+import { BLOOD_BLOTCHES_PARAM, smoothSkinBlotches } from '@/engine/ops/smoothSkin';
 import { smoothSkinBloodFragmentShader, smoothSkinFragmentShader } from '@/engine/shaders/ops/smoothSkin';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { effectAtDefaults, resetEffectParamsValue } from '@/state/effectStateHelpers';
 
 import { findBlotches } from './findBlotches';
 
@@ -89,5 +92,22 @@ describe('findBlotches', () => {
     ctrl.abort();
     const sample = syntheticFace(() => [215, 168, 145]);
     expect(() => findBlotches({ width: W, height: H, data: sample.data }, { width: W, height: H, coverage: sample.coverage, face: 168 }, ctrl.signal)).toThrow();
+  });
+
+  it('preserves detected blotches across Smooth Skin Reset and does not mark blotches alone as non-default', () => {
+    const blotches = [0.386, 0.246, 0.038, 0.029, 0.361];
+    const node = createNewAdjustmentNode('smooth-skin');
+    node.params[BLOOD_BLOTCHES_PARAM] = [...blotches];
+    const photo = { width: 1000, height: 1000 };
+    expect(effectAtDefaults(node, photo)).toBe(true);
+
+    const edited = { ...node, params: { ...node.params, amount: 0.9 } };
+    const layer = { ...createRasterLayer({ name: 'Photo', width: 1000, height: 1000 }), effects: [edited] };
+    const doc = createDocument({ name: 'Portrait', width: 1000, height: 1000, layers: [layer] });
+    const resetDoc = resetEffectParamsValue(doc, layer.id, edited.id);
+    const resetNode = resetDoc.layers[0]!.effects[0]!;
+    expect(resetNode.params.amount).toBe(node.params.amount);
+    expect(resetNode.params[BLOOD_BLOTCHES_PARAM]).toEqual(blotches);
+    expect(effectAtDefaults(resetNode, photo)).toBe(true);
   });
 });

@@ -13,13 +13,6 @@ const skBlood = (r: number, g: number, b: number): number => clamp(bloodIndex(r,
 const pigmentDepth = (g: number, b: number): number =>
   0.85 * Math.log(Math.max(g, 0) + BLOOD_FLOOR) - Math.log(Math.max(b, 0) + BLOOD_FLOOR);
 
-function blurPlane(plane: Float32Array, width: number, height: number, sigma: number): Float32Array {
-  const r = Math.max(1, Math.round(sigma * 1.15)), out = plane.slice();
-  boxBlur(out, width, height, r);
-  boxBlur(out, width, height, r);
-  return out;
-}
-
 export interface BlotchSkin {
   readonly width: number;
   readonly height: number;
@@ -123,13 +116,17 @@ function findBlotchesInFace(photo: SkinPhoto, skin: BlotchSkin, faceBox: PhotoPa
   }
   if (sumW < 200 || y1 <= y0 || x1 <= x0) return;
 
-  // Face midline from enclosed non-skin features (eyes, nostrils, mouth) so slightly turned faces mirror accurately.
+  // Face midline from enclosed interior non-skin features (eyes, nostrils, mouth), requiring substantial skin on both
+  // sides so a strip of hair separating a cheek from an ear never pulls the midline off-center.
   let holeX = 0, holeN = 0;
-  for (let y = Math.floor(y0 + (y1 - y0) * 0.22); y < Math.ceil(y0 + (y1 - y0) * 0.78); y += 1) {
-    let rL = -1, rR = -1;
-    for (let x = x0; x <= x1; x += 1) if (cov[y * sw + x]! > 0.6) { if (rL < 0) rL = x; rR = x; }
-    if (rR - rL < fW * 0.3) continue;
-    for (let x = rL + 2; x < rR - 2; x += 1) if (cov[y * sw + x]! < 0.25) { holeX += x; holeN += 1; }
+  const edgeSkin = Math.max(3, Math.round(fW * 0.08));
+  for (let y = Math.floor(y0 + (y1 - y0) * 0.22); y < Math.ceil(y0 + (y1 - y0) * 0.86); y += 1) {
+    let leftCount = 0, rL = -1, rR = -1;
+    for (let x = x0; x <= x1; x += 1) if (cov[y * sw + x]! > 0.6) { leftCount += 1; if (leftCount === edgeSkin) { rL = x; break; } }
+    let rightCount = 0;
+    for (let x = x1; x >= x0; x -= 1) if (cov[y * sw + x]! > 0.6) { rightCount += 1; if (rightCount === edgeSkin) { rR = x; break; } }
+    if (rL < 0 || rR <= rL || rR - rL < fW * 0.24) continue;
+    for (let x = rL + 1; x < rR; x += 1) if (cov[y * sw + x]! < 0.25) { holeX += x; holeN += 1; }
   }
   const midX = holeN > 20 ? holeX / holeN : sumX / sumW;
 
@@ -139,7 +136,9 @@ function findBlotchesInFace(photo: SkinPhoto, skin: BlotchSkin, faceBox: PhotoPa
   const surrRadius = Math.max(5, fW * 0.15) * 1.15;
   const [bIn, pIn] = weightedMean([blood, pig], cov, sw, sh, fineRadius, true) as [Float32Array, Float32Array];
   const [bSurr, pSurr] = weightedMean([blood, pig], wt, sw, sh, surrRadius, true) as [Float32Array, Float32Array];
-  const covIn = blurPlane(cov, sw, sh, Math.max(2, fW * 0.025));
+  const covIn = cov.slice();
+  boxBlur(covIn, sw, sh, fineRadius);
+  boxBlur(covIn, sw, sh, fineRadius);
 
   const loc = new Float32Array(size);
   for (let i = 0; i < size; i += 1) {
@@ -198,6 +197,7 @@ function findBlotchesInFace(photo: SkinPhoto, skin: BlotchSkin, faceBox: PhotoPa
       if (yRel < -0.05 || yRel > 1.02) continue;
       if (peakA < (yRel > 0.36 ? 0.155 : 0.115)) continue;
       if (yRel > 0.40 && dxMid < 0.13) continue;
+      if (yRel > 0.84 && dxMid < 0.25) continue;
       for (let y = comp.box.y; y < comp.box.y + comp.box.height; y += 1) for (let x = comp.box.x; x < comp.box.x + comp.box.width; x += 1) {
         const i = y * sw + x;
         if (labels[i] !== comp.id) continue;

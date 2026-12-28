@@ -59,16 +59,24 @@ export function matchPatchLightSlope(
       }
     }
   }
-  interface LumPoint { readonly dx: number; readonly dy: number; readonly y: number; readonly l: number; readonly ca: number; readonly cb: number }
-  const fitPlane = (pts: readonly { readonly dx: number; readonly dy: number; readonly y: number }[]) => {
+  interface RingPoint {
+    readonly dx: number;
+    readonly dy: number;
+    readonly rgb: readonly [number, number, number];
+    readonly y: number;
+    readonly l: number;
+    readonly ca: number;
+    readonly cb: number;
+  }
+  const fitPlane = <T extends { readonly dx: number; readonly dy: number }>(pts: readonly T[], read: (p: T) => number) => {
     const n = pts.length;
     if (n < 8) return null;
     let mx = 0, my = 0, mv = 0;
-    for (const p of pts) { mx += p.dx; my += p.dy; mv += p.y; }
+    for (const p of pts) { mx += p.dx; my += p.dy; mv += read(p); }
     mx /= n; my /= n; mv /= n;
     let sxx = 0, syy = 0, sxy = 0, sxv = 0, syv = 0;
     for (const p of pts) {
-      const dx = p.dx - mx, dy = p.dy - my, dv = p.y - mv;
+      const dx = p.dx - mx, dy = p.dy - my, dv = read(p) - mv;
       sxx += dx * dx; syy += dy * dy; sxy += dx * dy; sxv += dx * dv; syv += dy * dv;
     }
     const det = sxx * syy - sxy * sxy;
@@ -77,7 +85,7 @@ export function matchPatchLightSlope(
     return [mv - bx * mx - by * my, bx, by] as const;
   };
   const ringR = Math.max(4, Math.round(Math.min(rw, rh) * 0.3));
-  const rawRing: LumPoint[] = [];
+  const rawRing: RingPoint[] = [];
   for (let v = Math.max(0, oy - ringR); v <= Math.min(sh - 1, oy + rh + ringR); v += 1) {
     for (let u = Math.max(0, ox - ringR); u <= Math.min(sw - 1, ox + rw + ringR); u += 1) {
       if (masked[v * sw + u]) continue;
@@ -88,7 +96,7 @@ export function matchPatchLightSlope(
       if (rNorm < 1.02 || rNorm > 1.7) continue;
       const r = SRGB_TO_LINEAR_U8[surround[p]!]!, g = SRGB_TO_LINEAR_U8[surround[p + 1]!]!, b = SRGB_TO_LINEAR_U8[surround[p + 2]!]!;
       const [l, a, ob] = oklabOf(r, g, b), denom = Math.max(0.15, l);
-      rawRing.push({ dx, dy, y: linearLuma709(r, g, b), l, ca: a / denom, cb: ob / denom });
+      rawRing.push({ dx, dy, rgb: [r, g, b], y: linearLuma709(r, g, b), l, ca: a / denom, cb: ob / denom });
     }
   }
   if (rawRing.length < 12) return filled;
@@ -96,29 +104,35 @@ export function matchPatchLightSlope(
   const medL = medianOf(rawRing.map((p) => p.l));
   const medCa = medianOf(rawRing.map((p) => p.ca));
   const medCb = medianOf(rawRing.map((p) => p.cb));
-  const skinRing = rawRing.filter((p) => Math.abs(p.l - medL) <= 0.14 && Math.hypot(p.ca - medCa, p.cb - medCb) <= 0.055);
-  const initialPlane = fitPlane(skinRing);
+  const skinRing = rawRing.filter((p) => Math.abs(p.l - medL) <= 0.22 && Math.hypot(p.ca - medCa, p.cb - medCb) <= 0.085);
+  const initialPlane = fitPlane(skinRing, (p) => p.y);
   if (!initialPlane) return filled;
   const residuals = skinRing.map((p) => Math.abs(p.y - (initialPlane[0] + initialPlane[1] * p.dx + initialPlane[2] * p.dy)));
   const trim = Math.max(0.015, medianOf([...residuals]) * 2.5);
   const inliers = skinRing.filter((_, idx) => residuals[idx]! <= trim);
-  const ringPlane = fitPlane(inliers.length >= 12 ? inliers : skinRing);
-  const fillPts: { dx: number; dy: number; y: number }[] = [];
+  const cleanRing = inliers.length >= 12 ? inliers : skinRing;
+  const ringLum = fitPlane(cleanRing, (p) => p.y);
+  const ringRgb = ([0, 1, 2] as const).map((c) => fitPlane(cleanRing, (p) => p.rgb[c]));
+  const fillPts: { dx: number; dy: number; rgb: readonly [number, number, number]; y: number }[] = [];
   for (let v = 0, i = 0; v < rh; v += 1) for (let u = 0; u < rw; u += 1, i += 1) {
     if (!plan.mask[i]) continue;
     const p = i * 4;
-    fillPts.push({ dx: u - cx, dy: v - cy, y: linearLuma709(SRGB_TO_LINEAR_U8[filled[p]!]!, SRGB_TO_LINEAR_U8[filled[p + 1]!]!, SRGB_TO_LINEAR_U8[filled[p + 2]!]!) });
+    const r = SRGB_TO_LINEAR_U8[filled[p]!]!, g = SRGB_TO_LINEAR_U8[filled[p + 1]!]!, b = SRGB_TO_LINEAR_U8[filled[p + 2]!]!;
+    fillPts.push({ dx: u - cx, dy: v - cy, rgb: [r, g, b], y: linearLuma709(r, g, b) });
   }
-  const fillPlane = fitPlane(fillPts);
-  if (!ringPlane || !fillPlane) return filled;
+  const fillLum = fitPlane(fillPts, (p) => p.y);
+  const fillRgb = ([0, 1, 2] as const).map((c) => fitPlane(fillPts, (p) => p.rgb[c]));
+  if (!ringLum || !fillLum || ringRgb.some((p) => !p) || fillRgb.some((p) => !p)) return filled;
   const out = filled.slice();
   for (let v = 0, i = 0; v < rh; v += 1) for (let u = 0; u < rw; u += 1, i += 1) {
     if (!plan.mask[i]) continue;
     const dx = u - cx, dy = v - cy, p = i * 4;
-    const rp = ringPlane[0] + ringPlane[1] * dx + ringPlane[2] * dy;
-    const fp = fillPlane[0] + fillPlane[1] * dx + fillPlane[2] * dy;
-    const scale = Math.min(1.55, Math.max(0.65, Math.max(0.004, rp) / Math.max(0.004, fp)));
+    const lumScale = Math.min(1.55, Math.max(0.65, Math.max(0.004, ringLum[0] + ringLum[1] * dx + ringLum[2] * dy) / Math.max(0.004, fillLum[0] + fillLum[1] * dx + fillLum[2] * dy)));
     for (let c = 0; c < 3; c += 1) {
+      const rp = ringRgb[c]![0] + ringRgb[c]![1] * dx + ringRgb[c]![2] * dy;
+      const fp = fillRgb[c]![0] + fillRgb[c]![1] * dx + fillRgb[c]![2] * dy;
+      const rawScale = Math.max(0.004, rp) / Math.max(0.004, fp);
+      const scale = Math.min(1.55, Math.max(0.65, Math.min(lumScale * 1.22, Math.max(lumScale * 0.82, rawScale))));
       out[p + c] = Math.round(linearToSrgbChannel(Math.min(1, Math.max(0, SRGB_TO_LINEAR_U8[filled[p + c]!]! * scale))) * 255);
     }
   }
