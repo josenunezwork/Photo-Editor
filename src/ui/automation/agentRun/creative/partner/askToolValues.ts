@@ -37,10 +37,11 @@ export function readToolValues(command: PaletteCommand, words: string, photo: Ph
   return id === 'editor.layer.add-text-layer' && values?.parameters ? { ...values, ...lookOfNewWords(values, readSaidWords(words, command.title), photo) } : values;
 }
 
-/** "Big" and "in a curve" say how new words look: their size, and the arc they bend in ("circle" and "wave" the command reads itself). */
+/** "Big", "in small letters" and "in a curve" say how new words look: their size, and the arc they bend in ("circle" and "wave" the command reads itself). */
 function lookOfNewWords({ label, parameters }: CommandValues, { around, text }: ReturnType<typeof readSaidWords>, photo: PhotoSize): Partial<CommandValues> {
   const curve = /\b(?:in|on|along)\s+(?:the\s+|an?\s+)(curve|arch?)\b/u.exec(around)?.[1];
-  const size: EditorCommandParameters = /\b(?:big|bigger|large|larger|huge|giant)\b/u.test(around) ? { size: newTextSize(photo, text, true) } : {};
+  const said = /\b(?:big|bigger|large|larger|huge|giant)\b/u.test(around) ? 'big' : /\b(?:small|smaller|tiny)\b(?! caps\b)/u.test(around) ? 'small' : undefined;
+  const size: EditorCommandParameters = said ? { size: newTextSize(photo, text, said) } : {};
   return curve ? { label: `${label ?? ''}, ${curve}`, parameters: { ...size, ...parameters, bend: 'arc' } } : { parameters: { ...size, ...parameters } };
 }
 

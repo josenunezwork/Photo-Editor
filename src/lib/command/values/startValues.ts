@@ -24,10 +24,11 @@ export function startValuesOf(id: string, photo: Readonly<{ width: number; heigh
     default: return null;
   }
 }
-/** How large new words start, or "big" ones. Wide capitals still fit into nine tenths of the photo. */
-export function newTextSize(photo: Readonly<{ width: number; height: number }>, text: string | undefined, isBig = false): number {
+/** How large new words start, or "big" and "small" ones. Wide capitals still fit into nine tenths of the photo. */
+export function newTextSize(photo: Readonly<{ width: number; height: number }>, text: string | undefined, said?: 'big' | 'small'): number {
   const longest = Math.max(1, ...(text ?? '').split('\n').map(line => line.length));
-  return Math.max(6, Math.min(2000, Math.round(Math.min(photo.height * (isBig ? 0.2 : 0.1), photo.width * 0.9 / (longest * 0.75)))));
+  const size = Math.min(photo.height * (said === 'big' ? 0.2 : 0.1), photo.width * 0.9 / (longest * 0.75));
+  return Math.max(6, Math.min(2000, Math.round(said === 'small' ? size / 2 : size)));
 }
 /** A command that needs these said, or its window has to ask for them. */
 export const NEEDED: Readonly<Record<string, string>> = {
