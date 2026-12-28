@@ -246,6 +246,7 @@ import {
   planPushCommand,
   redoCommand,
   registerCommandBottomEvictionResources,
+  withFreedCopies,
   undoCommand,
   warmHistoryNearCursor,
   type Command,
@@ -3756,7 +3757,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const ids = [...backupIds];
-    return () => {
+    return withFreedCopies(() => {
       const bridge = get().resourceBridge;
 
       if (!bridge) {
@@ -3775,7 +3776,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (errors.length > 0) {
         throw new CleanupAggregateError(errors, 'Could not dispose every document backup.');
       }
-    };
+    }, ids);
   };
 
   // History may reach a command through several legitimate retirement paths
@@ -3798,7 +3799,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     let disposed = false;
-    return () => {
+    return withFreedCopies(() => {
       if (disposed) {
         return;
       }
@@ -3816,7 +3817,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (errors.length > 0) {
         throw new CleanupAggregateError(errors, 'Could not dispose every retained completed command resource.');
       }
-    };
+    }, backupIds ?? []);
   };
 
   const runDocumentCommand = (
@@ -5414,9 +5415,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (bridge && session.document) {
         for (const layer of session.document.layers) {
           // disposeLayer is intentionally idempotent. Raster layers own a source
-          // texture, while masked groups/adjustments own a dummy source plus the
-          // mask in the same resource entry. Visiting every model id also cleans
-          // up a non-raster backing texture left by an older document version.
+          // texture, masked groups/adjustments their mask and one pixel in the
+          // same resource entry. Visiting every model id also cleans up a non-raster
+          // backing texture left by an older document version.
           try {
             bridge.disposeLayer(layer.id);
           } catch (error) {

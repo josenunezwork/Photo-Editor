@@ -271,8 +271,8 @@ describe('invertible document geometry resource round-trips', () => {
 });
 
 describe('straighten and between-pixel crops leave photo pixels alone', () => {
-  // A turned crop re-poses a photo layer; only masks and the blank colour carrier of
-  // a group or adjustment layer are read between pixels, so a cut-out cannot pick up
+  // A turned crop re-poses a photo layer; only the masks of groups
+  // and adjustment layers are read between pixels, so a cut-out cannot pick up
   // a dark or hidden-colour edge here. Resampling a photo layer here would need alpha weighting first.
   const document = (hasMask: boolean) => createDocument({ id: 'doc', name: 'Geometry', width: 8, height: 8, layers: [
     { ...createRasterLayer({ id: 'cut', name: 'Cut-out', width: 8, height: 8 }), hasMask },
@@ -338,6 +338,17 @@ describe('agentDocumentGeometryResources', () => {
         expect(agentDocumentGeometryResourceBundlesEqual(plan, bundle, restored, 4096)).toBe(true);
       },
     );
+
+    it('finds a mask the same whatever its alpha, and another one by a single value', () => {
+      const { plan, bundle } = fixture();
+      const changed = (channel: number) => {
+        const other = fixture().bundle;
+        other.entries[0]!.mask!.data[4 + channel] = 77;
+        return other;
+      };
+      expect(agentDocumentGeometryResourceBundlesEqual(plan, bundle, changed(3), 4096)).toBe(true);
+      expect(agentDocumentGeometryResourceBundlesEqual(plan, bundle, changed(0), 4096)).toBe(false);
+    });
 
     it('rejects missing, extra, mismatched, duplicate, and over-budget bundles before transforming', () => {
       const { plan, bundle } = fixture();

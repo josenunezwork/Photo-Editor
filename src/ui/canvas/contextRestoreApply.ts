@@ -81,6 +81,27 @@ function withoutDrafts<Session>(session: Session): Session {
   return { ...session, opacityDraft: null, effectDraft: null };
 }
 
+type LiveSession = { readonly document: unknown; readonly dirty?: boolean };
+
+/** What each tab shows now; for the one in front the store knows better than the tab list, which lags it. */
+const liveSessions = (tabs: readonly ContextRestoreTab[], activeTabId: string, active: unknown, activeDocument: unknown) => (id: string): LiveSession | null => {
+  const listed: LiveSession | null = tabs.find((tab) => tab.id === id)?.session ?? null;
+  if (id !== activeTabId) return listed;
+  return active as LiveSession | null ?? (activeDocument === undefined ? listed : { ...listed, document: activeDocument });
+};
+
+/**
+ * The tab as it was at the checkpoint. When its photo has moved on since, the newer state may be what a file, a project or
+ * nothing at all holds, so the older one that came back is unsaved, whatever it was then.
+ */
+function tabAtCheckpoint<Tab extends ContextRestoreTab>(tab: Tab, freshHistory: boolean, live: LiveSession | null): Tab {
+  if (!tab.session) return tab;
+  const session = withoutDrafts(contextRestoreTabSession(tab.session as TabSession<Tab>, freshHistory));
+  const unsaved = tab.session.document !== null && live !== null && (live.document !== tab.session.document || live.dirty === true);
+  if (unsaved) return { ...tab, dirty: true, session: { ...session, dirty: true } };
+  return session === tab.session ? tab : { ...tab, session };
+}
+
 export function restoreContextFromCheckpoint<Snapshot, PagedOwner, Tab extends ContextRestoreTab>(
   request: ContextRestoreRequest<Snapshot, PagedOwner, Tab>,
 ): ContextRestoreOutcome {
@@ -138,11 +159,8 @@ export function restoreContextFromCheckpoint<Snapshot, PagedOwner, Tab extends C
   }
 
   const fresh = new Set(plan.freshHistoryTabIds);
-  const tabs = plan.tabs.map((tab): Tab => {
-    if (!tab.session) return tab;
-    const session = withoutDrafts(contextRestoreTabSession(tab.session as TabSession<Tab>, fresh.has(tab.id)));
-    return session === tab.session ? tab : { ...tab, session };
-  });
+  const liveOf = liveSessions(request.currentTabs, request.currentActiveTabId, liveActiveSession, liveDocument);
+  const tabs = plan.tabs.map((tab) => tabAtCheckpoint(tab, fresh.has(tab.id), liveOf(tab.id)));
   const active = tabs.find((tab) => tab.id === plan.activeTabId);
 
   // All or nothing. The store's session goes first because it is the write most
@@ -345,11 +363,8 @@ function applyReopenPlan<Snapshot, PagedOwner, Tab extends ContextRestoreTab, Pr
   // The ids the checkpoint restores, from the plan itself: identity against the
   // tab list would miss an active tab whose edits live only in the store.
   const coveredIds = new Set(plan.coveredTabIds);
-  const tabs = plan.tabs.map((tab): Tab => {
-    if (!tab.session || !coveredIds.has(tab.id)) return tab;
-    const session = withoutDrafts(contextRestoreTabSession(tab.session as TabSession<Tab>, fresh.has(tab.id)));
-    return session === tab.session ? tab : { ...tab, session };
-  });
+  const liveOf = liveSessions(state.currentTabs, state.currentActiveTabId, liveSession, state.currentActiveDocument);
+  const tabs = plan.tabs.map((tab) => coveredIds.has(tab.id) ? tabAtCheckpoint(tab, fresh.has(tab.id), liveOf(tab.id)) : tab);
   const activeCovered = coveredIds.has(plan.activeTabId);
   const active = activeCovered ? tabs.find((tab) => tab.id === plan.activeTabId) : undefined;
 

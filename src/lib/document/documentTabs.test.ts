@@ -72,7 +72,7 @@ describe('document tabs', () => {
     expect(estimateDocumentSessionBytes(live)).toBe(10 * 5 * 8 + 10 * 5 * 4 + 123);
   });
 
-  it('counts dummy source textures retained by masked non-raster layers', () => {
+  it('counts the mask of a layer without pixels, and no picture for it', () => {
     const raster = createRasterLayer({ name: 'Pixels', width: 10, height: 5 });
     const group = createGroupLayer({ name: 'Masked group', width: 10, height: 5, hasMask: true });
     const adjustment = {
@@ -92,9 +92,8 @@ describe('document tabs', () => {
       activeLayerId: adjustment.id,
     };
 
-    // Raster source: 8 B/px. Each masked non-raster owns an 8 B/px dummy
-    // source plus its 4 B/px mask in the shared ResourceManager entry.
-    expect(estimateDocumentSessionBytes(live)).toBe(10 * 5 * (8 + 12 + 12));
+    // Pixels cost 8 B/px and a mask 4 B/px; one pixel stands in where a layer has none.
+    expect(estimateDocumentSessionBytes(live)).toBe(10 * 5 * (8 + 4 + 4) + 2 * 8);
   });
 
   it('splits the session estimate into history bytes plus document-retained bytes with zero drift', () => {

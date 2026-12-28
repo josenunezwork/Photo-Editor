@@ -111,6 +111,18 @@ describe('shared full-size photo visits', () => {
     await hydrateDocumentResources(fake.renderer, document);
     expect(residentTabBytes(fake.renderer, tab)).toBe(192001000);
   });
+
+  it('gives back no more for the mask of a layer without pixels than that mask was charged', async () => {
+    const fake = renderer();
+    const base = createBlankDocument(6000, 4000);
+    const document = { ...base, layers: [...base.layers, createGroupLayer({ name: 'Group', width: 6000, height: 4000, hasMask: true })] };
+    useEditorStore.getState().setDocument(document);
+    const session = useEditorStore.getState().captureDocumentSession();
+    const tab = { ...createEmptyDocumentTab('photo'), session: { ...session, history: { ...session.history, estimatedMemoryBytes: 1000 } } };
+    useEditorStore.getState().setDocument(null);
+    for (const { id } of document.layers) fake.cold.add(id);
+    expect(residentTabBytes(fake.renderer, tab)).toBe(1000);
+  });
 });
 
 it('does not load a third source when a previous scratch write fails', async () => {

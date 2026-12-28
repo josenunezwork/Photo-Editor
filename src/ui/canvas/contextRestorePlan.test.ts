@@ -107,7 +107,8 @@ describe('planContextRestore', () => {
 
     expect(result.outcome).toEqual({ kind: 'checkpoint', undoCleared: false });
     expect(result.calls).toEqual(['snapshot', 'active', 'tabs', 'paged']);
-    expect(result.activeSessions[0]).toBe(captured.session);
+    expect(result.activeSessions[0]).toEqual({ ...captured.session, dirty: true });
+    expect(result.activeSessions[0]!.document).toBe(captured.session!.document);
     expect(result.activeSessions[0]!.history.undoStack.map((entry) => entry.label)).toEqual(['Brush']);
     expect(result.published[0]!.tabs.map((entry) => entry.session?.label)).toEqual(['checkpoint', 'checkpoint-b']);
     expect(result.published[0]!.active).toBe('a');

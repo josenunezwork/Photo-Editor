@@ -139,7 +139,7 @@ describe('labels in the backdrop colour, and real gaps', () => {
         readCompositePixelsSrgb: () => ({ width: drawn.width, height: drawn.height, data: drawn.rgba }),
         captureCompositeSample: () => ({ width: work.width, height: work.height, data: work.data }),
         uploadPixelsToLayer: (_id: string, _w: number, _h: number, px: Uint8Array) => { uploaded = px.slice(); },
-        uploadMaskDataTopDown: vi.fn(), resources: { ensureLayerTexture: vi.fn(), dispose: vi.fn() }, invalidate: () => undefined,
+        uploadMaskDataTopDown: vi.fn(), resources: { ensureLayerSourceTexture: vi.fn(), dispose: vi.fn() }, invalidate: () => undefined,
       } as unknown as Compositor;
       await applyAskSetFullSizeToActiveDocument(renderer, {
         label: 'Cut out', operations: [], backgroundFill: fill,

@@ -53,7 +53,7 @@ function open(width = 120, height = 80) {
     readCompositePixelsSrgb: (doc: Document) => compositeOf(doc, source),
     captureCompositeSample: (doc: Document) => compositeOf(doc, source),
     uploadPixelsToLayer: uploads, uploadMaskDataTopDown: uploads,
-    resources: { ensureLayerTexture: vi.fn(), dispose: vi.fn() }, invalidate: () => undefined,
+    resources: { ensureLayerSourceTexture: vi.fn(), dispose: vi.fn() }, invalidate: () => undefined,
   } as unknown as Compositor;
   useEditorStore.getState().setDocument(document);
   return { document, source, renderer, uploads };
