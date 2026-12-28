@@ -1,7 +1,7 @@
 import { onePhotoRemovalConsequence, photoRemovalConsequence } from './projectDeleteCopy';
 import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
-import type { LibraryDocumentRef, LibraryDocumentSource, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
@@ -138,36 +138,6 @@ export const PROJECT_DETAIL_COPY = {
 
 /** The message a project's linked-file read throws when the read check refused. */
 export const LINKED_FILE_PERMISSION_DENIED_ERROR = 'Permission to read the file was denied.';
-
-function linkedErrorName(error: unknown): string | null {
-  if (error instanceof DOMException || error instanceof Error) return error.name;
-  return typeof error === 'object' && error !== null && 'name' in error && typeof error.name === 'string'
-    ? error.name
-    : null;
-}
-
-/**
- * Classifies `readLinkedFile` failures (`NotFoundError`, `NotAllowedError`, `SecurityError`,
- * or an explicit permission-denied error) into plain copy telling the person what happened
- * and how to restore access. Returns `null` for non-linked sources or unrelated failures.
- */
-export function linkedReadFailureMessage(
-  error: unknown,
-  sourceKind: LibraryDocumentSource['kind'],
-  permissionDeniedMessage: string = PROJECT_DETAIL_COPY.openLinkedPermissionDenied,
-): string | null {
-  if (sourceKind !== 'handle' && sourceKind !== 'folder') return null;
-  const name = linkedErrorName(error);
-  if (name === 'NotFoundError') return PROJECT_DETAIL_COPY.openLinkedFileMissing;
-  if (name === 'NotAllowedError' || name === 'SecurityError') {
-    return sourceKind === 'folder' ? PROJECT_DETAIL_COPY.openLinkedFolderAccessLost : permissionDeniedMessage;
-  }
-  // The read's own refusal. A folder file is refused only where folders cannot be read at
-  // all (the web, or a shell that answers `unavailable`), which no prompt can fix: generic copy.
-  const refused = error instanceof Error
-    && (error.message === LINKED_FILE_PERMISSION_DENIED_ERROR || error.message === permissionDeniedMessage);
-  return refused && sourceKind === 'handle' ? permissionDeniedMessage : null;
-}
 
 /** The page's line after Export Photos or Back Up Project saves into Downloads, with Show in Finder on desktop. */
 export interface ProjectSavedResult {

@@ -7,9 +7,10 @@ import {
   smoothSkinBloodFragmentShader, smoothSkinBloodJoinFragmentShader, smoothSkinBloodPackFragmentShader, smoothSkinCoefficientsFragmentShader, smoothSkinFragmentShader, smoothSkinPackFragmentShader, smoothSkinToneJoinFragmentShader, smoothSkinTonePackFragmentShader,
 } from '@/engine/shaders/ops/smoothSkin';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
+import { resolveAdjustmentArea } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
-import { smoothSkinAmount, smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma, usesBloodIndex } from './smoothSkin';
+import { smoothSkinAmount, smoothSkinBlotches, smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma, usesBloodIndex } from './smoothSkin';
 
 /** What a pass needs from the executor, for one size of picture. */
 export interface PassTools {
@@ -123,7 +124,8 @@ export function smoothSkinPass(tools: PassTools, source: Texture, coefficients: 
   try {
     return tools.lease((target) => {
       // Without an area there is no tone to measure an excess from, so the older rule serves a step for the whole photo.
-      const program = hasTone && usesBloodIndex(node) ? tools.program('smooth-skin-blood', smoothSkinBloodFragmentShader) : tools.program('smooth-skin', smoothSkinFragmentShader);
+      const isBlood = hasTone && usesBloodIndex(node);
+      const program = isBlood ? tools.program('smooth-skin-blood', smoothSkinBloodFragmentShader) : tools.program('smooth-skin', smoothSkinFragmentShader);
       target.bind();
       program.use();
       source.bind(0);
@@ -134,6 +136,16 @@ export function smoothSkinPass(tools: PassTools, source: Texture, coefficients: 
       program.setUniform('uCoefficients', { kind: 'sampler2D', value: 2 });
       program.setUniform('uAmount', smoothSkinAmount(node));
       program.setUniform('uHasTone', hasTone ? 1 : 0);
+      if (isBlood) {
+        const blotches = smoothSkinBlotches(node);
+        const record = node.area ? resolveAdjustmentArea(node.area) : null;
+        const areaMap: Homography = node.area?.map ?? [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        program.setUniform('uAreaSize', record ? [record.width, record.height] : [1, 1]);
+        program.setUniform('uAreaMap', homographyToColumnMajor(areaMap, new Float32Array(9)));
+        program.setUniform('uBlotchCount', { kind: 'int', value: record ? blotches.count : 0 });
+        program.setUniform('uBlotchRects', { kind: 'vec4Array', value: blotches.rects });
+        program.setUniform('uBlotchBase', { kind: 'floatArray', value: blotches.base });
+      }
       tools.draw(program);
     });
   } finally {

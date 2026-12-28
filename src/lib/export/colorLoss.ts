@@ -2,10 +2,13 @@ import type { PixelBuffer } from './exportFormats';
 
 /** Blocks whose color is off by more than this many code values, as a root mean square, show it: red letters turn brown. */
 const SHOWS = 15;
+/** Above ~5 MP, a localized text banner or red sign still spoils the same number of blocks regardless of surrounding photo area. */
+const ENOUGH_SPOILED_BLOCKS = 40;
 
 /**
  * True where color at half size, which every WebP below 100 % and most JPEGs have, would show: letters and signs in strong
- * color, hardly ever a photo. Looks at one block of eight by eight pixels in four; one in five hundred is enough.
+ * color, hardly ever a photo. Looks at one block of eight by eight pixels in four; one in five hundred (or over forty blocks
+ * on a large photo) is enough.
  */
 export function losesColorAtHalfSize({ data, width, height }: PixelBuffer): boolean {
   let blocks = 0, spoiled = 0;
@@ -25,7 +28,10 @@ export function losesColorAtHalfSize({ data, width, height }: PixelBuffer): bool
         }
       }
       blocks += 1;
-      if (lost > SHOWS * SHOWS * 64) spoiled += 1;
+      if (lost > SHOWS * SHOWS * 64) {
+        spoiled += 1;
+        if (spoiled > ENOUGH_SPOILED_BLOCKS) return true;
+      }
     }
   }
   return spoiled * 500 > blocks;

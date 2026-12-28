@@ -68,8 +68,8 @@ export interface HandStroke {
   readonly natural: HandNatural | null;
   /** Lighten and darken: measure across the rim how much light is missing, or too much, and give exactly that back. Tint: the same for color. */
   readonly even: boolean;
-  /** Darken, 'white': white stays white and darker places get the whole amount, as where light has washed a window out. Tint, 'light': only color that is gone comes back; the light, and what still has color, stay. */
-  readonly keep: 'white' | 'light' | null;
+  /** Darken, 'white': white stays white; 'shadow': deepen the existing shadow in place without adding a second light. Tint, 'light': only color that is gone comes back. */
+  readonly keep: 'white' | 'light' | 'shadow' | null;
   /** Darken: the path is the foot of a thing, and the ground gets the shadow it lacks, away from this light. */
   readonly lightFrom: HandLightFrom | null;
   /** Clone: what the first point of the path copies. */
@@ -219,7 +219,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       if (!grow && (to.includes(null) || (to.length !== path.length && to.length !== 2))) return wrong(`needs "to", where the edge belongs: ${path.length} points, one for each point of the path, or 2 points for the straight line between them. Or "grow" with "area": true.`);
     } else if (s.to !== undefined || s.grow !== undefined) return wrong('"to" and "grow" are for push.');
     const lightFrom = HAND_LIGHTS.find((name) => name === s.lightFrom);
-    if (s.lightFrom !== undefined && (!lightFrom || tool !== 'darken' || path.length < 2 || area || drawn || thing.length + not.length || s.even === true || s.keep !== undefined)) return wrong(`"lightFrom" is one of ${HAND_LIGHTS.join(', ')}, for darken: it lays a shadow under a thing. "path" is then only the line where the thing rests on the ground, from its left end to its right end.`);
+    if (s.lightFrom !== undefined && (!lightFrom || tool !== 'darken' || path.length < 2 || area || drawn || thing.length + not.length || s.even === true || (s.keep !== undefined && s.keep !== 'shadow'))) return wrong(`"lightFrom" is one of ${HAND_LIGHTS.join(', ')}, for darken: it lays a shadow under a thing. "path" is then only the line where the thing rests on the ground, from its left end to its right end.`);
     if (s.size !== undefined && !(isNumber(s.size, 0.5, 4000) && s.size * maxScale <= 4000)) return wrong('"size" is the width of the brush in pixels of the picture (at most 4000 on the photo).');
     if (s.size === undefined && !area && !drawn && (NEEDS_SIZE.has(tool) || (light && path.length > 0 && !lightFrom))) return wrong('needs "size", the width of the brush in pixels of the picture.');
     if (s.soft !== undefined && !(isNumber(s.soft, 0, 2000) && s.soft * maxScale <= 2000)) return wrong('"soft" is the number of pixels over which the work fades out at its rim (at most 2000 on the photo).');
@@ -232,7 +232,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     const natural = s.natural === undefined ? null : HAND_NATURALS.find((name) => name === s.natural);
     if (s.natural !== undefined && tool !== 'tint') return wrong('"natural" is for tint.');
     if (s.natural !== undefined && !natural) return wrong(`"natural" is one of ${HAND_NATURALS.join(', ')}.`);
-    if (s.keep !== undefined && !(s.keep === 'white' && tool === 'darken' && s.even !== true) && !(s.keep === 'light' && tool === 'tint' && !drawn && s.natural === undefined)) return wrong('"keep" is "white" for darken without "even", or "light" for tint, where color is gone.');
+    if (s.keep !== undefined && !(s.keep === 'white' && tool === 'darken' && s.even !== true) && !(s.keep === 'shadow' && tool === 'darken' && lightFrom !== undefined) && !(s.keep === 'light' && tool === 'tint' && !drawn && s.natural === undefined)) return wrong('"keep" is "white" for darken without "even", "shadow" for darken with "lightFrom", or "light" for tint, where color is gone.');
     const from = s.from === undefined ? null : placed(s.from, seen, false);
     if ((s.from !== undefined && !from) || (tool === 'clone' && !from)) return wrong('"from" is the point that the first point of the path copies.');
     const taper = s.taper === undefined ? [0, 0] : readDenseDataArray(s.taper, 2);
@@ -249,7 +249,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       amount: s.amount === undefined ? lightFrom ? 1.9 : s.keep === 'white' ? 1.5 : tool === 'level' ? 0.6 : 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
       natural: natural ?? null,
-      even: s.even === true && !own, keep: s.keep === 'white' || s.keep === 'light' ? s.keep : null, lightFrom: lightFrom ?? null, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),
+      even: s.even === true && !own, keep: s.keep === 'white' || s.keep === 'light' || s.keep === 'shadow' ? s.keep : null, lightFrom: lightFrom ?? null, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),
       given: FIELDS.filter((field) => s[field] !== undefined),
     });
   }

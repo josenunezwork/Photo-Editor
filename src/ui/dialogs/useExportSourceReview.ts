@@ -56,9 +56,12 @@ export function useExportSourceReview(open: boolean, visit: ExportDialogVisit, o
 
   useLayoutEffect(() => {
     if (!open || !visit.active) return;
+    let bridgeLost = useEditorStore.getState().resourceBridge === null;
     const unsubscribe = useEditorStore.subscribe((state) => {
       const current = currentRef.current;
-      if (current && !exportSourceMatches(current.expectation, state.document, state.documentReplacementEpoch)) retire();
+      if (current && !exportSourceMatches(current.expectation, state.document, state.documentReplacementEpoch)) { retire(); return; }
+      if (state.resourceBridge === null) { bridgeLost = true; return; }
+      if (bridgeLost) { bridgeLost = false; refresh(); }
     });
     refresh();
     return () => {

@@ -52,7 +52,7 @@ export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; kind: 'people-classes'; logits: Float32Array }
   | { ok: true; kind: 'find-faces'; faces: readonly DetectedFaceCandidate[] }
   | { ok: true; kind: 'find-faces-progress'; fraction: number }
-  | { ok: true; kind: 'smooth-skin'; skin: { coverage: Float32Array; face: number; width?: number; height?: number } | null }
+  | { ok: true; kind: 'smooth-skin'; skin: { coverage: Float32Array; face: number; width?: number; height?: number; blotches?: readonly number[] } | null }
   | { ok: true; kind: 'finish'; found: FoundSubject | null }
   | { ok: true; kind: 'thing'; thing: ThingCutOut | null }
   | { ok: true; kind: 'edge'; tiles: CutoutEdgeTile[] }
@@ -547,9 +547,9 @@ export function runSmoothSkinWorker(
   document: Readonly<{ id: string; revision: number }>,
   signal: AbortSignal,
   areaSize?: Readonly<{ width: number; height: number }>,
-): Promise<{ coverage: Float32Array; face: number; width?: number; height?: number } | null> {
+): Promise<{ coverage: Float32Array; face: number; width?: number; height?: number; blotches?: readonly number[] } | null> {
   const bytes = new Uint8Array(photo.data);
-  return post<{ coverage: Float32Array; face: number; width?: number; height?: number } | null>(cutoutLane, (id, wasmUrl) => ({
+  return post<{ coverage: Float32Array; face: number; width?: number; height?: number; blotches?: readonly number[] } | null>(cutoutLane, (id, wasmUrl) => ({
     request: { id, wasmUrl, kind: 'smooth-skin', photo: { width: photo.width, height: photo.height, data: bytes }, document, ...(areaSize ? { areaSize } : {}) },
     transfer: [bytes.buffer],
   }), signal, (data, resolve, reject) => {

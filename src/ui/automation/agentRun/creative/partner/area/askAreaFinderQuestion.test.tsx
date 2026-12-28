@@ -375,6 +375,18 @@ it('says Downloading only while bytes are on their way', () => {
   } finally { act(() => endAskAreaSelectorDownload(said)); }
 });
 
+it('clicking on Ask numbered places never marks an object or asks for the download', async () => {
+  const overlay = workspace.appendChild(document.createElement('div'));
+  overlay.dataset.askNumbers = 'true';
+  try {
+    for (const type of ['pointerdown', 'pointerup']) fireEvent(overlay, new MouseEvent(type, { button: 0, clientX: 20, clientY: 15, bubbles: true }));
+    await settle();
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    expect(resolveActiveAskArea(useEditorStore.getState().document).hasArea).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  } finally { overlay.remove(); }
+});
+
 // Last: the client remembers a computer that cannot run the model.
 it('never asks on a computer that could not run the model', async () => {
   gpu.supported = false;

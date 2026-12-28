@@ -131,6 +131,12 @@ export function parsePersonClothingRecolor(
 }
 
 const HAIR_PHRASE = `(?:(?:just|only) )?(?:(?:the|this|that|my|our|his|her|their|(?:the )?(?:woman|man|girl|boy|person|model)['’]s) )?hair(?: only)?`;
+const HAIR_DARKEN_RE = new RegExp(`^(?:(?:just |only )?(?:darken|dim) ${HAIR_PHRASE}|make ${HAIR_PHRASE} (?:a little |a bit |slightly |much |a lot )?(?:darker|dimmer|deeper)|(?:a little |a bit |slightly )?(?:darker|deeper) ${HAIR_PHRASE})$`, 'u');
+const HAIR_BRIGHTEN_RE = new RegExp(`^(?:(?:just |only )?(?:brighten|lighten) ${HAIR_PHRASE}|make ${HAIR_PHRASE} (?:a little |a bit |slightly |much |a lot )?(?:brighter|lighter)|(?:a little |a bit |slightly )?(?:brighter|lighter) ${HAIR_PHRASE})$`, 'u');
+const HAIR_WARM_RE = new RegExp(`^(?:(?:just |only )?(?:warm up|warm) ${HAIR_PHRASE}|make ${HAIR_PHRASE} (?:a little |a bit |slightly |much |a lot )?warmer|(?:a little |a bit |slightly )?warmer ${HAIR_PHRASE})$`, 'u');
+const HAIR_COOL_RE = new RegExp(`^(?:(?:just |only )?(?:cool down|cool) ${HAIR_PHRASE}|make ${HAIR_PHRASE} (?:a little |a bit |slightly |much |a lot )?cooler|(?:a little |a bit |slightly )?cooler ${HAIR_PHRASE})$`, 'u');
+const HAIR_VIBRANCE_RE = new RegExp(`^(?:make ${HAIR_PHRASE} (?:a little |a bit |slightly )?(?:more |less )?(?:vibrant|saturated|rich|richer)|(?:more |less )?(?:vibrant|saturated) ${HAIR_PHRASE})$`, 'u');
+const HAIR_RECOLOR_RE = new RegExp(`^(?:recolou?r|repaint|dye|make|turn|change|switch|paint|colou?r) (?:(?:the |his |her |my |their |our )?colou?r of )?${HAIR_PHRASE} (?:(?:to|into) )?(?<color>.+)$`, 'u');
 
 export type ParsedPersonHairWish =
   | Readonly<{ kind: 'exposure'; exposureMilliEv: number }>
@@ -150,27 +156,24 @@ export function parsePersonHairWish(
     : /\b(?:a lot|much|very|deeply|strong)\b/u.test(text) ? 1.45 : 1;
   const trimmed = text.replace(/ (?:slightly|a little|a bit|a lot|much|strong|touch)$/u, '');
 
-  if (new RegExp(`^(?:(?:just |only )?(?:darken|dim) ${HAIR_PHRASE}|make ${HAIR_PHRASE} (?:a little |a bit |slightly |much |a lot )?(?:darker|dimmer|deeper)|(?:a little |a bit |slightly )?(?:darker|deeper) ${HAIR_PHRASE})$`, 'u').test(trimmed)) {
+  if (HAIR_DARKEN_RE.test(trimmed)) {
     return { kind: 'exposure', exposureMilliEv: -Math.round(620 * stepScale) };
   }
-  if (new RegExp(`^(?:(?:just |only )?(?:brighten|lighten) ${HAIR_PHRASE}|make ${HAIR_PHRASE} (?:a little |a bit |slightly |much |a lot )?(?:brighter|lighter)|(?:a little |a bit |slightly )?(?:brighter|lighter) ${HAIR_PHRASE})$`, 'u').test(trimmed)) {
+  if (HAIR_BRIGHTEN_RE.test(trimmed)) {
     return { kind: 'exposure', exposureMilliEv: Math.round(620 * stepScale) };
   }
-  if (new RegExp(`^(?:(?:just |only )?(?:warm up|warm) ${HAIR_PHRASE}|make ${HAIR_PHRASE} (?:a little |a bit |slightly |much |a lot )?warmer|(?:a little |a bit |slightly )?warmer ${HAIR_PHRASE})$`, 'u').test(trimmed)) {
+  if (HAIR_WARM_RE.test(trimmed)) {
     return { kind: 'temperature', temperaturePermille: Math.round(360 * stepScale) };
   }
-  if (new RegExp(`^(?:(?:just |only )?(?:cool down|cool) ${HAIR_PHRASE}|make ${HAIR_PHRASE} (?:a little |a bit |slightly |much |a lot )?cooler|(?:a little |a bit |slightly )?cooler ${HAIR_PHRASE})$`, 'u').test(trimmed)) {
+  if (HAIR_COOL_RE.test(trimmed)) {
     return { kind: 'temperature', temperaturePermille: -Math.round(360 * stepScale) };
   }
-  if (new RegExp(`^(?:make ${HAIR_PHRASE} (?:a little |a bit |slightly )?(?:more |less )?(?:vibrant|saturated|rich|richer)|(?:more |less )?(?:vibrant|saturated) ${HAIR_PHRASE})$`, 'u').test(trimmed)) {
+  if (HAIR_VIBRANCE_RE.test(trimmed)) {
     const sign = /\bless\b/u.test(trimmed) ? -1 : 1;
     return { kind: 'vibrance', vibrancePermille: Math.round(sign * 340 * stepScale), saturationPermille: Math.round(sign * 180 * stepScale) };
   }
 
-  const recolorMatch = new RegExp(
-    `^(?:recolou?r|repaint|dye|make|turn|change|switch|paint|colou?r) (?:(?:the |his |her |my |their |our )?colou?r of )?${HAIR_PHRASE} (?:(?:to|into) )?(?<color>.+)$`,
-    'u',
-  ).exec(text)?.groups;
+  const recolorMatch = HAIR_RECOLOR_RE.exec(text)?.groups;
   if (recolorMatch?.color && hasColor(recolorMatch.color)) {
     return { kind: 'recolor', colorText: recolorMatch.color };
   }

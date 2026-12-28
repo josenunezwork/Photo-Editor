@@ -12,6 +12,8 @@ export interface AskSetFixRequest {
   readonly projectId: string;
   readonly refIds: readonly string[];
   readonly intent: AskSetCompiledIntent;
+  /** Optional plain note about photos kept as-is or left for a second press, shown alongside Ask's draft reply. */
+  readonly note?: string;
 }
 
 export const useAskSetFixStore = create<{ readonly pending: AskSetFixRequest | null }>(() => ({ pending: null }));
@@ -26,7 +28,7 @@ function boundedFill({ rgb, margin, frameSize }: AskSetBackgroundFillIntent): bo
     && (!frameSize || [frameSize.width, frameSize.height].every(edge => Number.isInteger(edge) && within(edge, 1, MAX_FRAME_EDGE)));
 }
 
-export function requestAskSetFix({ projectId, refIds, intent }: AskSetFixRequest): boolean {
+export function requestAskSetFix({ projectId, refIds, intent, note }: AskSetFixRequest): boolean {
   const { originalText, summaryLabel, backgroundFill, photoOperations, photoFills } = intent;
   if (intent.engineStepWords !== null || intent.directAdjustmentWords !== null || intent.toneMatch !== 'none' || intent.referenceLook !== null
     || intent.reuseCurrentLook || intent.reusedOperations?.length || intent.subjectFilter !== 'all'
@@ -48,7 +50,7 @@ export function requestAskSetFix({ projectId, refIds, intent }: AskSetFixRequest
   useAskSetFixStore.setState({ pending: { projectId, refIds: [...refIds], intent: {
     originalText, summaryLabel, scope: 'selection', subjectFilter: 'all', backgroundFill, toneMatch: 'none',
     referenceLook: null, directAdjustmentWords: null, engineStepWords: null, ...(photoOperations ? { photoOperations: measured } : {}), ...(photoFills ? { photoFills: fills } : {}),
-  } } });
+  }, ...(note ? { note } : {}) } });
   return true;
 }
 
