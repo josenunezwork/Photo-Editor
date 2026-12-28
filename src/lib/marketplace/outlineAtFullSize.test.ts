@@ -31,6 +31,13 @@ describe('outlineAtFullSize', () => {
     for (let y = 100; y < 380; y += 20) expect(drawn.subarray(y * SIDE, (y + 1) * SIDE).reduce((sum, v) => sum + v, 0) / 255).toBeGreaterThan(10);
   });
 
+  it('keeps the corners of a product that the photo cuts off', () => {
+    const post: Inside = (x, y) => Math.abs(x - 240) < 80 && y > 200;
+    const mask = Uint8Array.from({ length: SIDE * SIDE }, (_, i) => post(i % SIDE + 0.5, Math.floor(i / SIDE) + 0.5) ? 255 : 0);
+    const drawn = outlineAtFullSize(photoOf(post, 150, [60, 90, 160]), mask, GRID)!, last = drawn.subarray((SIDE - 1) * SIDE);
+    expect(last.reduce((sum, v) => sum + v, 0) / 255).toBeGreaterThan(157);
+  });
+
   it('leaves a cut-out with its own transparency as it is', () => {
     const photo = photoOf(disc, 0, [60, 90, 160]);
     for (let i = 0; i < SIDE * SIDE; i++) if (!disc(i % SIDE + 0.5, Math.floor(i / SIDE) + 0.5)) photo.rgba[i * 4 + 3] = 0;

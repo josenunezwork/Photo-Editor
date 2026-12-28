@@ -10,7 +10,7 @@ const SMALL_PART = 0.02, SMALL_OPENING = 0.0008;
 const WHITE = 245, WHITE_RIM = 0.85;
 /** What one half pixel to the side costs from point to point, against a clear edge's 1; two at once cost four times that, so the line has no nicks. */
 const BEND = 0.2;
-/** How far what speaks for a new line must outweigh what speaks against it: 0.1 on a rope basket drawn well, 0.6 to 1 on outlines with steps. */
+/** How far what speaks for a new line must outweigh what speaks against it for any of it to be taken: 0.6 to 1 on outlines with steps, 0.2 on one that ran beside its product. */
 const SPEAKS_FOR = 0.5;
 /** What half a pixel of plain ground taken in, or of plain product given up, costs against a clear edge's 1. */
 const SIDES = 0.06;
@@ -162,7 +162,9 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   const is = off.map(v => Math.round(v / FINE) + mid), speaks = is.map((j, i) => -votes[i * m + j]!), said = smoothed(speaks, 4);
   let good = 0, all = 0;
   for (const v of speaks) { good += v; all += Math.abs(v); }
-  const stays = Array.from(is, (_, i) => good < all * SPEAKS_FOR || said[i]! < 0), apart = (i: number) => Math.abs(is[i]! - was[i]!) > 1;
+  // Where the photo itself cuts the product off there is no edge to find.
+  const cut = (i: number) => px[i]! < 1 || py[i]! < 1 || px[i]! > photo.width - 1 || py[i]! > photo.height - 1;
+  const stays = Array.from(is, (_, i) => cut(i) || good < all * SPEAKS_FOR || said[i]! < 0), apart = (i: number) => Math.abs(is[i]! - was[i]!) > 1;
   for (const way of [1, n - 1]) for (let k = 0, i = 0; k < 2 * n; k++, i = (i + way) % n) if (stays[i] && apart(i) && apart((i + way) % n)) stays[(i + way) % n] = true;
   const even = smoothed(off, 1.5);
   for (let i = 0; i < n; i++) { x[i] = x[i]! + nx[i]! * even[i]!; y[i] = y[i]! + ny[i]! * even[i]!; }
