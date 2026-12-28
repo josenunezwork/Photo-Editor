@@ -22,6 +22,7 @@ import { centredPlacement, copiedAiMade, lastCopiedRegion, pastePlacement } from
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { PhotoLeftAloneError, rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal, PhotoDisplayRefusal } from './fileOpenRefusal';
+import { fillsItsFrame, noteFullFrame } from '@/ui/canvas/keptPixelBounds';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
@@ -578,11 +579,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         const openedNotes = svg ? Promise.resolve([svg.note]) : readOpenedImageNotes(file);
+        const fillsFrame = await fillsItsFrame(file);
         const decoded: Awaited<ReturnType<typeof decodeToDocument>> = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToDocument(
           file,
           compositor.resources,
           (layerId, source) => {
             compositor.uploadImageToLayer(layerId, source);
+            if (fillsFrame) noteFullFrame(compositor, layerId);
           },
           {
             maxTextureSize: compositor.caps.maxTextureSize,
@@ -642,6 +645,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               }
               if (full.deepPixels) liveCompositor.uploadDeepPixelsToLayer(full.layerId, full.deepPixels);
               else liveCompositor.uploadImageToLayer(full.layerId, full.bitmap);
+              if (fillsFrame) noteFullFrame(liveCompositor, full.layerId);
               dirtyRef.current = true;
             } finally {
               full.close();
@@ -761,11 +765,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       const openedNotes = svg ? Promise.resolve([svg.note]) : readOpenedImageNotes(file);
+      const fillsFrame = await fillsItsFrame(file);
       const decoding = decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToLayer(
         file,
         compositor.resources,
         (layerId, source) => {
           compositor.uploadImageToLayer(layerId, source);
+          if (fillsFrame) noteFullFrame(compositor, layerId);
         },
         {
           x: Math.round((currentDocument.width - Math.min(currentDocument.width, compositor.caps.maxTextureSize)) * 0.5),
