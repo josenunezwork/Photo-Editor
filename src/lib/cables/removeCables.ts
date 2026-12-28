@@ -8,6 +8,7 @@ import type { TextureFillNative } from '@/lib/fill/textureFillWasm';
 import { coversOfCable } from '@/lib/hand/cableCover';
 import { cutOut } from '@/lib/hand/patch';
 import { evenPoints } from '@/lib/hand/snapPath';
+import { healSoftRest } from '@/lib/hand/softRestHeal';
 import { healLineAlong } from '@/tools/paint/healAlong';
 import type { HealRect } from '@/tools/paint/healRect';
 import type { CableFind, CableImage, CablePoint } from './findCables';
@@ -16,7 +17,7 @@ export interface CableHealPatch { readonly rect: HealRect; readonly mask: Uint8A
 
 const MAX_CHUNK_BBOX_PX = 2_500_000, CHUNK_PAD = 260, CHUNK_OVERLAP = 48, PATCH_TILE = 128;
 interface CutPlane { readonly x: number; readonly y: number; readonly tx: number; readonly ty: number }
-interface CableChunk { readonly points: readonly CablePoint[]; readonly width: number; readonly startCut: CutPlane | null; readonly endCut: CutPlane | null }
+interface CableChunk { readonly points: readonly CablePoint[]; readonly width: number; readonly startCut: CutPlane | null; readonly endCut: CutPlane | null; readonly isInteriorStart: boolean; readonly isInteriorEnd: boolean }
 
 const pastCut = (cut: CutPlane | null, x: number, y: number) => cut !== null && (x - cut.x) * cut.tx + (y - cut.y) * cut.ty > 0;
 function cutFromEnd(pts: readonly CablePoint[], atEnd: 0 | 1): CutPlane | null {
@@ -58,7 +59,7 @@ function splitIntoChunks(cables: readonly CableFind[]): CableChunk[] {
         if (end <= s) end = sTot;
         const fS = Math.max(0, s - (s ? CHUNK_OVERLAP : 0)), tS = Math.min(sTot, end + (end < sTot ? CHUNK_OVERLAP : 0));
         const part = sPts.filter((_, i) => sD[i]! >= fS && sD[i]! <= tS);
-        if (part.length >= 2) chunks.push({ points: part, width: cable.width, startCut: s === 0 ? sCut : null, endCut: end >= sTot ? eCut : null });
+        if (part.length >= 2) chunks.push({ points: part, width: cable.width, startCut: s === 0 ? sCut : null, endCut: end >= sTot ? eCut : null, isInteriorStart: s > 0, isInteriorEnd: end < sTot });
         if (end >= sTot) break;
         s = end;
       }
@@ -106,7 +107,7 @@ export async function removeCables(
     const chunk = chunks[idx]!, wide = chunk.width * 1.18 + 2.5;
     const chunkStrength = (x: number, y: number) => (pastCut(chunk.startCut, x + 0.5, y + 0.5) || pastCut(chunk.endCut, x + 0.5, y + 0.5) ? 0 : strengthAt(x, y));
     let ox = 0, oy = 0;
-    const covers = coversOfCable(photo, chunk.points, wide, coverScale), found = covers?.();
+    const covers = coversOfCable(photo, chunk.points, wide, coverScale, { isInteriorStart: chunk.isInteriorStart, isInteriorEnd: chunk.isInteriorEnd }), found = covers?.();
     const radius = Math.max(14, Math.min(60, Math.ceil(wide * 1.5 + 10)));
     if (found && (chunk.startCut || chunk.endCut)) {
       const { rect: cr, data: cd } = found;
@@ -128,10 +129,31 @@ export async function removeCables(
     if (signal.aborted) return null;
     if (healed) {
       const { rect, now, healed: after } = healed;
-      snapshotTiles(rect);
-      for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
-        const q = (y * rect.w + x) * 4, d = ((rect.y + y) * width + rect.x + x) * 4;
-        if (after[q] !== now[q] || after[q + 1] !== now[q + 1] || after[q + 2] !== now[q + 2]) { work[d] = after[q]!; work[d + 1] = after[q + 1]!; work[d + 2] = after[q + 2]!; }
+      const firstData = new Uint8ClampedArray(after.length);
+      for (let i = 0; i < after.length; i += 4) {
+        if (after[i] !== now[i] || after[i + 1] !== now[i + 1] || after[i + 2] !== now[i + 2]) {
+          firstData[i] = after[i]!; firstData[i + 1] = after[i + 1]!; firstData[i + 2] = after[i + 2]!; firstData[i + 3] = now[i + 3]!;
+        }
+      }
+      const best = await healSoftRest(
+        photo,
+        { rect, data: firstData },
+        chunk.points,
+        wide,
+        coverScale,
+        async (pixels, state, w, h, fillRect) => {
+          if (signal.aborted) return null;
+          applyIgnore(fillRect, state);
+          const img = { width: w, height: h, data: pixels };
+          return fillTexture(img, state, { seed: 1, native }) ?? fillSmooth(img, state, { seed: 1, native });
+        },
+        { signal, strengthAt: chunkStrength, isInteriorStart: chunk.isInteriorStart, isInteriorEnd: chunk.isInteriorEnd },
+      );
+      if (!best || signal.aborted) return null;
+      snapshotTiles(best.rect);
+      for (let y = 0; y < best.rect.h; y += 1) for (let x = 0; x < best.rect.w; x += 1) {
+        const q = (y * best.rect.w + x) * 4, d = ((best.rect.y + y) * width + best.rect.x + x) * 4;
+        if (best.data[q + 3]! > 0) { work[d] = best.data[q]!; work[d + 1] = best.data[q + 1]!; work[d + 2] = best.data[q + 2]!; }
       }
     }
     healedChunks.add(idx); onProgress?.((idx + 1) / chunks.length);

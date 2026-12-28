@@ -914,4 +914,41 @@ describe('what a program may ask', () => {
     expect((await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 4, path: ring(33, 185) })).length).toBeGreaterThan(0);
     expect((await facts({ tool: 'darken', area: true, corners: true, hold: 'none', soft: 1, amount: 1.5, path: ring(60) })).join(' ')).toContain('edge of its own');
   });
+
+  it('reports a soft dark line left beside a healed path, ignores a seam continuing past its ends, and heals a drifting shadow in one step', async () => {
+    // 1) Soft shadow left below a cable-only heal is reported with side, share and coordinates; a seam continuing past both ends is not.
+    const base = picture((x, y) => { const v = 186 - Math.round((y - 100) * 0.15); return [v, v - 8, v - 18]; });
+    const withShadow = { width: W, height: H, data: base.data.slice() };
+    const withSeam = { width: W, height: H, data: base.data.slice() };
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      const i = (y * W + x) * 4;
+      const g = Math.exp(-0.5 * ((y - 114) / 3.2) ** 2);
+      if (x >= 50 && x <= 270 && g > 0.02) for (let c = 0; c < 3; c += 1) withShadow.data[i + c] = Math.round(base.data[i + c]! * (1 - 0.16 * g));
+      if (g > 0.02) for (let c = 0; c < 3; c += 1) withSeam.data[i + c] = Math.round(base.data[i + c]! * (1 - 0.16 * g));
+    }
+    const beforeCable = { width: W, height: H, data: withShadow.data.slice() };
+    for (let y = 96; y <= 104; y += 1) for (let x = 50; x <= 270; x += 1) beforeCable.data.set([40, 40, 42, 255], (y * W + x) * 4);
+    const read = plan([{ tool: 'heal', path: [[50, 100], [160, 100], [270, 100]] }]);
+    const fakeWork = { patch: { rect: { x: 50, y: 95, w: 221, h: 11 }, data: new Uint8ClampedArray(221 * 11 * 4) }, report: { tool: 'heal' as const, done: true, say: '', path: [{ x: 50, y: 100 }, { x: 160, y: 100 }, { x: 270, y: 100 }], numbers: { width: 8 } } };
+    const restCheck = lookAgain(beforeCable, withShadow, read.strokes[0]!, fakeWork);
+    expect(restCheck.join(' ')).toMatch(/soft dark line is left below the path/i);
+    expect(lookAgain(beforeCable, withSeam, read.strokes[0]!, fakeWork).some((m) => /soft dark line/i.test(m))).toBe(false);
+
+    // 2) Healing the cable + detached shadow removes the shadow in one patch (one Undo step) and leaves a clean check.
+    const fillVert: HandPorts = { ...ports, fill: async (pixels, state, w, h) => {
+      const out = pixels.slice();
+      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (state[y * w + x] === 1) {
+        for (let d = 1; d < h; d += 1) {
+          const hit = y - d >= 0 && state[(y - d) * w + x] === 0 ? (y - d) * w + x : y + d < h && state[(y + d) * w + x] === 0 ? (y + d) * w + x : -1;
+          if (hit >= 0) { out.set(pixels.subarray(hit * 4, hit * 4 + 4), (y * w + x) * 4); break; }
+        }
+      }
+      return out;
+    } };
+    const { photo: healed, works } = await playHand(beforeCable, read, fillVert);
+    expect(works).toHaveLength(1);
+    expect(works[0]!.report.done).toBe(true);
+    expect(healed.data[(114 * W + 160) * 4]!).toBeGreaterThan(base.data[(114 * W + 160) * 4]! - 10);
+    expect(lookAgain(beforeCable, healed, read.strokes[0]!, works[0]!)).toEqual([]);
+  });
 });
