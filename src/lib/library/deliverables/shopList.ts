@@ -133,15 +133,26 @@ export function pictureAddressStart(text: string): { readonly start: string; rea
   return { start: address.slice(0, cut), file: file || null };
 }
 
-/** In the order a shop shows them: by the position the list gave, then as the project has them. */
-const inOrder = (photos: readonly ShopListPhoto[]) =>
-  [...photos].sort((a, b) => (a.imagePosition ?? Number.MAX_SAFE_INTEGER) - (b.imagePosition ?? Number.MAX_SAFE_INTEGER));
+/** `mug-3` as the third photo of `mug`: how photos are named after a product's handle or code. */
+function numberedName(title: string): { readonly of: string; readonly number: number } | null {
+  const found = /^(.*[^\s._-])[\s._-]+(\d{1,3})$/u.exec(pictureName(title));
+  return found ? { of: found[1]!, number: Number(found[2]) } : null;
+}
+
+/** In the order a shop shows them: by the position the list gave, then by the number in the name, then as the project has them. */
+function inOrder(photos: readonly ShopListPhoto[]): ShopListPhoto[] {
+  const place = (photo: ShopListPhoto) => photo.imagePosition ?? numberedName(photo.title)?.number ?? Number.MAX_SAFE_INTEGER;
+  return [...photos].sort((a, b) => place(a) - place(b));
+}
 
 export function shopListFromPhotos(photos: readonly ShopListPhoto[], options: ShopListOptions): ShopList {
+  // The handles that matched photos carry, so `mug-3` joins `mug` here as it does with the shop's own list.
+  const handles = new Set(photos.map(photo => same(photo.handle)).filter(Boolean));
   const groups = new Map<string, ShopListPhoto[]>();
   const unplaced: ShopList['unplaced'][number][] = [];
   for (const photo of photos) {
-    const key = same(photo.handle);
+    const of = numberedName(photo.title)?.of ?? '';
+    const key = same(photo.handle) || (handles.has(of) ? of : '');
     if (key === '') unplaced.push({ photo, why: 'no-product' });
     else groups.set(key, [...groups.get(key) ?? [], photo]);
   }
@@ -149,8 +160,9 @@ export function shopListFromPhotos(photos: readonly ShopListPhoto[], options: Sh
   const header = ['Handle', 'Title', 'Image Src', 'Image Position', ...(titleAsAltText ? ['Image Alt Text'] : []), ...(addressStart === null ? [FILE_COLUMN] : [])];
   const rows = [...groups.values()].flatMap(group => {
     const title = group.find(photo => photo.productTitle)?.productTitle ?? '';
+    const handle = group.find(photo => photo.handle)!.handle!;
     return inOrder(group).map((photo, index) => [
-      group[0]!.handle!, index === 0 ? title : '', addressStart === null ? '' : addressStart + encodeURIComponent(photo.file), (index + 1).toString(),
+      handle, index === 0 ? title : '', addressStart === null ? '' : addressStart + encodeURIComponent(photo.file), (index + 1).toString(),
       ...(titleAsAltText ? [title] : []), ...(addressStart === null ? [photo.file] : []),
     ]);
   });
@@ -198,7 +210,9 @@ export function shopListFromTable(table: ShopTable, photos: readonly ShopListPho
   const byPicture = only(product => product.rows.map(row => pictureName(cell(row, image))));
   const unplaced: ShopList['unplaced'][number][] = [];
   for (const photo of photos) {
-    const product = byHandle.get(same(photo.handle)) ?? bySku.get(same(photo.sku)) ?? byPicture.get(pictureName(photo.title));
+    const name = pictureName(photo.title), of = numberedName(photo.title)?.of ?? name;
+    const product = byHandle.get(same(photo.handle)) ?? bySku.get(same(photo.sku)) ?? byPicture.get(name)
+      ?? byHandle.get(name) ?? bySku.get(name) ?? byHandle.get(of) ?? bySku.get(of);
     if (product) product.photos.push(photo);
     else unplaced.push({ photo, why: 'not-in-list' });
   }

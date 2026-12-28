@@ -5,7 +5,7 @@ const pictures = (count: number) => countNoun(count, 'picture');
 
 export const SHOP_LIST_COPY = {
   open: 'Shop List…',
-  title: 'Shop list',
+  title: 'Shop List',
   subtitle: (name: string, count: number) => `${name} · ${pictures(count)}`,
   intro: 'Makes a product list (CSV) in the form Shopify imports, with the pictures of this export. It is saved on this device; nothing is sent.',
   list: {
@@ -38,7 +38,7 @@ export const SHOP_LIST_COPY = {
   split: (replaced: number, added: number) => `${replaced.toLocaleString('en-US')} replaced, ${added.toLocaleString('en-US')} added`,
   leftOut: (count: number) => `${countNoun(count, 'photo')} not in the list`,
   why: {
-    'no-product': 'No product handle. Choose your shop’s list above, or match the photo to a product list first.',
+    'no-product': 'Not matched to a product yet',
     'not-in-list': 'No product in your list fits it',
     gone: 'No longer in this project',
   },

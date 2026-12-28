@@ -58,6 +58,14 @@ describe('from the shop’s own list', () => {
     expect(named.rows[0]!.slice(table.header.length)).toEqual(['becher-1.jpg neu.jpg', 'becher-1.jpg neu.jpg']);
   });
 
+  it('knows a product by its handle or code and a number in the photo’s name, and by nothing looser', () => {
+    const named = shopListFromTable(table, [photo('Vase-10.jpg'), photo('vase-2'), photo('V-1_3'), photo('vasen-1'), photo('vase rot')], AT);
+    expect(read(named.csv).rows.filter(row => row[0] === 'vase').map(row => row[at(table, 'Image Src')]!.split('/').pop())).toEqual([
+      'vase-2%20neu.jpg', 'V-1_3%20neu.jpg', 'Vase-10.jpg%20neu.jpg',
+    ]);
+    expect(named.unplaced.map(entry => entry.photo.title)).toEqual(['vasen-1', 'vase rot']);
+  });
+
   it('gives a variant its own photo only when the photos tell variants apart', () => {
     const plain = read('Handle,Variant SKU,Image Src,Variant Image\nhut,H-1,,\nhut,H-2,,\n');
     const variants = (photos: ShopListPhoto[]) => read(shopListFromTable(plain, photos, AT).csv).rows.map(row => row[3]);
@@ -74,10 +82,10 @@ it('refuses a list it would have to guess at', () => {
 });
 
 it('without a list writes only what is known, and names a photo without a product', () => {
-  const list = shopListFromPhotos([photo('b', { handle: 'mug', productTitle: 'Mug, "blue"', imagePosition: 3 }), photo('a', { handle: 'mug', imagePosition: 1 }), photo('c')], AT);
+  const list = shopListFromPhotos([photo('b', { handle: 'mug', productTitle: 'Mug, "blue"', imagePosition: 3 }), photo('a', { handle: 'mug', imagePosition: 1 }), photo('c'), photo('Mug-4')], AT);
   const out = read(list.csv);
   expect(out.header).toEqual(['Handle', 'Title', 'Image Src', 'Image Position']);
-  expect(out.rows).toEqual([['mug', 'Mug, "blue"', 'https://shop.example/files/a%20neu.jpg', '1'], ['mug', '', 'https://shop.example/files/b%20neu.jpg', '2']]);
+  expect(out.rows).toEqual([['mug', 'Mug, "blue"', 'https://shop.example/files/a%20neu.jpg', '1'], ['mug', '', 'https://shop.example/files/b%20neu.jpg', '2'], ['mug', '', 'https://shop.example/files/Mug-4%20neu.jpg', '3']]);
   expect(list.unplaced.map(entry => entry.photo.title)).toEqual(['c']);
 });
 
