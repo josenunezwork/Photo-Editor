@@ -1,3 +1,4 @@
+import { withChecks } from '@/lib/hand/lookAgain';
 import { playHand, type HandPorts } from '@/lib/hand/play';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
@@ -42,10 +43,11 @@ scope.onmessage = async ({ data }) => {
   }
   const { req } = data;
   try {
-    const { works } = await playHand(data.photo, data.plan, portsFor(req, data.isLarge), {
+    const played = await playHand(data.photo, data.plan, portsFor(req, data.isLarge), {
       things: data.things,
       onStroke: (_, index) => scope.postMessage({ kind: 'stroke', req, index }),
     });
+    const works = withChecks(data.photo, played, data.plan.strokes);
     scope.postMessage({ kind: 'played', req, works }, ownBuffers(...works.map((w) => w.patch?.data)));
   } catch { scope.postMessage({ kind: 'failed', req }); }
 };

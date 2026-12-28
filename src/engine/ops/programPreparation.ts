@@ -18,13 +18,13 @@ import {
 } from '@/engine/shaders/ops/edgeSafeDetail';
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
-import { smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma } from './smoothSkin';
+import { smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma, usesBloodIndex } from './smoothSkin';
 import {
   areaBlocksFragmentShader, areaBlurFragmentShader, areaLevelsFragmentShader, areaLuminanceFragmentShader,
 } from '@/engine/shaders/ops/areaLightness';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import {
-  smoothSkinCoefficientsFragmentShader, smoothSkinFragmentShader, smoothSkinPackFragmentShader, smoothSkinToneJoinFragmentShader, smoothSkinTonePackFragmentShader,
+  smoothSkinBloodFragmentShader, smoothSkinBloodJoinFragmentShader, smoothSkinBloodPackFragmentShader, smoothSkinCoefficientsFragmentShader, smoothSkinFragmentShader, smoothSkinPackFragmentShader, smoothSkinToneJoinFragmentShader, smoothSkinTonePackFragmentShader,
 } from '@/engine/shaders/ops/smoothSkin';
 
 export interface ProgramRecipe { key: string; fragment: string }
@@ -115,8 +115,10 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
         recipe('edge-safe-guide-coefficients', edgeSafeGuideCoefficientsFragmentShader), recipe('edge-safe-detail', edgeSafeDetailFragmentShader)]
       : [...gaussian(Math.max(1, n('radius', 40))), recipe('clarity', blur.clarityFragmentShader)];
     case 'smooth-skin': return [recipe('smooth-skin-pack', smoothSkinPackFragmentShader), ...gaussian(smoothSkinSpotSigma(node)), ...gaussian(smoothSkinFineSigma(node)),
-      recipe('smooth-skin-coefficients', smoothSkinCoefficientsFragmentShader), recipe('smooth-skin', smoothSkinFragmentShader),
-      ...node.area ? [recipe('smooth-skin-tone-pack', smoothSkinTonePackFragmentShader), ...gaussian(smoothSkinToneSigma(node)), recipe('smooth-skin-tone-join', smoothSkinToneJoinFragmentShader)] : []];
+      recipe('smooth-skin-coefficients', smoothSkinCoefficientsFragmentShader), node.area && usesBloodIndex(node) ? recipe('smooth-skin-blood', smoothSkinBloodFragmentShader) : recipe('smooth-skin', smoothSkinFragmentShader),
+      ...!node.area ? [] : usesBloodIndex(node)
+        ? [recipe('smooth-skin-blood-pack', smoothSkinBloodPackFragmentShader), ...gaussian(smoothSkinToneSigma(node)), recipe('smooth-skin-blood-join', smoothSkinBloodJoinFragmentShader)]
+        : [recipe('smooth-skin-tone-pack', smoothSkinTonePackFragmentShader), ...gaussian(smoothSkinToneSigma(node)), recipe('smooth-skin-tone-join', smoothSkinToneJoinFragmentShader)]];
     case 'glow': return [recipe('bright-pass', stylize.brightPassFragmentShader), ...gaussian(n('radius', 8)), recipe('glow-composite', composite.glowCompositeFragmentShader)];
     case 'high-pass': return [...gaussian(Math.max(0.5, n('radius', 10))), recipe('high-pass', blur.highPassFragmentShader)];
     case 'tilt-shift': return n('blur', 14) < 0.5 ? [] : [...gaussian(n('blur', 14)), recipe('tilt-shift', blur.tiltShiftCompositeFragmentShader)];

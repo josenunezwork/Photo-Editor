@@ -12,7 +12,7 @@ import {
 } from '@/model/AdjustmentNode';
 import { adjustmentAreaKey } from '@/model/AdjustmentArea';
 import { createId } from '@/model/Layer';
-import { SMOOTH_SKIN_DEFAULTS } from './smoothSkin';
+import { BLOOD_INDEX_PARAM, SMOOTH_SKIN_DEFAULTS } from './smoothSkin';
 import { isRecord } from '@/lib/guards';
 
 export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize' | 'Distort';
@@ -794,6 +794,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Smooth Skin',
     category: 'Blur',
     findsItsArea: true,
+    versionedParams: { [BLOOD_INDEX_PARAM]: 1 },
     params: [
       { name: 'amount', label: 'Smoothing', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: SMOOTH_SKIN_DEFAULTS.amount },
       { name: 'spotSize', label: 'Spot size', kind: 'slider', min: 2, max: 200, step: 1, suffix: ' px', defaultValue: SMOOTH_SKIN_DEFAULTS.spotSize },

@@ -18,6 +18,8 @@ const plainSide = (side: string): string => ({ upper: 'top', lower: 'bottom', mi
 const SHARES: Readonly<Record<string, number>> = { half: 1 / 2, third: 1 / 3, quarter: 1 / 4 };
 const PART = new RegExp(`\\b(?:the )?(${SIDE})(?:[- ]hand|most)? (half|third|quarter)(?: of (?:the |my |this )?(?:photo|picture|image|photograph|pic|frame))?\\b`, 'u');
 const CORNER = /\b(?:the )?(?:very )?(?:(top|upper|bottom|lower)[- ]+(?:hand )?(left|right)|(left|right)[- ](?:hand )?(top|upper|bottom|lower)|(?:down|up) (?:in |at )?the (left|right))(?:[- ]hand)?(?: (?:corner|part|side|edge))?\b/u;
+/** Two photos side by side: "the bottom of the left photo" lies in that half, not in the middle between them. */
+const END_OF_HALF = /\b(?:the )?(?:very )?(top|upper|bottom|lower)(?: (?:edge|part|side))? of the (left|right)(?:[- ]hand)? (?:photo|picture|image|one|half|side|part)\b/u;
 const MIDDLE_OF = /\b(?:the )?(?:middle|center|centre) (?:of|at) the (top|upper|bottom|lower|left|right)(?: (?:edge|side|border|part))?\b|\b(?:the )?(top|upper|bottom|lower) (?:middle|center|centre)\b/u;
 const TOWARD = new RegExp(`\\b(?:(?:right |down |up |somewhere )?(?:in|at|on|to|into|across|along|near|by|over|under|from) )(?:the )?(?:very |far )?(${SIDE})(?: (?:edge|side|border|part))?\\b(?! (?:corner|of (?:my|her|his)|(?:eye|arm|hand|leg)))|\\b(?:the )?(?:far )?(top|upper|bottom|lower|left|right|middle) (?:edge|side|part|area)\\b`, 'u');
 
@@ -26,6 +28,11 @@ const along = (side: string, share: number, ends: readonly [string, string]): re
 
 /** The first place a sentence names; null when it names none. */
 export function readPlace(text: string): Place | null {
+  const half = END_OF_HALF.exec(text);
+  if (half) {
+    const down = plainSide(half[1]!), [x, w] = along(half[2]!, 1 / 2, ['left', 'right']), [y, h] = along(down, 1 / 3, ['top', 'bottom']);
+    return { name: `${down} ${half[2]!}`, said: half[0], box: { x, y, w, h }, anchor: spot(half[2]!, down), isPart: true };
+  }
   const part = PART.exec(text);
   if (part) {
     const side = plainSide(part[1]!), share = SHARES[part[2]!]!;

@@ -1,0 +1,1939 @@
+The way real people ask for a change to their photo. From the dataset RealEdit, public forum requests: only frames that at least three people used, and words and pairs that at least five used; no original sentence. {thing} and the like are gaps, filled from lists of our own. The number: how many people.
+# editor.edit.change-words-in-photo
+7 change the word
+6 change {words}
+6 same font
+5 change the text
+4 change the {number}
+4 change this {thing}
+4 change {words} to {words}
+4 replace the {words}
+4 replace {words}
+4 {words} instead of {words}
+3 change the word {thing}
+3 change the word {words} to {words}
+3 change the words
+3 change the {words}
+3 make this say
+3 replace {words} with {words}
+3 say {thing} instead
+3 say {words} instead of {words}
+20 = to {words}
+13 = {words} to
+9 = with {words}
+7 = {words} with
+6 = change {words}
+6 = same font
+# editor.edit.content-aware-fill
+429 remove the {thing}
+232 remove the {person}
+122 please remove
+88 {person} in the background
+79 edit out
+53 remove all
+52 possible to remove
+52 remove the text
+51 remove the {color} {thing}
+45 remove the {person} in the background
+42 remove the {thing} from this
+42 {person} out
+37 is it possible to remove
+37 two {person}
+36 please remove the {thing}
+36 {person} behind
+34 out the {person}
+33 text from this
+33 {thing} from this photo
+32 remove the two
+32 remove {thing}
+28 behind me
+28 remove the {thing} and {thing}
+28 {person} on the left
+27 out of this photo
+27 take out
+26 {thing} from this picture
+25 remove my {thing}
+25 {thing} out of this
+24 edit out the {thing}
+22 out of this picture
+20 out of the picture
+20 please remove the {person}
+20 remove the two {person}
+19 edit out the {person}
+19 out of the photo
+18 bottom left
+18 bottom right
+18 remove the {words}
+18 remove {person}
+18 {person} in the back
+18 {person} out of this
+17 remove the text from this
+17 remove the {thing} in the background
+16 remove the {person} from this
+16 {person} from this photo
+15 my hand
+15 remove this
+15 snapchat {thing}
+15 {person} from the background
+15 {thing} removed
+14 edit the {person}
+14 possible to remove the {thing}
+14 remove the {number}
+14 remove the {person} behind
+14 remove the {thing} from this picture
+14 {person} behind me
+14 {person} standing
+14 {thing} in the back
+13 able to remove
+13 all the text
+13 behind us
+13 help me remove
+13 remove my {person}
+13 remove the {thing} {person}
+13 text {thing}
+13 the {thing} out
+13 {thing} from the background
+12 left corner
+12 remove the {person} on the left
+12 {person} from this picture
+11 is it possible to remove the {thing}
+11 possible to remove the {person}
+11 remove all text
+11 remove all the text
+11 remove the glare
+11 remove the hand
+11 remove the reflection
+11 removed from this
+11 right corner
+11 shop out
+11 text from this image
+11 {color} {thing} in the background
+11 {person} in the middle
+11 {thing} from the picture
+11 {thing} out of the photo
+10 my dog's
+10 out of the background
+10 please remove all
+10 remove the {person} in {color}
+10 remove the {thing} behind
+10 remove the {thing} logo
+10 take out the {thing}
+10 this wallpaper
+10 {person} in the background of this
+10 {thing} from behind
+9 all the {person}
+9 behind my {thing}
+9 edit the {thing}
+9 other {person}
+9 out the {thing} and {thing}
+9 please remove the {color}
+9 remove all the {thing}
+9 remove it
+9 remove the snapchat
+9 remove the words
+9 remove the {number} {person}
+9 remove the {person} in the {color}
+9 remove the {person} {thing}
+9 {thing} in the bottom
+9 {thing} remove the {thing}
+9 {words} text
+8 anyone able to remove
+8 lens {thing}
+8 please help me remove
+8 remove text
+8 remove the two {thing}
+8 remove the {person} from this photo
+8 remove the {thing} from the background
+8 remove the {thing} in the back
+8 this poster
+8 top left corner
+8 two {person} in the background
+8 {person} in the background of this photo
+8 {person} out of this photo
+8 {thing} from the photo
+8 {thing} out of this photo
+7 able to remove the {thing}
+7 i'd really appreciate it
+7 is it possible to remove the {person}
+7 love this picture
+7 maybe the {thing}
+7 my arm
+7 out the {person} in the background
+7 photoshop the {person}
+7 please remove the {color} {thing}
+7 remove my hand
+7 remove that
+7 remove the light
+7 remove the {person} in the background of this
+7 remove the {place}
+7 remove the {thing} from my {thing}
+7 snapchat text
+7 take the {person}
+7 would it be possible to remove
+7 {person} out of the background
+7 {thing} at the bottom
+7 {thing} from the image
+7 {thing} from this image
+7 {thing} out of the picture
+7 {thing} reflection
+6 could remove
+6 edit the {person} out
+6 edit the {thing} out
+6 hand and {thing}
+6 is anyone able to remove
+6 left out
+6 next to the {thing}
+6 off this
+6 please edit out
+6 remove all the {person}
+6 remove the arm
+6 remove the finger
+6 remove the logo
+6 remove the tag
+6 remove the three
+6 remove the {person} behind me
+6 remove the {person} from the background
+6 remove the {person} in the middle
+6 remove the {thing} and the {thing}
+6 remove the {thing} from behind
+6 remove the {thing} from my {person}'s
+6 remove the {thing} in this
+6 remove the {thing} on the right
+6 remove this {thing}
+6 text and {thing}
+6 the {thing} out of this
+6 this as a wallpaper
+6 {person} behind the {thing}
+6 {thing} from the bottom
+6 {thing} from this pic
+6 {thing} in the bottom left
+6 {thing} on the ground
+6 {thing} on the right side
+6 {thing} shadow
+5 anyone able to remove the {thing}
+5 away the {thing}
+5 back left
+5 dog's {thing}
+5 edit out the {color}
+5 edit out the {person} in the background
+5 erase the {thing}
+5 great picture
+5 help to remove
+5 left of this
+5 like to frame
+5 loves this
+5 my reflection
+5 out the two
+5 photoshop out
+5 please remove all text
+5 possible to get
+5 remove the light {thing}
+5 remove the snapchat {thing}
+5 remove the text from this image
+5 remove the text {thing}
+5 remove the two {person} in the background
+5 remove the {person} from this picture
+5 remove the {person} in the background of this photo
+5 remove the {person} in this
+5 remove the {person} standing
+5 remove the {thing} on the ground
+5 remove the {thing} on the left
+5 removed from this picture
+5 shop out the {thing}
+5 take out the {person}
+5 take the {person} out
+5 take the {thing} out
+5 text in this
+5 {color} {thing} out
+5 {person} in the background out
+5 {person} out of this picture
+5 {person} to the right
+5 {thing} and other
+5 {thing} arm
+5 {thing} behind my {person}
+5 {thing} from the top
+5 {thing} from this photo of my {thing}
+5 {thing} out of this picture
+5 {thing} removed from this
+5 {thing} someone please remove
+4 arm from this photo
+4 arm out
+4 arm {thing}
+4 could please remove
+4 edit out the {color} {thing}
+4 edit out the {thing} and {thing}
+4 everyone else
+4 except the {person}
+4 fill it
+4 front of this
+4 get rid of all
+4 get rid of the text
+4 get rid of the {person}
+4 get rid of {thing}
+4 get the {person}
+4 hand side
+4 leave only
+4 like the {thing} removed
+4 middle of this
+4 my dog's {thing}
+4 my glasses
+4 one remove
+4 out the {words}
+4 please remove the {person} {thing}
+4 possible to get rid
+4 possible to remove the two
+4 possible to remove the {person} in the background
+4 possible to remove the {thing} from this
+4 pretty please
+4 print and frame
+4 reflection out
+4 remove all text from this
+4 remove me
+4 remove my {person}'s
+4 remove my {thing} {person}
+4 remove the piece
+4 remove the word
+4 remove the writing
+4 remove the {number} {thing}
+4 remove the {person} and {thing}
+4 remove the {person} behind the {thing}
+4 remove the {person} in the {color} suit
+4 remove the {person} on the right
+4 remove the {person} that
+4 remove the {thing} from this image
+4 remove the {thing} head
+4 remove the {thing} of {thing}
+4 remove the {thing} that
+4 remove the {thing} the {thing}
+4 remove the {thing} {place}
+4 remove this {color}
+4 shadow from this
+4 side of this
+4 text from this poster
+4 text out
+4 the {person} out of this
+4 this {thing} cover
+4 three {person}
+4 top right corner
+4 use this as a wallpaper
+4 use this photo
+4 {color} {thing} behind
+4 {color} {thing} from this photo
+4 {color} {thing} on the left
+4 {person} and {thing} in the background
+4 {person} behind me out
+4 {person} from behind
+4 {person} in background
+4 {person} in this photo
+4 {person} on the far
+4 {person} on the left out
+4 {person} out of the photo
+4 {person} walking
+4 {thing} behind my {thing}
+4 {thing} from in front
+4 {thing} logos
+4 {thing} remove the {person}
+4 {thing} some please remove
+4 {thing} someone edit
+4 {thing} the text
+4 {thing} {person} in the background
+3 above my {thing}
+3 background is {thing}
+3 background {person}
+3 behind me and my {person}
+3 behind this {thing}
+3 blonde {person}
+3 bottom corner
+3 delete the {person}
+3 didn't work
+3 edit away
+3 edit out the two {person}
+3 edit the {person} in the back
+3 edit the {thing} out of this
+3 editing the {person}
+3 everyone {thing}
+3 far right
+3 front of it
+3 front of me
+3 front of my dog's
+3 front of this {thing}
+3 good picture
+3 grass in front
+3 hand out of this
+3 help me remove the {person}
+3 help me remove the {thing}
+3 help remove the {person}
+3 help removing the {thing}
+3 help take
+3 help with removing
+3 hoping to use
+3 i love this picture
+3 i took of my {person}
+3 is anyone able to remove the {thing}
+3 is it possible to remove the {person} in the background
+3 is it possible to remove the {thing} from this
+3 lead from this
+3 left and the {person}
+3 legs {thing}
+3 like the photo
+3 logo from the bottom
+3 looking for someone to remove
+3 match the rest
+3 me and the {thing}
+3 me from this
+3 much better
+3 my lovely
+3 my {thing} in this picture
+3 other side
+3 out the {color} and {color}
+3 out the {person} behind
+3 out the {person} in the back
+3 out the {thing} and {person}
+3 paper {thing}
+3 pic of me and my {person}
+3 picture out
+3 please edit out the {thing}
+3 please photoshop out
+3 please remove the glare
+3 please remove the {person} in {color}
+3 please remove the {thing} from this
+3 please remove the {thing} in the background
+3 please remove {person}
+3 possible to remove the {color}
+3 random {person}
+3 reflection from this
+3 reflection in the {thing}
+3 remove all text from this image
+3 remove everyone
+3 remove him
+3 remove my {person} from the background
+3 remove my {person} from this
+3 remove that {thing}
+3 remove the beer
+3 remove the big
+3 remove the glare from the {thing}
+3 remove the lens {thing}
+3 remove the little
+3 remove the paper
+3 remove the reflection of the {person}
+3 remove the shadow
+3 remove the snapchat text
+3 remove the three {person}
+3 remove the {color} line
+3 remove the {color} lines
+3 remove the {color} text
+3 remove the {color} {color}
+3 remove the {color} {thing} and the {thing}
+3 remove the {color} {thing} from this photo
+3 remove the {color} {thing} in the background
+3 remove the {color} {thing} in this
+3 remove the {person} in the back
+3 remove the {person} in the water
+3 remove the {person} in the {thing}
+3 remove the {person} on the back
+3 remove the {person} on the {thing}
+3 remove the {person} out of this
+3 remove the {person} to the right
+3 remove the {place} {thing}
+3 remove the {thing} and {color}
+3 remove the {thing} behind me
+3 remove the {thing} from in front
+3 remove the {thing} from my {person}'s hand
+3 remove the {thing} from the image
+3 remove the {thing} from the picture
+3 remove the {thing} from this photo of my {thing}
+3 remove the {thing} from this pic
+3 remove the {thing} from this {thing}
+3 remove the {thing} in front
+3 remove the {thing} in this picture
+3 remove the {thing} line
+3 remove the {thing} of light
+3 remove the {thing} reflection
+3 remove the {thing} text
+3 remove the {thing} {person} in the background
+3 remove the {words} text
+3 remove this {color} {thing}
+3 remove {person} in {color}
+3 remove {thing} and {thing}
+3 remove {thing} from this
+3 removed from this {thing}
+3 removing the {person}
+3 rest of the {thing}
+3 shop out the {person}
+3 shop the {thing} out
+3 side of the photo
+3 side of the picture
+3 side of this picture
+3 take away the {thing}
+3 taking the picture
+3 text and the {thing}
+3 text from {thing}
+3 text on the {thing}
+3 text removed
+3 text {place}
+3 the {color} {thing} out
+3 the {thing} out of this photo
+3 this cover
+3 this image so i {thing}
+3 this image without
+3 this movie poster
+3 this picture i took
+3 this {thing} shot
+3 top of my head
+3 two {person} from the background
+3 two {person} standing
+3 walking {thing}
+3 when i {thing}
+3 without the text
+3 would love to have this
+3 {color} tag
+3 {color} {thing} from the image
+3 {color} {thing} in the bottom
+3 {person} behind us
+3 {person} except
+3 {person} from the background of this
+3 {person} from this image
+3 {person} in front
+3 {person} in the back out
+3 {person} in the background {thing}
+3 {person} loves this
+3 {person} on the left side
+3 {person} please remove
+3 {person} to the left
+3 {person} with the {color} {thing} in the background
+3 {thing} and keep
+3 {thing} and other {thing}
+3 {thing} and remove
+3 {thing} and {thing} out
+3 {thing} at the top
+3 {thing} from behind my {person}
+3 {thing} from picture
+3 {thing} from the bottom left
+3 {thing} in front of this
+3 {thing} in the bottom left corner
+3 {thing} in the corner
+3 {thing} in the upper right
+3 {thing} light from this
+3 {thing} link {thing}
+3 {thing} logo from this
+3 {thing} next to the {thing}
+3 {thing} on right
+3 {thing} on the floor
+3 {thing} on the left side
+3 {thing} out of this {thing}
+3 {thing} removed from this picture
+3 {thing} someone please remove the {person}
+3 {thing} that's {thing}
+3 {thing} the {thing} behind
+3 {thing} you remove
+3 {thing} {person} behind
+3 {thing} {person} out
+3 {words} out
+1322 = remove
+1068 = remove the
+155 = text
+146 = out of
+141 = out the
+122 = please remove
+99 = to remove
+91 = the text
+79 = edit out
+63 = leash
+63 = remove my
+56 = the two
+53 = remove all
+50 = text from
+48 = removed
+42 = reflection
+40 = corner
+38 = the leash
+33 = arm
+31 = in front
+28 = behind me
+27 = take out
+25 = bag
+24 = behind my
+24 = pole
+24 = the reflection
+23 = snapchat
+23 = text and
+21 = could remove
+21 = fence
+21 = from behind
+20 = leash from
+19 = removed from
+19 = the snapchat
+18 = bottom left
+18 = bottom right
+18 = leash and
+18 = standing
+17 = be removed
+17 = harness
+17 = top left
+16 = the glare
+15 = my hand
+15 = photoshop the
+15 = remove this
+15 = the hand
+14 = tag
+14 = the foreground
+13 = behind us
+13 = help remove
+13 = me remove
+13 = trash
+12 = erase
+12 = left corner
+12 = lens
+12 = logo from
+12 = rope
+12 = the pole
+11 = all text
+11 = finger
+11 = lead
+11 = right corner
+11 = shop out
+11 = the arm
+11 = the fence
+10 = collar
+10 = erase the
+10 = glare from
+10 = hand from
+10 = my dog's
+10 = the table
+10 = the tree
+10 = this wallpaper
+10 = top right
+10 = under the
+9 = bag from
+9 = cars
+9 = empty
+9 = remove it
+9 = sign from
+9 = the corner
+9 = the ground
+9 = the three
+9 = {words} text
+8 = chairs
+8 = disappear
+8 = flare
+8 = help removing
+8 = maybe the
+8 = reflections
+8 = remove text
+8 = ruining
+8 = text on
+8 = the 3
+8 = the bag
+8 = the lens
+8 = the rope
+8 = the street
+8 = the tag
+8 = the trash
+8 = this poster
+8 = towel
+8 = trash can
+7 = and harness
+7 = and other
+7 = and text
+7 = away the
+7 = bubble
+7 = bubbles
+7 = caption
+7 = car in
+7 = gentleman
+7 = light from
+7 = my arm
+7 = plastic
+7 = reflection in
+7 = remove that
+7 = shop the
+7 = sign and
+7 = signs
+7 = snapchat text
+7 = someone remove
+7 = speech
+7 = the finger
+7 = the writing
+6 = above my
+6 = and fill
+6 = by removing
+6 = dot
+6 = hud
+6 = in background
+6 = left out
+6 = me from
+6 = off this
+6 = our wedding
+6 = reflection from
+6 = reflection of
+6 = reflection on
+6 = right in
+6 = ruins
+6 = shadow from
+6 = standing in
+6 = tape
+6 = texts
+6 = the gentleman
+6 = the harness
+6 = the lead
+6 = the phone
+6 = the stuff
+5 = and leash
+5 = anyone remove
+5 = arm from
+5 = back left
+5 = blocking
+5 = branch
+5 = construction
+5 = cup
+5 = edited
+5 = grass in
+5 = great picture
+5 = harness from
+5 = her out
+5 = in yellow
+5 = it'd be
+5 = just leave
+5 = just me
+5 = leash out
+5 = loves this
+5 = my reflection
+5 = our first
+5 = photobombing
+5 = photoshop out
+5 = pole and
+5 = remove her
+5 = right hand
+5 = shot of
+5 = stuff on
+5 = text box
+5 = the beer
+5 = the blonde
+5 = the building
+5 = the cars
+5 = the plastic
+5 = the truck
+5 = the tv
+5 = this comic
+5 = thumb
+5 = tube
+5 = you remove
+# editor.edit.move-a-thing
+5 move the {thing}
+3 closer together
+3 move my {person}
+3 {thing} closer
+12 = closer
+9 = closer to
+6 = move the
+5 = move my
+# editor.filter.background-blur
+6 blur the background
+6 = blur the
+# editor.filter.find-cables-and-wires
+10 remove the power
+9 power lines
+6 power line
+6 remove the power lines
+4 remove the power line
+16 = power
+14 = the power
+9 = power lines
+6 = power line
+# editor.filter.sharpen
+13 less blurry
+8 sharpen this
+3 able to make this image
+31 = blurry
+13 = less blurry
+8 = sharpen this
+7 = sharper
+6 = the blur
+5 = sharper and
+5 = to sharpen
+5 = unblur
+# editor.filter.touch-up-portrait
+4 my double chin
+4 under my eyes
+3 face look
+3 my mouth
+3 remove my double chin
+9 = teeth
+# editor.image.auto-levels
+7 make it look better
+6 quality of this
+4 improve the quality of this
+4 quality of this picture
+3 any better
+3 improve the quality of this picture
+3 photo better
+3 up this picture of my {person}
+3 {thing} improve
+# editor.image.auto-white-balance
+3 fix the colors
+# editor.image.canvas-size
+4 extend the background
+3 extend the top
+20 = extend
+16 = extend the
+# editor.image.color-old-photo
+26 colorize this
+13 colorize this photo
+4 color to this
+4 colorize this photo of my {person}
+4 colorize this picture
+3 colorize this picture of my {person}
+3 colour this
+3 could colorize this
+3 looking for someone to colorize
+36 = colorize
+26 = colorize this
+6 = colourise
+6 = could colorize
+5 = colourise this
+5 = to colorize
+# editor.image.denoise-non-local-means
+6 less grainy
+9 = grainy
+6 = less grainy
+# editor.image.image-size
+12 resize this
+7 higher resolution
+5 galaxy {thing}
+5 increase the resolution
+5 resolution of this
+4 image higher
+4 increase the resolution of this
+4 {number} resolution
+3 higher {thing}
+3 make this into a wallpaper
+3 make this into {number}
+3 make this {number}
+3 resize this image
+3 this image higher
+3 {thing} edge
+19 = resize
+12 = resize this
+10 = increase
+9 = increase the
+8 = a higher
+8 = to fit
+7 = higher resolution
+7 = resolution of
+5 = 1920x1080 wallpaper
+5 = phone background
+# editor.image.restore-old-photo
+130 restore this
+56 restore this photo
+33 this old
+31 help restore
+31 old photo
+31 restore it
+29 restore this picture
+24 only photo
+23 restore this photo of my {person}
+20 help restore this
+19 restoring this
+16 this old photo
+15 picture of my great
+15 restore this picture of my {person}
+14 help restoring
+13 old photo of my {person}
+13 old picture
+12 help restore this photo
+12 picture of my great {person}
+10 help me restore
+10 one of the few
+10 photo my {person}
+10 {person} when
+10 {thing} damaged
+9 help me restore this
+9 my {person} when
+9 this restored
+8 able to restore
+8 photos of my {person}
+8 please restore
+8 repair this
+8 restore this old
+8 restoring this picture
+8 up this old
+7 like to surprise
+7 only photo my {person}
+7 this is the only photo
+7 this old photo of my {person}
+7 this picture of my great
+6 around {number}
+6 get it restored
+6 help restoring this
+6 old picture of my {person}
+6 only photo of my {person}
+6 photo of my {person} and {person}
+6 picture my {person}
+6 picture restored
+6 restore this image
+6 restore this pic
+6 see it restored
+6 sun damaged
+6 this old picture
+6 {person} and great {person}
+6 {person} together
+5 a picture
+5 able to restore this
+5 colorize it
+5 could restore
+5 damaged photo
+5 damaged {thing}
+5 help restore it
+5 help restore this photo of my {person}
+5 my great grandad
+5 my {person} during
+5 one of the few photos
+5 only picture my {person}
+5 only {thing} photo
+5 photo from {number}
+5 restoration {thing}
+5 restoring {thing}
+5 scan it
+5 this picture of my great {person}
+5 this picture restored
+5 water damage
+5 {thing} be restored
+5 {thing} restore
+5 {thing} years
+4 any hope
+4 appreciate if someone could restore
+4 clean up this old
+4 clean up this photo of my {person}
+4 damage {thing}
+4 during wwii
+4 few pictures
+4 found this picture
+4 get this restored
+4 great great great
+4 help in restoring
+4 help with this
+4 it would mean so much
+4 like to surprise him
+4 love to be able
+4 love to get it restored
+4 love to give it
+4 my {person} found
+4 only one
+4 only photos
+4 restoration and {thing}
+4 restore this old photo
+4 restore this photo of my great
+4 restore this photograph
+4 restore this pic of my {person}
+4 restore {thing}
+4 restored version
+4 restoring it
+4 restoring this photo
+4 restoring this picture of my {person}
+4 this old picture of my {person}
+4 up this old photo of my {person}
+4 {person} and her siblings
+4 {person} only
+4 {thing} repair
+3 a picture of my {person}
+3 almost {number} years
+3 and i'd love
+3 any hope for this
+3 any restoration
+3 any {thing} would be greatly appreciated
+3 appreciate if someone could restore it
+3 back to life
+3 back together
+3 bad shape
+3 birthday photo
+3 could restore this
+3 damaged photo of my {person}
+3 done with this
+3 during the {thing}
+3 far gone
+3 found an old
+3 found this old photo
+3 found this picture of my {person}
+3 gift to my {person}
+3 great great great {person}
+3 help bring
+3 help clean up this
+3 help me restore this photo
+3 help me restore this picture of my {person}
+3 help restore this picture
+3 help restoring this picture
+3 help to restore
+3 i never
+3 i would like to give
+3 i would like to surprise
+3 i would love it
+3 i would love to be able
+3 i would love to give
+3 last {thing}
+3 lost {thing}
+3 love to see it restored
+3 my great great great
+3 my great {person} and {person}
+3 my great {person}'s
+3 my {person} and great {person}
+3 my {person} and her siblings
+3 my {person} during wwii
+3 my {person} found this
+3 my {person} lost
+3 my {person} only
+3 old photos
+3 old pic of my {person}
+3 old {thing} photo
+3 one of the only photos
+3 only copy
+3 only {person}
+3 out with this
+3 photo of her {person}
+3 photo of him
+3 photo of my {number}
+3 photo of my {person} as a {person}
+3 photos of her {person}
+3 picture of my {person} when
+3 please help me restore
+3 please help restore
+3 please restore this
+3 possible to restore
+3 repair this picture
+3 restoration request
+3 restore and colorize
+3 restore this and maybe
+3 restore this photo of me and my {person}
+3 restore this photo of my great {person}
+3 restore this {person}
+3 shot at restoring
+3 sun damage
+3 them restored
+3 this damaged
+3 this is a picture of my great
+3 this is the only photo my {person}
+3 this is the only picture my {person}
+3 this old {thing}
+3 this photo of my great great {person}
+3 this photo of my {person} and {person}
+3 this restoration
+3 when my {person}
+3 when she was a {person}
+3 when she was {thing}
+3 would love some help
+3 {person} of reddit
+3 {person} photo from {number}
+3 {person} photos
+3 {person} taken
+3 {person} would love to get it restored
+3 {thing} help restore
+3 {thing} photograph
+3 {thing} restore this
+3 {thing} to restore
+217 = restore
+130 = restore this
+65 = restored
+42 = damaged
+40 = restoring
+37 = restoration
+34 = to restore
+33 = this old
+31 = help restore
+31 = old photo
+31 = restore it
+25 = repair
+24 = only photo
+22 = could restore
+21 = damage
+19 = restoring this
+17 = faded
+15 = it restored
+14 = be restored
+14 = help restoring
+13 = old picture
+13 = restored and
+13 = scan
+13 = when she
+11 = photo my
+10 = me restore
+10 = restore and
+10 = the few
+9 = badly
+9 = photograph of
+9 = the damage
+9 = this restored
+9 = to him
+9 = wwii
+8 = cracks
+8 = creases
+8 = please restore
+8 = repair this
+7 = a restoration
+7 = a shot
+7 = and great
+7 = and restore
+7 = childhood
+7 = colorization
+7 = condition
+7 = restore my
+7 = restore the
+7 = scratches
+7 = stuck
+7 = stuck to
+6 = badly damaged
+6 = gift to
+6 = in restoring
+6 = picture my
+6 = picture restored
+6 = restoration and
+6 = restored to
+6 = sun damaged
+5 = a restored
+5 = at restoring
+5 = born
+5 = colorize it
+5 = creases and
+5 = damaged photo
+5 = early
+5 = few photos
+5 = flood
+5 = has been
+5 = her siblings
+5 = hope for
+5 = it back
+5 = my mother's
+5 = oldest
+5 = restored for
+5 = save
+5 = scan it
+5 = the creases
+5 = to repair
+5 = to scan
+5 = very old
+5 = water damage
+# editor.image.selective-color
+25 change the color
+23 change the {color}
+11 color of the {thing}
+9 change the colour
+9 hair {color}
+8 color of this
+7 {color} parts
+6 change the color of the {thing}
+6 change the color of this
+6 change the {color} to {color}
+6 turn the {color}
+6 {color} colour
+5 change the color of this {thing}
+5 make the {color} {thing}
+5 make the {thing} {color}
+5 shirt {color}
+5 {color} like
+4 change the {thing} color
+4 color change
+4 color of my {thing}
+4 color {color}
+4 hair colour
+4 make it {color}
+4 make my hair
+4 make the rims
+4 make this {thing} {color}
+4 {color} paint
+4 {color} while
+4 {thing} {color} color
+3 change the color of my {thing}
+3 change the color of the {thing} to a {thing}
+3 change the colors
+3 change the colours
+3 change the {color} in this
+3 change the {color} {thing}
+3 change the {thing} from {color} to {color}
+3 change {color}
+3 change {thing} color
+3 colour {thing}
+3 dark {color} {thing}
+3 hair color
+3 rims {color}
+3 rims {thing}
+3 same {color}
+3 shirt from {color}
+3 wheels {thing}
+3 {color} in this photo
+3 {color} parts of this
+3 {thing} color to {color}
+3 {thing} to the same
+32 = color of
+18 = to black
+13 = rims
+12 = the colour
+10 = colour of
+10 = this car
+9 = dark brown
+9 = to red
+8 = recolor
+7 = car to
+7 = scheme
+7 = the rims
+6 = of blue
+6 = shade of
+5 = color scheme
+5 = dark blue
+5 = recolor this
+5 = the wheels
+5 = to blue
+# editor.image.shadows-highlights
+7 lighten this
+6 fix the lighting
+5 lighting in this
+4 lighten this picture
+3 fix the lighting in this photo
+3 please lighten
+20 = the lighting
+7 = lighten this
+6 = brightness
+6 = lighting in
+5 = brighten up
+5 = darken
+5 = the exposure
+# editor.image.sky
+6 make the sky
+# editor.image.vibrance
+3 colors in this photo
+3 make the colors
+# editor.layer.add-from-another-photo
+6 face swap
+5 add my {person}
+3 do a face swap
+3 face on this
+3 face on {thing} body
+3 face with the face
+3 in comments
+3 my head onto
+3 my {person}'s face onto
+3 {number} picture
+8 = face onto
+8 = face with
+6 = face swap
+5 = add my
+5 = head onto
+# editor.layer.add-text-layer
+3 place the words {words}
+# editor.layer.put-on-surface
+4 {thing} logo onto
+# editor.layer.turn-into-shapes
+4 vector image
+3 this {thing} logo
+3 vector file
+3 {color} vector
+3 {thing} this logo
+18 = vector
+6 = a vector
+# editor.select.replace-background
+82 {color} background
+60 make the background
+58 remove the background
+40 transparent background
+31 change the background
+30 remove the {color} background
+24 cut out
+21 background transparent
+20 background from this
+17 background {color}
+16 out the background
+15 make the background transparent
+15 remove the background from this
+13 make the background {color}
+11 background on this
+10 make it transparent
+10 make the background of this
+9 background and make
+9 only the {thing}
+8 background and make it
+7 background behind
+7 background color
+7 background in this
+7 change the background of this
+7 i just want
+7 remove background
+6 background and {thing}
+6 background from this image
+6 background of this image
+6 background out of this
+6 background that
+6 image transparent
+6 {thing} on a transparent background
+6 {thing} transparent
+5 background and replace
+5 background of this {thing}
+5 change the background to something
+5 cut out the background
+5 edit out the background
+5 make the {color} background
+5 no background
+5 please make the background
+5 remove the background from this image
+5 remove the background on this
+5 remove the {thing} background
+5 remove {color} background
+4 background all
+4 background and leave
+4 background and make it transparent
+4 background like
+4 background to this
+4 background to {color}
+4 change the background color
+4 cut out and {thing}
+4 entire background
+4 keep the {color}
+4 make the {color} background transparent
+4 remove the background of this
+4 this image transparent
+4 {thing} on a {color} background
+3 background and put
+3 background and replace it
+3 background around the {thing}
+3 background for my {person}
+3 background from this {thing}
+3 background in this image
+3 background on this picture
+3 background removal
+3 background solid
+3 but keep
+3 change background
+3 change the background of this photo
+3 change the background to {color}
+3 cool background
+3 cut me out
+3 cut out and {thing} on a transparent background
+3 delete the background
+3 everything except
+3 i please get
+3 leaving only
+3 make the background all
+3 make the background of this image
+3 make the background of this {thing}
+3 make the background {thing}
+3 more {thing} background
+3 picture transparent
+3 plain background
+3 please cut out
+3 please make the background {color}
+3 please remove background
+3 please remove the background
+3 please remove the {color} background
+3 put it on a transparent
+3 remove the background and make
+3 remove the background from this photo
+3 remove the {color} background in this
+3 remove the {thing} background and replace
+3 solid color
+3 something more {thing}
+3 {color} out the background
+3 {thing} without the {color} background
+3 {thing} {color} background
+113 = transparent
+50 = white background
+42 = background and
+40 = transparent background
+38 = a transparent
+30 = background to
+24 = cut out
+23 = background from
+21 = background transparent
+19 = black background
+13 = a png
+12 = background on
+12 = it transparent
+11 = background black
+10 = isolate
+7 = background behind
+7 = background color
+7 = cut the
+7 = cutout
+7 = remove background
+6 = a plain
+6 = background that
+6 = image transparent
+6 = isolate the
+5 = background white
+5 = be transparent
+5 = no background
+5 = solid white
+5 = transparent so
+# editor.tool.crop
+3 crop the {thing}
+8 = crop the
+# editor.tool.heal
+4 paint {thing}
+4 {thing} of hair
+3 remove the {thing} of hair
+3 smooth out the {thing}
+# editor.tool.liquify
+3 make his head {thing}
+# none.picture
+195 look like
+67 make it look like
+63 like {thing}
+49 like a {thing}
+40 add a {thing}
+40 add {thing}
+35 make my {person}
+34 look like {thing}
+30 {thing} look like
+28 put a {thing}
+25 make him
+24 {person} look
+23 look like a {thing}
+21 {thing} onto
+20 please add
+19 like he's
+19 {person} look like
+18 funny {thing}
+18 something funny
+16 look like he's
+15 make this look like
+15 my {person} look
+15 {thing} style
+14 him look
+14 make my {person} look
+14 please put
+14 santa {thing}
+13 make him look
+13 {thing} movie
+12 like my {thing}
+12 make my {person} look like
+11 have fun
+11 like he's {thing}
+11 make my {thing} look
+11 {thing} to look like
+10 get creative
+10 make it look like my {thing}
+10 make this {person}
+10 onto this
+10 photoshop a {thing}
+10 {thing} scene
+9 add {thing} to this
+9 fun with this
+9 fun {thing}
+9 go crazy
+9 look like he's {thing}
+9 make something
+9 something like
+9 {thing} to this picture
+8 add the {thing}
+8 fun with it
+8 instead of the {thing}
+8 look like the {thing}
+8 make it look like my {thing} is {thing}
+8 make it look like {thing}
+8 me a {thing}
+8 my {thing} look like
+8 put him
+8 turn my {person}
+8 {thing} game
+8 {thing} onto this
+7 add something
+7 add {thing} and {thing}
+7 creative {thing}
+7 creepy {thing}
+7 give him
+7 him a {thing}
+7 him into a {thing}
+7 him look like
+7 holding a {thing}
+7 like she's
+7 make it look like my {person}
+7 make my {thing} look like
+7 make this {person} look
+7 make {thing} look
+7 movie {thing}
+7 photoshop me
+7 put a {color}
+7 put my {thing}
+7 {thing} look like he's
+7 {thing} movie poster
+7 {thing} uniform
+6 add a {thing} to this
+6 add some {thing}
+6 bonus {thing}
+6 explosion behind
+6 give this {thing}
+6 make him look like
+6 make it look like the {thing}
+6 make me {thing}
+6 make my {person} {thing}
+6 make {thing} look like
+6 more like {thing}
+6 photoshop my {thing}
+6 please add {thing}
+6 please make it
+6 style {thing}
+6 the more
+6 this little
+6 {thing} design
+6 {thing} hands
+6 {thing} instead of the {thing}
+6 {thing} like a {thing}
+6 {thing} looks
+5 crazy {thing}
+5 feel free to get
+5 like {thing} from {thing}
+5 look like she's
+5 look more like {thing}
+5 looking out
+5 make her look like
+5 make me a {thing}
+5 make this {person} look like
+5 make this {thing} a {thing}
+5 make this {thing} look like
+5 photoshop skills
+5 put an {thing}
+5 put some {thing}
+5 shop a {thing}
+5 shop him
+5 take this
+5 turn him
+5 turn my {thing}
+5 {person} look like {thing}
+5 {thing} body {thing}
+5 {thing} flying
+5 {thing} look like he's {thing}
+5 {thing} look like {thing}
+5 {thing} random
+5 {thing} somewhere
+5 {thing} style {thing}
+5 {thing} tattoo
+5 {thing} to make it look
+4 add a creepy {thing}
+4 band {thing}
+4 could put
+4 cover photo
+4 doesn't need
+4 doing something
+4 edit a {thing}
+4 edit this {thing}
+4 epic {thing}
+4 even more
+4 feel free to get creative
+4 flying {thing}
+4 have fun with this
+4 him on a {thing}
+4 human {thing}
+4 i was thinking
+4 i would look
+4 logo for {thing}
+4 look like he is {thing}
+4 look like {thing} from {thing}
+4 loves {thing}
+4 make him look {thing}
+4 make my {person} look like he's
+4 make my {thing} look like he's {thing}
+4 make one
+4 make this a {thing}
+4 make this look like a {thing}
+4 maybe a {thing}
+4 maybe some {thing}
+4 onto this {thing}
+4 playing {thing}
+4 please add a {thing}
+4 please do something
+4 please photoshop me
+4 please put a {thing}
+4 put a {color} {thing}
+4 put a {thing} on this
+4 put us
+4 random {thing}
+4 real life
+4 recreate the {thing}
+4 replace the {thing} with a {thing}
+4 shop my {person}
+4 something like that
+4 think this
+4 through the {thing}
+4 we're {thing}
+4 wearing a {thing}
+4 whatever {thing}
+4 {person} here
+4 {person} look like a {thing}
+4 {person} onto a {thing}
+4 {thing} into the background
+4 {thing} look like a {thing}
+4 {thing} look more like
+4 {thing} monster
+4 {thing} needs
+4 {thing} on me
+4 {thing} pics
+4 {thing} sitting
+4 {thing} so it looks
+4 {thing} someone photoshop
+4 {thing} the better
+4 {thing} to make it look like
+4 {thing} to this image
+4 {thing} you make
+3 about to {thing}
+3 actually {thing}
+3 add a few
+3 add a realistic
+3 add a santa {thing}
+3 add a {person}
+3 add a {thing} to this {thing}
+3 add an {thing}
+3 add {thing} to this picture
+3 any ideas
+3 any {thing} will
+3 be creative
+3 body and make it look like
+3 creative with {thing}
+3 do whatever
+3 doing something {thing}
+3 else {thing}
+3 even more {thing}
+3 explosion behind my {person}
+3 explosion behind this
+3 explosion in the background
+3 face on a {thing}
+3 flying through
+3 free to use
+3 fun with this picture
+3 funny picture
+3 get a {thing}
+3 give him a {thing}
+3 give the {thing}
+3 give this {thing} a {thing}
+3 have fun with it
+3 he's a {thing}
+3 him bald
+3 him look like a {thing}
+3 holding this
+3 how i would look
+3 i think this
+3 i thought it
+3 i'll link
+3 image like
+3 image of the {thing}
+3 it will
+3 just for fun
+3 life {thing}
+3 like i am
+3 look like they are {thing}
+3 looks cool
+3 looks like he's
+3 lower my {thing}
+3 made of {thing}
+3 make him a {thing}
+3 make him look like {thing}
+3 make it look like a {thing}
+3 make it look like he's
+3 make it look like she's
+3 make me bald
+3 make my {thing} a {thing}
+3 make this {person} look like a {thing}
+3 me into a {thing}
+3 me with a {thing}
+3 more christmas {thing}
+3 more {place}
+3 my profile
+3 my two
+3 my {person} here
+3 my {person} {thing} up
+3 my {person}'s head
+3 my {thing} looks
+3 my {thing} so it looks like
+3 my {thing} to look
+3 needs a {thing}
+3 one i {thing}
+3 one of those {thing}
+3 one of you photoshop
+3 one on the left
+3 one photo
+3 one with a {thing}
+3 open {thing}
+3 or any
+3 party {thing}
+3 photoshop him
+3 photoshop my {person}
+3 photoshop this {person}
+3 pic to make
+3 playing a {thing}
+3 please create
+3 please do something funny
+3 please make it look
+3 please make me
+3 please photoshop {thing}
+3 please put this
+3 put this {person}
+3 put {thing} and {thing}
+3 realistic looking
+3 show me what
+3 show {thing}
+3 side {thing}
+3 something awesome
+3 something crazy
+3 something epic
+3 something fun
+3 surprise me
+3 take this {thing}
+3 than it
+3 the more {thing} the better
+3 this christmas
+3 this little {person}
+3 this {person} face
+3 turn him into a {thing}
+3 turn this photo
+3 turn this {person}
+3 type of {thing}
+3 type {thing}
+3 w {thing}
+3 want a {thing}
+3 wants to {thing}
+3 what {thing} look like
+3 whatever you want
+3 world {thing}
+3 {color} {thing} logo
+3 {person} is holding
+3 {person} more
+3 {person} smile
+3 {person} to look like
+3 {person} went
+3 {thing} album cover
+3 {thing} arms
+3 {thing} beard
+3 {thing} cover photo
+3 {thing} creative
+3 {thing} d
+3 {thing} everyone
+3 {thing} explosion
+3 {thing} face onto
+3 {thing} forever
+3 {thing} hair {thing}
+3 {thing} info
+3 {thing} into something
+3 {thing} into this picture
+3 {thing} look more like {thing}
+3 {thing} looks like
+3 {thing} lower
+3 {thing} off a {thing}
+3 {thing} old {person}
+3 {thing} onto this picture of {thing}
+3 {thing} onto this {thing}
+3 {thing} or something like that
+3 {thing} or something {thing}
+3 {thing} or two
+3 {thing} or whatever
+3 {thing} please make
+3 {thing} she's
+3 {thing} star
+3 {thing} super
+3 {thing} to go
+3 {thing} to look like {thing}
+3 {thing} to make him
+3 {thing} turn
+3 {thing} walking
+3 {thing} whatever
+3 {thing} wizard
+195 = look like
+77 = add a
+75 = funny
+67 = like a
+53 = put a
+52 = hat
+44 = fun
+36 = creative
+32 = or something
+30 = realistic
+25 = make him
+24 = scene
+23 = like my
+22 = hat on
+22 = make me
+20 = have fun
+20 = please add
+19 = like he's
+18 = crazy
+18 = epic
+18 = fun with
+18 = something funny
+17 = add some
+17 = mask
+17 = santa
+15 = beard
+15 = flying
+15 = somewhere
+15 = turn my
+14 = him into
+14 = him look
+14 = like he
+14 = logo for
+14 = open
+14 = please put
+13 = a funny
+13 = a logo
+13 = photoshop a
+12 = cap
+12 = explosion
+12 = joke
+12 = movie poster
+11 = badass
+11 = bald
+11 = him a
+11 = monster
+11 = photoshop my
+11 = playing
+11 = santa hat
+11 = scary
+11 = type
+11 = you want
+10 = be creative
+10 = creepy
+10 = get creative
+10 = give me
+10 = helmet
+10 = hilarious
+10 = human
+10 = into something
+10 = laugh
+10 = like an
+10 = like it's
+10 = me into
+10 = onto this
+10 = smile
+10 = sword
+10 = wizard
+9 = a realistic
+9 = go crazy
+9 = idea
+9 = in space
+9 = make something
+9 = something like
+9 = superhero
+9 = the better
+9 = you like
+8 = a superhero
+8 = battle
+8 = could put
+8 = him in
+8 = places
+8 = pose
+8 = put him
+8 = put some
+8 = rocket
+8 = some fun
+8 = wear
+8 = will do
+7 = a santa
+7 = add something
+7 = added
+7 = clown
+7 = driving
+7 = give him
+7 = give the
+7 = guitar
+7 = holding a
+7 = horror
+7 = lightsaber
+7 = like she's
+7 = maybe some
+7 = photoshop me
+7 = put an
+7 = running
+7 = shark
+7 = some funny
+7 = some sort
+7 = sort
+7 = tattoos
+7 = thanos
+7 = the more
+7 = top hat
+6 = a horror
+6 = a joke
+6 = alien
+6 = an epic
+6 = an explosion
+6 = bike
+6 = creation
+6 = creativity
+6 = explosion behind
+6 = fly
+6 = goes
+6 = he's a
+6 = hole
+6 = is holding
+6 = is {words}
+6 = king
+6 = lord
+6 = maybe a
+6 = mustache
+6 = on me
+6 = please do
+6 = shop a
+6 = situation
+6 = the creation
+6 = this little
+6 = through the
+6 = wearing a
+5 = a cape
+5 = a cowboy
+5 = a creepy
+5 = a giant
+5 = a movie
+5 = a scene
+5 = a shark
+5 = a super
+5 = adam
+5 = adventure
+5 = called
+5 = cape
+5 = closed
+5 = cover with
+5 = cowboy
+5 = creation of
+5 = creative with
+5 = dinosaur
+5 = do whatever
+5 = doing a
+5 = dragon
+5 = elf
+5 = fantasy
+5 = funniest
+5 = funny with
+5 = giant
+5 = harry
+5 = hat to
+5 = her look
+5 = hip
+5 = hip hop
+5 = hit
+5 = hop
+5 = horror movie
+5 = into one
+5 = is looking
+5 = is wearing
+5 = jesus
+5 = like his
+5 = like they
+5 = looking out
+5 = mask on
+5 = monocle
+5 = one i
+5 = or any
+5 = or whatever
+5 = photoshop skills
+5 = recreate the
+5 = saiyan
+5 = seal
+5 = shield
+5 = shop him
+5 = situations
+5 = something else
+5 = something hilarious
+5 = sort of
+5 = spice
+5 = super saiyan
+5 = take this
+5 = team logo
+5 = themed
+5 = through a
+5 = turn him
+5 = vader
+5 = was thinking
+5 = you make
+5 = you photoshop

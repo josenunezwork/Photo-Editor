@@ -115,7 +115,8 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // The filters that rewrite a layer's pixels. Adjustments, blurs and everything else drawn by the graphics card is installed.
   'photo-action-preview-lazy/*': background('the filters’ windows and their live preview'),
   'worker-lazy/wholeLayerFilter.worker.js': background('the filters'),
-  'worker-lazy/photoLayerFilter.worker.js': background('the light and noise filters'),
+  'worker-lazy/photoLayerFilter.worker.js': background('the light and surface-blur filters'),
+  'worker-lazy/photoNoiseFilter.worker.js': background('noise reduction and JPEG square repair'),
   'whole-layer-filters-lazy/*': background('the filters'),
   'content-aware-scale-lazy/*': background('Content-Aware Scale'),
   'selection-refinement-lazy/*': background('the selection refinement panel, Quick Selection and Transform Selection'),
@@ -224,6 +225,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'heic-lazy/export-webp.js': onlineOnce('saving WebP below 100% quality in Safari'),
   'heic-lazy/webp_enc_simd.wasm': onlineOnce('saving WebP below 100% quality in Safari'),
   // The samples: 95 to 580 kB a picture, and most people open them once or never.
+  'menu-rare-lazy/menu-rare-fill-rest.js': onlineOnce(SEGMENTATION_MODEL),
   'menu-rare-lazy/sample-photo-dog.jpg': onlineOnce('the sample photo'),
   'menu-rare-lazy/sample-product-backpack.jpg': onlineOnce(SAMPLE_PROJECT),
   'menu-rare-lazy/sample-product-bowl.jpg': onlineOnce(SAMPLE_PROJECT),
