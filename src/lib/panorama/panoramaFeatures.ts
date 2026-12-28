@@ -45,6 +45,8 @@ export interface PairwiseMatchResult {
   readonly hIJ: Homography | null;
   /** Inlier correspondences `(x1, y1)` in `i` <-> `(x2, y2)` in `j`. */
   readonly inliers: readonly PointMatch[];
+  /** Optional dense-fallback alignment confidence for choosing the best anchor camera. */
+  readonly fallbackScore?: number;
   /** Why `matched` is false: decides what the person is told when nothing can be joined. */
   readonly rejectReason: 'none' | 'too-little-overlap' | 'parallax' | 'unrelated';
 }
@@ -292,8 +294,7 @@ export function extractPanoramaFeatures(
           for (let cx = 0; cx < gridX && picked.length < quota; cx += 1) {
             const ci = cy * gridX + cx;
             const list = cellLists[ci]!;
-            const isOuterStrip = cx <= 1 || cx >= gridX - 2;
-            const takes = isOuterStrip ? 2 : 1;
+            const takes = (cx <= 1 || cx >= gridX - 2) ? 2 : 1;
             for (let t = 0; t < takes && picked.length < quota; t += 1) {
               const idx = cursor[ci]!;
               if (idx < list.length && list[idx]!.s >= minStrength) {
@@ -425,7 +426,7 @@ function normalizePoints(
   return { mx, my, s };
 }
 
-function multiply3x3(A: Homography, B: Homography): Homography {
+export function multiply3x3(A: Homography, B: Homography): Homography {
   return [
     A[0] * B[0] + A[1] * B[3] + A[2] * B[6], A[0] * B[1] + A[1] * B[4] + A[2] * B[7], A[0] * B[2] + A[1] * B[5] + A[2] * B[8],
     A[3] * B[0] + A[4] * B[3] + A[5] * B[6], A[3] * B[1] + A[4] * B[4] + A[5] * B[7], A[3] * B[2] + A[4] * B[5] + A[5] * B[8],
@@ -1066,7 +1067,7 @@ export function matchPairDenseFallback(
 
   const evalR = (pI: GPlane, pJ: GPlane, yaw: number, pitch: number, roll: number, step: number) => {
     const R = rotYPR(yaw, pitch, roll);
-    let n = 0, total = 0, ab = 0, aa = 0, bb = 0;
+    let n = 0, total = 0, ab = 0, aa = 0, bb = 0, sAx = 0, sAy = 0, sBx = 0, sBy = 0;
     for (let y = 2; y < pI.h - 2; y += step) {
       const dy = (y - pI.cy) / pI.f, row = y * pI.w;
       for (let x = 2; x < pI.w - 2; x += step) {
@@ -1075,13 +1076,18 @@ export function matchPairDenseFallback(
         if (!uv) continue;
         const ax = pI.gx[row + x]!, ay = pI.gy[row + x]!;
         const bx = sampleBilinear(pJ.gx, pJ.w, pJ.h, uv[0], uv[1]), by = sampleBilinear(pJ.gy, pJ.w, pJ.h, uv[0], uv[1]);
-        n += 1; ab += ax * bx + ay * by; aa += ax * ax + ay * ay; bb += bx * bx + by * by;
+        n += 1; sAx += ax; sAy += ay; sBx += bx; sBy += by;
+        ab += ax * bx + ay * by; aa += ax * ax + ay * ay; bb += bx * bx + by * by;
       }
     }
     const ov = n / Math.max(1, total);
-    return ov < 0.15 || ov > 0.65 || n < 60 || aa < 1e-6 || bb < 1e-6
-      ? { ncc: -1, ov, gScale: 1 }
-      : { ncc: ab / Math.sqrt(aa * bb), ov, gScale: Math.max(0.4, Math.min(2.5, ab / bb)) };
+    if (ov < 0.15 || ov > 0.65 || n < 60) return { ncc: -1, ov };
+    // Zero-mean gradient correlation cancels opposing radial-vignetting slopes across smooth walls and skies.
+    const invN = 1 / n;
+    const cAB = ab - (sAx * sBx + sAy * sBy) * invN;
+    const cAA = aa - (sAx * sAx + sAy * sAy) * invN;
+    const cBB = bb - (sBx * sBx + sBy * sBy) * invN;
+    return cAA < 1e-6 || cBB < 1e-6 ? { ncc: -1, ov } : { ncc: cAB / Math.sqrt(cAA * cBB), ov };
   };
 
   const hfovI = 2 * Math.atan(pI88.cx / pI88.f), vfovI = 2 * Math.atan(pI88.cy / pI88.f);
@@ -1124,11 +1130,12 @@ export function matchPairDenseFallback(
     if (picked.every((p) => Math.hypot(p.yaw - s.yaw, p.pitch - s.pitch) > 0.12)) picked.push(s);
     if (picked.length >= 3) break;
   }
-  let best = { yaw: 0, pitch: 0, roll: 0, ncc: -1, ov: 0 };
-  for (const s of picked) {
-    const r220 = refine(pI220, pJ220, refine(pI88, pJ88, s, 1, 0.04), 2, 0.008);
-    if (r220.ncc > best.ncc) best = r220;
-  }
+  const refined = picked.map((s) => refine(pI220, pJ220, refine(pI88, pJ88, s, 1, 0.04), 2, 0.008)).sort((a, b) => b.ncc - a.ncc);
+  const bestPre = refined[0] ?? { yaw: 0, pitch: 0, roll: 0, ncc: -1, ov: 0 };
+  const far = (r: { yaw: number; pitch: number }, d: number) => Math.hypot(r.yaw - bestPre.yaw, r.pitch - bestPre.pitch) >= d;
+  const secondNcc = refined.find((r, k) => k > 0 && far(r, 0.08))?.ncc ?? starts.find((s) => far(s, 0.12))?.ncc ?? -1;
+  const peakMargin = bestPre.ncc - Math.max(0, secondNcc);
+  const best = bestPre.ncc >= 0.45 ? refine(pI220, pJ220, bestPre, 1, 0.002) : bestPre;
   if (best.ncc < 0.54 || best.ov < 0.15 || best.ov > 0.65) return empty;
 
   const fI = normFI * Math.max(featI.width, featI.height);
@@ -1142,7 +1149,10 @@ export function matchPairDenseFallback(
   if (!isSaneHomography(hIJ, featI.width, featI.height, featJ.width, featJ.height)) return empty;
 
   const { overlapFraction, zncc, hpZncc } = measureOverlapAndZncc(grayI, grayJ, featI.width, featI.height, featJ.width, featJ.height, hIJ);
-  if (overlapFraction < 0.14 || Math.max(zncc, hpZncc) < 0.45) return empty;
+  const effZ = Math.max(zncc, hpZncc);
+  const distinctPeak = bestPre.ncc >= 0.63 && peakMargin >= 0.14 && hpZncc >= 0.28 && histogramSimilarity(featI.hist, featJ.hist) >= 0.58;
+  // Require real high-pass agreement (`hpZncc >= 0.22`) so vertically-shaded blank walls cannot falsely match non-adjacent shots via raw `zncc`.
+  if (overlapFraction < 0.14 || hpZncc < 0.22 || (effZ < 0.45 && !distinctPeak)) return empty;
 
   const inliers: PointMatch[] = [];
   for (let gy = 0; gy < 8; gy += 1) {
@@ -1153,5 +1163,5 @@ export function matchPairDenseFallback(
       if (p2 && p2.x >= 4 && p2.y >= 4 && p2.x < featJ.width - 4 && p2.y < featJ.height - 4) inliers.push({ x1, y1, x2: p2.x, y2: p2.y });
     }
   }
-  return inliers.length < 16 ? empty : { i: idxI, j: idxJ, matched: true, hIJ, inliers, rejectReason: 'none' };
+  return inliers.length < 16 ? empty : { i: idxI, j: idxJ, matched: true, hIJ, inliers, fallbackScore: best.ncc + hpZncc, rejectReason: 'none' };
 }
