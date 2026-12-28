@@ -17,7 +17,7 @@ const OF_ONESELF = new RegExp(`^.*?\\b(?:${[
   `(?<!\\b(?:do|did|should|why|when|what|where|how) )(?:i|we)(?: (?:really|just|only))? (?:want|need)(?: (?:you|someone|somebody) to| to(?= ${CHANGES}))?(?! to (?!${CHANGES}))`,
 ].join('|')})[\\s,:]+(?=\\S)`, 'iu');
 /** Said on the way through a story: somebody hopes for something, and other words say what. */
-const HOPES = /(?<!\b(?:do|did|should|why|when|what|where|how) )\b(?:i|we)(?:(?:['’´]?d| would)(?: (?:really|just|absolutely|dearly))? (?:like|love|appreciate)|(?: (?:really|just|only))? (?:want|need|wish|hope)|(?:['’´]?m| am|['’´]?re| are) (?:looking|hoping))\b/iu;
+const HOPES = /(?<!\b(?:do|did|should|why|when|what|where|how) )\b(?:i|we)(?:(?:['’´]?d| would)(?: (?:really|just|absolutely|dearly))? (?:like|love|appreciate|prefer|be (?:\p{L}+ )?(?:grateful|thankful|happy|glad|delighted))|(?: (?:really|just|only|always|have always))? (?:want|wanted|need|wish|hope)|(?:['’´]?m| am|['’´]?re| are) (?:looking|hoping))\b|(?<!\b(?:what|how|who|if|you) )\bwould (?:really |so )?love to\b/iu;
 const CLOSES = /[\s,.!?]+(?:(?:please|pls|plz|thanks?|thank you|thx|cheers|if (?:that['’]?s |it['’]?s |at all )?possible|for (?:me|us)|(?:so|very) much|in advance)[\s,.!?]*)+$|[\s,.!?]+$/iu;
 /** What it is for, and what is only said by the way. */
 const REASON = /\s*\([^()]*\)|[\s,]+(?:so (?:that|i|we|he|she|they|you)\b|because\b|since (?:i|we|it)\b|before (?:i|we)\b).*$/giu;
