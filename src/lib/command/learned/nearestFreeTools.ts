@@ -31,18 +31,22 @@ export function nearestFreeTools(commands: readonly PaletteCommand[], sentence: 
 
 /** The same for a message that got buttons: only what somebody clearly asks for in it, and none of `offered` is. */
 export function clearlyMeantInstead(commands: readonly PaletteCommand[], sentence: string, offered: readonly PaletteCommand[]): PaletteCommand[] {
-  if (!readBareWish(sentence).asks) return [];
-  const found = readNearest(commands, sentence), [first] = found;
-  return first && first.share >= LIMITS.clearly && !found.some(({ command }) => offered.includes(command)) ? found.map(({ command }) => command) : [];
+  const { asks, words } = readBareWish(sentence), [heard] = offered;
+  if (!asks) return [];
+  const found = readNearest(commands, sentence), [first] = found, isMisheard = heard !== undefined && words !== null && isForTheAppOnly(catalogId(heard), sentence);
+  return first && (isMisheard || first.share >= LIMITS.clearly && !offered.includes(first.command)) ? found.map(({ command }) => command) : [];
 }
+
+/** "Can anyone bring it back to how it looked?" sounds like Undo, and "make it bigger" like Zoom In, until the story around it is read as well. */
+const isForTheAppOnly = (id: string, story: string): boolean => /^editor\.(?:(?:view|window|help)\.|edit\.(?:undo|redo|step-)\b)/u.test(id) && !readShares(story).some(one => one.id === id && one.share >= LIMITS.named);
 
 /** The story hides the wish and also explains it, so both are read and count the same. */
 function weigh(sentence: string) {
   const { asks, words } = readBareWish(sentence), shares = new Map<string, number>(), read = words === null ? [sentence] : [sentence, words];
   for (const said of read) for (const { id, share } of readShares(said)) shares.set(id, (shares.get(id) ?? 0) + share / read.length);
   const of = (id: string) => shares.get(id) ?? 0;
-  const jobs = [...shares].filter(([id]) => !id.startsWith('none.')).sort((a, b) => b[1] - a[1]).slice(0, 3), likeliest = jobs[0]?.[1] ?? 0, picture = of('none.picture');
-  return { asks, words, of, picture,
+  const jobs = [...shares].filter(([id]) => !id.startsWith('none.') && !(words !== null && isForTheAppOnly(id, sentence))).sort((a, b) => b[1] - a[1]).slice(0, 3), likeliest = jobs[0]?.[1] ?? 0, picture = of('none.picture');
+  return { asks, words, picture, of: (id: string) => jobs.find(job => job[0] === id)?.[1] ?? 0,
     // What no photo editor does, or what goes on from an earlier answer, is not brought nearer by a guess.
     isElsewhere: Math.max(of('none.cannot'), of('none.follow-up')) > likeliest,
     isLikely: jobs.reduce((sum, [, share]) => sum + share, 0) >= LIMITS.together && picture <= likeliest * LIMITS.picture };

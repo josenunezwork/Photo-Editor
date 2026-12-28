@@ -200,7 +200,8 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   const drafted = device.steps.length > 0;
   const openDoc = useEditorStore.getState().document;
   const wordings = (device.unmet.length > 0 && imageEngineFallbackKind(text) || !drafted && device.unmet.length === 0 && openDoc !== null && readTextLayerEdits(openDoc, text).length > 0) && !drafted ? [text] : device.unmet;
-  const offer = readAskToolOffer(commands, wordings, text, drafted, last);
+  // The screen reads the buttons from the words as typed, with the story around the wish.
+  const offer = readAskToolOffer(commands, wordings, after === undefined ? typed : text, drafted, last);
   const parts = device.asks && askRequestParts(stripConversationalEdgesV1(text));
   return parts && !offer.complete ? { ...nothing, steps: device.steps, draws, asks: device.asks } : answer(offer, device.asks);
 }
