@@ -169,6 +169,8 @@ export function wishContent(phrase: string): readonly string[] {
 }
 
 const REGION_WORDS = new Set(PHOTO_REGIONS.flatMap(({ words }) => words));
+/** What stands on these is no thing to take out: "the shine on her forehead" is a phrase about the forehead. */
+const PLACE_WORDS = new Set([...REGION_WORDS, 'face', 'forehead', 'nose', 'skin', 'eyes']);
 
 /** When `words[at..at+length)` lies inside a longer supported phrase (e.g. "before and after video" covers "video"), returns that phrase's keys. */
 function supportedPhraseCovering(words: readonly string[], at: number, length: number): readonly string[] | null {
@@ -207,7 +209,7 @@ export function readWish(phrase: string, labelKey: LabelKey): Wish | null {
     }
   }
 
-  const aboutRegion = longestPhrase(words, labelKey, 2, REGION_WORDS);
+  const aboutRegion = longestPhrase(words, labelKey, 2, PLACE_WORDS);
   if (aboutRegion.length > 0) return { keys: aboutRegion, note: CLOSEST };
 
   if (MOVE_THING.test(phrase)) return { keys: plainWordKeys('move object'), note: CLOSEST };
@@ -216,8 +218,9 @@ export function readWish(phrase: string, labelKey: LabelKey): Wish | null {
   if (removed.length > 0) {
     // The background itself, plain or "white"; "the stain from the background" is about the stain.
     if (removed.length < 3 && removed.at(-1) === 'background' && !/ (?:from|in|on|of|off) /u.test(phrase)) return { keys: plainWordKeys('no background'), note: CLOSEST };
-    // "Remove the yellow tint" takes away a colour, not a thing.
-    const known = removed.map((word) => ['remove ' + word, 'less ' + word].map(phraseKeys).find((keys) => keys.length > 0)).find(Boolean);
+    // "Remove the yellow tint" takes away a colour, not a thing; "hide my address" covers it.
+    const verbs = phrase.startsWith('hide ') ? ['hide ', 'remove ', 'less '] : ['remove ', 'less '];
+    const known = removed.map((word) => verbs.map((verb) => verb + word).map(phraseKeys).find((keys) => keys.length > 0)).find(Boolean);
     return { keys: known ?? plainWordKeys('remove something'), note: CLOSEST };
   }
 

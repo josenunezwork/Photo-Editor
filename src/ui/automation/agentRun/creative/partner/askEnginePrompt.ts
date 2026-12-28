@@ -245,7 +245,8 @@ function readOffer(commands: readonly PaletteCommand[], left: readonly string[],
   const read = (words: string) => askToolsFor(commands, words, message);
   // The reader of layer names takes a sentence only when it understands all of it.
   const knowsAll = (command: PaletteCommand, words: string) => isForNamedLayer(command) || commandKnowsEveryWord(commands, command, words);
-  const full = !drafted && last ? sayFollowUpInFull(message, last.words) : null;
+  // "A little less" after "a third brighter": the part said in words is a figure to go down from.
+  const full = !drafted && last ? sayFollowUpInFull(message, last.words) ?? sayFollowUpInFull(message, withPartsInFigures(last.words)) : null;
   const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
   const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
     commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, asTyped(said, message)])), complete, numbered, missed, answersMessage: drafted || ofMessage });

@@ -6,7 +6,7 @@ import { revealAllOperation } from '@/lib/document/pastEdgesFrame';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { canApplyCropTip, documentHasMaskIncompatibleWithTip, proposeStraightenForDocument } from '@/tools/cropGeometry';
-import { sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
+import { printKeepsItsShape, sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CanvasInteractionResult } from '@/ui/canvas/hooks/canvasInteractionPorts';
 import type { CanvasInteraction, RectInteraction } from '@/ui/canvas/hooks/interactionTypes';
@@ -153,8 +153,11 @@ export function CropActionStripSeat({
           if (tip !== 0 && !canApplyCropTip(source, angle, tip)) tip = 0;
           // A frame that the person has drawn stays as it is.
           const framed = print !== null && cropFrameAtRest({ ...original, angle: 0, tip: undefined }, source);
-          const rect = framed ? frameInPrint(print, source, angle, sessionCropRatio(useEditorStore.getState().toolOptions.cropAspectRatio, source)) : original.rect;
+          const { toolOptions: { cropAspectRatio }, updateToolOptions } = useEditorStore.getState();
+          const ownShape = framed && printKeepsItsShape(cropAspectRatio);
+          const rect = framed ? frameInPrint(print, source, angle, ownShape ? null : sessionCropRatio(cropAspectRatio, source)) : original.rect;
           setInteraction(current => current === original ? { ...original, angle, tip: tip || undefined, rect } : current);
+          if (ownShape) updateToolOptions({ cropAspectRatio: 'free' });
           return framed ? 'framed' : tip !== 0 ? 'upright' : angle === 0 ? 'level' : 'turned';
         }}
         onWholePhoto={() => {

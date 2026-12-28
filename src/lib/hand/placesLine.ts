@@ -41,9 +41,14 @@ function thinPieces(photo: HandPhoto): Piece[] {
     if (cells.length < 12) continue;
     // The longest way through the piece: from anywhere to the farthest cell, and from there to the farthest again.
     const far = (from: number, back?: Map<number, number>): number => { const seen = new Set([from]), list = [from]; for (let q = 0; q < list.length; q += 1) { const i = list[q]!; for (const t of [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1]) if (mark[t] === name && !seen.has(t)) { seen.add(t); back?.set(t, i); list.push(t); } } return list.at(-1)!; };
-    const a = far(at), back = new Map<number, number>(), way: number[] = [];
-    for (let i: number | undefined = far(a, back); i !== undefined; i = back.get(i)) way.push(i);
-    if (way.length < 12 || cells.length > way.length * 14) continue;
+    const a = far(at), back = new Map<number, number>(), whole: number[] = [];
+    for (let i: number | undefined = far(a, back); i !== undefined; i = back.get(i)) whole.push(i);
+    if (whole.length < 12 || cells.length > whole.length * 14) continue;
+    for (const way of cutAtCorners(whole, w)) if (way.length >= 12) pieces.push(pieceOf(way, name));
+  }
+  return pieces;
+
+  function pieceOf(way: readonly number[], name: number): Piece {
     const every = Math.max(4, Math.round(way.length / 40)), path: HandPoint[] = [];
     for (let i = 0; i < way.length; i += every) { let sx = 0, sy = 0, m = 0; for (let k = Math.max(0, i - 3); k <= Math.min(way.length - 1, i + 3); k += 1) { sx += way[k]! % w; sy += Math.floor(way[k]! / w); m += 1; } path.push({ x: sx / m + 0.5, y: sy / m + 0.5 }); }
     const end = way.at(-1)!; path.push({ x: end % w + 0.5, y: Math.floor(end / w) + 0.5 });
@@ -51,9 +56,22 @@ function thinPieces(photo: HandPhoto): Piece[] {
     for (const i of way) for (let c = 0; c < 3; c += 1) color[c]! += eye[i * 3 + c]! / way.length;
     const around = [0, 0, 0]; let m = 0;
     for (const p of path) for (const [dx, dy] of [[12, 0], [-12, 0], [0, 12], [0, -12]] as const) { const x = Math.floor(p.x + dx), y = Math.floor(p.y + dy); if (x < 0 || y < 0 || x >= w || y >= h || mark[y * w + x] === name) continue; m += 1; for (let c = 0; c < 3; c += 1) around[c]! += eye[(y * w + x) * 3 + c]!; }
-    pieces.push({ path, long: way.length, step: color.map((v, c) => v - around[c]! / (m || 1)), color, strong });
+    return { path, long: way.length, step: color.map((v, c) => v - around[c]! / (m || 1)), color, strong };
   }
-  return pieces;
+}
+
+/** Where a way turns by more than a cable does in so short a run, in pixels of a picture 1000 long, one line ends and another begins. */
+const ARM = 14, CORNER = Math.cos(40 * Math.PI / 180);
+/** A way cut at its corners: a cable and the dark line under the thing it comes out of touch, and are two. */
+function cutAtCorners(way: readonly number[], w: number): number[][] {
+  const parts: number[][] = [];
+  let from = 0, sharp = CORNER, at = -1;
+  for (let i = ARM; i <= way.length; i += 1) {
+    const [a, b, c] = [way[i - ARM]!, way[i]!, way[i + ARM]!].map((v) => ({ x: v % w, y: Math.floor(v / w) }));
+    const [ux, uy, vx, vy] = i + ARM < way.length ? [b!.x - a!.x, b!.y - a!.y, c!.x - b!.x, c!.y - b!.y] : [1, 0, 1, 0], turn = (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1);
+    if (turn < sharp) { sharp = turn; at = i; } else if (at >= 0 && (turn > CORNER || i - at > ARM)) { parts.push(way.slice(from, at)); from = at; sharp = CORNER; at = -1; }
+  }
+  return [...parts, way.slice(from)];
 }
 
 const flip = (p: Piece): Piece => ({ ...p, path: [...p.path].reverse() });
@@ -64,7 +82,7 @@ function goesOn(a: Piece, b: Piece, most: number): number {
   const p = a.path.at(-1)!, q = b.path[0]!, dx = q.x - p.x, dy = q.y - p.y, gap = Math.hypot(dx, dy);
   if (gap > most) return 0;
   const out = leaving(a.path), into = leaving([...b.path].reverse()), l = gap || 1, t1 = gap < 5 ? 1 : (out.x * dx + out.y * dy) / l, t2 = gap < 5 ? 1 : -(into.x * dx + into.y * dy) / l, turn = -(out.x * into.x + out.y * into.y), alike = Math.hypot(...a.color.map((v, c) => v - b.color[c]!)), stepped = a.step.reduce((s, v, c) => s + v * b.step[c]!, 0) / (Math.hypot(...a.step) * Math.hypot(...b.step) || 1);
-  if (t1 < 0.75 || t2 < 0.75 || turn < 0.45 || stepped < 0.5) return 0;
+  if (t1 < 0.75 || t2 < 0.75 || turn < (gap < 5 ? CORNER : 0.45) || stepped < 0.5) return 0;
   return t1 * t2 * Math.exp(-((alike / 0.22) ** 2)) * Math.exp(-gap / most / 1.5);
 }
 

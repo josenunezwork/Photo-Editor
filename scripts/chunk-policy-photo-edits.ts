@@ -38,6 +38,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/hand/shape.ts',
     'src/lib/hand/signs.ts',
     'src/lib/hand/snapLine.ts',
+    'src/lib/hand/softLight.ts',
     'src/lib/hand/snapPath.ts',
     'src/lib/hand/strokePieces.ts',
     'src/lib/hand/write.ts',
@@ -57,7 +58,9 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // The last look at a cut-out, which Ask and the head start of Select Subject load when a cut-out is there.
   'menu-rare-cutout-finish': ['src/ui/canvas/segmentation-lazy/askCutoutFinish.ts'],
   // What a fill asks the models on this device, and the question about their download.
-  'menu-rare-fill-idea': ['src/lib/fill/leftStanding.ts', 'src/ui/canvas/pixelOps/fillIdea.ts', 'src/ui/canvas/pixelOps/restOfThing.ts', 'src/ui/canvas/segmentation-lazy/largeFillClient.ts'],
+  'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts', 'src/ui/canvas/segmentation-lazy/largeFillClient.ts'],
+  // Whether a piece of the thing still stands beside a fill. It asks the object finder, so it is stored when that is.
+  'menu-rare-fill-rest': ['src/lib/fill/contentAwareFill.ts', 'src/lib/fill/leftStanding.ts', 'src/ui/canvas/pixelOps/restOfThing.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
   // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
   'photo-action-preview': [
@@ -187,6 +190,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-move-thing': [
     'src/ui/canvas/move-thing-lazy/MoveThing.tsx',
     'src/ui/canvas/move-thing-lazy/liftThing.ts',
+    'src/ui/canvas/move-thing-lazy/moveSelectedThing.ts',
   ],
   // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
   'menu-rare-add-from-photo': [

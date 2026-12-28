@@ -57,6 +57,8 @@ export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommand
   'editor.image.match-color-to-reference': [whole('reference', 1, 1000), percent('strength', 1)],
   // Two open photos by their place in the row of tabs, from the left: one before and one after an edit. The steps land on the photo that is open.
   'editor.image.learn-from-pair': [whole('before', 1, 1000), whole('after', 1, 1000)],
+  // Moves what is selected, with its shadow, and fills the place it leaves.
+  'editor.edit.move-a-thing': (['right', 'down'] as const).map((name): EditorCommandParamSpec => ({ kind: 'number', integer: true, max: 100_000, min: -100_000, name, about: `pixels of the photo to move what is selected; below 0 it goes ${name === 'right' ? 'left' : 'up'}`, default: 0 })),
   'editor.image.quiet-a-thing': [percent('quiet', 1)],
   // `softened` is one of the backgrounds made from the screenshot's own colors; `color` counts only for a plain background.
   'editor.image.screenshot': [
