@@ -56,6 +56,8 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx',
   'src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts',
   'src/ui/canvas/segmentation-lazy/circleItCopy.ts',
+  'src/ui/canvas/segmentation-lazy/fadeAroundThing.ts',
+  'src/lib/fill/softFade.ts',
   'src/ui/canvas/segmentation-lazy/thingAtClick.ts',
   'src/ui/canvas/segmentation-lazy/thingByFinder.ts',
   'src/ui/canvas/segmentation-lazy/thingInRing.ts',

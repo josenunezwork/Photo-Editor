@@ -15490,10 +15490,6 @@
             "name": "words"
           },
           {
-            "kind": "color",
-            "name": "color"
-          },
-          {
             "kind": "enum",
             "name": "place",
             "options": [
@@ -15507,6 +15503,12 @@
               "bottom",
               "bottom-right"
             ]
+          },
+          {
+            "kind": "color",
+            "name": "color",
+            "about": "white or black, whichever shows up on the photo there, when left out",
+            "optional": true
           },
           {
             "integer": true,
@@ -15538,6 +15540,17 @@
               "Condensed",
               "Handwriting"
             ],
+            "optional": true
+          },
+          {
+            "kind": "enum",
+            "name": "bend",
+            "options": [
+              "arc",
+              "circle",
+              "wave"
+            ],
+            "about": "the words along a curve, round a circle or in a wave; straight when left out",
             "optional": true
           },
           {

@@ -1,4 +1,4 @@
-# Draft ADR (u5-headstart) — A photo is looked at while the person is still thinking
+# ADR 2156 — Draft ADR (u5-headstart) — A photo is looked at while the person is still thinking
 
 Status: proposed (lane u5-headstart, 2026-12-27). Widens the background part of
 [ADR 0319](0319-the-look-model-downloads-only-on-the-person-s-yes.md); its rule about downloads stays. Asked for in the

@@ -18,6 +18,11 @@ describe('sayPlainly', () => {
     expect(readPlacedWish('more pop at: the sofa')).toMatchObject({ say: 'more pop', place: 'the sofa' });
   });
 
+  it('never drops a look asked for after another wish, and still takes a sunrise for the reason of it', () => {
+    for (const look of ['like a painting', 'like a cartoon', 'like she is on a beach', 'vintage']) expect(sayPlainly(`warmer and make it look ${look}`)).toBeNull();
+    expect(sayPlainly('way warmer, make it look like a sunrise')).toBe('much warmer');
+  });
+
   it('takes a share of the whole photo as a figure, not as a place', () => {
     expect(sayPlainly('make the whole picture a third brighter')).toBe('brightness +33%');
     expect(readPlacedWish('make the whole picture a third brighter')).toBeNull();
