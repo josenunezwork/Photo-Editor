@@ -1,4 +1,4 @@
-# Draft ADR: a program may read a numbered map of the photo, and select by a sum over its numbers
+# ADR 2153 — Draft ADR: a program may read a numbered map of the photo, and select by a sum over its numbers
 
 Date: 2026-12-27. Status: accepted; decided in the lane `photomap` on the owner's order that programs work on one place of a photo.
 

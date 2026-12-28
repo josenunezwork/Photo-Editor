@@ -15,7 +15,7 @@ const click = async (thing: Selection) => {
   guess.thing = thing;
   const contentAwareFill = vi.fn(async () => undefined), stages: TakeOutStage[] = [];
   const release = armTakeOutByClick({ contentAwareFill } as unknown as CanvasActions, null, stage => { stages.push(stage); }, () => undefined, () => undefined);
-  markAskSpot({ x: 20, y: 30 }, { renderer: {}, redraw: () => undefined } as unknown as AskClickCanvasPort);
+  markAskSpot({ x: 20, y: 30 }, { renderer: { captureCompositeSampleAsync: async () => null }, redraw: () => undefined } as unknown as AskClickCanvasPort);
   await vi.waitFor(() => expect(['unclear', 'refused']).toContain(stages.at(-1)));
   release?.();
   return { filled: contentAwareFill.mock.calls.length, stage: stages.at(-1) };
