@@ -26,6 +26,8 @@ export const PROJECT_METHOD_INSPECTOR_COPY = {
   hold: 'Set Aside',
   held: 'Set aside',
   keep: 'Keep',
+  undo: 'Undo',
+  undoTip: 'Take back the last Keep or Set Aside (⌘Z)',
   openInEditor: PROJECT_METHODS_COPY.openInEditor,
   guides: 'Guides',
   autoAdvance: 'Auto-advance',

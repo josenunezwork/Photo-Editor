@@ -28,6 +28,8 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^not-separated|no-subject|empty-subject|split-subject/u, 'The product could not be told from what is behind it.'],
   [/^components:|detached-ink-islands/u, 'Detached pieces were left outside the product.'],
   [/edge-disagreement/u, 'The outline does not follow the edge of the product. A part of it may be missing.'],
+  [/outline-ragged/u, 'The outline is ragged where the photo shows no clear edge.'],
+  [/part-torn/u, 'A part of the outline looks torn off or floats on its own.'],
   [/background-residual/u, 'Some of the old background is left at the edge or in the shadow of the product.'],
   [/^segmentation:fail/u, 'The product could not be told from what is behind it.'],
   [/^qualification:framing/u, 'The product did not pass the framing check.'],
@@ -52,6 +54,8 @@ const LABELS: readonly (readonly [RegExp, string])[] = [
   [/^not-separated|no-subject|empty-subject|split-subject|^segmentation:fail/u, 'Product could not be separated from background'],
   [/^components:|detached-ink-islands/u, 'Detached pieces outside product'],
   [/edge-disagreement/u, 'Outline misses part of product edge'],
+  [/outline-ragged/u, 'Ragged edge'],
+  [/part-torn/u, 'Part of the outline looks torn off'],
   [/background-residual/u, 'Old background left at edge or shadow'],
   [/^qualification:framing/u, 'Framing check failed'],
 ];

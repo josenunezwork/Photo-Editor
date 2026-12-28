@@ -207,6 +207,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/color.ts',
   'src/lib/marketplace/morphology.ts',
   'src/lib/marketplace/outlineSpecks.ts',
+  'src/lib/marketplace/outlineFault.ts',
   'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/plainPaper.ts',
   'src/lib/pixelOps/connectedComponents.ts',
@@ -305,10 +306,10 @@ const SPLIT_BASELINE_DIGEST = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d
  */
 const SAME_LOOK_CODE_DIGESTS = ['68db006600507d1f11cd82c89d893e5d1a01aa1ac1dd419b539dc8e1b2f73785'] as const;
 // Written only by `scripts/methodLocalDigest/cli.ts --settle`; scripts/methodLocalDigest/codeParts.ts says what each covers.
-const LOCAL_METHOD_LOOK_DIGEST: string = '68bfb209e56139501c6836cd18e82c6efe99830da00917e9cffb89aa36d4d2ab';
-const LOCAL_METHOD_TONE_DIGEST: string = 'bef8516b407c3295e4b2e3dce24b033b7f1b3190409b2e681ddff4cc665b063e';
+const LOCAL_METHOD_LOOK_DIGEST: string = '783bbb21e941812180622e3232c308fa12caca06aadfed009f80b909c634ff1d';
+const LOCAL_METHOD_TONE_DIGEST: string = 'd5956f319bb7d713a4c6f6bde48163c53aa83635d1e8f3d0593e7a4a3b552030';
 /** For what is stored per photo file (prepared photos, result basis): the code any Look binds. */
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = 'bef8516b407c3295e4b2e3dce24b033b7f1b3190409b2e681ddff4cc665b063e';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = 'd5956f319bb7d713a4c6f6bde48163c53aa83635d1e8f3d0593e7a4a3b552030';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

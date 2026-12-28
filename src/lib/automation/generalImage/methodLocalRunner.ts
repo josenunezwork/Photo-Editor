@@ -8,7 +8,7 @@ import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkSt
 import { seeLogo, type LogoSeen } from './methodLocalLogoSigns';
 import { detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
-import { outlineAnswer, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
+import { checkedOutlineAnswer, outlineFaultOr, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFault';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -1728,7 +1728,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // outline is a second witness beside the photo's colours. An answer kept with the matte is about the photo as it came.
     const outline = requiresSubject && subject && subject.route !== STUDIO_GLASS_SUBJECT_ROUTE && subject.route !== 'source-alpha' && !subject.trimmedCutout
       && artifact.helpers.some(h => h.op === 'background-fill')
-      ? outlineAnswer(cleanSource, mask, parseHexBackgroundColor(target.background), outlineWasSeen(subject.route), cleanedPixels ? undefined : input.evidence?.outline, input.evidence?.places) : null;
+      ? checkedOutlineAnswer(cleanSource, mask, parseHexBackgroundColor(target.background), outlineWasSeen(subject.route), cleanedPixels ? undefined : input.evidence?.outline, input.evidence?.places) : null;
     if (outline && outline.mask !== mask) mask.set(outline.mask);
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
@@ -1778,13 +1778,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (transform.scale > maxEnlargement + 0.000001) {
       receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill),
         requiredEnlargement: Math.round(transform.scale * 100) / 100, enlargementLimit: maxEnlargement };
-      return refuse('source-enlargement-required');
+      return refuse(outlineFaultOr('source-enlargement-required', outline?.held));
     }
     if (whenTooSmall === 'keep-size' && framingOptions
       && isLocalMethodMarginAdjusted(box, source, target, margin, clippedEdges, framingOptions)
       && !keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill)) {
       receipt = { ...receipt, keepSizeEligible: false };
-      return refuse('source-enlargement-required');
+      return refuse(outlineFaultOr('source-enlargement-required', outline?.held));
     }
 
     const tone = measureProductToneSample({ id: source.identity, width: source.width, height: source.height, rgba: cleanSource.rgba, subjectAlpha: mask, sweep });

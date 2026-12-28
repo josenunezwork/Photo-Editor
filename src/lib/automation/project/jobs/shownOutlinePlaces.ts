@@ -2,6 +2,7 @@ import type { ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
 import { hangingPieces } from '@/lib/automation/generalImage/shownOutlineTidy';
 import type { ShownOutline } from '@/lib/library/shownOutlineStore';
 import { labelComponents } from '@/lib/marketplace/morphology';
+import { outlineFaults, type ShownFault } from '@/lib/marketplace/outlineFault';
 import { mendOutline, type OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
 import { shownOutlineEvidence } from './shownOutlineEvidence';
 
@@ -10,6 +11,8 @@ export interface CloserLook {
   readonly places: readonly OutlinePlace[];
   /** Why the look will hold the photo even if the person keeps the outline at these places, as the look names it. */
   readonly stop: string | null;
+  /** What makes the outline look torn. It holds the photo unless the person, told of it, uses the outline all the same. */
+  readonly faults: readonly ShownFault[];
 }
 
 /** More places than this nobody looks at; what is doubtful past them still holds the photo. */
@@ -46,13 +49,13 @@ function placesOf(doubts: readonly Doubt[], { width, height }: ShownPhoto, side:
  */
 export function lookCloser(photo: ShownPhoto, copy: ShownPhoto, shown: ShownOutline, background: readonly [number, number, number] | null): CloserLook {
   const { alpha, refusalReason } = shownOutlineEvidence(photo, '', shown);
-  if (!background) return { places: [], stop: refusalReason ?? null };
+  if (!background) return { places: [], stop: refusalReason ?? null, faults: [] };
   const read = alpha ? mendOutline(photo, alpha, background, true, []) : mendOutline(copy, shown.alpha, background, true, []);
-  if (!read) return { places: [], stop: refusalReason ?? null };
+  if (!read) return { places: [], stop: refusalReason ?? null, faults: [] };
   const { side, pieces } = hangingPieces(copy, shown.alpha), doubts = read.doubts();
   // A small part that hangs on by a narrow place: a cable's plug or a crumb of the table, which only a person knows.
   const hanging = pieces.flatMap(({ pixels }) => pixels.map((i): Doubt => ({ x: (i % copy.width + 0.5) / copy.width, y: (Math.floor(i / copy.width) + 0.5) / copy.height, weight: 0.5 / pixels.length, kind: 'hanging' })));
   const places = placesOf([...doubts, ...hanging], copy, side), left = { ground: 0, plain: 0, missing: 0, hanging: 0 };
   for (const doubt of doubts) if (!places.some(place => isIn(doubt, place))) left[doubt.kind] += doubt.weight;
-  return { places, stop: refusalReason ?? (left.ground > 1 || left.plain > 1 ? 'background-residual' : left.missing > 1 ? 'edge-disagreement' : null) };
+  return { places, faults: alpha ? outlineFaults(photo, read.mask, []) : [], stop: refusalReason ?? (left.ground > 1 || left.plain > 1 ? 'background-residual' : left.missing > 1 ? 'edge-disagreement' : null) };
 }

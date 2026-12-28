@@ -1,151 +1,117 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import type { CatalogueKeepAllOutcome } from '@/ui/projects/catalogue-flow/catalogueKeepAllReady';
-import { PROJECT_STATUS_BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import type { WalkStop } from './walkOrder';
 
 vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodInspectorViewport', () => ({
-  ProjectMethodInspectorViewport: () => <div data-testid="viewport" />,
+  ProjectMethodInspectorViewport: ({ candidate }: { candidate: { ordinal: number } }) => <div data-testid="viewport">{candidate.ordinal}</div>,
   ProjectMethodInspectorViewControls: () => null,
   ProjectMethodInspectorReferencePair: () => null,
 }));
-const full = { kind: 'full', record: { candidate: { width: 4, height: 4 } } } as unknown as ProjectMethodInspection['result'];
+/** Photos whose picture has not come: pressing faster than it loads. */
+const late = new Set<number>();
 vi.mock('./walkRasters', () => ({
-  loadWalkRasters: async () => ({
-    subscribe: () => () => undefined, snapshot: () => 0, matches: () => true, prefetch: () => undefined, release: () => undefined, dispose: () => undefined,
-    inspect: async (ordinal: number) => ({ jobId: 'job-1', ordinal, payloadDigest: 'p', result: full }),
-  }) as unknown as ProjectMethodReviewRasters,
+  loadWalkViews: async () => ({
+    subscribe: () => () => undefined, snapshot: () => 0, matches: () => true, release: () => undefined, dispose: () => undefined, want: () => undefined,
+    now: () => ({}), glance: async () => null,
+    inspect: (ordinal: number) => late.has(ordinal) ? new Promise(() => undefined)
+      : Promise.resolve({ jobId: 'job-1', ordinal, result: { kind: 'full', record: { candidate: { ordinal, width: 4, height: 4 } } } }),
+  }),
 }));
 vi.mock('./lookRecorder', async importOriginal => ({
   ...await importOriginal<typeof import('./lookRecorder')>(),
   projectLookRecorderPorts: () => ({ append: async () => true, counterOf: async () => null, outputDigestOf: () => null }),
 }));
-vi.mock('@/ui/projects/catalogue-flow/catalogueKeepAllReady', () => ({ keepAllReadyOnPage: vi.fn() }));
+const keep = vi.fn<(ordinals: readonly number[]) => Promise<readonly number[]>>(), undo = vi.fn(async () => true);
+vi.mock('./walkKeepPorts', () => ({
+  createWalkKeepPorts: ({ onNotKept, onStillKept }: { onNotKept: (ordinal: number, reason: string) => void; onStillKept: (ordinal: number) => void }) =>
+    ({ keep, undo, onNotKept: (ordinals: readonly number[]) => { for (const ordinal of ordinals) onNotKept(ordinal, 'Try again.'); }, onStillKept }),
+}));
 
 const { ResultWalk } = await import('./ResultWalk');
-const { keepAllReadyOnPage } = await import('@/ui/projects/catalogue-flow/catalogueKeepAllReady');
-const keepPort = vi.mocked(keepAllReadyOnPage);
 
-const stops: WalkStop[] = [
-  { ordinal: 6, documentRefId: 'ref-6', position: 'Spot check 1 of 13', sampled: true, shownReasons: ['spot-check'] },
-  { ordinal: 2, documentRefId: 'ref-2', position: 'Spot check 2 of 13', sampled: true, shownReasons: ['spot-check'] },
-];
-const project = { id: 'project-1', createdAt: 7 } as LibraryProject;
+const COUNT = 30;
+const stops: WalkStop[] = Array.from({ length: COUNT }, (_, at) => ({ ordinal: at, documentRefId: `ref-${at}`, position: `${at + 1} of ${COUNT}`, sampled: true, shownReasons: [] }));
 
+let now = 0;
 function open() {
-  const actions = { showToast: vi.fn() } as unknown as CanvasActions;
-  const onNotThisOne = vi.fn(() => true);
-  render(<ResultWalk project={project} job={{ id: 'job-1', plan: {} } as AutomationJobRecord} actions={actions} stops={stops} startAt="ref-6"
-    policyDigest={null} evidence={[]} titleOf={id => id} onNotThisOne={onNotThisOne} onLooked={() => undefined} onClose={() => undefined}
-    returnFocus={null} />);
-  return { actions, onNotThisOne };
+  const onNotThisOne = vi.fn((_id: string) => true), onPutBack = vi.fn();
+  render(<ResultWalk project={{ id: 'project-1', createdAt: 7 } as LibraryProject} job={{ id: 'job-1', plan: {} } as AutomationJobRecord}
+    actions={{ showToast: vi.fn() } as unknown as CanvasActions} stops={stops} startAt="ref-0" policyDigest={null} evidence={[]} titleOf={id => id}
+    onNotThisOne={onNotThisOne} onPutBack={onPutBack} onLooked={() => undefined} onClose={() => undefined} returnFocus={null} />);
+  return { onNotThisOne, onPutBack };
 }
 const position = () => document.querySelector('[data-inspector-position]')?.textContent;
-const dialog = () => screen.getByRole('dialog');
+const press = (key: string, more = {}) => { fireEvent.keyDown(screen.getByRole('dialog'), { key, ...more }); };
+const flush = () => act(async () => { await new Promise(resolve => { setTimeout(resolve, 0); }); });
+const seenFor = async (ms: number) => { await flush(); now += ms; };
+const kept = () => keep.mock.calls.flatMap(([ordinals]) => ordinals);
 
-function pendingKeep() {
-  let settle = null as ((outcome: CatalogueKeepAllOutcome | null) => void) | null;
-  keepPort.mockImplementation(() => new Promise(resolve => { settle = resolve; }));
-  return (outcome: CatalogueKeepAllOutcome | null) => act(async () => { settle!(outcome); await Promise.resolve(); });
-}
-
-beforeEach(() => { keepPort.mockReset(); vi.spyOn(document, 'hasFocus').mockReturnValue(true); });
+beforeEach(() => { now = 1000; late.clear(); keep.mockReset().mockResolvedValue([]); undo.mockClear(); vi.spyOn(document, 'hasFocus').mockReturnValue(true); vi.spyOn(performance, 'now').mockImplementation(() => now); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-describe('ResultWalk Keep', () => {
-  it('keeps exactly this result through the page Keep, ignores keys until it settles, then moves on', async () => {
-    const settle = pendingKeep();
-    const { actions, onNotThisOne } = open();
+describe('ResultWalk decisions', () => {
+  it('moves on at once and keeps in the background', async () => {
+    keep.mockReturnValue(new Promise(() => undefined));
+    open();
     await screen.findByTestId('viewport');
-    fireEvent.keyDown(dialog(), { key: 'Enter' });
-    await waitFor(() => expect(keepPort).toHaveBeenCalledTimes(1));
-    const [passedActions, passedProject, jobId, options] = keepPort.mock.calls[0]!;
-    expect(passedActions).toBe(actions);
-    expect(passedProject).toBe(project);
-    expect(jobId).toBe('job-1');
-    expect(options?.onlyOrdinals).toBeInstanceOf(Set);
-    expect([...options!.onlyOrdinals!]).toEqual([6]);
-
-    for (const key of ['ArrowRight', 'ArrowLeft', 'j', 'h', 'Enter', 'Escape']) fireEvent.keyDown(dialog(), { key });
-    expect(onNotThisOne).not.toHaveBeenCalled();
-    expect(keepPort).toHaveBeenCalledTimes(1);
-    expect(position()).toBe('Spot check 1 of 13');
-
-    await settle({ requested: 1, kept: 1, earlierLook: 0, editorUpdated: 0 });
-    await waitFor(() => expect(position()).toBe('Spot check 2 of 13'));
-    expect(actions.showToast).not.toHaveBeenCalled();
+    await seenFor(500);
+    press('Enter');
+    expect(position()).toBe('2 of 30');
+    await waitFor(() => { expect(kept()).toEqual([0]); });
+    press('ArrowRight');
+    expect(position()).toBe('3 of 30');
   });
 
-  it('keeps focus on Keep while it keeps a clicked result, shows it working, and refuses a second press', async () => {
-    const settle = pendingKeep();
+  it('twenty presses in five seconds decide only photos that stood on the screen', async () => {
+    for (const ordinal of [3, 4, 8]) late.add(ordinal);
     const { onNotThisOne } = open();
     await screen.findByTestId('viewport');
-    const keep = screen.getByRole<HTMLButtonElement>('button', { name: 'Keep' });
-    // A mouse click focuses the button it lands on.
-    keep.focus();
-    fireEvent.click(keep);
-    await waitFor(() => expect(keepPort).toHaveBeenCalledTimes(1));
-    expect(keep.isConnected).toBe(true);
-    expect(keep.getAttribute('aria-disabled')).toBe('true');
-    expect(keep.hasAttribute('disabled')).toBe(false);
-    expect(keep.getAttribute('aria-busy')).toBe('true');
-    expect(keep.querySelector('[data-busy-mark]')).not.toBeNull();
-    expect(keep.textContent).toBe('Keep');
-    // Focus never left the dialog, so its keys still arrive (and are refused until Keep settles).
-    expect(document.activeElement).toBe(keep);
-    fireEvent.click(keep);
-    for (const name of ['Set Aside', 'Previous', 'Next']) {
-      const control = screen.getByRole<HTMLButtonElement>('button', { name });
-      expect(control.getAttribute('aria-disabled'), name).toBe('true');
-      expect(control.hasAttribute('disabled'), name).toBe(false);
-      fireEvent.click(control);
+    const onScreen = new Map<string, number>(), decided: string[] = [];
+    for (let at = 0; at < 20; at++) {
+      await flush();
+      const shown = screen.queryByTestId('viewport')?.textContent ?? null, before = position();
+      if (shown !== null && !onScreen.has(shown)) onScreen.set(shown, now);
+      now += 250;
+      const pages = at % 4 === 2;
+      press(pages ? 'ArrowRight' : at % 5 === 3 ? 'h' : 'Enter');
+      if (!pages && position() !== before) decided.push(`${shown}:${now - onScreen.get(shown!)!}`);
     }
-    await act(async () => { await Promise.resolve(); });
-    expect(keepPort).toHaveBeenCalledTimes(1);
-    expect(onNotThisOne).not.toHaveBeenCalled();
-    expect(position()).toBe('Spot check 1 of 13');
-
-    await settle({ requested: 1, kept: 1, earlierLook: 0, editorUpdated: 0 });
-    await waitFor(() => expect(position()).toBe('Spot check 2 of 13'));
-    // The same button, still focused. A second press of the same double click keeps nothing; then it is ready again.
-    expect(document.activeElement).toBe(keep);
-    fireEvent.click(keep);
-    expect(keepPort).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(keep.getAttribute('aria-disabled')).toBeNull(), { timeout: 5_000 });
-    expect(document.activeElement).toBe(keep);
-    expect(keep.getAttribute('aria-busy')).toBeNull();
-    expect(keep.querySelector('[data-busy-mark]')).toBeNull();
-    // The last result: nothing comes after it, but Next still closes the walk, so it stays live.
-    expect(screen.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBeNull();
+    await flush();
+    const aside = onNotThisOne.mock.calls.map(([id]) => Number(id.slice(4)));
+    expect(decided.length).toBeGreaterThan(3);
+    expect([...kept(), ...aside].sort((a, b) => a - b)).toEqual(decided.map(item => Number(item.split(':')[0])));
+    for (const item of decided) expect(Number(item.split(':')[1])).toBeGreaterThanOrEqual(400);
+    for (const ordinal of late) expect([...kept(), ...aside]).not.toContain(ordinal);
   });
 
-  it('stays on the result and says why when Keep is refused', async () => {
-    const settle = pendingKeep();
-    const { actions } = open();
+  it('Undo takes back the last decision and shows that photo again', async () => {
+    const { onPutBack } = open();
     await screen.findByTestId('viewport');
-    fireEvent.keyDown(dialog(), { key: 'Enter' });
-    await waitFor(() => expect(keepPort).toHaveBeenCalledTimes(1));
-    await settle({ requested: 1, kept: 0, earlierLook: 1, editorUpdated: 0 });
-    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith(PROJECT_STATUS_BAND_COPY.keptWithEarlierLook(0, 1), 'info'));
-    expect(position()).toBe('Spot check 1 of 13');
-    // Keys work again once it settled.
-    fireEvent.keyDown(dialog(), { key: 'ArrowRight' });
-    expect(position()).toBe('Spot check 2 of 13');
+    await seenFor(500);
+    press('Enter');
+    await seenFor(500);
+    press('h');
+    expect(position()).toBe('3 of 30');
+    press('z', { metaKey: true });
+    expect(onPutBack).toHaveBeenCalledWith('ref-1');
+    expect(position()).toBe('2 of 30');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(position()).toBe('1 of 30');
+    await waitFor(() => { expect(undo).toHaveBeenCalledWith(0); });
   });
 
-  it('stays when Keep could not run at all', async () => {
-    const settle = pendingKeep();
-    const { actions } = open();
+  it('a photo that was not kept comes back with its reason', async () => {
+    keep.mockResolvedValue([0]);
+    open();
     await screen.findByTestId('viewport');
-    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
-    await waitFor(() => expect(keepPort).toHaveBeenCalledTimes(1));
-    await settle(null);
-    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith(PROJECT_STATUS_BAND_COPY.keepUnavailable, 'error'));
-    expect(position()).toBe('Spot check 1 of 13');
+    await seenFor(500);
+    press('Enter');
+    expect(await screen.findByText('ref-0 was not kept, and is back here. Try again.')).toBeTruthy();
+    press('ArrowLeft');
+    expect(position()).toBe('1 of 30');
   });
 });

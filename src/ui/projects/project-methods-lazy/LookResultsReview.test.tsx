@@ -322,6 +322,10 @@ it('steps through Ready cards with J/K and leaves editable targets and modifiers
   expect(document.activeElement).toBe(second);
   expect(fireEvent.keyDown(second, { key: 'k' })).toBe(false);
   expect(document.activeElement).toBe(first);
+  fireEvent.keyDown(first, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(second);
+  fireEvent.keyDown(second, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(first);
 });
 
 it('reports the original bulk selection and reveals the photo that failed its full-size check', async () => {
@@ -785,6 +789,8 @@ it('agrees with the project waiting line and look coverage about the undone and 
     listItems: async () => ({ items: rows, corruptCount: 0 }),
   });
   expect(projectMethodWaiting(job, rows)?.label).toBe(PROJECT_CARD_COPY.ready(1));
+  // After an update of the editor Keep refuses this draft, so the look waits and nothing is offered to keep.
+  expect(projectMethodWaiting(job, rows, [{ methodId: job.plan.recipeId, name: 'Shop', stale: true }])?.destination).toEqual({ kind: 'stale-look', methodId: job.plan.recipeId });
   expect(coverage.get('look')).toEqual({ prepared: 1, kept: 1, total: 3, newPhotoIds: [] });
   const footer = renderReview();
   await screen.findByRole('region', { name: COPY.readySection(1) });

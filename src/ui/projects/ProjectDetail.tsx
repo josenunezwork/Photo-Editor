@@ -4145,7 +4145,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         stops={resultWalk.stops} startAt={resultWalk.at} policyDigest={firstRow.plan?.policyDigest ?? null} evidence={projectRecordView.evidence}
         titleOf={id => projectDocumentsById.get(id)?.title ?? id}
         onNotThisOne={id => { const ref = projectDocumentsById.get(id); return ref ? setAside.setAside(ref) : false; }}
-        onLooked={() => setSpotCheckVersion(version => version + 1)} onClose={() => setResultWalk(null)}
+        onPutBack={id => { const ref = projectDocumentsById.get(id); if (ref) setAside.putBack([ref]); }} onLooked={() => setSpotCheckVersion(version => version + 1)} onClose={() => setResultWalk(null)}
         returnFocus={resultWalk.opener} isReady={isResultReady} /></Suspense> : null}
       {setupDialog && projectsHome ? <projectsHome.ProjectSetupDialog mode={setupDialog} onClose={() => setSetupDialog(null)}
         onCreated={created => {
@@ -4591,7 +4591,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setMethodsOpen({ reviewJobId: null, lookProposal });
         }}
         onMakeShopReady={hasPhotos && !shopReadyElsewhere && !working && !ingestBusy ? opener => { if (waitsForKeep()) return; rememberDialogOpener(opener); setShopReady({ projectId: project.id, refIds: [], start: !shopReadyRunning }); } : undefined} onNotNow={() => { setLookProposalDismissed(project.id, true); focusProjectStatusBand(); }}
-        leftAloneIds={leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
+        leftAloneIds={leftAloneIds} onLookUsed={id => { onLooksChanged?.(); void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
       {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
           All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
       {leftAloneCount > 0 && !leftAloneCompact

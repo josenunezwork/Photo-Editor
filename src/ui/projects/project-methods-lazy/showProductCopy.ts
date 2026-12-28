@@ -26,6 +26,13 @@ export const SHOW_PRODUCT_COPY = {
     small: 'The outline is too small for a product. Draw a box around the whole product.',
     other: (why: string) => `This outline would leave the photo held. ${why}`,
   },
+  // The outline would look torn on the new background. Said before the photo is held, and up close at the first press of Use.
+  fault: {
+    'outline-ragged': 'The outline is ragged at the coral stretch, where the photo shows no clear edge. Click what is missing or doesn’t belong.',
+    'part-torn': 'The part in coral looks torn off or floats. Click what it belongs with to add it, or click the part to take it away.',
+  },
+  useAllTheSame: 'If it is right as it is, use it anyway.',
+  useAnyway: 'Use It Anyway',
   nextPlace: 'Next Place',
   wholePhoto: 'Whole Photo',
   allOfIt: 'This Is All of It',

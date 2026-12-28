@@ -1,7 +1,7 @@
 import { alphaBoundingBox } from './layout';
 import { dilate, labelComponents, squaredDistanceTransform } from './morphology';
 
-interface OutlinePhoto { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
+export interface OutlinePhoto { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
 type Rgb = readonly [number, number, number];
 /** A part of a photo, from 0 to 1 of its sides. */
 export interface OutlinePlace { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
@@ -515,7 +515,7 @@ function fillPinholes({ width: w, height: h, rgba }: OutlinePhoto, alpha: Uint8A
 const WORKING_SIDE = 850;
 
 /** The part of the photo the subject stands on, block-averaged by a whole number, so one photo always reduces to the same bytes. */
-function reduce(photo: OutlinePhoto, alpha: Uint8Array): { small: OutlinePhoto; smallAlpha: Uint8Array; x0: number; y0: number; by: number } | null {
+export function reduceToSubject(photo: OutlinePhoto, alpha: Uint8Array): { small: OutlinePhoto; smallAlpha: Uint8Array; x0: number; y0: number; by: number } | null {
   const { width, height, rgba } = photo;
   let left = width, right = -1, top = height, bottom = -1;
   for (let y = 0; y < height; y++) for (let x = 0, i = y * width; x < width; x++, i++) if (alpha[i]! >= HALF) {
@@ -664,7 +664,7 @@ function withinBand(alpha: Uint8Array, mended: Uint8Array, w: number, h: number)
  * kept it, what is doubtful is answered too; all else counts.
  */
 export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen = false, places?: readonly OutlinePlace[]) {
-  const grid = reduce(photo, alpha);
+  const grid = reduceToSubject(photo, alpha);
   if (!grid) return null;
   const { small, smallAlpha, x0, y0, by } = grid, { width: w, height: h } = small, whole = fillPinholes(small, smallAlpha, background) ?? smallAlpha;
   const answered: Answered = places?.length ? (x, y) => {

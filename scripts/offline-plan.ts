@@ -178,6 +178,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/projectPhotoPrep.worker.js': background('preparing project photos'),
   'worker-lazy/projectMethodBatch.worker.js': background('running a Method over a project'),
   'worker-lazy/projectMethodKeep.worker.js': background('keeping Method results'),
+  'worker-lazy/walkView.worker.js': background('going through the results of a run at full size'),
   'worker-lazy/projectMethodSampleTrial.worker.js': background('trying a Method on samples'),
   'worker-lazy/projectMethodSampleSubject.worker.js': background('checking Method samples'),
   'worker-lazy/projectMethodBrandMarks.worker.js': background('Method brand marks'),

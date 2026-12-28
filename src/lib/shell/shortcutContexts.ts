@@ -51,7 +51,8 @@ export const QUICK_LOOK_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 
 /** Keys in Review's photo list (`LookResultsReview`, `ProjectMethodNeedCheckGroups`). */
 export const REVIEW_PHOTO_SHORTCUT_HINTS: readonly ShortcutHint[] = [
-  { action: 'Previous or next photo', shortcut: 'J / K' },
+  { action: 'Next or previous photo', shortcut: 'J / K' },
+  { action: 'Next or previous photo, too', shortcut: '→ / ←' },
   { action: 'Jump to the first or last photo', shortcut: 'Home / End' },
   { action: 'Open the photo to inspect it', shortcut: 'Enter' },
   { action: 'Set the photo aside or bring it back', shortcut: 'H' },
