@@ -12,7 +12,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { getProjectDocumentLink } from './projectDocumentLinkState';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { inProjectTurn, newestProjectChange, newestTakenBackChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectUndoStack';
+import { inProjectTurn, newestProjectChange, newestTakenBackChange, projectChangeUndone, projectStepRunning, takeUndoLimitNotice, useProjectChanges } from '@/state/projectUndoStack';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { catalogueKeepAllProgress } from './catalogue-flow/catalogueKeepAllState';
 import { redoProjectGridChange, undoProjectGridChange } from './projectGridUndo';
@@ -415,7 +415,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       say(PROJECT_DOCUMENT_SELECTION_COPY.undoWhileFlagging);
       return Promise.resolve(false);
     }
-    if (catalogueKeepAllProgress(projectId)) {
+    if (catalogueKeepAllProgress(projectId) || projectStepRunning(projectId)) {
       say(PROJECT_DOCUMENT_SELECTION_COPY.undoWhileKeeping);
       return Promise.resolve(false);
     }
@@ -457,7 +457,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   /** Shift+Cmd+Z: makes the last taken-back change again, under the same turn and reservation as Undo. */
   const redoMarks = (): Promise<boolean> => {
     const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
-    if (createdAt === undefined || projectTriageFlagging(projectId) || catalogueKeepAllProgress(projectId)) return Promise.resolve(false);
+    if (createdAt === undefined || projectTriageFlagging(projectId) || catalogueKeepAllProgress(projectId) || projectStepRunning(projectId)) return Promise.resolve(false);
     const pressed = visitRef.current;
     const held = reserveTurn();
     return inProjectTurn(projectId, async () => {

@@ -11,6 +11,9 @@ import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { clearProjectChanges, newestProjectChange, projectStepRunning, recordedWrite, retireProjectChange } from '@/state/projectUndoStack';
+import { KEEP_UNDO_COPY } from '@/ui/projects/catalogue-flow/keepUndoStepCopy';
+import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { renderHookStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
 import { AskSetKeepAllUndoAction } from './AskSetKeepAllUndoAction';
@@ -483,5 +486,63 @@ describe('One Undo for a whole Keep All', () => {
     expect(hook.result.current.view.tiles.find(t => t.id === 'photo-1')?.canUndo).toBe(true);
     expect(hook.result.current.view.tiles.find(t => t.id === 'photo-5')?.status).toBe('ready');
     expect(hook.result.current.view.tiles.find(t => t.id === 'photo-6')?.status).toBe('ready');
+  });
+
+  describe('as one step of the project’s Undo', () => {
+    const newest = () => newestProjectChange(SCOPE.id, SCOPE.createdAt);
+    const rate = async (after: number) => (await recordedWrite(SCOPE.id, async () => null, () => ({ projectId: SCOPE.id, createdAt: SCOPE.createdAt,
+      field: 'rating' as const, changes: [{ id: 'photo-1', before: null, after }] }))).change!;
+    beforeEach(async () => {
+      clearProjectChanges(SCOPE.id);
+      const libraryDb = await import('@/lib/library/libraryDb');
+      vi.spyOn(libraryDb, 'loadProjectStrict').mockImplementation(async id => useLibraryStore.getState().projects.find(project => project.id === id) ?? null);
+    });
+
+    it('stands where it was pressed: a rating made while it runs is newer, one made before is older', async () => {
+      await installLibraryWrites();
+      const { hook } = mountController();
+      const intent = readAskSetRequest('make all photos warmer', { hasOpenDocument: false, availableSetCount: 6 })!;
+      await act(() => hook.result.current.startSetDraft(intent));
+      const before = await rate(1);
+      let during!: Awaited<ReturnType<typeof rate>>;
+      await act(async () => {
+        const keeping = hook.result.current.keepAll();
+        during = await rate(2);
+        expect(projectStepRunning(SCOPE.id)).toBe(true);
+        await keeping;
+      });
+      expect(projectStepRunning(SCOPE.id)).toBe(false);
+      expect(newest()).toBe(during);
+      retireProjectChange(during);
+      expect(newest()?.kept?.name).toBe('Keep');
+      retireProjectChange(newest()!);
+      expect(newest()).toBe(before);
+    });
+
+    it.each(['open', 'closed'] as const)('takes back only what it kept while the set is %s, and names the photo edited since', async set => {
+      await installLibraryWrites();
+      const { hook } = mountController();
+      const before = await rate(1);
+      await draftAndKeepSix(hook);
+      const step = newest()!;
+      expect(step).not.toBe(before);
+      if (set === 'closed') hook.unmount();
+      act(() => useLibraryStore.setState(state => ({ projects: state.projects.map(project => ({ ...project, documents: project.documents.map(ref =>
+        ref.id === 'photo-2' ? { ...ref, source: { kind: 'snapshot' as const, tileDocumentId: 'edited-since' } } : ref) })) })));
+      let said = '';
+      await act(async () => { said = await undoProjectGridChange(step); });
+      expect(said).toBe(`${KEEP_UNDO_COPY.undoneFor(5)} ${KEEP_UNDO_COPY.changedSince(['Photo 2'])}`);
+      expect(heads()).toEqual(['tile-1', 'edited-since', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
+      expect(newest()).toBe(before);
+    });
+
+    it('is no step any more after Undo All in Ask', async () => {
+      await installLibraryWrites();
+      const { hook } = mountController();
+      const before = await rate(1);
+      await draftAndKeepSix(hook);
+      await act(() => hook.result.current.undoAll());
+      expect(newest()).toBe(before);
+    });
   });
 });
