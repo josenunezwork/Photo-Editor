@@ -72,6 +72,16 @@ export function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | '
   return null;
 }
 
+/** Shared session gate for Ask keyboard history: no open modal, no Hub, no isolation/quarantine, and no tab transition. */
+export function askSessionAllowsDocumentHistory(): boolean {
+  if (hasOpenModalLayer()) return false;
+  const editor = useEditorStore.getState();
+  const tabs = useDocumentTabsStore.getState();
+  return !editor.hubOpen && !editor.automationDocumentIsolationActive
+    && editor.automationIsolationQuarantine === null && editor.studioPublicationTransitionQuarantine === null
+    && !tabs.busy && !tabs.transitioning && tabs.automationLease === null && tabs.automationIsolation === null;
+}
+
 function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
   const { target } = event;
   const helpShortcut = (event.key === '?' || event.key === 'F1') && !event.metaKey && !event.ctrlKey && !event.altKey;
@@ -81,16 +91,17 @@ function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
 
   // An inner automation surface owns its keys even when it is displayed inside Ask.
   const host = target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`);
+  const redoShortcut = documentHistoryShortcut(event) === 'redo' && host?.hasAttribute('data-ask-redo-shortcut') === true;
   // Files, windows and the view: from Ask's own box too, and whatever Ask is showing, as they leave words and photo alone.
   if (!host
     || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`)
     || target.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR)
-    || !whileTyping && (isEditableTarget(target) || target.closest('[role="textbox"]'))) return false;
+    || !whileTyping && ((redoShortcut ? isStandardEditableTarget(target) : isEditableTarget(target)) || target.closest('[role="textbox"]'))) return false;
 
   // Read-only shortcut help (? / F1) stays reachable across Ask states (drafts, set review, engine tasks);
-  // document-mutating chords below still require `data-ask-document-shortcuts`.
+  // document-mutating chords below still require `data-ask-document-shortcuts` (or `data-ask-redo-shortcut` for Redo).
   if (helpShortcut) return true;
-  if (!whileTyping && !host.hasAttribute('data-ask-document-shortcuts')) return false;
+  if (!whileTyping && !host.hasAttribute('data-ask-document-shortcuts') && !redoShortcut) return false;
 
   // A selection in an Ask reply still has the browser's text selection shortcuts.
   const key = event.key.toLowerCase();

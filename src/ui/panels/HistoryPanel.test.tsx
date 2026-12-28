@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { endDocumentRedoForCommand, isDocumentRedoEnded } from '@/lib/shell/canvasDraftUndo';
 import { useEffect, type ReactNode } from 'react';
 
 import {
@@ -1484,5 +1485,34 @@ describe('History reads short at dock width (P2-14)', () => {
     expect(bookmarks.className).not.toContain('overflow-y-auto');
     expect(bookmarks.className).not.toContain('max-h-');
     localStorage.clear();
+  });
+
+  it('hides an ended redo row, disables Redo, and restores Redo if that command returns to Undo and is undone again', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Ended redo'));
+    addHistoryCommands(1);
+    const keep = useEditorStore.getState().history.undoStack.at(-1)!;
+    act(() => { useEditorStore.getState().undo(); });
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    // Before ending Redo: the undone step is shown with the undone note and Redo button enabled.
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
+    expect(within(timeline).getAllByRole('option')).toHaveLength(2);
+    expect(document.querySelector('[data-history-undone-note]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /^Redo/ }).getAttribute('aria-disabled')).not.toBe('true');
+
+    // Ending Redo (after changing a reopened Ask draft) hides the dimmed row, note, and redo count without mutating History.
+    act(() => { endDocumentRedoForCommand(keep); });
+    expect(useEditorStore.getState().history.redoStack).toEqual([keep]);
+    expect(within(timeline).getAllByRole('option')).toHaveLength(1);
+    expect(document.querySelector('[data-history-undone-note]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Nothing to redo' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByText(/1 redo/i)).toBeNull();
+
+    // If the command returns to undoStack and is undone again later, Redo is not permanently poisoned.
+    act(() => { useEditorStore.getState().redo(); });
+    expect(isDocumentRedoEnded(keep)).toBe(false);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(within(timeline).getAllByRole('option')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /^Redo/ }).getAttribute('aria-disabled')).not.toBe('true');
   });
 });

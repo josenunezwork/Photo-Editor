@@ -8,7 +8,7 @@ import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { useEngineThreadSeat } from './useEngineThreadSeat';
 import { recordEngineKeepCommand, UNDO_ADMISSION_DELAY_MS, useAskTakesUpPhoto } from './useAskTakesUpPhoto';
-import { cancelAskRedoAdmission, findExternalRedoneAskKeep, holdRedoneDraft, reconcileExternalRedoneAskKeep, settleAskRedoneKeep, type AskRedoAdmissionState, type AskRedoAdmissionTracker, type RedoableAskKeep } from './askRedoneKeep';
+import { cancelAskRedoAdmission, endRestoredKeepRedo, findExternalRedoneAskKeep, holdRedoneDraft, noteRestoredKeepDraftInput, observeRestoredKeepDraft, reattachRestoredKeepDraft, reconcileExternalRedoneAskKeep, settleAskRedoneKeep, settledUndoCursorRef, syncRestoredKeepDraftBaseline, trackRestoredKeepDraft, type AskRedoAdmissionState, type AskRedoAdmissionTracker, type RedoableAskKeep } from './askRedoneKeep';
 import { useAskUndoRenewal } from './useAskUndoRenewal';
 import { askOnePicture } from './askOnePicture';
 import { askForReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
@@ -233,7 +233,7 @@ type HeldEngineHandOff = Readonly<{ id: number; handOff: EngineHandOff; ownsRepl
  * What stages a device draft again: the requests that made it, its Strength and its turns. Bring back stages a
  * discarded one; a step row's Undo or Redo stages the one it took off the photo.
  */
-type AskHeldDraft = Readonly<{ requests: readonly string[]; strength: number | null; turns: readonly string[] }>;
+type AskHeldDraft = Readonly<{ requests: readonly string[]; strength: number | null; turns: readonly string[]; restoredKeepDraft?: import('./askDocumentConversations').AskRestoredKeepDraftState }>;
 type AskDiscardedDeviceDraft = AskDiscardedDraft<null, undefined, undefined, AskHeldDraft>;
 type GeneralImageKeptUndoSettledFor = import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>;
 /** Inputs that are not a new turn from the person: a source reconcile, Stop, or a preview dismissed. */
@@ -1308,9 +1308,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return fitAskStarters({ photoId: currentDocumentId, facts: starterFacts, subjectStatus: starterSubject, rules,
       wants: readAskProjectWants(ownProjectPhoto ? rules.noted : [], starterLook) });
   }, [currentDocumentId, ownProjectPhoto, starterBrief, starterFacts, starterLook, starterSubject]);
-  const onRepositionCrop = useCallback((position: Readonly<{ x: number; y: number }>) => {
-    return sessionRef.current?.repositionCrop?.(position) ?? false;
-  }, []);
+  const onRepositionCrop = useCallback((position: Readonly<{ x: number; y: number }>) => { const moved = sessionRef.current?.repositionCrop?.(position) ?? false; if (moved) endRestoredKeepRedo(conversation); return moved; }, [conversation]);
   const photoPorts = useMemo<AskPhotoPorts | undefined>(
     () => (session ? {
       audition,
@@ -1339,7 +1337,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // After that Undo, Ask continues from the restored photo (Continue From This Photo's own admission) and says so.
   const [undone, setUndone] = useState(false);
   const undoHistory = useEditorStore(state => state.history);
-  const settledUndoCursor = useRef<typeof undoHistory | null>(null);
+  const settledUndoCursor = useMemo(() => settledUndoCursorRef(conversation), [conversation]);
 
   // UX10 F1 — with the editor panels shown, the card stands on the canvas only while Ask needs the
   // person or has something to show them (or the person asked to look at the canvas); an idle Ask
@@ -1644,6 +1642,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const restoreUndoneDraft = (live: CreativePartnerCanvasSessionV1 | null, receipt: import('./askDocumentConversations').AskKeptUndoReceipt | undefined, markTurn: boolean, onSettled?: () => void): void => {
     restoreUndoRenewal(live, receipt, () => {
       if (sessionRef.current !== live) return;
+      trackRestoredKeepDraft(conversation, live, receipt);
       setUndone(false);
       if (markTurn) setMessages(current => {
         const latest = current.map(entry => entry.role).lastIndexOf('user');
@@ -1684,7 +1683,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       });
     }, UNDO_ADMISSION_DELAY_MS);
     return () => { window.clearTimeout(timer); if (!started) endUndo(); };
-  }, [active, beginUndoRenewal, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
+  }, [active, beginUndoRenewal, conversation, currentDocumentId, currentDocumentRevision, session, settledUndoCursor, undoHistory]);
   /** The Keep Ask's own Keep again (or an outside Redo of it) put back, and the request count then (see `redone`). */
   const [redoneKeep, setRedoneKeep] = useState<Readonly<{ command: Command; requestSeq: number }> | null>(null);
   /**
@@ -1696,6 +1695,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   useEffect(() => () => cancelAskRedoAdmission(redoAdmissionTracker.current, setRedoAdmission, mounted), []);
   const reconcileExternalRedoRef = useRef<() => void>(() => undefined);
   useLayoutEffect(() => { reconcileExternalRedoRef.current(); }, [active, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
+  useLayoutEffect(() => { observeRestoredKeepDraft(conversation, undoHistory, view, restoring); }, [conversation, restoring, undoHistory, view]);
   const undoKeep = (
     fromButton = false,
     submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
@@ -1773,6 +1773,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live || !current || current.currentDraft || current.execution !== 'idle' || checkingRef.current) return null;
     const held = discardedDraft.bringBack();
     if (!held?.payload) return null;
+    reattachRestoredKeepDraft(conversation, held.payload.restoredKeepDraft, useEditorStore.getState().history);
     const restoredTurns = new Set(held.payload.turns);
     setMessages(messages => messages.map(message => restoredTurns.has(message.id) ? { ...message, discarded: undefined, unkept: true } : message));
     restageHeldDraft(live, held.payload);
@@ -1959,8 +1960,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const discardedRequests = conversation.pending;
     if (dismissingView?.currentDraft && discardedRequests.length > 0) {
       discardedDraft.discard({ draftId: dismissingView.currentDraft.branchId, frame: null,
-        payload: { requests: discardedRequests, strength: conversation.strength, turns: messages.filter(message => message.unkept).map(message => message.id) } });
+        payload: { requests: discardedRequests, strength: conversation.strength, turns: messages.filter(message => message.unkept).map(message => message.id), ...(conversation.restoredKeepDraft ? { restoredKeepDraft: conversation.restoredKeepDraft } : {}) } });
     }
+    conversation.restoredKeepDraft = null;
     releaseAskOwnMark(); setUndone(false); retireUnmetClauses(dismissingView);
     conversation.pending = []; conversation.candidate = []; conversation.sequence = []; conversation.interrupted = null; conversation.draftLook = null;
     setMessages(current => settleAskMessages(current, 'discard'));
@@ -2090,9 +2092,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (armed && !isEngineAskAreaRequest(armed.key)) cancelAskAreaPendingRequest(armed.key);
     }
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
+    const beforeView = input.type === 'set-strength' || input.type === 'set-scope' ? live.client.getView() : null;
     const result = live.client.dispatch(input);
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
     if (result.code === 'accepted' && input.type === 'set-strength') conversation.strength = input.percent;
+    noteRestoredKeepDraftInput(conversation, input, beforeView?.strength?.percent, beforeView?.scope, result.code);
     if (input.type === 'dismiss-preview' && result.code === 'accepted') finishDismissPreview(dismissingView);
     if (input.type === 'stop' && result.code === 'accepted') {
       settleStoppedRequests(live, queued);
@@ -2571,6 +2575,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         conversation.sequence = [...conversation.pending];
       }
       if (isCurrent() && !abort.signal.aborted) {
+        if (success && !record) syncRestoredKeepDraftBaseline(conversation, live.client.getView());
         const graph = live.client.getView().currentDraft?.graph;
         const summary = graph ? describeCreativeAssignmentGraphSummaryV1(graph, { sentence: true }) : '';
         const replayReply = origin && graph

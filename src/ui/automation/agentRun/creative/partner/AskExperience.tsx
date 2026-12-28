@@ -54,7 +54,7 @@ import {
   useActiveAskArea,
 } from './area/askAreaState';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
-import { askEmptyBoxPhotoStep, watchAskBox } from './askBoxHistory';
+import { runAskEmptyBoxHistory, watchAskBox } from './askBoxHistory';
 import { AskConversation, AskRefusalChips, AskRequestOptions, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
 import { AskThreadScrollCues } from './AskThreadScrollCues';
 import { ASK_CHIP_CLASS, ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
@@ -1722,9 +1722,8 @@ export function AskExperience(props: AskExperienceProps) {
   // Escape stops a running request first (no draft on the photo, an empty box), before it leaves the box or the column.
   const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || taskWorkspaceActive || setReviewOpen) return;
-    // Cmd+Z in an empty box undoes the photo's last step, as on the canvas (an open draft's Undo is Discard instead).
-    const photoStep = view.currentDraft !== null && view.publication !== 'committed' ? undefined : askEmptyBoxPhotoStep(event, inputRef.current, props.getEditorCommands?.());
-    if (photoStep) { event.preventDefault(); void photoStep.run(); return; }
+    // Cmd+Z in an empty box undoes the photo's last step when no draft stands open; Redo also works over an unchanged draft.
+    if (presentation === 'column' && view.publication !== 'committing' && !keepControl.pending && runAskEmptyBoxHistory(event, inputRef.current, props.getEditorCommands?.(), view.currentDraft !== null && view.publication !== 'committed')) return;
     const keyEvent = { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode };
     const action = askKeyAction(keyEvent, event.currentTarget);
@@ -1872,7 +1871,8 @@ export function AskExperience(props: AskExperienceProps) {
       </AskOptionsCloseContext.Provider>
     </details>
   </>;
-  return <><AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} onKeyDown={onAskKeyDown}
+  const canShareRedoShortcut = presentation === 'column' && !taskWorkspaceActive && !setReviewOpen && view.publication !== 'committing' && !keepControl.pending;
+  return <><AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} onKeyDown={onAskKeyDown} shareRedoShortcut={canShareRedoShortcut}
     shareDocumentShortcuts={!taskWorkspaceActive && !liveDraftActive && !showProgressive && !setReviewOpen}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
@@ -2076,7 +2076,7 @@ export function AskExperience(props: AskExperienceProps) {
             ? <Suspense fallback={null}><AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} /></Suspense>
             : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
-        discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef} seamLoupeRef={seamLoupeRef}
+        discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef} seamLoupeRef={seamLoupeRef} shareRedoShortcut={canShareRedoShortcut}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} spotlight={spotlight} /> : null}
       {draftCrop ? <Suspense fallback={null}><AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
         disabled={keepControl.pending || view.publication === 'committing' || view.execution !== 'idle'}
