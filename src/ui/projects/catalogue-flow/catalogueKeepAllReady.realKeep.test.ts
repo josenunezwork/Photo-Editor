@@ -10,6 +10,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { clearProjectChanges, newestProjectChange, newestTakenBackChange, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 import { readSavedProjectMethods, saveProvenProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import { stopCatalogueKeepAll } from './catalogueKeepAllState';
 import { retireUndoneKeeps } from './keepUndoStep';
 import { KEEP_UNDO_COPY } from './keepUndoStepCopy';
 
@@ -145,6 +146,24 @@ it('Undo of a Keep leaves a photo edited since alone and names it, and stays the
     answer('edited');
     expect(await undoProjectGridChange(step)).toBe(`${KEEP_UNDO_COPY.undoneFor(0)} ${KEEP_UNDO_COPY.changedSince([title])}`);
     expect(await states()).toEqual(['undone', 'kept', 'undone']);
+    expect(newest()).toBeNull();
+  } finally {
+    clearProjectChanges(id);
+  }
+});
+
+it('Stop leaves the rest of the Keep for the next Undo', async () => {
+  const { id, keep, newest, states } = await keptBetweenRatings();
+  const undo = page.ports!.undo;
+  try {
+    await keep(0, 1, 2);
+    const step = newest()!;
+    page.ports = { ...page.ports!, undo: async (request, start) => { stopCatalogueKeepAll(id); return undo(request, start); } };
+    expect(await undoProjectGridChange(step)).toBe(KEEP_UNDO_COPY.stopped(1, 3));
+    expect(newest()).toBe(step);
+    page.ports = { ...page.ports, undo };
+    expect(await undoProjectGridChange(step)).toBe(KEEP_UNDO_COPY.undone(2));
+    expect(await states()).toEqual(['undone', 'undone', 'undone']);
     expect(newest()).toBeNull();
   } finally {
     clearProjectChanges(id);

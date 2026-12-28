@@ -75,6 +75,7 @@ import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMe
 import { useProjectMethodStorageRelease } from './projectMethodStorageRelease';
 import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
 import { keepAsUndoStep, retireUndoneKeeps } from '@/ui/projects/catalogue-flow/keepUndoStep';
+import { observeReviewResize } from './observeReviewResize';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
@@ -207,46 +208,6 @@ function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: Projec
   const message = messages.get(row.ordinal);
   return message?.state === row.state && message.undoneOperationId === row.undoneOperationId
     ? (includeStorageDetail ? message.storageDetail : message.text) : undefined;
-}
-
-// Every card and windowed section shares one ResizeObserver instead of constructing one per mounted card.
-// Created on first watch and released when the last watch unmounts, so tests stubbing ResizeObserver get a fresh instance.
-const reviewResizeWatches = new Map<Element, Set<(entry: ResizeObserverEntry) => void>>();
-let sharedReviewResizeObserver: ResizeObserver | null = null;
-
-function observeReviewResize(
-  element: Element,
-  onResize: (entry: ResizeObserverEntry) => void,
-  options?: ResizeObserverOptions,
-): () => void {
-  if (typeof ResizeObserver === 'undefined') return () => undefined;
-  sharedReviewResizeObserver ??= new ResizeObserver(entries => {
-    for (const entry of entries) {
-      const listeners = reviewResizeWatches.get(entry.target);
-      if (!listeners) continue;
-      for (const listener of [...listeners]) listener(entry);
-    }
-  });
-  let listeners = reviewResizeWatches.get(element);
-  if (!listeners) {
-    listeners = new Set();
-    reviewResizeWatches.set(element, listeners);
-    sharedReviewResizeObserver.observe(element, options);
-  }
-  listeners.add(onResize);
-  return () => {
-    const current = reviewResizeWatches.get(element);
-    if (!current) return;
-    current.delete(onResize);
-    if (current.size === 0) {
-      reviewResizeWatches.delete(element);
-      sharedReviewResizeObserver?.unobserve?.(element);
-      if (reviewResizeWatches.size === 0) {
-        sharedReviewResizeObserver?.disconnect();
-        sharedReviewResizeObserver = null;
-      }
-    }
-  };
 }
 
 function findReviewScrollHost(start: HTMLElement | null): HTMLElement | null {
