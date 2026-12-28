@@ -9,7 +9,6 @@ import { solveMarkedSpotHeal } from '@/lib/automation/generalImage/markedSpotHea
 import { findCables, snapManualCable } from '@/lib/cables/findCables';
 import { removeCables } from '@/lib/cables/removeCables';
 import { viewForIdea } from '@/lib/fill/contentAwareFill';
-import { widerCoverage } from '@/lib/fill/widerHole';
 import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
 import { fillsLarge } from '@/lib/segmentation/largeFillChoice';
 import { cutOut, layPatch } from '@/lib/hand/patch';
@@ -19,7 +18,7 @@ import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { healAlong } from '@/tools/paint/healAlong';
 import type { HealRect } from '@/tools/paint/healRect';
 import { fillMarkedAreaV1 } from '@/ui/canvas/agent/creativePartnerAreaFill';
-import { applySelectionFill, prepareSelectionFill } from '@/ui/canvas/pixelOps/selectionFill';
+import { applySelectionFill, prepareSelectionFill, widerCoverage } from '@/ui/canvas/pixelOps/selectionFill';
 import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerHost';
 import type { SelectionFillKind } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import { randomFrom, type RemoveCase, type Scene } from './removeScene';

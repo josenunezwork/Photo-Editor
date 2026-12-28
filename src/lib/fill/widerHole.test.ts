@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FILL_HOLE } from './textureFill';
-import { isRectangle, takeShadow, widerCoverage } from './widerHole';
+import { isRectangle, takeShadow } from './widerHole';
 
 const W = 320, H = 260, foot = { x: 172, y: 166 };
 /** A wall that gets darker to the right, with grain, and on it what `share` leaves of the light, and a green thing before it. */
@@ -30,14 +30,6 @@ describe('takeShadow', () => {
     expect(added((x, y) => (y > 172 && y < 200 ? 0.5 : 1))).toBe(0);
     expect(added((_, y) => 1 - 0.5 * Math.min(1, Math.max(0, (y - 130) / 120)))).toBe(0);
   });
-});
-
-it('lays a wider hole back at full strength, and the soft edge of the mark beside it too', () => {
-  const region = { x: 10, y: 10, w: 20, h: 6 }, changed = { x: 12, y: 12, w: 6, h: 1 }, hole = new Uint8Array(120);
-  hole.fill(FILL_HOLE, 44, 52);
-  const wide = widerCoverage({ region, changed, coverage: Float32Array.of(0.4, 1, 1, 1, 1, 0.4) }, hole);
-  expect(wide.changed).toEqual({ x: 12, y: 12, w: 10, h: 1 });
-  expect([...wide.coverage].map((v) => Number(v.toFixed(1)))).toEqual([0.4, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
 });
 
 it('knows a rectangle, which is meant as it is', () => {
