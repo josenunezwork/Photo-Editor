@@ -1710,6 +1710,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/wordsAndPictures.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/pixelOps/anisotropic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/bilateral.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/borderedPhotoPrint.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/canny.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/clahe.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/cleanPageProtocol.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],

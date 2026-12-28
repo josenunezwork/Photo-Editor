@@ -3,6 +3,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 import { Contrast, Type } from 'lucide-react';
 
 import { colorName } from '@/lib/shell/colorName';
+import { markTextMovedByHand } from '@/lib/text/readableInk';
 import { LONGEST_WORDS, WORDS_ARRANGEMENTS, WORDS_SIZE, type WordsArrangement, type WordsPart, type WordsWeight } from '@/lib/text/wordsOnPhoto/arrangements';
 import { makeWordsOnPhotoGroup } from '@/lib/text/wordsOnPhoto/makeWordsOnPhotoGroup';
 import { findWordsPlace, reanchorPlace, setWords, type WordsOnPhoto, type WordsPlace } from '@/lib/text/wordsOnPhoto/setWords';
@@ -152,6 +153,7 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
     const { group, textLayers } = makeWordsOnPhotoGroup(state.document, set);
     // A refusal has said why, and the window stays for another try.
     if (!state.addTextGroup(group, textLayers, 'Add words on photo')) return;
+    if (moved !== null) textLayers.forEach((layer) => markTextMovedByHand(layer.id));
     state.setActiveTool('move');
     addedRef.current = true;
     close(group.id);

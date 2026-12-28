@@ -19,8 +19,10 @@ export interface CreativePartnerExistingGraphSnapshotV1 {
 export interface CreativePartnerExistingGraphAppendSlotsV1 {
   /** Exact fresh IDs appended after every unowned base effect, only for S2. */
   readonly baseEffectIds: readonly string[];
-  /** Exact fresh layer IDs appended above all unchanged source layers. */
+  /** Exact fresh layer IDs appended above unchanged photo layers (at `insertIndex`, defaulting to the top). */
   readonly layerIds: readonly string[];
+  /** Optional insertion index inside `snapshot.layers` (for photo adjustments placed beneath text/shape overlays). */
+  readonly insertIndex?: number;
 }
 
 const budget = Object.freeze({ maxDepth: 20, maxNodes: 100_000, maxStringCodeUnits: 1_048_576, maxUtf8Bytes: 2_097_152 });
@@ -84,15 +86,18 @@ export function preservesCreativePartnerExistingGraphV1(
         allIds.add(effect.id);
       }
     }
+    const insertAt = appended.insertIndex ?? snapshot.layers.length;
+    if (!Number.isInteger(insertAt) || insertAt < 1 || insertAt > snapshot.layers.length) return false;
     for (let index = 0; index < snapshot.layers.length; index += 1) {
       const baseline = snapshot.layers[index];
-      const { effects, ...metadata } = candidate.layers[index];
+      const candidateIndex = index < insertAt ? index : index + appended.layerIds.length;
+      const { effects, ...metadata } = candidate.layers[candidateIndex];
       const extraIds = index === 0 ? appended.baseEffectIds : [];
       if (canonical(metadata) !== baseline.metadata || effects.length !== baseline.effects.length + extraIds.length) return false;
       if (!baseline.effects.every((effect, effectIndex) => canonical(effects[effectIndex]) === effect)) return false;
       if (!extraIds.every((id, offset) => effects[baseline.effects.length + offset].id === id)) return false;
     }
-    return appended.layerIds.every((id, index) => candidate.layers[snapshot.layers.length + index].id === id);
+    return appended.layerIds.every((id, index) => candidate.layers[insertAt + index].id === id);
   } catch { return false; }
 }
 

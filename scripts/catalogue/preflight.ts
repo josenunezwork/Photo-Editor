@@ -133,12 +133,12 @@ export async function preflight(
       });
     }
   }
-  log('| Stage | Status | Requirement | Remedy |');
-  log('| --- | --- | --- | --- |');
-  for (const row of rows) {
-    log('| ' + [row.stage, row.status, row.requirement, row.remedy].map(cell => cell.replaceAll('|', '/').replaceAll('\n', ' ')).join(' | ') + ' |');
-  }
   if (rows.some(row => row.status === 'error')) {
+    log('| Stage | Status | Requirement | Remedy |');
+    log('| --- | --- | --- | --- |');
+    for (const row of rows) {
+      log('| ' + [row.stage, row.status, row.requirement, row.remedy].map(cell => cell.replaceAll('|', '/').replaceAll('\n', ' ')).join(' | ') + ' |');
+    }
     throw new CatalogueUsageError('Environment preflight failed; follow the remedies above. No output work started.');
   }
   return { rows, markFile, mark };

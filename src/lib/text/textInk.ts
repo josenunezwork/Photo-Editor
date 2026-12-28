@@ -1,4 +1,4 @@
-import { linearLuma709, srgbToLinear } from '@/lib/color/color';
+import { linearLuma709, linearToSrgb, rgbaToHex, srgbToLinear } from '@/lib/color/color';
 
 export interface TextInkRect { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 type ReadPixels = (rect: TextInkRect) => { readonly data: ArrayLike<number> } | null;
@@ -43,6 +43,19 @@ export interface TextInkVerdict {
   readonly missing: { readonly dark: number; readonly light: number };
   /** How dense a veil, 0 to 1, each ink needs behind it to stand out on nearly all of the photo there; 0 for none. */
   readonly veil: { readonly dark: number; readonly light: number };
+  /** Deep dark or soft light shade derived from the photo's own colors under the text. */
+  readonly shade?: { readonly dark: string; readonly light: string };
+}
+
+/** Derives a dark and a light soft-shade color from the mean linear RGB of the photo behind the text. */
+function photoShadesFromLinear(r: number, g: number, b: number): { readonly dark: string; readonly light: string } {
+  const meanY = Math.max(1e-4, linearLuma709(r, g, b));
+  const tint = (targetY: number, chromaShare: number): string => {
+    const scale = targetY / meanY;
+    const mix = (channel: number) => Math.max(0, Math.min(1, targetY * (1 - chromaShare) + Math.min(1, channel * scale) * chromaShare));
+    return rgbaToHex({ r: linearToSrgb(mix(r)), g: linearToSrgb(mix(g)), b: linearToSrgb(mix(b)), a: 1 }).slice(0, 7);
+  };
+  return { dark: tint(0.015, 0.55), light: tint(0.9, 0.28) };
 }
 
 /** `sorted` are the lightnesses behind the letters. The veil is black behind light ink and white behind dark ink. */
@@ -68,22 +81,28 @@ export function isDarkInkBetter(missing: TextInkVerdict['missing'], otherwise: b
 export function judgeTextInk(box: TextInkRect, read: ReadPixels, light: string, dark: string, gap = SMALL_LETTERS_GAP): TextInkVerdict | null {
   const inks = { dark: lightness(luminance(dark)), light: lightness(luminance(light)) };
   const behind: number[] = [];
+  let sumR = 0, sumG = 0, sumB = 0;
   for (const patch of textInkPatches(box)) {
     const pixels = read(patch);
     if (!pixels) return null;
     for (let i = 0; i < pixels.data.length; i += 4) {
       if (pixels.data[i + 3]! < 128) continue;
-      behind.push(lightness(linearLuma709(srgbToLinear(pixels.data[i]! / 255), srgbToLinear(pixels.data[i + 1]! / 255), srgbToLinear(pixels.data[i + 2]! / 255))));
+      const lr = srgbToLinear(pixels.data[i]! / 255);
+      const lg = srgbToLinear(pixels.data[i + 1]! / 255);
+      const lb = srgbToLinear(pixels.data[i + 2]! / 255);
+      sumR += lr; sumG += lg; sumB += lb;
+      behind.push(lightness(linearLuma709(lr, lg, lb)));
     }
   }
   if (behind.length === 0) return null;
+  const shade = photoShadesFromLinear(sumR / behind.length, sumG / behind.length, sumB / behind.length);
   behind.sort((a, b) => a - b);
   const mean = (of: (under: number) => number) => behind.reduce((sum, under) => sum + of(under), 0) / behind.length;
   const gapFor = (ink: number) => (ink < 50 ? gap + DARK_INK_MORE : gap);
   const missingFor = (ink: number) => mean((under) => Math.max(0, gapFor(ink) - Math.abs(under - ink)));
   const missing = { dark: missingFor(inks.dark), light: missingFor(inks.light) };
   return { dark: isDarkInkBetter(missing, mean((under) => Math.abs(under - inks.dark)) > mean((under) => Math.abs(under - inks.light))), missing,
-    veil: { dark: veilNeeded(behind, inks.dark, gapFor(inks.dark)), light: veilNeeded(behind, inks.light, gapFor(inks.light)) } };
+    veil: { dark: veilNeeded(behind, inks.dark, gapFor(inks.dark)), light: veilNeeded(behind, inks.light, gapFor(inks.light)) }, shade };
 }
 
 export function readableTextInk(box: TextInkRect, read: ReadPixels, light: string, dark: string): string | null {

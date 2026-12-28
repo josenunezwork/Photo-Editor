@@ -8,11 +8,12 @@ import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
-import { containedReleasePath, DISPUTED, readReleaseDecisions, releaseReviewMarks, rowIn, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
+import { containedReleasePath, DISPUTED, readReleaseDecisions, releaseReviewMarks, rowIn, rowOutputs, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
 import { refuseWorkingRelease, RELEASE_TREE_REPORT, releaseRoot as rootOf } from './releaseState';
 import { acceptedFolder } from './reviewPack/accepted';
 import { namedAccepts, type NamedAccept } from './reviewPack/report';
-import { directory, inside, message, outputPath } from './storage';
+import { readReleaseShown, shownFiles } from './showProduct/record';
+import { directory, inside, message, outputPath, shellQuote } from './storage';
 
 const SHA256_HEX = /^[a-f0-9]{64}$/u;
 const MAX_REPORT_BYTES = 64 * 1024 ** 2;
@@ -386,14 +387,17 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       inputs.push(refuseHeldOutPath(resolve(run.input)));
     }
 
+    const shown = await readReleaseShown(base);
     for (const row of parsed.rows) {
       totalCount++;
       const treeSource = folder ? `${folder}/${row.source}` : row.source;
       allSources.add(treeSource);
       const held = row.status !== 'released';
       if (held) totalHeld++;
+      const shownOut = held ? shownFiles(shown.photos, { source: row.source, sourceSha256: row.sourceSha256 ?? null }, shown.methodDigest) : undefined;
+      const decidable = shownOut ? { ...row, shownOutputs: shownOut } : row;
       const marks = releaseReviewMarks(row);
-      const standing = standingDecision(rowIn(within, { ...row, source: treeSource }), decisions);
+      const standing = standingDecision(rowIn(within, { ...decidable, source: treeSource }), decisions);
       const disputed = standing !== null && standing !== 'changed' && standing.disputed;
       const accepted = standing !== null && standing !== 'changed' && standing.decision === 'accept' ? standing : null;
       const named = held && !accepted ? byName.get(within ? `${within}/${treeSource}` : treeSource) : undefined;
@@ -405,8 +409,8 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       if (!held && !row.route) {
         throw new Error(`Released row ${JSON.stringify(treeSource)} has no route in ${reportLabel}.`);
       }
-      const outputs = named?.files ?? (held ? row.draft!.outputs : row.outputs);
-      const images = named ? named.files.filter(file => !hasProjectFileExtension(file.path)) : rowPictures(row);
+      const outputs = named?.files ?? rowOutputs(decidable);
+      const images = named ? named.files.filter(file => !hasProjectFileExtension(file.path)) : rowPictures(decidable);
       if (!images.length) {
         throw new Error(`Released row ${JSON.stringify(treeSource)} has no image output in ${reportLabel}.`);
       }
@@ -414,7 +418,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       releasedSources.add(treeSource);
       releasedRows.push({
         source: treeSource,
-        route: held ? row.draft?.stage ?? 'method' : row.paidOutline ? 'outline' : row.route!,
+        route: held ? (shownOut ? 'method' : row.draft?.stage ?? 'method') : row.paidOutline ? 'outline' : row.route!,
         folder,
         base,
         images,
@@ -692,10 +696,11 @@ export function formatCataloguePackageSummary(result: CataloguePackageResult): s
     ...(result.skippedPhotos ? [`${result.skippedPhotos} not read`] : []),
   ].filter(Boolean).join('; ');
   const undecided = result.leftOut.some(item => item.why !== 'rejected');
+  const releaseArg = shellQuote(result.release);
   return [`Packaged ${result.packagedPhotos} of ${result.count} photos to ${result.destination} (${extras}; exit ${result.exitCode}).`,
     ...(result.accepted ? [`${result.accepted} of them because you accepted the picture.`] : []),
     ...Object.entries(result.acceptedBy ?? {}).map(([name, count]) => `${count} of them Accepted by ${name}, not Ready: in ${acceptedFolder(name)}/.`), ...leftOutText(result.leftOut),
-    ...(undecided ? ['To include one, accept its picture on the review sheet: npm run catalogue:review -- --release DIR'] : [])].join('\n');
+    ...(undecided ? [`To include one, accept its picture on the review sheet: npm run catalogue:review -- --release ${releaseArg}`] : [])].join('\n');
 }
 
 export const CATALOGUE_PACKAGE_USAGE = `npm run catalogue:package -- --release DIR (--dir OUT | --file OUT.zip) [--sku-map FILE] [--include-gimpshop]

@@ -669,4 +669,222 @@ describe('joining photos into a panorama', () => {
     const centerBlue = lobeOut[(28 * lobeW + 28) * 4 + 2]!;
     expect(centerBlue).toBeGreaterThan(80);
   });
+
+  it('rejects vertically-shaded blank walls in dense fallback and rolls cylindrical panoramas in 3D without bending verticals', () => {
+    // 1. Two non-overlapping blank walls sharing only a vertical lighting gradient must NOT false-match in dense fallback.
+    const w = 180;
+    const h = 120;
+    const makeBlankWall = (seed: number) => {
+      const out = new Uint8Array(w * h * 4);
+      let st = seed | 0;
+      for (let y = 0; y < h; y += 1) {
+        const base = 170 - (y / h) * 70;
+        for (let x = 0; x < w; x += 1) {
+          st = (Math.imul(st, 1664525) + 1013904223) | 0;
+          const n = (((st >>> 16) & 255) / 255 - 0.5) * 6;
+          const v = Math.max(20, Math.min(235, Math.round(base + n)));
+          const p = (y * w + x) * 4;
+          out[p] = v; out[p + 1] = v; out[p + 2] = v; out[p + 3] = 255;
+        }
+      }
+      return out;
+    };
+    const wallA = makeBlankWall(101);
+    const wallB = makeBlankWall(909);
+    const gA = rgbaToLuminance(wallA, w, h);
+    const gB = rgbaToLuminance(wallB, w, h);
+    const fA = extractPanoramaFeatures(gA, wallA, 200);
+    const fB = extractPanoramaFeatures(gB, wallB, 200);
+    expect(matchPairDenseFallback(0, 1, fA, fB, gA, gB, 1.0, 1.0).matched).toBe(false);
+
+    // 2. Cylindrical 3D horizon tilt (`horizonTiltDeg = +2.5`) matches an exact 3D R_z(+2.5) camera roll pixel-for-pixel.
+    const pw = 160;
+    const ph = 100;
+    const photos = [
+      takePhoto(pw, ph, 130, { yaw: -22, pitch: 0, roll: -2.5, gain: [1, 1, 1] }),
+      takePhoto(pw, ph, 130, { yaw: 0, pitch: 0, roll: -2.5, gain: [1, 1, 1] }),
+      takePhoto(pw, ph, 130, { yaw: 22, pitch: 0, roll: -2.5, gain: [1, 1, 1] }),
+    ];
+    const { gains, geometry, seams, sources } = joinPhotos(photos, pw, ph, 240);
+    expect(geometry.projection).toBe('cylindrical');
+    const tiltedBounds = computePanoramaBounds(geometry, 2.5);
+    const outViaTilt = new Uint8Array(tiltedBounds.cropW * tiltedBounds.cropH * 4);
+    renderPanoramaRegion(outViaTilt, geometry, seams, gains, sources, {
+      outWidth: tiltedBounds.cropW,
+      outHeight: tiltedBounds.cropH,
+      tileX: 0,
+      tileY: 0,
+      tileW: tiltedBounds.cropW,
+      tileH: tiltedBounds.cropH,
+      panOriginX: tiltedBounds.minX + tiltedBounds.cropX,
+      panOriginY: tiltedBounds.minY + tiltedBounds.cropY,
+      fullUnitsPerOutPx: 1,
+      horizonTiltDeg: 2.5,
+      pyramidLevels: 4,
+      bicubic: true,
+    });
+    const Rz = rodrigues(0, 0, (2.5 * Math.PI) / 180);
+    const mul = (A: readonly number[], B: readonly number[]) => [
+      A[0]! * B[0]! + A[1]! * B[3]! + A[2]! * B[6]!, A[0]! * B[1]! + A[1]! * B[4]! + A[2]! * B[7]!, A[0]! * B[2]! + A[1]! * B[5]! + A[2]! * B[8]!,
+      A[3]! * B[0]! + A[4]! * B[3]! + A[5]! * B[6]!, A[3]! * B[1]! + A[4]! * B[4]! + A[5]! * B[7]!, A[3]! * B[2]! + A[4]! * B[5]! + A[5]! * B[8]!,
+      A[6]! * B[0]! + A[7]! * B[3]! + A[8]! * B[6]!, A[6]! * B[1]! + A[7]! * B[4]! + A[8]! * B[7]!, A[6]! * B[2]! + A[7]! * B[5]! + A[8]! * B[8]!,
+    ] as const;
+    const rolledGeom: SolvedPanoramaGeometry = {
+      ...geometry,
+      cameras: geometry.cameras.map((c) => {
+        const R = mul(Rz, c.R);
+        return { ...c, R, Rt: [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]] as const };
+      }),
+    };
+    const rolledBounds = computePanoramaBounds(rolledGeom, 0);
+    expect(Math.abs(rolledBounds.cropW - tiltedBounds.cropW)).toBeLessThanOrEqual(2);
+    expect(Math.abs(rolledBounds.cropH - tiltedBounds.cropH)).toBeLessThanOrEqual(2);
+    // Map the exact same 3D seam surface at output pixel resolution so both renders share identical seam ownership.
+    const rw = tiltedBounds.cropW;
+    const rh = tiltedBounds.cropH;
+    const ox0 = tiltedBounds.minX + tiltedBounds.cropX;
+    const oy0 = tiltedBounds.minY + tiltedBounds.cropY;
+    const rolledLabels = new Uint8Array(rw * rh);
+    const cosT = Math.cos((2.5 * Math.PI) / 180);
+    const sinT = Math.sin((2.5 * Math.PI) / 180);
+    const outF = geometry.outputFocalFullPx;
+    for (let sy = 0; sy < rh; sy += 1) {
+      const yt = (oy0 + sy + 0.5) / outF;
+      for (let sx = 0; sx < rw; sx += 1) {
+        const th = (ox0 + sx + 0.5) / outF;
+        const s = Math.sin(th);
+        const c = Math.cos(th);
+        const wx = cosT * s + sinT * yt;
+        const wy = -sinT * s + cosT * yt;
+        const rx = Math.atan2(wx, c) * outF;
+        const ry = (wy / Math.max(1e-6, Math.hypot(wx, c))) * outF;
+        const gx = Math.max(0, Math.min(seams.width - 1, Math.floor(((rx - seams.minX) / seams.spanX) * seams.width)));
+        const gy = Math.max(0, Math.min(seams.height - 1, Math.floor(((ry - seams.minY) / seams.spanY) * seams.height)));
+        rolledLabels[sy * rw + sx] = seams.labels[gy * seams.width + gx]!;
+      }
+    }
+    const rolledSeams = {
+      width: rw,
+      height: rh,
+      minX: ox0,
+      minY: oy0,
+      spanX: rw,
+      spanY: rh,
+      labels: rolledLabels,
+    };
+    const outViaRoll = new Uint8Array(tiltedBounds.cropW * tiltedBounds.cropH * 4);
+    renderPanoramaRegion(outViaRoll, rolledGeom, rolledSeams, gains, sources, {
+      outWidth: tiltedBounds.cropW,
+      outHeight: tiltedBounds.cropH,
+      tileX: 0,
+      tileY: 0,
+      tileW: tiltedBounds.cropW,
+      tileH: tiltedBounds.cropH,
+      panOriginX: tiltedBounds.minX + tiltedBounds.cropX,
+      panOriginY: tiltedBounds.minY + tiltedBounds.cropY,
+      fullUnitsPerOutPx: 1,
+      horizonTiltDeg: 0,
+      pyramidLevels: 4,
+      bicubic: true,
+    });
+    let sumAbsDiff = 0;
+    let maxDiff = 0;
+    let nonZero = 0;
+    const nPx = tiltedBounds.cropW * tiltedBounds.cropH;
+    for (let i = 0; i < nPx; i += 1) {
+      const p = i * 4;
+      if (outViaTilt[p]! > 10 || outViaTilt[p + 1]! > 10 || outViaTilt[p + 2]! > 10) nonZero += 1;
+      for (let ch = 0; ch < 3; ch += 1) {
+        const d = Math.abs(outViaTilt[p + ch]! - outViaRoll[p + ch]!);
+        sumAbsDiff += d;
+        if (d > maxDiff) maxDiff = d;
+      }
+    }
+    expect(nonZero).toBeGreaterThan(nPx * 0.9);
+    expect(sumAbsDiff / (nPx * 3)).toBeLessThan(0.5);
+    expect(maxDiff).toBeLessThanOrEqual(3);
+
+    // 3. Auto-straighten keeps dead-level architectural scenes at 0 deg even with receding baseboards, curbs, or shelves.
+    const aw = 420;
+    const ah = 240;
+    const drawScene = (draw: (line: (x0: number, y0: number, x1: number, y1: number, thick: number, v: number) => void) => void) => {
+      const rgba = new Uint8Array(aw * ah * 4);
+      for (let i = 0; i < aw * ah; i += 1) {
+        const p = i * 4;
+        rgba[p] = 200; rgba[p + 1] = 200; rgba[p + 2] = 200; rgba[p + 3] = 255;
+      }
+      const line = (x0: number, y0: number, x1: number, y1: number, thick: number, v: number) => {
+        const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2);
+        for (let s = 0; s <= steps; s += 1) {
+          const t = s / Math.max(1, steps);
+          const cx = Math.round(x0 + (x1 - x0) * t);
+          const cy = Math.round(y0 + (y1 - y0) * t);
+          for (let dy = -thick; dy <= thick; dy += 1) {
+            for (let dx = -thick; dx <= thick; dx += 1) {
+              const x = cx + dx;
+              const y = cy + dy;
+              if (x < 0 || y < 0 || x >= aw || y >= ah) continue;
+              const p = (y * aw + x) * 4;
+              rgba[p] = v; rgba[p + 1] = v; rgba[p + 2] = v;
+            }
+          }
+        }
+      };
+      draw(line);
+      return rgba;
+    };
+    const degRad = Math.PI / 180;
+    const levelRoom = drawScene((line) => {
+      for (const x of [45, 120, 210, 300, 375]) line(x, 8, x, 232, 3, 40);
+      const dy = Math.tan(2.6 * degRad) * aw;
+      line(0, 195 - dy * 0.5, aw - 1, 195 + dy * 0.5, 3, 30);
+    });
+    const levelStreet = drawScene((line) => {
+      for (const x of [40, 88, 332, 380]) line(x, 16, x, 168, 3, 40);
+      const dy = Math.tan(2.6 * degRad) * aw;
+      line(0, 190 - dy * 0.5, aw - 1, 190 + dy * 0.5, 3, 30);
+    });
+    const levelDoorframes = drawScene((line) => {
+      for (const x of [90, 330]) line(x, 30, x, 210, 3, 40);
+      const dy = Math.tan(2.8 * degRad) * 300;
+      for (const y of [16, 28, 218]) line(60, y - dy * 0.5, 360, y + dy * 0.5, 2, 30);
+    });
+    for (const scene of [levelRoom, levelStreet, levelDoorframes]) {
+      expect(computePanoramaAutoTiltDeg(scene, aw, ah, 'sure')).toBe(0);
+      expect(computePanoramaAutoTiltDeg(scene, aw, ah, 'full')).toBe(0);
+    }
+
+    // 4. Vertical flat-wall stacks order shots top-to-bottom regardless of input order and mark `isVertical`.
+    const vw = 120;
+    const vh = 100;
+    const wallW = 140;
+    const wallH = 260;
+    const wall = new Uint8Array(wallW * wallH * 4);
+    for (let y = 0; y < wallH; y += 1) {
+      for (let x = 0; x < wallW; x += 1) {
+        const i = (y * wallW + x) * 4;
+        const v = Math.max(0, Math.min(255, Math.round(
+          128 + 55 * Math.sin(x * 0.23 + y * 0.09) + 45 * Math.cos(y * 0.19 - x * 0.11)
+          + 30 * Math.sin((x * 0.37) * Math.cos(y * 0.07)) + ((x * 37 + y * 91) % 29),
+        )));
+        wall[i] = v;
+        wall[i + 1] = Math.max(0, Math.min(255, v - 10 + (y % 20)));
+        wall[i + 2] = Math.max(0, Math.min(255, v + 10 - (x % 20)));
+        wall[i + 3] = 255;
+      }
+    }
+    const cropWall = (y0: number) => {
+      const buf = new Uint8Array(vw * vh * 4);
+      for (let y = 0; y < vh; y += 1) {
+        const srcOff = ((y0 + y) * wallW + 10) * 4;
+        buf.set(wall.subarray(srcOff, srcOff + vw * 4), y * vw * 4);
+      }
+      return buf;
+    };
+    // Feed in scrambled order: [bottom, top, middle]
+    const vShots = [cropWall(120), cropWall(0), cropWall(60)];
+    const { geometry: vGeom } = joinPhotos(vShots, vw, vh, 240);
+    expect(vGeom.isVertical).toBe(true);
+    expect(vGeom.orderedIndices).toEqual([1, 2, 0]);
+  });
 });

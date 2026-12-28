@@ -5,12 +5,15 @@
 import { areaOf, bottom, common, evenMap, mapped, right, shareOf } from '@/lib/document/arrangeInSize';
 import type { FrameSize } from '@/lib/document/canvasFrame';
 import { scaledStyles } from '@/lib/document/documentGeometry';
+import { isNeutralHex, restyleWordsForAnotherSize } from '@/lib/document/groundRoom';
 import { documentInAnotherSize, type AnotherSizePlan } from '@/lib/document/sameInAnotherSize';
 import { frameScale, hasOwnPicture, shapeFrame, type SizeInHand, type SizeNews } from '@/lib/document/sizeNews';
 import { layerContentBounds, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { mappedLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
 import { isPhotoFrame, photoFrameBox, photoFrameRadius, photoInFrame, refitMap } from '@/lib/layer/photoFrame';
 import { planNewPointTextLayerV1, planPointTextLayerV1, pointTextGrowthEligibleV1, pointTextPlacementEligibleV1 } from '@/lib/text/pointTextSourcePlan';
+import { isReadableTextStyle, refitReadableText } from '@/lib/text/readableText';
+import type { CalmMap } from '@/lib/text/wordsOnPhoto/calmMap';
 import { textBoxGrownToWords, wordsHeightInBox } from '@/lib/text/textBoxGrowth';
 import { measureTextEditingLayout, textFrameBox } from '@/lib/text/textFrame';
 import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
@@ -39,7 +42,7 @@ export interface ToDraw {
 }
 
 /** The giver's picture as the rule lays it out in this size: for what is new here, and for what lies on the whole canvas. */
-export interface LaidOut { readonly plan: AnotherSizePlan; readonly boxOf: (layer: Layer) => ContentBox | null }
+export interface LaidOut { readonly plan: AnotherSizePlan; readonly boxOf: (layer: Layer) => ContentBox | null; readonly calm?: CalmMap | null }
 
 export const needsLayingOut = (news: readonly SizeNews[]): boolean => news.some((item) => item.kind === 'new'
   || (item.kind === 'part' && (item.part === 'mask' || item.part === 'picture' || (item.part === 'looks' && item.from.type !== 'raster'))));
@@ -57,7 +60,7 @@ const fills = (box: ContentBox, { height, width }: FrameSize) => box.x <= 0.01 *
 const stands = (layer: Layer) => layer.type === 'raster' && layer.visible && !layer.clipToBelow;
 
 /** Words of one size in the look and size of type of another. */
-function saidHere(from: TextContent, to: TextContent, parts: ReadonlySet<LinkedPart>): TextContent {
+function saidHere(from: TextContent, to: TextContent, parts: ReadonlySet<LinkedPart>, keepAutoInk: boolean): TextContent {
   const content = parts.has('words') ? from.content : to.content;
   const spliced = applyTextSplice(to, deriveCanonicalTextSplice(to.content, content));
   const own: TextContent = spliced.ok ? spliced.text : { ...to, content, paragraphs: undefined, runs: undefined };
@@ -66,7 +69,8 @@ function saidHere(from: TextContent, to: TextContent, parts: ReadonlySet<LinkedP
   const { boxHeight, boxWidth, fontSize, overflow, x, y } = to;
   // Its runs are counted in its own words.
   const counted = content === from.content ? worn : own;
-  return textKeptInPlace(own, { ...worn, content, boxHeight, boxWidth, fontSize, overflow, x, y, paragraphs: counted.paragraphs, runs: counted.runs });
+  const color = keepAutoInk && isNeutralHex(from.color) && !from.runs?.some(({ style }) => style.color !== undefined) ? to.color : worn.color;
+  return textKeptInPlace(own, { ...worn, color, content, boxHeight, boxWidth, fontSize, overflow, x, y, paragraphs: counted.paragraphs, runs: counted.runs });
 }
 
 /** The layer with these words in it, no larger than they need, standing where the old ones stood. */
@@ -253,9 +257,18 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
     if (parts.has('mix')) next = { ...next, opacity: from.opacity, blendMode: from.blendMode, blendIf: from.blendIf, clipToBelow: from.clipToBelow, adjustmentScope: from.adjustmentScope, adjustmentSelection: from.adjustmentSelection };
     if (parts.has('shown')) next = { ...next, visible: from.visible };
     if (parts.has('looks')) next = { ...next, effects: looksOf(from.type === 'raster' ? from.effects : byRule(from)?.effects ?? from.effects) };
-    if (parts.has('styles')) next = { ...next, styles: scaledStyles(from.styles, ratioOf(from, to, canvases)) };
+    if (parts.has('styles')) {
+      const incoming = scaledStyles(from.styles, ratioOf(from, to, canvases));
+      const keptReadable = to.text && !incoming.some(isReadableTextStyle) ? to.styles.filter(isReadableTextStyle) : [];
+      next = { ...next, styles: keptReadable.length > 0 ? [...keptReadable, ...incoming] : incoming };
+    }
     if (from.text && to.text && (parts.has('words') || parts.has('type'))) {
-      next = { ...fitted(next, saidHere(from.text, to.text, parts), mine.layers, mine), name: textLayerNameAfterEdit(to.name, to.text.content, parts.has('words') ? from.text.content : to.text.content) };
+      const agreedType = receiver.link.layers[layerKey(receiver.link, to.id)]?.parts.type;
+      const keepAutoInk = Boolean(agreedType && agreedType.own !== agreedType.version.split('~')[0]);
+      const updated = fitted(next, saidHere(from.text, to.text, parts, keepAutoInk), mine.layers, mine);
+      const scale = Math.sqrt((updated.size.w * updated.size.h) / Math.max(1, layerSourceSize(updated).w * layerSourceSize(updated).h));
+      const styles = updated.text ? refitReadableText(updated.styles, to.text, updated.text, scale) : updated.styles;
+      next = { ...updated, styles, name: textLayerNameAfterEdit(to.name, to.text.content, parts.has('words') ? from.text.content : to.text.content) };
       picture = 'own'; redraw = true;
     }
     if (from.vector && to.vector && parts.has('shape')) {
@@ -331,6 +344,8 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
   const seats = seatsForNew(fresh, giver, laid, layers, goes, idHere, mine);
   const isNew = new Set(fresh.map(({ id }) => id));
   const moves = (from: Layer) => { const id = isNew.has(from.id) ? undefined : idHere.get(layerKey(giver.link, from.id)); return id !== undefined && [...told.values()].some((change) => change.from === from && change.parts.has('group')); };
+  const freshTextIds = new Set<string>();
+  const freshTextMaps = new Map<string, LayerSetMap>();
   // A group goes first, so that what belongs in it finds it.
   for (const from of [...his.layers.filter(({ type }) => type === 'group'), ...his.layers.filter(({ type }) => type !== 'group')]) {
     if (!isNew.has(from.id) && !moves(from)) continue;
@@ -354,9 +369,35 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
     keys[id] = key;
     idHere.set(key, id);
     bringSource(from);
+    if (layer.text && map) {
+      freshTextIds.add(id);
+      freshTextMaps.set(id, map);
+    }
     if (from.type === 'raster' || from.hasMask) {
       toDraw.push({ layerId: id, picture: from.type !== 'raster' ? null : made.drawn ? 'own' : { of: from.id },
         mask: from.hasMask ? { of: from.id, ...(from.type !== 'raster' && map ? { map } : {}) } : null });
+    }
+  }
+
+  if (freshTextIds.size > 0 && laid?.calm && laid.plan.ground.size > 0) {
+    const restyleMaps = new Map<string, LayerSetMap>(freshTextMaps);
+    for (const groundId of laid.plan.ground) {
+      const groundMap = laid.plan.maps.get(groundId);
+      if (groundMap) restyleMaps.set(groundId, groundMap);
+    }
+    const restyled = restyleWordsForAnotherSize({ ...mine, layers }, restyleMaps, laid.plan.ground, laid.calm, freshTextIds);
+    if (restyled.layers !== layers) {
+      const byId = new Map(layers.map((layer) => [layer.id, layer]));
+      layers = restyled.layers;
+      for (let i = 0; i < toDraw.length; i += 1) {
+        const entry = toDraw[i]!;
+        if (!freshTextIds.has(entry.layerId)) continue;
+        const afterLayer = layers.find((layer) => layer.id === entry.layerId);
+        const beforeLayer = byId.get(entry.layerId);
+        if (afterLayer?.text && beforeLayer?.text && afterLayer.text.color !== beforeLayer.text.color) {
+          toDraw[i] = { ...entry, picture: 'own' };
+        }
+      }
     }
   }
 

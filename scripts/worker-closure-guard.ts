@@ -141,7 +141,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/codec-worker-export': 104 * KB,
   'worker-lazy/codec-worker-recovery': 55 * KB,
   // 2026-12-26: dedicated worker for Clean Up a Page (~15.11 kB esbuild gzip-9 with multigrid lighting, 100% crops and JPEG PDF encoding).
-  'worker-lazy/cleanPage.worker': 19 * KB,
+  // 2026-12-28: raised from 19 kB; it keeps a printed photo with its border whole and cleans folded pages (21.04 kB measured on the joined build).
+  'worker-lazy/cleanPage.worker': 23 * KB,
   // 2026-12-27: raised from 22 kB; it finds the faces in the photo and keeps their small areas (23.5 kB measured).
   'worker-lazy/paintByNumbers.worker': 24 * KB,
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
@@ -161,6 +162,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: dedicated worker that looks through a photo for a stain, a dark face or a thing without a shadow, loaded with the first such wish.
   // 2026-12-27: raised from 12 kB; it also says whether a thing has a shadow already, and numbers stains (18.23 kB measured).
   'worker-lazy/handFind.worker': 20 * KB,
+  // 2026-12-28: dedicated worker for the paper fold along a healed line; the worker of Restore Old Photo no longer carries that search (6.6 kB esbuild gzip-9).
+  'worker-lazy/handFold.worker': 8 * KB,
   // 2026-12-26: dedicated worker for the shape of a shadow or a stain, loaded with the first such stroke; taken out of hand.worker (9.4 kB esbuild gzip-9).
   'worker-lazy/handLight.worker': 12 * KB,
   // 2026-12-26: dedicated worker for close-ups and for how much a healed line still shows; taken out of hand.worker.
@@ -229,7 +232,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: raised from 56 kB; the finder of faint lines weighs several scratches together and mends their rims (56.51 kB measured).
   // 2026-12-27: raised from 58 kB; it evens out stains and folds of badly worn prints as well (62.78 kB measured). It loads only with that window.
   // 2026-12-27: raised from 64 kB; it follows long scratches across a face and cleans the dust beside them (72.44 kB measured on the joined build).
-  'worker-lazy/restoreOldPhoto.worker': 74 * KB,
+  // 2026-12-28: raised from 74 kB; it mends a fold from both of its sides and scratches that cross (76.53 kB measured on the joined build).
+  'worker-lazy/restoreOldPhoto.worker': 79 * KB,
   'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   // 2026-12-26: raised from 29 kB; it carries the round rims of plates and cups on as well (31.19 kB measured).

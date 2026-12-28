@@ -1,9 +1,8 @@
 import { instantiateOpPresetNodes, type LookPhotoAdaptation, type OpPreset } from '@/engine/ops/presets';
-import { getOpDefinition } from '@/engine/ops/registry';
-import { isRecord } from '@/lib/guards';
-import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { updateLayer, type Document } from '@/model/Document';
 
+import { defaultsForOp, sameParamValue, withDefaults } from './lookNodeCompare';
 import { lookOnLayer, rememberLook } from './lookOnLayer';
 
 /**
@@ -11,56 +10,6 @@ import { lookOnLayer, rememberLook } from './lookOnLayer';
  * (such as a 1-pixel readback shift on a 256 px sample), while keeping hand edits distinct.
  */
 const PARAM_TOLERANCE = 5e-3;
-
-const opDefaults = new Map<AdjustmentOpType, Readonly<Record<string, unknown>>>();
-
-function defaultsForOp(type: AdjustmentOpType): Readonly<Record<string, unknown>> {
-  let cached = opDefaults.get(type);
-  if (!cached) {
-    const map: Record<string, unknown> = {};
-    for (const spec of getOpDefinition(type).params) map[spec.name] = spec.defaultValue;
-    opDefaults.set(type, cached = map);
-  }
-  return cached;
-}
-
-/** Recursively overlays `params` onto `defaults`, skipping explicit `undefined` values so defaults stay intact. */
-function withDefaults(
-  defaults: Readonly<Record<string, unknown>>,
-  params: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...defaults };
-  for (const [key, value] of Object.entries(params)) {
-    if (value === undefined) continue;
-    const fallback = defaults[key];
-    out[key] = isRecord(fallback) && isRecord(value) ? withDefaults(fallback, value) : value;
-  }
-  return out;
-}
-
-/** Curve control points and gradient stops carry generated ids that are not part of what they draw. */
-const hasGeneratedId = (value: Record<string, unknown>): boolean =>
-  (typeof value.x === 'number' && typeof value.y === 'number')
-  || (typeof value.offset === 'number' && typeof value.color === 'string');
-
-function sameParamValue(left: unknown, right: unknown): boolean {
-  if (typeof left === 'number' && typeof right === 'number') {
-    return Math.abs(left - right) <= PARAM_TOLERANCE;
-  }
-  if (Array.isArray(left) && Array.isArray(right)) {
-    return left.length === right.length && left.every((item, index) => sameParamValue(item, right[index]));
-  }
-  if (isRecord(left) && isRecord(right)) {
-    const ignoreId = hasGeneratedId(left) && hasGeneratedId(right);
-    const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-    if (ignoreId) keys.delete('id');
-    for (const key of keys) {
-      if (!sameParamValue(left[key], right[key])) return false;
-    }
-    return true;
-  }
-  return left === right;
-}
 
 /**
  * All a Look decides but strength. A grain's seed is drawn anew at every use and is nobody's choice.
@@ -72,7 +21,7 @@ function sameLookNode(made: AdjustmentNode, held: AdjustmentNode): boolean {
   const defaults = defaultsForOp(made.type);
   const { seed: _madeSeed, ...madeParams } = withDefaults(defaults, made.params);
   const { seed: _heldSeed, ...heldParams } = withDefaults(defaults, held.params);
-  return sameParamValue(madeParams, heldParams);
+  return sameParamValue(madeParams, heldParams, PARAM_TOLERANCE);
 }
 
 // Below every preview's revision, so a drawing kept for one is never taken for the other.

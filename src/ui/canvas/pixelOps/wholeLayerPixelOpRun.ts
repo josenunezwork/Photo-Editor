@@ -76,6 +76,9 @@ export interface WholeLayerPixelOpRun extends WholeLayerRunPorts {
   readonly successMsg: string;
 }
 
+const NO_HAZE_NOTICE = 'This photo has no haze to clear.';
+const ZERO_STRENGTH_NOTICE = 'Haze removal is at 0%, so nothing changed.';
+
 /** The admitted part of `runWholeLayerPixelOp`: readback, worker round trip and checked write-back. */
 export async function executeWholeLayerPixelOp({
   workerHost, currentDocument, layer, strokeRef, healStrokeRef, cloneRef, liquifyRef,
@@ -235,6 +238,7 @@ export async function executeWholeLayerPixelOp({
       && staged.coverage.height === sourcePixels.height
       ? staged.coverage.value
       : wholeLayerFilterCoverage(method, selectionScope, layer, sourcePixels, currentDocument.selection);
+    const resolvedParams = resolveWholeLayerFilterParams(method, params);
     const outcome = await workerHost.run({
       coverage: runCoverage,
       height: sourcePixels.height,
@@ -242,7 +246,7 @@ export async function executeWholeLayerPixelOp({
       method,
       // Resolved here, against the authoritative descriptor table, so the worker carries no
       // copy of it and only the closed scalar vocabulary crosses.
-      params: resolveWholeLayerFilterParams(method, params),
+      params: resolvedParams,
       pixels: sourcePixels.pixels,
       preserveAlpha: layer.transparencyLocked === true,
       width: sourcePixels.width,
@@ -260,6 +264,11 @@ export async function executeWholeLayerPixelOp({
       return canvasActionNoOp(reason, revisionBefore);
     }
     const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
+    const workerNoOpNotice = outcome.noOpReason === 'no-haze'
+      ? NO_HAZE_NOTICE
+      : outcome.noOpReason === 'zero-strength'
+      ? ZERO_STRENGTH_NOTICE
+      : null;
     const backupId = createId('op-backup');
     const finalId = createId('op-final');
     // With a selection, write back only its rectangle: a full 8-bit upload would requantise
@@ -275,7 +284,7 @@ export async function executeWholeLayerPixelOp({
     const regionExpected = regionPlan
       ? { width: regionPlan.rect.w, height: regionPlan.rect.h, data: imagePixelsRegion(output, sourcePixels.width, regionPlan.rect) }
       : null;
-    const prepared = !regionPlan && output.byteLength > 1_048_576 ? await prepareLayerExchange(
+    const prepared = !workerNoOpNotice && !regionPlan && output.byteLength > 1_048_576 ? await prepareLayerExchange(
       compositor, layer.id, backupId, finalId, { width: sourcePixels.width, height: sourcePixels.height, data: output }, readbackAbort.signal,
     ) : null;
     let historyOwnsSnapshots = false;
@@ -307,6 +316,11 @@ export async function executeWholeLayerPixelOp({
         const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeApply;
         showToast(reason, 'error');
         return canvasActionNoOp(reason, revisionBefore);
+      }
+
+      if (workerNoOpNotice) {
+        showToast(workerNoOpNotice, 'info');
+        return canvasActionNoOp(workerNoOpNotice, revisionBefore);
       }
 
       // Region write-back (selection scope only): read the live rect inside this fence, upload

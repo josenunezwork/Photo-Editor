@@ -33,12 +33,19 @@ function memoryBridge(pictures: Readonly<Record<string, RgbaImageBuffer>>, masks
   const putBack = (kind: 'layer' | 'mask') => (from: string, to: string) => { live[kind].set(to, copyOf(backups.get(from)!)); };
   const bridge = {
     createLayer: ({ id, size }: Layer) => { live.layer.set(id, plain(size.w, size.h, [0, 0, 0, 0])); },
+    createMask: ({ id, size }: Layer) => { live.mask.set(id, plain(size.w, size.h, [255, 255, 255, 255])); },
     copyLayer: vi.fn(keep('layer')),
-    copyMask: keep('mask'),
+    copyMask: vi.fn(keep('mask')),
     restoreLayer: putBack('layer'),
     restoreMask: putBack('mask'),
-    disposeLayer: (id: string) => { live.layer.delete(id); },
-    disposeBackup: (id: string) => { backups.delete(id); },
+    replaceLayer: vi.fn((sourceId: string, targetId: string, maskSourceId?: string) => {
+      putBack('layer')(sourceId, targetId);
+      if (maskSourceId) putBack('mask')(maskSourceId, targetId);
+    }),
+    replaceMask: vi.fn(putBack('mask')),
+    disposeLayer: vi.fn((id: string) => { live.layer.delete(id); live.mask.delete(id); }),
+    disposeBackup: vi.fn((id: string) => { backups.delete(id); }),
+    invalidateEffectCaches: vi.fn(),
     applySelectionCoverage: (
       id: string, kind: 'layer' | 'mask', from: string, width: number, height: number, rect: HidePrivateRect,
       coverage: Uint8Array | null, color: Rgba, erase: boolean,
@@ -176,5 +183,53 @@ describe('commitHiddenDetailsToDocument', () => {
     expect(await hide(doc, bridge, boxes, false)).toBe(true);
     expect(layer.get('photo')!.data).toEqual(plain(64, 64, GREEN).data);
     expect(useEditorStore.getState().document!.layers).toHaveLength(2);
+  });
+
+  it('drops hidden raw source layers strictly below Cleaned Page with full GPU lifecycle, while keeping unrelated hidden layers', async () => {
+    const rawPhoto: Layer = {
+      ...createRasterLayer({ id: 'raw', name: 'Raw Page', width: 80, height: 80, offset: { x: -10, y: -10 } }),
+      visible: false,
+      hasMask: true,
+      effects: [{ id: 'eff-raw', type: 'exposure', enabled: true, opacity: 1, blendMode: 'normal', params: { exposure: 0, offset: 0, gamma: 1 } } as Layer['effects'][number]],
+    };
+    const cleaned = createRasterLayer({ id: 'cleaned-page-1', name: 'Cleaned Page', width: 64, height: 64 });
+    const hiddenDraft: Layer = { ...createRasterLayer({ id: 'draft', name: 'Answer Key', width: 20, height: 20, offset: { x: 40, y: 40 } }), visible: false };
+    const doc = createDocument({ name: 'Page', width: 64, height: 64, layers: [rawPhoto, cleaned, hiddenDraft], activeLayerId: cleaned.id });
+    const { bridge, layer, mask } = memoryBridge(
+      { raw: plain(80, 80, GREEN), 'cleaned-page-1': plain(64, 64, [250, 250, 250, 255]), draft: plain(20, 20, [200, 40, 40, 255]) },
+      { raw: plain(80, 80, [180, 180, 180, 255]) },
+    );
+
+    expect(await hide(doc, bridge, [{ x: 4, y: 4, w: 20, h: 12 }], true)).toBe(true);
+    const afterIds = useEditorStore.getState().document!.layers.map((item) => item.id);
+    expect(afterIds).not.toContain('raw');
+    expect(afterIds).toContain('cleaned-page-1');
+    expect(afterIds).toContain('draft');
+    expect(layer.has('raw')).toBe(false);
+    expect(mask.has('raw')).toBe(false);
+    expect(bridge.disposeLayer).toHaveBeenCalledWith('raw');
+    expect(bridge.invalidateEffectCaches).toHaveBeenCalledWith(['eff-raw']);
+    expect(pixel(layer.get('draft')!, 5, 5)).toEqual([200, 40, 40, 255]);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers.map((item) => item.id)).toEqual(['raw', 'cleaned-page-1', 'draft']);
+    expect(pixel(layer.get('raw')!, 10, 10)).toEqual([...GREEN]);
+    expect(pixel(mask.get('raw')!, 10, 10)).toEqual([180, 180, 180, 255]);
+
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers.map((item) => item.id)).not.toContain('raw');
+    expect(layer.has('raw')).toBe(false);
+  });
+
+  it('never deletes unrelated hidden layers in documents without a Cleaned Page', async () => {
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    const hiddenNote: Layer = { ...createRasterLayer({ id: 'note', name: 'Hidden Note', width: 20, height: 20, offset: { x: 40, y: 40 } }), visible: false };
+    const doc = createDocument({ name: 'Normal', width: 64, height: 64, layers: [hiddenNote, photo], activeLayerId: photo.id });
+    const { bridge, layer } = memoryBridge({ photo: plain(64, 64, GREEN), note: plain(20, 20, [90, 80, 220, 255]) });
+
+    expect(await hide(doc, bridge, [{ x: 4, y: 4, w: 16, h: 16 }], true)).toBe(true);
+    expect(useEditorStore.getState().document!.layers.map((item) => item.id)).toContain('note');
+    expect(layer.has('note')).toBe(true);
+    expect(pixel(layer.get('note')!, 5, 5)).toEqual([90, 80, 220, 255]);
   });
 });

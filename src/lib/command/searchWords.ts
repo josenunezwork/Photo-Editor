@@ -92,7 +92,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Edit > Change Words in Photo'], ['change words', 'change text', 'replace words', 'replace text', 'edit text in photo', 'words in photo', 'change sign', 'change label', 'change date', 'change price', 'fix typo', 'wrong word']],
   [['Tools > Brush', 'Tools > Pencil'], ['draw', 'draw on', 'paint on', 'doodle', 'scribble', 'chalk', 'sign']],
   [['Tools > Measure'], ['measure', 'measuring tool', 'ruler', 'ruler tool', 'dimensions', 'add dimensions', 'size line', 'add size', 'how long', 'how wide', 'straighten by line', 'inches', 'centimeters', 'cm', 'mm']],
-  [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
+  [['Tools > Shape'], ['make circle', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
   [['File > Place as Layer'], [
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['Edit > Move a Thing'], [
@@ -125,6 +125,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > History Brush', 'File > Revert to Saved'], ['bring back', 'undo here', 'undo one place', 'undo part', 'undo brush', 'paint back']],
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
   [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'look like old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
+  [['Looks > Browse Looks'], ['update look', 'update saved look', 'change look', 'change saved look', 'edit look', 'edit saved look', 'rename look', 'duplicate look']],
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
   [['File > New from a Design'], [
     'design', 'designs', 'card', 'birthday card', 'birthday', 'invite', 'wedding', 'wedding invitation', 'save the date',
@@ -178,13 +179,13 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'blur text', 'hide text', 'redact', 'anonymize', 'black out',
     'privacy', 'private', 'private details', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide label', 'hide email', 'hide number', 'hide data', 'hide private data', 'hide private', 'private things', 'what is private', 'blur out']],
   // An old print: what the years did to it, and the paper it goes back on.
-  [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
+  [['Tools > Healing Brush', 'Image > Restore Old Photo', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
     'torn', 'tear', 'rip', 'ripped', 'fold', 'folded', 'crease', 'creased', 'crack', 'cracked', 'damage', 'damaged',
     'remove tear', 'remove fold', 'remove crease', 'remove crack', 'fix tear', 'fix fold', 'fix crease',
     'stains', 'remove stains', 'coffee', 'coffee ring', 'coffee stain', 'remove coffee stain', 'wine stain', 'ink stain']],
   [['Image > Restore Old Photo', 'Edit > Content-Aware Fill', 'Tools > Clone', 'Tools > Crop'], ['torn corner', 'torn edge', 'missing corner', 'missing piece', 'missing part']],
   [['Image > Restore Old Photo', 'Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
-    'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'torn photo', 'torn print', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
+    'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'torn photo', 'torn print', 'folded photo', 'folded print', 'creased photo', 'creased print', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
   [['Image > Restore Old Photo', 'Tools > Healing Brush'], ['water stain', 'water stains', 'water damage', 'old stain', 'old stains', 'remove water stain']],
   [['Image > Color an Old Photo', 'Image > Restore Old Photo'], [
     'color old photo', 'color an old photo', 'colour old photo', 'colorize', 'colourise', 'colorize photo', 'colorize old photo', 'colorize black and white',

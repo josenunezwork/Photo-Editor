@@ -35,7 +35,7 @@ import {
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { createWorkspaceSlice, type MaskGrays, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
-import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
+import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetUpdateResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
   createSavedSelectionSlice,
@@ -139,6 +139,7 @@ import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import {
   autoEnhanceHistogramRefusalMessage,
   NO_COLOR_CAST_FOUND,
+  PHOTO_ALREADY_BALANCED,
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
@@ -173,7 +174,7 @@ import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, creat
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
-import type { ReadableText } from '@/lib/text/readableText';
+import { calmSpotAndShadeForNewText, type ReadableText } from '@/lib/text/readableText';
 import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
@@ -1143,6 +1144,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   customPresets: OpPreset[];
   saveCurrentLayerAsPreset: (label?: string) => void;
   saveLookPreset: (candidate: OpPreset) => LookPresetSaveResult;
+  updateCustomPreset: (presetId: string, nodes: readonly OpPreset['nodes'][number][], options?: { readonly allowEmpty?: boolean }) => LookPresetUpdateResult;
   renameCustomPreset: (presetId: string, label: string) => LookPresetRenameResult;
   deleteCustomPreset: (presetId: string) => LookPresetDeleteResult;
   applyAutoLevels: () => void;
@@ -4260,7 +4262,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const params = autoCommandParams(label, histogram);
-    if (!params) return tellRefusedEdit(NO_COLOR_CAST_FOUND);
+    if (!params) return tellRefusedEdit(label === 'Auto White Balance' ? NO_COLOR_CAST_FOUND : PHOTO_ALREADY_BALANCED);
     const node = createAdjustmentNode(label === 'Auto White Balance' ? 'channel-mixer' : 'levels');
     node.params = { ...node.params, ...params };
     noteMeasuredOnPhoto(node.id, label, node.params, label);
@@ -7165,7 +7167,21 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       layer.text = text;
       layer = planNewPointTextLayerV1(layer);
-      if (options.readable) layer = layerWithReadableText(layer, options.readable);
+      let autoReadable = options.readable;
+      if (!mutationOptions && !position && !autoReadable && !boxWidth && !boxHeight && !isTextBendActive(bend) && beforeState.resourceBridge?.captureCompositeSample) {
+        try {
+          const sample = beforeState.resourceBridge.captureCompositeSample(128);
+          const avoid = before.layers.filter((l) => l.visible && (l.text || l.vector)).map(layerContentBounds);
+          const placed = sample ? calmSpotAndShadeForNewText(sample, before.width, before.height, layerContentBounds(layer), text.color, avoid) : null;
+          if (placed) {
+            if (placed.dx !== 0 || placed.dy !== 0) {
+              layer = planNewPointTextLayerV1({ ...layer, text: { ...layer.text!, x: layer.text!.x + placed.dx, y: layer.text!.y + placed.dy } });
+            }
+            if (placed.shade) autoReadable = placed.shade;
+          }
+        } catch { /* Non-fatal: keep default placement if readback is unavailable. */ }
+      }
+      if (autoReadable) layer = layerWithReadableText(layer, autoReadable);
       if (get().document !== before || get().history !== beforeState.history
         || get().documentReplacementEpoch !== beforeState.documentReplacementEpoch || get().resourceBridge !== beforeState.resourceBridge) return;
       const index = insertionIndexForWords(before, layer.parentId);

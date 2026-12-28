@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
@@ -9,10 +9,13 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { FilterDialog } from './FilterDialog';
-import { forgetFilterDialogValues } from './filterDialogSessionMemory';
+import { FilterPreviewHost } from './FilterPreviewHost';
+import { beginFilterApply, endFilterApply, forgetFilterDialogValues, rememberFilterDialogValues, rememberedFilterDialogValues } from './filterDialogSessionMemory';
 
 afterEach(() => {
   cleanup();
@@ -458,5 +461,57 @@ describe('FilterDialog', () => {
       </TooltipProvider>,
     );
     expect(screen.queryByTestId('filter-technical-name')).toBeNull();
+  });
+
+  it('rolls back remembered filter settings when Apply settles as a no-op', () => {
+    rememberFilterDialogValues('dehazeImage', { omega: 0.8, patchRadius: 7, smoothRadius: 24 }, 1);
+    beginFilterApply();
+    endFilterApply(true);
+    expect(rememberedFilterDialogValues('dehazeImage', 1)?.omega).toBe(0.8);
+
+    rememberFilterDialogValues('dehazeImage', { omega: 0.5, patchRadius: 7, smoothRadius: 24 }, 1);
+    beginFilterApply();
+    endFilterApply(false);
+    expect(rememberedFilterDialogValues('dehazeImage', 1)?.omega).toBe(0.8);
+  });
+
+  it('shows the no-haze preview notice on a clear photo and clears it when Add haze is chosen', async () => {
+    const layer = createRasterLayer({ name: 'Clear', width: 8, height: 8 });
+    useEditorStore.setState({ document: createDocument({ name: 'Clear', width: 8, height: 8, layers: [layer], activeLayerId: layer.id }) });
+    const sample = { sourceWidth: 8, sourceHeight: 8, pixels: { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(180) } };
+    const actions = { sampleActiveLayerPixels: vi.fn(() => sample) } as unknown as CanvasActions;
+    const host = {
+      generation: 1,
+      nextIdentity: () => ({ requestId: 1, generation: 1, documentId: 'photo-action-preview', layerId: 'dehazeImage', revision: 0 }),
+      run: vi.fn(async (input: { params: Record<string, number>; pixels: Uint8ClampedArray; width: number; height: number }) => ({
+        kind: 'ok' as const,
+        width: input.width,
+        height: input.height,
+        data: new Uint8ClampedArray(input.pixels),
+        ...(typeof input.params.omega === 'number' && input.params.omega > 0 ? { noOpReason: 'no-haze' as const } : {}),
+      })),
+      cancel: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as WholeLayerFilterWorkerHost;
+
+    function ProvideActions({ children }: { children: ReactNode }) {
+      const { actions: current, setActions } = useCanvasActionsRegistry();
+      useLayoutEffect(() => { setActions(actions); return () => setActions(null); }, [setActions]);
+      return current ? <>{children}</> : null;
+    }
+    const view = (omega: number) => (
+      <TooltipProvider>
+        <CanvasActionsProvider>
+          <ProvideActions>
+            <FilterPreviewHost createWorkerHost={async () => host} label="Dehaze" method="dehazeImage" values={{ omega, patchRadius: 7, smoothRadius: 24 }} />
+          </ProvideActions>
+        </CanvasActionsProvider>
+      </TooltipProvider>
+    );
+    const { rerender } = render(view(0.5));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('This photo has no haze to clear.'));
+
+    rerender(view(-0.35));
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
   });
 });

@@ -11,6 +11,7 @@ import {
   mappedPlaces, mirrorMap, rememberLayerSetFrame, rotationMap, settledMaskLayer, type LayerSetMap, type LayerSetTarget,
 } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { markMovedTextLayers } from '@/lib/text/readableInk';
 import { renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
@@ -280,6 +281,7 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
       () => { restoreMasks(); undoRedrawn(); flipPixels(); },
       backupIds, bytes, { onRetire: () => { for (const { pixels } of redrawn) pixels.retire(); } });
   }
+  markMovedTextLayers(before.layers, after.layers);
   const moved = shared && liveLayerSetTarget();
   if (moved) rememberLayerSetFrame(moved.members, mappedFrame(frame, shared, mirror), mirror !== undefined);
   return true;
@@ -296,7 +298,11 @@ function settledFrame() {
 export function arrangeSelectedLayers(kind: LayerArrangeKind, reference: LayerArrangeReference): LayerArrangeRefusal | null {
   const { commitDocumentChange, document, selectedLayerIds } = useEditorStore.getState();
   const refusal = document ? arrangeRefusal(document, selectedLayerIds, arrangeUnits(document, selectedLayerIds), kind, reference) : 'no-layer';
-  if (document && !refusal) commitDocumentChange(arrangeHistoryLabel(kind, selectedLayerIds.length), document, arrangeLayers(document, selectedLayerIds, kind, reference));
+  if (document && !refusal) {
+    const arranged = arrangeLayers(document, selectedLayerIds, kind, reference);
+    markMovedTextLayers(document.layers, arranged.layers);
+    commitDocumentChange(arrangeHistoryLabel(kind, selectedLayerIds.length), document, arranged);
+  }
   return refusal;
 }
 

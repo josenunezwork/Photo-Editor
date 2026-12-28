@@ -17,6 +17,13 @@ export interface PhotoPart { readonly picture: ReadbackPixels; readonly rect: Re
 /** The photos for a new layout, in the order of its frames, and those that could not be read. */
 export interface PhotosForLayout { readonly files: readonly File[]; readonly missed: readonly OpenBatchFailure[] }
 
+/** Optional readback cap and output format when reading another open tab's composited photo. */
+export interface ReadPhotoOptions {
+  readonly maxEdge?: number;
+  readonly format?: 'png' | 'jpeg';
+  readonly quality?: number;
+}
+
 /** What the canvas lends for pictures of photos that are open in other tabs. */
 export interface OtherPhotoPorts {
   readonly readRenderer: () => Compositor | null;
@@ -106,10 +113,18 @@ export async function drawPhotoPart(ports: OtherPhotoPorts, document: Document, 
 }
 
 /** Photos ready to be placed: a file as it is, and the photo of a tab, given by its id, as it looks now: whole and with every edit. */
-export async function photosAsFiles(ports: OtherPhotoPorts, photos: readonly (File | string)[], signal?: AbortSignal): Promise<PhotosForLayout> {
+export async function photosAsFiles(
+  ports: OtherPhotoPorts,
+  photos: readonly (File | string)[],
+  signal?: AbortSignal,
+  options?: ReadPhotoOptions,
+): Promise<PhotosForLayout> {
   const files: File[] = [];
   const missed: OpenBatchFailure[] = [];
   const readPorts = signal ? { ...ports, isChangingTab: () => ports.isChangingTab() || signal.aborted } : ports;
+  const format = options?.format ?? 'png';
+  const ext = format === 'jpeg' ? 'jpg' : 'png';
+  const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
   // One after another: a photo's pixels take up to 200 MB until they are packed.
   for (const photo of photos) {
     if (signal?.aborted) break;
@@ -121,17 +136,29 @@ export async function photosAsFiles(ports: OtherPhotoPorts, photos: readonly (Fi
     const tab = tabs.find(({ id }) => id === photo);
     const document = photo === activeTabId ? useEditorStore.getState().document : tab?.session?.document;
     if (!tab || !document) continue;
-    const name = `${tab.displayTitle ?? tab.title}.png`;
+    const name = `${tab.displayTitle ?? tab.title}.${ext}`;
     try {
       await awaitPendingFullResolutionUpgrade(document.id);
       if (signal?.aborted) break;
-      const pixels = await visitPhoto(readPorts, document, (renderer) => renderer.readCompositePixelsSrgbAsync(document));
+      const cap = options?.maxEdge && Math.max(document.width, document.height) > options.maxEdge ? options.maxEdge : null;
+      const pixels = await visitPhoto(readPorts, document, (renderer) => (
+        cap !== null
+          ? renderer.captureCompositeSampleAsync(document, cap, signal, undefined, true)
+          : renderer.readCompositePixelsSrgbAsync(document, signal)
+      ));
       if (signal?.aborted) break;
       if (!pixels) throw new Error('The photo was not read.');
       const aiMade = aiMadeIn(document);
-      const blob = await encodePixelsToBlob(pixels, { format: 'png', ...(aiMade ? { aiMade } : {}) }, true, signal);
+      const blob = await encodePixelsToBlob(
+        pixels,
+        format === 'jpeg'
+          ? { format: 'jpeg', quality: options?.quality ?? 0.98, matte: [255, 255, 255], ...(aiMade ? { aiMade } : {}) }
+          : { format: 'png', ...(aiMade ? { aiMade } : {}) },
+        true,
+        signal,
+      );
       if (signal?.aborted) break;
-      files.push(new File([blob], name, { type: 'image/png' }));
+      files.push(new File([blob], name, { type: mime }));
     } catch {
       if (signal?.aborted) break;
       missed.push({ name, reason: 'stalled' });

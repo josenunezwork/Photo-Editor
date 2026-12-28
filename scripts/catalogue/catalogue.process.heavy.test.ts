@@ -228,8 +228,10 @@ describe('catalogue.process.clearance', () => {
   it.each(['editor', 'marketplace-cpu'])('renders a 1.06 MP proportional master admitted by %s preflight', async separation => {
     const mark = plantedMark(1250, 850);
     await withPlantedCatalogue(mark, async run => {
-      const { row, stdout } = await run('relative', { ...relativeMarkSpec, stages: { separation, tone: 'none' } });
-      expect(stdout).toContain('| mark | ready |');
+      const { root, row, stdout } = await run('relative', { ...relativeMarkSpec, stages: { separation, tone: 'none' } });
+      // The checks are written down in full; the screen shows their table only when one of them stops the run.
+      expect(JSON.parse(await readFile(join(root, 'preflight.json'), 'utf8'))).toContainEqual(expect.objectContaining({ stage: 'mark', status: 'ready' }));
+      expect(stdout).not.toContain('| Stage | Status |');
       expect(row.outputs).toHaveLength(1);
       expect(row.outputs[0]?.evidence).toMatchObject({
         markPolicy: { artworkSha256: hash(mark), artwork: { width: 1250, height: 850 },

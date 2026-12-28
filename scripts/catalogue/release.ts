@@ -286,6 +286,8 @@ interface ReleaseRow {
   smaller?: { width: number; height: number; note: string; fill?: number; review?: true };
   /** The released picture enlarges its product past the Look's limit. */
   overEnlarged?: { note: string; review: true };
+  /** The released picture could not reach `--baseline` inside the Look's margin and was clamped. */
+  baselineClamped?: true;
   /** The release person check, on a row it held or whose person mask SAM 3.1 set aside. */
   personCheck?: ReleasePersonReading;
 }
@@ -467,7 +469,10 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       ['prepare', drafted?.outputs, drafted && preparedSize(drafted)],
     ]);
     const outlined = draft?.stage === 'outline';
-    const execution = (outlined ? second : written)?.execution as { catalogueLogo?: { status?: string } } | undefined;
+    const execution = (outlined ? second : written)?.execution as { catalogueLogo?: { status?: string }; baseline?: { status?: string } } | undefined;
+    const baselineClamped = released && (finished
+      ? finished.exceptions.some(e => e.reason === 'baseline-clamped')
+      : execution?.baseline?.status === 'clamped') ? true : undefined;
     const advisory = released || outlined ? [outlined ? MODEL_OUTLINE_NOTE : '', !approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? LOGO_KEPT : '',
       cutOffByPhoto(entries, finished ? undefined : written)].filter(Boolean).join('; ') : '';
     return {
@@ -486,6 +491,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       ...(outlined ? { paidOutline: true as const } : {}),
       ...(smaller ? { smaller } : {}),
       ...(overEnlarged ? { overEnlarged } : {}),
+      ...(baselineClamped ? { baselineClamped } : {}),
       ...(reading && reading.verdict !== 'clear' ? { personCheck: reading } : {}),
     };
   });
@@ -496,6 +502,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
   const held = rows.filter(row => row.status === 'held').length;
   const skippedPhotos = skipped.filter(entry => entry.photo).length;
   const releasedWith = (note: string) => rows.filter(row => row.status === 'released' && row.advisory?.includes(note)).length;
+  const baselineClampedCount = rows.filter(row => row.baselineClamped).length;
   // Without --paid-outline these three stay exactly as they always were; with it they say what was sent and spent (USD).
   const provider = outline ? { localOnly: false, providerRequests: outline.summary.sent, providerSpend: outline.summary.spend.thisRunMicros / 1_000_000 }
     : { localOnly: true, providerRequests: 0, providerSpend: 0 };
@@ -504,12 +511,16 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     releasedSmaller: rows.filter(row => row.smaller).length,
     releasedOverEnlarged: rows.filter(row => row.overEnlarged).length,
     releasedForReview: rows.filter(row => row.smaller?.review || row.overEnlarged).length,
+    ...(baselineClampedCount ? { baselineClamped: baselineClampedCount } : {}),
     exitCode: error ? 1 : held || skippedPhotos ? 2 : 0, ...(error ? { error } : {}), skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows,
     ...(outline ? { paidOutline: outline.summary } : {}), ...(again ? { secondOutline: again.summary } : {}),
     ...(quality ? { quality: { ...quality, ...(outline && quality.choice !== 'this-mac' ? { sent: outline.summary.photos.filter(photo => photo.left).map(photo => photo.source),
       spentMicros: outline.summary.spend.thisRunMicros } : {}) } satisfies FinishedQuality } : {}) };
 }
+
+const baselineClampedLine = (count: number) =>
+  `  baseline: ${count} released photo(s) were clamped by the Look's margin and did not reach --baseline; adjust --baseline or the Look's margin so each product fits inside the frame.`;
 
 /** A few plain lines for the terminal; stdout keeps the full JSON report. */
 export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport>, path: string): string {
@@ -518,6 +529,7 @@ export function releaseSummaryText(report: ReturnType<typeof combineReleaseRepor
     + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held`
     + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '') + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '')
     + (report.productCutOff ? `, ${report.productCutOff} to check because the photo cuts the product off` : '') + '.'];
+  if (report.baselineClamped) lines.push(baselineClampedLine(report.baselineClamped));
   // A run under the quality choice says in its own sentences what was sent and why not (`releaseQualityLines`).
   const groups = report.holdGroups.filter(group => !report.quality || !group.reason.startsWith('paid-outline-'));
   for (const group of groups.sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
@@ -1108,10 +1120,12 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
   for (const { folder, report } of results) for (const group of report.holdGroups) {
     groups.set(group.reason, [...(groups.get(group.reason) ?? []), ...group.photos.map(photo => at(folder, photo))]);
   }
+  const baselineClamped = sum(report => report.baselineClamped ?? 0);
   return { schema: 'catalogue-release-tree-v1', complete, localOnly: true, providerRequests: 0, providerSpend: 0,
     count: sum(report => report.count), released: sum(report => report.released), held, skippedPhotos,
     logoKeptUnsafe: sum(report => report.logoKeptUnsafe), productCutOff: sum(report => report.productCutOff), releasedSmaller: sum(report => report.releasedSmaller),
     releasedOverEnlarged: sum(report => report.releasedOverEnlarged), releasedForReview: sum(report => report.releasedForReview),
+    ...(baselineClamped ? { baselineClamped } : {}),
     exitCode: !complete ? 1 : held || skippedPhotos ? 2 : 0, skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })),
     folders: results.map(({ folder, report }) => ({ folder: folder || '.', report: at(folder, 'report.json'), count: report.count,
@@ -1125,6 +1139,7 @@ export function releaseTreeSummaryText(report: ReleaseTreeReport, path: string):
     + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held` + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '')
     + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '')
     + (report.productCutOff ? `, ${report.productCutOff} to check because the photo cuts the product off` : '') + '.'];
+  if (report.baselineClamped) lines.push(baselineClampedLine(report.baselineClamped));
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
   if (report.secondOutline) lines.push('  ' + secondOutlineLine(report.secondOutline) + '.');

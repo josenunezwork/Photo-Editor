@@ -7,7 +7,7 @@ import { LIFESTYLE_SOURCE_HOLD } from '../lifestyleSource';
 import type { MethodRunRow } from '../methodRun';
 import { readReleaseDecisions, releaseReviewMarks, standingDecision, type DecidableRow } from '../releaseDecisions';
 import { refuseWorkingRelease, releaseForm, releaseRoot } from '../releaseState';
-import { readShownProducts, shownFiles } from '../showProduct/record';
+import { readReleaseShown, readShownProducts, shownFiles } from '../showProduct/record';
 import { lookCandidates, readSecondOutlines, releaseCandidates } from './candidates';
 
 export interface ReviewFile { readonly path: string; readonly sha256: string }
@@ -34,6 +34,8 @@ export interface ReviewPhoto {
   readonly onlyUnsure: boolean;
   /** Why it is stuck, in the tool's own words, the deciding one first. */
   readonly why: readonly string[];
+  /** Method's own hold reasons on a release row, when present. */
+  readonly methodReasons?: readonly string[];
   readonly answeredOnPage?: 'accept' | 'reject';
 }
 export interface ReviewRun {
@@ -77,6 +79,7 @@ async function soundPictures(folder: string, rows: readonly DecidableRow[]): Pro
 interface ReleaseRow extends DecidableRow {
   readonly route: string | null;
   readonly reasons: readonly string[];
+  readonly methodReasons?: readonly string[];
   readonly personCheck?: { readonly verdict: string };
 }
 
@@ -94,12 +97,15 @@ async function releasePhotos(root: string): Promise<ReviewRun> {
     const input = refuseHeldOutPath(run.input);
     inputs.push(input);
     const sound = await soundPictures(folder, report.rows as ReleaseRow[]);
+    const shown = await readReleaseShown(folder);
     for (const item of report.rows as ReleaseRow[]) {
+      const shownOut = item.status === 'held' ? shownFiles(shown.photos, { source: item.source, sourceSha256: item.sourceSha256 ?? null }, shown.methodDigest) : undefined;
       const row = name ? { ...item, source: `${name}/${item.source}` } : item;
-      const answered = standingDecision(row, decisions);
+      const answered = standingDecision(shownOut ? { ...row, shownOutputs: shownOut } : row, decisions);
       photos.push({ source: row.source, sourceSha256: row.sourceSha256 ?? null, original: join(input, item.source), folder,
         state: row.status === 'held' ? 'stuck' : releaseReviewMarks(row).length ? 'marked' : 'ready',
-        candidates: releaseCandidates(row), sound: row.outputs.some(({ sha256 }) => sound.has(sha256)), why: row.reasons,
+        candidates: releaseCandidates(row, shownOut), sound: row.outputs.some(({ sha256 }) => sound.has(sha256)), why: row.reasons,
+        ...(Array.isArray(item.methodReasons) ? { methodReasons: item.methodReasons } : {}),
         personOrRoom: showsPersonOrRoom(row.reasons) || row.personCheck?.verdict === 'person', onlyUnsure: onlyUnsure(row.reasons),
         ...(answered && answered !== 'changed' ? { answeredOnPage: answered.decision } : {}) });
     }

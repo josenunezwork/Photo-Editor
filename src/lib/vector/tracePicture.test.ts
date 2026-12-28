@@ -50,4 +50,36 @@ describe('tracePicture', () => {
     expect(area).toBeGreaterThan(260);
     expect(area).toBeLessThan(480);
   });
+
+  it('keeps enclosed counters transparent in Logo mode and never exceeds the requested color count', () => {
+    // Red ring + blue dot on white paper: the white hole inside the ring must stay transparent, not become a 3rd white disk.
+    const ring = painted(120, 120, (x, y) => {
+      const dRing = Math.hypot(x - 50, y - 60);
+      if (dRing >= 22 && dRing <= 36) return [200, 50, 50];
+      if (Math.hypot(x - 95, y - 60) <= 12) return [40, 90, 200];
+      return WHITE;
+    });
+    const tracedRing = tracePicture(ring, 120, 120, { preset: 'logo', colors: 2, detail: 65, smoothness: 35, leaveBackgroundOut: true });
+    expect(tracedRing.layers).toHaveLength(2);
+    expect(tracedRing.layers.some((layer) => /^#f[0-9a-f]f[0-9a-f]f[0-9a-f]$/i.test(layer.color))).toBe(false);
+  });
+
+  it('keeps enclosed white eyes in Print mode when leaving outer white paper out, while respecting the color cap', () => {
+    const img = painted(120, 120, (x, y) => {
+      const dBody = Math.hypot(x - 60, y - 60);
+      const dEye = Math.hypot(x - 60, y - 56);
+      if (dEye <= 8) return [20, 20, 20];
+      if (dEye <= 18) return WHITE;
+      if (dBody <= 36) return [180, 110, 50];
+      if (dBody <= 42) return [20, 20, 20];
+      return WHITE;
+    });
+    const { layers, workingWidth } = tracePicture(img, 120, 120, { preset: 'print', colors: 6, detail: 65, smoothness: 35, leaveBackgroundOut: true });
+    expect(layers.length).toBeLessThanOrEqual(6);
+    const white = layers.find((layer) => /^#f[0-9a-f]f[0-9a-f]f[0-9a-f]$/i.test(layer.color));
+    expect(white).toBeDefined();
+    const whiteArea = white!.pixelArea * (120 / workingWidth) ** 2;
+    expect(whiteArea).toBeGreaterThan(500);
+    expect(whiteArea).toBeLessThan(1400);
+  });
 });

@@ -146,7 +146,8 @@ function allWords(words: readonly JudgedWord[]): Omit<TextInkVerdict, 'dark'> {
   const whole = words.reduce((sum, { area }) => sum + area, 0);
   const missing = (ink: 'dark' | 'light') => words.reduce((sum, word) => sum + word.missing[ink] * word.area, 0) / whole;
   const veil = (ink: 'dark' | 'light') => Math.max(...words.map((word) => word.veil[ink]));
-  return { missing: { dark: missing('dark'), light: missing('light') }, veil: { dark: veil('dark'), light: veil('light') } };
+  const largest = words.reduce((best, word) => (word.area > best.area ? word : best), words[0]!);
+  return { missing: { dark: missing('dark'), light: missing('light') }, veil: { dark: veil('dark'), light: veil('light') }, ...(largest.shade ? { shade: largest.shade } : {}) };
 }
 
 /** Black, white and the greys: nobody's brand color, so another of them may take its place. */
@@ -182,13 +183,15 @@ export function readableAsNeeded(text: TextContent, photo: PhotoForTextStyle, pl
   const inks = wasDark ? { dark: text.color, light: '#ffffff' } : { dark: '#000000', light: text.color };
   const words = judgeWords(text, photo, place, inks.light, inks.dark);
   if (words.length === 0) return { readable: { strength: UNJUDGED_STRENGTH }, text };
-  const { missing, veil } = allWords(words);
+  const { missing, shade, veil } = allWords(words);
   const mayChange = isNeutral(text.color) && !text.runs?.some(({ style }) => style.color !== undefined && style.color !== text.color);
   const isDark = mayChange ? isDarkInkBetter(missing, wasDark) : wasDark;
   const ink = isDark ? 'dark' : 'light';
   const split = mayChange && missing[ink] > NEARLY_READS ? wordsInOwnInk(text, words, inks, isDark) : null;
   if (split) return { readable: { strength: 0 }, text: split };
-  return { readable: { strength: readableStrengthFor(veil[ink]) }, text: isDark === wasDark ? text : { ...text, ...wholeTextStyle(text, { color: inks[ink] }) } };
+  const strength = readableStrengthFor(veil[ink]);
+  const shadeColor = strength > 0 ? shade?.[isDark ? 'light' : 'dark'] : undefined;
+  return { readable: shadeColor ? { strength, color: shadeColor } : { strength }, text: isDark === wasDark ? text : { ...text, ...wholeTextStyle(text, { color: inks[ink] }) } };
 }
 
 /**
@@ -215,5 +218,6 @@ export function textInStyle(before: TextContent, preset: TextStylePreset, photo:
   if (split) return { readable: null, text: split };
   if (isDark) text = { ...text, color: ready.darkColor };
   const strength = verdict ? readableStrengthFor(isDark ? verdict.veil.dark : verdict.veil.light) : 0;
-  return { readable: strength > 0 ? { strength } : null, text };
+  const shadeColor = strength > 0 ? verdict?.shade?.[isDark ? 'light' : 'dark'] : undefined;
+  return { readable: strength > 0 ? (shadeColor ? { strength, color: shadeColor } : { strength }) : null, text };
 }

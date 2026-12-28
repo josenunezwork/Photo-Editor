@@ -112,10 +112,29 @@ function veilNeeded(ink: number, { dark, isSmall, light, mean }: Ground): number
   return Math.max(against(ink > LIGHT_INK ? READS : DARK_READS, mean), against(isSmall ? READS : LARGE_READS_ON_SPECKS, ink > LIGHT_INK ? light : dark));
 }
 
+/** A deep dark or soft light shade color taken from the photo's own hue behind the words. */
+export function shadeColorFromGround(groundColor: Oklch, lightLetters: boolean): string {
+  if (lightLetters) {
+    return hexOf({ l: 0.09, c: Math.min(0.045, groundColor.c * 0.75), h: groundColor.h });
+  }
+  return hexOf({ l: 0.96, c: Math.min(0.03, groundColor.c * 0.6), h: groundColor.h });
+}
+
 function inkOn(grounds: readonly (Ground | null)[], color: string, isSeeThrough = false): WordsInk {
   const ink = linearLuma709(...linearOfHex(color));
+  const light = ink > LIGHT_INK;
   const veils = grounds.map((ground) => (ground ? veilNeeded(ink, ground) : 0));
-  return { color, veil: Math.max(...veils), shades: veils.map((veil) => (veil > 0 ? { strength: readableStrengthFor(veil) } : null)), isSeeThrough };
+  return {
+    color,
+    veil: Math.max(...veils),
+    shades: veils.map((veil, index) => {
+      if (veil <= 0) return null;
+      const ground = grounds[index];
+      const shadeColor = ground ? shadeColorFromGround(ground.color, light) : undefined;
+      return shadeColor ? { strength: readableStrengthFor(veil), color: shadeColor } : { strength: readableStrengthFor(veil) };
+    }),
+    isSeeThrough,
+  };
 }
 
 const isLightInk = (color: string) => linearLuma709(...linearOfHex(color)) > LIGHT_INK;

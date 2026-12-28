@@ -7,13 +7,14 @@ import { isCompositeIntegrationRequestV1 } from '@/lib/automation/agent/creative
 import { isCreativeAssignmentInspectionQuestionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
-import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { asksForNewPicture, continuesRequest, namesAColorLast } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
 import { askEditorCommands, sureCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
+import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
 import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
@@ -181,6 +182,9 @@ export function usableAskSetRequest<T extends Readonly<{
   const engineOnly = compiled.engineStepWords !== null && !compiled.backgroundFill && compiled.toneMatch === 'none'
     && !compiled.referenceLook && !compiled.directAdjustmentWords;
   if (!engineOnly) return compiled;
+  const said = stripConversationalEdgesV1(text);
+  if (sureToolIdForAsk(normalizeEverydayCommandWordsV1(said)) === 'editor.file.convert-photos'
+    || sureToolIdForAsk(said.toLowerCase()) === 'editor.file.convert-photos') return null;
   const step = compiled.engineStepWords!;
   if (isNonPhotoRequest(step) || asksForNoChange(step)) return null;
   return reshapes(step) || isProjectEngineOnlyWish(step) || isGenerationOnlyRequest(text) || isExplicitImageEngineRequest(text) ? compiled : null;
@@ -294,8 +298,8 @@ function readOffer(commands: readonly PaletteCommand[], left: readonly string[],
   // Beside a draft, "please fix it" and "but keep the head in" are no jobs of their own.
   const open = drafted ? left.filter(words => !onlyAsksForTheRest(words) && !/^(?:but )?(?:keep|leave|without)\b/iu.test(words)) : left;
   const read = (words: string) => askToolsFor(commands, words, message);
-  // The reader of layer names takes a sentence only when it understands all of it.
-  const knowsAll = (command: PaletteCommand, words: string) => isForNamedLayer(command) || commandKnowsEveryWord(commands, command, words);
+  // The reader of layer names takes a sentence only when it understands all of it; a sure whole-sentence match already does.
+  const knowsAll = (command: PaletteCommand, words: string) => isForNamedLayer(command) || sureCommands([command], words).length > 0 || commandKnowsEveryWord(commands, command, words);
   // "A little less" after "a third brighter": the part said in words is a figure to go down from.
   const full = !drafted && last ? sayFollowUpInFull(message, last.words) ?? sayFollowUpInFull(message, withPartsInFigures(last.words)) : null;
   const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);

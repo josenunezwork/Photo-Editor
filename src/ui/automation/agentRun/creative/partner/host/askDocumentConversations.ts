@@ -284,7 +284,7 @@ export function peekReusablePhotoLook(
 
 export function askPhotoReuseRequest(text: string): 'previous' | 'all' | 'others' | 'next' | null {
   const words = text.toLowerCase().trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
-  if (/^apply (?:this|that|the same(?: edit)?) to all (?:the )?open photos$/u.test(words)) return 'all';
+  if (/^(?:apply (?:this|that|the same(?: edit)?) to|(?:the )?same(?: (?:edit|look|changes?|adjustments?|treatment|thing))? (?:to|on|for)) all (?:the )?open photos$/u.test(words)) return 'all';
   if (isAskRepeatOnOtherPhotos(words)) return 'others';
   if (
     /^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) the next (?:photo|image|picture|shot|tab|one)$/u.test(words)

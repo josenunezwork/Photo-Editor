@@ -12,6 +12,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
 import { askToolsFor, readAskToolOffer, type AskToolOffer } from './askEnginePrompt';
+import { ASK_UNREADABLE_REPLY } from './askUnreadWords';
 import type { AskExperienceProps } from './askPresentationTypes';
 
 /** True when the open document has a text or named layer that handles `text` on device, so a paired image engine must not take it. */
@@ -35,10 +36,13 @@ export function hasNothingOfAsksToUndo(view: AskExperienceProps['view'], reply: 
 /** Buttons that account for every part of the sentence answer it; only without them (null) does Ask ask back. */
 export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: string | null | undefined, commands: readonly PaletteCommand[], words: string, last: PressedCommand | null): AskToolOffer | null {
   const asksBack = view.decision?.kind === 'clarification';
+  const notUnderstood = view.reply?.kind === 'hint' && view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood
+    || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood
+    || reply === ASK_UNREADABLE_REPLY;
   const needsArea = view.refusal === 'needs-target' || view.reply?.kind === 'hint' && view.reply.reason === 'needs-area';
   // A command pressed here or in a menu may have made something to undo.
   const nothingOfAsks = hasNothingOfAsksToUndo(view, reply);
-  if (view.currentDraft || view.decision?.kind === 'constraint' || !(nothingOfAsks || view.refusal !== null || asksBack || needsArea || reply === ASK_COPY.photoEditsOnly)) return null;
+  if (view.currentDraft || view.decision?.kind === 'constraint' || !(nothingOfAsks || notUnderstood || view.refusal !== null || asksBack || needsArea || reply === ASK_COPY.photoEditsOnly)) return null;
   const offer = readAskToolOffer(commands, [words], words, false, last);
   // With nothing to undo, a gray Undo button says less than Ask's own hint.
   if (nothingOfAsks) return offer.complete && offer.commands.some(command => command.enabled) ? offer : null;
@@ -46,7 +50,7 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
     offer.complete && offer.commands.some(command => readLayerCommandId(command.id).layerId !== null)
     || isPhotoBackdropRequest(stripConversationalEdgesV1(words)) && offer.commands.some(command => command.id === 'editor.select.replace-background')
   )) return offer;
-  return offer.commands.length > 0 && (offer.followsUp || offer.complete && (view.refusal === 'needs-clarification' || asksBack)) ? offer : null;
+  return offer.commands.length > 0 && (offer.followsUp || offer.complete && (notUnderstood || view.refusal === 'needs-clarification' || asksBack)) ? offer : null;
 }
 
 /** When the person asks to put another photo behind the subject and exactly one other photo is open, offer it by name. */

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { readEverydayAskWordsV1 } from './askEverydayWords';
+import { asksForReadabilityBehindOverlays, readEverydayAskWordsV1 } from './askEverydayWords';
 import { repairAskSpellingV1 } from './spellingRepair';
 import { readStraightenIntentV1 } from './geometryAndNoise';
 import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
@@ -107,6 +107,13 @@ it('reads everyday phrases and slips of the finger', () => {
   expect(readSubjectBackgroundRequest('blurr behind', 'local')?.[0]?.operations[0]?.kind).toBe('gaussian-blur');
   expect(readEverydayAskWordsV1('blur behind the car')).toBe('blur behind the car');
   expect(readSubjectBackgroundRequest('darker background', 'local')?.[0]?.operations[0]?.kind).toBe('exposure');
+  expect(readSubjectBackgroundRequest('make the background darker so I can read it', 'local')?.[0]?.operations[0]?.kind).toBe('exposure');
+  expect(readSubjectBackgroundRequest('dim the background behind the text', 'local')?.[0]?.operations[0]?.kind).toBe('exposure');
+  expect(readSubjectBackgroundRequest('make the background calmer so I can read the words', 'local')?.[0]?.operations[0]?.kind).toBe('gaussian-blur');
+  expect(asksForReadabilityBehindOverlays('make the background darker so I can read it')).toBe(true);
+  expect(asksForReadabilityBehindOverlays('dim the background behind the text')).toBe(true);
+  expect(asksForReadabilityBehindOverlays('blur the background')).toBe(false);
+  expect(asksForReadabilityBehindOverlays('make the background darker')).toBe(false);
 });
 
 it('names the tool that can do what the words cannot', () => {

@@ -322,7 +322,7 @@ async function main(): Promise<void> {
   const allCases = panoramaCases()
     .map((one, index) => ({ one, index }))
     .filter(({ one }) => {
-      if (half === 'old' && one.half === 'new') return false;
+      if (half === 'old' && one.half !== 'work' && one.half !== 'count') return false;
       if (half && half !== 'old' && one.half !== half) return false;
       return !only || new RegExp(only, 'iu').test(`${one.id} ${one.photo} ${one.kind}`);
     });

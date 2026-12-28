@@ -18,6 +18,7 @@ import { combineReleaseReport, planCatalogueRelease, runCatalogueRelease } from 
 import { isReleaseEntry, RELEASE_ENTRIES } from './releaseState';
 import { ACCEPTED_BY, roundsRecord } from './reviewPack/accepted';
 import { saveTruth } from './reviewPack/truth';
+import { SHOWN_FOLDER, SHOWN_PRODUCTS, shownProductsRecord } from './showProduct/record';
 import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, releaseReviewMarks, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
 
 /** Every write of a run, counted. The run dies after the one numbered `at`, or `inside` it, and writes nothing more. */
@@ -432,9 +433,11 @@ describe('a release whose photos change', () => {
       const at = recursive ? 'A/' : '', world = await changing(['p1.png', at + 'p2.png', at + 'hold.png'], recursive);
       await world.run();
       await writeReleaseReview(world.out);
-      // What a review pack leaves there. These drawn photos cannot be packed: their stand-in stages write more than a picture.
+      // What a review pack and method show leave there. These drawn photos cannot be packed: their stand-in stages write more than a picture.
       await saveTruth(world.out, { number: 1, pack: '', seed: '', dirs: [], items: [] });
       await batchJson(world.out, ACCEPTED_BY, roundsRecord([]));
+      await mkdir(join(world.out, SHOWN_FOLDER), { recursive: true });
+      await batchJson(world.out, SHOWN_PRODUCTS, shownProductsRecord({}));
       await answerRelease(world.out, { reject: ['p1.png'], accept: [at + 'hold.png'] });
       await look(world.out, ['A']);
       // A replaced held photo gets a Method run of its own.

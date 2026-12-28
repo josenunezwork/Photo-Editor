@@ -49,11 +49,17 @@ export interface SheetOnGround extends Pick<PrintOnBed, 'corners'> {
 
 const middleOf = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
+interface BedTone {
+  readonly middle: number;
+  readonly across: number;
+  readonly down: number;
+}
+
 /**
  * How far each pixel is off the bed's tone, which may get lighter to one side, and from how much on it is not the bed.
  * Null where no plain bed shows all round.
  */
-function offBed({ width, height, data }: StraightenSample): { readonly off: Float32Array; readonly least: number; readonly grain: number } | null {
+function offBed({ width, height, data }: StraightenSample): { readonly off: Float32Array; readonly least: number; readonly grain: number; readonly tones: readonly BedTone[] } | null {
   const rim = Math.max(2, Math.round(Math.min(width, height) * RIM));
   const strips = [[0, 0, rim, height], [width - rim, 0, width, height], [0, 0, width, rim], [0, height - rim, width, height]] as const;
   const tones = [0, 1, 2].map((c) => {
@@ -74,7 +80,7 @@ function offBed({ width, height, data }: StraightenSample): { readonly off: Floa
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (x < rim || y < rim || x >= width - rim || y >= height - rim) round.push(off[y * width + x]!);
   const least = Math.max(LEAST_OFF, Math.min(MOST_OFF, middleOf(round) * GRAIN));
   const bed = round.filter((value) => value < least);
-  return bed.length >= round.length * BED_ROUND ? { off, least, grain: bed.reduce((sum, value) => sum + value, 0) / bed.length } : null;
+  return bed.length >= round.length * BED_ROUND ? { off, least, grain: bed.reduce((sum, value) => sum + value, 0) / bed.length, tones } : null;
 }
 
 /** The one large thing on the bed, as a mask. Holes in it, where its tone is the bed's, are part of it. */
@@ -177,12 +183,22 @@ export function findSheetOnGround(sample: StraightenSample): SheetOnGround | nul
     const at = (dx: number, dy: number) => data[((top + dy) * width + left + dx) * 4 + c]!;
     return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
   };
+  const lumaOf = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const bedLuma: BedTone = {
+    middle: lumaOf(bed.tones[0]!.middle, bed.tones[1]!.middle, bed.tones[2]!.middle),
+    across: lumaOf(bed.tones[0]!.across, bed.tones[1]!.across, bed.tones[2]!.across),
+    down: lumaOf(bed.tones[0]!.down, bed.tones[1]!.down, bed.tones[2]!.down),
+  };
+  const bedLumaAt = (pt: PointShape) => bedLuma.middle + bedLuma.across * (pt.x / width - 0.5) + bedLuma.down * (pt.y / height - 0.5);
+  const lumaAt = (pt: PointShape) => lumaOf(toneAt(pt.x, pt.y, 0), toneAt(pt.x, pt.y, 1), toneAt(pt.x, pt.y, 2));
+  const edgeStep = bed.least * 2;
   /** The four edges, each seen from outside with the print below it: where it is over the middle of the box, and its slope. */
   const edges = [0, 1, 2, 3].map((side) => {
     const facing = turn + side * Math.PI / 2;
     const [cos, sin] = [Math.cos(facing), Math.sin(facing)];
     const [across, deep] = side % 2 ? [half.y, half.x] : [half.x, half.y];
     const place = (along: number, down: number): PointShape => ({ x: center.x + along * cos - down * sin, y: center.y + along * sin + down * cos });
+    const maxShadow = Math.min(deep * 0.25, 42);
     const points: PointShape[] = [];
     for (let k = 0; k < PLACES; k += 1) {
       const along = across * 0.96 * (k / (PLACES - 1) * 2 - 1);
@@ -193,15 +209,37 @@ export function findSheetOnGround(sample: StraightenSample): SheetOnGround | nul
       };
       while (down < -deep * 0.6 && !isPrint()) down += 0.5;
       if (down >= -deep * 0.6) continue;
-      // The paper's edge is where the tone changes most. The shadow beside it, darker than the bed too, is soft.
-      const steps = Array.from({ length: 21 }, (_, i) => {
-        const at = down - 5 + i * 0.5;
+      // The paper's edge is where the tone changes most. A soft drop shadow darker than the bed may extend further out.
+      const steps: { readonly at: number; readonly change: number; readonly brightens: boolean }[] = [];
+      let end = down + 5;
+      let seenEdge = false;
+      const startLuma = lumaAt(place(along, down));
+      let darkest = startLuma;
+      let darkestAt = down;
+      for (let at = down - 5; at <= end; at += 0.5) {
         const [from, to] = [place(along, at - 0.75), place(along, at + 0.75)];
-        return { at, change: Math.hypot(...[0, 1, 2].map((c) => toneAt(to.x, to.y, c) - toneAt(from.x, from.y, c))) };
-      });
-      const most = Math.max(...steps.map(({ change }) => change));
-      const first = steps.findIndex(({ change }, i) => change >= most * 0.6 && change >= (steps[i + 1]?.change ?? 0));
-      points.push({ x: along, y: steps[first]!.at });
+        const change = Math.hypot(...[0, 1, 2].map((c) => toneAt(to.x, to.y, c) - toneAt(from.x, from.y, c)));
+        steps.push({ at, change, brightens: lumaAt(to) > lumaAt(from) });
+        if (at >= down - 2 && change >= edgeStep) seenEdge = true;
+        if (!seenEdge && at >= down && end < down + maxShadow) {
+          const here = place(along, at);
+          const luma = lumaAt(here);
+          if (luma < darkest - 0.5) { darkest = luma; darkestAt = at; }
+          const isShadow = bedLumaAt(here) - luma > bed.least * 0.5;
+          const hasDarkened = startLuma - darkest > bed.least * 0.5;
+          if (isShadow && at - darkestAt <= (hasDarkened ? 12 : 2)) end = Math.min(down + maxShadow, at + 5);
+        }
+      }
+      const near = steps.slice(0, 21);
+      const nearMost = Math.max(...near.map(({ change }) => change));
+      const shadowBed = bedLumaAt(place(along, darkestAt));
+      const isDeepShadow = shadowBed - darkest >= Math.max(bed.least * 1.5, shadowBed * 0.15);
+      const shadowExit = isDeepShadow ? steps.slice(21).filter(({ brightens }) => brightens) : [];
+      const exitMost = shadowExit.length ? Math.max(...shadowExit.map(({ change }) => change)) : 0;
+      const useSteps = exitMost > Math.max(edgeStep, nearMost * 2) ? steps : near;
+      const most = Math.max(...useSteps.map(({ change }) => change));
+      const first = useSteps.findIndex(({ change }, i) => change >= most * 0.6 && change >= (useSteps[i + 1]?.change ?? 0));
+      points.push({ x: along, y: useSteps[first]!.at });
     }
     return lineThrough(points, WAVY + across * 2 * WAVY_SHARE);
   });

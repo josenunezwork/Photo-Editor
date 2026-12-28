@@ -87,11 +87,9 @@ describe('the newer kernels of Even Out Lighting, Low Poly and Stipple', () => {
       return [v, Math.round(v * 0.92), Math.round(v * 0.85)];
     });
     const darkOut = photoDehaze(darkRoom, { patchRadius: 5, omega: 0.5, smoothRadius: 12 });
-    let darkDiff = 0;
-    for (let i = 0; i < darkRoom.data.length; i += 4) {
-      darkDiff += Math.abs(luma(Array.from(darkOut.data.subarray(i, i + 4))) - luma(Array.from(darkRoom.data.subarray(i, i + 4))));
-    }
-    expect(darkDiff / (120 * 90)).toBeLessThan(2);
+    expect(darkOut.data).toEqual(darkRoom.data);
+    expect(darkOut.noOpReason).toBe('no-haze');
+    expect(photoDehaze(darkRoom, { patchRadius: 5, omega: 0, smoothRadius: 12 }).noOpReason).toBe('zero-strength');
 
     const hazy = picture(120, 90, (x, y) => {
       const base = ((x >> 3) + (y >> 3)) % 2 === 0 ? 45 : 190;
@@ -99,6 +97,7 @@ describe('the newer kernels of Even Out Lighting, Low Poly and Stipple', () => {
       return [v, v, Math.min(255, v + 4)];
     });
     const clearOut = photoDehaze(hazy, { patchRadius: 5, omega: 0.7, smoothRadius: 12 });
+    expect(clearOut.noOpReason).toBeUndefined();
     const spread = (img: RgbaImage) => {
       let lo = 255, hi = 0;
       for (let i = 0; i < img.data.length; i += 4) {
@@ -118,6 +117,7 @@ describe('the newer kernels of Even Out Lighting, Low Poly and Stipple', () => {
     expect(spread(photoDehaze(warmHazy, { patchRadius: 5, omega: 0.5, smoothRadius: 12 }))).toBeGreaterThan(spread(warmHazy) * 1.15);
 
     const added = photoDehaze(darkRoom, { patchRadius: 5, omega: -0.4, smoothRadius: 12 });
+    expect(added.noOpReason).toBeUndefined();
     expect(luma(pixel(added, 30, 50))).toBeGreaterThan(luma(pixel(darkRoom, 30, 50)) + 15);
     expect(luma(pixel(added, 30, 50))).toBeLessThan(180);
   });

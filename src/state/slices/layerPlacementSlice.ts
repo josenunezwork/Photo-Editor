@@ -23,6 +23,7 @@ import {
 } from '@/lib/layer/layerAlign';
 import { contentPlacedOffset } from '@/lib/layer/layerContentPlacement';
 import { layerMovedToOffset, layerQuadFittedTo } from '@/lib/layer/layerQuad';
+import { markTextMovedByHand } from '@/lib/text/readableInk';
 import { updateLayer, type Document } from '@/model/Document';
 import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
@@ -67,6 +68,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
     if (!document || !layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer)) return;
     const next = transform(layer);
     if (next === layer) return;
+    if (layer.text && (next.offset.x !== layer.offset.x || next.offset.y !== layer.offset.y)) markTextMovedByHand(layer.id, layer.offset);
     commitDocumentChange(label, (current) => current === document ? withFrameContentsAlong(current, updateLayer(current, layerId, () => next), layerId) : current);
   };
 
@@ -90,6 +92,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         return document;
       }
 
+      if (layer.text) markTextMovedByHand(layer.id, layer.offset);
       return withFrameContentsAlong(document, updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset)), layer.id);
     });
   };

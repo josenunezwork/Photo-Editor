@@ -9,7 +9,7 @@ import { useEffect, useRef } from 'react';
 import { isSupportedImageFile, isSvgFile, svgFileFromText } from '@/lib/image/imageFileSupport';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
-import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
+import { clearLastCopiedImage, imageCopyInProgress, lastCopiedImage } from '@/lib/clipboard/clipboardImageWrite';
 import { CLIPBOARD_COPY, CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { isTextEntryTarget, rowPassesPasteToCanvas } from '@/lib/shell/shortcutBoundaries';
 import { shortcutDisplayLabel } from '@/lib/shell/shortcutLabels';
@@ -257,9 +257,15 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
         ?? items
           .map((item) => item.getAsFile())
           .find((candidate): candidate is File => candidate !== null && (isSupportedImageFile(candidate) || isSvgFile(candidate)));
+      const plainText = file ? '' : (typeof clipboard.getData === 'function' ? clipboard.getData('text/plain') : '');
+      const svgFile = file ? null : svgFileFromText(plainText, PASTED_IMAGE_NAME);
+      const hasClipboardPayload = files.length > 0 || clipboard.items.length > 0 || (clipboard.types?.length ?? 0) > 0 || Boolean(plainText);
       const fallbackExtension = file?.type.toLowerCase() === 'image/svg+xml' ? '.svg' : '.png';
+      const fallbackBlob = !file && !svgFile && !hasClipboardPayload ? lastCopiedImage() : null;
+      if (!file && !svgFile && hasClipboardPayload) clearLastCopiedImage();
       const pastedFile = file ? new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? fallbackExtension), { type: file.type, lastModified: file.lastModified })
-        : svgFileFromText(clipboard.getData('text/plain'), PASTED_IMAGE_NAME);
+        : svgFile
+        ?? (fallbackBlob ? new File([fallbackBlob], `${PASTED_IMAGE_NAME}.png`, { type: fallbackBlob.type }) : null);
       const view = ports.getViewState();
       const intent = imageImportIntent(view);
       const copying = imageCopyInProgress();

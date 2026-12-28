@@ -190,17 +190,24 @@ function fitMaskedGuidedField(
   return fitGuidedField(guide, field, eps, (values) => smoothField(values, vis, visBlur, w, h, radius));
 }
 
+export type PhotoDehazeNoOpReason = 'no-haze' | 'zero-strength';
+
+export interface PhotoDehazeResult extends RgbaImage {
+  /** Set when Dehaze leaves the image unchanged because no haze was found or strength was 0%. */
+  readonly noOpReason?: PhotoDehazeNoOpReason;
+}
+
 /** Measured dehaze (omega > 0) and soft haze addition (omega < 0). Input is never mutated. */
-export function photoDehaze(img: RgbaImage, options: PhotoDehazeOptions = {}): RgbaImage {
+export function photoDehaze(img: RgbaImage, options: PhotoDehazeOptions = {}): PhotoDehazeResult {
   const { width, height, data } = img;
   const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 1 || height < 1) return out;
 
   const omega = Math.min(1, Math.max(-1, options.omega ?? 0.5));
-  if (Math.abs(omega) < 1e-4) return out;
+  if (Math.abs(omega) < 1e-4) return { ...out, noOpReason: 'zero-strength' };
 
   const copy = buildWorkingCopy(data, width, height);
-  if (copy.visibleCells === 0) return out;
+  if (copy.visibleCells === 0) return { ...out, noOpReason: omega > 0 ? 'no-haze' : 'zero-strength' };
 
   const { w, h, r, g, b, y, vis, hasHoles, visibleCells } = copy;
   const cells = w * h;
@@ -335,7 +342,8 @@ export function photoDehaze(img: RgbaImage, options: PhotoDehazeOptions = {}): R
   const uniformHaze = notStudioSweep * smoothstep(0.1, 0.24, p10All);
   const distantHaze = notStudioSweep * smoothstep(0.32, 0.48, p85Distant);
   const sceneHaze = Math.max(uniformHaze, distantHaze * 0.85);
-  // Clear dark rooms and studios stay nearly untouched at middle strength while real haze responds strongly.
+  // Leave clear scenes byte-identical rather than leaking 1-bit rounding noise through a non-zero floor.
+  if (airBright * sceneHaze < 0.01) return { ...out, noOpReason: 'no-haze' };
   const globalGate = airBright * (0.04 + 0.96 * sceneHaze);
 
   // Build per-cell haze veil estimate.

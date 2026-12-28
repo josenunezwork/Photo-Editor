@@ -1,8 +1,11 @@
-import { instantiateOpPresetNodes, opPresetInstanceKey, type LookPhotoAdaptation, type OpPreset } from '@/engine/ops/presets';
+import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey, type LookPhotoAdaptation, type OpPreset } from '@/engine/ops/presets';
 import { layerUnitMap, rebaseAdjustmentAreas, stampAdjustmentAreas, type AdjustmentsAdded } from '@/model/AdjustmentArea';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { replaceLayers, type Document } from '@/model/Document';
 import { createAdjustmentLayer, type Layer } from '@/model/Layer';
+
+import { lookNodesEqual } from './lookNodeCompare';
+import { captureLookPreset, type LookCaptureRow } from './lookPresetCapture';
 
 /** A Look a person put on a layer. */
 export interface LookOnLayer {
@@ -15,13 +18,41 @@ export interface LookOnLayer {
 
 /** By what its first effect holds. Nothing in a document names the Look an effect came from; `recogniseLook` finds it again in a reopened one. */
 const looksPutOn = new Map<string, LookOnLayer>();
+let looksPutOnVersion = 0;
+const looksPutOnListeners = new Set<() => void>();
+
+function notifyLooksPutOn(): void {
+  looksPutOnVersion += 1;
+  for (const listener of looksPutOnListeners) listener();
+}
+
+export function subscribeLooksPutOn(listener: () => void): () => void {
+  looksPutOnListeners.add(listener);
+  return () => { looksPutOnListeners.delete(listener); };
+}
+
+export function getLooksPutOnVersion(): number { return looksPutOnVersion; }
 
 /** Everything but the eye and the strength, so a Look hidden with the whole stack, or weakened as a whole, is still that Look. */
 const contents = (node: AdjustmentNode): string => JSON.stringify({ ...node, enabled: true, opacity: 1 });
 const opacityOf = (node: AdjustmentNode | undefined): number => node?.opacity ?? 1;
 
 export function rememberLook(look: LookOnLayer): void {
-  if (look.nodes[0]) looksPutOn.set(contents(look.nodes[0]), look);
+  if (!look.nodes[0]) return;
+  looksPutOn.set(contents(look.nodes[0]), look);
+  notifyLooksPutOn();
+}
+
+/** Drops remembered layer matches for `presetId` after a saved look is updated, restored or deleted. */
+export function forgetLookPreset(presetId: string): void {
+  let removed = false;
+  for (const [key, entry] of looksPutOn) {
+    if (entry.preset.id === presetId) {
+      looksPutOn.delete(key);
+      removed = true;
+    }
+  }
+  if (removed) notifyLooksPutOn();
 }
 
 /** The Look on a layer; null once any of its effects was changed, removed or reordered by hand: that is the person's own work. */
@@ -83,10 +114,59 @@ export function effectsOnPartOnly(document: Document, layerId: string): Readonly
     effects.filter(({ area }) => area || (type === 'adjustment' && hasMask && maskEnabled)).map(({ id }) => id))));
 }
 
+export interface CapturedLayerLook {
+  readonly rows: readonly LookCaptureRow[];
+  readonly partOnly: ReadonlySet<string>;
+  /** Portable adjustments covering the whole photo (never masked or selection-scoped). */
+  readonly wholePortable: readonly LookCaptureRow[];
+  /** Portable adjustments restricted to a mask or selection on this photo. */
+  readonly partOnlyPortable: readonly LookCaptureRow[];
+  /** Adjustments that cannot be saved in a reusable look (LUTs, fitted ops, unsupported). */
+  readonly excluded: readonly LookCaptureRow[];
+  /** Save Look's default checkboxes: whole-photo portable rows, or part-only portable rows when none cover the whole photo. */
+  readonly included: ReadonlySet<string>;
+}
+
+/** Captures the adjustments seen on `layerId`, split into whole-photo portable, part-only portable, and excluded rows. */
+export function captureLayerLook(document: Document, layerId: string): CapturedLayerLook {
+  const rows = captureLookPreset(effectsSeenOn(document, layerId));
+  const partOnly = effectsOnPartOnly(document, layerId);
+  const wholePortable: LookCaptureRow[] = [];
+  const partOnlyPortable: LookCaptureRow[] = [];
+  const excluded: LookCaptureRow[] = [];
+  for (const row of rows) {
+    if (!row.node) excluded.push(row);
+    else if (partOnly.has(row.id)) partOnlyPortable.push(row);
+    else wholePortable.push(row);
+  }
+  const defaultSelected = wholePortable.length > 0 ? wholePortable : partOnlyPortable;
+  return {
+    rows,
+    partOnly,
+    wholePortable,
+    partOnlyPortable,
+    excluded,
+    included: new Set(defaultSelected.map((row) => row.id)),
+  };
+}
+
+/** True when two look definitions carry the same stored adjustments, independent of JSON key order or grain seeds. */
+export function sameLookPresetNodes(left: Pick<OpPreset, 'nodes'>, right: Pick<OpPreset, 'nodes'>): boolean {
+  return lookNodesEqual(left.nodes, right.nodes);
+}
+
+/** True when `worn` is this exact version of `preset`, not an older saved version kept under the same id. */
+export function isWearingLookPreset(worn: LookOnLayer | null, preset: OpPreset): boolean {
+  if (worn === null || worn.preset.id !== preset.id) return false;
+  // Built-in looks are immutable; older reopened documents may wear a former built-in version under the same id.
+  if (getPreset(preset.id)) return true;
+  return sameLookPresetNodes(worn.preset, preset);
+}
+
 /** The effects `preset` brings to the layer. The Look already on it keeps its own, only stronger or weaker. */
 export function lookNodes(document: Document, layerId: string, preset: OpPreset, photo: LookPhotoAdaptation | null, strength: number): AdjustmentNode[] {
   const on = lookSeenOn(document, layerId);
-  return on?.preset.id === preset.id
+  return on && isWearingLookPreset(on, preset)
     ? on.nodes.map((node) => ({ ...node, opacity: Math.min(1, Math.round(opacityOf(node) * strength / on.strength * 1e6) / 1e6) }))
     : instantiateOpPresetNodes(preset, opPresetInstanceKey(document.id, document.revision, layerId, preset.id), on?.photo ?? photo, strength);
 }

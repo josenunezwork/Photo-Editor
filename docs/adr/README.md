@@ -479,3 +479,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2157 | [ADR draft (u5-lightcolor3): "Fix this photo" looks for the fault itself, and leaves a good photo alone](2157-adr-draft-u5-lightcolor3-fix-this-photo-looks-for-the-fault.md) |
 | 2158 | [ADR — A fill hides, and names, what a careless mark left out of the thing](2158-adr-a-fill-hides-and-names-what-a-careless-mark-left-out-of.md) |
 | 2159 | [Draft ADR (neon193): Chained NGF Focus-Stack Alignment and Physics Bokeh Un-Compositing](2159-draft-adr-neon193-chained-ngf-focus-stack-alignment-and.md) |
+| 2160 | [The install JavaScript ceiling is 2,680 kB](2160-the-install-javascript-ceiling-is-2-680-kb.md) |

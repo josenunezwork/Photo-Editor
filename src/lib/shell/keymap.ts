@@ -3,14 +3,14 @@ import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useEffect, useRef } from 'react';
 
-import { normalizeLayerOperationIds, useEditorStore } from '@/state/editorStore';
+import { normalizeLayerOperationIds, useEditorStore, type EditorState } from '@/state/editorStore';
 import { blendModeForLetter, createToolDigits, singleDigitPercent } from './photoshopKeys';
 import { toggleTwoUp } from '@/state/twoUpStore';
 import { blendModeOptionGroupsForLayerType } from './blendModeOptions';
 import type { BlendMode } from '@/model/types';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { Document } from '@/model/Document';
-import { activeLayerOf, findLayerById } from '@/model/Layer';
+import { activeLayerOf, findLayerById, type Layer } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
@@ -127,6 +127,35 @@ interface KeymapDialogs {
   copyEditorHandoffPack: () => void;
   copyAdjustments?: () => void;
   pasteAdjustments?: () => void;
+}
+
+export const NO_ADJUSTMENT_MASK_INVERT_NOTICE = 'This adjustment layer has no mask to invert.';
+
+/** True when Invert (⌘I or Filter ▸ Color ▸ Invert) targets the active mask rather than color Invert. */
+export function invertTargetsMask(
+  layer: Layer | null | undefined,
+  activeEditTarget: EditorState['activeEditTarget'],
+): boolean {
+  if (!layer) return false;
+  const editingMask = Boolean(layer.hasMask && activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id);
+  return editingMask || layer.type === 'adjustment';
+}
+
+/** Inverts the active mask on a mask target or adjustment layer, or adds color Invert on a photo layer. */
+export function invertActiveTarget(
+  store: Pick<EditorState, 'document' | 'activeEditTarget' | 'addEffectToActiveLayer' | 'setLayerMaskProperties'>,
+  showToast?: (message: string, tone: 'info') => void,
+): void {
+  const layer = activeLayerOf(store.document);
+  if (invertTargetsMask(layer, store.activeEditTarget) && layer) {
+    if (!layer.hasMask) {
+      showToast?.(NO_ADJUSTMENT_MASK_INVERT_NOTICE, 'info');
+    } else if (!layer.locked) {
+      store.setLayerMaskProperties(layer.id, { inverted: !layer.maskProperties?.inverted });
+    }
+    return;
+  }
+  store.addEffectToActiveLayer('invert-perceptual');
 }
 
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
@@ -653,16 +682,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'i') {
-          const layer = activeLayerOf(store.document);
-          const editingMask = Boolean(layer?.hasMask && store.activeEditTarget?.kind === 'mask' && store.activeEditTarget.layerId === layer.id);
-          // On a mask target the chord inverts the mask, as in Photoshop and GIMP. A locked
-          // layer gets nothing: never the colour Invert in its place.
-          if (editingMask && layer) {
-            if (!layer.locked && admitEdit()) {
-              store.setLayerMaskProperties(layer.id, { inverted: !layer.maskProperties?.inverted });
-            }
-          } else if (hasDocument && admitEdit()) {
-            store.addEffectToActiveLayer('invert-perceptual');
+          if (hasDocument && admitEdit()) {
+            invertActiveTarget(store, actions?.showToast);
           }
           event.preventDefault();
           return;

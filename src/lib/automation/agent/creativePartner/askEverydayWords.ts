@@ -38,7 +38,20 @@ const lookCueOf = (words: string) => new RegExp(`^${POLITE_START}(?:${likeCue(wo
 
 type Rewrite = readonly [RegExp, string | ((match: string, ...groups: string[]) => string)];
 
+const READABILITY_TAIL = /(?:,?\s+)?(?:so (?:that )?(?:i|you|we|people) can read (?:it|this|them|(?:the )?(?:text|words|title|letters|type|headline|caption|copy))|so (?:the )?(?:text|words|title|letters|type|headline|caption|copy) (?:can be read|is readable|are readable|reads?(?: better| clearly)?|stands? out(?: more| better)?|pops?(?: more| better)?)|to make (?:it|(?:the )?(?:text|words|title|letters|type)) (?:easier to read|readable|stand out|pop)|for (?:better )?readability)(?=\s*[.!?]?$)/iu;
+const BEHIND_WORDS = /\b(background|backdrop|photo|picture|image) behind (?:the )?(?:text|words|title|letters|type|headline|caption|copy)\b/iu;
+
+/** True when the wording explicitly asks to darken or calm the photo behind words so they can be read. */
+export function asksForReadabilityBehindOverlays(text: string): boolean {
+  const trimmed = text.trim();
+  return READABILITY_TAIL.test(trimmed) || BEHIND_WORDS.test(trimmed);
+}
+
 const EVERYDAY: readonly Rewrite[] = [
+  // "Darker background so I can read it" / "dim the background behind the text" -> background edit beneath overlays.
+  [new RegExp(`^${POLITE_START}(?:(?:darken|dim) (?:it|this|(?:the )?(?:photo|picture|image))|make (?:it|this|(?:the )?(?:photo|picture|image)) (?:darker|dimmer))${READABILITY_TAIL.source}`, 'iu'), 'make the background darker'],
+  [READABILITY_TAIL, ''],
+  [BEHIND_WORDS, 'background'],
   // An opinion about a fault is the complaint itself: "I think the photo is too yellow".
   [/^i (?:think|feel) (?:that )?(?=(?:the|this|that|my|it|it's)\b.*\btoo\b)/iu, ''],
   // "It would be lovely if the corners were a bit darker" is a wish for just that.
