@@ -222,45 +222,46 @@ function findRim(mask: Uint8Array, photo: Photo, sign: Sign, hair: HairMap | nul
   const even = summed(full, 1, gw, gh, 2);
   // Strands are thin and stand out from the rim: across them the color rises above what lies a few pixels to either side. A
   // line along the rim is a shadow or a tube, and what the ground has further out as well is its own grain.
-  const wide = known ? thing : meanOf((i) => inside[i]! > least * 2 && kept[i]! >= 250, around * 2), signs = new Float32Array(gw * gh * 3), thin = new Uint8Array(n), beyond = new Float32Array(gw * gh * 2), ways = [r, r * 2].flatMap((k) => [[k, 1, 0], [k * w, 0, 1], [k * w + k, 0.7, 0.7], [k * w - k, -0.7, 0.7]] as const);
-  for (let y = r * 2; y < h - r * 2; y += 1) for (let x = r * 2; x < w - r * 2; x += 1) {
-    const i = y * w + x, off = outside[i]!;
-    if (off > most * 2 || (solid[i] && inside[i] !== 1)) continue;
-    const cy = Math.floor(y / cell), cx = Math.floor(x / cell), c = cy * gw + cx, g = c * 5;
-    if (solid[i]) { signs[c * 3]! += 1; continue; }
-    if (off <= 2 || !ground[g] || !wide[g]) continue;
-    const near = off <= most;
-    // Its own grain is read in every fourth pixel, and strands only where they could be told.
-    if (near ? !may[c] : ((x | y) & 1) === 1) continue;
-    if (near) signs[c * 3 + 1]! += 1; else beyond[c * 2]! += 1;
-    const gr = ground[g + 1]!, gg = ground[g + 2]!, gb = ground[g + 3]!, dr = wide[g + 1]! - gr, dg = wide[g + 2]! - gg, db = wide[g + 3]! - gb, o = 1 / Math.max(900, dr * dr + dg * dg + db * db);
-    const on = (p: number) => ((data[p * 4]! - gr) * dr + (data[p * 4 + 1]! - gg) * dg + (data[p * 4 + 2]! - gb) * db) * o, own = on(i), rise = Math.max(GATE.ridge, 1.5 * ground[g + 4]! * Math.sqrt(o));
-    // Darker or lighter than the thing itself is a shadow or a glint, no hair.
-    if (own < rise || own > GATE.over) continue;
-    const nx = even[cy * gw + Math.min(gw - 1, cx + 1)]! - even[cy * gw + Math.max(0, cx - 1)]!, ny = even[Math.min(gh - 1, cy + 1) * gw + cx]! - even[Math.max(0, cy - 1) * gw + cx]!, length = Math.hypot(nx, ny);
-    for (const [d, ax, ay] of ways) {
-      if (own - Math.max(on(i - d), on(i + d)) <= rise) continue;
-      if (!near) beyond[c * 2 + 1]! += 1; else if (length === 0 || Math.abs(ax * nx + ay * ny) < 0.55 * length) { signs[c * 3 + 2]! += 1; thin[i] = 1; } else continue;
-      break;
-    }
-  }
-  // Each strand by itself, counted where it begins.
-  const each = new Float32Array(gw * gh);
-  for (let start = 0; start < n; start += 1) {
-    if (thin[start] !== 1) continue;
-    const line = [start]; thin[start] = 2;
-    for (let k = 0; k < line.length; k += 1) for (const d of [1, w - 1, w, w + 1, -1, 1 - w, -w, -w - 1]) if (thin[line[k]! + d] === 1) { thin[line[k]! + d] = 2; line.push(line[k]! + d); }
-    if (line.length >= r * 3) each[Math.floor(Math.floor(start / w) / cell) * gw + Math.floor(start % w / cell)]! += 1;
-  }
-  const told = summed(signs, 3, gw, gh, round), grain = summed(beyond, 2, gw, gh, around * 2), much = new Float32Array(may.length), loose = new Float32Array(may.length);
+  const wide = known ? thing : meanOf((i) => inside[i]! > least * 2 && kept[i]! >= 250, around * 2), signs = new Float32Array(gw * gh * 3), thin = new Uint8Array(n), each = new Float32Array(gw * gh), much = new Float32Array(gw * gh), loose = new Float32Array(gw * gh), ways = [r, r * 2].flatMap((k) => [[k, 1, 0], [k * w, 0, 1], [k * w + k, 0.7, 0.7], [k * w - k, -0.7, 0.7]] as const);
   let found = false;
-  for (let c = 0; c < much.length; c += 1) if (may[c] && told[c * 3]! > 0) {
-    const strands = told[c * 3 + 2]! - (grain[c * 2]! ? 3 * grain[c * 2 + 1]! / grain[c * 2]! * told[c * 3 + 1]! : 0);
-    much[c] = may[c]! / 255 * ramp(strands / told[c * 3]!, GATE.few, GATE.many) * ramp(strands / r, GATE.least, GATE.least * 2);
-    loose[c] = may[c]! / 255 * ramp(strands / told[c * 3]!, GATE.few * GATE.loose, GATE.many * GATE.loose) * ramp(strands / r, GATE.least * GATE.loose, GATE.least * 2 * GATE.loose);
-    if (much[c]! > 0) found = true;
-  }
-  if (known) {
+  if (!known) {
+    const beyond = new Float32Array(gw * gh * 2);
+    for (let y = r * 2; y < h - r * 2; y += 1) for (let x = r * 2; x < w - r * 2; x += 1) {
+      const i = y * w + x, off = outside[i]!;
+      if (off > most * 2 || (solid[i] && inside[i] !== 1)) continue;
+      const cy = Math.floor(y / cell), cx = Math.floor(x / cell), c = cy * gw + cx, g = c * 5;
+      if (solid[i]) { signs[c * 3]! += 1; continue; }
+      if (off <= 2 || !ground[g] || !wide[g]) continue;
+      const near = off <= most;
+      // Its own grain is read in every fourth pixel, and strands only where they could be told.
+      if (near ? !may[c] : ((x | y) & 1) === 1) continue;
+      if (near) signs[c * 3 + 1]! += 1; else beyond[c * 2]! += 1;
+      const gr = ground[g + 1]!, gg = ground[g + 2]!, gb = ground[g + 3]!, dr = wide[g + 1]! - gr, dg = wide[g + 2]! - gg, db = wide[g + 3]! - gb, o = 1 / Math.max(900, dr * dr + dg * dg + db * db);
+      const on = (p: number) => ((data[p * 4]! - gr) * dr + (data[p * 4 + 1]! - gg) * dg + (data[p * 4 + 2]! - gb) * db) * o, own = on(i), rise = Math.max(GATE.ridge, 1.5 * ground[g + 4]! * Math.sqrt(o));
+      // Darker or lighter than the thing itself is a shadow or a glint, no hair.
+      if (own < rise || own > GATE.over) continue;
+      const nx = even[cy * gw + Math.min(gw - 1, cx + 1)]! - even[cy * gw + Math.max(0, cx - 1)]!, ny = even[Math.min(gh - 1, cy + 1) * gw + cx]! - even[Math.max(0, cy - 1) * gw + cx]!, length = Math.hypot(nx, ny);
+      for (const [d, ax, ay] of ways) {
+        if (own - Math.max(on(i - d), on(i + d)) <= rise) continue;
+        if (!near) beyond[c * 2 + 1]! += 1; else if (length === 0 || Math.abs(ax * nx + ay * ny) < 0.55 * length) { signs[c * 3 + 2]! += 1; thin[i] = 1; } else continue;
+        break;
+      }
+    }
+    // Each strand by itself, counted where it begins.
+    for (let start = 0; start < n; start += 1) {
+      if (thin[start] !== 1) continue;
+      const line = [start]; thin[start] = 2;
+      for (let k = 0; k < line.length; k += 1) for (const d of [1, w - 1, w, w + 1, -1, 1 - w, -w, -w - 1]) if (thin[line[k]! + d] === 1) { thin[line[k]! + d] = 2; line.push(line[k]! + d); }
+      if (line.length >= r * 3) each[Math.floor(Math.floor(start / w) / cell) * gw + Math.floor(start % w / cell)]! += 1;
+    }
+    const told = summed(signs, 3, gw, gh, round), grain = summed(beyond, 2, gw, gh, around * 2);
+    for (let c = 0; c < much.length; c += 1) if (may[c] && told[c * 3]! > 0) {
+      const strands = told[c * 3 + 2]! - (grain[c * 2]! ? 3 * grain[c * 2 + 1]! / grain[c * 2]! * told[c * 3 + 1]! : 0);
+      much[c] = may[c]! / 255 * ramp(strands / told[c * 3]!, GATE.few, GATE.many) * ramp(strands / r, GATE.least, GATE.least * 2);
+      loose[c] = may[c]! / 255 * ramp(strands / told[c * 3]!, GATE.few * GATE.loose, GATE.many * GATE.loose) * ramp(strands / r, GATE.least * GATE.loose, GATE.least * 2 * GATE.loose);
+      if (much[c]! > 0) found = true;
+    }
+  } else {
     // Strands and the gaps between them, on both sides of the rim.
     const lines = new Float32Array(gw * gh * 2);
     for (let y = r * 2; y < h - r * 2; y += 1) for (let x = r * 2; x < w - r * 2; x += 1) {
@@ -277,7 +278,7 @@ function findRim(mask: Uint8Array, photo: Photo, sign: Sign, hair: HairMap | nul
         lines[c * 2 + 1]! += 1; break;
       }
     }
-    const told = summed(lines, 2, gw, gh, round); found = false;
+    const told = summed(lines, 2, gw, gh, round);
     for (let c = 0; c < much.length; c += 1) if (may[c] && told[c * 2]! > 0) { much[c] = may[c]! / 255 * ramp(told[c * 2 + 1]! / told[c * 2]!, KNOWN.few, KNOWN.many) * ramp(told[c * 2 + 1]! / r, GATE.least, GATE.least * 2); loose[c] = much[c]!; if (much[c]! > 0) found = true; }
   }
   if (!found || (!known && !keepHairy(much, each, signs, gw, gh, r, Math.ceil(long * 0.05 / cell)))) return null;
@@ -547,7 +548,11 @@ export function keepStrands(mask: Uint8Array, photo: Photo, hair: HairMap | null
     let own = joined[k] ? share[k]! : 0;
     if (lines && zone[k] === OPEN) own = !joined[k] ? 0 : readLine(lines, w, h, sx - off, sy - off, EVEN[data[p]!]!, EVEN[data[p + 1]!]!, EVEN[data[p + 2]!]!);
     // A ground that is not quite calm has marks of its own, which are no hair.
-    const rough = Math.max(0, smoothly(rim, rim.ground, sx, sy, 5, 4) - 7), none = SOLVE.crisp + (hair ? Math.min(SOLVE.most, SOLVE.known * rough) : SOLVE.marks * rough) + (patches ? patches[k]! : 0), deep = hair ? ramp(rim.inside[k]!, GLINT.from * long, GLINT.to * long) : 0, full = SOLVE.crisp + (deep && GLINT.much * deep * glints(rim, sx, sy)), value = clamp((own - none) / Math.max(0.1, 1 - none - full)) * 255;
+    let value = own * 255;
+    if (own > 0 && own < 1) {
+      const rough = Math.max(0, smoothly(rim, rim.ground, sx, sy, 5, 4) - 7), none = SOLVE.crisp + (hair ? Math.min(SOLVE.most, SOLVE.known * rough) : SOLVE.marks * rough) + (patches ? patches[k]! : 0), deep = hair ? ramp(rim.inside[k]!, GLINT.from * long, GLINT.to * long) : 0, full = SOLVE.crisp + (deep && GLINT.much * deep * glints(rim, sx, sy));
+      value = clamp((own - none) / Math.max(0.1, 1 - none - full)) * 255;
+    }
     out[i] = Math.round(mask[i]! + (value - mask[i]!) * part);
   });
   return out;
