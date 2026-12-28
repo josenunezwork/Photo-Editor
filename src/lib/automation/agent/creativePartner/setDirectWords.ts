@@ -4,6 +4,7 @@ import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import type { PhotoStatistics } from './photoStatistics';
 import { hasSetGeometry, readsAsSetGeometry, recenterSetCrop, setGeometryAsOnePhoto } from './setPhotoGeometry';
+import { straightenProposalForCompilerV1, withMeasuredStraightenTipV1 } from './straightenTip';
 
 // Ask reads these before a set exists, so they stay out of setPhotoOperations, which downloads with the set.
 
@@ -96,12 +97,14 @@ function interpretDirectWords(
       keepsPhotoSizes: true,
       photoStatistics,
       subjectBounds: evidence?.subjectBounds ?? null,
-      straightenProposal: evidence?.straighten ?? null,
+      straightenProposal: straightenProposalForCompilerV1(evidence?.straighten ?? null),
       ...(lastChange ? { conversation: { lastStep: null, lastChange: {
         before: graph(lastChange.before), after: graph(lastChange.after), wordings: [lastChange.words],
       } } } : {}),
     });
-    return interpreted.code === 'interpreted' ? { brief: interpreted.brief, graph: interpreted.graph, query } : null;
+    if (interpreted.code !== 'interpreted') return null;
+    const withTip = withMeasuredStraightenTipV1(interpreted, evidence?.straighten ?? null);
+    return { brief: withTip.brief, graph: withTip.graph, query };
   } catch {
     return null;
   }

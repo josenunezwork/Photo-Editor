@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
+import { isPhotoBackdropRequest } from '@/lib/command/recentToolWords';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { namedLayerCommands, readLayerCommandId } from '@/lib/command/layerNames';
 import { readTextLayerEdits } from '@/lib/command/values/textLayerWishes';
 import { forgetOfferedCommand, lastCommand, rememberOfferedCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
 import type { Document } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
 import { askToolsFor, readAskToolOffer, type AskToolOffer } from './askEnginePrompt';
@@ -62,8 +65,25 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
   if (offer.commands.some(command => command.opensWindow)) return offer;
   // With nothing to undo, a gray Undo button says less than Ask's own hint.
   if (nothingOfAsks) return offer.complete && offer.commands.some(command => command.enabled) ? offer : null;
-  if (needsArea && offer.complete && offer.commands.some(command => readLayerCommandId(command.id).layerId !== null)) return offer;
+  if (needsArea && (
+    offer.complete && offer.commands.some(command => readLayerCommandId(command.id).layerId !== null)
+    || isPhotoBackdropRequest(stripConversationalEdgesV1(words)) && offer.commands.some(command => command.id === 'editor.select.replace-background')
+  )) return offer;
   return offer.commands.length > 0 && (offer.followsUp || offer.complete && (view.refusal === 'needs-clarification' || asksBack)) ? offer : null;
+}
+
+/** When the person asks to put another photo behind the subject and exactly one other photo is open, offer it by name. */
+function withPhotoBackdropOffer(offer: AskToolOffer | null, singleOther: { readonly id: string; readonly name: string } | null): AskToolOffer | null {
+  if (!offer || !singleOther) return offer;
+  let changed = false;
+  const commands = offer.commands.map(command => {
+    if (command.id !== 'editor.select.replace-background') return command;
+    const said = offer.words.get(command.id) ?? '';
+    if (!isPhotoBackdropRequest(stripConversationalEdgesV1(said))) return command;
+    changed = true;
+    return { ...command, title: `Replace Background with ${singleOther.name}` };
+  });
+  return changed ? { ...offer, commands } : offer;
 }
 
 /**
@@ -71,6 +91,10 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
  * (`takenUp`); the buttons then stay for the second press, as the menus have them now: enabled or not, under present titles.
  */
 export function useAskToolOffer(read: AskToolOffer | null, messageId: string | undefined, takenUp: boolean, commands: readonly PaletteCommand[]): Readonly<{ offer: AskToolOffer | null; held: boolean }> {
+  const activeTabId = useDocumentTabsStore(state => state.activeTabId);
+  const tabs = useDocumentTabsStore(state => state.tabs);
+  const otherTabs = tabs.filter(({ id, session }) => id !== activeTabId && session?.document);
+  const singleOther = otherTabs.length === 1 ? { id: otherTabs[0]!.id, name: otherTabs[0]!.displayTitle ?? otherTabs[0]!.title } : null;
   useEffect(() => {
     if (read?.takesAway) forgetOfferedCommand(read.takesAway);
     // While Ask still reads a message, the buttons of an earlier one stand under it.
@@ -81,9 +105,9 @@ export function useAskToolOffer(read: AskToolOffer | null, messageId: string | u
   if (read && read.commands.length > 0) shown.current = { messageId, offer: read };
   else if (takenUp && messageId !== undefined && shown.current?.messageId === messageId) {
     const { offer } = shown.current;
-    return { held: true, offer: { ...offer, commands: [...offer.words].flatMap(([id, words]) =>
+    return { held: true, offer: withPhotoBackdropOffer({ ...offer, commands: [...offer.words].flatMap(([id, words]) =>
       // A button for a named layer is in no menu; its words are read again, for the layer as it is now.
-      (readLayerCommandId(id).layerId === null ? commands : askToolsFor(commands, words, words)).find(command => command.id === id) ?? []) } };
+      (readLayerCommandId(id).layerId === null ? commands : askToolsFor(commands, words, words)).find(command => command.id === id) ?? []) }, singleOther) };
   }
-  return { held: false, offer: read };
+  return { held: false, offer: withPhotoBackdropOffer(read, singleOther) };
 }

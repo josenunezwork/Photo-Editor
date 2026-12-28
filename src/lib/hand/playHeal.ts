@@ -11,6 +11,7 @@ import { lineBeside } from './placesLine';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { coverAlong, coverInside, curveThrough, rectAround, type HandCover } from './shape';
 import { bandOf, type HandPhoto, type HandPoint } from './snapPath';
+import { healSoftRest } from './softRestHeal';
 import { OUTSIDE, strokeCover } from './strokeCover';
 import { widened } from './thing';
 
@@ -148,7 +149,10 @@ async function healLine(task: HandTask, way: readonly HandPoint[], radius: numbe
   };
   const patch = await heal(), covers = pre ?? seen.covers;
   // A stain gets its colors back: only what was filled can be filled wider.
-  return patch && covers ? cleanest(task, patch, async () => { const more = WIDER * Math.max(1, scale), wider = covers(more); return wider ? heal(wider, more) : null; }) : patch;
+  const best = patch && covers ? await cleanest(task, patch, async () => { const more = WIDER * Math.max(1, scale), wider = covers(more); return wider ? heal(wider, more) : null; }) : patch;
+  if (signal.aborted) return null;
+  const finalPatch = best && covers ? await healSoftRest(photo, best, way, wide, scale, (pixels, state, w, h) => ports.fill(pixels, state, w, h, signal), { signal }) : best;
+  return signal.aborted ? null : finalPatch;
 }
 
 type Color = readonly [number, number, number];
@@ -271,6 +275,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   const found = felt.sure >= LEAST_SURE;
   const way = found ? felt.line : stroke.corners ? path : curveThrough(path, false, 4);
   const patch = await healLine(task, way, found ? felt.wide / 2 + 4 * fine : Math.max(4, size > 0 ? size / 2 : RING * scale), found ? felt.wide : 0, felt.view);
+  if (task.signal.aborted) return { say: NOTHING, patch: null, path: way };
   if (patch) return { say: aside ? 'The line lay beside your path: the app followed it there and healed it. Look whether it was the one you meant.' : found ? 'Healed the line under the path and left what lies beside it.' : 'No clear line lies there, so only the path as given was healed: look whether it is gone.', patch, path: way, lineFound: found, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
   if (!(size > 0)) return { say: 'No thin line lies along that path. Move the points onto it, or give "size" to heal the whole strip.', patch: null, path: way };
   const cover = coverAlong(way, size, 3, photo), strip = cover ? await fillUnder(task, cover) : null;

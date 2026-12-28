@@ -29,9 +29,11 @@ const FORMS: readonly RegExp[] = [
 /** Said with a look, a bare “and keep the background” or “preserving the product” leaves that part out too. */
 const BARE_FORM = new RegExp(`^(?:while )?(?<verb>keep|keeping|leave|leaving|preserve|preserving|without) ${THING}$`, 'u');
 const INSIDE = /^(?<head>.+?),? (?<excluded>(?:but not|except(?: for)?|excluding|apart from|without (?:changing|affecting|touching|altering)) .+)$/iu;
+const LEADING_ARTICLE_RE = new RegExp(`^${ARTICLE} `, 'u');
+const BARE_EXCLUDED_PART_RE = new RegExp(`^${ARTICLE} \\p{L}[\\p{L}'-]*(?: \\p{L}[\\p{L}'-]*)?$`, 'u');
 
 function partTarget(thing: string): LookExclusionTargetV1 | null {
-  const name = thing.replace(new RegExp(`^${ARTICLE} `, 'u'), '').replace(/ (?:behind|around) (?:it|this|that|them)$/u, '');
+  const name = thing.replace(LEADING_ARTICLE_RE, '').replace(/ (?:behind|around) (?:it|this|that|them)$/u, '');
   if (/^(?:original |whole |entire )?(?:background|backdrop)$/u.test(name)) return 'subject';
   if (name === 'sky') return 'non-sky';
   if (/^faces?$/u.test(name)) return 'non-face';
@@ -71,12 +73,13 @@ export function splitLookExclusionV1(clause: string): Readonly<{ look: string; e
 /** “… and the label” after an exclusion, or “everything but the background”: a bare part, left out as well. */
 export function readBareExcludedPartV1(clause: string): LookExclusionV1 | null {
   const text = stripConversationalEdgesV1(clause);
-  if (!new RegExp(`^${ARTICLE} \\p{L}[\\p{L}'-]*(?: \\p{L}[\\p{L}'-]*)?$`, 'u').test(text)) return null;
+  if (!BARE_EXCLUDED_PART_RE.test(text)) return null;
   return { wording: clause.trim(), target: partTarget(text) };
 }
 
 const SIDE_WORDS = '(?:left|right|top|upper|bottom|lower)';
 const SIDE_NOUN = '(?:side|half|part)';
+const SIDE_TARGET_RE = new RegExp(`^(${SIDE_WORDS})(?: ${SIDE_NOUN})?$`, 'u');
 const PLACE_ARTICLE = '(?:the |my |our )?';
 /** “… (only) on the left side”, “… just the product”, “… to the background only”: the place closes the look. */
 const PLACE_AFTER = new RegExp(`^(?<look>.+?),? (?<wording>(?:but )?(?:(?:only|just) (?:(?:on|in|to|for) )?|(?:on|in|to|for|at|near|around|along) (?:only |just )?)${PLACE_ARTICLE}(?<thing>[\\p{L}'-]+(?: [\\p{L}'-]+)?)(?: only)?)$`, 'u');
@@ -84,7 +87,7 @@ const PLACE_AFTER = new RegExp(`^(?<look>.+?),? (?<wording>(?:but )?(?:(?:only|j
 const PLACE_OBJECT = new RegExp(`^(?<verb>[\\p{L}]+(?: up| down)?) (?<wording>(?:the |my |our )(?<thing>${SIDE_WORDS} ${SIDE_NOUN}|[\\p{L}'-]+))(?<rest>(?: [\\p{L}'-]+){0,4})$`, 'u');
 
 function placeTarget(thing: string): LookExclusionTargetV1 | null {
-  const side = new RegExp(`^(${SIDE_WORDS})(?: ${SIDE_NOUN})?$`, 'u').exec(thing)?.[1];
+  const side = SIDE_TARGET_RE.exec(thing)?.[1];
   if (side) return side === 'upper' ? 'top' : side === 'lower' ? 'bottom' : side as 'left' | 'right' | 'top' | 'bottom';
   // The part a look is for is the one the opposite exclusion would leave it on.
   const left = partTarget(thing);
@@ -95,7 +98,7 @@ function placeTarget(thing: string): LookExclusionTargetV1 | null {
 const PART_REMARK = new RegExp(`^(?<thing>${ARTICLE} [\\p{L}'-]+(?: [\\p{L}'-]+)?) (?<says>(?:looks?|is|are|seems?|feels?|came out) .+)$`, 'u');
 export function readPartRemarkV1(clause: string): Readonly<{ look: string; target: LookExclusionTargetV1 }> | null {
   const groups = PART_REMARK.exec(stripConversationalEdgesV1(repairAskSpellingV1(clause).text))?.groups;
-  const target = groups ? placeTarget(groups.thing!.replace(new RegExp(`^${ARTICLE} `, 'u'), '')) : null;
+  const target = groups ? placeTarget(groups.thing!.replace(LEADING_ARTICLE_RE, '')) : null;
   return target ? { look: `it ${groups!.says!}`, target } : null;
 }
 

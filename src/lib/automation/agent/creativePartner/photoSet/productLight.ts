@@ -110,6 +110,8 @@ const atLimit = (knobs: Knobs) => knobs.some((value, k) => Math.abs(value) >= LI
 const ALIKE = 1;
 /** What a further kind of change must win, so that a plainer reading is kept where both fit. Another light and another paper at once is the rarest. */
 const LIGHT_PAPER_COST = 3.5, CONTRAST_COST = 0.9;
+/** What pure light on another paper must beat before an already-matching backdrop is redrawn. */
+const PURE_LIGHT_PAPER_COST = 1.85;
 /** A paper this bright was cut off by the camera: it shows less of the light's color than the product does. */
 const CUT_OFF = 252, CUT_OFF_COST = 1.2;
 /** A fit no better than this is no fit: the photo is not simply the other one in another light. */
@@ -144,17 +146,21 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
   if (Math.min(asIs, asPaper) > ALIKE) {
     // A product without color of its own says nothing about how strong the colors are.
     const free = goal.reduce((sum, [, a, b]) => sum + Math.hypot(a, b), 0) / goal.length < COLORLESS ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 5];
-    if (paperDiffers) {
-      // Paper is lit before the light is changed, and nothing is lit past white: what it would then lack counts as well.
-      const lacks = (knobs: Knobs) => { const most = relit([255, 255, 255], knobs); return labOf(wanted.paper.map((value, c) => Math.min(value, most[c]!)) as Triple).map((value, c) => (value - paper.wanted[c]!) * 2); };
-      // What the camera cut off is missing now: such a paper comes out too dark in this light, never too bright.
-      const cutOff = (knobs: Knobs) => relit(own.paper, knobs).every((value, c) => own.paper[c]! < CUT_OFF || value < wanted.paper[c]! + 6) && Math.max(...own.paper) >= CUT_OFF;
-      const light = fit(knobs => [...gaps(own.tones, goal, null, knobs), ...lacks(knobs)], [0, 1, 2], NONE);
-      readings.push({ operations: operationsOf(light), paper: true, beyond: atLimit(light), cost: size([...gaps(own.tones, goal, null, light), ...lacks(light)]) + (cutOff(light) ? CUT_OFF_COST : LIGHT_PAPER_COST), off: off(light) });
-    }
+    // Paper is lit before the light is changed, and nothing is lit past white: what it would then lack counts as well.
+    const lacks = (knobs: Knobs) => { const most = relit([255, 255, 255], knobs); return labOf(wanted.paper.map((value, c) => Math.min(value, most[c]!)) as Triple).map((value, c) => (value - paper.wanted[c]!) * 2); };
+    // What the camera cut off is missing now: such a paper comes out too dark in this light, never too bright.
+    const cutOff = (knobs: Knobs) => paperDiffers && relit(own.paper, knobs).every((value, c) => own.paper[c]! < CUT_OFF || value < wanted.paper[c]! + 6) && Math.max(...own.paper) >= CUT_OFF;
+    const light = fit(knobs => [...gaps(own.tones, goal, null, knobs), ...lacks(knobs)], [0, 1, 2], NONE);
+    const lightLacks = lacks(light), lightErr = Math.max(off(light), size([...gaps(own.tones, goal, null, light), ...lightLacks]));
+    const pureLight = lightErr <= ALIKE && lightLacks.every(v => Math.abs(v) < 0.01);
+    const lightReading: Reading = { operations: operationsOf(light), paper: true, beyond: atLimit(light), cost: lightErr + (cutOff(light) ? CUT_OFF_COST : pureLight ? PURE_LIGHT_PAPER_COST : LIGHT_PAPER_COST), off: off(light) };
+    readings.push(lightReading);
+    const paperPeak = Math.max(...own.paper.map(v => toLinear(v / 255)));
     for (const start of [NONE, knobsOf(byPaper)]) {
-      const all = fit(knobs => gaps(own.tones, goal, paper, knobs), free, start);
-      readings.push({ operations: operationsOf(all), paper: false, beyond: atLimit(all), cost: offWithPaper(all) + CONTRAST_COST, off: offWithPaper(all) });
+      const all = fit(knobs => gaps(own.tones, goal, paper, knobs), free, start), err = offWithPaper(all);
+      // When pure light alone matches the product tones as well as a 6-knob fit (or a 6-knob fit on matching paper would clip it past white), contrast is only holding another paper still.
+      if (pureLight && !lightReading.beyond && (lightErr <= Math.max(off(all), err) + 0.02 || !paperDiffers && all[2] > 0.08 && paperPeak * 2 ** all[2] > 1.02)) continue;
+      readings.push({ operations: operationsOf(all), paper: false, beyond: atLimit(all), cost: err + CONTRAST_COST, off: err });
     }
   }
   const within = readings.filter(reading => !reading.beyond && reading.off <= GOOD_FIT);
@@ -167,21 +173,41 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
 
 /**
  * A glint with less color than this is white to the eye, on a cream product too once the tint is out of the light; and so
- * much of its color must go for the one reading to beat the other.
+ * much of its color must go for the one reading to beat the other. A pale warm cream glaze has no green or pink of its own,
+ * so a green or pink cast matching the paper's shift speaks just as plainly.
  */
-const WHITE = 4, CREAM = 5, CLEARER = 0.55;
+const WHITE = 4, CREAM = 5, CLEARER = 0.55, GREEN_NEUTRAL = 1.5, GREEN_CAST = 2.5, CREAM_WARM = 9, PALE_LIGHT = 70;
 /**
  * Whether a tinted paper is a colored paper or a white one in tinted light, as its product tells: what shines on a product
  * is the light itself. Null where nothing on the product is white either way, as on a red mug.
  */
 export function tintIsLight(glint: Rgb, paper: Rgb, untinted: Rgb): boolean | null {
-  const color = (rgb: Rgb) => { const [, a, b] = labOf(rgb); return Math.hypot(a, b); }, level = (rgb: Rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-  const gain = level(paper) / level(untinted), asItIs = color(glint), without = color(glint.map((value, c) => Math.min(255, value * untinted[c]! / Math.max(1, paper[c]!) * gain)) as Triple);
-  return without < CREAM && without < asItIs * CLEARER ? true : asItIs < WHITE && asItIs < without * CLEARER ? false : null;
+  const level = (rgb: Rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const gain = level(paper) / level(untinted);
+  const gLab = labOf(glint), woLab = labOf(glint.map((value, c) => Math.min(255, value * untinted[c]! / Math.max(1, paper[c]!) * gain)) as Triple);
+  const asItIs = Math.hypot(gLab[1], gLab[2]), without = Math.hypot(woLab[1], woLab[2]);
+  if (without < CREAM && without < asItIs * CLEARER) return true;
+  if (asItIs < WHITE && asItIs < without * CLEARER) return false;
+  const paperA = labOf(paper)[1] - labOf(untinted)[1];
+  const isCream = ([L, a, b]: Triple) => L >= PALE_LIGHT && Math.abs(a) <= GREEN_NEUTRAL && b >= -2 && b <= CREAM_WARM;
+  if (Math.abs(paperA) >= GREEN_CAST && paperA * (gLab[1] - woLab[1]) > 0) {
+    if (isCream(woLab) && Math.abs(gLab[1]) >= GREEN_CAST && Math.abs(woLab[1]) < Math.abs(gLab[1]) * CLEARER) return true;
+    if (isCream(gLab) && Math.abs(woLab[1]) >= GREEN_CAST && Math.abs(gLab[1]) < Math.abs(woLab[1]) * CLEARER) return false;
+  }
+  return null;
 }
 
 /** The tones after `operations`, as the editor would show them. */
-export const relitTones = (tones: readonly Rgb[], operations: readonly CreativeAssignmentOperationValueV1[]): Rgb[] => { const knobs = knobsOf(operations); return tones.map(tone => relit(tone, knobs)); };
+export function relitTones(tones: readonly Rgb[], operations: readonly CreativeAssignmentOperationValueV1[]): Rgb[] {
+  const knobs = knobsOf(operations), curve = operations.find(op => op.kind === 'curves');
+  return tones.map(tone => { const lit = relit(tone, knobs); return curve ? lit.map(value => bent(value / 255, curve) * 255) as Triple : lit; });
+}
+/** A curve that raises shadows and middle comes last, and black and white stay where they are. */
+function bent(value: number, { toePermille, midPermille, shoulderPermille }: Extract<CreativeAssignmentOperationValueV1, { kind: 'curves' }>): number {
+  const points = [[0, 0], [0.22, 0.22 + toePermille / 1000], [0.5, 0.5 + midPermille / 1000], [0.78, 0.78 + shoulderPermille / 1000], [1, 1]] as const;
+  const next = Math.max(1, points.findIndex(([x]) => value <= x)), [x0, y0] = points[next - 1]!, [x1, y1] = points[next]!;
+  return clamp(y0 + (value - x0) / (x1 - x0) * (y1 - y0));
+}
 
 /** What a look must win over that of a photo which stands on the set's own paper: that one was most likely never off. */
 const RELIT_COST = 4;
@@ -203,9 +229,8 @@ export function agreedTones(offers: readonly (readonly (readonly Rgb[])[])[]): r
 /** The color a paper must have before `operations`, so that it has the color `wanted` after them. */
 export function beforeOperations(wanted: Rgb, operations: readonly CreativeAssignmentOperationValueV1[]): Rgb {
   if (!operations.length) return wanted;
-  const knobs = knobsOf(operations);
   let color = [...wanted] as Triple;
-  for (let round = 0; round < 24; round += 1) { const now = relit(color, knobs); color = color.map((value, c) => Math.max(8, Math.min(255, value + (wanted[c]! - now[c]!) * 0.8))) as Triple; }
+  for (let round = 0; round < 24; round += 1) { const now = relitTones([color], operations)[0]!; color = color.map((value, c) => Math.max(8, Math.min(255, value + (wanted[c]! - now[c]!) * 0.8))) as Triple; }
   return color;
 }
 

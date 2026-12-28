@@ -749,6 +749,34 @@ describe('encodePixelsToBlob square export and codec truth', () => {
     }
   });
 
+  it('rejects an oversized red-striped WebP before scanning pixels or calling the sharp-color encoder', async () => {
+    const webp = new Uint8Array([...'RIFF\0\0\0\0WEBP'].map((letter) => letter.charCodeAt(0)));
+    installCanvasMocks(new Uint8ClampedArray(), webp);
+    const { setWebpEncoder } = await import('./exportEncoders');
+    const encoder = vi.fn(async (..._given: unknown[]) => webp);
+    setWebpEncoder(encoder);
+    const width = 16_384;
+    const height = 8;
+    const data = new Uint8Array(width * height * 4);
+    data.fill(255);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 2) {
+        const at = (y * width + x) * 4;
+        data[at] = 210;
+        data[at + 1] = 0;
+        data[at + 2] = 20;
+      }
+    }
+    try {
+      await expect(
+        encodePixelsToBlob({ width, height, data }, { format: 'webp', quality: 0.82, omitColorProfile: true }),
+      ).rejects.toThrow(EXPORT_DELIVERY_COPY.webpTooLarge);
+      expect(encoder).not.toHaveBeenCalled();
+    } finally {
+      setWebpEncoder(null);
+    }
+  });
+
   it('writes a real WebP where the canvas hands back a PNG, once its encoder can be fetched', async () => {
     installCanvasMocks(new Uint8ClampedArray(), TEST_PNG);
     const { setWebpEncoder } = await import('./exportEncoders');

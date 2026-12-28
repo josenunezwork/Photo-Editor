@@ -1238,8 +1238,10 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/photoSet/consistencyFixes.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoSet/consistencyMatch.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/paleParts.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoSet/productLight.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoSet/productOutline.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/textPage.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts': ['agent-leaf', 'agent-ask-rules'],
@@ -1737,6 +1739,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageClean.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/pageClosedQuad.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageGeometry.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDeblur.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -3287,5 +3290,14 @@ describe('the project page sections of waves 3 and 4', () => {
       expect(manualChunkForPinnedSource('/project/src/ui/canvas/quickPhotoEdit.worker.ts', mode)).toBe('menu-rare-quick-photo-edit');
     }
     expect(emittedChunkFileName('menu-rare-quick-photo-edit')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
+  it('keeps photo background replacement in its own on-demand chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/backdrop-photo-lazy/PhotoBackdropSection.tsx', mode)).toBe('menu-rare-backdrop-photo');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/backdrop-photo-lazy/photoBackdropFit.ts', mode)).toBe('menu-rare-backdrop-photo');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/backdrop-photo-lazy/photoBackdropSession.ts', mode)).toBe('menu-rare-backdrop-photo');
+    }
+    expect(emittedChunkFileName('menu-rare-backdrop-photo')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
 });

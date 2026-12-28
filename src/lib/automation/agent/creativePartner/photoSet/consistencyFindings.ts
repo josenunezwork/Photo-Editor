@@ -243,14 +243,14 @@ function photoFindings(photo: ConsistencyMeasurement, normals: ConsistencyNormal
 }
 
 export function consistencyReport(photos: readonly ConsistencyPhoto[], settings: ConsistencySettings): ConsistencyReport {
-  const { normals, bands } = consistencyNormals(photos, settings.target);
+  const { normals, bands } = consistencyNormals(photos.filter(({ measurement }) => !measurement.text), settings.target);
   const chosenColor = settings.target.kind === 'color';
   const comparable = photos.length >= MIN_SET_PHOTOS || (settings.target.kind !== 'set' && photos.length > 1);
   const open = new Map<ConsistencyKind, string[]>(), alone = new Map<ConsistencyKind, string[]>();
   let matching = 0;
   for (const { refId, measurement } of comparable ? photos : []) {
     let matches = true;
-    if (settings.target.kind !== 'photo' || settings.target.refId !== refId) for (const kind of photoFindings(measurement, normals, bands, chosenColor)) {
+    if (!measurement.text && (settings.target.kind !== 'photo' || settings.target.refId !== refId)) for (const kind of photoFindings(measurement, normals, bands, chosenColor)) {
       const fine = settings.leftAlone.get(kind)?.has(refId) ?? false;
       const into = fine ? alone : open;
       into.set(kind, [...into.get(kind) ?? [], refId]);
