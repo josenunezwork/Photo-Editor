@@ -64,6 +64,9 @@ export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMa
 
 type ReadSession = (id: string) => DocumentTabSession['session'];
 
+/** The renderer holds no whole photo just now. Nothing failed: the copy is written once it does. */
+export class RecoveryCopyWaits extends Error {}
+
 /** Every try reads at least one more layer, so this is far more than any photo needs. */
 const MOST_TRIES = 200;
 
@@ -124,7 +127,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
       if (result.status === 'saved') void takePicture?.(tab, document).then(picture => picture && current() ? keepRecoveryPicture(tab.id, document, picture) : undefined).catch(() => undefined);
       return settled(result.status);
     } catch (error) {
-      if (current()) reportAutosaveOutcome(tab.id, isQuotaError(error) ? 'quota' : 'failed', document.name);
+      if (current() && !(error instanceof RecoveryCopyWaits)) reportAutosaveOutcome(tab.id, isQuotaError(error) ? 'quota' : 'failed', document.name);
       return { tab, saved: false, current };
     } finally { await letGo(); }
   }

@@ -45,21 +45,23 @@ function mountAutosave() {
     compositorRef: { current: compositor }, documentTabsRef: tabsRef, resourceCheckpointRef: checkpointRef,
     renderHaltedRef: haltedRef, contextRestorePendingRef: { current: false }, tabTransitionRef: { current: false }, activeDocumentTabIdRef: { current: TAB },
     useEditorStore, useDocumentTabsStore, contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextRestoreStoreBusy,
-    resourceCheckpointSignature, writeRecoveryCheckpointTabs, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES: 1,
+    resourceCheckpointSignature, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES: 1,
     loadPaging: () => Promise.resolve({ acquireDocumentResourceVisit: () => Promise.resolve(() => {}), hydrateDocumentResources: () => Promise.resolve(), pageOtherDocuments: () => Promise.resolve() }),
     syncLiveDocumentTab: syncTab, hasActiveMaskPropertiesDraft: () => false, hasPendingRasterCommit: () => false,
     sourceDocumentEditIsActive: () => gpu.strokeActive, isAskUserTyping: () => false, yieldToAskInput: () => Promise.resolve(), graphicsCaughtUp: () => Promise.resolve(),
-    forgetContextReopenSources: () => {}, pruneContextReopenSources: () => {}, pruneSavedRevertFiles: () => {}, reportLostMasks: () => {}, showToast: () => {}, refreshPagedTabBytes: () => {},
-    deferredRecoveryCleanupRef: { current: { drainTabs: () => {} } }, runDeferredRecoveryCleanup: () => {},
-    checkpointPixels: () => ({
-      readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(200) }), readMaskPixels: () => null,
-      masks: { maskIsGone: () => false, reinstallMask: () => {}, maskGeometryToken: () => '0' },
-    }),
+    forgetContextReopenSources: () => {}, pruneContextReopenSources: () => {}, pruneSavedRevertFiles: () => {},
+    writeCopies: () => {
+      syncTab();
+      return writeRecoveryCheckpointTabs(() => tabsRef.current, () => store().captureDocumentSession(), {
+        readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(200) }), readMaskPixels: () => null, onLostMasks: () => {},
+        masks: { maskIsGone: () => false, reinstallMask: () => {}, maskGeometryToken: () => '0' },
+      });
+    },
   };
   const source = readFileSync('src/ui/canvas/CanvasView.tsx', 'utf8');
   const head = 'const autosaveRecovery = useCallback(';
   const start = source.indexOf(head) + head.length;
-  const body = source.slice(start, source.indexOf('\n  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes', start) + 4)
+  const body = source.slice(start, source.indexOf('\n  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive', start) + 4)
     .replaceAll("import('./hooks/documentTabPaging')", 'loadPaging()');
   const js = ts.transpileModule('const run = ' + body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const autosave = new Function(...Object.keys(scope), js + '; return run;')(...Object.values(scope)) as () => Promise<{ ok: boolean }>;

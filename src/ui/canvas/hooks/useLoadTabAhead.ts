@@ -32,7 +32,7 @@ export function useLoadTabAhead({ activeDocumentTabIdRef, compositorRef, documen
       if (!mayLoad() || compositorRef.current !== renderer || !open || !ahead?.session?.document || !photosFitTogether(open, ahead)) return;
       onBeforeLoadAhead?.();
       // One photo at a time is loaded beside the open one, however many tabs the pointer visits.
-      await pageOtherDocuments(renderer, documentTabsRef.current, tabId);
+      await pageOtherDocuments(renderer, documentTabsRef.current, new Set([ahead.session.document.id]));
       if (!mayLoad()) return;
       await loadDocumentAhead(renderer, ahead.session.document);
       await refreshPagedTabBytes();

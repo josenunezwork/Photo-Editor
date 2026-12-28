@@ -13,7 +13,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
-import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { RecoveryCopyWaits, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 
 function makeTab(id: string, title: string, dirty = true): DocumentTabSession {
   const layer = createRasterLayer({ name: 'Pixels', width: 2, height: 2 });
@@ -148,7 +148,7 @@ describe('recoveryCheckpointWriter edge cases (with real sessionRecovery & autos
     expect(onTabSaved).toHaveBeenCalledWith(healthyTab.id);
   });
 
-  it('reports quota status when prepareDocument hits QuotaExceededError and ignores transient tab-transition waits', async () => {
+  it('reports quota status when prepareDocument hits QuotaExceededError and does not call a wait for the renderer a failure', async () => {
     const quotaTab = makeTab('tab-paged-quota', 'Quota Paged', true);
     const waitingTab = makeTab('tab-paged-wait', 'Waiting Paged', true);
     const tabs = [quotaTab, waitingTab];
@@ -165,7 +165,7 @@ describe('recoveryCheckpointWriter edge cases (with real sessionRecovery & autos
           if (doc?.id === quotaTab.session!.document!.id) {
             throw Object.assign(new Error('disk full'), { name: 'QuotaExceededError' });
           }
-          throw new Error('Recovery waits for the photo change.');
+          throw new RecoveryCopyWaits();
         },
       },
     );

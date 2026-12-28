@@ -1625,7 +1625,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (options.origin) commitDocumentTabState(documentTabsRef.current.map(tab => tab.id === nextTabId
         ? { ...tab, origin: options.origin } : tab));
       if (keepLoadedId && capturedSource && paging && !paging.photosFitTogether(capturedSource, nextTab)) keepLoadedId = undefined;
-      if (willPageSource) await prepareAskSetPaging(true, keepLoadedId);
+      if (willPageSource) await prepareAskSetPaging(true, keepLoadedId ? new Set([keepLoadedId]) : undefined);
       try { options.onPermanentPublication?.(Object.freeze({ tabId: nextTabId, document: new WeakRef(documentAfter), epoch: useEditorStore.getState().documentReplacementEpoch })); } catch { /* Observer cannot change publication. */ }
       // Library callers can own a revocable presentation claim independently
       // of this completed native Open. Other entry points still reveal the canvas.
@@ -2359,9 +2359,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const captured = captureLiveDocumentTab(currentTabId);
         const staysLoadedBeside = (tab: DocumentTabSession) => renderer !== null && twoUpArrival(tab.id) !== null
           && !!tab.session?.document && paging.photosFitTogether(captured, tab);
+        const leftLoaded = (tab: DocumentTabSession) => renderer ? paging.photosLeftLoaded(renderer, captured, tab, documentTabsRef.current) : new Set<string>();
         const front = (await loadPhotoAskedForLast({
           leaving: captured, readTab: openTab, tabInFrontNow,
-          writeLeaving: (arriving) => pageSourceForTransition(captured, staysLoadedBeside(arriving)),
+          writeLeaving: (arriving) => pageSourceForTransition(captured, staysLoadedBeside(arriving) || leftLoaded(arriving).size > 0),
           load: hydratePagedDocument,
           unload: async (document) => { if (renderer) await paging.pageInactiveDocument(renderer, document); },
         })).id;
@@ -2375,11 +2376,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const arrivedTab = openTab(front)!;
         // Read last: the second photo can still be moved while this one is on its way.
         const besideView = twoUpArrival(front);
-        const keepLoaded = staysLoadedBeside(arrivedTab);
+        const besideId = staysLoadedBeside(arrivedTab) ? captured.session?.document?.id : undefined;
+        const keepLoaded = besideId ? new Set([besideId]) : leftLoaded(arrivedTab);
         commitDocumentTabState(capturedLosses.tabs(documentTabsRef.current), front);
         restoreLiveDocumentTab(capturedLosses.tab(arrivedTab), transitionToken, besideView);
         syncLiveDocumentTab(front);
-        await prepareAskSetPaging(true, keepLoaded ? captured.session?.document?.id : undefined);
+        await prepareAskSetPaging(true, keepLoaded);
+        if (!besideId && keepLoaded.size > 0) armDeferredPaging(paging);
         askedNext = tabInFrontNow() === front ? null : tabInFrontNow();
         // Observation follows the native publication, never a fulfilled void promise.
         if (front !== targetTabId) outcome = { disposition: 'cancelled', code: 'none' };
@@ -2427,7 +2430,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, armDeferredPaging, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const switchDocumentTab = useCallback(async (targetTabId: string, observer?: DocumentTabTransitionObserver) => {
     let next = await changePhoto(targetTabId, observer);

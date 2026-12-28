@@ -187,6 +187,31 @@ export function canKeepLeavingPhotoLoaded(
   return tabs.every(tab => tab.id === leaving.id || !tab.session?.document || !hasUnpagedLayer(renderer, tab.session.document));
 }
 
+/**
+ * The photos that stay loaded when `leaving` makes room for `arriving`, by document id: the one being left, and those left
+ * before it while all of them fit. Writing them away waits until the person rests, so a change of photos waits for none of it.
+ */
+export function photosLeftLoaded(
+  renderer: Compositor,
+  leaving: DocumentTabSession,
+  arriving: DocumentTabSession,
+  tabs: readonly DocumentTabSession[],
+): ReadonlySet<string> {
+  const stay = new Set<string>();
+  if (!leaving.session?.document || !arriving.session || (failedPages.get(renderer)?.size ?? 0) > 0) return stay;
+  let bytes = estimateDocumentSessionBytes(leaving.session) + estimateDocumentSessionBytes(arriving.session);
+  if (bytes > MAX_DOCUMENT_TABS_SESSION_BYTES) return stay;
+  stay.add(leaving.session.document.id);
+  for (const tab of tabs) {
+    const document = tab.session?.document;
+    if (!document || tab.id === leaving.id || tab.id === arriving.id || !hasUnpagedLayer(renderer, document)) continue;
+    bytes += residentTabBytes(renderer, tab);
+    if (bytes > MAX_DOCUMENT_TABS_SESSION_BYTES) break;
+    stay.add(document.id);
+  }
+  return stay;
+}
+
 /** True when any inactive photo still holds unpaged pixels, owned resources, spillable History, or a failed page. */
 function hasUnpagedInactiveTab(renderer: Compositor, tabs: readonly DocumentTabSession[]): boolean {
   if ((failedPages.get(renderer)?.size ?? 0) > 0) return true;
@@ -319,7 +344,7 @@ export async function pageOtherTabsForVisit(
   renderer: Compositor,
   tabs: () => readonly DocumentTabSession[],
   resourceVisitOwned: boolean,
-  keepLoadedId: string | undefined,
+  keepLoaded: ReadonlySet<string> | undefined,
   isTransitionActive: () => boolean,
   cancelDeferred: () => void,
   refreshPagedTabBytes: () => Promise<void>,
@@ -330,7 +355,7 @@ export async function pageOtherTabsForVisit(
       throw new Error('Photo paging waits for the document change.');
     }
     cancelDeferred();
-    await pageOtherDocuments(renderer, tabs(), keepLoadedId);
+    await pageOtherDocuments(renderer, tabs(), keepLoaded);
     await refreshPagedTabBytes();
   } finally { release?.(); }
 }
@@ -354,6 +379,15 @@ export async function hydrateDocumentForTab(
   } finally { await refreshPagedTabBytes(); }
 }
 
+async function takePreviewLater(renderer: Compositor, source: Document, commitPreview: (preview: string, previewRevision: number) => void): Promise<void> {
+  const release = await acquireDocumentResourceVisit(renderer);
+  try {
+    await graphicsCaughtUp(renderer);
+    if (!hasUnpagedLayer(renderer, source)) return;
+    commitPreview(await captureDocumentTabPreview(renderer, source), source.revision);
+  } catch { /* A picture for the strip only; the next edit or visit takes it. */ } finally { release(); }
+}
+
 /** Waits for full resolution and GPU flush, captures the leaving tab's preview, and either keeps it loaded or pages it out. */
 export async function pageTabForTransition(
   renderer: Compositor,
@@ -367,6 +401,12 @@ export async function pageTabForTransition(
   if (!session?.document) return;
   const source = session.document;
   await awaitPendingFullResolutionUpgrade(source.id);
+  if (keepLoaded) {
+    keepLeftDocumentLoaded(renderer, source);
+    // Its picture in the tab strip can be taken from the pixels it keeps, when nobody waits for it.
+    if (tab.previewRevision !== source.revision) void takePreviewLater(renderer, source, commitPreview);
+    return;
+  }
   await graphicsCaughtUp(renderer);
   let preview = tab.preview;
   let previewRevision = tab.previewRevision;
@@ -375,10 +415,6 @@ export async function pageTabForTransition(
     previewRevision = source.revision;
   } catch { /* Display-only encoding cannot block preserving the full-size photo. */ }
   commitPreview(preview, previewRevision);
-  if (keepLoaded) {
-    keepLeftDocumentLoaded(renderer, source);
-    return;
-  }
   await pageTransitionDocument(renderer, source, session.history, ownsTransition);
   await refreshPagedTabBytes();
 }
@@ -401,13 +437,13 @@ export async function loadDocumentAhead(renderer: Compositor, document: Document
 }
 
 /**
- * Pages out every photo but the open one, History steps included. One that cannot be written stays loaded and is tried
+ * Pages out every photo but the open one and those in `keep` (document ids), History steps included. One that cannot be written stays loaded and is tried
  * again at the next visit. The caller owns the resource visit.
  */
-export async function pageOtherDocuments(renderer: Compositor, tabs: readonly DocumentTabSession[], keepId?: string): Promise<void> {
+export async function pageOtherDocuments(renderer: Compositor, tabs: readonly DocumentTabSession[], keep?: ReadonlySet<string>): Promise<void> {
   for (const { session } of tabs) {
     const document = session?.document;
-    if (!document || document.id === keepId || useEditorStore.getState().document?.id === document.id) continue;
+    if (!document || keep?.has(document.id) || useEditorStore.getState().document?.id === document.id) continue;
     try {
       await spillHistorySteps(renderer, document.id, session.history);
       await pageInactiveDocument(renderer, document);

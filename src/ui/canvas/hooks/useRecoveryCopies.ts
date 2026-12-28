@@ -15,7 +15,7 @@ import type { ShowNotification } from '@/lib/platform/notifications';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { contextCheckpointDeferMs, contextRestoreStoreBusy } from '../contextRestorePlan';
 import { reportLostMasks } from '../missingLayerMasks';
-import { checkpointPixels, writeRecoveryCheckpointTabs } from '../recoveryCheckpointWriter';
+import { checkpointPixels, RecoveryCopyWaits, writeRecoveryCheckpointTabs } from '../recoveryCheckpointWriter';
 import { createRecoveryCopySchedule, type UnstoredPhoto } from '../recoveryCopySchedule';
 import { recoveryProjectLinkCopy } from '../recoveryProjectLink';
 import { graphicsCaughtUp } from './graphicsCaughtUp';
@@ -79,7 +79,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
           takePicture: async (tab, document) => (await import('../snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, document),
           prepareDocument: async (document) => {
             visit = await paging.acquireDocumentResourceVisit(compositor);
-            if (!port.rendererIsWhole()) throw new Error('The photo renderer is not ready.');
+            if (!port.rendererIsWhole()) throw new RecoveryCopyWaits();
             broughtIn = document?.layers.some((layer) => compositor.resources.isLayerResourcePaged(layer.id)) === true;
             if (document && broughtIn) await paging.hydrateDocumentResources(compositor, document);
             await graphicsCaughtUp(compositor);
