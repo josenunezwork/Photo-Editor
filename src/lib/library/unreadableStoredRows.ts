@@ -75,3 +75,52 @@ export function listJsonKeepingUnreadable(rows: readonly unknown[], raw: string 
   });
   return `[${[...rows.map(row => { const json = JSON.stringify(row); return known.get(json) ?? json; }), ...unreadable].join(',')}]`;
 }
+
+/** Rows with an id, kept as one JSON array under `key`. Every open window reads and writes the same list. */
+export interface StoredList<Row extends { readonly id: string }> {
+  readonly key: string;
+  /** Null for a stored row this build cannot read. */
+  readonly parse: (row: unknown) => Row | null;
+}
+
+/** `put` takes the place of the row with its id, or goes to the end; `remove` names the id. */
+export type StoredRowChange<Row> = { readonly put: Row } | { readonly remove: string };
+
+export type StoredListChangeResult<Row> = { readonly code: 'stored'; readonly rows: Row[] }
+  | { readonly code: 'refused'; readonly reason: 'storage-unavailable' | 'storage-write-failed' };
+
+/** The readable rows as they are stored now; none when the value is missing, damaged or not a list. */
+export function readStoredList<Row extends { readonly id: string }>({ key, parse }: StoredList<Row>): Row[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(stored) ? stored.map(parse).filter((row): row is Row => row !== null) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Changes one row of the list as it is stored now and gives back every row, with those other windows saved. It takes one
+ * row and never a list: a window that writes the list it read earlier deletes what another window saved since.
+ */
+export function changeStoredList<Row extends { readonly id: string }>(list: StoredList<Row>, change: StoredRowChange<Row>): StoredListChangeResult<Row> {
+  try {
+    if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
+    let rows = readStoredList(list);
+    if ('remove' in change) rows = rows.filter(row => row.id !== change.remove);
+    else {
+      const at = rows.findIndex(row => row.id === change.put.id);
+      rows.splice(at < 0 ? rows.length : at, 1, change.put);
+    }
+    localStorage.setItem(list.key, listJsonKeepingUnreadable(rows, localStorage.getItem(list.key), list.parse));
+    return { code: 'stored', rows };
+  } catch {
+    return { code: 'refused', reason: 'storage-write-failed' };
+  }
+}
+
+/** Calls `show` with the stored rows whenever another window changed them, for as long as the page is open. */
+export function followStoredList<Row extends { readonly id: string }>(list: StoredList<Row>, show: (rows: Row[]) => void): void {
+  if (typeof window === 'undefined') return;
+  window.addEventListener('storage', event => { if (event.key === null || event.key === list.key) show(readStoredList(list)); });
+}
