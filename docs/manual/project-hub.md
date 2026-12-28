@@ -88,7 +88,9 @@ A cutout whose edge is ragged where the photo shows none, or that has a torn or 
 The window shows the place in coral; add or take away what is wrong, or press **Use It Anyway** if it is right.
 
 **Looks…** is the same with more choice: pick your own samples, try the look on them, save it under a name, and use it
-again in this or another project. A look can also be saved to a file and
+again in this or another project. A project without a look of its own lists the ones from your other projects. When fewer
+than three samples pass, **Find Photos That Work** tries up to 15 more and shows those that do; you still accept them
+yourself. Close the window during a run and it goes on when you open the app again. A look can also be saved to a file and
 [run on a folder from the command line](saved-look-cli.md).
 
 ### Make a whole project shop-ready
