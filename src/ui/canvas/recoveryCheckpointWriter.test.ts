@@ -123,8 +123,13 @@ describe('per-tab checkpoint confirmation', () => {
     };
     const wired = checkpointPixels(compositor as unknown as Parameters<typeof checkpointPixels>[0]);
     const layer = createRasterLayer({ name: 'Photo', width: 6000, height: 4000 });
-    expect(wired.readLayerDirtyRect?.(layer, '1:6000x4000:1:1')).toEqual(dirtyRect);
-    expect(compositor.getLayerDirtyRectSince).toHaveBeenCalledWith(layer.id, '1:6000x4000:1:1');
+    const state = wired.readLayerPixelRevision!(layer)!;
+    expect(wired.readLayerDirtyRect?.(layer, state)).toEqual(dirtyRect);
+    expect(compositor.getLayerDirtyRectSince).toHaveBeenCalledWith(layer.id, '1:6000x4000:1:2');
+    // Another renderer counts from the start again: its equal state is not this one, so the layer is read whole.
+    const other = checkpointPixels({ ...compositor } as unknown as Parameters<typeof checkpointPixels>[0]);
+    expect(other.readLayerPixelRevision!(layer)).not.toBe(state);
+    expect(other.readLayerDirtyRect?.(layer, state)).toBeNull();
     expect(await wired.readLayerPixelsRegion?.(layer, dirtyRect)).toBe(regionPixels);
     expect(compositor.readLayerRegionPixelsSrgbAsync).toHaveBeenCalledWith(layer, dirtyRect);
   });
