@@ -5,6 +5,7 @@
  * until every lost copy has been given back: the photo and all steps after the last one that needs a lost copy stay.
  * Runs once the new renderer is the live one, because letting go of a step goes through it.
  */
+import type { ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { copiesOfStep, disposeHistoryCommands, estimateRetainedMemory, type Command, type HistoryState } from '@/state/history';
 
 export interface LostCopies {
@@ -46,6 +47,20 @@ export function withoutLostSteps(history: HistoryState, copies: Pick<LostCopies,
   while (copies.hasLostCopies(documentId) && undoStack.length > 0) letGo(undoStack.shift()!, 'bottom-eviction');
   if (undoStack.length === history.undoStack.length && redoStack.length === history.redoStack.length) return history;
   return { ...history, undoStack, redoStack, estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack) };
+}
+
+/**
+ * The checkpoint that was just resumed, brought up to what stands now: without the pixels that did not come back or went with
+ * their steps. A second loss before the next checkpoint then resumes exactly here, Undo included.
+ */
+export function checkpointAsResumed<Checkpoint extends { readonly snapshot: ResourceManagerSnapshot }>(
+  checkpoint: Checkpoint,
+  isResident: (id: string) => boolean,
+  now: Omit<Checkpoint, 'capturedAt' | 'snapshot'>,
+): Checkpoint {
+  const { snapshot } = checkpoint, resources = snapshot.resources.filter(({ id }) => isResident(id));
+  const byteLength = resources.reduce((sum, { mask, source }) => sum + source.data.byteLength + (mask?.data.byteLength ?? 0), snapshot.selection?.data.byteLength ?? 0);
+  return { ...checkpoint, ...now, snapshot: { ...snapshot, resources, byteLength, ...(snapshot.leftOut ? { leftOut: [] } : {}) } };
 }
 
 /** True when steps had to go, which the person is told. */

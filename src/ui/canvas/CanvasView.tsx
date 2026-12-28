@@ -146,7 +146,7 @@ import {
   type EngineErrorState,
 } from './engineErrorCopy';
 import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestoreApply';
-import { copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
+import { checkpointAsResumed, copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
@@ -2725,6 +2725,13 @@ export function CanvasView() {
         // Only now: a step lets go of its copies through the bridge.
         if (dropStepsWithoutCopies()) resumedNotice = engineStepsLostNotice(resumedNotice !== null);
         if (resumedNotice !== null) contextRestoreNoticeRef.current?.(resumedNotice);
+        const resumed = resourceCheckpointRef.current;
+        if (resumedNotice !== null && resumed) {
+          resourceCheckpointRef.current = checkpointAsResumed(resumed, (id) => compositor.resources.getTexture(id) !== null, {
+            signature: resourceCheckpointSignature(documentTabsRef.current), pagedSignature: compositor.resources.pagedResourceSignature(),
+            tabs: documentTabsRef.current, activeTabId: activeDocumentTabIdRef.current, savedSelections: useEditorStore.getState().savedSelections,
+          });
+        }
       }
       if (reopening && contextReopen) {
         // Only this restore may settle it: a later loss, teardown or new context

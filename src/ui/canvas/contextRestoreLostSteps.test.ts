@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 
+import type { ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { createHistoryState, registerCommandBottomEvictionResources, withFreedCopies, type Command, type HistoryState } from '@/state/history';
 
-import { copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
+import { checkpointAsResumed, copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
 
 it('lets go of the steps up to the last one whose copy is lost, and keeps the photo and every later step', () => {
   const lost = new Set(['b']);
@@ -59,4 +60,14 @@ it('names the layers a merge took off the photo before the copies of older steps
     { ...createHistoryState(), undoStack: [step('one', 'a'), step('two', 'b'), merge], redoStack: [step('later', 'd'), step('next', 'c')] },
     { ...createHistoryState(), undoStack: [step('elsewhere', 'e')] },
   ])).toEqual(['merged-away', 'b', 'a', 'c', 'd', 'e']);
+});
+
+it('brings the resumed checkpoint up to the steps that stayed, so a second loss finds nothing missing', () => {
+  const resource = (id: string, bytes: number) => ({ id, mask: null, source: { data: new Uint8Array(bytes) } });
+  const snapshot = { version: 2, byteLength: 12, resources: [resource('photo', 8), resource('gone', 4)], selection: null, photoIds: ['photo'], leftOut: ['no-room'] } as unknown as ResourceManagerSnapshot;
+
+  const next = checkpointAsResumed({ capturedAt: 5, signature: 'before', snapshot }, (id) => id === 'photo', { signature: 'after' });
+
+  expect(next).toMatchObject({ capturedAt: 5, signature: 'after', snapshot: { byteLength: 8, leftOut: [] } });
+  expect(next.snapshot.resources.map(({ id }) => id)).toEqual(['photo']);
 });
