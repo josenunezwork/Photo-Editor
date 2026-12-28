@@ -110,6 +110,15 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(measuredEnhancement({ ...hazy, draftBendsTones: true }, wish).some(op => op.kind === 'curves' && op.blackPermille < 0)).toBe(false);
   });
 
+  it('leaves white paper nearly white when the blue of a shade goes, though its blue was cut off', () => {
+    const shade = [0.72, 1, 1.4], seen = (v: number) => shade.map(c => toByte(Math.min(1, c * toLight(v / 255)))), data = new Uint8Array(96 * 96 * 4);
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) data.set([...seen(y > 20 && y < 76 && x > 20 && x < 76 ? 40 + (x % 5) * 35 : 254), 255], (y * 96 + x) * 4);
+    const size = { width: 96, height: 96 }, stats = withExposureEvidence(analysePhotoStatistics(data, undefined, size), data, undefined, size)!;
+    const after = (v: number) => [...applyOperationsPreviewRgba(new Uint8Array([...seen(v), 255]), 1, 1, colourCastOperations(stats, 'blue'))].slice(0, 3), paper = after(254), gray = after(110);
+    expect(Math.max(...paper) - Math.min(...paper), paper.join()).toBeLessThan(20);
+    expect(Math.max(...gray) - Math.min(...gray), gray.join()).toBeLessThan(14);
+  });
+
   it('takes haze with a color of its own off each channel, so that black, gray and white lose the color', () => {
     const lamp = [1.2, 1, 0.65], hazy = (v: number) => lamp.map(c => toByte(Math.min(1, c * (0.6 * toLight(v / 255) + 0.14))));
     const data = new Uint8Array(96 * 96 * 4);
