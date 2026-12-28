@@ -270,7 +270,8 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   };
   // A lock refuses every edit in the store, so the controls say which lock instead of ignoring the press.
   const lockedReason = layerMaskEditLockedReason(document, layer);
-  const target = !layer.maskEnabled ? COPY.off : maskActive ? COPY.maskTarget : COPY.pixelTarget;
+  const paintTarget = maskActive ? COPY.maskTarget : layer.type === 'raster' ? COPY.pixelTarget : COPY.noPixels;
+  const target = layer.maskEnabled ? paintTarget : COPY.off;
   const linkLabel = layer.maskLinked ? COPY.linked : COPY.unlinked;
   /** copyLayerMask returns nothing: a published document means it copied; a throw means the upload failed and was rolled back. */
   const copyMask = () => {
@@ -300,7 +301,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
             <DialogIconTile icon={Mask} tone="tool" />
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className={DIALOG_RICH_TITLE_CLASS}>{COPY.properties}</span>
-              <span className={DIALOG_SUBTITLE_CLASS}>{maskActive ? COPY.maskTarget : COPY.pixelTarget}</span>
+              <span className={DIALOG_SUBTITLE_CLASS}>{paintTarget}</span>
             </div>
           </div>
           <Popover.Close asChild>

@@ -21,6 +21,18 @@ export interface PairwiseMatchResult {
 const DESC_LEN = 128;
 const U_DESC_LEN = 64;
 
+export const IDENTITY_HOMOGRAPHY: Homography = Object.freeze([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+export function maxCornerDisplacement(H: Homography, width: number, height: number): number {
+  let maxD = 0;
+  for (const c of [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }]) {
+    const p = applyHomography(H, c);
+    if (!p) return Infinity;
+    maxD = Math.max(maxD, Math.hypot(p.x - c.x, p.y - c.y));
+  }
+  return maxD;
+}
+
 export function rgbaToWorkingGray(rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, maxLongEdge = 900): GrayFloatImage {
   const longEdge = Math.max(srcW, srcH);
   const inv255 = 1 / 255;

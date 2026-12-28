@@ -57,6 +57,14 @@ it.each(['ends', 'answers'])('finishes the photo in hand at Ctrl+C when its work
   expect(receipt.rows).toEqual((await run('clean')).receipt.rows);
 }, 60_000);
 
+it('refuses to make one photo again in a folder where that would take the other finished pictures away', async () => {
+  await run();
+  const before = await readFile(join(out, 'receipt.json'), 'utf8'), only = { method: await localMethodFixture(), input: join(root, 'in'), brandMarks: 'off' as const, jobs: 1, parameters: {}, sources: ['2.png'] };
+  await expect(continueMethodRun({ ...only, out }, { log: () => {}, fresh: true })).rejects.toThrow('--out holds 2 finished pictures of photos that --sources leaves out');
+  expect([await readFile(join(out, 'receipt.json'), 'utf8'), await rows()]).toEqual([before, ['1.png', '2.png', '3.png']]);
+  expect((await continueMethodRun({ ...only, out: join(root, 'again') }, { log: () => {} })).receipt.rows.map(row => row.source)).toEqual(['2.png']);
+}, 60_000);
+
 it('keeps the finished photos of a run from before the app was renamed, under the names they have', async () => {
   making = photo => { if (photo === 2) process.emit('SIGINT', 'SIGINT'); };
   await expect(run()).rejects.toThrow('Stopped by you');

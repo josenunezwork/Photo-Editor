@@ -245,7 +245,9 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   if (layerFromArea && (!localNative || scope.kind !== 'region' || graph.protection !== null
     || activeOperations.some(op => op.kind !== 'layer-from-area'))) return 'guided';
   if ((!operations.includes(operation.kind) && !privateOperation && !layerFromArea) || (!privateRegion && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
-  if (operation.kind === 'mark-removal' && (graph.regions.length > 0 || activeOperations.some(op => op.kind !== 'mark-removal'))) return 'guided';
+  // The looks of the same draft lie over a removal. A new frame or other new pixels are a Keep of their own.
+  if (operation.kind === 'mark-removal' && (graph.protection !== null
+    || activeOperations.some(op => op.kind !== 'mark-removal' && !CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(op.kind)))) return 'guided';
   // Denoise, product framing/shadow and geometry commit through distinct single-command History transactions.
   if (operation.kind === 'denoise' && activeOperations.some(op => op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'frame-subject' || op.kind === 'floor-shadow')) return 'guided';
   if ((operation.kind === 'crop' || operation.kind === 'straighten') && activeOperations.some(op => op.kind === 'denoise' || op.kind === 'frame-subject' || op.kind === 'floor-shadow')) return 'guided';

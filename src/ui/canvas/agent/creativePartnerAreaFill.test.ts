@@ -31,7 +31,7 @@ it('fills a marked area whose thing cannot be told from its ground, nothing besi
   // An L: its box holds a corner that nobody marked.
   for (let y = 10; y < 20; y += 1) for (let x = 12; x < 22; x += 1) if (x < 16 || y >= 15) area[y * SIZE + x] = 255;
 
-  const patch = await fillMarkedAreaV1(photo, area, new AbortController().signal, flatFill);
+  const patch = await fillMarkedAreaV1(photo, area, new AbortController().signal, 'ask', flatFill);
   expect(patch).toMatchObject({ x: 12, y: 10, width: 10, height: 10 });
   const shown = renderMarkRemovalPatch(patch!, MARK_REMOVAL_INITIAL_PERMILLE);
   for (let y = 0; y < 10; y += 1) for (let x = 0; x < 10; x += 1) {
@@ -59,6 +59,6 @@ it('fills a marked area whose thing cannot be told from its ground, nothing besi
     sky.set([Math.round(150 * (1 - a) + 142 * a), Math.round(182 * (1 - a) + 144 * a), Math.round(218 * (1 - a) + 146 * a), 255], (y * sw + x) * 4);
     if (d <= selR) skyArea[y * sw + x] = 255;
   }
-  const skyPatch = await fillMarkedAreaV1({ width: sw, height: sh, data: sky }, skyArea, new AbortController().signal, flatFill);
+  const skyPatch = await fillMarkedAreaV1({ width: sw, height: sh, data: sky }, skyArea, new AbortController().signal, 'ask', flatFill);
   expect(skyPatch).toMatchObject({ x: cx - selR, y: cy - selR, width: selR * 2 + 1, height: selR * 2 + 1 });
 });

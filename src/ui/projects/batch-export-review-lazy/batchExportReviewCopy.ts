@@ -79,13 +79,13 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       overCap: (preset: string, overCapSummary: string) => `In ${preset}, ${overCapSummary}`,
       progress: (index: number, total: number, preset: string) => `Preset ${index} of ${total}: ${preset}`,
       summary: (
-        results: readonly { readonly presetName: string; readonly status: 'completed' | 'stopped' | 'failed' | 'not-run'; readonly exported: number }[],
+        results: readonly { readonly presetName: string; readonly status: 'completed' | 'stopped' | 'failed' | 'not-run'; readonly exported: number; readonly failed?: number }[],
         zipNotSaved: boolean,
       ) => [
         ...(zipNotSaved ? ['The ZIP was not saved.'] : []),
         ...results.map(result => result.status === 'not-run' ? `${result.presetName}: not run`
           : result.status === 'failed' ? `${result.presetName}: could not finish`
-            : `${result.presetName}: ${countNoun(result.exported, 'photo')} exported${result.status === 'stopped' ? ', then stopped' : ''}`),
+            : `${result.presetName}: ${countNoun(result.exported, 'photo')} exported${result.failed ? `, ${countText(result.failed)} not exported` : ''}${result.status === 'stopped' ? ', then stopped' : ''}`),
       ].join(' · '),
     },
   },

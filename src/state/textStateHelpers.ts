@@ -22,10 +22,9 @@ import {
 } from '@/model/Layer';
 import type { SelectionCombineMode } from '@/model/Selection';
 import type { Point } from '@/model/types';
+import { MAX_TEXT_FONT_SIZE, MIN_TEXT_FONT_SIZE } from './textFontSizeLimits';
 
-export const MIN_TEXT_FONT_SIZE = 6;
-/** A headline across a 40 MP photo. */
-export const MAX_TEXT_FONT_SIZE = 2000;
+export { MAX_TEXT_FONT_SIZE, MIN_TEXT_FONT_SIZE };
 export const MIN_TEXT_LETTER_SPACING = -20;
 export const MAX_TEXT_LETTER_SPACING = 80;
 export const MIN_TEXT_LINE_HEIGHT = 0.5;

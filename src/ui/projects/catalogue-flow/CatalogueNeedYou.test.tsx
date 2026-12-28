@@ -238,6 +238,9 @@ it('renders Open in Full Review… on outline-uncertain, margin-text, and storag
   const outlineGroup = await group('outline-uncertain');
   const marginGroup = await group('margin-text');
   const outlineBtn = within(outlineGroup).getByRole('button', { name: 'Open in Full Review…' });
+  // A product that was not found is shown first; text in the margin is another question.
+  expect(within(outlineGroup).getByRole('button', { name: 'Show the Product…' })).toBe(outlineGroup.querySelector('[data-need-you-action]'));
+  expect(within(marginGroup).queryByRole('button', { name: 'Show the Product…' })).toBeNull();
   const marginBtn = within(marginGroup).getByRole('button', { name: 'Open in Full Review…' });
   await userEvent.click(outlineBtn);
   expect(onOpenFullReview).toHaveBeenCalledWith('p0', outlineBtn);

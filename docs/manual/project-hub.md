@@ -75,8 +75,8 @@ Photos that are doubtful are never kept by themselves. They stand under **Needs 
 them be, fix them, or use the original. The first time, the page may ask to download the part that finds products (176
 MB, once). It works on this device, and no photo is sent.
 
-When a photo is held because the product was not found, open **Review Results** and choose **Show the Product…** in its
-**Fix This Photo…** menu. Press **This Is All of It**, drag a box around the product, or click a part to add it or take it
+When a photo is held because the product was not found, press **Show the Product…** beside its reason, or choose it in the
+photo's **Fix This Photo…** menu in **Review Results**. Press **This Is All of It**, drag a box around the product, or click a part to add it or take it
 away. The look runs again with your outline, the next held photo opens, and the result says **Outline shown by you**.
 A set is a product too: drag the box around all its things, or click each one. A thing in the box that was left out is
 drawn in coral; click it to add it. A book, a card or a box seen from the front keeps its four straight sides. Click a

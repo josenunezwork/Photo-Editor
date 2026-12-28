@@ -30,6 +30,7 @@ import { maskHintState, statusHintMeta } from '@/lib/shell/statusHintText';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
+import { photoFrameHolding, photoInFrame } from '@/lib/layer/photoFrame';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { statusBarFieldClass } from '@/lib/shell/toolOptionControls';
 import { Dialog, Tooltip } from '@/ui/primitives';
@@ -358,9 +359,12 @@ export function StatusBar() {
   const pressRefusal = toolPressRefusal({
     document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed), selectedLayerIds, historyRefusal: useHistoryBrushRefusal(),
   });
+  const frame = document && activeTool === 'move' ? photoFrameHolding(document.layers, activeLayer) : null;
+  const framedPhoto = document !== null && frame !== null && photoInFrame(document.layers, frame) !== null;
   const hintMeta = statusHintMeta(activeTool, {
     transformMode,
     transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
+    photoInFrame: framedPhoto,
     transformRotating,
     transformingSelection: useTransformSelectionOpen(),
     findingSpecks: useFindSpecksOpen(),

@@ -43,9 +43,9 @@ export function askSetFrame(target: Size, operations: readonly CreativeAssignmen
 export const frameRedraws = ({ x, y, width, height, redraw }: AskSetFrame, size: Size): boolean => redraw !== undefined || x < 0 || y < 0 || x + width > size.width || y + height > size.height;
 
 /** The frame cut from a photo's pixels, for a preview. An unturned frame copies pixels; a turned one samples them in linear light. */
-export function cutAskSetFrame(rgba: Uint8Array, size: Size, frame: AskSetFrame): { readonly width: number; readonly height: number; readonly data: Uint8Array } {
+export function cutAskSetFrame(rgba: Uint8Array, size: Size, frame: AskSetFrame): { readonly width: number; readonly height: number; readonly data: Uint8Array; readonly torn?: boolean } {
   const { x: left, y: top, width, height } = frame;
-  if (frameRedraws(frame, size)) return { width, height, data: redrawForSet(rgba, size, frame) };
+  if (frameRedraws(frame, size)) return { width, height, ...redrawForSet(rgba, size, frame) };
   const data = new Uint8Array(width * height * 4);
   if (!frame.angle) {
     for (let y = 0; y < height; y += 1) {

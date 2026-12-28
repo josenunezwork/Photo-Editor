@@ -24,6 +24,19 @@ For product photos in a project on the screen, with no commands, see [Projects](
 | Photos for Amazon, Shopify, eBay or Walmart | Main images that follow each shop's rules | `marketplace:batch` |
 | Steps I recorded in the editor | The same steps on every photo. [More](manual/automations.md) | `automation:run` |
 
+### What no folder command does
+
+These need a look at each photo. A program does them one by one; [the open editor](AUTOMATION.md#a-folder-one-photo-at-a-time)
+shows how.
+
+| I want | Use |
+| --- | --- |
+| The edit I made on one photo, on the others too | `editor.image.learn-from-pair`, with that photo before and after |
+| Crooked photos straight | `editor.image.rotate-by-angle`; you say the angle |
+| A cable, a tag or a stain gone | `npm run hand -- guide PHOTO "WISH"` |
+| One finished picture made again | `method run --sources` into a new folder. [More](manual/saved-look-cli.md#run-it-again) |
+| To know which photos can go into a shop as they are | Nothing measures that. `catalogue:release --dry-run` only reads sizes. Look at each photo |
+
 ### Sizes and files
 
 | I have | I get | Command |
@@ -183,7 +196,9 @@ npm run catalogue:tone -- --input photos --out even --assume-srgb --cohere
 
 It compares the photos as the app does in a project. A photo that is too dark, too light or tinted is brought to the
 others; one that is right already is copied byte for byte. The answer names each photo as `corrected` or `copied`, and
-says `look` where you should look once, because it was far off or has no plain background to go by. With a file, its
+says `look` where you should look once, because it was far off or has no plain background to go by. `would-wash-out` means that
+the change would have turned pale things white, so the photo was copied. The whole photo changes, the things in it too: when
+their colors must stay as they are, use `catalogue:one-shape` or a look on white instead. With a file, its
 `caps` hold here too, and a photo that needed more says so. It takes four photos or more with a plain background.
 
 ### Which part of a photo a crop must keep

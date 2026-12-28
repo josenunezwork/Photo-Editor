@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { MOTION_MS, playMotion } from '@/ui/primitives/motion';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { ASK_STEP_COPY } from './askStepCopy';
@@ -11,6 +11,10 @@ export interface AskWaitingRowProps {
   readonly sentence: string;
   /** The same action as Esc. */
   readonly onCancel: () => void;
+  /** What leaving it undone is called here. */
+  readonly cancel?: string;
+  /** More ways to answer. */
+  readonly children?: ReactNode;
   /** The prompt is new, so it rises into place and its pointer beats once; false for one already there when the thread opened. */
   readonly reveal?: boolean;
 }
@@ -19,7 +23,7 @@ export interface AskWaitingRowProps {
  * The live turn while a request waits for the person to point at the photo: a prompt in the reply's seat, not
  * something Ask said. It is never recorded as the turn's reply and nothing is offered under it.
  */
-export function AskWaitingRow({ sentence, onCancel, reveal = false }: AskWaitingRowProps) {
+export function AskWaitingRow({ sentence, onCancel, cancel = ASK_STEP_COPY.cancel, children, reveal = false }: AskWaitingRowProps) {
   const row = useRef<HTMLDivElement>(null);
   const pointer = useRef<SVGSVGElement>(null);
   useLayoutEffect(() => {
@@ -33,6 +37,7 @@ export function AskWaitingRow({ sentence, onCancel, reveal = false }: AskWaiting
         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="mt-[3px] shrink-0 text-ask"><path d={POINTER} /></svg>
       <span className="min-w-0 break-words">{sentence}</span>
     </p>
-    <button type="button" data-ask-waiting-cancel="true" aria-keyshortcuts="Escape" className={ASK_QUIET_ACTION_CLASS} onClick={onCancel}>{ASK_STEP_COPY.cancel}</button>
+    <button type="button" data-ask-waiting-cancel="true" aria-keyshortcuts="Escape" className={ASK_QUIET_ACTION_CLASS} onClick={onCancel}>{cancel}</button>
+    {children}
   </div>;
 }
