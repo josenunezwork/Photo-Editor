@@ -7,6 +7,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creati
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { lastCommand, lastCommandIsNewestHistory, pressedCommandMovedLast, recordAskHistoryFollowUpCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
+import { findNamedStep, readNamedTakeBack, NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
 import { ASK_TAKE_BACK_COPY, isOnDeviceFollowUpSentence, readTakeBackFollowUp, takeBackStepName } from '@/lib/command/steps/takeBackFollowUp';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { effectName } from '@/lib/effect/effectName';
@@ -17,6 +18,8 @@ import { findLayerById } from '@/model/Layer';
 import { useEditorStore, type ExpectedCommandUndoSettledOutcome } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { GeneralImageKeptUndoOutcome, GeneralImageKeptUndoSettled } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
+import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { findAskedStep } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
 import { CREATIVE_PARTNER_HOST_COPY } from './creativePartnerHostCopy';
 import { hasEngineKeepCommand } from './useAskTakesUpPhoto';
 
@@ -37,6 +40,7 @@ export type AskTakeBackOutcome =
   | Readonly<{ kind: 'undo-keep'; name: string; showUndoHistory: boolean; keepOpen: string | null; /** Named beside it, and never on the photo. */ missing?: readonly string[] }>
   | Readonly<{ kind: 'history-undo'; reply: string; showUndoHistory: boolean }>
   | Readonly<{ kind: 'hydrating-undo'; command: Command; name: string; showUndoHistory: boolean; keepOpen: string | null; settled: Promise<ExpectedCommandUndoSettledOutcome> }>
+  | Readonly<{ kind: 'go-back'; reply: string; goBack: NonNullable<AskMessage['goBack']>; /** Nobody else's step lies above it, so it goes at once. */ atOnce: boolean }>
   | Readonly<{ kind: 'halve-effect'; reply: string }>
   | Readonly<{ kind: 'plain-reply'; reply: string }>;
 
@@ -61,7 +65,7 @@ export function isOnDeviceFollowUp(
   hasOpenDraft: boolean,
   openDraftPendingSteps: readonly string[],
 ): boolean {
-  if (isOnDeviceFollowUpSentence(text)) return true;
+  if (isOnDeviceFollowUpSentence(text) || findAskedStep(text) !== null) return true;
   const pressed = lastCommand();
   if (pressed && sayFollowUpInFull(text, pressed.words) !== null) return true;
   if (hasOpenDraft && openDraftPendingSteps.length > 0) {
@@ -139,6 +143,32 @@ function findStrengthTargetForCommand(
   return null;
 }
 
+/** A step named by its words or its name, with others above it (or a draft): Ask says what goes along and waits for the press. */
+function runNamedTakeBack(input: AskTakeBackInput, asked: ReturnType<typeof findAskedStep>): AskTakeBackOutcome | null {
+  const named = readNamedTakeBack(input.text);
+  // The draft on the photo is what was named: it goes as "undo that" would take it.
+  if (named && input.hasOpenDraft && findNamedStep(named, [{ label: '', words: input.openDraftPendingSteps }]) === 0) {
+    return input.openDraftPendingSteps.length === 1 ? { kind: 'drop-draft', reply: ASK_TAKE_BACK_COPY.droppedDraft } : null;
+  }
+  const top = asked?.all[0];
+  if (!asked || !top || openTextEditRefusesUndo()) return null;
+  const labels = asked.all.map(step => step.label), others = [...(input.hasOpenDraft ? [NAMED_TAKE_BACK_COPY.theDraft] : []), ...asked.others.map(step => step.label)];
+  return { kind: 'go-back', atOnce: others.length === 0, goBack: { to: new WeakRef(asked.from), top: new WeakRef(top), labels },
+    reply: others.length === 0 ? NAMED_TAKE_BACK_COPY.tookBack(labels) : NAMED_TAKE_BACK_COPY.alsoTakesBack(asked.named, others) };
+}
+
+/** Takes back every step down to `goBack.to`, as History does when an earlier step is clicked. `settled` hears once whether it came about. */
+export function goBackInHistory(goBack: NonNullable<AskMessage['goBack']>, settled: (done: boolean) => void): void {
+  const store = useEditorStore.getState(), { undoStack } = store.history, to = goBack.to.deref(), at = to ? undoStack.indexOf(to) : -1;
+  if (!to || at < 0 || undoStack.at(-1) !== goBack.top.deref() || openTextEditRefusesUndo()) { settled(false); return; }
+  const finish = () => {
+    const isDone = !useEditorStore.getState().history.undoStack.includes(to);
+    if (isDone) recordAskHistoryFollowUpCommand(to);
+    settled(isDone);
+  };
+  try { if (store.jumpToHistory(at - 1, finish) === 'ran') finish(); } catch { settled(false); }
+}
+
 const tookBackReply = (name: string, keepOpen: string | null): string =>
   ASK_TAKE_BACK_COPY.withOpen(ASK_TAKE_BACK_COPY.tookBack(name), keepOpen);
 
@@ -148,11 +178,13 @@ const tookBackReply = (name: string, keepOpen: string | null): string =>
  * the open draft or editor History. Returns null when the coordinator or tool offer should handle the turn instead.
  */
 export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcome | null {
-  const follow = readTakeBackFollowUp(input.text);
+  const asked = findAskedStep(input.text), named = readTakeBackFollowUp(input.text) === null ? asked : null;
+  const follow = readTakeBackFollowUp(input.text) ?? (named?.all.length === 1 && !input.hasOpenDraft ? { kind: 'take-back' as const, keepOpen: null } : null);
   if (!follow) {
     const missing = input.newestKeep && input.keptUndoAvailable && !input.hasOpenDraft && !openTextEditRefusesUndo() ? namesMissingFromUndoneKeepV1(input.text, input.newestKeep) : null;
     const steps = useEditorStore.getState().history.undoStack;
-    return missing && steps.length > 0 ? { kind: 'undo-keep', name: takeBackStepName(steps.at(-1)!.label), showUndoHistory: steps.length > 1, keepOpen: null, missing } : null;
+    if (missing && steps.length > 0) return { kind: 'undo-keep', name: takeBackStepName(steps.at(-1)!.label), showUndoHistory: steps.length > 1, keepOpen: null, missing };
+    return runNamedTakeBack(input, named);
   }
 
   const store = useEditorStore.getState();
@@ -211,10 +243,10 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
   }
 
   // Reloaded tab with an earlier visit's Keep: let takeOffEarlierKeep handle pure take-back.
-  if (input.hasEarlierKeep && follow.keepOpen === null) return null;
+  if (!named && input.hasEarlierKeep && follow.keepOpen === null) return null;
 
   if (undoStack.length > 0) {
-    if ((input.hasBuriedAskKeep || (!input.keptUndoAvailable && hasEngineKeepCommand(undoStack))) && !pressedCommandMovedLast()) return null;
+    if (!named && (input.hasBuriedAskKeep || (!input.keptUndoAvailable && hasEngineKeepCommand(undoStack))) && !pressedCommandMovedLast()) return null;
     if (openTextEditRefusesUndo()) {
       return { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.withOpen(ASK_TAKE_BACK_COPY.nothingToTakeBack, follow.keepOpen) };
     }
@@ -245,7 +277,7 @@ export function tryAskTakeBackTurn<TPayload>(
     onKeepUndone: (command: Command | null, documentId: string | null) => void;
     setFailure: (message: string | null) => void;
     recordTurn: (preserveDiscarded?: boolean) => void;
-    attachReply: (reply: string, showUndoHistory: boolean, state: AskTakeBackState) => void;
+    attachReply: (reply: string, showUndoHistory: boolean, state: AskTakeBackState, goBack?: AskMessage['goBack']) => void;
   }>,
 ): boolean {
   const outcome = runAskTakeBackAction(input);
@@ -280,6 +312,11 @@ export function tryAskTakeBackTurn<TPayload>(
     return true;
   }
   hooks.recordTurn();
+  if (outcome.kind === 'go-back') {
+    if (!outcome.atOnce) { hooks.attachReply(outcome.reply, false, 'no-change', outcome.goBack); return true; }
+    goBackInHistory(outcome.goBack, done => { if (hooks.isMounted()) hooks.attachReply(done ? outcome.reply : ASK_TAKE_BACK_COPY.undoFailed, done, done ? 'changed' : 'no-change'); });
+    return true;
+  }
   if (outcome.kind === 'hydrating-undo') {
     void outcome.settled.then(
       settled => {

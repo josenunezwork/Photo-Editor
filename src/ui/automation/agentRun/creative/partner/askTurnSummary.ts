@@ -1,5 +1,7 @@
 import type { AskMessage } from './askPresentationTypes';
-import { askTurnFate, type AskKeepStanding, type AskTurnFate } from './askTurnFate';
+import type { AskTurnSteps } from '@/lib/command/commandFollowUp';
+import { takeBackStepName } from '@/lib/command/steps/takeBackFollowUp';
+import { askTurnFate, askTurnKey, type AskKeepStanding, type AskTurnFate } from './askTurnFate';
 import { ASK_STEP_COPY } from './askStepCopy';
 
 /** A turn as the thread reads it: the session's own message, whose `via`, `label` and `replaced` it draws. */
@@ -50,13 +52,14 @@ const GLYPH: Readonly<Record<AskStepTone, AskTurnFate>> = {
   kept: 'kept', draft: 'draft', 'not-kept': 'discarded', replaced: 'discarded', undone: 'undone', 'no-change': 'said', earlier: 'said', note: 'said',
 };
 
-function toneOf(message: AskTurnMessage, keeps: AskKeepStanding): AskStepTone {
+function toneOf(message: AskTurnMessage, keeps: AskKeepStanding, steps: AskTurnSteps | undefined): AskStepTone {
   if (message.role !== 'user') return 'note';
+  if (steps && steps.standing.length > 0 && !message.unkept) return 'kept';
   if (message.discarded) return 'not-kept';
   if (message.replaced) return 'replaced';
   const fate = askTurnFate(message, keeps);
   if (fate === 'kept' || fate === 'draft' || fate === 'undone') return fate;
-  if (message.restored) return 'earlier';
+  if (message.restored || steps?.unknown) return 'earlier';
   // A drafted turn whose Keep History no longer holds, a turn read back from storage (only its words were stored),
   // a completed take-back / tone-down, and a turn about other photos: none of these left "no change".
   if (message.takeBack === 'changed' || message.takeBack === 'dropped-draft') return 'earlier';
@@ -65,12 +68,23 @@ function toneOf(message: AskTurnMessage, keeps: AskKeepStanding): AskStepTone {
   return 'no-change';
 }
 
+/** A turn a button, a window or a click has worked on: it reads as History names its steps, beside what a draft of it kept. */
+function madeSummary(message: AskTurnMessage, tone: AskStepTone, steps: AskTurnSteps, made: readonly string[], keeps: AskKeepStanding): AskStepSummary {
+  const drafted = message.replyDrafted === true, keepStands = drafted && keeps.standing.has(askTurnKey(message));
+  const names = [...(drafted && (tone === 'undone' || keepStands) ? [formatAskDraftName(message.reply) ?? ''] : []), ...made.map(takeBackStepName)];
+  const done = steps.done + (keepStands ? 1 : 0), wishes = steps.wishes + (drafted ? 1 : 0);
+  return { id: message.id, tone, primary: [...new Set(names)].filter(Boolean).join(', ') || askTurnWords(message),
+    meta: tone === 'undone' ? ASK_STEP_COPY.state.undone : done < wishes ? ASK_STEP_COPY.partlyDone(done, wishes) : ASK_STEP_COPY.done, muted: false, glyph: GLYPH[tone], message };
+}
+
 /**
  * One settled turn as one row. The row's state comes from the turn's own fate (its flags and History), never from
  * where it sits in the thread.
  */
 export function askTurnSummary(message: AskTurnMessage, keeps: AskKeepStanding): AskStepSummary {
-  const tone = toneOf(message, keeps);
+  const steps = keeps.steps?.get(askTurnKey(message)), tone = toneOf(message, keeps, steps);
+  const made = tone === 'kept' ? steps?.standing : tone === 'undone' ? steps?.undone : undefined;
+  if (made && made.length > 0) return madeSummary(message, tone, steps!, made, keeps);
   // An earlier session's row reads as the person's own words: they are what can be asked again.
   const named = !message.restored && (tone === 'kept' || tone === 'draft' || tone === 'undone' || (tone === 'earlier' && (message.replyDrafted === true || message.takeBack === 'changed' || message.takeBack === 'dropped-draft')));
   const primary = (named ? formatAskDraftName(message.reply) : null) ?? askTurnWords(message);

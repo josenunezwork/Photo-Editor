@@ -27,7 +27,7 @@ export function retainAskReply(
   messages: readonly AskMessage[],
   reply: string,
   drafted: boolean,
-  meta?: Readonly<{ showUndoHistory?: boolean; takeBack?: 'changed' | 'dropped-draft' | 'no-change' }>,
+  meta?: Readonly<{ showUndoHistory?: boolean; takeBack?: 'changed' | 'dropped-draft' | 'no-change'; goBack?: AskMessage['goBack'] }>,
 ): readonly AskMessage[] {
   const latest = messages.map(message => message.role).lastIndexOf('user');
   if (latest < 0 || messages[latest]!.discarded || messages[latest]!.reply !== undefined) return messages;
@@ -38,6 +38,7 @@ export function retainAskReply(
     unkept: drafted,
     ...(meta?.showUndoHistory ? { showUndoHistory: true } : {}),
     ...(meta?.takeBack ? { takeBack: meta.takeBack } : {}),
+    ...(meta?.goBack ? { goBack: meta.goBack } : {}),
   } : message);
 }
 

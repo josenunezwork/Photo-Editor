@@ -1,3 +1,4 @@
+import type { AskTurnSteps } from '@/lib/command/commandFollowUp';
 import type { AskMessage } from './askPresentationTypes';
 
 export type AskTurnFate = 'kept' | 'undone' | 'draft' | 'discarded' | 'said';
@@ -23,6 +24,8 @@ export interface AskKeepStanding {
   readonly dropped?: ReadonlySet<string>;
   /** Which Keep settled each turn (its place in History), so two turns can be told apart as one Keep or two. */
   readonly keepOf?: ReadonlyMap<string, number>;
+  /** What the buttons, windows and clicks under each turn made, which no Keep of Ask's settled. */
+  readonly steps?: ReadonlyMap<string, AskTurnSteps>;
 }
 
 /** Where each turn's Keep was last seen, so a Keep that leaves Redo reads as gone rather than unknown. */
@@ -62,12 +65,16 @@ export function askKeepDropped(message: Pick<AskMessage, 'id' | 'text'>, keeps: 
  * A Keep undone without its draft coming back leaves the turn's flags as kept, so a kept turn is checked against
  * History too: it reads `kept` only while its Keep stands, `undone` while that Keep waits in Redo, and `said`
  * when History no longer holds it, because then whether it stands cannot be known.
+ *
+ * A wish can also be done by a button, a window or a click under it. Those steps are read as Keeps are.
  */
 export function askTurnFate(message: Pick<AskMessage, 'id' | 'text' | 'reply' | 'replyDrafted' | 'discarded' | 'unkept' | 'restored'>, keeps: AskKeepStanding): AskTurnFate | null {
+  const key = askTurnKey(message), steps = keeps.steps?.get(key);
+  if (message.unkept && !message.discarded && message.reply) return 'draft';
+  if (steps && steps.standing.length > 0) return 'kept';
   if (message.discarded) return 'discarded';
+  if (steps && steps.undone.length > 0 && !keeps.standing.has(key)) return 'undone';
   if (!message.reply) return null;
-  if (message.unkept) return 'draft';
-  const key = askTurnKey(message);
   // Its Keep left with an earlier session's History; `withAskRestoredKeeps` lists it only while the photo carries it.
   if (message.restored) return keeps.standing.has(key) ? 'kept' : 'said';
   if (message.replyDrafted !== true) return 'said';
