@@ -1,5 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
@@ -309,6 +309,19 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     expect(restored.document.selection?.bounds).toEqual(document.selection.bounds);
     expect(restored.document.selection?.data[side + 1]).toBe(1);
   }, 60_000);
+
+  it('packs the same photo into the same bytes at another time, when asked to', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 0, 1), toFake: ['Date'] });
+    try {
+      const snapshot = twoLayerSnapshot();
+      const pack = (sameBytesEachTime: boolean) => snapshotToSyncArchive(snapshot, { encodePixels: fakeEncode, sameBytesEachTime });
+      const [first, dated] = [await pack(true), await pack(false)];
+      vi.setSystemTime(new Date(2026, 5, 1));
+      expect(await pack(true)).toEqual(first);
+      expect(await pack(false)).not.toEqual(dated);
+      await expect(syncArchiveToSnapshot(first, { decodePng: fakeDecode })).resolves.toMatchObject({ layerPixels: expect.any(Map) });
+    } finally { vi.useRealTimers(); }
+  });
 
   it('backs up the 16 bits and named selections of a photo, and leaves them out before it refuses the photo', async () => {
     const { packDeepHalfPixelsAsRgba8, unpackDeepHalfPixelsFromRgba8 } = await import('./deepHalfPixelPack');

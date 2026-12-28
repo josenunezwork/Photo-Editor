@@ -1,11 +1,14 @@
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
+import { writeRecoveryCopies, writeRecoveryCopiesWithin } from '@/lib/platform/recoveryCheckpointPort';
+import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import { releaseAskDocumentForPaging } from '@/lib/shell/askDocumentPaging';
 import type { Compositor } from '@/engine/Compositor';
 import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, layerTextureBytes, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
 import { estimateRetainedMemory, type HistoryState } from '@/state/history';
 import { pixelBoundsAreKept } from '@/ui/canvas/keptPixelBounds';
+import { copyHoldsPhoto } from '@/ui/canvas/recoveryCheckpointWriter';
 import {
   forgetHeldHistory, heldHistoryFits, historyCopiesNotice, historyCopyHeld, historyCopyLoaded, historyCopyMayWait, historyCopyWritten, retryHeldHistory, spillHistorySteps,
 } from './documentHistoryCopies';
@@ -191,6 +194,8 @@ export function canKeepLeavingPhotoLoaded(
 /**
  * The photos that stay loaded when `leaving` makes room for `arriving`, by document id: the one being left, and those left
  * before it while all of them fit. Writing them away waits until the person rests, so a change of photos waits for none of it.
+ * One photo of many layers may pass the limit alone, and is in memory either way: beside the largest there is room for half
+ * the limit, so that nobody waits for all its layers to be written before a small photo shows.
  */
 export function photosLeftLoaded(
   renderer: Compositor,
@@ -200,17 +205,39 @@ export function photosLeftLoaded(
 ): ReadonlySet<string> {
   const stay = new Set<string>();
   if (!leaving.session?.document || !arriving.session || (failedPages.get(renderer)?.size ?? 0) > 0) return stay;
-  let bytes = estimateDocumentSessionBytes(leaving.session) + estimateDocumentSessionBytes(arriving.session);
-  if (bytes > MAX_DOCUMENT_TABS_SESSION_BYTES) return stay;
-  stay.add(leaving.session.document.id);
-  for (const tab of tabs) {
+  const pair = [estimateDocumentSessionBytes(leaving.session), estimateDocumentSessionBytes(arriving.session)] as const;
+  // The largest first: it is the one whose writing would be felt.
+  const others = tabs.flatMap(tab => {
     const document = tab.session?.document;
-    if (!document || tab.id === leaving.id || tab.id === arriving.id || !hasUnpagedLayer(renderer, document)) continue;
-    bytes += residentTabBytes(renderer, tab);
-    if (bytes > MAX_DOCUMENT_TABS_SESSION_BYTES) break;
-    stay.add(document.id);
+    return document && tab.id !== leaving.id && tab.id !== arriving.id && hasUnpagedLayer(renderer, document)
+      ? [{ id: document.id, bytes: residentTabBytes(renderer, tab) }] : [];
+  }).sort((a, b) => b.bytes - a.bytes);
+  const limit = Math.max(MAX_DOCUMENT_TABS_SESSION_BYTES, Math.max(...pair, others[0]?.bytes ?? 0) + MAX_DOCUMENT_TABS_SESSION_BYTES / 2);
+  let bytes = pair[0] + pair[1];
+  if (bytes > limit) return stay;
+  stay.add(leaving.session.document.id);
+  for (const other of others) {
+    bytes += other.bytes;
+    if (bytes > limit) break;
+    stay.add(other.id);
   }
   return stay;
+}
+
+/** Its latest change is in no recovery copy yet, so a page that ends now would lose it. */
+const awaitsRecoveryCopy = ({ id, session }: DocumentTabSession): boolean => !!session?.document
+  && (session.dirty || recoveryCopyIsHeld(id)) && !copyHoldsPhoto(id, session.document);
+
+/** The photos a person has left that are still loaded and have no copy of their latest change: background work leaves them where they are. */
+export function photosAwaitingCopy(renderer: Compositor, tabs: readonly DocumentTabSession[]): readonly string[] {
+  const openId = useEditorStore.getState().document?.id;
+  return tabs.flatMap(tab => tab.session?.document && tab.session.document.id !== openId && hasUnpagedLayer(renderer, tab.session.document) && awaitsRecoveryCopy(tab) ? [tab.id] : []);
+}
+
+/** For work that needs the memory now. Not inside a resource visit: a copy takes one of its own. */
+export async function copyPhotosLeftLoaded(renderer: Compositor, tabs: readonly DocumentTabSession[]): Promise<void> {
+  const waiting = photosAwaitingCopy(renderer, tabs);
+  if (waiting.length > 0) await writeRecoveryCopies(waiting);
 }
 
 /** True when any inactive photo still holds unpaged pixels, owned resources, spillable History, or a failed page. */
@@ -326,6 +353,7 @@ export function armDeferredPagingSlot(slot: DeferredPagingSlot, ports: DeferredP
       if (slot.mounted && renderer && hasUnpagedInactiveTab(renderer, ports.tabs())) armDeferredPagingSlot(slot, ports);
     },
   };
+  const copyIsMissing = () => { const renderer = ports.compositor(); return renderer !== null && photosAwaitingCopy(renderer, ports.tabs()).length > 0; };
   const handle = scheduleDeferredPaging(async () => {
     if (slot.active === entry) slot.active = null;
     const renderer = ports.compositor();
@@ -333,7 +361,7 @@ export function armDeferredPagingSlot(slot: DeferredPagingSlot, ports: DeferredP
     const tabs = ports.tabs();
     if (hasUnpagedInactiveTab(renderer, tabs)) await ports.preparePaging();
     else if (tabs.some(tab => tab.memoryBytes !== residentTabBytes(renderer, tab))) await ports.refreshBytes();
-  }, () => ports.isEditActive() || ports.isTabBusy() || ports.hasDeferredWork()
+  }, () => ports.isEditActive() || ports.isTabBusy() || ports.hasDeferredWork() || copyIsMissing()
     || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft()
     || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()));
   entry.cancel = handle.cancel;
@@ -350,6 +378,7 @@ export async function pageOtherTabsForVisit(
   cancelDeferred: () => void,
   refreshPagedTabBytes: () => Promise<void>,
 ): Promise<void> {
+  if (!resourceVisitOwned) await copyPhotosLeftLoaded(renderer, tabs());
   const release = resourceVisitOwned ? undefined : await acquireDocumentResourceVisit(renderer);
   try {
     if (!resourceVisitOwned && (isTransitionActive() || useEditorStore.getState().automationDocumentIsolationActive)) {
@@ -440,12 +469,14 @@ export async function loadDocumentAhead(renderer: Compositor, document: Document
 /**
  * Pages out every photo but the open one and those in `keep` (document ids), History steps included. One that cannot be written stays loaded and is tried
  * again at the next visit. The caller owns the resource visit. `goesOn` is for work nobody waits for: once it is false the
- * rest stays loaded.
+ * rest stays loaded, and so does a photo without a recovery copy: writing its layers away first would hold up the copy, and
+ * the page store does not outlive the page. A change of photos leaves `goesOn` out, because a person waits for the memory.
  */
 export async function pageOtherDocuments(renderer: Compositor, tabs: readonly DocumentTabSession[], keep?: ReadonlySet<string>, goesOn?: () => boolean): Promise<void> {
-  for (const { session } of tabs) {
-    const document = session?.document;
+  for (const tab of tabs) {
+    const { session } = tab, document = session?.document;
     if (goesOn?.() === false) return;
+    if (goesOn && awaitsRecoveryCopy(tab)) continue;
     if (!document || keep?.has(document.id) || useEditorStore.getState().document?.id === document.id) continue;
     try {
       await spillHistorySteps(renderer, document.id, session.history);
@@ -453,6 +484,28 @@ export async function pageOtherDocuments(renderer: Compositor, tabs: readonly Do
     } catch { /* Failed scratch writes retain their textures; the next resource visit retries them. */ }
   }
 }
+
+/** The longest a person waits for recovery copies when the graphics card refused the photo they asked for. */
+const COPIES_BEFORE_ARRIVAL_MS = 1000;
+
+/**
+ * What `loadPhotoAskedForLast` gives back while a photo is on its way: one read for nothing, or all those left earlier. Those
+ * are copied first, because beside the arriving photo there may be no room to load them again for it. `holdVisit` lets go of
+ * the resource visit held so far and holds the one given: a copy needs a visit of its own.
+ */
+export const pageOutForArrival = (renderer: Compositor | null, tabs: () => readonly DocumentTabSession[], holdVisit: (next?: () => void) => void) => ({
+  unload: async (document: Document): Promise<void> => { if (renderer) await pageInactiveDocument(renderer, document); },
+  writeLeftEarlier: async (): Promise<void> => {
+    if (!renderer) return;
+    const waiting = photosAwaitingCopy(renderer, tabs());
+    if (waiting.length > 0) {
+      holdVisit();
+      await writeRecoveryCopiesWithin(waiting, COPIES_BEFORE_ARRIVAL_MS);
+      holdVisit(await acquireDocumentResourceVisit(renderer));
+    }
+    await pageOtherDocuments(renderer, tabs());
+  },
+});
 
 /** Only the fenced document transition may page the still-published source. */
 export async function pageTransitionDocument(renderer: Compositor, document: Document, history: HistoryState, ownsTransition: () => boolean): Promise<void> {

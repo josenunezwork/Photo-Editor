@@ -1,6 +1,7 @@
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import type { DocumentTabTransitionOutcome, DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { clearHubOpenTransitionFrame, setHubOpenTransitionFrame } from '@/lib/shell/hubOpenTransition';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -34,29 +35,50 @@ export function showPhotosOnTheirWay(openTabId: string, readTab: ReadTab): () =>
  * they came back to it. Every wait may end with another photo asked for, so each is followed by the question; the caller
  * publishes without a further wait.
  */
-export async function loadPhotoAskedForLast({ leaving, readTab, tabInFrontNow, writeLeaving, load, unload }: Readonly<{
+export async function loadPhotoAskedForLast({ leaving, readTab, tabInFrontNow, mayStayLoaded, writeLeaving, writeLeftEarlier, load, unload }: Readonly<{
   leaving: DocumentTabSession;
   readTab: ReadTab;
   tabInFrontNow: () => string;
-  writeLeaving: (arriving: DocumentTabSession) => Promise<void>;
+  /** Whether the photo being left may stay in memory beside this one. */
+  mayStayLoaded: (arriving: DocumentTabSession) => boolean;
+  writeLeaving: (stayLoaded: boolean) => Promise<void>;
+  /** Writes away the photos left before this one. Only after a refusal: otherwise nobody waits for it. */
+  writeLeftEarlier: () => Promise<void>;
   load: (document: EditorDocument) => Promise<void>;
   unload: (document: EditorDocument) => Promise<unknown>;
 }>): Promise<DocumentTabSession> {
   let leftWritten = false;
+  let stayedLoaded = false;
+  let madeRoom = false;
   for (;;) {
     const front = tabInFrontNow();
     const tab = readTab(front);
     if (!tab) throw new Error('The photo asked for is no longer open.');
-    if (front !== leaving.id && !leftWritten) {
-      await writeLeaving(tab);
+    const mayStay = front !== leaving.id && mayStayLoaded(tab);
+    // Asked again for each photo: what fits beside a small one may not fit beside the next.
+    if (front !== leaving.id && (!leftWritten || (stayedLoaded && !mayStay))) {
+      stayedLoaded = mayStay;
+      await writeLeaving(mayStay);
       leftWritten = true;
       continue;
     }
     const arriving = front === leaving.id ? (leftWritten ? leaving.session?.document : null) : tab.session?.document;
     // A photo nobody waits for any more may also fail to load.
-    if (arriving) try { await load(arriving); } catch (error) { if (tabInFrontNow() === front) throw error; }
+    if (arriving) try { await load(arriving); } catch (error) {
+      if (tabInFrontNow() === front) {
+        if (madeRoom || !(error instanceof TextureRefusedError)) throw error;
+        // The graphics card has no room for all of them, so every photo but the one asked for goes first after all.
+        madeRoom = true;
+        if (stayedLoaded && front !== leaving.id) {
+          stayedLoaded = false;
+          await writeLeaving(false);
+        }
+        await writeLeftEarlier();
+        continue;
+      }
+    }
     if (tabInFrontNow() === front) return tab;
-    if (front === leaving.id) leftWritten = false;
+    if (front === leaving.id) leftWritten = madeRoom = false;
     // Read for nothing: its pixels go back before another photo's come in.
     else if (arriving) try { await unload(arriving); } catch { /* The next visit tries again. */ }
   }

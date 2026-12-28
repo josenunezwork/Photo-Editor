@@ -2,7 +2,7 @@
 
 How to use Creative Gates. New here? Read the first page and try it on a photo of your own; the rest is for looking things up.
 
-In the app, `⌘K` finds every command by name, and `?` shows all keys.
+In the app, `⌘K` finds every command by name, and `?` shows all keys. **Help ▸ Manual** shows these pages in the app, without their pictures.
 
 ## Start here
 

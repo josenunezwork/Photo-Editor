@@ -8,6 +8,7 @@ import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProj
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
 import { HubStorageButton } from './HubStorageButton';
+import { BRING_BACK_COMMAND, showSafetyCopies } from '@/lib/shell/safetyCopiesOpen';
 import { GHOST, ICON_GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -394,6 +395,7 @@ function dataTransferHasFiles(event: DragEvent<HTMLElement>): boolean {
  * boundary so opening the Projects browser does not fetch detail-only work.
  */
 const ClosedProjects = retryableSurface(async () => ({ default: (await import('@/ui/projects/unreadable-photos/ClosedProjects')).ClosedProjects }), CLOSED_PROJECTS_COPY.title, 'inline');
+const SafetyCopies = retryableSurface(async () => ({ default: (await import('@/ui/projects/safety-copies-lazy/SafetyCopies')).SafetyCopies }), 'Safety Copies', 'inline');
 const ProjectDetailLazy = retryableSurface(async () =>
   ({ default: (await import('@/ui/projects/ProjectDetail')).ProjectDetail }),
   'Project Details', 'inline');
@@ -1624,6 +1626,7 @@ export function ProjectsSection() {
       <ProjectDeletionNotice floating />
       {!selectedProject ? selecting && home && lifecycleView === 'active' ? <home.ProjectSelectBar actions={actions} isBusy={id => ingestOwnersRef.current.has(id)}
         onDone={stopSelecting} onSelected={setSelecting} selected={selecting} shownIds={visibleProjects.map(project => project.id)} /> : pageHeader : null}
+      {!selectedProject && hydrationStatus === 'ready' ? <Suspense fallback={null}><SafetyCopies /></Suspense> : null}
       {!selectedProject ? importNotices : null}
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={`${reviewedImportResult.id}-${importResultReview.mode ?? 'result'}`}
         result={reviewedImportResult} reports={shownImportResults} review={importResultReview}
@@ -1795,6 +1798,7 @@ export function ProjectsSection() {
                     </button>
                   ) : null}
                   <HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />
+                  {hasDirectoryPicker ? <button className={GHOST} onClick={() => showSafetyCopies('bring-back')} type="button">{BRING_BACK_COMMAND}</button> : null}
                 </>}
                 spot="projectFolder"
                 primary={hasDirectoryPicker

@@ -87,6 +87,8 @@ export interface SnapshotToSyncArchiveOptions {
    * cloud-only and must never gate a local export.
    */
   maxObjectBytes?: number;
+  /** See `createGimpshopArchive`. */
+  sameBytesEachTime?: boolean;
 }
 
 /** Decode seam (defaults to {@link decodePngToPixels}). */
@@ -154,6 +156,7 @@ export async function snapshotToSyncArchive(
       },
       compositePixels: toReadbackPixels(composite),
       ...(options.encodePixels ? { encodePixels: options.encodePixels } : {}),
+      ...(options.sameBytesEachTime ? { sameBytesEachTime: true } : {}),
     }));
 
   const maxObjectBytes = options.maxObjectBytes ?? MAX_SYNC_OBJECT_BYTES;

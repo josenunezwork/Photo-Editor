@@ -18,7 +18,7 @@ export function judgePort(): number {
 export async function startJudge() {
   process.env.VITE_AGENTIC_BUILD = 'true';
   const port = judgePort(), origin = `http://127.0.0.1:${port}`;
-  const server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true, hmr: false }, logLevel: 'warn' });
+  const server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true, hmr: false, watch: null }, logLevel: 'warn' });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     await server.listen();

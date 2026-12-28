@@ -141,12 +141,16 @@ const BASE_RECIPE: DestinationRecipe = Object.freeze({
   nameTemplate: '{title}', maxFileKb: null,
 });
 
-export type DestinationStarterId = 'shop' | 'marketplace' | 'social-tall' | 'social-square' | 'email' | 'full';
+export type DestinationStarterId = 'shop' | 'marketplace' | 'etsy' | 'social-tall' | 'social-square' | 'email' | 'full';
 
-/** Starting points named for what they are for. None states a site's rules; every value can be edited. */
+/**
+ * Starting points named for what they are for. None states a site's rules; every value can be edited. Etsy's shape (4:3,
+ * shortest side a little over 2000 px) is general knowledge and was not checked against Etsy's help; its card says so.
+ */
 export const DESTINATION_STARTERS: Readonly<Record<DestinationStarterId, DestinationRecipe>> = Object.freeze({
   shop: Object.freeze({ ...BASE_RECIPE, shape: 'canvas', width: 2048, height: 2048, nameTemplate: '{sku}-{position}' }),
   marketplace: Object.freeze({ ...BASE_RECIPE, shape: 'canvas', width: 2000, height: 2000, quality: 90, nameTemplate: '{sku}-{position}' }),
+  etsy: Object.freeze({ ...BASE_RECIPE, shape: 'canvas', width: 2700, height: 2025, nameTemplate: '{sku}-{position}' }),
   'social-tall': Object.freeze({ ...BASE_RECIPE, shape: 'canvas', width: 1080, height: 1350 }),
   'social-square': Object.freeze({ ...BASE_RECIPE, shape: 'canvas', width: 1080, height: 1080 }),
   email: Object.freeze({ ...BASE_RECIPE, longEdge: 1200, quality: 80, maxFileKb: 500 }),

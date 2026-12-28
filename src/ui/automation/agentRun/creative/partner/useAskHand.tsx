@@ -153,6 +153,15 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     event.preventDefault();
     event.stopPropagation();
   };
+  // The search asked for a settled draft first: once this photo's draft is kept or discarded, it goes on.
+  const waitsOn = useRef<AskHandBinding['photo'] | null>(null), draftOpen = host.draftOpen(), asksForDraft = found.note === ASK_NUMBERS_COPY.draftFirst;
+  useEffect(() => {
+    if (!asksForDraft || !session) { waitsOn.current = null; return; }
+    if (draftOpen) { waitsOn.current = photo; return; }
+    const goesOn = waitsOn.current === photo && found.turn?.id === latest?.id && !changed;
+    if (!changed) waitsOn.current = null;
+    if (goesOn) numbers.retry();
+  }, [asksForDraft, changed, draftOpen, found.turn, latest?.id, numbers, photo, session]);
   const pointing = !mine && found.turn !== null && found.turn.id === latest?.id && found.turn.words === latest.text, looking = pointing && found.show === 'looking';
   const reply: ReactNode = pointing && !looking ? <Suspense fallback={null}><AskNumbersTurn numbers={numbers} view={found} onModel={provider ? () => { numbers.close(); hand.start(found.turn!.words, provider); } : undefined} /></Suspense> : mine && !working && (view.show !== 'ended' && view.show !== 'away' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} waits={host.draftOpen()} /></Suspense> : null;
   return {

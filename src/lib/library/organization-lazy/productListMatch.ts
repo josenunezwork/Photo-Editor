@@ -53,6 +53,7 @@ const IMAGE_HEADERS = new Set([
   'image src',
   'image',
   'image url',
+  'product image url',
   'image file',
   'image filename',
   'filename',

@@ -254,18 +254,13 @@ describe('the startup recovery notice on the Hub', () => {
     expect(shown.onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('the close button names what Not Now does in a tooltip, and the single-copy line says what Restore does', async () => {
+  it('the close button names what Not Now does in a tooltip, and the line says plainly that Undo does not come back', async () => {
     render(hub(notice({ message: RECOVERY_STARTUP_NOTICE_COPY.single('Tote bag', '5 min ago') })));
     const dismiss = screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.dismiss });
     expect(dismiss.getAttribute('title')).toBeNull();
-    // The sentence left the banner and is Restore's tooltip; the full message stays in the line's title.
     const bannerText = screen.getAllByRole('status').map((node) => node.textContent).join(' ');
     expect(bannerText).toContain('Unsaved work on “Tote bag” from 5 min ago.');
-    expect(bannerText).not.toContain('Restore opens it');
-    expect(screen.getAllByRole('status')[0]!.getAttribute('title')).toContain('undo history starts empty');
-    expect(RECOVERY_STARTUP_NOTICE_COPY.restoreHint).toBe('Opens it in the editor. Undo history starts empty.');
-    act(() => { screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.restore }).focus(); });
-    expect((await screen.findAllByText(RECOVERY_STARTUP_NOTICE_COPY.restoreHint)).length).toBeGreaterThan(0);
+    expect(bannerText).toContain('not its Undo steps');
     expect(RECOVERY_STARTUP_NOTICE_COPY.dismissHint)
       .toBe('Not now. Nothing is deleted: recovery copies stay on this device under File → Review Recovery Copies…');
     act(() => { dismiss.focus(); });

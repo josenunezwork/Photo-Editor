@@ -2064,7 +2064,8 @@ function parseClauseAnywhere(wording: string, request: ProgramInput, singleClaus
   if (complaint && (!adjective || increase || decrease || down || reading.numbers.length > 0)) return targetFailure('needs-clarification');
   const direction = complaint ? -implied : adjective ? implied * (decrease ? -1 : 1)
     : decrease || down ? -1 : increase ? 1 : implied;
-  const steps = spec.steps;
+  // Beside sharper, "cleaner" is about the lines: the shadows it lifts on its own stay as they are.
+  const steps = spec === CREATIVE_ASSIGNMENT_STEPS_V1.cleaner && /\b(?:sharp|crisp)/iu.test(request.text) ? spec.steps.filter(([kind]) => kind !== K_SH) : spec.steps;
   const values = new Map<OperationKind, Values>();
   for (const [kind] of steps) {
     const existing = valuesOf(findOperation(request.program, kind, targetScope));

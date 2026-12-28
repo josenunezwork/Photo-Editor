@@ -124,6 +124,8 @@ export interface DocumentIOPorts {
   /** Without it a file that is already open opens again in a tab of its own. */
   readonly closeDocumentTab?: (tabId: string) => Promise<void>;
   readonly switchDocumentTab?: (tabId: string) => Promise<void>;
+  /** Writes away the photos that were left loaded, for work that needs their memory now. */
+  readonly prepareAskSetPaging?: () => Promise<void>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
     liveDocument: EditorDocument | null,

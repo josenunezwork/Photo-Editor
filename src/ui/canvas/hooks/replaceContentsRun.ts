@@ -2,7 +2,7 @@ import { type Compositor } from '@/engine/Compositor';
 import { graphicsMemoryJustRefused, TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { fittedStepLabels, fittedTakenOffText, withoutFittedSteps } from '@/lib/effect/fittedSteps';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { estimateDocumentRetainedBytes, documentTabsMemoryBytes } from '@/lib/document/documentTabs';
+import { estimateDocumentRetainedBytes, documentTabsMemoryBytes, MAX_DOCUMENT_TABS_SESSION_BYTES } from '@/lib/document/documentTabs';
 import { applyHomography, homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { coveringPlacement, photoFrameBox, photoFrameHolding } from '@/lib/layer/photoFrame';
@@ -23,6 +23,7 @@ import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy
 import { type MutableRefObject } from 'react';
 
 export interface ReplaceContentsRun {
+  readonly writeOthersAway: (() => Promise<void>) | undefined;
   readonly file: File;
   readonly assertOwner: (checkSource?: boolean) => void;
   readonly target: Layer;
@@ -78,9 +79,12 @@ function replacedPicturePlace(target: Layer, before: Size, next: Size, canvas: E
 
 /** Replaces the layer once its new source has been measured; every step re-asserts the caller's owner check. */
 export async function executeReplaceContents({
-  file, openImageFile, assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast, again,
+  file, openImageFile, writeOthersAway, assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast, again,
 }: ReplaceContentsRun): Promise<void> {
   const provenance = await createRasterSourceProvenance(file, 'place');
+  // The new picture is measured against all open photos, and one of many layers just left may still be loaded.
+  const { tabs: openTabs, activeTabId } = useDocumentTabsStore.getState();
+  if (documentTabsMemoryBytes(openTabs, activeTabId ?? undefined) > MAX_DOCUMENT_TABS_SESSION_BYTES / 2) await writeOthersAway?.().catch(() => { /* The measure below refuses. */ });
   assertOwner();
   const old = findOldCutOut(compositor, target, currentDocument);
   const { maskRect, ...place } = old ? {} : replacedPicturePlace(target, originalSize, { w: nextSource.width, h: nextSource.height }, currentDocument) ?? {};

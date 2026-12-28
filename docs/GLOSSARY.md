@@ -37,6 +37,7 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Save These Steps | The dialog that turns steps of the History into an automation (`SaveStepsDialog.tsx`) | `src/ui/panels/` | history recipe recorder |
 | Open Documents | The list of all open documents (`OpenDocumentsDialog`) | `src/ui/layout/` | document navigator: the Navigator is the map of the photo |
 | Recent files | The names of files opened before; no pictures (`recentFiles.ts`) | `src/lib/recent/` | a bare "recent" |
+| Safety copy | A project's copy in a folder the person picked, written by itself after each change and brought back with **Bring Back Projects** | `src/lib/library/safetyCopies/`, `src/ui/projects/safety-copies-lazy/` | auto backup; **Back Up Project** makes one file by hand, Cloud backup is the hosted version's |
 | Project file | One photo with its layers, `.gates`. A whole project in one file is a project archive, `.gatesproject`; a person makes one with **Back Up Project**. Files from an earlier version end in `.gimpshop` and `.gimpshoproj`, and the code still calls the format gimpshop | `src/lib/project/` | |
 | Export encoder | Turns finished pixels into the bytes of one format (`exportEncoders.ts`); `exportFormats.ts` lists the formats | `src/lib/export/` | encode, encoding |
 | Export size presets | Saved sets of sizes for an export (`exportSizePresets.ts`) | `src/lib/export/`, `src/ui/dialogs/` | workspace |
