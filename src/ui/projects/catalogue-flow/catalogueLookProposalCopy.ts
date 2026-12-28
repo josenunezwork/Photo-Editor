@@ -11,6 +11,8 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   applyTo: (count: number, total: number) => count === total ? `Use This Look on All ${count}` : `Use This Look on ${count}`,
   /** Opens Ask beside the grid with the look attached: the one place to type a change. It ends the Adjust row, or sits in the quiet row when no Adjust can open. */
   describeChangeInAsk: 'Describe a Change in Ask',
+  /** Runs on-device Make Shop-Ready across the project without waiting for the optional look-model download. */
+  makeShopReady: 'Make Shop-Ready',
   /** Under the primary, in small type: using the look only makes drafts; a photo changes when its draft is kept. */
   untilKept: 'Makes drafts first. Your photos change only when you press Keep on the results.',
   /** Opens the one-click changes and the exact numbers as a second row under the strip. */

@@ -459,6 +459,19 @@ function compileAskSetRequest(
     return null;
   }
 
+  // Combining multiple photos into one collage/picture or batch-saving/converting files belongs to
+  // Photo Collage / Convert Photos on this device, never to a per-photo set review grid.
+  // Keep "convert all open photos to black and white / grayscale / sepia" on the set edit path.
+  const fileExportTarget = /\b(?:jp(?:e)?g|png|webp|avif|heic|pdf|tiff?|zip|folder|small(?:er)?|resize|compress|email|e-?mail|mail|send|listing|rename|number(?:ed)?|longest side|long edge|pixels?|px|\d+\s*(?:kb|mb)|location|place|gps|metadata|exif)\b/iu;
+  if (
+    /\b(?:in(?:to)? (?:one|a single) (?:photo|picture|image|frame|page|grid|collage)|photo collage|collage|contact sheet|panorama)\b/iu.test(repaired)
+    || /^(?:compress|zip|download)\b/iu.test(repaired)
+    || (/^(?:save|export|convert)\b/iu.test(repaired) && fileExportTarget.test(repaired))
+    || /^(?:save|export) (?:(?:all|both|every) )?(?:(?:of )?(?:the|my|these|those|our) )?(?:open )?(?:photos|pictures|images|shots|of them|these|those|them)$/iu.test(repaired)
+  ) {
+    return null;
+  }
+
   if (DEICTIC_SET_REUSE_RE.test(repaired) || CONTINUATION_SET_REUSE_RE.test(spelled)) {
     const scope = detectScope(repaired);
     const subjectFilter = detectSubjectFilter(repaired);

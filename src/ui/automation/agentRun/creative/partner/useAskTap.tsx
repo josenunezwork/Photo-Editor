@@ -7,6 +7,8 @@ import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { sayWishesByPlaceV1 } from '@/lib/automation/agent/creativePartner/clearWishes';
 import { readTapWish, type TapWish } from '@/lib/automation/agent/creativePartner/tapWish';
+import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
+import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { useEditorStore } from '@/state/editorStore';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askUnmetClauses } from './AskConversation';
@@ -52,7 +54,13 @@ function wishesToTap(view: CreativeAssignmentViewV1, words: string, unmet: reado
   // The message as Ask read it, wish by wish.
   const steps = sayWishesByPlaceV1(words) ?? readCreativeAssignmentCompoundStepsV1(words).steps, said = steps.flatMap(read), isOf = (one: AskTapWish) => said.findIndex(other => other.thing === one.thing && other.takesOut === one.takesOut);
   // Where nothing could be drafted, the first tap starts the draft, and the message is no longer Ask's brief after it.
-  if (bare) return steps.length > 1 ? said : [];
+  // A whole sentence that already names a dedicated editor tool (such as Hide Private Details) is never a tap-to-heal wish.
+  if (bare) {
+    const clean = stripConversationalEdgesV1(words);
+    const sure = sureToolIdForAsk(normalizeEverydayCommandWordsV1(clean)) ?? sureToolIdForAsk(clean.toLowerCase());
+    if (sure !== null && sure !== 'tool:heal') return [];
+    return steps.length > 1 ? said : [];
+  }
   // Ask may keep a wish in other words than it was said in: "remove the candle" for "take the candle away".
   const own = unmet.filter(({ support }) => support !== 'executable').flatMap(({ wording }) => read(wording)).filter(one => isOf(one) >= 0 || wordingsOfLatest([one.wording], words).length > 0);
   const lost = said.filter(one => one.takesOut && !own.some(({ thing }) => thing === one.thing) && !clauses.some(({ wording }) => isSame(wording, one.wording)));

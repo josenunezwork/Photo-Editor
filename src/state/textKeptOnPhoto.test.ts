@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createRasterLayer, createTextContent, type TextContent } from '@/model/Layer';
 
+import { startingLineStrokeWidth } from './slices/workspaceSlice';
 import { textFontSizeOnPhoto } from './textFontSizeOnPhoto';
 import { wordsKeptOnPhoto } from './textKeptOnPhoto';
 
@@ -28,5 +29,12 @@ describe('the size of the next words', () => {
     const set = { textFontSizeAutomatic: false, textFontSizeSetOn: 84, toolOptions: { textFontSize: 60 } };
     expect(textFontSizeOnPhoto(set, { width: 1664, height: 1664 })).toBe(60);
     expect(textFontSizeOnPhoto(set, { width: 6000, height: 4000 })).toBe(141);
+  });
+
+  it('scales automatic line and arrow stroke width with photo size while preserving 4 px on small canvases', () => {
+    expect(startingLineStrokeWidth(600, 400)).toBe(4);
+    expect(startingLineStrokeWidth(800, 800)).toBe(4);
+    expect(startingLineStrokeWidth(2496, 1664)).toBe(8);
+    expect(startingLineStrokeWidth(6000, 4000)).toBe(20);
   });
 });

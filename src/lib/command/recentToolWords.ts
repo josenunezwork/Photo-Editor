@@ -135,8 +135,10 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
   [['File > Passport or ID Photo'], ['visa', 'visa picture', 'id picture', '2×2 headshot', '2×2 photo', 'headshot photo']],
   [['File > Join into a Panorama'], ['make panorama', 'join wide', 'join wide photos', 'wide panorama']],
   [['Edit > Move a Thing'], ['put somewhere else', 'somewhere else', 'move thing', 'rearrange object']],
-  [['File > Convert Photos'], ['turn photos into pdf', 'photos into pdf', 'compress many photos', 'save all open photos', 'save all photos small', 'small enough to email', 'without location']],
-  [['File > New Collage from Photos'], ['page of photos', 'page of six photos', 'photos on a4', 'photos on one page', 'print six photos']],
+  [['File > Convert Photos'], ['turn photos into pdf', 'photos into pdf', 'compress many photos', 'save all open photos', 'save all photos small', 'small enough to email', 'without location', 'numbered', 'numbered files', 'for a listing', 'listing', 'file size limit', 'max file size', 'longest side']],
+  [['File > New Collage from Photos'], ['page of photos', 'page of six photos', 'photos on a4', 'photos on one page', 'print six photos', 'four photos', 'two photos', 'three photos', 'even gaps', 'photo grid', 'views in one picture']],
+  [['Image > Auto White Balance'], ['true color', 'natural color', 'yellow lamp light', 'indoor light', 'warm cast']],
+  [['Tools > Healing Brush'], ['crumb', 'crumbs', 'speck', 'specks']],
   [['Filter > Touch Up Portrait'], ['remove face shine', 'less face shine', 'fix dark circles']],
   [['Image > Clean Up a Page'], [
     'clean up receipt', 'clean receipt', 'whiten paper background', 'make page white', 'make this page white', 'scan', 'scan whiteboard', 'scan whiteboard notes', 'whiteboard notes',
@@ -174,7 +176,7 @@ const PHOTO_SOURCE = '(?:of mine|i (?:have|took|opened|already have)|from (?:my 
 const OWN_PHOTO_REF = `(?:(?:(?:another|the other|other|different|second|open|that|this|my|our|one of (?:my|our|the)(?: other)?|an? (?:other|different|second|own|separate|local|saved|open)) (?:(?:[\\p{L}-]+ ){0,2})?${PHOTO_NOUN}(?: ${PHOTO_SOURCE})?)|(?:(?:an?|the) (?:(?:[\\p{L}-]+ ){0,2})?${PHOTO_NOUN} ${PHOTO_SOURCE}))`;
 const BACKDROP_SUBJECT = '(?:me|us|him|her|them|it|this|that|(?:the|this|that|my|our) (?:[\\p{L}-]+ ){0,2}[\\p{L}-]+)';
 const TRAILING_SAFE = '(?: (?:instead|here|now))?';
-const BACKDROP_COMPOUND_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|erase|delete|brighten|darken|lighten|blur|sharpen|crop|rotate|straighten|flip|resize|replace|change|add|put|write|export|save|fix|clean|warm|cool|adjust|retouch|smooth|whiten)\b/u;
+const BACKDROP_COMPOUND_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|erase|delete|brighten|darken|lighten|blur|sharpen|crop|rotate|turn|straighten|flip|resize|replace|change|add|put|write|export|save|fix|clean|warm|cool|adjust|retouch|smooth|whiten)\b/u;
 const PHOTO_BACKDROP_PATTERNS: readonly RegExp[] = [
   new RegExp(`^(?:use|set|make|pick|choose) ${OWN_PHOTO_REF} (?:as|for) (?:the |my |this |a )?(?:background|backdrop)${TRAILING_SAFE}$`, 'u'),
   new RegExp(`^(?:replace|change|swap|switch|trade) (?:(?:the |this |my |its )?(?:background|backdrop)|what(?:'s| is) behind ${BACKDROP_SUBJECT}) (?:with|to|for|into) ${OWN_PHOTO_REF}${TRAILING_SAFE}$`, 'u'),
@@ -234,12 +236,20 @@ const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^invert (?:the |this )?(?:layer )?mask$/u, 'editor.layer.invert-mask'],
   // "Our logo on it" is a file to bring in, though a layer may be called logo.
   [/^(?:put|place|add|stick) (?:my|our|a|your) (?:\p{L}+ )?logo (?:on|onto|over) (?:it|this|that|(?:the|this|my) (?:photo|picture|image))$/u, 'editor.file.place-as-layer'],
-  // Batch saving multiple or open photos (small enough to send, renamed, format change, or without location).
-  [/^(?:save|export) (?:(?:all|both|every) )?(?:(?:the|my|these|those|our) )?(?:(?:[2-9]|[1-9]\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|many) )?(?:open )?(?:photos|pictures|images|shots)(?:$|\b.*(?:small|email|mail|send|zip|folder|name|rename|place|location|gps|metadata|exif|resize|compress|jp(?:e)?g|png|webp|avif|pdf).*)$/u, 'editor.file.convert-photos'],
+  // Permanent privacy redaction (names, addresses, phone numbers, license plates, faces) must open Hide Private Details, never Healing Brush.
+  [/^(?!.*\blayers?\b)(?:(?:blur|hide|censor|pixelate|redact|cover|anonymize|black out|obscure) (?:(?:the|a|an|all|my|our|this|that|any) )?(?:(?:return|home|street|mailing|shipping|email|phone|private|personal) )*(?:licen[cs]e plates?|number plates?|faces?|names?|phone numbers?|address(?:es)?|emails?|private (?:details|info|information|data))(?:\b.*)?|(?:hide|censor|redact) private (?:details|info|information|data)(?:\b.*)?)$/u, 'editor.edit.hide-private-details'],
+  // Warm/yellow indoor lamp light cast or restoring true/natural color is a white-balance fix, never removing a physical light on a wall/background.
+  [/^(?!.*\b(?:from|on|in|behind|beside|next to|around|above|under) (?:the |this |that |my )?(?:background|wall|ceiling|floor|corner|window|sky|table|desk)\b)(?:(?:fix|neutralize|correct|clean up) (?:the |this |that )?(?:(?:yellow|orange|warm|green|blue|amber|indoor|evening|room|tungsten|fluorescent) )+(?:lamp |bulb |room |indoor )?(?:light|lighting|cast|tint|colou?r cast)(?:\b.*)?|remove (?:the |this |that )?(?:(?:yellow|orange|warm|green|blue|amber|indoor|evening|room|tungsten|fluorescent) )+(?:(?:lamp |bulb |room |indoor )?(?:cast|tint|colou?r cast)|(?:lamp|bulb|indoor|evening|room|tungsten|fluorescent) light(?:ing)?)(?:\b.*)?|(?:get|restore|show|make (?:it|this|the [\p{L}-]+)) (?:its |the )?(?:true|natural|real|accurate) colou?rs?(?:\b.*)?)$/u, 'editor.image.auto-white-balance'],
+  // Batch saving multiple or open photos (small enough to send or list, resized, numbered, format change, or without location).
+  [/^(?:save|export|convert) (?:(?:all|both|every) )?(?:(?:of )?(?:the|my|these|those|our) )?(?:(?:[2-9]|[1-9]\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|many) )?(?:open )?(?:photos|pictures|images|shots)(?:$|\b.*(?:small|email|mail|send|zip|folder|name|rename|number(?:ed)?|listing|longest side|long edge|pixels?|px|kb|mb|place|location|gps|metadata|exif|resize|compress|jp(?:e)?g|png|webp|avif|pdf).*)$|^(?:save|export|convert) (?:all|both|every)(?: of)? (?:these|those|them)\b.*(?:small|email|mail|send|zip|folder|name|rename|number(?:ed)?|listing|longest side|long edge|pixels?|px|kb|mb|place|location|gps|metadata|exif|resize|compress|jp(?:e)?g|png|webp|avif|pdf).*$/u, 'editor.file.convert-photos'],
 ];
 
-export const sureToolIdForAsk = (spoken: string): string | null =>
-  (isPhotoBackdropRequest(spoken) ? 'editor.select.replace-background' : SURE_ASK_PATTERNS.find(([pattern]) => pattern.test(spoken))?.[1] ?? null);
+export const sureToolIdForAsk = (spoken: string): string | null => {
+  if (BACKDROP_COMPOUND_RE.test(spoken)) return null;
+  return isPhotoBackdropRequest(spoken)
+    ? 'editor.select.replace-background'
+    : SURE_ASK_PATTERNS.find(([pattern]) => pattern.test(spoken))?.[1] ?? null;
+};
 
 /**
  * Anchored everyday Ask sentences for the recently added on-device tools where the person names an arbitrary
@@ -261,7 +271,7 @@ const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(?:(?:(?:add|make|create|generate|put|insert) (?:a |an )?)?(?:wifi |wi-fi )?(?:qr ?code|qr|bar ?code))$/u, 'editor.layer.add-qr-code'],
   [/^(?:(?:(?:make|create|join|merge|build) (?:a |into a )?)?(?:panorama|photomerge|wide panorama)|stitch (?:photos|pictures|images)|join wide(?: photos| pictures| images)?)$/u, 'editor.file.join-panorama'],
   [/^(?:(?:combine|merge) (?:the |these |my )?group (?:photos?|shots?)|(?:fix |open )?(?:blinking|closed eyes)(?: in (?:a |the |this |my )?group (?:photo|shot))?|swap face(?: from another shot)?|everyone smiling|combine group|merge group|group photo)$/u, 'editor.edit.combine-group-photos'],
-  [/^(?:(?:blur|hide|censor|pixelate|redact|cover|anonymize|black out) (?:the |a |all |my )?(?:licen[cs]e plate|number plate|plate|faces?|names?|phone numbers?|address|private (?:details|info|data))|(?:hide|censor) private (?:details|info)|redact\b)/u, 'editor.edit.hide-private-details'],
+  [/^(?:(?:blur|hide|censor|pixelate|redact|cover|anonymize|black out) (?:the |a |all |my )?(?:licen[cs]e plates?|number plates?|faces?|names?|phone numbers?|address(?:es)?|private (?:details|info|data))|(?:hide|censor) private (?:details|info)|redact\b)/u, 'editor.edit.hide-private-details'],
   [/^(?:(?:fix|remove|reduce) (?:dark circles|under[- ]?eye bags?|eye bags?|face shine|shiny (?:skin|face))|(?:retouch|touch up) (?:the |this |my )?(?:portrait|face)|look less tired)$/u, 'editor.filter.touch-up-portrait'],
   [/^(?:choose by eye|show variations|compare (?:versions|lighter or darker)|which looks better|warmer or cooler versions|let me pick which looks better)$/u, 'editor.image.choose-by-eye'],
   [/^(?:(?:batch )?convert (?:photos|images|pictures)|heic to jp(?:g|eg)|compress many photos|(?:turn|convert) photos (?:into|to) pdf|photos to pdf)$/u, 'editor.file.convert-photos'],
