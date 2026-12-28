@@ -12,11 +12,25 @@ export interface PressedCommand {
   readonly offeredUnder?: string;
 }
 
+/** The message in Ask a press answers, and how many wishes that message holds. */
+export interface AnsweredMessage {
+  /** `askTurnKey` of the message. */
+  readonly turnKey: string;
+  readonly wishes: number;
+}
+
 interface Pressed extends PressedCommand {
   readonly documentId: string | null;
   /** The newest History step at the press; the step after it is the one this command made. */
   readonly before: Command | undefined;
-  made?: Command;
+  readonly answers?: AnsweredMessage | undefined;
+  /** What one click took out, in the person's words. */
+  readonly thing?: string | undefined;
+  made?: Command | undefined;
+  /** No later step of History is this command's: its window was closed, or something else was begun. */
+  ended?: boolean;
+  /** Its step, once neither Undo nor Redo holds it; nothing here keeps it in memory. `undone` says whether it was on the photo then. */
+  left?: WeakRef<Command> | undefined;
   undone: boolean;
 }
 
@@ -26,29 +40,109 @@ let takenBack = new WeakSet<Command>();
 let stopWatching: (() => void) | null = null;
 /** What each message goes on from, fixed when it is first read, so its own button cannot change under the finger. */
 const heard = new Map<string, PressedCommand | null>();
+/** Messages whose presses were let go: nothing can be said of them any more. */
+const forgotten = new Set<string>();
+let version = 0;
+const listeners = new Set<() => void>();
+const tell = (): void => { version += 1; for (const listener of [...listeners]) listener(); };
+const append = (entry: Pressed): void => {
+  for (const { answers } of pressed.slice(0, Math.max(0, pressed.length + 1 - KEPT))) if (answers) forgotten.add(answers.turnKey);
+  pressed = [...pressed, entry].slice(-KEPT);
+};
+const remember = (entry: Pressed): void => {
+  append(entry);
+  stopWatching ??= useEditorStore.subscribe((state, previous) => {
+    if (state.history !== previous.history) follow(state.history, state.document?.id ?? null);
+  });
+  tell();
+};
 
 /** A dialog writes its step later and Undo may come from anywhere, so every change of History is looked at. */
 function follow({ undoStack, redoStack }: HistoryState, documentId: string | null): void {
   for (const entry of pressed) {
     if (entry.offeredUnder || entry.documentId !== documentId) continue;
-    if (!entry.made && !entry.undone) {
+    const back = entry.left?.deref();
+    if (back && (undoStack.includes(back) || redoStack.includes(back))) { entry.made = back; entry.left = undefined; }
+    if (entry.left) continue;
+    if (!entry.made && !entry.undone && !entry.ended) {
       const at = entry.before ? undoStack.indexOf(entry.before) : -1;
       if (at >= 0 || !entry.before) entry.made = undoStack[at + 1];
       else if (redoStack.includes(entry.before)) entry.undone = true;
     }
     if (entry.made && redoStack.includes(entry.made)) entry.undone = true;
     else if (entry.made && undoStack.includes(entry.made)) entry.undone = false;
+    else if (entry.made) { entry.left = new WeakRef(entry.made); entry.made = undefined; }
   }
 }
 
 /** Call before the command runs. Undo and Redo are no work of their own to go on from. */
-export function rememberPressedCommand(command: PaletteCommand, words: string): void {
+export function rememberPressedCommand(command: PaletteCommand, words: string, answers?: AnsweredMessage): void {
   if (/^editor\.edit\.(?:undo|redo|step-)/u.test(command.id)) return;
   const { document, history } = useEditorStore.getState();
-  pressed = [...pressed, { id: command.id, title: command.title, group: command.group, words, documentId: document?.id ?? null, before: history.undoStack.at(-1), undone: false }].slice(-KEPT);
-  stopWatching ??= useEditorStore.subscribe((state, previous) => {
-    if (state.history !== previous.history) follow(state.history, state.document?.id ?? null);
-  });
+  // One thing at a time: what was pressed before and made nothing yet makes nothing any more.
+  endOpenPresses();
+  remember({ id: command.id, title: command.title, group: command.group, words, documentId: document?.id ?? null, before: history.undoStack.at(-1), answers, undone: false });
+}
+
+/** A step a click in Ask has just made. It is no command to go on from ("twice that"), so `lastCommand` passes it by. */
+export function rememberMadeStep(step: Command, words: string, answers: AnsweredMessage, thing?: string): void {
+  endOpenPresses();
+  remember({ id: '', title: step.label, group: '', words, documentId: useEditorStore.getState().document?.id ?? null, before: undefined, answers, thing, made: step, undone: false });
+}
+
+/** Cancel in the window a button opened, or work begun elsewhere: the next step of History belongs to nobody here. */
+export function endOpenPresses(): void {
+  for (const entry of pressed) if (!entry.offeredUnder && !entry.made && !entry.left) entry.ended = true;
+}
+
+export const hasOpenPress = (): boolean => pressed.some(entry => !entry.offeredUnder && !entry.made && !entry.left && !entry.ended && !entry.undone);
+
+export function subscribePressedCommands(listener: () => void): () => void { listeners.add(listener); return () => { listeners.delete(listener); }; }
+export const pressedCommandsVersion = (): number => version;
+
+/** A step by the name History gives it, and what a click took out with it. */
+export interface MadeStep {
+  readonly label: string;
+  readonly thing?: string | undefined;
+}
+
+/** What the buttons, windows and clicks under one message made, on the photo and taken back. */
+export interface AskTurnSteps {
+  readonly standing: readonly MadeStep[];
+  readonly undone: readonly MadeStep[];
+  /** Wishes of the message that stand on the photo, and all of them. */
+  readonly done: number;
+  readonly wishes: number;
+  /** A step left History while it was on the photo, or was forgotten here: whether it stands cannot be known. */
+  readonly unknown: boolean;
+}
+
+/** Reads the record for the open photo, by `askTurnKey`. A step that turns out to be a Keep of Ask's (`isKeep`) is no button's. */
+export function readStepsByTurn(documentId: string | null, undoStack: readonly Command[], redoStack: readonly Command[], isKeep: (step: Command) => boolean = () => false): ReadonlyMap<string, AskTurnSteps> {
+  const turns = new Map<string, AskTurnSteps>();
+  for (const turnKey of forgotten) turns.set(turnKey, { standing: [], undone: [], done: 0, wishes: 1, unknown: true });
+  const wishesDone = new Map<string, Set<string>>();
+  // Two presses can lie before one step (a window closed with Cancel, then a button): the later one made it.
+  const maker = new Map(pressed.flatMap(entry => (entry.made ? [[entry.made, entry] as const] : [])));
+  for (const entry of pressed) {
+    if (!entry.answers || entry.documentId !== documentId || !entry.left && (!entry.made || maker.get(entry.made) !== entry || isKeep(entry.made))) continue;
+    const { turnKey, wishes } = entry.answers, before = turns.get(turnKey), step = entry.made && { label: entry.made.label, thing: entry.thing };
+    const stands = entry.made !== undefined && undoStack.includes(entry.made), waits = entry.made !== undefined && redoStack.includes(entry.made);
+    const met = wishesDone.get(turnKey) ?? new Set<string>();
+    if (stands) met.add(entry.thing ?? entry.words);
+    wishesDone.set(turnKey, met);
+    turns.set(turnKey, {
+      standing: [...before?.standing ?? [], ...(stands && step ? [step] : [])], undone: [...before?.undone ?? [], ...(waits && step ? [step] : [])],
+      done: met.size, wishes: Math.max(wishes, before?.wishes ?? 1), unknown: before?.unknown === true || entry.left !== undefined && !entry.undone,
+    });
+  }
+  return turns;
+}
+
+/** The words that led to a step made in Ask, and the thing a click took out. */
+export function askedForStep(step: Command): Readonly<{ words: string; thing?: string | undefined; turnKey?: string | undefined }> | null {
+  const entry = pressed.filter(({ made }) => made === step).at(-1);
+  return entry ? { words: entry.words, thing: entry.thing, turnKey: entry.answers?.turnKey } : null;
 }
 
 /** A button that stands under a message counts as well: "rotate it 3 degrees left", then "no, to the right". The last button shown for a message counts. */
@@ -56,13 +150,14 @@ export function rememberOfferedCommand(messageKey: string, command: PaletteComma
   const at = pressed.findIndex(entry => entry.offeredUnder === messageKey), known = pressed[at];
   if (/^editor\.edit\.(?:undo|redo|step-)/u.test(command.id) || known?.id === command.id && known.words === words) return;
   const entry: Pressed = { id: command.id, title: command.title, group: command.group, words, documentId: useEditorStore.getState().document?.id ?? null, before: undefined, undone: false, offeredUnder: messageKey };
-  pressed = at < 0 ? [...pressed, entry].slice(-KEPT) : pressed.map((one, index) => (index === at ? entry : one));
+  if (at < 0) append(entry);
+  else pressed = pressed.map((one, index) => (index === at ? entry : one));
 }
 
 /** "Never mind": the button nobody pressed is nothing to go on from any more. */
 export function forgetOfferedCommand(offered: PressedCommand): void { pressed = pressed.filter(entry => entry !== offered); }
 
-const newestFor = (documentId: string | null): Pressed | null => pressed.filter(entry => entry.documentId === documentId && !entry.undone).at(-1) ?? null;
+const newestFor = (documentId: string | null): Pressed | null => pressed.filter(entry => entry.id !== '' && entry.documentId === documentId && !entry.undone).at(-1) ?? null;
 /** The last command offered or pressed for the open photo: "twice that" goes on from it, unless Ask has drafted something since. */
 export const lastCommand = (): PressedCommand | null => newestFor(useEditorStore.getState().document?.id ?? null);
 
@@ -102,6 +197,7 @@ export function forgetPressedCommands(): void {
   pressed = [];
   takenBack = new WeakSet<Command>();
   heard.clear();
+  forgotten.clear();
   stopWatching?.();
   stopWatching = null;
 }

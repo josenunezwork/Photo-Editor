@@ -1444,7 +1444,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(bridgeAlpha).toEqual(beforeSnapshot);
   }, 30_000);
 
-  it('holds every remove/replace photo as logo-uncertain when the set learned zero shared logos, and applies corner-emptiness only when at least one logo was learned', async () => {
+  it('asks each photo for a logo when the set learned zero shared logos, and applies corner-emptiness only when at least one logo was learned', async () => {
     // Reviewer's exact two-photo construction: white 240x240 with product at (55, 24) size 123x188
     // overlapped on its lower-right edge by a two-tone purple badge at (172, 183) size 31x27,
     // paired with a clean 240x240 product photo (zero learned templates, distinctPhotos = 2).
@@ -1494,24 +1494,18 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const removeMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'remove' as const }, maxEnlargement: 1.25 } };
     const keepMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'keep' as const }, maxEnlargement: 1.25 } };
 
-    // Two-photo construction: BOTH the overlapping-badge photo AND the clean empty-corner photo are held
-    // as logo-uncertain under BOTH remove and replace, carrying too-few-photos.
-    for (const [label, photo, ev] of [
-      ['purple-badge', purpleBadge, badgeEvidence],
-      ['clean-empty', cleanEmpty, cleanEvidence],
-    ] as const) {
-      const replaceRes = await runLocalMethod(replaceMethod, { ...photo, markEvidence: ev });
-      expect(replaceRes.status, `${label} replace`).toBe('needs-check');
-      expect(replaceRes.receipt.failures, `${label} replace failures`).toEqual(['logo-uncertain']);
-      expect(replaceRes.receipt.markNotCheckedReason, `${label} replace reason`).toBe('too-few-photos');
-
-      const removeRes = await runLocalMethod(removeMethod, { ...photo, markEvidence: ev });
-      expect(removeRes.status, `${label} remove`).toBe('needs-check');
-      expect(removeRes.receipt.failures, `${label} remove failures`).toEqual(['logo-uncertain']);
-      expect(removeRes.receipt.markNotCheckedReason, `${label} remove reason`).toBe('too-few-photos');
+    // The photo with the badge over its product is held under remove and replace; the clean one goes through and says that no logo was seen.
+    for (const method of [replaceMethod, removeMethod]) {
+      const badge = await runLocalMethod(method, { ...purpleBadge, markEvidence: badgeEvidence });
+      expect(badge.status).toBe('needs-check');
+      expect(badge.receipt.failures).toEqual(['logo-uncertain']);
+      expect(badge.receipt.logoSeen).not.toBe('none');
+      const clean = await runLocalMethod(method, { ...cleanEmpty, markEvidence: cleanEvidence });
+      expect(clean.status).toBe('checks-passed');
+      expect(clean.receipt.logoSeen).toBe('none');
     }
 
-    // Even a 3-photo set that learned zero shared logos holds every photo under remove and replace.
+    // A set of three that shares none is no different.
     const cleanThird = studioProductWithCornerMark({
       width: 240,
       height: 240,
@@ -1522,8 +1516,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(zeroTemplatesThreePhotos.templates).toHaveLength(0);
     expect(zeroTemplatesThreePhotos.distinctPhotos).toBe(3);
     const cleanZeroEvidence = await buildLocalMethodMarkEvidence(cleanEmpty, zeroTemplatesThreePhotos);
-    expect((await runLocalMethod(removeMethod, { ...cleanEmpty, markEvidence: cleanZeroEvidence })).receipt.failures).toEqual(['logo-uncertain']);
-    expect((await runLocalMethod(replaceMethod, { ...cleanEmpty, markEvidence: cleanZeroEvidence })).receipt.failures).toEqual(['logo-uncertain']);
+    expect((await runLocalMethod(removeMethod, { ...cleanEmpty, markEvidence: cleanZeroEvidence })).receipt).toMatchObject({ failures: [], logoSeen: 'none' });
 
     // Keep policy is unaffected when fewer than 3 photos are in scope.
     const keepClean = await runLocalMethod(keepMethod, { ...cleanEmpty, markEvidence: cleanEvidence });

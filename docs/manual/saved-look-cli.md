@@ -25,7 +25,7 @@ npm --silent run method -- create --file studio.look.json --name "Shop studio" \
 | Add | For |
 | --- | --- |
 | `--shadow keep`, `remove` or `add` | The shadow under the product. `keep` leaves out a shadow it cannot keep cleanly and says for how many photos; `add` gives every product a light, soft one |
-| `--remove-logo` | Take away an old corner logo that the photos share. When they share none, every photo is held: leave it out |
+| `--remove-logo` | Take away an old corner logo that the photos share. When they share none, a photo that shows no logo goes through, and one that seems to show one is held |
 | `--replace-logo new-logo.png` | Take away the old one and put yours in; `--logo-corner bottom-right`, `--logo-width 0.16` and `--logo-inset 0.02` place it |
 | `--reference-photo FILE` | Match brightness and white balance to this photo of the same product |
 | `--max-enlargement 1.25` | The most a small product may be enlarged |

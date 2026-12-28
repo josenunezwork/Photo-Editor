@@ -4,8 +4,8 @@ let commands: readonly PaletteCommand[] = [];
 const listeners = new Set<() => void>();
 
 /**
- * The menus' commands as a person has them, those only a person may run included. For the Mac app's system menu bar alone:
- * agents and automation read `EditorCommandRegistry`, which must never be filled from here.
+ * The menus' commands as a person has them, those only a person may run included. For the Mac app's system menu bar, and for
+ * the buttons Ask shows for windows (`opensWindow`): agents and automation read `EditorCommandRegistry`, which must never be filled from here.
  */
 export const personCommands = {
   get: () => commands,

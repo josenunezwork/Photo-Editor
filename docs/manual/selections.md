@@ -26,7 +26,8 @@ It is normal to mix them: start with **Subject**, then add what it missed with a
 These run on your computer; nothing is sent anywhere. The first time takes a moment longer. On a busy background, it may
 offer a one-time 176 MB download for a stronger on-device finder; nothing downloads unless you press **Download**.
 
-1. Press **Subject**. A selection appears around the main thing.
+1. Press **Subject**. A selection appears around the main thing. The shadow it throws on the table is left out
+   where the app can tell the two apart.
 2. If the app is unsure of the edge it says so and opens **Mend Cut-Out**. Paint with **Add** over what is missing and with
    **Take Away** over what does not belong. **Follow Edges** makes the brush stop at edges. **Choose Parts** lets you click
    whole pieces in or out. Press **Keep Selection** when it is right.

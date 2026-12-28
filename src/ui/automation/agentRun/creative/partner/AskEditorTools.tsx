@@ -5,7 +5,7 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
-import { rememberPressedCommand } from '@/lib/command/commandFollowUp';
+import { rememberMadeStep, rememberPressedCommand } from '@/lib/command/commandFollowUp';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -21,6 +21,9 @@ import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { armAskSpotHeal, type AskSpotDraftStatus } from './askSpotHealHandoff';
 import { runWithValues, toolsWithValues, type AskTool } from './askToolValues';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
+import type { AskMessage } from './askPresentationTypes';
+import { watchOpenPress } from './askPressWatch';
+import { askTurnKey } from './askTurnFate';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 
@@ -33,6 +36,8 @@ export interface AskEditorToolsProps {
   readonly composerRef: RefObject<HTMLTextAreaElement>;
   readonly alternative: boolean;
   readonly introduced?: boolean;
+  /** They come closest, or open a window: the line above them says what they cost. */
+  readonly areFree?: boolean;
   /** The words each command answers, by its id: their figures go on its button, and the next message goes on from them. */
   readonly commandWords?: ReadonlyMap<string, string>;
   readonly numbered?: boolean;
@@ -42,6 +47,8 @@ export interface AskEditorToolsProps {
   readonly twice?: string;
   /** The message the buttons answer. */
   readonly messageKey?: string;
+  /** The same message, for the record of what became of it. */
+  readonly message?: Pick<AskMessage, 'id' | 'text'> | undefined;
   readonly spotRequestKey?: string;
   readonly cableRequestKey?: string;
   readonly onCableMissed?: (key: string | null) => void;
@@ -50,7 +57,7 @@ export interface AskEditorToolsProps {
 
 /** The human click invokes the same live menu closure as Search Commands. */
 export function AskEditorTools({
-  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, twice, missed = [], messageKey,
+  commands, getCommands, composerRef, alternative, introduced, areFree, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, twice, missed = [], messageKey, message,
 }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
@@ -115,8 +122,9 @@ export function AskEditorTools({
     wasCablesOpenRef.current = cablesOpen;
     if (!wasOpen || cablesOpen || (cablePhase?.kind !== 'found' && cablePhase?.kind !== 'cancelled')) return;
     const removed = takeLastRemovedCablesCount(), topCommand = useEditorStore.getState().history.undoStack.at(-1);
-    if (removed && topCommand) setCablePhase({ kind: 'removed', count: removed, command: topCommand });
+    if (removed && topCommand) { if (message) rememberMadeStep(topCommand, message.text, { turnKey: askTurnKey(message), wishes: 1 }); setCablePhase({ kind: 'removed', count: removed, command: topCommand }); }
     else if (cablePhase.kind === 'found') setCablePhase({ kind: 'cancelled' });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the window's closing decides when; the message is the one it was opened for.
   }, [cablesOpen, cablePhase]);
   const run = ({ command: { id, title }, values }: AskTool, wish: string | undefined) => {
     const { commandId, layerId: named } = readLayerCommandId(id);
@@ -132,7 +140,7 @@ export function AskEditorTools({
     setAppliedNote(values?.besideValues ? null : values?.note ?? null);
     const isBeside = commandWords !== undefined && !commandWords.has(id), words = commandWords?.get(id) ?? wish;
     // The selection or the crop beside a wish is a part of it: "a bit less" goes on from the wish.
-    if (!isBeside) rememberPressedCommand(named ? { ...command, id } : command, words ?? command.title);
+    if (!isBeside) rememberPressedCommand(named ? { ...command, id } : command, words ?? command.title, answers);
     if (commandId === 'editor.select.replace-background' && words && isPhotoBackdropRequest(stripConversationalEdgesV1(words))) {
       requestPhotoBackdropStart(null);
     }
@@ -153,7 +161,10 @@ export function AskEditorTools({
               setAppliedLater(newest);
             }
             if (named) spotCompleteRef.current?.();
-          }, () => setFailed(true));
+          }, () => {
+            // The app cannot tell what stands before the backdrop: its own window asks the person for a click on it.
+            if (values && commandId === 'editor.select.replace-background') void command.run(); else setFailed(true);
+          });
         }
       };
       const before = useEditorStore.getState().document;
@@ -162,11 +173,12 @@ export function AskEditorTools({
       // Showing and hiding are no Undo step, and still have to be said.
       const after = useEditorStore.getState().document;
       if (changed || named && after !== before) setApplied({ title, words, onLayer: named && after ? new WeakRef(after) : null });
+      if (!isBeside) watchOpenPress(command.automation?.requiresInput === true, command.id.startsWith('tool'));
       const newest = useEditorStore.getState().history.undoStack.at(-1);
       if (isBeside && changed && newest) setSelected({ command: newest, title });
       // The person changed the photo from here, so the next sentence need not wait for Continue From This Photo.
       if (named && !asyncResult) spotCompleteRef.current?.();
-      if (!command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
+      if (!command.opensWindow && !command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
     } catch { setFailed(true); }
   };
   /** After an Undo: what the next one takes back, or nothing more. */
@@ -183,6 +195,9 @@ export function AskEditorTools({
   // Without a selection the fill has nothing to fill: a click on the thing says what is meant. It stays while the clicks go on.
   const takesOut = commands.find(command => command.id === TAKES_OUT && (command.enabled || !hasSelection)), takeOutWords = takesOut && (commandWords?.get(TAKES_OUT) ?? '');
   const isByClick = takesOut !== undefined && !hasSelection && documentId !== null && messageKey !== undefined;
+  const thingsToTakeOut = isByClick ? readThingsToTakeOut(takeOutWords ?? '') ?? [''] : [];
+  // Two buttons for the same words are a choice, not two wishes.
+  const answers = message && { turnKey: askTurnKey(message), wishes: Math.max(1, new Set(commandWords?.values()).size + missed.length + Math.max(0, thingsToTakeOut.length - 1)) };
   const uniqueCommands = commands.filter((command, index) => {
     if (isByClick && (command.id === TAKES_OUT || /^(?:tool[:.](?:heal|clone|eraser)|editor\.select\.subject)$/u.test(command.id))) return false;
     if ((showCableProbing || cablesOpen || showCableReceipt) && command.id === 'editor.filter.find-cables-and-wires') return false;
@@ -206,7 +221,7 @@ export function AskEditorTools({
         composerRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.undoKeep}</button>
     </p> : null}
-    {isByClick ? <Suspense fallback={null}><AskTakeOutByClick key={messageKey} messageKey={messageKey} things={readThingsToTakeOut(takeOutWords ?? '') ?? ['']} onChanged={onSpotComplete} /></Suspense> : null}
+    {isByClick ? <Suspense fallback={null}><AskTakeOutByClick key={messageKey} messageKey={messageKey} things={thingsToTakeOut} words={message?.text ?? takeOutWords ?? ''} answers={answers} onChanged={onSpotComplete} /></Suspense> : null}
     {spotDraft ? <>
       <p role="status" className="text-[12px] leading-5 text-primary">
         {spotDraft.marked === 0 ? ASK_COPY.clickSpot : spotDraft.marked === SPOT_HEAL_MAX_POINTS
@@ -221,6 +236,7 @@ export function AskEditorTools({
             const kept = spotHandoff.current?.keep();
             setFailed(!kept);
             if (!kept) return;
+            if (message) rememberMadeStep(kept.command, message.text, { turnKey: askTurnKey(message), wishes: 1 });
             handledSpotRef.current = spotRequestKey ?? null;
             setSpotReceipt({ command: kept.command, count: kept.components.filter(component => component.status === 'changed').length });
             setSpotDraft(null);
@@ -235,9 +251,9 @@ export function AskEditorTools({
         }}>{ASK_COPY.discard}</button>
       </div>
     </> : uniqueCommands.length > 0 ? <>
-      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : numbered || tools[0]?.command.id !== uniqueCommands[0]?.id && tools[0]?.values?.parameters ? ASK_COPY.editorToolsInOrder
+      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : areFree ? ASK_COPY.freeTools(tools.length) : numbered || tools[0]?.command.id !== uniqueCommands[0]?.id && tools[0]?.values?.parameters ? ASK_COPY.editorToolsInOrder
         : tools.length === 1 && (tools[0]!.values?.parameters || tools[0]!.values?.textPatch) ? ASK_COPY.editorToolAtOnce : ASK_COPY.editorTools}</p> : null}
-      {note ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
+      {note && !areFree ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
         {tools.map(({ command, values }, index) => {
           // A button just applied shows its own receipt below; repeating "It is … already." right above it sounds broken.
@@ -247,7 +263,7 @@ export function AskEditorTools({
             <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
               data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
               aria-describedby={showDisabledReason ? `${command.id}-ask-reason` : undefined}
-              onClick={() => run({ command, values }, commandWords?.get(uniqueCommands[0]!.id))}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.enabled && command.automation?.requiresInput && !values?.parameters && !values?.textPatch ? '…' : ''}</button>
+              onClick={() => run({ command, values }, commandWords?.get(uniqueCommands[0]!.id))}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.enabled && (command.opensWindow || command.automation?.requiresInput) && !values?.parameters && !values?.textPatch ? '…' : ''}</button>
             {showDisabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
           </div>;
         })}

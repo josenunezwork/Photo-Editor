@@ -1,3 +1,4 @@
+import { findSoftOpenings, type BackdropPatches } from './softOpening';
 import { encodeLinear as encodeLinearExact, linearRgbToLab, SRGB8_TO_LINEAR as SRGB8_TO_LINEAR_TABLE, srgb8ToLab } from '@/lib/marketplace/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import {
@@ -1698,16 +1699,6 @@ const PATCH_PRODUCT = 0, PATCH_SMALL_GAP = 1, PATCH_GAP = 2, PATCH_UNSURE = 3, G
 const CARD_READ = 1, CARD_PRINTED = 2;
 const isGap = (found: number | undefined) => !!found && found !== PATCH_UNSURE && found !== PATCH_DOUBT;
 
-interface BackdropPatches {
-  readonly w: number; readonly h: number; readonly threshold: number; readonly productArea: number; readonly reach: number;
-  /** Colour distance from the backdrop; 255 outside the matte. */
-  readonly diff: Uint8Array;
-  readonly label: Int32Array; readonly dist: Uint8Array;
-  /** Every labelled pixel, `tail` of them, and each patch's first one in reading order. */
-  readonly queue: Int32Array; readonly tail: number; readonly seeds: readonly number[];
-  readonly ring: Uint32Array; readonly open: Uint32Array; readonly product: Uint32Array; readonly size: Uint32Array;
-}
-
 /**
  * Decides what each ringed patch is. Colour cannot: a white plate matches a white backdrop as closely as a gap does.
  * Lettering makes it a printed surface, also where noise broke the surface into fragments. A lone blank rectangle stays
@@ -1922,13 +1913,16 @@ function searchEnclosedBackdrop(input: {
     if (i >= ww && dist[i - ww] === 255) { dist[i - ww] = next; label[i - ww] = l; queue[tail++] = i - ww; }
     if (i + ww < wn && dist[i + ww] === 255) { dist[i + ww] = next; label[i + ww] = l; queue[tail++] = i + ww; }
   }
-  const verdict = judgeBackdropPatches({ w: ww, h: wn / ww, threshold, productArea, reach, diff, label, dist, queue, tail, seeds, ring, open, product, size });
+  const patches = { w: ww, h: wn / ww, threshold, productArea, reach, diff, label, dist, queue, tail, seeds, ring, open, product, size };
+  const verdict = judgeBackdropPatches(patches);
   if (input.shows) leaveStitches(verdict, size, PATCH_SMALL_GAP, PATCH_PRODUCT);
   if (input.outlineFound) {
     const sure = new Int32Array(labels + 1);
     for (let i = 0; i < wn; i += 1) if (dist[i] === 0) sure[label[i]!]! += subjectAlpha[(Math.floor(i / ww) + wy0) * width + i % ww + wx0]! >= FOUND_SURE ? 1 : -1;
     for (let l = 1; l <= labels; l += 1) if (sure[l]! > 0) verdict[l] = PATCH_PRODUCT;
   }
+  // Where the product was seen right around a patch its edge is sharp, and the verdict above read what is printed there too.
+  for (const l of findSoftOpenings(patches, patch => verdict[patch] !== PATCH_PRODUCT || product[patch]! >= ring[patch]! * ENCLOSED_BACKDROP_CONTRAST)) verdict[l] = PATCH_DOUBT;
   let enclosed = null as Uint8Array | null;
   for (let i = 0; i < wn; i += 1) {
     const l = label[i]!;

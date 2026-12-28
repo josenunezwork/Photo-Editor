@@ -40,6 +40,18 @@ describe('Ask tool handoff', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
   });
 
+  it('opens the window of Replace Background when the app cannot tell what stands before it', async () => {
+    store().newDocument(40, 30, 'white');
+    const id = 'editor.select.replace-background', run = vi.fn((values?: EditorCommandParameters) => (values ? Promise.reject(new Error('The app cannot tell what the subject is.')) : undefined));
+    const tool = command({ id, title: 'Replace Background', group: 'Select', automation: { id, requiresInput: true, requiresConfirmation: false, sideEffect: 'reversible-edit', sideEffectSource: 'declared' }, run: run as PaletteCommand['run'] });
+    render(<AskEditorTools commands={[tool]} commandWords={new Map([[id, 'change the backdrop to white']])} getCommands={() => [tool]} composerRef={createRef<HTMLTextAreaElement>()} alternative={false} areFree />);
+    expect(screen.getByText(ASK_COPY.freeTools(1))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Replace Background/u }));
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run.mock.calls.map(([values]) => values !== undefined)).toEqual([true, false]);
+    expect(screen.queryByText(ASK_COPY.failedAction)).toBeNull();
+  });
+
   it('says that the selection beside an edit needs an Undo of its own, and offers it next', () => {
     store().newDocument(40, 30, 'white'); store().clearHistory();
     const automation = (id: string) => ({ id, requiresInput: true, requiresConfirmation: false, sideEffect: 'reversible-edit', sideEffectSource: 'declared' }) as const;

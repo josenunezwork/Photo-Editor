@@ -480,3 +480,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2158 | [ADR — A fill hides, and names, what a careless mark left out of the thing](2158-adr-a-fill-hides-and-names-what-a-careless-mark-left-out-of.md) |
 | 2159 | [Draft ADR (neon193): Chained NGF Focus-Stack Alignment and Physics Bokeh Un-Compositing](2159-draft-adr-neon193-chained-ngf-focus-stack-alignment-and.md) |
 | 2160 | [The install JavaScript ceiling is 2,680 kB](2160-the-install-javascript-ceiling-is-2-680-kb.md) |
+| 2161 | [Ask shows a free tool before the paid way, and the windows only a person opens](2161-ask-shows-a-free-tool-before-the-paid-way-and-the-windows.md) |
+| 2162 | [A photo is asked for a logo when its folder shares none](2162-a-photo-is-asked-for-a-logo-when-its-folder-shares-none.md) |

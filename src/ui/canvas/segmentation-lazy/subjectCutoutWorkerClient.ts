@@ -1,3 +1,4 @@
+import type { HairMap } from '@/lib/selection/hairMap';
 import workerUrl from './subjectCutout.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
 import { isModelStartFailure } from '@/lib/segmentation/modelStart';
@@ -41,7 +42,7 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
   | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean; told?: ToldThing }
   | { kind: 'edge'; job: CutoutEdgeJob }
-  | { kind: 'strands'; mask: Uint8Array; photo: PointObjectSample }
+  | { kind: 'strands'; mask: Uint8Array; photo: PointObjectSample; hair: HairMap | null }
   | { kind: 'resolve-object-cutout'; payload: SubjectObjectCutoutResolveInput }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
@@ -378,9 +379,9 @@ export function runCutoutEdgeWorker({ kept, photo, ...rest }: CutoutEdgeJob): Pr
 }
 
 /** `keepStrands` in the worker. The photo's pixels go there for good; the mask is copied, so that the caller has it still if this fails. */
-export function runStrandsWorker(mask: Uint8Array, photo: PointObjectSample, signal: AbortSignal): Promise<Uint8Array> {
+export function runStrandsWorker(mask: Uint8Array, photo: PointObjectSample, hair: HairMap | null, signal: AbortSignal): Promise<Uint8Array> {
   const pixels = transferableSample(photo);
-  return post<Uint8Array>(cutoutLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'strands', mask, photo: pixels }, transfer: [pixels.data.buffer] }), signal, (data, resolve, reject) => {
+  return post<Uint8Array>(cutoutLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'strands', mask, photo: pixels, hair }, transfer: [pixels.data.buffer] }), signal, (data, resolve, reject) => {
     if (data.ok && 'kind' in data && data.kind === 'strands') resolve(data.mask);
     else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
   });

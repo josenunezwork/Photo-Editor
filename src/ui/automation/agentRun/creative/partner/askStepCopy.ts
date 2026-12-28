@@ -27,6 +27,9 @@ export const ASK_STEP_COPY = {
     earlier: '',
     note: '',
   },
+  /** A wish done by a button, a window or a click, which nobody pressed Keep for; and a request of which only a part is done. */
+  done: 'Done',
+  partlyDone: (done: number, wishes: number): string => `${done} of ${wishes} done`,
   /** Neighbouring tries that left nothing on the photo, as one line under one noun; each row keeps its own state word. */
   foldNotKept: (count: number): string => countNoun(count, 'earlier try', 'earlier tries'),
   foldReplaced: (count: number): string => countNoun(count, 'earlier try', 'earlier tries'),

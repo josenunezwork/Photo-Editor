@@ -112,7 +112,7 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
     const look = readPart(photo, part), { height: h, width: w } = look;
     const found = await runSubjectCutoutWorker({ width: w, height: h, rgba: look.data.slice(), documentId }, signal).catch(() => null);
     signal.throwIfAborted();
-    const thing = await finishSubject(found && { alpha: found.alpha, unsure: false, person: Boolean(found.faceGrid), byContrast: found.method === 'contrast' }, w, h, portsOf(look), signal);
+    const thing = await finishSubject(found && { alpha: found.alpha, unsure: false, person: Boolean(found.faceGrid), hair: found.faceGrid?.hair ?? null, byContrast: found.method === 'contrast' }, w, h, portsOf(look), signal);
     signal.throwIfAborted();
     return inTheRing(thing?.alpha, w, h, part);
   };

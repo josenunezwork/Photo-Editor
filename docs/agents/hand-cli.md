@@ -18,5 +18,6 @@ Run `npm --silent run hand -- guide PHOTO "WISH" --out-dir FOLDER` first. It pri
 - **Chaining:** passing a previous `RESULT` (with its `.hand.json` sidecar) as `PHOTO` to `play` appends the new strokes and replays from the untouched original so nothing degrades between rounds. If a sidecar is malformed, its original is missing, or the result file was modified externally, the command refuses rather than silently discarding prior strokes.
 - **One photo per plan:** passing multiple photos, a folder, or overwriting the untouched source in place is refused with one plain sentence.
 - **No accidental overwrites:** `--out`, `--sheet`, `--paint`, and `look --out` refuse to overwrite any existing file that was not made by this command (checked via `RESULT.hand.json` and file size).
+- **Nothing changed:** the last line of `play` says `"ok": false` when no stroke of the plan changed anything; the result is then a copy. `"undone"` lists the strokes that gave up, and each one's `say` tells why.
 - **Object finder:** `"thing"` and `"not"` require the browser app's object finder; on the command line, draw the outline with `"area": true` and `"hold": "edge"`.
 - **A part of the photo's map:** `"part": 12` in place of a path works on all of that number. It too needs the browser app: `editor.select.photo-map` gives the numbers.

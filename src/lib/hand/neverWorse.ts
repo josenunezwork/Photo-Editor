@@ -73,5 +73,9 @@ export function spoiledBy(photo: HandPhoto, patch: HandPatch, stroke: HandStroke
 
 const WHY: Readonly<Record<Spoiling, string>> = { edge: 'left an edge that was not there before', flat: 'took the grain away and left a flat patch', color: 'gave the place a color that nothing around it has' };
 
+/** What the app offers where the hand gives up. The hand's command line has none of it and says something else (`scripts/hand/cli.ts`). */
+export const APP_INSTEAD = ['Content-Aware Fill or Remove can do it, or Ask with the paid card.', 'Outline it once more, or use Content-Aware Fill, or Ask with the paid card.',
+  'Content-Aware Fill can fill it, or Ask with the paid card.'] as const;
+
 /** For the one who planned the stroke: what went wrong, that the photo is as it was, and what can do it instead. */
-export const sayTakenBack = (how: Spoiling, stroke: HandStroke): string => `It ${WHY[how]}, so it was taken back and the photo is as it was. ${stroke.tool === 'heal' ? 'Content-Aware Fill or Remove can do it, or Ask with the paid card.' : 'Outline it once more, or use Content-Aware Fill, or Ask with the paid card.'}`;
+export const sayTakenBack = (how: Spoiling, stroke: HandStroke): string => `It ${WHY[how]}, so it was taken back and the photo is as it was. ${stroke.tool === 'heal' ? APP_INSTEAD[0] : APP_INSTEAD[1]}`;
