@@ -24,18 +24,18 @@ function roomBeside({ outline, width, height }: PhotoPaper): number[] {
   return [left, top, width - right, height - bottom];
 }
 
-/** The photo in a frame, with its paper lit to the set's color and its product turned upright; each pixel is sampled at most once. */
-export function redrawForSet(rgba: Uint8Array, size: Size, { x, y, width, height, redraw }: Frame): Uint8Array {
-  let photo = rgba;
+/** The photo in a frame, with its paper lit to the set's color and its product turned upright; each pixel is sampled at most once. `torn` when that shows. */
+export function redrawForSet(rgba: Uint8Array, size: Size, { x, y, width, height, redraw }: Frame): { readonly data: Uint8Array; readonly torn: boolean } {
+  let photo = rgba, torn = false;
   if (redraw?.paper) {
     const pixels = downsamplePixelBuffer({ ...size, data: rgba }, PAPER_EDGE), small = { width: pixels.width, height: pixels.height, data: new Uint8Array(pixels.data) };
     const paper = paperOfPhoto(small, edgeColor(small));
     // The measurement found one smooth paper in these very pixels, so this holds for a photo that changed since only.
     if (!paper) throw new Error('The backdrop of this photo could not be read again.');
-    photo = relightPaper(rgba, size, small, paper, redraw.paper);
+    ({ data: photo, torn } = relightPaper(rgba, size, small, paper, redraw.paper));
     evenTowardFrame(photo, size, { x, y, width, height }, redraw.paper, roomBeside(paper).map(share => share * size.width / small.width));
   }
-  if (!redraw?.turnMillidegrees) return carryBackdropOn(photo, size, { x, y, width, height });
+  if (!redraw?.turnMillidegrees) return { data: carryBackdropOn(photo, size, { x, y, width, height }), torn };
   const angle = redraw.turnMillidegrees * Math.PI / 180_000, cos = Math.cos(angle), sin = Math.sin(angle), midX = redraw.aboutX * size.width, midY = redraw.aboutY * size.height;
   // The corners of the frame, turned back, reach a little past it: the paper is carried on that far first.
   const corners = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]].map(([px, py]) => [midX + (px! - midX) * cos + (py! - midY) * sin, midY - (px! - midX) * sin + (py! - midY) * cos] as const);
@@ -49,5 +49,5 @@ export function redrawForSet(rgba: Uint8Array, size: Size, { x, y, width, height
     for (let c = 0; c < 3; c += 1) out[p + c] = byte[Math.round(((linear[from[q + c]!]! * (1 - fx) + linear[from[q + 4 + c]!]! * fx) * (1 - fy) + (linear[from[below + c]!]! * (1 - fx) + linear[from[below + 4 + c]!]! * fx) * fy) * 4096)]!;
     out[p + 3] = 255;
   }
-  return out;
+  return { data: out, torn };
 }

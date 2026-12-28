@@ -14,6 +14,8 @@ const BYTE = Uint8Array.from({ length: 4097 }, (_, i) => Math.round(linearToSrgb
 const ramp = (value: number, from: number, to: number) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 /** How far on both sides of an edge, in pixels of the small picture, a pixel can show product and paper at once. */
 const REACH = 3;
+/** Up to here such a line is not seen. */
+const TORN = 0.017;
 
 /** How deep each pixel lies in the product (+) or in the paper (-), in pixels, no further than `most`. */
 function depths(share: Float32Array, width: number, height: number, most: number): Float32Array {
@@ -53,10 +55,33 @@ function readings(length: number, small: number): { at: Int32Array; part: Float3
 }
 
 /**
- * The photo with its paper brought to the one color `to`. A shadow stays as dark beside the paper as it was, and the product
- * keeps its light and color. `small` is the photo at a few hundred pixels, `paper` what was read from it.
+ * How much of the line between product and paper runs where the photo shows no edge, by how much the paper changes. The new
+ * paper would end there in a torn line, or show through the product.
  */
-export function relightPaper(rgba: Uint8Array, { width, height }: Size, small: Pixels, paper: PhotoPaper, to: Rgb): Uint8Array {
+function tornLine(share: Float32Array, { width, height, data }: Pixels, paper: PhotoPaper, target: readonly number[]): number {
+  const roots = new Float32Array(share.length * 3);
+  let change = 0, spots = 0, torn = 0, whole = 0;
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
+    for (let c = 0; c < 3; c += 1) roots[i * 3 + c] = Math.sqrt(LINEAR[data[i * 4 + c]!]! / paper.surface.at(x, y, c));
+    if (share[i]! > 0) continue;
+    change += Math.max(...target.map((channel, c) => Math.abs(Math.sqrt(channel / paper.surface.at(x, y, c)) - 1)));
+    spots += 1;
+  }
+  for (const [across, down] of [[1, 0], [0, 1]] as const) for (let y = 2; y < height - 3; y += 1) for (let x = 2; x < width - 3; x += 1) {
+    const i = y * width + x, by = across + down * width, part = Math.abs(share[i]! - share[i + by]!);
+    if (!part) continue;
+    let step = 0;
+    for (let k = -2; k <= 2; k += 1) for (let c = 0; c < 3; c += 1) step = Math.max(step, Math.abs(roots[(i + k * by) * 3 + c]! - roots[(i + (k + 1) * by) * 3 + c]!));
+    torn += part * Math.exp(-((step / 0.03) ** 2)); whole += part;
+  }
+  return whole && spots ? torn / whole * change / spots : 0;
+}
+
+/**
+ * The photo with its paper brought to the one color `to`. A shadow stays as dark beside the paper as it was, and the product
+ * keeps its light and color; `torn` when a person would see where one ends and the other begins. `small` is the photo at a few hundred pixels, `paper` what was read from it.
+ */
+export function relightPaper(rgba: Uint8Array, { width, height }: Size, small: Pixels, paper: PhotoPaper, to: Rgb): { readonly data: Uint8Array; readonly torn: boolean } {
   const { width: w, height: h } = small, count = w * h, share = productShare(small, paper), depth = depths(share, w, h, REACH + 1);
   const target = to.map(channel => LINEAR[Math.round(channel)]!), light = new Float32Array(count * 3), colors = new Float32Array(count * 3);
   for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) for (let c = 0; c < 3; c += 1) { light[i * 3 + c] = paper.surface.at(x, y, c); colors[i * 3 + c] = LINEAR[small.data[i * 4 + c]!]!; }
@@ -99,5 +124,5 @@ export function relightPaper(rgba: Uint8Array, { width, height }: Size, small: P
       }
     }
   }
-  return out;
+  return { data: out, torn: tornLine(share, small, paper, target) > TORN };
 }

@@ -26,6 +26,8 @@ const DARK = 0.86;
 const CORNER = 24;
 /** The thickest such strip, as a part of the photo's height. */
 const STRIP = 0.08;
+/** The least such opening, as a part of the photo: smaller ones are pale parts as often. */
+const OPENING = 0.008;
 /** Half the widest gap in an outline, in pixels. */
 const GAP = 3;
 
@@ -132,13 +134,21 @@ export function productShare({ width, height, data }: Pixels, { surface, product
 
   // Bare paper that a wide way does not reach: the corner between two legs, the rim just beside an outline.
   const isBare = (i: number) => !edges[i] && level[i]! > 0.965 && level[i]! < 1.03 && step[i]! < 0.008 && Math.hypot(red[i]!, green[i]!, red[i]! + green[i]!) < 0.008;
-  const way = new Uint8Array(count);
+  const way = new Uint8Array(count), opening = new Uint8Array(count);
   flood((i, from) => { if (!isBare(i) || way[from]! >= CORNER) return false; way[i] = way[from]! + 1; return true; });
+
+  // An opening right through the product, a headphone's arch, is closed off from the rest. It has the very light and color of
+  // the paper all over, where a product as pale has light and shade of its own.
+  for (const list of regions(i => !soft[i] && step[i]! < 0.012, every, width, count)) {
+    if (list.length < count * OPENING) continue;
+    const spread = (of: (i: number) => number, least: number, most: number, within: number) => { const all = list.map(of); return rank(all, least) > -within && rank(all, most) < within; };
+    if (spread(i => level[i]! - 1, 0.5, 0.5, 0.012) && spread(i => level[i]! - 1, 0.04, 0.96, 0.035) && spread(i => red[i]!, 0.5, 0.5, 0.012) && spread(i => green[i]!, 0.5, 0.5, 0.012)) for (const i of list) soft[i] = opening[i] = 1;
+  }
 
   // Each spot with what it says itself and how surely, then all of them settled among their neighbors.
   const share = new Float32Array(count), sure = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
-    if (isPaper(i)) { sure[i] = 1e3; continue; }
+    if (isPaper(i) || opening[i]) { sure[i] = 1e3; continue; }
     share[i] = product[i]!;
     const k = part(i), color = byColor[k]!;
     const own = Math.max(soft[i] ? 0 : ramp(off[i]!, Math.max(near[k]!, 0.06), far[k]!), ramp(level[i]!, 1.06, 1.14));

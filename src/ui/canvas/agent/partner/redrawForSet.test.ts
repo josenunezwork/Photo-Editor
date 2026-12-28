@@ -27,7 +27,7 @@ it('gives a set one paper and puts none of its color on a product', () => {
   for (const [at, { operations }] of Object.entries(intent.photoOperations!)) {
     // Nothing but the paper: no light or color change reaches the product.
     expect(operations.map(({ kind }) => kind)).toEqual(['crop']);
-    const before = shots[Number(at)]!, { redraw } = operations[0] as SetCropOperation, after = redrawForSet(before, { width: SIDE, height: SIDE }, { x: 0, y: 0, width: SIDE, height: SIDE, redraw });
+    const before = shots[Number(at)]!, { redraw } = operations[0] as SetCropOperation, after = redrawForSet(before, { width: SIDE, height: SIDE }, { x: 0, y: 0, width: SIDE, height: SIDE, redraw }).data;
     let product = 0, paper = 0;
     for (let y = 0; y < SIDE; y += 1) for (let x = 0; x < SIDE; x += 1) for (let c = 0; c < 3; c += 1) {
       const p = (y * SIDE + x) * 4 + c;
