@@ -170,34 +170,28 @@ function chooseSteps(fitter: Fitter, start: readonly FittedStep[]): { steps: rea
     const richer = fitter.fit(steps, 5, 6), left = read(richer.left);
     if (looksWorse(best, left, share)) { richest = richer; best = left; }
   };
-  const curveAt = full.steps.findIndex(({ kind }) => kind === STEP.curve);
+  // If a replaced-ground fit started without a curve, still allow curves or channel curves when visible error remains.
+  if (!richest.steps.some(({ kind }) => kind === STEP.curve)) {
+    const at = richest.steps.findIndex(({ kind }) => kind !== STEP.temperature);
+    const insert = (step: FittedStep) => (at < 0 ? [...richest.steps, step] : [...richest.steps.slice(0, at), step, ...richest.steps.slice(at)]);
+    tryRicher(insert(resting(STEP.curve)));
+    if (!richest.steps.some(({ kind }) => kind === STEP.curve)) tryRicher(insert(resting(STEP.colorCurve)));
+  }
+  const curveAt = richest.steps.findIndex(({ kind }) => kind === STEP.curve);
   if (curveAt >= 0) {
-    const { values } = full.steps[curveAt]!;
+    const { values } = richest.steps[curveAt]!;
     // Channel curves replace the light curve in place, without adding a step.
-    tryRicher(replaceAt(full.steps, curveAt, { kind: STEP.colorCurve, values: [...values, ...resting(STEP.colorCurve).values.slice(values.length)] }), 0.5);
-  } else {
-    // If a replaced-ground fit started without a curve, still allow curves or channel curves when visible error remains.
-    const insertAt = full.steps.findIndex(({ kind }) => kind !== STEP.temperature);
-    const at = insertAt < 0 ? full.steps.length : insertAt;
-    const withStep = (step: FittedStep) => [...full.steps.slice(0, at), step, ...full.steps.slice(at)];
-    tryRicher(withStep(resting(STEP.curve)));
-    const addedAt = richest.steps.findIndex(({ kind }) => kind === STEP.curve);
-    if (addedAt >= 0) {
-      const { values } = richest.steps[addedAt]!;
-      tryRicher(replaceAt(richest.steps, addedAt, { kind: STEP.colorCurve, values: [...values, ...resting(STEP.colorCurve).values.slice(values.length)] }), 0.5);
-    } else {
-      tryRicher(withStep(resting(STEP.colorCurve)));
-    }
+    tryRicher(replaceAt(richest.steps, curveAt, { kind: STEP.colorCurve, values: [...values, ...resting(STEP.colorCurve).values.slice(values.length)] }), 0.5);
   }
   tryRicher([resting(STEP.shadows), ...richest.steps]);
-  // What the others cannot make up for now, they cannot with fewer of them: so every step is tried once, the least needed first.
+  // Always try dropping 18-value hue-saturation before simpler global steps, so it never squats on global saturation or tone and breaks smooth grays.
   let chosen = richest;
-  const needed = (step: FittedStep): number => read(fitter.judge(richest.steps.filter(one => one !== step)).left).usual - bulk(step);
+  const needed = (step: FittedStep): number => (step.kind === STEP.hues ? -Infinity : read(fitter.judge(richest.steps.filter(one => one !== step)).left).usual - bulk(step));
   const order = richest.steps.map(step => ({ kind: step.kind, needed: needed(step) })).sort((one, other) => one.needed - other.needed);
   for (const { kind } of order) {
     let fit = fitter.fit(chosen.steps.filter(step => step.kind !== kind), 2, 6), left = read(fit.left);
-    // Far off after two rounds stays far off.
-    if (left.usual > best.usual + 2) continue;
+    // Far off after two rounds stays far off; give global steps extra room to take over from hue-saturation.
+    if (left.usual > best.usual + (kind === STEP.hues ? 5 : 2)) continue;
     if (looksWorse(left, best)) { fit = fitter.fit(fit.steps, 4, 6); left = read(fit.left); }
     if (!looksWorse(left, best)) {
       chosen = fit;
