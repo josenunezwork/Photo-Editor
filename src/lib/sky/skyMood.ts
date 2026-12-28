@@ -149,7 +149,27 @@ export function keptSkyMood(document: Document | null): KeptSkyMood | null {
 
 /** Everything that is not sky, so that sky and land together cover each pixel exactly once. */
 export function landMask8(sky: Uint8Array): Uint8Array {
-  return sky.map((v) => 255 - v);
+  const out = new Uint8Array(sky.length);
+  for (let i = 0; i < sky.length; i += 1) out[i] = 255 - sky[i]!;
+  return out;
+}
+
+/** Chunked async sibling of {@link landMask8} so inverting a 24 MP mask yields between slices instead of stalling the UI. */
+export async function landMask8Async(
+  sky: Uint8Array,
+  signal?: AbortSignal,
+  chunkSize = 2_000_000,
+): Promise<Uint8Array | null> {
+  const n = sky.length;
+  const out = new Uint8Array(n);
+  const chunk = Math.max(1, chunkSize);
+  for (let start = 0; start < n; start += chunk) {
+    if (signal?.aborted) return null;
+    const end = Math.min(n, start + chunk);
+    for (let i = start; i < end; i += 1) out[i] = 255 - sky[i]!;
+    if (end < n) await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+  }
+  return signal?.aborted ? null : out;
 }
 
 /** Converts an 8-bit top-down mask (0..255) to normalized Float32Array (0..1) for `uploadMaskTopDown`. */

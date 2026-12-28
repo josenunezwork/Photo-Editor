@@ -86,7 +86,32 @@ export async function holdPhoto(given: ImageBitmap | PhotoPixels, facts: Pick<Ot
       ...facts, id, sampleKey: id, width, height, fullWidth, fullHeight, look, read, close,
       readPart: (from, partW, partH) => ask<PhotoPixels>({ kind: 'read', from, width: partW, height: partH, keepLook: false }),
       readFull: () => ask<PhotoPixels>({ kind: 'read', width: fullWidth, height: fullHeight, keepLook: false }),
-      readAsync: (longest) => Promise.resolve(read(longest)),
+      readAsync: (longest, stopSignal) => {
+        if (stopSignal.aborted) return Promise.resolve(null);
+        const scale = longest / Math.max(width, height);
+        if (scale >= 1) return Promise.resolve({ ...look, data: look.data.slice() });
+        return new Promise<PhotoPixels | null>((resolve) => {
+          let settled = false;
+          const finish = (value: PhotoPixels | null) => {
+            if (settled) return;
+            settled = true;
+            stopSignal.removeEventListener('abort', onAbort);
+            resolve(value);
+          };
+          const onAbort = () => finish(null);
+          stopSignal.addEventListener('abort', onAbort, { once: true });
+          void ask<PhotoPixels>({
+            kind: 'read',
+            width: Math.max(1, Math.round(width * scale)),
+            height: Math.max(1, Math.round(height * scale)),
+            keepLook: false,
+            fromLook: true,
+          }).then(
+            (pixels) => finish(stopSignal.aborted ? null : pixels),
+            () => finish(null),
+          );
+        });
+      },
       refine: async (seed, grid, until) => {
         const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
         return refineFullSubjectCutout(width, height, look.data.slice(), seed, grid, until);

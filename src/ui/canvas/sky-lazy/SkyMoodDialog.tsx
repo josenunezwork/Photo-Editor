@@ -14,7 +14,7 @@ import {
   buildSkyMoodPlan,
   createSkyMoodLayerIds,
   keptSkyMood,
-  landMask8,
+  landMask8Async,
   type KeptSkyMood,
   type SkyMoodLayerIds,
 } from '@/lib/sky/skyMood';
@@ -43,6 +43,7 @@ import {
   DIALOG_SUBMIT_REASON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 
+import { readCompositeStrips } from '@/ui/canvas/readCompositeStrips';
 import { findSky } from './findSky';
 import { keepSky } from './keepSky';
 import { SKY_MOOD_COPY as COPY } from './skyMoodCopy';
@@ -126,15 +127,25 @@ async function installPreviewMasksOnce(
         hasMask: true,
         maskEnabled: true,
       };
-      bridge.createMask(layer, 1);
-      installedIds.push(entry.id);
-      if (bridge.uploadMaskTopDown) {
-        bridge.uploadMaskTopDown(entry.id, source.width, source.height, alpha8ToFloatMask(entry.alpha8));
+      if (typeof bridge.installLayerMaskCheckedAsync === 'function') {
+        const ok = await bridge.installLayerMaskCheckedAsync(layer, source.width, source.height, entry.alpha8, { signal, stripRows: 256 });
+        if (!ok || signal.aborted || useEditorStore.getState().document !== source || useEditorStore.getState().resourceBridge !== bridge) {
+          if (ok) installedIds.push(entry.id);
+          disposePreviewLayers(bridge, installedIds);
+          return null;
+        }
+        installedIds.push(entry.id);
       } else {
-        bridge.uploadMask(entry.id, source.width, source.height, alpha8ToBottomUpFloatMask(entry.alpha8, source.width, source.height));
-      }
-      if (isLarge && i + 1 < entries.length) {
-        await nextFrame();
+        bridge.createMask(layer, 1);
+        installedIds.push(entry.id);
+        if (bridge.uploadMaskTopDown) {
+          bridge.uploadMaskTopDown(entry.id, source.width, source.height, alpha8ToFloatMask(entry.alpha8));
+        } else {
+          bridge.uploadMask(entry.id, source.width, source.height, alpha8ToBottomUpFloatMask(entry.alpha8, source.width, source.height));
+        }
+        if (isLarge && i + 1 < entries.length) {
+          await nextFrame();
+        }
       }
     }
     if (signal.aborted || useEditorStore.getState().document !== source || useEditorStore.getState().resourceBridge !== bridge) {
@@ -278,7 +289,7 @@ function SkyMoodSheet() {
 
     const progressTimer = window.setTimeout(() => {
       if (!abort.signal.aborted) setProgress((current) => current ?? 0.05);
-    }, 950);
+    }, 500);
 
     void (async () => {
       try {
@@ -292,10 +303,17 @@ function SkyMoodSheet() {
         }
         const kept = keptSkyMood(currentDoc);
         const photo = kept?.under ?? currentDoc;
-        const composite = typeof renderer.readCompositePixelsSrgbAsync === 'function'
-          ? await renderer.readCompositePixelsSrgbAsync(photo, abort.signal)
-          : renderer.readCompositePixelsSrgb(photo);
+        const composite = await readCompositeStrips(
+          renderer,
+          photo,
+          abort.signal,
+          () => useEditorStore.getState().document === currentDoc,
+        );
         if (abort.signal.aborted) return;
+        if (useEditorStore.getState().document !== currentDoc) {
+          setStatus(COPY.changed);
+          return;
+        }
         if (!composite || composite.width !== currentDoc.width || composite.height !== currentDoc.height) {
           setStatus(COPY.unavailable);
           return;
@@ -305,7 +323,7 @@ function SkyMoodSheet() {
           signal: abort.signal,
           onProgress: (p) => {
             if (abort.signal.aborted) return;
-            if (Date.now() - startedAt >= 900) setProgress(p);
+            if (Date.now() - startedAt >= 500) setProgress(p);
           },
         });
         if (abort.signal.aborted) return;
@@ -318,7 +336,8 @@ function SkyMoodSheet() {
           setStatus(COPY.noSky);
           return;
         }
-        const land8 = landMask8(result.alpha8);
+        const land8 = await landMask8Async(result.alpha8, abort.signal);
+        if (!land8 || abort.signal.aborted) return;
         if (!kept) {
           const installed = await installPreviewMasksOnce(currentDoc, result.alpha8, land8, previewIds, abort.signal);
           if (abort.signal.aborted) {
@@ -492,7 +511,9 @@ function SkyMoodSheet() {
   const isBusy = !prepared && status === COPY.finding;
   const isWarnStatus = Boolean(status) && !isBusy;
   const canKeep = canShow && (previewShown || comparingBefore) && !isWarnStatus;
-  const statusDisplay = isBusy && progress !== null ? `${COPY.finding} ${Math.round(progress * 100)}%` : status || (prepared && !canShow ? COPY.zeroStrength : '');
+  const statusDisplay = isBusy
+    ? (progress !== null ? `${COPY.finding} ${Math.round(progress * 100)}%` : '')
+    : status || (prepared && !canShow ? COPY.zeroStrength : '');
   const beforePress = useBeforePress({ showing: comparingBefore, onChange: setComparingBefore });
   const values = [
     { label: COPY.strength, start: DEFAULT_STRENGTH, value: strength, onChange: setStrength },

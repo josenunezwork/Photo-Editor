@@ -107,6 +107,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/openRasterLooksDifferent.worker.js': background('checking opened OpenRaster files'),
   'worker-lazy/autoLensCorrection.worker.js': background('Lens Correction Auto'),
   'worker-lazy/quickPhotoEdit.worker.js': background('quick photo edits'),
+  'worker-lazy/matchColorCube.worker.js': background('Match Color to Reference'),
   'heic-lazy/*': background('opening HEIC photos'),
   'photoshop-lazy/*': background('opening Photoshop files'),
   'photoshop-vendor-lazy/*': background('opening Photoshop files'),

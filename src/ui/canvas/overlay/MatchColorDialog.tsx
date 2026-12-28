@@ -24,6 +24,8 @@ const KEEP_REASON_ID = 'match-color-keep-reason';
 const CHOOSE_VALUE = '__choose__';
 /** Starting match strength: takes over the reference's mood naturally without overdoing stark pairs. */
 const DEFAULT_STRENGTH = 65;
+/** Work that finishes within half a second shows no loading notice or skeleton, avoiding flicker on open. */
+const READING_NOTICE_DELAY_MS = 500;
 
 interface Props {
   review: MatchColorReview;
@@ -99,6 +101,8 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
   const [loaded, setLoaded] = useState<LoadedMatch | null>(null);
   const [shown, setShown] = useState<{ asset: LutAsset; strength: number } | null>(null);
   const [feedback, setFeedback] = useState('');
+  const [isReading, setIsReading] = useState(false);
+  const [showReading, setShowReading] = useState(false);
   const [clampNotice, setClampNotice] = useState<HeldClampNotice | null>(null);
   const [previewRetry, setPreviewRetry] = useState(0);
   const referenceInput = useRef<HTMLButtonElement>(null);
@@ -111,14 +115,25 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
   const asset = activeLoaded?.asset ?? null;
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected) {
+      setIsReading(false);
+      setShowReading(false);
+      return;
+    }
     const abort = new AbortController();
-    setFeedback(COPY.reading);
+    setIsReading(true);
+    setShowReading(false);
+    setFeedback('');
     setLoaded(null);
+    const noticeTimer = window.setTimeout(() => {
+      if (!abort.signal.aborted) setShowReading(true);
+    }, READING_NOTICE_DELAY_MS);
     void (async () => {
       try {
         const look = await readMatchColorLook(review, selected, sample, abort.signal);
         if (abort.signal.aborted) return;
+        setIsReading(false);
+        setShowReading(false);
         if (!look) {
           setFeedback(COPY.unavailable);
           return;
@@ -131,10 +146,19 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
           referenceSwatches: extractColorSwatches(look.referenceSample),
         });
       } catch {
-        if (!abort.signal.aborted) setFeedback(COPY.unavailable);
+        if (!abort.signal.aborted) {
+          setIsReading(false);
+          setShowReading(false);
+          setFeedback(COPY.unavailable);
+        }
+      } finally {
+        window.clearTimeout(noticeTimer);
       }
     })();
-    return () => abort.abort();
+    return () => {
+      window.clearTimeout(noticeTimer);
+      abort.abort();
+    };
   }, [review, sample, selected]);
 
   useEffect(() => () => {
@@ -216,8 +240,10 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
   }, [asset, ownerToken, preview, previewRetry, review, strength]);
 
   const canKeep = Boolean(selected && asset && asset === shown?.asset && strength === shown.strength && strength > 0);
-  const keepReason = feedback || canKeep ? '' : !selected ? COPY.keepNeedsReference : strength === 0 ? COPY.keepZeroStrength : '';
-  const statusText = feedback || keepReason;
+  const readingStatus = isReading && showReading ? COPY.reading : '';
+  const activeFeedback = feedback || readingStatus;
+  const keepReason = activeFeedback || isReading || canKeep ? '' : !selected ? COPY.keepNeedsReference : strength === 0 ? COPY.keepZeroStrength : '';
+  const statusText = activeFeedback || keepReason;
   const isErrorFeedback = feedback === COPY.unavailable || feedback === COPY.changed || feedback === COPY.occupied;
   const hasSwatches = Boolean(activeLoaded && activeLoaded.targetSwatches.length > 0 && activeLoaded.referenceSwatches.length > 0);
   // With more than one layer the photo's name would not say which of them changes.
@@ -264,7 +290,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
       }
     >
       <div className="space-y-4 text-[12px] text-primary">
-        {selected && (hasSwatches || feedback === COPY.reading) && (
+        {selected && (hasSwatches || showReading) && (
           <div
             className="rounded-floating bg-control-fill p-3"
             data-match-color-swatch={hasSwatches ? 'ready' : 'loading'}
@@ -370,7 +396,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
                 : 'text-[12px] leading-4 text-secondary'
             }
           >
-            <p id={feedback ? undefined : KEEP_REASON_ID} role="status">
+            <p id={activeFeedback ? undefined : KEEP_REASON_ID} role="status">
               {statusText}
             </p>
             {feedback === COPY.occupied && turnOffCompare && (

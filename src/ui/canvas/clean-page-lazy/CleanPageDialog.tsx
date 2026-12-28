@@ -18,7 +18,7 @@ import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
-import { isCleanPageCommitBlocked, keepCleanedPage, readOpenDocumentRgba, savePagesAsPdf } from './cleanPageCommit';
+import { isCleanPageCommitBlocked, keepCleanedPage, readOpenDocumentPreview, readOpenDocumentRgba, savePagesAsPdf } from './cleanPageCommit';
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 import { CleanPageCornerStage } from './CleanPageCornerStage';
 import { CleanPagePreviewPane, type ActualCropViewport } from './CleanPagePreviewPane';
@@ -26,7 +26,8 @@ import { CleanPageStrip, type CleanPageStripItem } from './CleanPageStrip';
 import { thumbnailOf } from './previewStage';
 
 const WIDTH_CLASS = 'w-[min(1040px,calc(100vw-24px))]';
-const PROGRESS_DELAY_MS = 1000;
+const PROGRESS_DELAY_MS = 500;
+const FIRST_LOOK_EDGE = 1280;
 
 /** The paper most printers hold where this browser's language is spoken. */
 const usualSheet = (): PdfSheet => /-(US|CA|MX|PH|CL|CO)$/i.test(navigator.language) ? 'letter' : 'a4';
@@ -93,6 +94,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const mountedRef = useRef(true);
 
   const [pages, setPages] = useState<readonly PageSessionEntry[]>([]);
+  const [initialPreviewSrc, setInitialPreviewSrc] = useState<RgbaImage | null>(null);
   const [activePageId, setActivePageId] = useState<string>('');
   const activePageIdRef = useRef<string>('');
   activePageIdRef.current = activePageId;
@@ -170,8 +172,11 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
       }
       startBusy('load', COPY.loadingOpen);
       try {
-        // The window is there first: reading a large photo holds up the page for a moment.
+        // The window is there first, with a quick small copy of the photo while full-size pixels read in strips.
         await afterImagePaint();
+        const firstLook = await readOpenDocumentPreview(initialDocId, FIRST_LOOK_EDGE, controller.signal);
+        if (controller.signal.aborted || !mountedRef.current) return;
+        if (firstLook) setInitialPreviewSrc(firstLook);
         const read = await readOpenDocumentRgba(initialDocId, controller.signal);
         if (controller.signal.aborted || !mountedRef.current) return;
         if (!read) {
@@ -203,6 +208,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           previewOut: loaded.previewOut,
           thumbUrl: thumbnailOf(loaded.previewOut),
         };
+        setInitialPreviewSrc(null);
         setPages([entry]);
         setActivePageId(entry.id);
         if (!chosenPdfPaper && (loaded.shape.matched === 'letter' || loaded.shape.matched === 'a4')) setPaper(loaded.shape.matched);
@@ -570,12 +576,13 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           detectedCorners={activePage?.detectedCorners ?? fullFrameCorners()}
           disabled={isDisabled}
           found={activePage?.found ?? false}
-          loadingText={busy.kind === 'load' && busy.step ? busy.step : COPY.loadingOpen}
+          loadingText={busy.kind === 'load' && busy.showProgress ? busy.step : ''}
           onCornersChange={(corners) => updateActivePage({ corners })}
           onDragActiveChange={setIsDraggingCorner}
           onFullFrame={() => updateActivePage({ corners: fullFrameCorners() })}
           onResetAuto={() => updateActivePage({ corners: activePage?.detectedCorners ?? fullFrameCorners() })}
-          previewSrc={activePage?.previewSrc ?? null}
+          previewSrc={activePage?.previewSrc ?? initialPreviewSrc}
+          showCorners={Boolean(activePage)}
         />
 
         <CleanPagePreviewPane

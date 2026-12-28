@@ -17,6 +17,7 @@ import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import {
   commitWithPixels, dropPixels, freeLayerName, installPixels, noRoomFor, type KeptPixels,
 } from '@/ui/canvas/restore-old-photo-lazy/keptPixels';
+import { readCompositeStrips } from '@/ui/canvas/readCompositeStrips';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
@@ -29,6 +30,29 @@ export function isCleanPageCommitBlocked(): boolean {
     || automationDocumentIsolationActive
     || automationIsolationQuarantine,
   );
+}
+
+/** A fast small copy of the open photo so the window shows the picture at once while full-size pixels read in strips. */
+export async function readOpenDocumentPreview(
+  expectedDocumentId: string,
+  maxEdge: number,
+  signal?: AbortSignal,
+): Promise<RgbaImage | null> {
+  if (signal?.aborted) return null;
+  const live = useEditorStore.getState().document;
+  const compositor = shopReadyPort()?.renderer();
+  if (!live || live.id !== expectedDocumentId || !compositor || typeof compositor.captureCompositeSampleAsync !== 'function') return null;
+  const sample = await readPixelOnlyDocumentOutput(
+    'editor-composite-readback',
+    live,
+    (target) => compositor.captureCompositeSampleAsync(target, maxEdge, signal, undefined, true),
+  ).catch(() => null);
+  if (!sample || signal?.aborted || useEditorStore.getState().document !== live) return null;
+  return {
+    width: sample.width,
+    height: sample.height,
+    data: new Uint8ClampedArray(sample.data.buffer, sample.data.byteOffset, sample.data.byteLength),
+  };
 }
 
 /** The open photo as it is seen, in full size. Null when it was closed or cannot be read. */
@@ -44,12 +68,10 @@ export async function readOpenDocumentRgba(
   const pixels = await readPixelOnlyDocumentOutput(
     'editor-composite-readback',
     live,
-    (target) => (typeof compositor.readCompositePixelsSrgbAsync === 'function'
-      ? compositor.readCompositePixelsSrgbAsync(target, signal)
-      : compositor.readCompositePixelsSrgb(target)),
+    (target) => readCompositeStrips(compositor, target, signal, () => useEditorStore.getState().document === live),
   );
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  if (!pixels) return null;
+  if (!pixels || useEditorStore.getState().document !== live) return null;
   return {
     document: live,
     image: {

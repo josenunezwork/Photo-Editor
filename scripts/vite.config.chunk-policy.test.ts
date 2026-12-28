@@ -3301,4 +3301,14 @@ describe('the project page sections of waves 3 and 4', () => {
     }
     expect(emittedChunkFileName('menu-rare-backdrop-photo')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
+
+  it('keeps Match Color LUT worker and shared strip readback in their own on-demand chunks', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/overlay/matchColorCube.worker.ts', mode)).toBe('menu-rare-match-color-cube');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/overlay/matchColorCubeWorkerClient.ts', mode)).toBe('menu-rare-match-color-cube');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/readCompositeStrips.ts', mode)).toBe('menu-rare-read-strips');
+    }
+    expect(emittedChunkFileName('menu-rare-match-color-cube')).toBe('menu-rare-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('menu-rare-read-strips')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
 });
