@@ -19,13 +19,13 @@ const TINT = 0.07, TINT_BY_DARK = 0.45, TINT_OF_GROUND = 0.5;
 /** A ground is colored where a color lies so far off its mean; shade on it is no grayer than by so much, and so much more for each step of darkness, up to the darkness where the photo no longer tells. */
 const COLORED = 0.12, GRAYER = 0.045, GRAYER_BY_DARK = 0.06, TELLS = 1.5;
 /** Half the thickness of the thinnest shade taken off, and the least of it, in cells of the grid at its full size. */
-const THIN = 1, LEAST = 30;
+const THIN = 1, LEAST = 150;
 /** A cable in the shade: narrower than this many cells, and of another tint by so much than the shade on both its sides, as logarithms. */
 const CABLE = 9, OTHER_TINT = 0.15, SHADED = 0.1, CABLE_LEAST = 600;
 /** Least share of a patch that must read as shade, and how dark it is in the middle at least. */
 const READS = 0.8, LEAST_DARK = 0.14;
-/** Its outer line changes over four cells by no more than this share of how much darker than the ground it gets, where a thing changes at once; and its inner one by so many levels, and so many times as much. */
-const SOFT = 0.45, LEAST_SHARP = 10, SHARPER = 0.5;
+/** Its outer line changes over four cells by no more than this share of how much darker than the ground it gets, and three quarters of it by no more than the next, where a thing changes at once; and its inner one by so many levels, and so many times as much. */
+const SOFT = 0.45, SOFT_MOSTLY = 0.55, LEAST_SHARP = 10, SHARPER = 0.5;
 /** How deep in a patch that cannot be shade a place is surely thing, in cells; how large such a patch is beside the largest, and all of them in the mark, at least; and how far off the mark the ground is sure, as a share of the photo. */
 const DEEP = 8, SURE_PIECE = 0.15, LEAST_THING = 0.04, WELL_OFF = 0.03, THICK = 0.42, THICKER = 0.75;
 /** A piece that only shade held to the thing is smaller than this share of it. */
@@ -224,7 +224,7 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
     }
     const soft = quantile(outer, 0.5), sharp = quantile(inner, 0.5), deepest = quantile(patch.map(i => Math.sqrt([0, 1, 2].reduce((sum, c) => sum + (levelOf(readGround(i, c)) - rgb[i * 3 + c]!) ** 2, 0))), 0.75);
     if (patch.length < LEAST * cells * cells || !outer.length || !inner.length || reads < patch.length * READS || quantile(patch.map(i => dark[i]!), 0.5) < LEAST_DARK) continue;
-    if (soft > deepest * SOFT || Math.floor(patch.reduce((most, i) => Math.max(most, i), 0) / w) < foot - (foot - top) * AT_FOOT) continue;
+    if (soft > deepest * SOFT || quantile(outer, 0.75) > deepest * SOFT_MOSTLY || Math.floor(patch.reduce((most, i) => Math.max(most, i), 0) / w) < foot - (foot - top) * AT_FOOT) continue;
     if (sharp < Math.max(LEAST_SHARP, soft * SHARPER) || outer.length < inner.length * GROUND_ROUND) { doubtful = true; continue; }
     any = true;
     for (const i of patch) gone[i] = 1;
