@@ -1,5 +1,3 @@
-import { isOldPhotoRequest } from './oldPhotoRequest';
-
 /**
  * Everyday words and Ask tool-routing paths for recently added on-device tools.
  * Shared by Search Commands (`searchWords.ts` / `commandAliases.ts`) and Ask (`askEditorCommands.ts`)
@@ -230,7 +228,6 @@ const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 export function recentToolIdForAsk(spoken: string): string | null {
-  if (isOldPhotoRequest(spoken)) return 'editor.image.restore-old-photo';
   for (const [pattern, id] of RECENT_ASK_PATTERNS) {
     if (pattern.test(spoken)) return id;
   }

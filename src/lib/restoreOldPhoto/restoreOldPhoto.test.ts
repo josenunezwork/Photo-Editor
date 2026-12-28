@@ -95,8 +95,14 @@ it('finds lifted blacks on bordered or damaged monochrome prints, tolerates one 
   });
   expect(findFading(warmBg).yellowing).toBeNull();
 
-  // Tiny images do not read out of bounds in border detection.
+  // Tiny and ultra-narrow bordered images do not read out of bounds or produce empty crops in border detection.
   expect(() => findFading({ width: 3, height: 3, data: new Uint8Array(3 * 3 * 4).fill(220) })).not.toThrow();
+  const narrow = new Uint8Array(30 * 530 * 4).fill(255);
+  for (let y = 0; y < 530; y += 1) for (let x = 0; x < 30; x += 1) {
+    const v = x < 5 || x >= 25 || y < 20 || y >= 510 ? 236 : 90;
+    narrow.set([v, v, v, 255], (y * 30 + x) * 4);
+  }
+  expect(() => findFading({ width: 30, height: 530, data: narrow })).not.toThrow();
 });
 
 it('mends a deep scratch with its dark rim, so that no scar stays beside it', () => {

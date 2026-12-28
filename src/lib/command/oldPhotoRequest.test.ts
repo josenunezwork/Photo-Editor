@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
+import { askToolsFor } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askEditorCommands } from './askEditorCommands';
 import { commandAliasKeywords } from './commandAliases';
 import type { PaletteCommand } from './commandPalette';
@@ -28,8 +29,8 @@ describe('what age did to a print', () => {
   ])('%s stays as it was', words => expect(isOldPhotoRequest(words)).toBe(false));
 
   it('routes restoration phrases through Ask without hijacking unrelated yellow or look queries', () => {
-    expect(askEditorCommands(commands, 'make this look like new').map(c => c.id)).toEqual(['editor.image.restore-old-photo']);
-    expect(askEditorCommands(commands, 'bring my family photo back to life').map(c => c.id)).toEqual(['editor.image.restore-old-photo']);
+    expect(askToolsFor(commands, 'make this look like new', 'make this look like new').map(c => c.id)).toEqual(['editor.image.restore-old-photo']);
+    expect(askToolsFor(commands, 'bring my family photo back to life', 'bring my family photo back to life').map(c => c.id)).toEqual(['editor.image.restore-old-photo']);
     expect(askEditorCommands(commands, 'fix the yellow').map(c => c.id)).not.toContain('editor.image.restore-old-photo');
     expect(askEditorCommands(commands, 'fix yellow').map(c => c.id)).not.toContain('editor.image.restore-old-photo');
     for (const phrase of ['new look', 'make a new look', 'make a new photo', 'look like']) {

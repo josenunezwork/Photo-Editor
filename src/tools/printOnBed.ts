@@ -183,12 +183,22 @@ export function findSheetOnGround(sample: StraightenSample): SheetOnGround | nul
     const at = (dx: number, dy: number) => data[((top + dy) * width + left + dx) * 4 + c]!;
     return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
   };
+  const lumaOf = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const bedLuma: BedTone = {
+    middle: lumaOf(bed.tones[0]!.middle, bed.tones[1]!.middle, bed.tones[2]!.middle),
+    across: lumaOf(bed.tones[0]!.across, bed.tones[1]!.across, bed.tones[2]!.across),
+    down: lumaOf(bed.tones[0]!.down, bed.tones[1]!.down, bed.tones[2]!.down),
+  };
+  const bedLumaAt = (pt: PointShape) => bedLuma.middle + bedLuma.across * (pt.x / width - 0.5) + bedLuma.down * (pt.y / height - 0.5);
+  const lumaAt = (pt: PointShape) => lumaOf(toneAt(pt.x, pt.y, 0), toneAt(pt.x, pt.y, 1), toneAt(pt.x, pt.y, 2));
+  const edgeStep = bed.least * 2;
   /** The four edges, each seen from outside with the print below it: where it is over the middle of the box, and its slope. */
   const edges = [0, 1, 2, 3].map((side) => {
     const facing = turn + side * Math.PI / 2;
     const [cos, sin] = [Math.cos(facing), Math.sin(facing)];
     const [across, deep] = side % 2 ? [half.y, half.x] : [half.x, half.y];
     const place = (along: number, down: number): PointShape => ({ x: center.x + along * cos - down * sin, y: center.y + along * sin + down * cos });
+    const maxShadow = Math.min(deep * 0.25, 42);
     const points: PointShape[] = [];
     for (let k = 0; k < PLACES; k += 1) {
       const along = across * 0.96 * (k / (PLACES - 1) * 2 - 1);
@@ -200,15 +210,6 @@ export function findSheetOnGround(sample: StraightenSample): SheetOnGround | nul
       while (down < -deep * 0.6 && !isPrint()) down += 0.5;
       if (down >= -deep * 0.6) continue;
       // The paper's edge is where the tone changes most. A soft drop shadow darker than the bed may extend further out.
-      const bedLumaAt = (pt: PointShape) => {
-        const u = pt.x / width - 0.5, v = pt.y / height - 0.5;
-        return 0.2126 * (bed.tones[0]!.middle + bed.tones[0]!.across * u + bed.tones[0]!.down * v)
-          + 0.7152 * (bed.tones[1]!.middle + bed.tones[1]!.across * u + bed.tones[1]!.down * v)
-          + 0.0722 * (bed.tones[2]!.middle + bed.tones[2]!.across * u + bed.tones[2]!.down * v);
-      };
-      const lumaAt = (pt: PointShape) => 0.2126 * toneAt(pt.x, pt.y, 0) + 0.7152 * toneAt(pt.x, pt.y, 1) + 0.0722 * toneAt(pt.x, pt.y, 2);
-      const edgeStep = bed.least * 2;
-      const maxShadow = Math.min(deep * 0.25, 42);
       const steps: { readonly at: number; readonly change: number; readonly brightens: boolean }[] = [];
       let end = down + 5;
       let seenEdge = false;

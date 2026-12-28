@@ -111,7 +111,7 @@ function insideBorder(small: Small): { readonly picture: Small; readonly paper: 
     while (k <= 3 && k < limit && shareAt(k) <= least) k += 1;
     const start = k;
     while (k < limit && shareAt(k) > least) k += 1;
-    return k > start && k < limit && k + rest < size && shareAt(k + rest) < 0.72 ? k + rest : 0;
+    return k > start && k < limit && k + rest < size / 2 && shareAt(k + rest) < 0.72 ? k + rest : 0;
   };
   const sides = [
     [(k: number) => share(k * width, 1, width), height],
@@ -124,7 +124,7 @@ function insideBorder(small: Small): { readonly picture: Small; readonly paper: 
   if (Math.min(...relaxed) === 0) return null;
   // A single torn corner lowers the paper share on at most two adjacent sides; keep strict 0.90 on the rest.
   const soft = [0, 1, 2, 3].filter((i) => strict[i] === 0);
-  if (soft.length > 2 || (soft.length === 2 && soft[1]! - soft[0]! !== 1 && !(soft[0] === 0 && soft[1] === 3))) return null;
+  if (soft.length > 2 || (soft.length === 2 && soft[1]! - soft[0]! === 2)) return null;
   const [top, right, bottom, left] = relaxed as [number, number, number, number];
   return { picture: partOf(small, left, top, width - right, height - bottom), paper };
 }
