@@ -692,6 +692,25 @@ describe('Clean Up a Page geometry and cleanup', () => {
     expect(maxCornerErrorPx(detected.corners, truth, camW, camH)).toBeLessThan(8);
     expect(detected.shape.matched).toBeNull();
     expect(Math.abs(detected.shape.aspect - 1.5)).toBeLessThan(0.04);
+
+    // Same print leaning with its top edge against a smooth white wall (other 3 edges over dark ground).
+    const wallOut = new Uint8ClampedArray(out);
+    for (let y = 0; y < Math.floor(camH * 0.45); y += 1) {
+      for (let x = 0; x < camW; x += 1) {
+        const p = applyHomography(invH, { x: x + 0.5, y: y + 0.5 });
+        if (p && p.x >= 0 && p.x < print.width - 1 && p.y >= 0 && p.y < print.height - 1) continue;
+        const dx = p ? Math.max(0, -p.x, p.x - print.width) * 0.5 : 40;
+        const dy = p ? Math.max(0, -p.y, p.y - print.height) * 0.5 : 40;
+        const shadow = 1 - 0.36 * Math.exp(-((Math.hypot(dx, dy) / soft) ** 2));
+        const dst = (y * camW + x) * 4;
+        wallOut[dst] = Math.min(255, 232 * shadow);
+        wallOut[dst + 1] = Math.min(255, 230 * shadow);
+        wallOut[dst + 2] = Math.min(255, 226 * shadow);
+      }
+    }
+    const wallDetected = detectPageCorners({ width: camW, height: camH, data: wallOut });
+    expect(wallDetected.found).toBe(true);
+    expect(maxCornerErrorPx(wallDetected.corners, truth, camW, camH)).toBeLessThan(8);
   });
 
   it('leaves already-flat pages with text, white-rimmed prints, or printed table borders untouched', () => {

@@ -292,6 +292,7 @@ function extractDirectedStraightLines(grad: ClosedQuadGradients, w: number, h: n
   const clusters: LineCluster[] = [];
   const ptAt = (l: LineCluster, t: number) => [l.nx * l.d - l.ny * t, l.ny * l.d + l.nx * t] as const;
   const distTo = (l: LineCluster, p: readonly [number, number]) => Math.abs(l.nx * p[0] + l.ny * p[1] - l.d);
+  const projT = (l: OrientedLine, x: number, y: number) => -l.ny * x + l.nx * y;
 
   for (const seg of raw) {
     const p0 = ptAt(seg, seg.minT), p1 = ptAt(seg, seg.maxT);
@@ -308,11 +309,9 @@ function extractDirectedStraightLines(grad: ClosedQuadGradients, w: number, h: n
         cl.d = r.d;
       }
       // Re-project both old cluster bounds and merged segment onto the updated tangent so bounds and span never drift.
-      const ct0 = -cl.ny * c0[0] + cl.nx * c0[1];
-      const ct1 = -cl.ny * c1[0] + cl.nx * c1[1];
+      const ct0 = projT(cl, c0[0], c0[1]), ct1 = projT(cl, c1[0], c1[1]);
       const cLo = Math.min(ct0, ct1), cHi = Math.max(ct0, ct1);
-      const t0 = -cl.ny * p0[0] + cl.nx * p0[1];
-      const t1 = -cl.ny * p1[0] + cl.nx * p1[1];
+      const t0 = projT(cl, p0[0], p0[1]), t1 = projT(cl, p1[0], p1[1]);
       const a = Math.min(t0, t1), b = Math.max(t0, t1);
       cl.minT = Math.min(cLo, a);
       cl.maxT = Math.max(cHi, b);
@@ -327,12 +326,14 @@ function extractDirectedStraightLines(grad: ClosedQuadGradients, w: number, h: n
   clusters.sort((a, b) => b.span - a.span);
   const selected: LineCluster[] = [];
   const buckets = new Int32Array(12);
+  const hx = w * 0.5, hy = h * 0.5;
+  const centerOff = (l: OrientedLine) => l.nx * hx + l.ny * hy - l.d;
   for (const cl of clusters) {
     if (selected.length >= 40 || cl.span < minLineSpan) break;
     const b = Math.min(11, Math.floor((((Math.atan2(cl.ny, cl.nx) + Math.PI * 2) % (Math.PI * 2)) * 6) / Math.PI));
     if (buckets[b]! >= 9) continue;
-    if (selected.some((ex) => ex.nx * cl.nx + ex.ny * cl.ny >= 0.9969
-      && Math.abs((ex.nx * w * 0.5 + ex.ny * h * 0.5 - ex.d) - (cl.nx * w * 0.5 + cl.ny * h * 0.5 - cl.d)) < 3.5)) continue;
+    const clOff = centerOff(cl);
+    if (selected.some((ex) => ex.nx * cl.nx + ex.ny * cl.ny >= 0.9969 && Math.abs(centerOff(ex) - clOff) < 3.5)) continue;
     buckets[b]! += 1;
     selected.push(cl);
   }
@@ -377,6 +378,7 @@ export function findClosedLineQuad(
   const imgArea = w * h;
   const minSideLen = Math.min(w, h) * 0.14;
 
+  // Returns `[inC, outC, farC, lumaStep, colorStep, farStep, posDiff, anyContrast]` as a tuple to keep worker size small.
   const sampleEdgeContrast = (px: number, py: number, nx: number, ny: number) => {
     const inC = rgb(px + nx * 2.4, py + ny * 2.4);
     const outC = rgb(px - nx * 3.5, py - ny * 3.5);
@@ -387,10 +389,10 @@ export function findClosedLineQuad(
     const chromaStep = Math.hypot((inC[0] - inC[1]) - (outC[0] - outC[1]), (inC[1] - inC[2]) - (outC[1] - outC[2]));
     const farStep = rgbDist(inC, farC);
     // Keep contact-shadow contrast (colorStep >= 0.11) for pages on similar-colored textured grounds;
-    // printed table borders on flat paper are rejected below by the uniform matching-paper-outside check.
+    // printed table borders on flat paper are rejected below by the 2+ sides uniform matching-paper-outside check.
     const posDiff = (lumaStep >= 0.038 || (lumaStep >= -0.025 && chromaStep >= 0.052)) && (farStep >= 0.048 || colorStep >= 0.11);
     const anyContrast = colorStep >= 0.095 && farStep >= 0.08;
-    return { inC, outC, farC, lumaStep, colorStep, farStep, posDiff, anyContrast };
+    return [inC, outC, farC, lumaStep, colorStep, farStep, posDiff, anyContrast] as const;
   };
 
   for (let i = 0; i < pairs.length; i += 1) {
@@ -409,6 +411,8 @@ export function findClosedLineQuad(
       let sMin = Infinity;
       let sMax = 0;
       const cands = [p1.a, p1.b, p2.a, p2.b];
+      const sideErr = (cl: LineCluster, a: { readonly x: number; readonly y: number }, b: { readonly x: number; readonly y: number }) =>
+        Math.abs(cl.nx * a.x + cl.ny * a.y - cl.d) + Math.abs(cl.nx * b.x + cl.ny * b.y - cl.d);
       for (let s = 0; s < 4; s += 1) {
         const prev = quad[(s + 3) % 4]!, cur = quad[s]!, next = quad[(s + 1) % 4]!;
         const ux = prev.x - cur.x, uy = prev.y - cur.y, vx = next.x - cur.x, vy = next.y - cur.y;
@@ -419,11 +423,7 @@ export function findClosedLineQuad(
         }
         if (lv < sMin) sMin = lv;
         if (lv > sMax) sMax = lv;
-        const bestCl = cands.reduce((best, cl) => (
-          Math.abs(cl.nx * cur.x + cl.ny * cur.y - cl.d) + Math.abs(cl.nx * next.x + cl.ny * next.y - cl.d)
-          < Math.abs(best.nx * cur.x + best.ny * cur.y - best.d) + Math.abs(best.nx * next.x + best.ny * next.y - best.d)
-            ? cl : best
-        ));
+        const bestCl = cands.reduce((best, cl) => (sideErr(cl, cur, next) < sideErr(best, cur, next) ? cl : best));
         const ta = -bestCl.ny * cur.x + bestCl.nx * cur.y;
         const tb = -bestCl.ny * next.x + bestCl.nx * next.y;
         const lo = Math.min(ta, tb), hi = Math.max(ta, tb);
@@ -438,7 +438,7 @@ export function findClosedLineQuad(
       const qcy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25;
       const sideNormals: [number, number][] = [];
 
-      // Cheap 8-sample coarse pass rejects non-pages and printed inner borders before full 36-sample scoring.
+      // Cheap 8-sample coarse pass rejects non-pages before full 36-sample scoring.
       let coarseOk = true;
       for (let s = 0; s < 4; s += 1) {
         const a = quad[s]!, b = quad[(s + 1) % 4]!;
@@ -450,24 +450,19 @@ export function findClosedLineQuad(
         }
         sideNormals.push([nx, ny]);
 
-        let cSeen = 0, cEdge = 0, cSame = 0, cPos = 0, cAny = 0, cFarPaper = 0, cFarSmooth = 0;
-        let pFarC: readonly [number, number, number] | null = null;
+        let cSeen = 0, cEdge = 0, cSame = 0, cPos = 0, cAny = 0;
         for (let k = 0; k < 8; k += 1) {
           const t = 0.08 + (0.84 * k) / 7;
           const px = a.x + dx * t, py = a.y + dy * t;
           if (px < 4 || px >= w - 4 || py < 4 || py >= h - 4) continue;
           cSeen += 1;
           if (peakAlignedGradient(smGrad, w, h, px, py, nx, ny, 0.8988, false) >= 0.03) cEdge += 1;
-          const s0 = sampleEdgeContrast(px, py, nx, ny);
-          if (s0.colorStep < 0.055 && s0.farStep < 0.055) cSame += 1;
-          if (s0.farStep < 0.055) cFarPaper += 1;
-          if (pFarC && rgbDist(s0.farC, pFarC) < 0.075) cFarSmooth += 1;
-          pFarC = s0.farC;
-          if (s0.posDiff) cPos += 1;
-          if (s0.anyContrast) cAny += 1;
+          const [, , , , colorStep, farStep, posDiff, anyContrast] = sampleEdgeContrast(px, py, nx, ny);
+          if (colorStep < 0.055 && farStep < 0.055) cSame += 1;
+          if (posDiff) cPos += 1;
+          if (anyContrast) cAny += 1;
         }
         if (cSeen < 4 || cEdge / cSeen < 0.48 || cSame / cSeen > 0.45
-          || (cFarPaper / cSeen >= 0.75 && cSeen > 1 && cFarSmooth / (cSeen - 1) >= 0.75)
           || (cPos / cSeen < 0.36 && cAny / cSeen < 0.6)) {
           coarseOk = false;
           break;
@@ -492,7 +487,7 @@ export function findClosedLineQuad(
       if (continuingEnds >= 4) continue;
 
       const sideScores: number[] = [];
-      let sidesOk = true, sumInUniform = 0, sumMeanLuma = 0, positiveSides = 0;
+      let sidesOk = true, sumInUniform = 0, sumMeanLuma = 0, positiveSides = 0, paperOutSides = 0;
 
       for (let s = 0; s < 4; s += 1) {
         const a = quad[s]!, b = quad[(s + 1) % 4]!;
@@ -525,7 +520,7 @@ export function findClosedLineQuad(
           }
 
           // Sample 2.4px inside (fits narrow ~5px white photo rims at 512px) vs 3.5px and 7.5px outside.
-          const { inC, outC, farC, lumaStep, colorStep, farStep, posDiff, anyContrast } = sampleEdgeContrast(px, py, nx, ny);
+          const [inC, outC, farC, lumaStep, colorStep, farStep, posDiff, anyContrast] = sampleEdgeContrast(px, py, nx, ny);
 
           lumaSum += lumaStep;
           colorSum += Math.max(colorStep, farStep * 0.85);
@@ -535,7 +530,7 @@ export function findClosedLineQuad(
           if (anyContrast) anyContrastHits += 1;
 
           // Check 14px outside for uniform matching paper so 2-12px printed table borders on flat paper are rejected
-          // without breaking contact-shadow page edges on textured grounds of similar color.
+          // without breaking contact-shadow page edges on textured grounds or a single edge against a white wall.
           const wx = px - nx * 14, wy = py - ny * 14;
           if (wx >= 1 && wx < w - 1 && wy >= 1 && wy < h - 1) {
             wideSeen += 1;
@@ -579,9 +574,14 @@ export function findClosedLineQuad(
         const inUniformFrac = smoothTot > 0 ? inSmooth / smoothTot : 0;
         const outUniformFrac = smoothTot > 0 ? outSmooth / smoothTot : 0;
 
+        // Allow 1 side against a smooth matching-white wall (e.g. a print leaning in front of a white wall), while
+        // rejecting printed table/form boxes whose exterior matches the interior paper on 2+ sides.
+        if ((farPaperFrac >= 0.55 && farUniformFrac >= 0.75)
+          || (widePaperFrac >= 0.65 && wideUniformFrac >= 0.75)) {
+          paperOutSides += 1;
+        }
         if (supportFrac < 0.65 || maxGap / seen > 0.28 || sameFrac > 0.3
-          || (farPaperFrac >= 0.55 && farUniformFrac >= 0.75)
-          || (widePaperFrac >= 0.65 && wideUniformFrac >= 0.75)
+          || paperOutSides >= 2
           || sharpFrac < 0.48 || startHits < 1 || endHits < 1
           || (meanLuma < -0.03 && outUniformFrac > 0.65)
           || (posDiffFrac < 0.56 && !(anyContrastFrac >= 0.8 && meanLuma >= -0.03 && inUniformFrac >= 0.65))) {
