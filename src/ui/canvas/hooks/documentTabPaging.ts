@@ -383,13 +383,13 @@ export async function hydrateDocumentForTab(
   } finally { await refreshPagedTabBytes(); }
 }
 
-async function takePreviewLater(renderer: Compositor, source: Document, commitPreview: (preview: string, previewRevision: number) => void): Promise<void> {
+/** The small picture of a photo that was left but is still loaded; null once its pixels are written away. */
+export async function previewOfLeftPhoto(renderer: Compositor, source: Document): Promise<string | null> {
   const release = await acquireDocumentResourceVisit(renderer);
   try {
     await graphicsCaughtUp(renderer);
-    if (!hasUnpagedLayer(renderer, source)) return;
-    commitPreview(await captureDocumentTabPreview(renderer, source), source.revision);
-  } catch { /* A picture for the strip only; the next edit or visit takes it. */ } finally { release(); }
+    return hasUnpagedLayer(renderer, source) ? await captureDocumentTabPreview(renderer, source) : null;
+  } catch { return null; /* A picture only; the next edit or visit takes it. */ } finally { release(); }
 }
 
 /** Waits for full resolution and GPU flush, captures the leaving tab's preview, and either keeps it loaded or pages it out. */
@@ -408,7 +408,7 @@ export async function pageTabForTransition(
   if (keepLoaded) {
     keepLeftDocumentLoaded(renderer, source);
     // Its picture in the tab strip can be taken from the pixels it keeps, when nobody waits for it.
-    if (tab.previewRevision !== source.revision) void takePreviewLater(renderer, source, commitPreview);
+    if (tab.previewRevision !== source.revision) void previewOfLeftPhoto(renderer, source).then(preview => { if (preview) commitPreview(preview, source.revision); });
     return;
   }
   await graphicsCaughtUp(renderer);
