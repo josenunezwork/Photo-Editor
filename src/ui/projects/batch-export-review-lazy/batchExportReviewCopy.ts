@@ -240,6 +240,10 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   filesStayed: (names: readonly string[]) => names.length === 1
     ? `A file in the folder may be yours, so it was left alone: ${quotedNames(names)}. The new one is beside it, with a number in its name.`
     : `${countNoun(names.length, 'file')} in the folder may be yours, so they were left alone: ${quotedNames(names)}. The new ones are beside them, with a number in the name.`,
+  /** After a "Replace it" export: the app's own files from an earlier export that this export did not write. */
+  earlierExportFiles: (names: readonly string[]) => names.length === 1
+    ? `1 file from an earlier export is still in the folder: ${quotedNames(names)}.`
+    : `${countNoun(names.length, 'file')} from an earlier export are still in the folder: ${quotedNames(names)}.`,
   replaceQuestion: {
     title: (count: number) => count === 1 ? 'Replace a file that may be yours?' : `Replace ${countNoun(count, 'file')} that may be yours?`,
     meaning: (count: number) => `${count === 1

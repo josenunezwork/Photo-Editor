@@ -107,6 +107,7 @@ import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exp
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
+import { usePhotosWithNewerResult } from './export-record/newerResults';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
 import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { useReplaceFilesQuestion } from './ReplaceFilesQuestion';
@@ -740,6 +741,7 @@ export function ProjectBatchExportReviewDialog({
   }, [activeDocuments, draft, outputSummary, secondEdge, twoSizes, usesSavedAppearance]);
   // What this export leaves behind and what it would send out unfinished, by look state alone. The project is the
   // naming universe; a photo in the export that it does not list is added so its name can be shown.
+  const newerResultIds = usePhotosWithNewerResult(projectId, open);
   const gap = useMemo<ExportGap>(() => {
     const project = namingUniverse ?? scopeOptions?.find(option => option.id === 'all')?.documents ?? documents;
     const listed = new Set(project.map(photo => photo.id));
@@ -751,14 +753,15 @@ export function ProjectBatchExportReviewDialog({
       elsewhere, ...(changedOnly ? { unchangedIds: new Set(project.filter(photo => !changedOnly.has(photo.id)).map(photo => photo.id)) } : {}),
       universe: strays.length ? [...project, ...strays] : project, included: activeDocuments, lookStates, fixedPhotoIds: settledIds,
       ...(fixKinds?.size ? { leftOutIds: leftOutPhotoIds(fixKinds) } : {}),
-      lookStatusReady: lookStatus === 'ready',
+      newerResultIds, lookStatusReady: lookStatus === 'ready',
     });
-  }, [activeDocuments, activeScope?.id, documents, elsewhere, fixKinds, interruptedDestination, lookStates, lookStatus, namingUniverse, scopeDocuments, scopeOptions, settledIds]);
+  }, [activeDocuments, activeScope?.id, documents, elsewhere, fixKinds, interruptedDestination, lookStates, lookStatus, namingUniverse, newerResultIds, scopeDocuments, scopeOptions, settledIds]);
   // Nothing is said until the look states are known. "Not finished" is left unsaid where it would be false: a Look
   // export's photos were settled where it was asked for (kept, or decided in Review, and its caller refuses a
   // narrowed list), and linked originals go out without any look.
-  const drawnGap = useMemo<ExportGap>(() => lookStatus !== 'ready' ? { notInExport: [], unfinishedInExport: [] }
-    : usesSavedAppearance && !lookOnlyMode ? gap : { notInExport: gap.notInExport, unfinishedInExport: [] },
+  const drawnGap = useMemo<ExportGap>(() => lookStatus !== 'ready' ? { notInExport: [], unfinishedInExport: [], earlierLookInExport: [] }
+    : !usesSavedAppearance ? { notInExport: gap.notInExport, unfinishedInExport: [], earlierLookInExport: [] }
+      : lookOnlyMode ? { ...gap, unfinishedInExport: [] } : gap,
   [gap, lookOnlyMode, lookStatus, usesSavedAppearance]);
   // Like the scope, what the sheet says about the export stays as it was at the click a folder pick will submit.
   const shownGap = folderPick?.gap ?? drawnGap;

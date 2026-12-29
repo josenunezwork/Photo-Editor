@@ -42,6 +42,10 @@ export const EXPORT_RECORD_COPY = Object.freeze({
   unfinished: (count: number) => count === 1
     ? '1 photo in this export is not finished. It goes out as it is now.'
     : `${countNoun(count, 'photo')} in this export are not finished. They go out as they are now.`,
+  /** The newer look may have made a result nobody kept, or held the photo for a check: the words are true of both. */
+  earlierLook: (count: number) => count === 1
+    ? '1 photo still has its earlier look. The newer one waits for you in Looks… ▸ Review Results.'
+    : `${countNoun(count, 'photo')} still have their earlier look. The newer one waits for you in Looks… ▸ Review Results.`,
   leaveOut: (count: number) => count === 1 ? 'Leave It Out' : `Leave Those ${count.toString()} Out`,
 
   /** The exact date and time, or nothing for a time that cannot be read, so the title stands alone. */

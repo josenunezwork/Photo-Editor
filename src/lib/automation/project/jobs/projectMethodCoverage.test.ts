@@ -23,7 +23,8 @@ import {
   readProjectPhotoLooks,
   type ProjectPhotoLookState,
 } from './projectMethodCoverage';
-import { readProjectKeptLooks, readProjectMethodKeptPhotoIds } from './projectMethodKeptReads';
+import { readProjectHeldPhotoRun, readProjectKeptLooks, readProjectMethodKeptPhotoIds } from './projectMethodKeptReads';
+import { selectProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 
 it('offers only post-run imports and replacements whose new originals have never been targeted', async () => {
@@ -1020,4 +1021,52 @@ it('keeps pre-rename prepared drafts counted as prepared when currentVersion is 
     database,
   )).get(v1.methodId);
   expect(changedCoverage).toEqual({ kept: 0, prepared: 0, total: 3, newPhotoIds: project.documents.map(doc => doc.id) });
+});
+
+it('surfaces newer ready drafts and holds over kept photos across page states, held-run lookup, and hub waiting, and clears them after going back', async () => {
+  const { project, database, coordinator, version, publication, sources } = await methodJobTestSetup();
+  await coordinator.runNext();
+  expect(await keepProjectMethodResults('method-job', [0, 1], { database, ...publication })).toEqual(['kept', 'kept']);
+
+  const [readyOverKept, heldOverKept] = project.documents;
+  publication.readSource.mockImplementation(async (_project, id) => {
+    if (id === heldOverKept!.id) throw new Error('Unavailable');
+    return sources.find(source => source.identity === id)!;
+  });
+  const v2 = { ...version, methodId: 'light-gray' };
+  await database.submit(await createProjectMethodSubmission({
+    id: 'run-v2',
+    dedupeKey: 'run-v2',
+    project,
+    version: v2,
+    proof: (await sampleTestProof(v2)).proof,
+    targets: await Promise.all([readyOverKept!, heldOverKept!].map(async (photo, index) =>
+      ({ documentRefId: photo.id, source: (await methodSampleWitness(photo.id, sources[index]!))! }))),
+  }));
+  await coordinator.runNext();
+
+  // Page states: the newer open run takes precedence over the earlier Keep for both ready and held photos.
+  const looks = await readProjectPhotoLooks(project, database);
+  expect(looks.states.get(readyOverKept!.id)).toBe('ready');
+  expect(looks.states.get(heldOverKept!.id)).toBe('needs-check');
+  expect((await readProjectHeldPhotoRun(project, heldOverKept!.id, database))?.jobId).toBe('run-v2');
+
+  // Hub/band waiting: the ready draft over the kept photo counts as ready to keep, and the held photo counts as a check.
+  const { jobs } = await database.list();
+  const itemsByJobId = new Map(await Promise.all(jobs.map(async job => [job.id, (await database.listItems(job.id)).items] as const)));
+  const waiting = selectProjectWaitingReview(jobs, itemsByJobId, undefined, project);
+  expect(waiting.waiting?.readyCount).toBe(1);
+  expect(waiting.waiting?.destination).toEqual({ kind: 'review', jobId: 'run-v2', section: 'ready' });
+  expect(waiting.secondaryWaiting?.destination).toEqual({ kind: 'review', jobId: 'run-v2', section: 'checks' });
+
+  // After keeping and undoing the newer run (going back as a whole), earlier kept photos return to Kept with nothing waiting.
+  expect(await keepProjectMethodResults('run-v2', [0], { database, ...publication })).toEqual(['kept']);
+  expect(await undoProjectMethodResult('run-v2', 0, { database, ...publication })).toBe('undone');
+  const afterUndo = await readProjectPhotoLooks(project, database);
+  expect(afterUndo.states.get(readyOverKept!.id)).toBe('kept');
+  expect(afterUndo.states.get(heldOverKept!.id)).toBe('kept');
+  expect(await readProjectHeldPhotoRun(project, heldOverKept!.id, database)).toBeNull();
+  const afterItems = new Map(await Promise.all(jobs.map(async job => [job.id, (await database.listItems(job.id)).items] as const)));
+  const afterWaiting = selectProjectWaitingReview(jobs, afterItems, undefined, project);
+  expect(afterWaiting.waiting?.destination.kind === 'review' ? afterWaiting.waiting.destination.jobId : null).not.toBe('run-v2');
 });

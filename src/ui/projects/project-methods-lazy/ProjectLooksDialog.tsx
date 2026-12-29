@@ -20,6 +20,7 @@ import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodS
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { projectMethodArrivalPhotoIds, projectMethodJobs, projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { projectPhotoExceedsEditableLimit } from '@/lib/library/projectSnapshotLimits';
 import { readProjectMethodKeptPhotoIds } from '@/lib/automation/project/jobs/projectMethodKeptReads';
 import { savedLookOnlyRenamed } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -53,7 +54,7 @@ import {
   saveToggledCapabilityToLook,
 } from './projectMethodReviewResolve';
 import { ProjectMethodCapabilitySteps } from './ProjectMethodCapabilitySteps';
-import { ProjectMethodRequest, projectMethodSettingsSummary } from './ProjectMethodRequest';
+import { editableLookSettings, ProjectMethodRequest, projectMethodSettingsSummary } from './ProjectMethodRequest';
 import { ProjectMethodLiveStage } from './ProjectMethodLiveStage';
 import { ProjectMethodDetectedMarks } from './ProjectMethodLogoControl';
 import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
@@ -68,7 +69,7 @@ import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './P
 import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from './ProjectMethodProof';
 import { LookResultsReview } from './LookResultsReview';
 import { LookChangeLine } from '@/ui/projects/look-versions/LookChangeLine';
-import { keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
+import { keptHandEditedAmong, keptToRedo, keptToRedoAmong, readApplyKeptSnapshot, readLookKeptPhotos, readLookKeptPublications, readLookVersionUse, type ApplyKeptSnapshot, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import { DeleteLookDialog } from '@/ui/projects/look-versions/DeleteLookDialog';
 import { readDeletedLooks } from '@/ui/projects/look-versions/lookTrash';
@@ -849,28 +850,20 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
     return () => { active = false; };
   }, [project.id, saved, view]);
   // Apply step: which version made each kept photo, so the line under the scope counts only photos this run redoes.
-  const [applyKept, setApplyKept] = useState<{
-    readonly digest: string; readonly keptWith: ReadonlyMap<string, string>; readonly sameButName: ReadonlySet<string>;
-  } | null>(null);
+  const [applyKept, setApplyKept] = useState<ApplyKeptSnapshot | null>(null);
   useEffect(() => {
     if (view !== 'run' || !runTarget || runTarget.stale) { setApplyKept(null); return undefined; }
     let active = true;
     const applied = runTarget.version;
-    const others = runMethod?.versions.filter(entry => entry.version.contentDigest !== applied.contentDigest) ?? [];
-    void Promise.all([
-      readLookKeptPhotos(project.id, applied.methodId),
-      Promise.all(others.map(async ({ version: other }) => await (other.version < applied.version
-        ? isRenameEquivalentVersion(other, applied) : isRenameEquivalentVersion(applied, other)) ? other.contentDigest : null)),
-    ]).then(([keptWith, renameOnly]) => {
-      if (!active) return;
-      setApplyKept(keptWith ? { digest: applied.contentDigest, keptWith,
-        sameButName: new Set(renameOnly.filter((digest): digest is string => digest !== null)) } : null);
-    }, () => undefined);
+    const others = (runMethod?.versions ?? []).filter(entry => entry.version.contentDigest !== applied.contentDigest).map(entry => entry.version);
+    void readApplyKeptSnapshot(project.id, applied, others, isRenameEquivalentVersion, readLookKeptPhotos, readLookKeptPublications)
+      .then(snapshot => { if (active) setApplyKept(snapshot); }, () => undefined);
     return () => { active = false; };
   }, [project.id, runMethod, runTarget, view]);
   const runSourceProject = runTarget?.sourceProjectName ?? runMethod?.sourceProjectName;
-  const applyKeptToRedo = applyKept && applyKept.digest === runTarget?.version.contentDigest
-    ? keptToRedoAmong(applyKept.keptWith, runIds, applyKept.digest, applyKept.sameButName) : 0;
+  const applyKeptMatches = applyKept && applyKept.digest === runTarget?.version.contentDigest ? applyKept : null;
+  const applyKeptToRedo = applyKeptMatches ? keptToRedoAmong(applyKeptMatches.keptWith, runIds, applyKeptMatches.digest, applyKeptMatches.sameButName) : 0;
+  const applyKeptHandEdited = applyKeptMatches ? keptHandEditedAmong(applyKeptMatches.keptWith, applyKeptMatches.keptPublications, documentById, runIds, applyKeptMatches.digest, applyKeptMatches.sameButName) : 0;
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [pendingCandidate, setPendingCandidate] = useState<{
@@ -1086,7 +1079,9 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
   const pickerSmaller = view === 'samples' ? smallerProjectMethodPhotos(sourcePhotos, pickerSize).map(photo => photo.id) : [];
   const pickerShrunk = view === 'samples' ? muchSmallerProjectMethodPhotos(sourcePhotos, pickerSize) : [];
   const runSize = methodSize(runTarget?.version);
+  const runHasShadow = runTarget?.version.definition.schema === 'general-image-method-v6' && (runTarget.version.definition.artifact.targetProfile.shadow === 'keep' || runTarget.version.definition.artifact.targetProfile.shadow === 'add');
   const runPhotos = useMemo(() => runIds.flatMap(id => documentById.get(id) ?? []), [runIds, documentById]);
+  const runTooLarge = view === 'run' && runSize ? runPhotos.filter(photo => projectPhotoExceedsEditableLimit(photo, runSize, runHasShadow)) : [];
   const showingCombinedSizeChoice = view === 'run' && effectiveRunScope === 'size-choice' && runSizeChoice?.choice.kind === 'all';
   const runSizeMix = showingCombinedSizeChoice ? sizeMixText(runPhotos) : undefined;
   const runOtherSizeCount = showingCombinedSizeChoice ? runSizeChoice.choice.otherPhotoIds.filter(id => eligibleIds.has(id)).length : 0;
@@ -1319,8 +1314,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
     setSettingsFromTeach(fromTeach);
     setPendingCandidate(null);
     resetProof(); setImportedLook(null); setBase(method); setSizeChoice(null); setAuthoredSettings(null);
-    const savedMargin = entry.proof.parameters?.margin;
-    setSettings(fromTeach && typeof savedMargin === 'number' ? { ...previous, margin: savedMargin } : previous);
+    setSettings(editableLookSettings(previous, entry.proof.parameters?.margin, fromTeach));
     const ids = entry.proof.trials.map(trial => trial.sample.id).filter(id => scopeIds.includes(id));
     setManualSamples(ids.length ? ids : null); setInventory(null);
     setView(ids.length >= 3 ? 'request' : 'samples');
@@ -1824,6 +1818,8 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
                       </span>
                     )
                   ) : <>
+                    {!latest.stale && savedSettings && latest.version.definition.schema === 'general-image-method-v6'
+                      ? <button aria-describedby={titleId} className={BUTTON} data-project-method-edit-look-button="true" onClick={() => editLookSettings(method, latest, true)} title={EDIT_COPY.editLookHelp} type="button">{EDIT_COPY.editLook}</button> : null}
                     {newPhotoIds?.length ? <button aria-describedby={titleId} className={applyIsPrimary ? PRIMARY : TINTED} onClick={() => openRun(method.methodId, latest, 'new')} type="button">
                       {COPY.applyNew(newPhotoIds.length)}
                     </button> : null}
@@ -2246,10 +2242,11 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
                 : [scopedArrivals > 0 ? COPY.runNew(scopedArrivals) : null,
                   scopedRunIds.length > scopedArrivals ? COPY.runWaiting(scopedRunIds.length - scopedArrivals) : null].filter(Boolean).join(' · ')
             : COPY.newScopeUnavailable}</p> : null}
-          <LookChangeLine kept={applyKeptToRedo} />
+          <LookChangeLine handEdited={applyKeptHandEdited} kept={applyKeptToRedo} />
           {/* The same notes list as Choose Samples; the kept-photos line above stays on its own, never one note among several. */}
-          {!runProgress && (runSmallerShown || runSizeMix || runOtherSizeCount > 0 || runShrunkShown)
+          {!runProgress && (runTooLarge.length > 0 || runSmallerShown || runSizeMix || runOtherSizeCount > 0 || runShrunkShown)
             ? <ul aria-label={COPY.sampleNotesLabel} className="grid gap-1.5" data-project-method-run-notes="true">
+              {runTooLarge.length > 0 ? <SampleNote>{COPY.runTooLargeOriginals(runTooLarge.length)}</SampleNote> : null}
               {runSmallerShown ? <SampleNote><SmallerPhotosNotice onSelect={selectSmaller} photos={runSmaller} size={runSize} /></SampleNote> : null}
               {runSizeMix ? <SampleNote>{runSizeMix}</SampleNote> : null}
               {runOtherSizeCount > 0 ? <SampleNote>{COPY.mixedSizesOthers(runOtherSizeCount)}</SampleNote> : null}

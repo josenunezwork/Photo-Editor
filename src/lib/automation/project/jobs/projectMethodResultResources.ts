@@ -5,7 +5,8 @@ import type { Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { estimateProjectSnapshotBytes, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectDocuments';
+import { estimateProjectSnapshotBytes } from '@/lib/library/projectDocuments';
+import { maxEditableSnapshotTransientBytes } from '@/lib/library/projectSnapshotLimits';
 
 export type ProjectMethodResourcePort = Pick<Compositor, 'uploadAndVerifyPixelsToLayerChecked' | 'disposeLayerResource' | 'invalidate'> & {
   uploadMaskDataTopDown(layerId: string, width: number, height: number, data: Float32Array): void;
@@ -50,7 +51,7 @@ export function projectMethodResultDocument(before: Document, layout: ResultLayo
   // Two native-size planes for a black shadow can put an otherwise editable camera photo over the limit.
   // Its visible coverage can live on the output grid while the subject and original stay at native size.
   if (shadow && !outputShadow && source.width * source.height > width * height
-    && estimateProjectSnapshotBytes(document, 'editable') > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) {
+    && estimateProjectSnapshotBytes(document, 'editable') > maxEditableSnapshotTransientBytes()) {
     shadowAtOutputSize = true;
     shadow = createRasterLayer({ name: COPY.shadow, width, height, hasMask: true });
     document.layers = [...hidden, background, shadow, subject, ...(logo ? [logo] : [])];

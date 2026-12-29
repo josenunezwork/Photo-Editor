@@ -274,3 +274,24 @@ it('does not treat pinned versions as full slots when estimating Keep capacity',
   };
   expect(await ports.refusePublication?.(unpinnedProject, targetWith20Total, output, false)).toBe('versions-full');
 });
+
+it('flags 6000x9000 originals over the 640 MiB editable limit on web, and raises the limit with Mac RAM on desktop', async () => {
+  const { maxEditableSnapshotTransientBytes, projectPhotoExceedsEditableLimit } = await import('@/lib/library/projectSnapshotLimits');
+  const { installPlatformHost, webPlatformHost } = await import('@/lib/platform/host/platformHost');
+  const { primeDeviceMemoryFromHost, resetDeviceMemoryForTests } = await import('@/lib/platform/deviceMemoryBudget');
+  try {
+    resetDeviceMemoryForTests();
+    installPlatformHost(webPlatformHost);
+    expect(projectPhotoExceedsEditableLimit({ width: 6000, height: 9000 }, { width: 1600, height: 1600 }, true)).toBe(true);
+    expect(projectPhotoExceedsEditableLimit({ width: 4000, height: 3000 }, { width: 1600, height: 1600 }, true)).toBe(false);
+
+    const desktopHost = { ...webPlatformHost, memory: { limits: async () => ({ ok: true as const, value: { deviceMemoryBytes: 32 * 1024 ** 3, heapLimitBytes: 4 * 1024 ** 3 } }) } };
+    installPlatformHost(desktopHost);
+    await primeDeviceMemoryFromHost(desktopHost);
+    expect(maxEditableSnapshotTransientBytes()).toBe(2 * 1024 ** 3);
+    expect(projectPhotoExceedsEditableLimit({ width: 6000, height: 9000 }, { width: 1600, height: 1600 }, true)).toBe(false);
+  } finally {
+    resetDeviceMemoryForTests();
+    installPlatformHost(webPlatformHost);
+  }
+});
