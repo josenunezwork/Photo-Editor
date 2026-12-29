@@ -455,7 +455,7 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
       ...stored,
       updatedAt: stored.updatedAt + 1,
       documents: stored.documents.map((d) => (d.id === 'a' ? { ...d, flag: 'reject' as const } : d)),
-    }));
+    }), 'not-the-person');
 
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));

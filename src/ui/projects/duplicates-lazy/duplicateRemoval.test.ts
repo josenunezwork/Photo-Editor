@@ -15,13 +15,13 @@ it('refuses to detach a reviewed duplicate if the durable keeper or duplicate ch
   const project: LibraryProject = { id: 'catalogue', createdAt: 1, updatedAt: 1, name: 'Catalogue', documents: [keeper, duplicate] };
   await saveProject(project);
   const target = duplicateRemovalTarget(project.createdAt, duplicate, keeper);
-  await mutateProject(project.id, current => ({ ...current, documents: [{ ...keeper, rating: 5 }, duplicate] }));
+  await mutateProject(project.id, current => ({ ...current, documents: [{ ...keeper, rating: 5 }, duplicate] }), 'not-the-person');
   await expect(removeProjectDocumentWithTileIntegrity(project.id, target.id, 2, 2, target.removalGuard)).rejects.toThrow(COPY.changed);
   expect((await loadProjectStrict(project.id))?.documents).toEqual([{ ...keeper, rating: 5 }, duplicate]);
   expect(await loadTileMaintenanceRecords()).toEqual([]);
 
   const fresh = duplicateRemovalTarget(project.createdAt, duplicate, { ...keeper, rating: 5 });
-  await mutateProject(project.id, current => ({ ...current, documents: [{ ...keeper, rating: 5 }, { ...duplicate, flag: 'pick' }] }));
+  await mutateProject(project.id, current => ({ ...current, documents: [{ ...keeper, rating: 5 }, { ...duplicate, flag: 'pick' }] }), 'not-the-person');
   await expect(removeProjectDocumentWithTileIntegrity(project.id, fresh.id, 3, 3, fresh.removalGuard)).rejects.toThrow(COPY.changed);
   expect((await loadProjectStrict(project.id))?.documents).toEqual([{ ...keeper, rating: 5 }, { ...duplicate, flag: 'pick' }]);
 
@@ -47,7 +47,7 @@ it('detaches an unchanged folder-linked duplicate and refuses if its folder link
   await mutateProject(project.id, current => ({
     ...current,
     documents: [keeper, folderPhoto('duplicate', 'shoots/sku-1-renamed.jpg')],
-  }));
+  }), 'not-the-person');
   await expect(removeProjectDocumentWithTileIntegrity(project.id, stalePathTarget.id, 11, 11, stalePathTarget.removalGuard)).rejects.toThrow(COPY.changed);
 
   const moved = folderPhoto('duplicate', 'shoots/sku-1-renamed.jpg');
@@ -55,7 +55,7 @@ it('detaches an unchanged folder-linked duplicate and refuses if its folder link
   await mutateProject(project.id, current => ({
     ...current,
     documents: [keeper, folderPhoto('duplicate', 'shoots/sku-1-renamed.jpg', GRANT_B)],
-  }));
+  }), 'not-the-person');
   await expect(removeProjectDocumentWithTileIntegrity(project.id, staleGrantTarget.id, 12, 12, staleGrantTarget.removalGuard)).rejects.toThrow(COPY.changed);
 
   const current = folderPhoto('duplicate', 'shoots/sku-1-renamed.jpg', GRANT_B);

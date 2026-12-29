@@ -201,7 +201,7 @@ describe('CP12 compatible cleanup without positive context influence', () => {
       pending = mutateProject(projectId, (project) => {
         order.push('durable-brief-write');
         return { ...project, brief: { ...brief, objective: 'Cool light', updatedAt: 2 } };
-      });
+      }, 'not-the-person');
       order.push('synchronous-final-action');
     });
     await pending;
