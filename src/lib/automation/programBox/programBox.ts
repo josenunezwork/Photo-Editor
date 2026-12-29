@@ -211,6 +211,19 @@ export const startsAsPhotoshopFile = (bytes: Uint8Array): boolean => (
   bytes.byteLength > 26 && bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x50 && bytes[3] === 0x53 && bytes[4] === 0 && (bytes[5] === 1 || bytes[5] === 2)
 );
 
+/** The files as they would lie after a program must all have a place of their own: nothing is written over anything. What is wrong, or null. */
+export function nameClash(given: readonly string[], results: readonly ProgramBoxResult[]): string | null {
+  const moved = new Set(results.flatMap(one => (one.kind === 'move' ? [one.from] : []))), seen = new Set<string>(), folders = new Set<string>();
+  const names = [...given.filter(name => !moved.has(name)), ...results.flatMap(one => (one.kind === 'layer' ? [] : [one.name]))].map(nameKey);
+  for (const name of names) {
+    if (seen.has(name)) return `two files called ${plainBoxText(name)}`;
+    seen.add(name);
+    name.split('/').slice(0, -1).forEach((_, depth, parts) => folders.add(parts.slice(0, depth + 1).join('/')));
+  }
+  const both = names.find(name => folders.has(name));
+  return both === undefined ? null : `a file and a folder called ${plainBoxText(both)}`;
+}
+
 /** Puts a program's results together from the box's replies. Everything it is given was said by the program, except `given`: the names of the files handed in. */
 export class ProgramBoxResults {
   readonly done: ProgramBoxResult[] = [];
@@ -254,15 +267,10 @@ export class ProgramBoxResults {
     this.done[this.done.length - 1] = packed;
   }
 
-  /** The files as they would lie afterwards must all have a place of their own: nothing is written over anything. */
   finish(): readonly ProgramBoxResult[] {
     if (this.open) refuse('a result without its end');
-    const moved = new Set(this.done.flatMap(one => (one.kind === 'move' ? [one.from] : [])));
-    const names = [...this.given.filter(name => !moved.has(name)), ...this.done.flatMap(one => (one.kind === 'layer' ? [] : [one.name]))].map(nameKey);
-    const twice = names.find((name, index) => names.indexOf(name) !== index);
-    if (twice !== undefined) refuse(`two files called ${plainBoxText(twice)}`);
-    const folders = new Set(names.flatMap(name => name.split('/').slice(0, -1).map((_, depth) => name.split('/').slice(0, depth + 1).join('/')))), both = names.find(name => folders.has(name));
-    if (both !== undefined) refuse(`a file and a folder called ${plainBoxText(both)}`);
+    const clash = nameClash(this.given, this.done);
+    if (clash !== null) refuse(clash);
     return this.done;
   }
 }

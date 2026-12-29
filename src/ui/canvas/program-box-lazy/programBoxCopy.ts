@@ -1,6 +1,6 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { ProgramBoxError } from '@/lib/automation/programBox/programBox';
-import { isList, isPicture, MOST_SEEN, photoAlone } from '@/lib/automation/programBox/manyNames';
+import { isList, isPicture, MOST_SEEN, namesOf, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { turnsFor } from '@/lib/automation/program/programTask';
 import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
@@ -25,7 +25,7 @@ export const PROGRAM_BOX_COPY = {
   notYet: 'Not saved yet.', notSavedYet: (count: number) => `${count === 1 ? 'One file is' : `${countNoun(count, 'file')} are`} not saved yet.`, saveAndClose: 'Save and Close', throwAway: 'Throw Away', goBack: 'Go Back', saveAgain: 'Save Again',
   earlier: (count: number) => `${count === 1 ? 'One file' : countNoun(count, 'file')} from before ${count === 1 ? 'is' : 'are'} not saved yet.`, saveThem: (count: number) => (count === 1 ? 'Save It' : 'Save Them'), savedSome: (done: number, of: number) => `${String(done)} of ${String(of)} are in Downloads.`,
   doOthers: (count: number) => (count === 1 ? 'Do the Other One' : `Do the Other ${String(count)}`),
-  stoppedEarly: (count: number) => `It did not come to its end. ${count === 1 ? 'One file was finished and is here' : `${countNoun(count, 'file')} were finished and are here`}: look before you save.`, keptButFiles: (count: number) => `The new layers are on your photo. ${count === 1 ? 'One file is' : `${countNoun(count, 'file')} are`} not saved yet.`, saved: 'Saved in Downloads.', savedInFront: 'Saved in Downloads. The name of its folder stands at the front of each file name.', notSaved: 'This could not be saved. Try again.', saving: (at: number, of: number) => `Saving ${String(at + 1)} of ${String(of)}`,
+  stoppedEarly: (count: number) => `It did not come to its end. ${count === 1 ? 'One file was finished and is here' : `${countNoun(count, 'file')} were finished and are here`}: look before you save.`, unsure: (names: readonly string[]) => `It had read ${names.length === 1 ? 'this one' : 'these'}, too, and may not have finished ${names.length === 1 ? 'it' : 'them'}: ${namesOf(names, 20)}.`, keptButFiles: (count: number) => `The new layers are on your photo. ${count === 1 ? 'One file is' : `${countNoun(count, 'file')} are`} not saved yet.`, saved: 'Saved in Downloads.', savedInFront: 'Saved in Downloads. The name of its folder stands at the front of each file name.', notSaved: 'This could not be saved. Try again.', saving: (at: number, of: number) => `Saving ${String(at + 1)} of ${String(of)}`,
   changed: 'The photo has changed. Run the program again.', runAgain: 'Run Again', failed: 'The new layers could not be shown. They may be too large.',
   occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.', unreadable: (count: number) => (count === 1 ? 'This file cannot be read here. It may be damaged.' : 'None of these files can be read here. They may be damaged.'), notMended: 'It did not work, and mending it did not help. Nothing has changed. Say it in other words, then try again.',
 } as const;

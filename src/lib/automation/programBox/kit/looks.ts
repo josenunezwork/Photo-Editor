@@ -119,7 +119,8 @@ export async function showGiven(tools: LookTools): Promise<void> {
 /** `say`: while there is room its words, then a beginning of them, then only that it is there and how to read it. */
 function teller(print: (line: string) => void, most: number): { readonly tell: (line: string) => void; readonly say: (name: string, words: string, whole: string) => void } {
   let left = most;
-  const tell = (line: string): void => { print(line); left -= line.length + 1; };
+  // Names and lists of the person stand at the beginning of a line: none is a heading or a sign of ours.
+  const tell = (line: string): void => { print(asData(line)); left -= line.length + 1; };
   return { tell, say: (name, words, whole) => {
     const room = left - name.length - 100, shown = words.length <= room ? words : room > 200 ? `${words.slice(0, room)}\n(cut off here for want of room; ${whole} gives all)` : '';
     tell(shown ? `${name}:\n${shown}` : `${name}: not shown here for want of room; ${whole} gives all`);

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import type { Look } from '@/lib/automation/program/programLook';
 import type { SeenPicture } from '@/lib/automation/program/programTask';
 import type { ProgramWriter } from '@/lib/automation/program/writeProgram';
 import { BUTTON_ASK } from '@/ui/primitives/buttonStyles';
@@ -8,22 +7,20 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
 
 import { PROGRAM_BOX_COPY as COPY, sentWords, writerName } from './programBoxCopy';
+import type { Glance } from './programGlance';
 
 const NONE: readonly SeenPicture[] = [];
-/** A photo with a longer edge is made smaller to this (programGlance.ts, kit/looks.ts). */
-const SMALL_EDGE = 640;
 
 /**
  * What is sent, to whom, and the one button that sends it. The words, the picture and the whole text are the very ones that
  * leave; until the photos have been looked at, and while anything runs, the button is off.
  */
 export function WishCard({ busy, files, glance, label, onSend, onTick, onWriter, prompt, ready, ticked, writer, writers }: Readonly<{
-  busy: boolean; /** The files it is about; null for the open photo. */ files: readonly File[] | null; glance: Look | null; label: string;
+  busy: boolean; /** The files it is about; null for the open photo. */ files: readonly File[] | null; glance: Glance | null; label: string;
   /** Whether the pictures go along. The window keeps it: a picture the person keeps back stays kept back when this card comes again. */ ticked: boolean; onTick: (ticked: boolean) => void;
   onSend: (pictures: readonly SeenPicture[]) => void; onWriter: (id: string) => void; prompt: (pictures: number) => string; ready: boolean; writer: ProgramWriter; writers: readonly ProgramWriter[];
 }>) {
-  const [urls, setUrls] = useState<readonly string[]>([]), pictures = glance?.pictures ?? NONE, sends = ticked && pictures.length > 0, [alone] = pictures;
-  const isWhole = sends && pictures.length === 1 && (files === null || files.length === 1) && Math.max(alone!.width, alone!.height) < SMALL_EDGE;
+  const [urls, setUrls] = useState<readonly string[]>([]), pictures = glance?.pictures ?? NONE, sends = ticked && pictures.length > 0, isWhole = sends && glance?.isWhole === true;
   useEffect(() => {
     const made = pictures.map(({ jpeg }) => URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' })));
     setUrls(made);

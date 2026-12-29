@@ -29,6 +29,8 @@ const SILENT_MS = 5_000;
 const ASLEEP_MS = 10_000;
 /** After a shorter one it was this process that stood still (a full Mac, a slow disk): nobody could hear the page then, so that is no silence of the page. */
 const STALLED_MS = 1_000;
+/** The time that many files have saved up is no time to stand still in: since its last new file a program has this many times `seconds` at most. */
+const MOST_AT_ONE_FILE = 4;
 
 export class ProgramBox {
   private page: BoxPage | null = null;
@@ -104,8 +106,8 @@ export class ProgramBox {
 
   /** Time counts for each file, not for the whole of four hundred: only a program that is over its time in all, and long at work since its last new file, is stopped. */
   private isOverTime(now: number, { seconds, secondsPerStep }: { readonly seconds: number; readonly secondsPerStep: number }): boolean {
-    const spent = this.spentMs + (this.waiting ? now - this.waitingSince : 0);
-    return spent > (seconds + this.steps * secondsPerStep) * 1000 && spent - this.spentAtStepMs > seconds * 1000;
+    const spent = this.spentMs + (this.waiting ? now - this.waitingSince : 0), atThisFile = spent - this.spentAtStepMs;
+    return atThisFile > seconds * 1000 && (spent > (seconds + this.steps * secondsPerStep) * 1000 || atThisFile > MOST_AT_ONE_FILE * seconds * 1000);
   }
 
   /**

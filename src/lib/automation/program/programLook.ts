@@ -89,7 +89,7 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
     words: [
       answer ? `It ran to its end. It answered ${JSON.stringify(answer)}.` : 'It ended without `answer`, so nothing it made is kept.',
       printed ? `It printed:\n${asData(printed)}` : '',
-      results.length > 0 ? `What came out, compared by program with what was given:\n${[...said, seen.words].filter(Boolean).join('\n')}` : 'It made no file and changed nothing.',
+      results.length > 0 ? `What came out, compared by program with what was given:\n${[asData(said.join('\n')), seen.words].filter(Boolean).join('\n')}` : 'It made no file and changed nothing.',
     ].filter(Boolean).join('\n'),
     pictures: seen.pictures,
   };
