@@ -3136,7 +3136,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The live Look run's own counts, so the running band splits ready from need-you instead of reading only its label.
   const runJobId = waiting?.destination.kind === 'review' && waiting.destination.section === 'progress' ? waiting.destination.jobId : null;
   const runJob = runJobId ? waitingInputs?.jobs?.find(job => job.id === runJobId) ?? null : null;
-  const runReady = runJob ? [...photoResolvedStates.values()].filter(state => state === 'ready').length : 0;
+  const allReady = [...photoResolvedStates.values()].filter(state => state === 'ready').length;
   // The finished run on the grid, counted from the grid's own states (one source for the band, Ask, Details and Keep):
   // its ready drafts, and how many Keep may take now (the measured ones while the full-size pass works, else all).
   const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
@@ -3211,7 +3211,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
-      ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel', pausing: runJob.control.kind === 'pause',
+      ready: allReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel', pausing: runJob.control.kind === 'pause',
       // `completed` is every photo the run has finished; `processed` leaves out the ones that need the person.
       ...(runJob.batchSummary ? { done: runDone ?? runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
     } : measuredRun ?? (finishedRunId ? { ready: waiting?.readyCount ?? 0, measured: waiting?.readyCount ?? 0, held: resultPinned.length, stopping: false } : null),
@@ -3248,9 +3248,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     ...(setAside.inEveryRun.size ? { setAside: setAside.inEveryRun.size } : {}),
     ...(lookThroughFirst ? { lookFirst: true } : {}),
     ...(savesOnKeep ? { keepLabel: KEPT_FILES_COPY.keepAndSave } : {}),
-    ...(sinceLine ? { resultsHeadline: own => own.ready !== sinceLine.ready || own.needYou !== sinceLine.needYou ? own.line
+    resultsHeadline: own => !sinceLine || own.ready !== sinceLine.ready || own.needYou !== sinceLine.needYou ? PROJECT_STATUS_BAND_COPY.resultsInAll(own, allReady)
       : sinceLine.working > 0 ? SINCE_COPY.readySoFar(sinceLine.total, sinceLine.words, sinceLine.ready)
-        : SINCE_COPY.withParts(sinceLine.total, sinceLine.words, sinceLine.ready, sinceLine.needYou) } : {}),
+        : SINCE_COPY.withParts(sinceLine.total, sinceLine.words, sinceLine.ready, sinceLine.needYou),
     keeping: keepingReady,
     // Asked for, it holds the band from the press: rejects would otherwise take the stage before the suggestion mounts
     // to answer, and the button would do nothing.
