@@ -1,7 +1,7 @@
 import { access, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { basename, dirname, join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { summarizeRoleProgramCatalogue } from '@/lib/automation/generalImage/catalogueLayerRunner';
 import { buildCatalogueFramingRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { ROLE_PROGRAM_SCHEMA, type CataloguePhotoMeasurement, type RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
@@ -17,6 +17,18 @@ import { recordedAutomationFromDraftV1 } from '@/ui/panels/recorded-lazy/recorde
 import { decodeSource } from '../marketplaceBatch/decode';
 import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { recordedCatalogueHold, recordedRunReport, runRecordedAutomation, type RecordedRunReport } from './recordedRun';
+
+/** On a USB stick (exFAT) macOS puts a `._` file beside every folder it makes. */
+const stick = vi.hoisted(() => ({ on: false }));
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  return { ...fs, mkdir: async (...args: Parameters<typeof fs.mkdir>) => {
+    const made = await fs.mkdir(...args);
+    const path = String(args[0]);
+    if (stick.on) await fs.writeFile(join(dirname(path), '._' + basename(path)), '');
+    return made;
+  } };
+});
 
 let dir = '';
 const lines: string[] = [];
@@ -91,6 +103,13 @@ describe('automation:run', () => {
     expect(report.rows[0].sha256).toMatch(/^[0-9a-f]{64}$/u);
   }, 120_000);
 
+  it('writes to a USB stick, where macOS adds a file beside every new folder', async () => {
+    const file = await write('stick.json', automationJson(false));
+    stick.on = true;
+    try { expect(await run(file, 'stick')).toBe(0); } finally { stick.on = false; }
+    expect(await readdir(join(dir, 'stick'))).toEqual(expect.arrayContaining(['a-result.png', 'b-result.png', 'c-result.png', 'report.json']));
+  }, 120_000);
+
   it('holds every photo as needs-the-app when a step changes text', async () => {
     expect(await run(await write('text.json', automationJson(true)), 'out3')).toBe(2);
     expect(await readdir(join(dir, 'out3'))).toEqual(['report.json']);
@@ -127,6 +146,35 @@ describe('automation:run', () => {
     expect(await runRecordedAutomation(['--automation', file, '--in', join(dir, 'tree'), '--out', join(dir, 'out6')], log)).toBe(0);
     expect(await readdir(join(dir, 'out6'))).toEqual(['report.json', 'top-result.png']);
   }, 120_000);
+
+  it('never writes one photo over another, and names what it left out', async () => {
+    const file = await write('names.json', automationJson(false));
+    const go = async (folder: string, out: string, photos: Readonly<Record<string, Uint8Array | string>>) => {
+      await mkdir(join(dir, folder), { recursive: true });
+      for (const [name, bytes] of Object.entries(photos)) await writeFile(join(dir, folder, name), bytes);
+      const said: string[] = [];
+      return { code: await runRecordedAutomation(['--automation', file, '--in', join(dir, folder), '--out', join(dir, out)], line => { said.push(line); }), said: said.join(' ') };
+    };
+    for (const [index, [one, other]] of [['gr\u00fcn.png', 'gru\u0308n.jpg'], ['Ma\u00df.png', 'MASS.jpg'], ['WEI\u1e9e.png', 'wei\u00df.jpg']].entries()) {
+      const { code, said } = await go(`same${index.toString()}`, 'same-out', { [one!]: photo(80, 96, 120), [other!]: photo(96, 80, 90) });
+      expect(code, one).toBe(1);
+      expect(said).toContain('Two photos would write the same output name');
+    }
+    expect(await readdir(dir)).not.toContain('same-out');
+
+    // Two runs at once into one new folder: one has it, the other says so.
+    const both = await Promise.all([go('twice1', 'twice-out', { 'a.png': photo(80, 96, 120) }), go('twice2', 'twice-out', { 'a.png': photo(96, 80, 90) })]);
+    expect(both.map(({ code }) => code).sort()).toEqual([0, 1]);
+    expect((await readdir(join(dir, 'twice-out'))).sort()).toEqual(['a-result.png', 'report.json']);
+
+    await mkdir(join(dir, 'mixed', 'sub'), { recursive: true });
+    await symlink(join(dir, 'photos', 'a.png'), join(dir, 'mixed', 'linked.png'));
+    const mixed = await go('mixed', 'mixed-out', { 'a.png': photo(80, 96, 120), 'phone.heic': 'x' });
+    expect(mixed.code).toBe(0);
+    expect(mixed.said).toContain('3 other things in the folder were not touched: 1 link, 1 file of another kind, 1 subfolder.');
+    expect(JSON.parse(await readFile(join(dir, 'mixed-out', 'report.json'), 'utf8')).leftOut).toEqual([
+      { name: 'linked.png', kind: 'link' }, { name: 'phone.heic', kind: 'other-file' }, { name: 'sub', kind: 'subfolder' }]);
+  }, 60_000);
 
   it('counts held rows by reason', () => {
     const report = recordedRunReport('x', [

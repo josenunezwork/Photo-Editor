@@ -1,13 +1,13 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
-import { join, posix, relative, resolve, sep } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
-import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath, verifyBatchArtifacts } from './batchJournal';
+import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath, verifyBatchArtifacts, whoHolds } from './batchJournal';
 import { fileHeaderLongEdge, folderCanvasEdge, headerLongEdge, skippedEntries } from './auditSet';
 import { folderOf, isCatalogueSourceFileName, NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
 import { canonical, hash } from './identity';
@@ -27,6 +27,8 @@ import { paidOutlineSpendCap } from './paidOutlineSpend';
 import { MODEL_OUTLINE_NOTE, readReleaseDecisions, rowIn, standingDecision } from './releaseDecisions';
 import { newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
+import { releasedToLook, releaseReady, releaseReadyLines, type ReleaseReady } from './releaseReady';
+import { sayWhenStopped, type ReleasePlace } from './releaseStop';
 import { isReleaseEntry, markRelease, refuseForeignRelease, refuseOtherForm, releaseRoot, RELEASE_STAGES, RELEASE_TREE_REPORT } from './releaseState';
 import { FIRST_OUTLINE_FOLDER, FIRST_OUTLINE_HOLD, FIRST_OUTLINE_NOTE, firstOutlineLine, type FirstOutlines } from './firstOutlineDraft';
 import type { runFirstOutlines } from './firstOutline';
@@ -158,13 +160,18 @@ interface ReleaseDependencies {
   /** Free memory and cores for the default worker count; absent, this machine now. */
   machine?: () => { available?: number; cores?: number };
 }
+/** For the line said after a stop; a process runs one release. */
+let place: ReleasePlace | null = null;
 const dependencies: ReleaseDependencies = {
   engine: releaseEngine,
   secondOutlines: secondOutlineModels,
   firstOutlines: async options => (await import('./firstOutline')).runFirstOutlines(options),
   prepare: async options => {
     const { runCatalogue } = await import('./run');
-    const manifest = await runCatalogue(options, line => console.error(line));
+    const manifest = await runCatalogue(options, line => {
+      if (place && /^product-\d+ image \d+: /u.test(line)) place.done++;
+      console.error(line);
+    });
     if (!manifest) throw new Error('Prepare did not complete.');
     return manifest.rows;
   },
@@ -172,7 +179,11 @@ const dependencies: ReleaseDependencies = {
     const { runMethodFiles } = await import('./methodRun');
     // Method is the long stage (seconds per photo); without these lines a 300-photo release prints nothing for minutes.
     console.error(`Method: ${options.sources?.length ?? 0} held original(s), ${options.jobs ?? 'default'} worker(s).`);
-    return (await runMethodFiles({ ...options, onProgress: methodProgressLine })).rows;
+    return (await runMethodFiles({ ...options, onProgress: progress => {
+      // Counted here: `completed` is the photo's place in the list, and later ones can be done first.
+      place = { stage: 'Method', done: place?.stage === 'Method' && place.count === progress.count && place.done < place.count ? place.done + 1 : 1, count: progress.count };
+      methodProgressLine(progress);
+    } })).rows;
   },
   outline: options => runReleaseOutlines(options),
   personCheck: async options => {
@@ -524,6 +535,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     releasedSmaller: rows.filter(row => row.smaller).length,
     releasedOverEnlarged: rows.filter(row => row.overEnlarged).length,
     releasedForReview: rows.filter(row => row.smaller?.review || row.overEnlarged).length,
+    releasedToLook: releasedToLook(rows),
     ...(baselineClampedCount ? { baselineClamped: baselineClampedCount } : {}),
     exitCode: error ? 1 : held || skippedPhotos ? 2 : 0, ...(error ? { error } : {}), skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows,
@@ -536,7 +548,7 @@ const baselineClampedLine = (count: number) =>
   `  baseline: ${count} released photo(s) were clamped by the Look's margin and did not reach --baseline; adjust --baseline or the Look's margin so each product fits inside the frame.`;
 
 /** A few plain lines for the terminal; stdout keeps the full JSON report. */
-export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport>, path: string): string {
+export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport> & { readonly ready?: ReleaseReady | null }, path: string): string {
   const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released`
     + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller)` : '')
     + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held`
@@ -558,7 +570,7 @@ export function releaseSummaryText(report: ReturnType<typeof combineReleaseRepor
   if (report.secondOutline) lines.push('  ' + secondOutlineLine(report.secondOutline) + '.');
   if (report.firstOutline) lines.push('  ' + firstOutlineLine(report.firstOutline) + '.');
   if (report.error) lines.push('  ' + report.error);
-  lines.push(`Report: ${path} (exit ${report.exitCode})`);
+  lines.push(...releaseReadyLines(report, dirname(path)), `Report: ${path} (exit ${report.exitCode})`);
   return lines.join('\n');
 }
 
@@ -829,11 +841,20 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
 }
 
 export async function runCatalogueRelease(options: ReleaseOptions & { recursive: true }, ports?: ReleaseDependencies): Promise<ReleaseTreeReport>;
-export async function runCatalogueRelease(options: ReleaseOptions & { recursive?: false }, ports?: ReleaseDependencies): Promise<ReturnType<typeof combineReleaseReport>>;
+export async function runCatalogueRelease(options: ReleaseOptions & { recursive?: false }, ports?: ReleaseDependencies): Promise<ReturnType<typeof combineReleaseReport> & { readonly ready?: ReleaseReady | null }>;
 export async function runCatalogueRelease(options: ReleaseOptions, ports: ReleaseDependencies = dependencies) {
+  // Said before the photos are read, which takes a minute for some hundred of them. The run's own lock still decides.
+  const taken = refuseHeldOutPath(resolve(options.out));
+  if ((await whoHolds(taken)).length) await (await batchLock(taken))();
   await refuseSavedForm(options);
-  if (options.recursive) return runReleaseTree(options, ports);
-  return runReleaseFolder(options, ports);
+  place = null;
+  const quiet = sayWhenStopped(() => place);
+  try {
+    if (options.recursive) return await runReleaseTree(options, ports);
+    const report = await runReleaseFolder(options, ports);
+    const ready = report.complete ? await releaseReady(options.out, [{ folder: '', path: options.out, rows: report.rows }]) : undefined;
+    return ready === undefined ? report : { ...report, ready };
+  } finally { quiet(); }
 }
 
 /** The report of a finished run, when it and every file it names are still what that run wrote. */
@@ -877,6 +898,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
 }
 
 async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
+  if (await lstat(join(resolve(options.out), 'release-run.json')).catch(() => null)) console.error('Going on with this release: what is finished is checked first, which can take a minute.');
   const { input, out, sources, skipped, invocation, spec, listings, lastNumber, binding, existed, frame: size, limit, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
   const frame: ReleaseFrame = { ...size, fill: 1 - 2 * spec.framing.margin, limit };
   const smaller = options.noSmaller ? {} : { allowSmaller: true };
@@ -944,8 +966,8 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
       return readings;
     };
     try {
-      const prepare = (only: string[], fresh: boolean) => ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
-        out: join(out, 'prepared'), ...(fresh ? { resume: false, fresh: true as const } : { resume: true }), dryRun: false, only, shard: null, concurrency: workers.concurrency });
+      const prepare = (only: string[], fresh: boolean) => { place = { stage: 'Prepare', done: 0, count: only.length || sources.length }; return ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
+        out: join(out, 'prepared'), ...(fresh ? { resume: false, fresh: true as const } : { resume: true }), dryRun: false, only, shard: null, concurrency: workers.concurrency }); };
       let candidate: readonly PrepareRow[] | undefined;
       let failed: PrepareRow[] = [];
       if (work?.prepareAgain) {
@@ -1048,7 +1070,7 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
 }
 
 export { RELEASE_TREE_REPORT };
-export type ReleaseTreeReport = ReturnType<typeof combineReleaseTree>;
+export type ReleaseTreeReport = ReturnType<typeof combineReleaseTree> & { readonly ready?: ReleaseReady | null };
 
 /**
  * Splits a recursive release into one flat release per folder that holds originals. Outputs keep the input's relative
@@ -1138,7 +1160,8 @@ async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencie
     const report = combineReleaseTree(results, tree.skipped);
     await atomic(tree.out, RELEASE_TREE_REPORT, report);
     if (report.complete) await markRelease(tree.out, 'recursive', 'complete');
-    return report;
+    const ready = report.complete ? await releaseReady(tree.out, results.map(({ folder, report: { rows } }) => ({ folder, path: join(tree.out, folder), rows }))) : undefined;
+    return ready === undefined ? report : { ...report, ready };
   } finally { await unlock(); }
 }
 
@@ -1159,6 +1182,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
     count: sum(report => report.count), released: sum(report => report.released), held, skippedPhotos,
     logoKeptUnsafe: sum(report => report.logoKeptUnsafe), productCutOff: sum(report => report.productCutOff), releasedSmaller: sum(report => report.releasedSmaller),
     releasedOverEnlarged: sum(report => report.releasedOverEnlarged), releasedForReview: sum(report => report.releasedForReview),
+    releasedToLook: sum(report => report.releasedToLook),
     ...(baselineClamped ? { baselineClamped } : {}),
     exitCode: !complete ? 1 : held || skippedPhotos ? 2 : 0, skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })),
@@ -1178,6 +1202,6 @@ export function releaseTreeSummaryText(report: ReleaseTreeReport, path: string):
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
   if (report.secondOutline) lines.push('  ' + secondOutlineLine(report.secondOutline) + '.');
   for (const folder of report.folders.filter(item => item.error)) lines.push(`  ${folder.folder}: ${folder.error}`);
-  lines.push(`Report: ${path} (exit ${report.exitCode})`);
+  lines.push(...releaseReadyLines(report, dirname(path)), `Report: ${path} (exit ${report.exitCode})`);
   return lines.join('\n');
 }

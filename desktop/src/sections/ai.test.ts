@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, beforeEach } from 'vitest';
 
-import { parseRequest, parseResponse } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { parseRequest, parseResponse, type DesktopPhotosReply } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { CODEX_CONFIG_OVERRIDES, CODEX_TOOLS_PROBE_ARGS, codexToolsProbeArgs, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import type { SectionContext } from '../ipcRouter';
 import { claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, planRun, type AiDeps, type SpawnLike } from './ai';
@@ -340,6 +340,8 @@ switch (mode) {
   case 'garbage': put('photo-1.jpg', 8); console.log('not json'); break;
   case 'hang': put('photo-1.jpg', 8); setInterval(() => {}, 1000); break;
   case 'oversize': put('photo-1.jpg', 4096); say({ status: 'ok', files: ['photo-1.jpg'] }); break;
+  case 'left': put('photo-1.jpg', 4096); put('photo-3.webp', 6);
+    say({ status: 'ok', files: ['photo-1.jpg', 'photo-3.webp'], names: { 'photo-1.jpg': 'Café 10:30.jpg', 'photo-3.webp': 'Mug.webp' }, left: ['IMG_2.cr2', 'Clip.mov'] }); break;
   case 'mixed': put('photo-1.jpg', 4096); put('photo-2.png', 6); say({ status: 'ok', files: ['photo-1.jpg', 'photo-2.png'] }); break;
   case 'escape': {
     const outside = path.join(out, '..', 'outside.jpg'); fs.writeFileSync(outside, 'x');
@@ -374,14 +376,16 @@ function setup(mode: string, overrides: Partial<PhotosDeps> = {}) {
     tempRoot: () => tempRoot,
     timeoutMs: 5_000,
     maxFileBytes: 1024,
+    maxReplyBytes: 4096,
     ...overrides,
   };
   const section = createSection(context, deps);
-  const handler = section.handlers['photos.pick'] as unknown as (r: { max: number }) => Promise<{ items: Array<{ name: string; bytes: Uint8Array }> }>;
-  const pick = async (max = 10): Promise<{ ok: true; value: { items: Array<{ name: string; bytes: Uint8Array }> } } | { ok: false; code: string }> => {
+  const handler = section.handlers['photos.pick'] as unknown as (r: { max: number }) => Promise<DesktopPhotosReply>;
+  const pick = async (max = 10): Promise<{ ok: true; value: DesktopPhotosReply } | { ok: false; code: string }> => {
     try { return { ok: true, value: await handler({ max }) }; } catch (error) { return { ok: false, code: (error as { desktopCode: string }).desktopCode }; }
   };
-  return { section, spawns, pick };
+  const next = section.handlers['photos.next'] as unknown as () => Promise<DesktopPhotosReply>;
+  return { section, spawns, pick, next };
 }
 
 const tempLeft = (): string[] => readdirSync(tempRoot).filter(name => name.startsWith(PHOTOS_TEMP_PREFIX));
@@ -423,10 +427,38 @@ describe('photos section with a stub helper', () => {
     ['denied', 'denied'],
     ['crash', 'failed'],
     ['garbage', 'failed'],
-    ['oversize', 'too-large'],
   ])('%s answers %s and leaves no temp folder', async (mode, code) => {
     expect(await setup(mode).pick()).toEqual({ ok: false, code });
     expect(tempLeft()).toEqual([]);
+  });
+
+  it('names every pick that is not handed over, as Photos calls it', async () => {
+    const reply = await setup('left').pick();
+    expect(reply.ok && [reply.value.items.map(i => i.name), reply.value.left]).toEqual([['photo-3.webp'], ['IMG_2.cr2', 'Clip.mov', 'Café 10 30.jpg']]);
+    expect(parseResponse('photos.pick', reply).ok).toBe(true);
+    expect(await setup('oversize').pick()).toEqual({ ok: true, value: { items: [], left: ['photo-1.jpg'] } });
+    expect(tempLeft()).toEqual([]);
+  });
+
+  it('hands over a pick larger than one reply in several, and removes the folder with the last', async () => {
+    const s = setup('max', { maxReplyBytes: 10 });
+    const first = await s.pick(5);
+    expect(first.ok && [first.value.items.length, first.value.waiting]).toEqual([2, 3]);
+    expect(parseResponse('photos.pick', first).ok).toBe(true);
+    const second = await s.next();
+    expect([second.items.map(i => i.name), second.waiting]).toEqual([['photo-3.jpg', 'photo-4.jpg'], 1]);
+    expect(tempLeft()).toHaveLength(1);
+    const third = await s.next();
+    expect([third.items.map(i => i.name), third.waiting]).toEqual([['photo-5.jpg'], undefined]);
+    expect(tempLeft()).toEqual([]);
+  });
+
+  it('a page that is gone leaves no pictures behind', async () => {
+    const s = setup('max', { maxReplyBytes: 10 });
+    await s.pick(5);
+    s.section.pageGone?.();
+    expect(tempLeft()).toEqual([]);
+    await expect(s.next()).rejects.toThrow();
   });
 
   it('skips an oversized file but keeps the rest', async () => {
@@ -482,7 +514,7 @@ describe('photos section with a stub helper', () => {
 
 describe('parseHelperLine', () => {
   it('reads the last line and refuses anything unknown', () => {
-    expect(parseHelperLine('noise\n{"status":"ok","files":["a.jpg",3]}\n')).toEqual({ status: 'ok', files: ['a.jpg'] });
+    expect(parseHelperLine('noise\n{"status":"ok","files":["a.jpg",3]}\n')).toMatchObject({ status: 'ok', files: ['a.jpg'], left: [] });
     expect(parseHelperLine('{"status":"denied"}')).toEqual({ status: 'denied', files: [] });
     expect(parseHelperLine('{"status":"weird"}').status).toBe('failed');
     expect(parseHelperLine('[]').status).toBe('failed');

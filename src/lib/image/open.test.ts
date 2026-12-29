@@ -8,6 +8,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE, summarizeIccProfile } from './colorProfile';
 import { withoutRepeatedDepthNote } from './depthNoteOnce';
 import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
+import { jpegCutAt } from './jpegWithoutEnd';
 import { openedImageNotes } from './openDiagnosis';
 import { rememberReducedBits, unseenLosses } from '@/lib/project/layersLeftOut';
 import { createDocument } from '@/model/Document';
@@ -640,5 +641,28 @@ describe('what an opened image lost on the way in', () => {
     rememberReducedBits(doc, null, fullNotes);
     expect(unseenLosses.get('gif-note-doc')?.firstPictureNote).toBe(firstFrameOnly('anim.v1.gif', 2));
     unseenLosses.delete('gif-note-doc');
+  });
+});
+
+describe('where a JPEG was cut', () => {
+  const table = [0xff, 0xc4, 0x00, 0x04, 0x01, 0x02];
+  const scan = [0xff, 0xda, 0x00, 0x03, 0x01];
+  // An escaped 0xff and a restart mark belong to the picture data.
+  const data = [0x11, 0xff, 0x00, 0x22, 0xff, 0xd0, 0x33];
+  const cutAt = (...parts: number[][]) => jpegCutAt(Uint8Array.from([0xff, 0xd8, ...parts.flat()]));
+
+  it('keeps all picture data, and leaves out a table or mark the cut goes through', () => {
+    const read = 2 + table.length + scan.length + data.length;
+    expect(cutAt(table, scan, data)).toBe(read);
+    expect(cutAt(table, scan, data, [0xff])).toBe(read);
+    expect(cutAt(table, scan, data, table.slice(0, 5))).toBe(read);
+    expect(cutAt(table, scan, data, table, scan, data)).toBe(2 + 2 * (read - 2));
+  });
+
+  it('says nothing about a JPEG with its end, one cut before its picture, or another kind of file', () => {
+    expect(cutAt(table, scan, data, [0xff, 0xd9], [1, 2, 3])).toBeNull();
+    expect(cutAt(table)).toBeNull();
+    expect(cutAt(table.slice(0, 5))).toBeNull();
+    expect(jpegCutAt(minimalPng())).toBeNull();
   });
 });

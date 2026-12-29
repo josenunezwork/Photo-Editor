@@ -57,7 +57,8 @@ export interface LayerMaskSliceState {
 
 export interface LayerMaskSlice {
   maskClipboard: LayerMaskClipboard | null;
-  addLayerMask: (fill: MaskFill) => void;
+  /** On the active layer, or on `layerId`, which the step then makes active and its Undo leaves again. */
+  addLayerMask: (fill: MaskFill, layerId?: string) => void;
   deleteLayerMask: (layerId: string) => void;
   toggleLayerMaskEnabled: (layerId: string) => void;
   applyLayerMask: (layerId: string) => void;
@@ -246,10 +247,10 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
   return {
     maskClipboard: null,
     putLayerBehind: createPutLayerBehind({ admitDocumentGrowthOrWarn, commitDocumentChange, get, settlePendingStroke }),
-    addLayerMask: (fill) => {
+    addLayerMask: (fill, layerId) => {
       settlePendingStroke();
       const before = get().document;
-      const layer = activeLayerOf(before);
+      const layer = layerId === undefined ? activeLayerOf(before) : findLayerById(before?.layers, layerId);
       const beforeTarget = get().activeEditTarget;
 
       if (!before || !layer || layer.hasMask || maskEditLocked(before, layer.id) || !get().resourceBridge) {
@@ -276,7 +277,8 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       // The mask takes the selection, as a new adjustment layer does: left live it would stop every stroke that
       // mends the mask at the very edge being mended. Reselect brings it back.
       const taken = fill === 'selection' || fill === 'selection-inverted' ? before.selection : null;
-      const after = taken ? { ...masked, selection: null } : masked;
+      const after = { ...masked, activeLayerId: layer.id, ...(taken ? { selection: null } : {}) };
+      const afterSelectedLayerIds = layer.id === before.activeLayerId ? beforeSelectedLayerIds : [layer.id];
       const label = fill === 'black' ? 'Add black mask' : fill === 'selection' ? 'Add mask from selection' : fill === 'selection-inverted' ? 'Hide selection with mask' : 'Add white mask';
 
       // A mask retains 4 B/px beside its owner; admit before createMask allocates it.
@@ -332,7 +334,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
           createMaskOnLiveBridge();
           publishCommandDocument(after);
           set({
-            activeEditTarget: { kind: 'mask', layerId: layer.id }, selectedLayerIds: beforeSelectedLayerIds,
+            activeEditTarget: { kind: 'mask', layerId: layer.id }, selectedLayerIds: afterSelectedLayerIds,
             ...(taken ? { droppedSelection: { documentId: before.id, selection: taken } } : {}),
           });
         },

@@ -1,5 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
+import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
 
 export interface StoredAskSavedPhoto { readonly projectId: string; readonly photoId: string }
 export function isStoredAskSavedPhotos(value: unknown): value is readonly StoredAskSavedPhoto[] {
@@ -74,7 +75,14 @@ const areMessages = (value: unknown): value is readonly StoredAskPhotoMessage[] 
   && (message.reply === undefined || typeof message.reply === 'string')
   && (message.via === undefined || message.via === 'typed' || message.via === 'picked')
   && (message.label === undefined || typeof message.label === 'string'));
-const messagesOf = (row: unknown): readonly StoredAskPhotoMessage[] => isRecord(row) && areMessages(row.messages) ? words(row.messages) : NOTHING_SAID;
+/** Null for a row a newer build wrote: it is neither shown nor written over. */
+const readable = (row: unknown): readonly StoredAskPhotoMessage[] | null => row === undefined ? NOTHING_SAID
+  : isRecord(row) && areMessages(row.messages) ? words(row.messages) : null;
+function messagesOf(row: unknown): readonly StoredAskPhotoMessage[] {
+  const messages = readable(row);
+  if (!messages) throw new Error(FAILED);
+  return messages;
+}
 
 const line = ({ id, role, text }: StoredAskPhotoMessage) => JSON.stringify([id, role, text]);
 /** The lines of `lines` that none of `lists` has. */
@@ -88,6 +96,18 @@ function joined(stored: readonly StoredAskPhotoMessage[], older: readonly Stored
   return [...stored, ...linesBeyond(older, stored)];
 }
 
+/** A conversation of the old list; null for one this build cannot read. */
+function oldConversation(entry: unknown): { readonly key: [string, number, string]; readonly messages: readonly StoredAskPhotoMessage[] } | null {
+  const key = isRecord(entry) && typeof entry.key === 'string' ? rowKey(entry.key) : null;
+  return key && isRecord(entry) && areMessages(entry.messages) ? { key, messages: words(entry.messages) } : null;
+}
+/** Takes the entries `gone` names out of the old list and leaves the others exactly as they were stored. */
+function keepInOldList(encoded: string, gone: (entry: unknown) => boolean): void {
+  const left = listJsonKeepingUnreadable([], encoded, entry => gone(entry) ? true : null);
+  if (left === '[]') localStorage.removeItem(ASK_PHOTO_CONVERSATIONS_KEY);
+  else if (left !== encoded) localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, left);
+}
+
 /**
  * Moves the old shared list into rows. The list goes only after the rows are committed and only if nothing wrote to it
  * since, so a kill in between repeats the move and an older window beside this one loses nothing.
@@ -99,24 +119,19 @@ async function moveOldList(): Promise<void> {
     let list: unknown;
     try { list = JSON.parse(encoded); } catch { return; }
     if (!Array.isArray(list)) return;
-    const unreadable: unknown[] = [];
-    const old = list.flatMap((entry: unknown) => {
-      const key = isRecord(entry) && typeof entry.key === 'string' ? rowKey(entry.key) : null;
-      if (key && isRecord(entry) && areMessages(entry.messages)) return entry.messages.length ? [{ key, messages: words(entry.messages) }] : [];
-      unreadable.push(entry);
-      return [];
-    });
-    if (old.length === 0 && unreadable.length) return;
+    const old = list.map(oldConversation).filter(entry => entry !== null);
+    const held = new Set<string>();
     if (old.length) await database.transact(STORE, 'readwrite', async tx => {
       const store = tx.objectStore(STORE);
       await Promise.all(old.map(async ({ key, messages }) => {
         const [projectId, projectCreatedAt, photoId] = key;
-        await ask(store.put({ v: 1, projectId, projectCreatedAt, photoId, messages: joined(messagesOf(await ask<unknown>(store.get(key))), messages) } satisfies ConversationRow));
+        const stored = readable(await ask<unknown>(store.get(key)));
+        if (!stored) held.add(JSON.stringify(key));
+        else if (messages.length) await ask(store.put({ v: 1, projectId, projectCreatedAt, photoId, messages: joined(stored, messages) } satisfies ConversationRow));
       }));
     });
     if (localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY) !== encoded) continue;
-    if (unreadable.length) localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, JSON.stringify(unreadable));
-    else localStorage.removeItem(ASK_PHOTO_CONVERSATIONS_KEY);
+    keepInOldList(encoded, entry => { const known = oldConversation(entry); return known !== null && !held.has(JSON.stringify(known.key)); });
     return;
   }
 }
@@ -186,15 +201,20 @@ export function writeAskPhotoConversation<M extends StoredAskPhotoMessage>(key: 
   }).then(() => { failed.delete(key); return true; }, () => { failed.add(key); return false; });
 }
 
-/** Deletes the conversations about these photos, or about every photo of the project. */
+/** Deletes the conversations about these photos, or about every photo of the project, also those this build cannot read. */
 export async function deleteAskPhotoConversations(project: { readonly projectId: string; readonly projectCreatedAt: number }, photoIds?: readonly string[]): Promise<void> {
   const { projectId, projectCreatedAt } = project;
+  const named = (key: string) => {
+    const [id, createdAt, photoId] = rowKey(key) ?? [];
+    return id === projectId && createdAt === projectCreatedAt && (!photoIds || photoIds.includes(photoId!));
+  };
   for (const key of loaded.keys()) {
-    const [id, createdAt, photoId] = rowKey(key)!;
-    if (id === projectId && createdAt === projectCreatedAt && (!photoIds || photoIds.includes(photoId))) for (const held of [loaded, inRow, saidElsewhere, failed]) held.delete(key);
+    if (named(key)) for (const held of [loaded, inRow, saidElsewhere, failed]) held.delete(key);
   }
   await inTurn(async () => {
     await oldListMoved();
+    const encoded = localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY);
+    if (encoded) try { keepInOldList(encoded, entry => isRecord(entry) && typeof entry.key === 'string' && named(entry.key)); } catch { /* Not a list: nothing in it names a photo. */ }
     await database.transact(STORE, 'readwrite', async tx => {
       const store = tx.objectStore(STORE);
       if (photoIds) for (const id of photoIds) store.delete([projectId, projectCreatedAt, id]);

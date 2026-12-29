@@ -4,6 +4,8 @@ import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automati
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { isRecord } from '@/lib/guards';
+import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
+import { withRowsOfOtherWindows } from '@/lib/shell/savedColors';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
 
 const PREFIX = 'gimpshop:ask-project-conversation:v1:';
@@ -11,6 +13,8 @@ const PREFIX = 'gimpshop:ask-project-conversation:v1:';
 const NEWEST = 100;
 const EMPTY: readonly AskMessage[] = [];
 const cache = new Map<string, readonly AskProjectThreadLine[]>();
+/** Per thread, the lines this window last read or stored: they tell its own removals from another window's new lines. */
+const seenIds = new Map<string, readonly string[]>();
 const listeners = new Set<() => void>();
 export const askProjectConversationKey = (id: string, createdAt: number) => `${PREFIX}${encodeURIComponent(id)}:${createdAt}`;
 
@@ -58,18 +62,28 @@ export function projectConversationWords(messages: readonly AskProjectThreadLine
     ...(isAskProjectKeptFix(message) ? { keptPhotoId: message.keptPhotoId.slice(0, 160) } : {}),
   }));
 }
-function storedLines(raw: unknown): readonly AskProjectThreadLine[] | null {
-  return Array.isArray(raw) && raw.every(entry => isRecord(entry)
+/** Null for a stored line this version cannot read. */
+function parseLine(entry: unknown): AskProjectThreadLine | null {
+  return isRecord(entry)
     && typeof entry.id === 'string' && (entry.role === 'user' || entry.role === 'assistant') && typeof entry.text === 'string'
     && (entry.savedPhotos === undefined || isStoredAskSavedPhotos(entry.savedPhotos))
     && (entry.reply === undefined || typeof entry.reply === 'string')
     && (entry.requestOrdinal === undefined || Number.isSafeInteger(entry.requestOrdinal))
     && (entry.photoIds === undefined || Array.isArray(entry.photoIds) && entry.photoIds.every(id => typeof id === 'string'))
-    && (entry.keptPhotoId === undefined || typeof entry.keptPhotoId === 'string'))
-    ? projectConversationWords(raw as unknown as readonly AskProjectThreadLine[]) : null;
+    && (entry.keptPhotoId === undefined || typeof entry.keptPhotoId === 'string')
+    ? projectConversationWords([entry as unknown as AskProjectThreadLine])[0]! : null;
+}
+function storedLines(encoded: string | null): readonly AskProjectThreadLine[] {
+  const raw: unknown = encoded ? JSON.parse(encoded) : [];
+  return Array.isArray(raw) ? raw.map(parseLine).filter(line => line !== null) : EMPTY;
+}
+/** A row with a line only a newer version can read is left alone whole. */
+function rowLines(value: unknown): readonly AskProjectThreadLine[] | null {
+  const lines = Array.isArray(value) ? value.map(parseLine) : [null];
+  return lines.every(line => line !== null) ? lines : null;
 }
 
-const earlierRows = createProjectRows<readonly AskProjectThreadLine[]>({ kind: 'ask-earlier', parse: storedLines });
+const earlierRows = createProjectRows<readonly AskProjectThreadLine[]>({ kind: 'ask-earlier', parse: rowLines });
 const projectOf = (key: string): ProjectRowKey => {
   const end = key.lastIndexOf(':');
   return { projectId: decodeURIComponent(key.slice(PREFIX.length, end)), projectCreatedAt: Number(key.slice(end + 1)) };
@@ -85,8 +99,9 @@ export function readAskProjectConversation(key: string): readonly AskProjectThre
   const current = cache.get(key);
   if (current) return current;
   let messages: readonly AskProjectThreadLine[] = EMPTY;
-  try { messages = storedLines(JSON.parse(localStorage.getItem(key) ?? 'null')) ?? EMPTY; } catch { /* Unavailable storage leaves the current conversation usable. */ }
+  try { messages = storedLines(localStorage.getItem(key)); } catch { /* Unavailable storage leaves the current conversation usable. */ }
   cache.set(key, messages);
+  seenIds.set(key, messages.map(line => line.id));
   void earlierRows.load(projectOf(key)).then(earlier => {
     const now = cache.get(key) ?? EMPTY;
     const whole = earlier ? saidOnce(earlier, now) : now;
@@ -102,26 +117,36 @@ async function moveEarlier(key: string, words: readonly AskProjectThreadLine[]):
   const earlier = words.slice(0, -NEWEST);
   if (!await earlierRows.change(projectOf(key), stored => saidOnce(stored ?? EMPTY, earlier))) return;
   try {
-    const kept = storedLines(JSON.parse(localStorage.getItem(key) ?? 'null'));
-    const left = kept?.filter(line => !earlier.some(sameLine(line)));
-    if (kept && left && left.length < kept.length) localStorage.setItem(key, JSON.stringify(left));
+    const encoded = localStorage.getItem(key);
+    const kept = storedLines(encoded);
+    const left = kept.filter(line => !earlier.some(sameLine(line)));
+    if (left.length < kept.length) localStorage.setItem(key, listJsonKeepingUnreadable(left, encoded, parseLine));
   } catch { /* The lines are in both places until the next one is said. */ }
 }
 
+/**
+ * Stores this window's thread. Lines another window stored since this one last read or wrote the thread stay, and so
+ * do lines this version cannot read. False when storage holds something other than a list.
+ */
 export function writeAskProjectConversation(key: string, messages: readonly AskProjectThreadLine[]): boolean {
   cache.set(key, messages);
   let saved = true;
-  const words = projectConversationWords(messages);
-  const inRow = earlierRows.read(projectOf(key)) ?? EMPTY;
-  const unmoved = words.length > NEWEST ? words.filter((line, index) => index >= words.length - NEWEST || !inRow.some(sameLine(line))) : words;
-  try { localStorage.setItem(key, JSON.stringify(unmoved)); } catch { saved = false; }
-  if (saved && unmoved.length > NEWEST) void moveEarlier(key, words);
+  try {
+    const encoded = localStorage.getItem(key);
+    const words = projectConversationWords(withRowsOfOtherWindows(messages, storedLines(encoded), seenIds.get(key) ?? [], line => line.id));
+    const inRow = earlierRows.read(projectOf(key)) ?? EMPTY;
+    const unmoved = words.length > NEWEST ? words.filter((line, index) => index >= words.length - NEWEST || !inRow.some(sameLine(line))) : words;
+    localStorage.setItem(key, listJsonKeepingUnreadable(unmoved, encoded, parseLine));
+    seenIds.set(key, messages.map(line => line.id));
+    if (unmoved.length > NEWEST) void moveEarlier(key, words);
+  } catch { saved = false; }
   for (const listener of listeners) listener();
   return saved;
 }
 export function clearAskProjectConversation(key: string): boolean {
   cache.set(key, EMPTY);
   void earlierRows.change(projectOf(key), () => null);
+  seenIds.delete(key);
   let cleared = true;
   try { localStorage.removeItem(key); } catch { cleared = false; }
   for (const listener of listeners) listener();

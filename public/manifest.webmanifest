@@ -42,7 +42,7 @@
       "action": ".",
       "accept": {
         "image/png": [".png"],
-        "image/jpeg": [".jpg", ".jpeg", ".jpe"],
+        "image/jpeg": [".jpg", ".jpeg", ".jpe", ".jfif"],
         "image/webp": [".webp"],
         "image/gif": [".gif"],
         "image/bmp": [".bmp"],

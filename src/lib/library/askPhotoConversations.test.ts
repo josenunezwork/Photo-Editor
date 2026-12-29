@@ -89,3 +89,37 @@ it('deletes the photos asked for, or the whole project', async () => {
   await store.loadAskPhotoConversation(key('a', 'next'));
   expect(store.readAskPhotoConversation(key('a', 'next'))).toEqual([message('kept')]);
 });
+
+it('leaves conversations only a newer version can read as they are stored, until their own photo is deleted', async () => {
+  const store = await openWindow();
+  const newer = JSON.stringify({ key: key('newer'), messages: [{ id: 'n', role: 'tool', parts: ['Kept'], at: 1.0 }] }).replace('"at":1', '"at":1.0');
+  localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, `[${newer},${JSON.stringify({ key: key('known'), messages: [message('k')] })}]`);
+  expect(await store.writeAskPhotoConversation(key('photo'), [message('m')])).toBe(true);
+  expect([await said('known'), await said('photo'), await said('newer')]).toEqual([[message('k')], [message('m')], []]);
+  expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)).toBe(`[${newer}]`);
+  await store.deleteAskPhotoConversations({ projectId: 'project', projectCreatedAt: 1 }, ['newer']);
+  expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)).toBeNull();
+
+  const envelope = JSON.stringify({ version: 2, conversations: [] });
+  localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, envelope);
+  expect(await store.writeAskPhotoConversation(key('photo'), [message('m'), message('n')])).toBe(true);
+  expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)).toBe(envelope);
+});
+
+it('neither shows nor writes over a row a newer version wrote', async () => {
+  let store = await openWindow();
+  await store.writeAskPhotoConversation(key('photo'), [message('first')]);
+  const row = { v: 2, projectId: 'project', projectCreatedAt: 1, photoId: 'photo', messages: [{ id: 'n', role: 'tool' }] };
+  const rows = async (mode: IDBTransactionMode, work: (rows: IDBObjectStore) => IDBRequest) => {
+    const db = await new Promise<IDBDatabase>((done, fail) => { const open = indexedDB.open('gimpshop-ask-photo-conversations'); open.onsuccess = () => done(open.result); open.onerror = () => fail(open.error!); });
+    const request = work(db.transaction('conversations', mode).objectStore('conversations'));
+    await new Promise<void>((done, fail) => { request.onsuccess = () => done(); request.onerror = () => fail(request.error!); });
+    db.close();
+    return request.result as unknown;
+  };
+  await rows('readwrite', at => at.put(row));
+  store = await openWindow();
+  expect(await store.loadAskPhotoConversation(key('photo'))).toBe(false);
+  expect(await store.writeAskPhotoConversation(key('photo'), [message('mine')])).toBe(false);
+  expect(await rows('readonly', at => at.get(['project', 1, 'photo']))).toEqual(row);
+});

@@ -358,6 +358,7 @@ import {
   circleItRingGestureFinishedV1,
   type LassoTraceMode,
   type CanvasInteractionResult,
+  followAskSpotPress,
 } from './canvasInteractionPorts';
 import type { PendingAsyncTileCommit, PaintFrameFlushPort, ConvolveFinishPorts } from './layerSessionMachines';
 export { type CanvasInteractionPorts, type InlineTextEditSettlement, circleItRingGestureFinishedV1 } from './canvasInteractionPorts';
@@ -445,7 +446,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const circleItRingRef = useRef<CircleItRingPortV1 | undefined>(circleItRing);
   circleItRingRef.current = circleItRing;
   const pendingAsyncCommitRef = useRef<PendingAsyncTileCommit | null>(null);
-  const askSpotPressRef = useRef<{ pointerId: number; document: EditorDocument; start: LocalPoint; mark: LocalPoint; dragged: boolean } | null>(null);
+  const askSpotPressRef = useRef<{ pointerId: number; document: EditorDocument; start: LocalPoint; mark: LocalPoint; dragged: boolean; trail: LocalPoint[]; end?: CanvasInteractionPorts['endAskStroke'] } | null>(null);
   const paintFrameFlushPortRef = useRef<PaintFrameFlushPort>({
     dirtyRef,
     schedulePaintFrameFlush,
@@ -1852,7 +1853,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // whenever the edit target leaves the layer, so a render-time read is current
   // wherever it matters (a Healing press on a mask).
   const spotPointArmed = activeTool === 'heal' && ports.askSpotPointActive?.() === true;
-  const healSampled = activeTool === 'heal' && toolOptions.healAutomatic === false;
+  const askTakesStroke = spotPointArmed && ports.askTakesStroke?.() === true, healSampled = activeTool === 'heal' && toolOptions.healAutomatic === false;
   const readsSource = activeTool === 'clone' || healSampled;
   const cloneSourceSet = useEditorStore((state) => readsSource && cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const moveAutoSelect = toolOptions.moveAutoSelect;
@@ -1860,9 +1861,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const historyRefusal = useHistoryBrushRefusal();
   const pressBlock = useMemo(() => toolPressBlock({
     activeTool, document, activeEditTarget, quickMaskActive, settingSource, altKey: modifierKeys.altKey,
-    pickerSampleMerged: toolOptions.pickerSampleMerged, spotPointArmed,
+    pickerSampleMerged: toolOptions.pickerSampleMerged, spotPointArmed, askTakesStroke,
     moveAutoSelect, guidesShown: showGuides, cloneSourceSet: readsSource ? cloneSourceSet : undefined, healSampled, selectedLayerIds, historyRefusal,
-  }), [activeEditTarget, activeTool, cloneSourceSet, document, healSampled, historyRefusal, modifierKeys.altKey, moveAutoSelect, readsSource, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
+  }), [activeEditTarget, activeTool, askTakesStroke, cloneSourceSet, document, healSampled, historyRefusal, modifierKeys.altKey, moveAutoSelect, readsSource, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   // A resize drag shows its ring even where a press would be refused: it changes the brush, not the photo.
@@ -3996,7 +3997,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useCropPutAway({ activeTool, containerRef, document, interactionRef, setInteraction });
   // After the other tools' cleanups, so a path coming back is not cleared by them.
-  usePenPutAway({ activeTool, containerRef, documentId: document?.id ?? null, interactionRef, setInteraction, showToast });
+  usePenPutAway({ activeTool, cloneAlignedOffsetRef, containerRef, documentId: document?.id ?? null, interactionRef, setInteraction, showToast });
 
   // Outside Direct Selection no anchor is selected.
   useEffect(() => {
@@ -4559,6 +4560,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, () => !releasingStrokeRef.current && liveStrokePointerId() !== null), [cancelLiveStroke, cloneRef, convolveRef, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
+    if (askSpotPressRef.current) { askSpotPressRef.current = null; ports.endAskStroke?.(null); }
     quickSelect.cancel();
     selectedPixels.cancel();
     if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
@@ -5087,10 +5089,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // Paint and Gradient drags may start there and work from where they enter;
     // an Alt press there has no colour to pick.
     // A lasso traced by clicks takes no corner there: a stray click must not close it.
-    // Nor do Clone and the Healing Brush set a source there, or a spot for Ask.
+    // Nor do Clone and the Healing Brush set a source there, or a spot for Ask, unless Ask takes a drag too.
     const dragsInFromOutside = TOOL_CANVAS[activeTool].startsOffPhoto
       && !(activeTool === 'lasso' && toolOptions.lassoMode === 'polygon')
-      && !((activeTool === 'clone' || activeTool === 'heal') && (event.altKey || useEditorStore.getState().toolOptions.cloneSourceArmed || ports.askSpotPointActive?.() === true))
+      && !((activeTool === 'clone' || activeTool === 'heal') && (event.altKey || useEditorStore.getState().toolOptions.cloneSourceArmed || (ports.askSpotPointActive?.() === true && !ports.askTakesStroke?.())))
       && !(event.altKey && TOOL_CANVAS[activeTool].altPicksColor && !useEditorStore.getState().quickMaskActive);
     if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
@@ -5180,7 +5182,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (protectedTarget?.kind === 'layer') {
+      if (protectedTarget?.kind === 'layer' && !(activeTool === 'heal' && ports.askTakesStroke?.())) {
         if (protectedTarget.layer.smartObject) {
           refuseSmartObjectGesture(protectedTarget.layer.smartObject.name);
           event.preventDefault();
@@ -5252,11 +5254,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (activeTool === 'heal' && !event.altKey && !sourceArmed && ports.askSpotPointActive?.()) {
         if (event.isPrimary && event.button === 0 && !askSpotPressRef.current) {
-          askSpotPressRef.current = { pointerId: event.pointerId, document, start: point, mark: docPoint, dragged: false };
+          askSpotPressRef.current = { pointerId: event.pointerId, document, start: point, mark: docPoint, dragged: false, trail: [docPoint], end: ports.endAskStroke };
           event.currentTarget.setPointerCapture(event.pointerId);
         }
-        event.preventDefault();
-        return;
+        event.preventDefault(); return;
       }
 
       if (event.altKey || sourceArmed) {
@@ -5862,9 +5863,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     const spotPress = askSpotPressRef.current;
-    if (spotPress?.pointerId === event.pointerId && Math.hypot(point.x - spotPress.start.x, point.y - spotPress.start.y) > 6) {
-      spotPress.dragged = true;
-    }
+    if (spotPress?.pointerId === event.pointerId && followAskSpotPress(spotPress, point, screenToDocument(point))) ports.drawAskStroke?.(event.currentTarget, spotPress.trail);
 
     if (event.pointerType === 'touch' && touchPointersRef.current.has(event.pointerId)) {
       touchPointersRef.current.set(event.pointerId, point);
@@ -6560,7 +6559,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (!cancelledBecauseHidden && !askSpotPress.dragged && event.type === 'pointerup' && activeTool === 'heal'
         && useEditorStore.getState().document === askSpotPress.document
         && Math.hypot(point.x - askSpotPress.start.x, point.y - askSpotPress.start.y) <= 6) {
-        ports.markAskSpot?.(askSpotPress.mark);
+        const { mark, document: { height, width } } = askSpotPress;
+        if (mark.x >= 0 && mark.y >= 0 && mark.x < width && mark.y < height) ports.markAskSpot?.(mark);
+      } else if (askSpotPress.dragged) {
+        ports.endAskStroke?.(!cancelledBecauseHidden && event.type === 'pointerup' && useEditorStore.getState().document === askSpotPress.document ? askSpotPress.trail : null);
       }
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       event.preventDefault();
@@ -7074,6 +7076,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing && askSpotPressRef.current) { const { end } = askSpotPressRef.current; askSpotPressRef.current = null; end?.(null); event.preventDefault(); return; }
       // Keys on Hub tiles and panes reach this listener outside editable controls.
       if (editorSurfaceKeysSuspended() || isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
         return;

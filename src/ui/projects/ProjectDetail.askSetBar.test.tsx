@@ -3,10 +3,11 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
+import { beginHubKeep, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { publishAskSetGrid, type AskSetGridPublication } from '@/ui/automation/agentRun/creative/partner/askSetGridResults';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectMethodsFlow, requestProjectMethods } from './projectMethodsRequest';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
@@ -17,9 +18,10 @@ import { chooseProjectOption, installProjectDetailHarness, project, renderDetail
 const mocks = vi.hoisted(() => ({ mounts: 0 }));
 
 vi.mock('@/ui/projects/catalogue-flow/CatalogueLookProposal', () => {
-  const Stub = ({ onAvailability }: { onAvailability: (available: boolean) => void }) => {
+  const Stub = ({ onAvailability, onChangeWithAsk }: { onAvailability: (available: boolean) => void; onChangeWithAsk?: (look: null) => void }) => {
     useEffect(() => { mocks.mounts += 1; onAvailability(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-    return <section data-look-stub="true"><button type="button">Fill More</button></section>;
+    return <section data-look-stub="true"><button type="button">Fill More</button>
+      <button type="button" onClick={() => onChangeWithAsk?.(null)}>Stub Ask</button></section>;
   };
   return { CatalogueLookProposal: Stub, default: Stub };
 });
@@ -88,6 +90,18 @@ const keepButton = () => document.querySelector<HTMLButtonElement>('[data-ask-se
 const stub = () => document.querySelector<HTMLElement>('[data-look-stub]');
 
 describe('Project page: Ask drafts on the grid', () => {
+
+  it('the suggested look hands a change to Ask, not to Looks, in a build without provider transports', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
+    const openHubProjectAsk = vi.spyOn(useAgentWorkspaceStore.getState(), 'openHubProjectAsk').mockReturnValue(true);
+    act(() => { useEditorStore.setState({ hubOpen: true }); useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'project-1' }); });
+    renderDetail(threePhotos());
+    await waitFor(() => expect(stub()).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Stub Ask' }));
+    expect(openHubProjectAsk).toHaveBeenCalledWith('project-1');
+    openHubProjectAsk.mockRestore();
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+  });
 
   it('a late click on Done does not keep a draft that has just come back, and Done itself closes at once', async () => {
     renderDetail(threePhotos());

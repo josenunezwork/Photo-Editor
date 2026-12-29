@@ -1,5 +1,5 @@
 import type { PhotosImportResult } from '@/lib/platform/photosLibraryImport';
-import { arrowText, countNoun, countText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, countText, shortenName } from '@/lib/shell/copyFormat';
 import { SAMPLE_OPEN_FAILED } from '@/ui/canvas/editorActionErrorCopy';
 
 /** Copy for the Project Hub's first-screen start path. */
@@ -52,6 +52,14 @@ export const START_SECTION_COPY = Object.freeze({
   quickCanvasSummary: '1600 × 1000',
 });
 
+const MOST_LEFT_OUT_NAMED = 3;
+
+function leftOutNames(names: readonly string[], unnamed: number = 0): string {
+  const shown = names.slice(0, MOST_LEFT_OUT_NAMED).map(name => `“${shortenName(name, 28)}”`).join(', ');
+  const more = Math.max(0, names.length - MOST_LEFT_OUT_NAMED) + unnamed;
+  return more > 0 ? `${shown} and ${countText(more)} more` : shown;
+}
+
 /** "Import from Photos…" on the desktop app: the label and one short notice per outcome that needs one. */
 export const PHOTOS_IMPORT_COPY = Object.freeze({
   label: 'Import from Photos…',
@@ -60,17 +68,24 @@ export const PHOTOS_IMPORT_COPY = Object.freeze({
   tooLarge: 'Those photos are too large to import together. Choose fewer.',
   timeout: 'Photos took too long to answer. Try again.',
   failed: 'Could not import from Photos. Try again.',
+  someMissing: (count: number, missing: readonly string[], unnamed: number) => {
+    const came = `${countText(count)} of ${countNoun(count + missing.length + unnamed, 'picture')} came in.`;
+    return missing.length === 0 ? `${came} Import the others again.` : `${came} Left out: ${leftOutNames(missing, unnamed)}.`;
+  },
+  noneCame: (missing: readonly string[]) => `Could not import ${leftOutNames(missing)} from Photos.`,
   editorNotReady: 'The editor is still opening. Try again in a moment.',
 });
 
 /**
- * The notice for an Import from Photos outcome, or null when it needs none: an import shows its own
- * result, a cancelled pick is silent, and a refused one was never a person's click. `notTaken` is the
+ * The notice for an Import from Photos outcome, or null when it needs none: a whole import shows its own
+ * result, one with pictures missing names them, a cancelled pick is silent, and a refused one was never a person's click. `notTaken` is the
  * surface's own words for a pick it could not take.
  */
-export function photosImportNotice(status: PhotosImportResult['status'], notTaken: string = PHOTOS_IMPORT_COPY.editorNotReady): string | null {
-  switch (status) {
-    case 'imported': case 'cancelled': case 'refused': return null;
+export function photosImportNotice(result: PhotosImportResult, notTaken: string = PHOTOS_IMPORT_COPY.editorNotReady): string | null {
+  switch (result.status) {
+    case 'imported': return result.missing.length + result.unnamed === 0 ? null : PHOTOS_IMPORT_COPY.someMissing(result.count, result.missing, result.unnamed);
+    case 'none': return PHOTOS_IMPORT_COPY.noneCame(result.missing);
+    case 'cancelled': case 'refused': return null;
     case 'not-taken': return notTaken;
     case 'denied': return PHOTOS_IMPORT_COPY.denied;
     case 'too-large': return PHOTOS_IMPORT_COPY.tooLarge;
