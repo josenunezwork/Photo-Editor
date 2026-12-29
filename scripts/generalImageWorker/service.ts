@@ -63,6 +63,7 @@ import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { DESKTOP_APP_ORIGIN } from '@/lib/platform/host/desktopBridgeContract';
 import { createInMemoryImageReservationLedger, isSpendRecordDiskError, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
+import { createChainRoutes, type ChainMeans } from './chainService';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
 import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
 import { comesWithDoubt, parseImageRepeatAccept, withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
@@ -217,7 +218,7 @@ export interface GeneralImageWorkerServiceOptions {
   /** What a copied start or restart command does with settings typed for this start; sent with every problem. */
   readonly restart?: GeneralImageEngineRestart;
   readonly maxActiveTasks?: number;
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; /** Why photo sets are off, and the way back; its journal is used when none is given. */ readonly collectionJournalState?:CollectionJournalState; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; /** For a worker with no ledger on disk: the shared record its charges are also added to. Off unless named, so a test or stand-in engine never adds pretend charges. */ readonly uncappedSpendLogPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
+  readonly chain?: ChainMeans; readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; /** Why photo sets are off, and the way back; its journal is used when none is given. */ readonly collectionJournalState?:CollectionJournalState; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; /** For a worker with no ledger on disk: the shared record its charges are also added to. Off unless named, so a test or stand-in engine never adds pretend charges. */ readonly uncappedSpendLogPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
 /** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
 export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
@@ -862,10 +863,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     ids.add(id);
   };
   const directPictures = createDirectPictureRoutes({ ledger: () => reservationLedger, calls: paidCallRunner, status: signal => options.backend.status(signal), directPicture: options.backend.directPicture, slot: signal => scheduler.acquireImage(signal), digestPhoto: sourceDigest, yesLastsMs: taskTimeoutMs, taken: id => revokedUnknown.has(id) || ordinaryTaskIds.has(id) || grants.has(id) || collection?.hasTask(id) === true });
+  const chain = createChainRoutes({ means: options.chain, ledgerPath: options.reservationLedgerPath, ledger: () => reservationLedger, calls: paidCallRunner, slot: signal => scheduler.acquireImage(signal) });
   const operations = new Set<Operation>();
   let statusControls = 0; let cancelControls = 0; let spendControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const capacity=new GeneralImageChildCapacity();
-  const restartHold=createRestartHold(()=>({requests:pending,tasks:grants.size,settlingTasks:admittingTasks+backgroundRetirements.size+cancelControls,sets:collection?.openSets??0,paidCalls:paidCallRunner.pendingCount()}));
+  const restartHold=createRestartHold(()=>({requests:pending+chain.going(),tasks:grants.size,settlingTasks:admittingTasks+backgroundRetirements.size+cancelControls,sets:collection?.openSets??0,paidCalls:paidCallRunner.pendingCount()}));
   const journalAtStart=options.collectionJournal??options.collectionJournalState?.journal();
   let collection=journalAtStart ? new GeneralImageCollectionBroker(journalAtStart,capacity) : null;
   const nativeRunners=[options.sam31].flatMap(runner=>runner?.warmup?[{warmup:(signal:AbortSignal)=>runner.warmup!(signal),close:()=>runner.close()}]:[]);
@@ -1692,8 +1694,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const ownerSettingsRoute = isOwnerSettingsRoute(request.method, path);
       const isSpendControl = ownerSettingsRoute || (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
-      const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop')) || isCollectionJournalSetAsideRoute(request.method, path);
-      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/direct-picture/agree', '/v1/direct-picture', '/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count', '/v1/sam/scene-query', '/v1/layer-source', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status', '/v1/chain/can'].includes(path)) || (request.method === 'GET' && path.startsWith('/v1/chain/paint/')) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop')) || isCollectionJournalSetAsideRoute(request.method, path);
+      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/chain/ask', '/v1/chain/paint', '/v1/direct-picture/agree', '/v1/direct-picture', '/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count', '/v1/sam/scene-query', '/v1/layer-source', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (request.method === 'POST' && requestUrl.pathname + requestUrl.search === RESTART_HOLD_PATH) { const held = restartHold.take(); send(response, held ? 200 : 409, { held }, origin); return; }
       if (isOperation) { if (restartHold.held()) { send(response, 503, { code: 'worker-closing' }, origin); return; } restartHold.used(); }
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
@@ -1709,11 +1711,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (authorRun) requestDeadline = Date.now() + PROJECT_METHOD_AUTHORING.milliseconds;
       if (capabilityAuthorRun) requestDeadline = Date.now() + PROJECT_CAPABILITY_AUTHORING.milliseconds;
       timer = setTimeout(() => { controller.abort(); if (operation) void cleanup(operation).catch(() => undefined); }, Math.max(1, requestDeadline - Date.now()));
+      if (path.startsWith('/v1/chain/')) { await chain.serve(request.method, path, { signal: controller.signal, live: beforeDeadline, setDeadline: armRequestDeadline, read: bytes => readBody(request, bytes, controller.signal, imageCache), send: (status, body) => send(response, status, body, origin) }); return; }
       if (authorStatus) { send(response, 200, methodAuthoring.status(), origin); return; }
       if (authorReceiptId !== null) {
         const receipt = await methodAuthoring.receipt(authorReceiptId);
-        if (receipt) send(response, 200, receipt, origin);
-        else send(response, 404, { code: 'not-found' }, origin);
+        send(response, receipt ? 200 : 404, receipt ?? { code: 'not-found' }, origin);
         return;
       }
       if (authorRun) {
@@ -1731,8 +1733,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (capabilityAuthorStatus) { send(response, 200, capabilityAuthoring.status(), origin); return; }
       if (capabilityAuthorReceiptId !== null) {
         const receipt = await capabilityAuthoring.receipt(capabilityAuthorReceiptId);
-        if (receipt) send(response, 200, receipt, origin);
-        else send(response, 404, { code: 'not-found' }, origin);
+        send(response, receipt ? 200 : 404, receipt ?? { code: 'not-found' }, origin);
         return;
       }
       if (capabilityAuthorRun) {

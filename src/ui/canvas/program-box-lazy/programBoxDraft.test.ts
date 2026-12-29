@@ -57,3 +57,15 @@ it('keeps opacity and blend mode of a new layer', async () => {
   await openProgramBoxDraft(actions, before, [{ ...layer, opacity: 0.25, blendMode: 'linear dodge' }], new AbortController().signal, () => undefined).then((draft) => { if (typeof draft === 'string') throw new Error(draft); draft.keep(); });
   expect((pixels.commit.mock.calls as unknown as [unknown, unknown, { layers: Layer[] }][])[0]![2].layers.at(-1)).toMatchObject({ opacity: 0.25, blendMode: 'legacy-addition' });
 });
+
+it('gives the picture another size and hides the photo in the same one step', async () => {
+  const before = { ...photo(), layers: [createRasterLayer({ name: 'mug', width: 2, height: 2 })] };
+  store.document = before;
+  const draft = await openProgramBoxDraft(actions, before, [layer], new AbortController().signal, () => undefined, { frame: { width: 3, height: 5 }, hidesPhoto: true });
+  if (typeof draft === 'string') throw new Error(draft);
+  expect(draft.keep()).toBeNull();
+  const [, from, after, , how] = (pixels.commit.mock.calls as unknown as [unknown, unknown, { width: number; height: number; layers: Layer[] }, unknown, object][])[0]!;
+  expect(from).toBe(before);
+  expect([after.width, after.height, after.layers.map(({ name, visible }) => [name, visible])]).toEqual([3, 5, [['mug', false], ['New', true]]]);
+  expect(how).toMatchObject({ fitViewportOnSizeChange: true });
+});

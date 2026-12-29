@@ -228,6 +228,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
   function throwResponseError(path: string, status: number, value: unknown, problemHeader: string | null = null): never {
+    if (path.startsWith('chain/')) throw Object.assign(new GeneralImageWorkerHttpError(status, null), isExactDataRecord(value) ? { say: value.say, usd: value.usd, unusable: value.unusable } : {});
     if (path === 'delivery-gate/status' || (path === 'delivery-gate/prepare' && status === 400)
       || path.startsWith(AUTHORING_RECEIPT_PATH) || path.startsWith(CAPABILITY_AUTHORING_RECEIPT_PATH)) {
       const refusal = readExactDataRecord(value, { required: ['code'] });
