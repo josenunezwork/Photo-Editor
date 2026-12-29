@@ -1,10 +1,5 @@
 import { prepareProjectMethodNativePixels, type ProjectMethodNativePixels } from './projectMethodNativePixels';
 import {
-  largestKeepableProjectMethodSize,
-  unkeepableSizeMessage,
-  type ProjectMethodKeepSizeResult,
-} from './projectMethodResultResources';
-import {
   decodeProjectMethodSourceHead,
   isMarginTextReviewOverride,
   projectMethodSource,
@@ -103,42 +98,6 @@ export interface ValidateMethodCandidateOptions {
   readonly parsedPlan?: ParsedProjectMethodPlan;
 }
 
-/** Small headroom so real document metadata at Keep never exceeds a draft validated here. */
-const CANDIDATE_KEEP_HEADROOM_BYTES = 16 * 1024;
-
-export interface ProjectMethodCandidateKeepAssessment extends ProjectMethodKeepSizeResult {
-  readonly fits: boolean;
-  /** Plain-words refusal naming the largest size that fits this device, or null when the draft can be kept. */
-  readonly message: string | null;
-}
-
-/**
- * Asks the device (`estimateProjectSnapshotBytes`) whether this candidate's kept editable document fits on this
- * device. When it does not, `size` is the largest same-shape output size that works and `message` names it.
- */
-export function assessProjectMethodCandidateKeepSize(
-  candidate: Pick<ProjectMethodCandidateRecord['candidate'], 'width' | 'height' | 'shadow' | 'logo' | 'effects'> & {
-    readonly source: Pick<ProjectMethodCandidateRecord['candidate']['source'], 'width' | 'height'>;
-  },
-  options: { readonly headroomBytes?: number } = {},
-): ProjectMethodCandidateKeepAssessment {
-  const result = largestKeepableProjectMethodSize(
-    { width: candidate.width, height: candidate.height },
-    [{ width: candidate.source.width, height: candidate.source.height }],
-    {
-      shadow: candidate.shadow,
-      logo: candidate.logo ? { width: candidate.logo.width, height: candidate.logo.height, box: candidate.logo.box } : null,
-      effects: candidate.effects,
-      ...(options.headroomBytes !== undefined ? { headroomBytes: options.headroomBytes } : {}),
-    },
-  );
-  return {
-    ...result,
-    fits: !result.capped,
-    message: result.capped ? unkeepableSizeMessage({ width: candidate.width, height: candidate.height }, result.size) : null,
-  };
-}
-
 /** Stand-in pixels so `methodSampleWitness` defines every witness field but the pixel digest without a pass over the photo. */
 const NO_PIXELS = new Uint8Array(0);
 
@@ -202,9 +161,6 @@ export async function validateMethodCandidate(
         || (logoDigest = await sha256Bytes(c.logo.rgba)) !== r.logoDigest))
       || (c.shadow === 'add') !== (artifact.targetProfile.shadow === 'add')
       || c.width !== artifact.targetProfile.width || c.height !== artifact.targetProfile.height
-      || !assessProjectMethodCandidateKeepSize(c, {
-        headroomBytes: CANDIDATE_KEEP_HEADROOM_BYTES,
-      }).fits
       || r.methodDigest !== expectedMethodDigest || r.invocationDigest !== proof.invocationDigest || r.catalogDigest !== proof.catalogDigest
       || r.failures.length || r.checks.length !== artifact.checks.length
       || r.checks.some((check, i) => check.metric !== artifact.checks[i]?.metric || check.required !== artifact.checks[i]?.required

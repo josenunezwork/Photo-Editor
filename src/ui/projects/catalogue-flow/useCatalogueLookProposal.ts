@@ -6,12 +6,6 @@ import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import {
-  keepableSizeSuggestionNote,
-  largestKeepableProjectMethodSize,
-  unkeepableSizeMessage,
-  type ProjectMethodKeepPhoto,
-} from '@/lib/automation/project/jobs/projectMethodResultResources';
 import { usePlainPhotoCheck } from '@/ui/projects/away/usePlainPhotoCheck';
 import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
 import { documentContentVersionKey } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
@@ -24,6 +18,7 @@ import { handBuiltLookSuggestions, reviseHandBuiltLook, type HandBuiltLookRevisi
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
+import { keepableSizeSuggestionNote, largestKeepableProjectMethodSize, unkeepableSizeMessage, type ProjectMethodKeepPhoto } from './keepableLookSize';
 import { nextProposalStep, PROPOSAL_MAX_SIZING_FIXES, type ProposalStep } from './catalogueLookProposalSteps';
 import type { LookChip, LookSizeChoice } from './catalogueLookChips';
 import { useCatalogueLookChips } from './useCatalogueLookChips';
