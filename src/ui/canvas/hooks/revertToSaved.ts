@@ -11,6 +11,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type { ShowNotification } from '@/lib/platform/notifications';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import { showMissingAreaNotice } from './missingAreaNotice';
 import { remapImportedDocumentIds, type Document } from '@/model/Document';
@@ -21,11 +22,11 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
 import { hydratedSnapshotDocument, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
-import { projectDocumentsAtOpen, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
+import { getProjectDocumentLink, linkedProjectPhoto, projectDocumentsAtOpen, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readLayers } from './layeredFile';
 import { recordOpenedLayers } from './openedLayers';
 import { DOCUMENT_DEPTH_COPY } from './projectSaveCopy';
-import { readRevertToSavedRefusal, REVERT_COPY, savedRevertSource, type SavedRevertFile, type SavedRevertSource } from './savedRevertSource';
+import { readRevertToSavedRefusal, recordSavedRevertFile, REVERT_COPY, savedRevertFileFor, savedRevertSource, type SavedRevertFile, type SavedRevertSource } from './savedRevertSource';
 
 export interface RevertToSavedPorts {
   readonly compositorRef: MutableRefObject<Compositor | null>;
@@ -35,6 +36,17 @@ export interface RevertToSavedPorts {
   /** The part of `editorReady` this command's own deferred run does not trip. */
   readonly editIsActive: () => boolean;
   readonly showToast: ShowNotification;
+  /** The open photo goes to the version its project shows now, also behind the project page; says nothing when it cannot. */
+  readonly follow?: FollowedProjectPhoto;
+}
+
+export interface FollowedProjectPhoto {
+  readonly projectId: string;
+  readonly photoId: string;
+  /** The person just asked for it in the project, which answers there. */
+  readonly quiet?: boolean;
+  /** Links the photo now open to that version. */
+  readonly link: (document: Document, project: LibraryProject, photo: LibraryDocumentRef) => void;
 }
 
 interface ReloadedDocument {
@@ -145,9 +157,30 @@ async function reloadFile(
   }
 }
 
+/** Files that open as one picture; a file with layers is opened again through the notice's Reload Latest. */
+const PLAIN_PICTURE = /^image\/(?:avif|jpeg|png|webp)$/u;
+
+function followedPhoto(document: Document, follow: FollowedProjectPhoto) {
+  const link = getProjectDocumentLink(document.id);
+  const project = useLibraryStore.getState().projects.find((item) => item.id === follow.projectId);
+  const photo = link?.projectId === follow.projectId && link.refId === follow.photoId ? linkedProjectPhoto(project, link) : undefined;
+  return project && photo ? { project, photo } : null;
+}
+
+/** A photo opened from a stored version has no file yet when its project goes back to the linked one. */
+async function findLinkedFile(document: Document, follow: FollowedProjectPhoto): Promise<void> {
+  const source = followedPhoto(document, follow)?.photo.source;
+  if (savedRevertFileFor(document.id) || (source?.kind !== 'handle' && source?.kind !== 'folder')) return;
+  const { readLinkedFile } = await import('@/lib/library/linkedSource');
+  const read = await readLinkedFile(source, { prompt: false });
+  if (read.ok && PLAIN_PICTURE.test(read.file.type)) recordSavedRevertFile(document.id, { kind: 'image', file: read.file });
+}
+
 export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
-  const { compositorRef, showToast } = ports;
-  const refusal = readRevertToSavedRefusal();
+  const { compositorRef, follow } = ports;
+  // Nobody pressed Revert when a photo follows its project, and one that cannot keeps the editor's notice.
+  const showToast: ShowNotification = follow ? () => undefined : ports.showToast;
+  const refusal = follow ? null : readRevertToSavedRefusal();
   if (refusal !== null) {
     showToast(refusal, 'info');
     return;
@@ -155,7 +188,7 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
   const busy = () => {
     const state = useEditorStore.getState();
     const tabs = useDocumentTabsStore.getState();
-    return state.hubOpen || state.effectDraft !== null || state.opacityDraft !== null || tabs.busy || tabs.transitioning
+    return (state.hubOpen && !follow) || state.effectDraft !== null || state.opacityDraft !== null || tabs.busy || tabs.transitioning
       || tabs.automationLease !== null || tabs.automationIsolation !== null;
   };
   if (!ports.editorReady() || busy()) {
@@ -164,12 +197,15 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
   }
   // A released stroke still waiting for its History step is work Undo must bring back, so it lands first.
   flushPendingRasterCommit();
-  await ports.deferHeavyWork(REVERT_COPY.busy, async () => {
+  await ports.deferHeavyWork(follow ? REVERT_COPY.following : REVERT_COPY.busy, async () => {
     const compositor = compositorRef.current;
     const { document: before, documentReplacementEpoch: epoch } = useEditorStore.getState();
     const tabId = useDocumentTabsStore.getState().activeTabId;
-    const source = before && savedRevertSource(before, useLibraryStore.getState().projects);
-    if (!compositor || !before || !source || typeof source === 'string') {
+    if (before && follow) await findLinkedFile(before, follow).catch(() => undefined);
+    const readSource = (document: Document) => savedRevertSource(document, useLibraryStore.getState().projects, follow !== undefined);
+    const source = before && readSource(before);
+    const followed = before && follow ? followedPhoto(before, follow) : null;
+    if (!compositor || !before || !source || typeof source === 'string' || (follow && !followed)) {
       showToast(REVERT_COPY.changedMeanwhile, 'info');
       return;
     }
@@ -191,7 +227,7 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
         if (!admission.admitted) throw new RevertRefusal(REVERT_COPY.tooLarge);
       });
       // Another window can save the project photo during the reload; what was read is then no longer the saved version.
-      if (!current() || !sameSource(source, savedRevertSource(before, useLibraryStore.getState().projects))) {
+      if (!current() || !sameSource(source, readSource(before))) {
         throw new RevertRefusal(REVERT_COPY.changedMeanwhile);
       }
       recordOpenedLayers(before.id, reloaded.document.layers, source.kind === 'version' ? source : source.saved);
@@ -212,11 +248,12 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
       const published = useEditorStore.getState().document;
       if (source.link && published?.id === before.id && published.revision === result.witness.revision) {
         // The photo is the project's version again: the tab, the project card and Close all read this.
-        projectDocumentsAtOpen.set(published, source.link);
+        if (followed) follow?.link(published, followed.project, followed.photo);
+        projectDocumentsAtOpen.set(published, getProjectDocumentLink(published.id) ?? source.link);
         useProjectDocumentLinkStore.setState((state) => ({ epoch: state.epoch + 1 }));
       }
       compositor.invalidate();
-      showDocumentEditSuccess(showToast, REVERT_COPY.done, result.witness);
+      if (!follow?.quiet) showDocumentEditSuccess(ports.showToast, follow ? REVERT_COPY.followed : REVERT_COPY.done, result.witness);
       if (reloaded.depthNotice) showToast(reloaded.depthNotice, 'info');
       showMissingAreaNotice(reloaded.document, before.id, showToast);
     } catch (error) {
