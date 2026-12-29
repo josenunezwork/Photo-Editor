@@ -1,14 +1,18 @@
 /** The product list a shop imports, for the pictures of a package: the app's own Shop List, made on the command line. */
 import { lstat, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, resolve } from 'node:path';
-import { pictureAddressStart, readShopTable, shopListFromTable, type ShopListPhoto } from '@/lib/library/deliverables/shopList';
+import { pictureAddressStart, readShopTable, shopListFromTable, type ShopListPhoto, type ShopTableProblem } from '@/lib/library/deliverables/shopList';
 import { decodeListBytes } from '@/lib/library/products-lazy/productListTable';
-import { SHOP_LIST_COPY as COPY } from '@/ui/projects/destinations/window/shopListCopy';
 import { missing, refuseHeldOutPath } from './batchJournal';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
 import { inside, message } from './storage';
 
 const MAX_LIST_BYTES = 32 * 1024 ** 2;
+const PROBLEMS: Readonly<Record<ShopTableProblem, string>> = {
+  empty: 'there are no products in that file.',
+  broken: 'a quote mark in that file never closes, so its columns cannot be told apart. Export it from the shop again.',
+  'no-handle': 'that file has no Handle column. Use the product export from Shopify.',
+};
 
 export interface PackageShopListOptions {
   /** The new list to write. An existing file is refused. */
@@ -56,11 +60,11 @@ export async function planPackageShopList(
     throw new Error('Choose a new --shop-list path. Existing files are never overwritten.');
   }
   const address = options.pictureAddress === undefined ? null : pictureAddressStart(options.pictureAddress);
-  if (options.pictureAddress !== undefined && !address) throw new Error('--picture-address: ' + COPY.address.invalid);
+  if (options.pictureAddress !== undefined && !address) throw new Error('--picture-address needs the whole web address, starting with https://.');
   const bytes = await readRegularMethodFile(refuseHeldOutPath(resolve(options.products)), MAX_LIST_BYTES)
     .catch(error => { throw new Error('--products could not be read: ' + message(error), { cause: error }); });
   const table = readShopTable(decodeListBytes(bytes));
-  if (typeof table === 'string') throw new Error('--products: ' + COPY.list.problems[table]);
+  if (typeof table === 'string') throw new Error('--products: ' + PROBLEMS[table]);
 
   const listOptions = { addressStart: address?.start ?? null, titleAsAltText: options.titleAsAltText === true };
   const photos = pictures.map((picture): ShopListPhoto => (
