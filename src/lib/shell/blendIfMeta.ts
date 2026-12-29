@@ -58,16 +58,6 @@ export function blendIfStopAriaLabel(band: BlendIfBand, index: number): string {
 }
 
 /**
- * A stop pair is "split" when its two halves differ — Photoshop's Alt-drag state, which feathers the
- * cut into a ramp instead of an aliased edge.
- */
-export function blendIfPairIsSplit(range: BlendIfRange, end: 'black' | 'white'): boolean {
-  return end === 'black'
-    ? range.blackFull !== range.blackFade
-    : range.whiteFade !== range.whiteFull;
-}
-
-/**
  * The disclosure summary. Deliberately reports which bands are doing work rather than the raw
  * numbers: the numbers are visible one row down, and "Off" has to read as unambiguously inert.
  */

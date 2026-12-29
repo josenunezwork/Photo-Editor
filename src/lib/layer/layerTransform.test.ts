@@ -13,7 +13,6 @@ import {
   layerDocumentCorners,
   layerHasVisibleAncestry,
   layerRectToSourceRect,
-  layerSelectionToDocument,
   layerToSourcePoint,
   layerToDocumentPoint,
   nearestLayerGroup,
@@ -68,22 +67,6 @@ describe('layer coordinate transforms', () => {
     expect(bounds.y).toBeCloseTo(0);
     expect(bounds.w).toBeCloseTo(40);
     expect(bounds.h).toBeCloseTo(100);
-  });
-
-  it('maps layer-local selection alpha through offset and rotation', () => {
-    const local = createSelectionFromMask(2, 2, new Float32Array([
-      1, 0,
-      0, 0,
-    ]));
-    const transformed = layerSelectionToDocument(local, {
-      offset: { x: 1, y: 1 },
-      rotation: Math.PI / 2,
-      size: { w: 2, h: 2 },
-    }, { width: 5, height: 5 });
-
-    expect(transformed.data[1 * 5 + 2]).toBeCloseTo(1);
-    expect(transformed.data[1 * 5 + 1]).toBeCloseTo(0);
-    expect(transformed.bounds).toEqual({ x: 2, y: 1, w: 1, h: 1 });
   });
 
   it('round-trips canonical source points without changing display-point APIs', () => {
@@ -255,13 +238,9 @@ describe('layer coordinate transforms with a perspective quad', () => {
       0, 0, 0, 0,
     ]));
 
-    const viaQuad = layerSelectionToDocument(local, translated, { width: 8, height: 8 });
-    const viaOffset = layerSelectionToDocument(local, offsetOnly, { width: 8, height: 8 });
-    expect(viaQuad.bounds).toEqual(viaOffset.bounds);
-    expect(Array.from(viaQuad.data)).toEqual(Array.from(viaOffset.data));
-
     const sourceViaQuad = sourceSelectionToDocument(local, translated, { width: 8, height: 8 });
     const sourceViaOffset = sourceSelectionToDocument(local, offsetOnly, { width: 8, height: 8 });
+    expect(sourceViaQuad.bounds).toEqual(sourceViaOffset.bounds);
     expect(Array.from(sourceViaQuad.data)).toEqual(Array.from(sourceViaOffset.data));
 
     expect(Array.from(documentSelectionToSource(sourceViaQuad, translated).data))
@@ -274,7 +253,7 @@ describe('layer coordinate transforms with a perspective quad', () => {
       quad: { corners: [{ x: 2, y: 0 }, { x: 6, y: 0 }, { x: 8, y: 8 }, { x: 0, y: 8 }] as const },
     };
     const local = createSelectionFromMask(8, 8, new Float32Array(64).fill(1));
-    const documentSelection = layerSelectionToDocument(local, quadLayer, { width: 8, height: 8 });
+    const documentSelection = sourceSelectionToDocument(local, quadLayer, { width: 8, height: 8 });
 
     // The whole-layer selection lands inside the keystone: narrow at the top row,
     // full width at the bottom row.
@@ -335,8 +314,6 @@ describe('layer coordinate transforms without a quad stay byte-identical', () =>
     const geometry = { offset: { x: 1, y: 1 }, rotation: Math.PI / 3, size: { w: 3, h: 3 }, sourceSize: { w: 3, h: 3 } };
     const local = createSelectionFromMask(3, 3, new Float32Array([1, 0.5, 0, 0.25, 1, 0, 0, 0, 0]));
 
-    expect(Array.from(layerSelectionToDocument(local, { ...geometry, quad: null }, { width: 6, height: 6 }).data))
-      .toEqual(Array.from(layerSelectionToDocument(local, geometry, { width: 6, height: 6 }).data));
     expect(Array.from(sourceSelectionToDocument(local, { ...geometry, quad: null }, { width: 6, height: 6 }).data))
       .toEqual(Array.from(sourceSelectionToDocument(local, geometry, { width: 6, height: 6 }).data));
     expect(Array.from(documentSelectionToSource(local, { ...geometry, quad: null }).data))

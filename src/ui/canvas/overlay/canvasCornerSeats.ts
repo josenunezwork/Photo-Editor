@@ -121,21 +121,6 @@ export const AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS = 'sm:[@media(pointer:fine)
 /** Room the action bar leaves for the launcher capsule: its air plus the widest capsule (icon and count badge). */
 export const JOBS_LAUNCHER_ROW_RESERVE_REM = 4.5;
 
-/** The `calc()` body of a `bottom-[calc(…)]` class token, without its wrapper. */
-function calcBody(classToken: string): string {
-  return classToken.slice(classToken.indexOf('calc(') + 'calc('.length, classToken.lastIndexOf(')]'));
-}
-
-/**
- * Seat 3's arithmetic, read back out of the classes above so the two can never
- * drift: the seats test measures this stack in rem, and the host is pinned to
- * the classes themselves.
- */
-export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
-  coarse: calcBody(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.coarse),
-  fine: calcBody(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine),
-} as const;
-
 /** The element `AppShell` renders for the strip and the pill that takes its place. */
 export const NEXT_STEPS_STRIP_PORTAL_ID = 'contextual-action-bar-portal';
 
@@ -170,12 +155,6 @@ export const NEXT_STEPS_STRIP_PORTAL_ID = 'contextual-action-bar-portal';
  * the strip returns here, unmoved, when the card goes.
  */
 export const NEXT_STEPS_STRIP_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--editor-left-gutter,var(--toolbar-w))+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
-
-/**
- * The action row's own height on a fine pointer: `p-1` around a 28 px control,
- * the same 36 px as the view bar beside it, so the two share one top edge.
- */
-export const NEXT_STEPS_STRIP_ROW_REM = 2.25;
 
 /**
  * MAGIC2 I3 / E2-1 — the instant-effect pill (`InstantEffectPill`) takes the

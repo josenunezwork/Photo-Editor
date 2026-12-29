@@ -7,8 +7,6 @@ import {
   MergeInputError,
   assertMergeInputs,
   blendImagesByWeightMaps,
-  buildGaussianPyramid,
-  buildLaplacianPyramid,
   collapsePyramid,
   expandPlane,
   gaussianBlurPlane,
@@ -87,6 +85,26 @@ describe('reducePlane / expandPlane', () => {
     }
   });
 });
+
+function buildGaussianPyramid(plane: FloatPlane, depth: number): FloatPlane[] {
+  const levels: FloatPlane[] = [plane];
+  for (let level = 1; level < depth; level += 1) levels.push(reducePlane(levels[level - 1]));
+  return levels;
+}
+
+function buildLaplacianPyramid(plane: FloatPlane, depth: number): FloatPlane[] {
+  const gaussian = buildGaussianPyramid(plane, depth);
+  const levels: FloatPlane[] = [];
+  for (let level = 0; level < depth - 1; level += 1) {
+    const current = gaussian[level];
+    const coarser = expandPlane(gaussian[level + 1], current.width, current.height);
+    const data = new Float32Array(current.width * current.height);
+    for (let i = 0; i < data.length; i += 1) data[i] = current.data[i] - coarser.data[i];
+    levels.push({ width: current.width, height: current.height, data });
+  }
+  levels.push(gaussian[depth - 1]);
+  return levels;
+}
 
 describe('Laplacian pyramid round trip', () => {
   it('collapse(build(I)) reproduces I within float error', () => {

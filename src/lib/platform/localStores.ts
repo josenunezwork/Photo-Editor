@@ -30,6 +30,7 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-shown-outlines', holds: 'outlines a person showed for photos in a saved project; deleted with the photo or the project', label: 'saved projects', kept: PROJECTS_KEPT },
   { kind: 'indexeddb', name: 'gimpshop-recovery', holds: 'crash-recovery records of open photos', label: 'crash recovery copies' },
   { kind: 'indexeddb', name: 'gimpshop-tile-checkpoints', holds: 'pixels of crash-recovery copies', label: 'crash recovery copies' },
+  { kind: 'indexeddb', name: 'gimpshop-typed-words', holds: 'words still being typed on a photo, kept for crash recovery', label: 'unfinished typed text' },
   { kind: 'indexeddb', name: 'gimpshop-undo-spill', holds: 'pixels Undo needs, moved out of memory', label: 'undo history' },
   { kind: 'indexeddb', name: 'gimpshop-resource-pages-', family: true, holds: 'pixels of open photos, moved out of memory', label: 'open photos' },
   { kind: 'indexeddb', name: 'gimpshop-project-prep', holds: 'cutouts, brand marks and measurements of project photos', label: 'photo preparation' },
