@@ -20,6 +20,8 @@ import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ClipboardCopyScope, ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode, Point } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
+import { earlyCanvasActions, publishCanvasPresence } from './earlyCanvasActions';
+import type { DocumentIOActions } from './hooks/documentIoContracts';
 import { sameReadableText, type ReadableText } from '@/lib/text/readableText';
 import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import type { TextStylePreset } from '@/lib/text/textStylePresets';
@@ -372,6 +374,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Hands keyboard focus back to the open inline text draft; no-op without one. */
   focusInlineText?: () => void;
   openFilePicker: () => Promise<void>;
+  /** For `earlyCanvasActions`: what a person chose, dropped or picked as a folder before the canvas was there. */
+  openChosenFiles: DocumentIOActions['openChosenFiles'];
+  openChosenFolder: DocumentIOActions['openChosenFolder'];
+  openDroppedFiles: DocumentIOActions['handleCanvasDrop'];
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;
   placeFilePicker: () => void;
@@ -898,14 +904,20 @@ export function CanvasActionsProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ actions, setActions, ...view }), [actions, view]);
   useEffect(() => {
     publishedCanvasActions = actions;
-    return () => { if (publishedCanvasActions === actions) publishedCanvasActions = null; };
+    publishCanvasPresence(actions);
+    return () => {
+      if (publishedCanvasActions !== actions) return;
+      publishedCanvasActions = null;
+      publishCanvasPresence(null);
+    };
   }, [actions]);
 
   return <CanvasActionsContext.Provider value={value}>{children}</CanvasActionsContext.Provider>;
 }
 
+/** Until the canvas has arrived these are `earlyCanvasActions`, here and in the hooks below. */
 export function useCanvasActions(): CanvasActions | null {
-  return useCanvasActionsRegistry().actions;
+  return useCanvasActionsRegistry().actions ?? earlyCanvasActions;
 }
 
 const NO_VIEW_SUBSCRIPTION = () => () => {};
@@ -927,7 +939,7 @@ export function useCanvasActionsView(): CanvasActions | null {
     registry?.readActionsViewRevision ?? NO_VIEW_REVISION,
     registry?.readActionsViewRevision ?? NO_VIEW_REVISION,
   );
-  return registry?.actions ?? null;
+  return registry ? registry.actions ?? earlyCanvasActions : null;
 }
 
 /** Which layer the open inline text draft belongs to and which of its letters are selected; null without a draft. */
@@ -965,7 +977,8 @@ export function useInlineTextStyle(): TextContent | null {
  * it already owes when the canvas is present but has settled no reading.
  */
 export function useOptionalCanvasActions(): CanvasActions | null {
-  return useContext(CanvasActionsContext)?.actions ?? null;
+  const registry = useContext(CanvasActionsContext);
+  return registry ? registry.actions ?? earlyCanvasActions : null;
 }
 
 export function useCanvasActionsRegistry(): CanvasActionsRegistry {

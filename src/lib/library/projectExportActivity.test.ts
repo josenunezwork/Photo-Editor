@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { fakeLocks } from '@/test/fakeLocks';
+import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 
 import {
   PROJECT_EXPORT_ACTIVITY_KEY,
@@ -52,6 +53,13 @@ it('calls only a complete attempt complete', () => {
   expect(projectExportReceiptStatus(receipt({ requested: 0, failed: 3 }))).toBe('failed');
   expect(projectExportReceiptStatus(receipt({ outcome: 'stopped' }))).toBe('stopped');
   expect(projectExportReceiptStatus(receipt({ outcome: 'unconfirmed', requested: 2, unrequested: 1 }))).toBe('unconfirmed');
+  const skippedReceipt = receipt({ delivery: 'folder', total: 250, requested: 155, skippedExisting: 95, failed: 0, unrequested: 0 });
+  expect(parseProjectExportReceipt(skippedReceipt)).toEqual(skippedReceipt);
+  expect(projectExportReceiptStatus(skippedReceipt)).toBe('complete');
+  expect(PROJECT_EXPORT_ACTIVITY_COPY.summary(skippedReceipt, 'complete')).toBe('Saved to folder · 155 saved · 95 were already there');
+  expect(PROJECT_EXPORT_ACTIVITY_COPY.detail(skippedReceipt, 'complete')).toBe('');
+  const broken = receipt({ delivery: 'folder', total: 250, requested: 25, failed: 0, unrequested: 225, outcome: 'interrupted' });
+  expect(PROJECT_EXPORT_ACTIVITY_COPY.summary(broken, 'interrupted')).toBe('Export interrupted · at least 25 of 250 photos saved');
 });
 
 it('stores versioned receipts newest first, keeps 50 and ignores a replayed attempt', () => {

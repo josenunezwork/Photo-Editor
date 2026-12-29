@@ -1,6 +1,6 @@
 import type { VectorPath, VectorSubpath } from '@/model/VectorContent';
 import { isRecord } from '@/lib/guards';
-import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
+import { storedRows } from '@/lib/platform/storedList';
 import { vectorPathBounds } from '@/lib/vector/vector';
 import { parseSvgPathData, svgPathData } from '@/lib/vector/svgPathData';
 
@@ -28,25 +28,8 @@ function parseMyShape(row: unknown): MyShape | null {
   return { id, name, aspect, d };
 }
 
-export function readMyShapes(): MyShape[] {
-  try {
-    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(MY_SHAPES_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.map(parseMyShape).filter((shape): shape is MyShape => shape !== null) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeMyShapes(shapes: readonly MyShape[]): boolean {
-  try {
-    if (typeof localStorage === 'undefined') return false;
-    localStorage.setItem(MY_SHAPES_KEY, listJsonKeepingUnreadable(shapes, localStorage.getItem(MY_SHAPES_KEY), parseMyShape));
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** A refused change is not kept; whoever made it says so. */
+export const myShapes = storedRows<MyShape>({ key: MY_SHAPES_KEY, row: parseMyShape, strict: true });
 
 export type MyShapeBuildResult =
   | { readonly shape: MyShape }
@@ -83,9 +66,8 @@ export type MyShapeSaveResult = 'saved' | 'nothing-closed' | 'too-complex' | 'fu
 /** Adds the shape at the front of the list. */
 export function saveMyShape(shape: MyShape | null): MyShapeSaveResult {
   if (!shape) return 'nothing-closed';
-  const shapes = readMyShapes();
-  if (shapes.length >= MY_SHAPES_MOST) return 'full';
-  return writeMyShapes([shape, ...shapes]) ? 'saved' : 'not-stored';
+  if (myShapes.read().length >= MY_SHAPES_MOST) return 'full';
+  return myShapes.change((shapes) => [shape, ...shapes]).stored ? 'saved' : 'not-stored';
 }
 
 /** Builds and keeps the closed outlines of `path` in My shapes, reporting why when it cannot. */
@@ -96,5 +78,5 @@ export function saveMyShapeFromPath(path: VectorPath, name: string, id: string):
 
 /** Takes the shape out of My Shapes; drawn copies on photos stay as they are. */
 export function removeMyShape(id: string): boolean {
-  return writeMyShapes(readMyShapes().filter((shape) => shape.id !== id));
+  return myShapes.change((shapes) => shapes.filter((shape) => shape.id !== id)).stored;
 }

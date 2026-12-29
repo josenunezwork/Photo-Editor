@@ -14,7 +14,8 @@ import { useDocumentIO } from '@/ui/canvas/hooks/useDocumentIO';
 import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
 import { folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { clearPendingDropProjects, getPendingDropProjectCount, subscribeDropProjectRequest, takeDropProjectRequest } from './hubDropProject';
-import { pickFolderAsProject } from './pickFolderAsProject';
+import { BRING_BACK_COMMAND, showSafetyCopies, takeInitialBringBackFolder } from '@/lib/shell/safetyCopiesOpen';
+import { pickFolderAsProject, SAFETY_COPIES_FOLDER_NOTICE } from './pickFolderAsProject';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 
 const initialEditor = useEditorStore.getState();
@@ -261,6 +262,29 @@ describe('pickFolderAsProject', () => {
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history).toBe(history);
     expect(useLibraryStore.getState().projects).toBe(projects);
+  });
+  it('notices a safety copies folder and offers Bring Back Projects instead of importing checksum photos', async () => {
+    const mark = fileEntry('safety-copies.json');
+    mark.handle.getFile.mockResolvedValue(new File([JSON.stringify({ format: 'gates-safety-copies', version: 1 })], 'safety-copies.json'));
+    const photo = fileEntry('a'.repeat(64) + '.jpg');
+    const dir = {
+      ...directoryEntry('Project Copies', [mark.handle, photo.handle]),
+      getFileHandle: vi.fn(async (name: string) => {
+        if (name === 'safety-copies.json') return mark.handle;
+        throw Object.assign(new Error('missing'), { name: 'NotFoundError' });
+      }),
+    };
+    stubPicker(dir as unknown as ReturnType<typeof directoryEntry>);
+    const deps = ports();
+
+    expect(await pickFolderAsProject(deps)).toBe('empty');
+    expect(getPendingDropProjectCount()).toBe(0);
+    expect(photo.handle.getFile).not.toHaveBeenCalled();
+    expect(deps.showToast).toHaveBeenCalledWith(SAFETY_COPIES_FOLDER_NOTICE, 'info', expect.objectContaining({ label: BRING_BACK_COMMAND }));
+    const action = deps.showToast.mock.calls[0]?.[2] as { run: () => void };
+    action.run();
+    expect(takeInitialBringBackFolder()).toBe(dir);
+    showSafetyCopies(null);
   });
 });
 

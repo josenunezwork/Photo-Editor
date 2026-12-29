@@ -116,6 +116,10 @@ A list of what will change appears before the file is made.
 
 - **Exporting a project into the same folder again:** **Replace it** writes only over files an earlier export left there and
   nobody has changed since. Any other file stays, and the new photo goes beside it. The app shows you the names first.
+  With **Changed or new since last export**, the app compares with the folder you pick. When that folder needs other photos
+  than the ones you chose, for example because the last export went to another folder, it says so and asks which to export. If the folder does not have every photo
+  of the project, it says how many and adds them when you tick that.
+  If an earlier export left files in the folder that this export did not write, the app names them afterward and never deletes them.
 - **Many photos in another format, a smaller size, renamed, or without location:** **File ▸ Make from Photos ▸ Convert Photos…** takes files from disk or your open photos and saves them into one folder or ZIP.
 - **Every open photo with the same settings:** open **File ▸ Export Image…** and press **Export All … Photos** beside Export.
 - **The same photo in several shapes,** such as a square, a story and a banner: **Image ▸ Same in Another Size…**, see
@@ -123,7 +127,7 @@ A list of what will change appears before the file is made.
   All Sizes** in Export Image sends them in one press, each in the format and with the name it last had. After that,
   **File ▸ Quick Export** sends them all again.
 - **Many photo files in exact sizes:** **File ▸ Make from Photos ▸ Prepare Image Sizes…** takes JPEG and PNG files and puts white around them where
-  the shape differs, without cutting anything off. It makes copies.
+  the shape differs, without cutting anything off. It makes copies, and **Prepare & Save to Folder…** writes each copy to a chosen folder as it is made.
 - **All photos of a project:** **Export Photos…** in the project, see [Projects](project-hub.md#export).
 - **A linked photo's own file, unchanged:** open its Photo details and press **Save Original File…**. Its place and camera details stay in it.
 - **Thousands of files, or files from a price list:** [Batch tools](../BATCH_TOOLS.md).

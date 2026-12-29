@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 export const PROJECT_GRID_VIEW_STORAGE_PREFIX = 'gimpshop.projectGrid.v1:';
 
 /** Up to here only the page's head has moved away (stage row, status band, half a row of photos): nobody scrolled to a place. */
@@ -39,7 +40,7 @@ export function writeProjectGridScrollTop(projectId: string, scrollTop: number):
     const key = PROJECT_GRID_VIEW_STORAGE_PREFIX + projectId;
     const raw: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
     const existing = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-    localStorage.setItem(key, JSON.stringify({ ...existing, scrollTop: Math.max(0, scrollTop) }));
+    storeText(key, JSON.stringify({ ...existing, scrollTop: Math.max(0, scrollTop) }));
   } catch {
     // Browsing remains available when the local preference quota is full.
   }

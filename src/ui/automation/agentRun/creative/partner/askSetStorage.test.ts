@@ -21,6 +21,8 @@ describe('set storage preflight', () => {
     const full = { ...ref, versions: Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, i) => ({ id: `${i}`, tileDocumentId: `version-${i}`, savedAt: i, revisionAtSave: 1, estimatedBytes: 1 })) };
     expect(askSetStorageFit([{ ...target, ref: full }], 'flattened', Infinity)).toBe(0);
     expect(full.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
+    const pinnedRoom = { ...ref, versions: full.versions.map((version, i) => (i < 5 ? { ...version, pinned: true } : version)) };
+    expect(askSetStorageFit([{ ...target, ref: pinnedRoom }], 'flattened', Infinity)).toBe(1);
   });
   it('does not charge open-tab-only Keeps to project storage', () => {
     expect(askSetStorageFit([{ ref: null, backgroundFill: false, hasOperations: true }], 'editable', 0)).toBe(1);

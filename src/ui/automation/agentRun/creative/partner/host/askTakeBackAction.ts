@@ -15,11 +15,19 @@ import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { currentAppliedEffect } from '@/lib/shell/lastAppliedEffect';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { findLayerById } from '@/model/Layer';
-import { useEditorStore, type ExpectedCommandUndoSettledOutcome } from '@/state/editorStore';
+import {
+  hasActiveMaskPropertiesDraft,
+  hasLiveRasterGesture,
+  hasPendingRasterCommit,
+  settlePendingEditsForUndo,
+  useEditorStore,
+  type ExpectedCommandUndoSettledOutcome,
+} from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { GeneralImageKeptUndoOutcome, GeneralImageKeptUndoSettled } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { findAskedStep } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
+import { askKeepInHistory } from './askDocumentConversations';
 import { CREATIVE_PARTNER_HOST_COPY } from './creativePartnerHostCopy';
 import { hasEngineKeepCommand } from './useAskTakesUpPhoto';
 
@@ -52,7 +60,6 @@ export interface AskTakeBackInput {
   readonly openDraftPendingSteps: readonly string[];
   readonly keptUndoAvailable: boolean;
   readonly hasEarlierKeep: boolean;
-  readonly hasBuriedAskKeep: boolean;
   readonly lastPressed?: PressedCommand | null;
   /** What the newest step of History kept, when that is a Keep of Ask's. */
   readonly newestKeep?: CreativeAssignmentRestorableKeepV1 | null;
@@ -167,15 +174,19 @@ function runNamedTakeBack(input: AskTakeBackInput, asked: ReturnType<typeof find
   const gone = asked ? null : namesOldBackground(input.text);
   if (gone !== null) return { kind: 'plain-reply', reply: NAMED_TAKE_BACK_COPY.noStepFor(gone) };
   if (!asked || !top || openTextEditRefusesUndo()) return null;
+  if (asked.stays && asked.others.includes(asked.stays)) return { kind: 'plain-reply', reply: NAMED_TAKE_BACK_COPY.cannotStay(madeStep(asked.from), madeStep(asked.stays)) };
   const steps = asked.all.map(madeStep), others = [...(input.hasOpenDraft ? [{ label: NAMED_TAKE_BACK_COPY.theDraft }] : []), ...asked.others.map(madeStep)];
   return { kind: 'go-back', atOnce: others.length === 0, goBack: { to: new WeakRef(asked.from), top: new WeakRef(top), steps },
     reply: others.length === 0 ? NAMED_TAKE_BACK_COPY.tookBack(steps) : NAMED_TAKE_BACK_COPY.alsoTakesBack(asked.named, others) };
 }
 
+const hasPendingEdit = (store: ReturnType<typeof useEditorStore.getState>): boolean =>
+  hasPendingRasterCommit() || hasLiveRasterGesture() || Boolean(store.opacityDraft || store.effectDraft) || hasActiveMaskPropertiesDraft();
+
 /** Takes back every step down to `goBack.to`, as History does when an earlier step is clicked. `settled` hears once whether it came about. */
 export function goBackInHistory(goBack: NonNullable<AskMessage['goBack']>, settled: (done: boolean) => void): void {
   const store = useEditorStore.getState(), { undoStack } = store.history, to = goBack.to.deref(), at = to ? undoStack.indexOf(to) : -1;
-  if (!to || at < 0 || undoStack.at(-1) !== goBack.top.deref() || openTextEditRefusesUndo()) { settled(false); return; }
+  if (!to || at < 0 || undoStack.at(-1) !== goBack.top.deref() || openTextEditRefusesUndo() || hasPendingEdit(store)) { settled(false); return; }
   const finish = () => {
     const isDone = !useEditorStore.getState().history.undoStack.includes(to);
     if (isDone) recordAskHistoryFollowUpCommand(to);
@@ -261,22 +272,34 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
     }
   }
 
-  // Reloaded tab with an earlier visit's Keep: let takeOffEarlierKeep handle pure take-back.
-  if (!named && input.hasEarlierKeep && follow.keepOpen === null) return null;
+  // Reloaded tab with an earlier visit's Keep: let takeOffEarlierKeep handle pure take-back. It leaves a Keep that History still holds.
+  if (!named && input.hasEarlierKeep && follow.keepOpen === null && !askKeepInHistory(undoStack)) return null;
 
-  if (undoStack.length > 0) {
-    if (!named && (input.hasBuriedAskKeep || (!input.keptUndoAvailable && hasEngineKeepCommand(undoStack))) && !pressedCommandMovedLast()) return null;
+  const pendingBefore = hasPendingEdit(store);
+  // "That" may be the Keep or the step made by hand above it: neither goes on a guess, and the words get an answer.
+  const isKept = (steps: readonly Command[]) => !input.keptUndoAvailable && (askKeepInHistory(steps) || hasEngineKeepCommand(steps));
+  const leftToKeep = (steps: readonly Command[]): AskTakeBackOutcome | null => isKept(steps.slice(-1)) ? null
+    : { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.newestIsYours(takeBackStepName(steps.at(-1)!.label)) };
+  if (undoStack.length > 0 || pendingBefore) {
+    if (!named && !pendingBefore && isKept(undoStack) && !pressedCommandMovedLast()) return leftToKeep(undoStack);
     if (openTextEditRefusesUndo()) {
       return { kind: 'plain-reply', reply: nothingToTakeBack(input.text, follow.keepOpen) };
     }
-    const top = undoStack.at(-1)!, stepsBefore = undoStack.length, name = nameSteps([madeStep(top)])[0] ?? '';
+    // Settle an open stroke, slider, or mask draft into History before reading `top` so "undo that" names and undoes it.
+    if (!settlePendingEditsForUndo()) return { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.undoFailed };
+    const settled = useEditorStore.getState(), settledUndoStack = settled.history.undoStack;
+    if (settledUndoStack.length === 0) return { kind: 'plain-reply', reply: nothingToTakeBack(input.text, follow.keepOpen) };
+    const top = settledUndoStack.at(-1)!;
+    if (!named && top === undoStack.at(-1) && isKept(settledUndoStack) && !pressedCommandMovedLast()) return leftToKeep(settledUndoStack);
+    if (named && top !== named.from) return runNamedTakeBack(input, findAskedStep(input.text));
+    const stepsBefore = settledUndoStack.length, name = nameSteps([madeStep(top)])[0] ?? '';
     if (top.spill?.needsHydration()) {
-      const outcome = store.undoExpectedCommand(top);
+      const outcome = settled.undoExpectedCommand(top);
       if (outcome.code === 'hydrating') return { kind: 'hydrating-undo', command: top, name, showUndoHistory: stepsBefore > 1, keepOpen: follow.keepOpen, settled: outcome.settled };
       if (outcome.code === 'undone') { recordAskHistoryFollowUpCommand(top); return { kind: 'history-undo', reply: tookBackReply(name, follow.keepOpen), showUndoHistory: stepsBefore > 1 }; }
       return { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.undoFailed };
     }
-    try { store.undo(); } catch { return { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.undoFailed }; }
+    try { settled.undo(); } catch { return { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.undoFailed }; }
     const after = useEditorStore.getState().history;
     if (after.redoStack.at(-1) !== top || after.undoStack.includes(top)) return { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.undoFailed };
     recordAskHistoryFollowUpCommand(top);

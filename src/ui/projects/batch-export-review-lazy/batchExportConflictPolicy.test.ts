@@ -5,7 +5,7 @@ import { knownOriginals } from '@/lib/library/knownOriginals';
 
 import { createFolderDelivery } from './batchExportDelivery';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
-import { findUnknownFiles, type ReplaceEvidenceSource } from './replaceOwnExports';
+import { findEarlierExportFilesNotWritten, findUnknownFiles, type ReplaceEvidenceSource } from './replaceOwnExports';
 
 interface MockFolder {
   readonly directory: FileSystemDirectoryHandle;
@@ -65,6 +65,7 @@ function evidence(photos: readonly object[] = [], opened: readonly object[] = []
           return new Set(row && (name === planned || row.planned === planned) ? [row.sha256] : []);
         },
         record: async (name, planned, sha256) => { rows.set(exportNameKey(name), { sha256, planned }); },
+        list: async () => new Map([...rows].map(([key, row]) => [key, new Set([row.sha256])])),
       };
     },
   };
@@ -217,5 +218,24 @@ describe('folder delivery conflict policy', () => {
     expect(await keepWriter.write(photo('new-2'), 'SKU-2/photo.jpg', () => true)).toBe(true);
     expect([...keepDir.dirs.get('SKU-1')!.files]).toEqual([['photo.jpg', 'old-1'], ['photo (2).jpg', 'new-1']]);
     expect([...keepDir.dirs.get('SKU-2')!.files]).toEqual([['photo.jpg', 'new-2']]);
+  });
+
+  it('names earlier app-exported files left behind after a Replace-it export without deleting them', async () => {
+    const { directory, files } = folder({ 'notes.txt': 'user-file' });
+    const known = evidence();
+    const first = await createFolderDelivery(directory, { conflictPolicy: 'replace', evidence: known });
+    expect(await first.write(photo('v1-a'), 'SH-1001.jpg', () => true)).toBe(true);
+    expect(await first.write(photo('v1-b'), 'SH-1024.jpg', () => true)).toBe(true);
+    expect(await first.write(photo('v1-c'), 'SH-1094.jpg', () => true)).toBe(true);
+
+    // Second export writes only SH-1001.jpg; SH-1024 and SH-1094 stay in the folder.
+    const second = await createFolderDelivery(directory, { conflictPolicy: 'replace', evidence: known });
+    expect(await second.write(photo('v2-a'), 'SH-1001.jpg', () => true)).toBe(true);
+
+    const leftover = await findEarlierExportFilesNotWritten(directory, ['SH-1001.jpg'], known);
+    expect(leftover).toEqual(['SH-1024.jpg', 'SH-1094.jpg']);
+    expect(COPY.earlierExportFiles(leftover)).toContain('2 files from an earlier export are still in the folder');
+    // Never deleted: all files remain in the folder.
+    expect([...files.keys()].sort()).toEqual(['SH-1001.jpg', 'SH-1024.jpg', 'SH-1094.jpg', 'notes.txt']);
   });
 });

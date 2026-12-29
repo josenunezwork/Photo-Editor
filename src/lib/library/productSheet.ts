@@ -40,7 +40,7 @@ function validText(value: unknown, max: number): value is string {
 function readProduct(value: unknown): LibraryProductDetails | null {
   if (!isRecord(value) || !validText(value.id, PRODUCT_LIMITS.id) || !validText(value.name, PRODUCT_LIMITS.name)) return null;
   const optional = (key: 'code' | 'variant' | 'note') => (validText(value[key], PRODUCT_LIMITS[key]) ? { [key]: value[key] } : {});
-  return { id: value.id, name: value.name, ...optional('code'), ...optional('variant'), ...optional('note') };
+  return { id: value.id, name: value.name, ...optional('code'), ...optional('variant'), ...optional('note'), ...(value.notInList === true ? { notInList: true as const } : {}) };
 }
 
 function readShot(value: unknown): LibraryProductShot | null {
@@ -109,6 +109,8 @@ export interface ProductRow {
   readonly photos: readonly LibraryDocumentRef[];
   /** A person saved details for it; otherwise it is only a group the page found. */
   readonly saved: boolean;
+  /** True when the last imported product list no longer included this saved product. */
+  readonly notInList?: boolean;
 }
 
 export const familyIdOf = (photo: Pick<LibraryDocumentRef, 'productFamily'>): string | null =>
@@ -133,7 +135,7 @@ export function productRows(
   const placed = new Set<string>();
   const rows: ProductRow[] = [];
   const add = (id: string, saved: LibraryProductDetails | undefined, name: string, photos: readonly LibraryDocumentRef[]) => {
-    rows.push({ id, name, code: saved ? saved.code ?? null : sharedSku(photos), variant: saved?.variant ?? null, note: saved?.note ?? null, photos, saved: saved !== undefined });
+    rows.push({ id, name, code: saved ? saved.code ?? null : sharedSku(photos), variant: saved?.variant ?? null, note: saved?.note ?? null, photos, saved: saved !== undefined, notInList: saved?.notInList === true });
     if (saved) placed.add(saved.id);
   };
   const grouped = new Set<string>();

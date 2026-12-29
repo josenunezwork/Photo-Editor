@@ -288,6 +288,22 @@ describe('saved schedule records', () => {
     expect(read(null)).toEqual([]);
     expect(readRunSchedule(null)).toEqual([]);
   });
+
+  it('keeps what a second window scheduled and what only a newer version can read', () => {
+    const newer = '{"future":"only-a-newer-version"}';
+    const here = setup();
+    here.deps.storage!.setItem(RUN_SCHEDULE_STORAGE_KEY, `[${newer}]`);
+    const there = createRunScheduler({ ...here.deps, newId: () => 'other-window' });
+    const input = (methodId: string) => ({ projectId: 'shop', methodId, at: T0 + HOUR, runIfMissed: false });
+    for (const [window, look] of [[here.scheduler, 'a'], [there, 'b'], [here.scheduler, 'c']] as const) expect(window.schedule(input(look))).not.toBeNull();
+    expect(readRunSchedule(here.deps.storage).map(run => run.methodId)).toEqual(['a', 'b', 'c']);
+    expect(here.deps.storage!.getItem(RUN_SCHEDULE_STORAGE_KEY)).toContain(newer);
+
+    // A whole value in a form of its own is not written over, and the person is told that nothing was saved.
+    here.deps.storage!.setItem(RUN_SCHEDULE_STORAGE_KEY, '{"version":2}');
+    expect(here.scheduler.schedule(input('d'))).toBeNull();
+    expect(here.deps.storage!.getItem(RUN_SCHEDULE_STORAGE_KEY)).toBe('{"version":2}');
+  });
 });
 
 describe('local time', () => {

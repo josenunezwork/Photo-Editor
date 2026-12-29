@@ -645,10 +645,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   importMenu: 'Import…',
   undoAllKept: (count: number) => `Undo Every Keep (${count})…`,
   undoAllTitle: 'Undo Every Keep',
-  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep its draft again.'
-    : `Put back the originals for ${countNoun(count, 'photo')}? You can keep the drafts again.`,
-  undoAllConfirm: 'Put Back Originals',
-  undoAllProgress: (done: number, total: number) => `Putting back originals… ${done} of ${total}`,
+  undoAllBody: (count: number) => count === 1 ? 'Take this look off 1 photo? It goes back to how it was before it, with your own corrections. You can keep its draft again.'
+    : `Take this look off ${countNoun(count, 'photo')}? Each goes back to how it was before it, with your own corrections. You can keep the drafts again.`,
+  undoAllConfirm: 'Take Look Off',
+  undoAllProgress: (done: number, total: number) => `Taking look off… ${done} of ${total}`,
   undoAllStop: 'Stop',
   undoAllStopping: 'Stopping after this photo…',
   undoAllSummary: (putBack: number, stillKept: number) => stillKept ? `${putBack} put back · ${stillKept} still kept` : `${putBack} put back`,
@@ -663,6 +663,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     [`${kept} of ${total} kept`, leftOut ? `${leftOut} left out` : '', prepared ? `${prepared} ready` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
   apply: 'Apply…',
   applySelected: 'Apply to Selection',
+  runTooLargeOriginals: (count: number) => count === 1
+    ? '1 photo is too large to keep a result on this device. It is left out.'
+    : `${countNoun(count, 'photo')} are too large to keep a result on this device. They are left out.`,
   applyNew: PROJECT_CARD_COPY.applyToNewPhotos,
   applyWaiting: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   checkingLookCoverage: 'Checking which photos need this look…',

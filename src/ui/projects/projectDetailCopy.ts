@@ -128,6 +128,7 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionCancel: 'Cancel',
   restoreVersionClose: 'Close',
   restoreVersionWorking: 'Restoring…',
+  restoreVersionPictureMissing: 'This version’s picture is no longer on this device. The photo stays as it is.',
   restoreVersionNotRestored: 'The selected version was not restored. View the available versions before choosing another restore.',
   restoreVersionUnconfirmed: 'Couldn’t confirm the restore. It may already have changed this photo. Check its versions before restoring again.',
   restoreVersionBusy: 'Finish the current document work, then review Versions before choosing Restore again.',
@@ -364,6 +365,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   },
   written: 'Exported',
   skipped: 'Skipped',
+  alreadyThere: 'Already in folder',
   exportFailed: 'Not exported',
   deliverySummary: (written: number, skipped: number, failed: number) =>
     `${written} exported · ${skipped} skipped · ${failed} not exported`,

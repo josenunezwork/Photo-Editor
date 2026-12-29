@@ -8,7 +8,7 @@ import { getProjectExportTwin, isProjectPageActive, isSwitchedProjectCommandTwin
 import { readProjectExportScope } from '@/lib/command/projectExportWish';
 import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
 import { rememberMadeStep, rememberPressedCommand } from '@/lib/command/commandFollowUp';
-import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
+import { rememberRecentCommand } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { isPhotoBackdropRequest } from '@/lib/command/recentToolWords';
@@ -158,7 +158,7 @@ export function AskEditorTools({
     if (commandId === 'editor.select.replace-background' && words && isPhotoBackdropRequest(stripConversationalEdgesV1(words))) {
       requestPhotoBackdropStart(null);
     }
-    persistRecentCommands(recentCommandsWith(loadRecentCommands(), commandId));
+    rememberRecentCommand(commandId);
     try {
       let invoked = false, asyncResult = false;
       const invoke = () => {

@@ -13,7 +13,6 @@ export const PROJECT_WORK_SOURCE_PATHS = {
     'src/lib/automation/project/aiTreatmentCanary.ts',
     'src/lib/automation/project/aiTreatmentPlan.ts',
     'src/lib/automation/project/captureLookPresetSnapshot.ts',
-    'src/lib/automation/project/jobs/adaptiveCanary.ts',
     'src/lib/automation/project/jobs/coordinator.ts',
     'src/lib/automation/project/jobs/creativeSeriesRuntimeCopy.ts',
     'src/lib/automation/project/jobs/projectBatchExecutor.ts',

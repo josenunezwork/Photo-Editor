@@ -12,6 +12,7 @@ const EMPTY_ROOM: RoomState = Object.freeze({
   fits: null,
   showFits: false,
   full: false,
+  needsComputerRoom: false,
   waiting: 0,
   others: [],
   othersBytes: 0,
@@ -88,13 +89,17 @@ export function RoomLine({ room, projectName, onMakeRoom, onOpenProject }: RoomL
           <ProjectLineGlyph kind="alert" className="text-warn" />
           <p className="text-primary" role="status">{COPY.paused}</p>
         </div>
-        <div className={ROW}>
-          {room.waiting > 0 ? <p className="min-w-0 tabular-nums">{COPY.waiting(room.waiting)}</p> : null}
-          <button type="button" className={`${SECONDARY} ml-auto`} data-room-make-room="true" onClick={onMakeRoom}>
-            {COPY.makeRoom}
-          </button>
-        </div>
-        <p className="text-secondary">{COPY.makeRoomHelp}</p>
+        {room.waiting > 0 || !room.needsComputerRoom ? (
+          <div className={ROW}>
+            {room.waiting > 0 ? <p className="min-w-0 tabular-nums">{COPY.waiting(room.waiting)}</p> : null}
+            {room.needsComputerRoom ? null : (
+              <button type="button" className={`${SECONDARY} ml-auto`} data-room-make-room="true" onClick={onMakeRoom}>
+                {COPY.makeRoom}
+              </button>
+            )}
+          </div>
+        ) : null}
+        <p className="text-secondary">{room.needsComputerRoom ? COPY.computerFull : COPY.makeRoomHelp}</p>
         {othersRow}
       </div>
     );

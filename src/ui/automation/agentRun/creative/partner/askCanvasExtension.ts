@@ -1,5 +1,7 @@
 import { useEditorStore } from '@/state/editorStore';
 import { insertLayer } from '@/state/layerStateHelpers';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { buildResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
@@ -86,6 +88,8 @@ export function extendAskCanvas(canvas: ImageEngineFallbackCanvas): AskCanvasExt
   let readback: ReturnType<NonNullable<typeof bridge.readLayerPixels>>;
   try { readback = bridge.readLayerPixels(photo); } catch { return 'unavailable'; }
   if (!readback || readback.width !== before.width || readback.height !== before.height) return 'unavailable';
+  const plan = planDocumentGeometry(before, { kind: 'resize-canvas', ...size });
+  if (plan.kind !== 'planned') return 'unavailable';
   const strip = askCanvasEdgeStrip(readback.data, readback.width, readback.height, size.width > before.width);
   const fill = createRasterLayer({ name: 'Extended Edges', width: size.width, height: size.height, sourceSize: { w: strip.width, h: strip.height } });
   const resized = buildResizedCanvasDocumentV1(before, size.width, size.height, size.anchor);
@@ -100,8 +104,8 @@ export function extendAskCanvas(canvas: ImageEngineFallbackCanvas): AskCanvasExt
   try { install(); } catch { return 'unavailable'; }
   if (useEditorStore.getState().document !== before) { remove(); return 'unavailable'; }
   try {
-    const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand('Canvas size', before, after, install, remove, undefined, strip.data.byteLength,
-      { selectedLayerIdsAfter: state.selectedLayerIds });
+    const witness = publishPointMove(plan, () => useEditorStore.getState().commitCompletedDocumentResourceCommand('Canvas size', before, after, install, remove, undefined,
+      strip.data.byteLength, { selectedLayerIdsAfter: state.selectedLayerIds }));
     if (witness) return 'extended';
   } catch { /* the store refused the command; its resource is released below */ }
   if (useEditorStore.getState().document === before) remove();

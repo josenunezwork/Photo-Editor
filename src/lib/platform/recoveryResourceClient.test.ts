@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   RECOVERY_RESOURCE_IDLE_MS,
   decodeRecoveryPixelResourceAsync,
+  decodeRecoveryPixelResourceOutcomeAsync,
   encodeRecoveryPixelResourceAsync,
   resetRecoveryResourceWorkerClient,
   setRecoveryResourceWorkerFactoryForTests,
+  verifyRecoveryPixelResourceAsync,
   type RecoveryResourceWorkerLike,
 } from './recoveryResourceClient';
 import { getRecoveryResourcePoolSize } from './recoveryResourcePoolSize';
@@ -676,5 +678,92 @@ describe('recoveryResourceClient worker pool', () => {
 
     vi.advanceTimersByTime(RECOVERY_RESOURCE_IDLE_MS);
     expect(created[0]!.terminate).toHaveBeenCalledOnce();
+  });
+
+  it('distinguishes a dead worker from a corrupt row and falls back inline when bytes were not transferred', async () => {
+    vi.stubGlobal('navigator', { hardwareConcurrency: 4 });
+    const pixels = makeSyntheticRgba(16, 16, 19);
+    const encoded = encodeRecoveryPixelResource({ kind: 'rgba8', width: 16, height: 16, pixels });
+
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const worker: RecoveryResourceWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        postMessage(request, transfer = []) {
+          structuredClone(request, { transfer });
+          queueMicrotask(() => worker.onerror?.({ message: 'worker crashed mid-decode' } as ErrorEvent));
+        },
+        terminate: vi.fn(),
+      };
+      return worker;
+    });
+
+    // Transferred buffer was handed to the dying worker: reports worker-failed rather than corrupt.
+    const transferredOutcome = await decodeRecoveryPixelResourceOutcomeAsync({
+      contentHash: encoded.contentHash,
+      format: encoded.format,
+      width: encoded.width,
+      height: encoded.height,
+      rawByteLength: encoded.rawByteLength,
+      compression: encoded.compression,
+      compressedChecksum: encoded.compressedChecksum,
+      compressed: encoded.compressed!.slice(),
+      transferInput: true,
+    });
+    expect(transferredOutcome).toEqual({ status: 'worker-failed' });
+
+    // Non-transferred buffer stays intact on the caller: retries inline and returns the pixels.
+    const keptOutcome = await decodeRecoveryPixelResourceOutcomeAsync({
+      contentHash: encoded.contentHash,
+      format: encoded.format,
+      width: encoded.width,
+      height: encoded.height,
+      rawByteLength: encoded.rawByteLength,
+      compression: encoded.compression,
+      compressedChecksum: encoded.compressedChecksum,
+      compressed: encoded.compressed!.slice(),
+    });
+    expect(keptOutcome.status).toBe('ok');
+    if (keptOutcome.status === 'ok') expect(keptOutcome.decoded.data).toEqual(pixels);
+
+    // Live worker rejecting a bit-flipped payload reports corrupt (not worker-failed).
+    resetRecoveryResourceWorkerClient();
+    setRecoveryResourceWorkerFactoryForTests(() => makePureWorker());
+    const bad = encoded.compressed!.slice();
+    bad[0]! ^= 0x01;
+    const corruptOutcome = await decodeRecoveryPixelResourceOutcomeAsync({
+      contentHash: encoded.contentHash,
+      format: encoded.format,
+      width: encoded.width,
+      height: encoded.height,
+      rawByteLength: encoded.rawByteLength,
+      compression: encoded.compression,
+      compressedChecksum: encoded.compressedChecksum,
+      compressed: bad.slice(),
+      transferInput: true,
+    });
+    expect(corruptOutcome).toEqual({ status: 'corrupt' });
+    expect(await verifyRecoveryPixelResourceAsync({
+      contentHash: encoded.contentHash,
+      format: encoded.format,
+      width: encoded.width,
+      height: encoded.height,
+      rawByteLength: encoded.rawByteLength,
+      compression: encoded.compression,
+      compressedChecksum: encoded.compressedChecksum,
+      compressed: encoded.compressed!.slice(),
+      transferInput: true,
+    })).toBe('ok');
+    expect(await verifyRecoveryPixelResourceAsync({
+      contentHash: encoded.contentHash,
+      format: encoded.format,
+      width: encoded.width,
+      height: encoded.height,
+      rawByteLength: encoded.rawByteLength,
+      compression: encoded.compression,
+      compressedChecksum: encoded.compressedChecksum,
+      compressed: bad.slice(),
+      transferInput: true,
+    })).toBe('corrupt');
   });
 });

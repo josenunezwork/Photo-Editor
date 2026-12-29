@@ -13,6 +13,7 @@ import { startBrowserColorDecoder } from '../../marketplaceBatch/decode';
 import { openLocalObjectModel } from '../../marketplaceBatch/localObjectModel';
 import { batchJson, batchRead, batchWrite, missing, refuseHeldOutPath } from '../batchJournal';
 import { hash } from '../identity';
+import { LOOSE_PIECE_HOLD } from '../lifestyleSource';
 import { runMethodFiles, type MethodRunOptions, type MethodRunRow } from '../methodRun';
 import { executeMethodWork } from '../methodWorker';
 import { decodeSourceSrgbOrRaw } from '../rawSource';
@@ -108,7 +109,7 @@ export async function photosToShow(out: string): Promise<{ run: ReviewRun; photo
     const owner = await releaseOwnerOf(run.root);
     if (owner) throw new Error(`This folder is a Method stage of the release in ${owner}. Pass --out ${shellQuote(owner)} instead.`);
   }
-  const outlineReasons = (photo: ReviewPhoto) => (photo.methodReasons ?? photo.why).filter(reason => !reason.startsWith('room-scene:'));
+  const outlineReasons = (photo: ReviewPhoto) => (photo.methodReasons ?? photo.why).filter(reason => !reason.startsWith('room-scene:') && reason !== LOOSE_PIECE_HOLD);
   return {
     run,
     left: await readRunShownProducts(run),

@@ -2,7 +2,7 @@ import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { BusySubjectSceneEvidence, SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import type { MaskSanity } from '@/lib/marketplace/maskSanity';
 import type { SourceSubjectEvidence } from '@/lib/marketplace/subject';
-import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { GROUND_NOT_PLAIN_HOLD, sceneHoldReason, type CatalogueHoldReason } from './lifestyleSource';
 
 /** A plausible silhouette and white output cannot qualify an unreviewed image estimate. */
 export function reviewCatalogueSegmentation(input: {
@@ -16,7 +16,7 @@ export function reviewCatalogueSegmentation(input: {
   readonly refusalReason?: SubjectCutoutRefusalReason | null;
   readonly busyScene?: BusySubjectSceneEvidence | null;
   readonly hasPerson?: boolean;
-}): { segmentationStatus: 'ok' | 'uncertain'; segmentationReason: string | null; holdReason?: typeof LIFESTYLE_SOURCE_HOLD } {
+}): { segmentationStatus: 'ok' | 'uncertain'; segmentationReason: string | null; holdReason?: CatalogueHoldReason } {
   let reason: string | null = null;
   if (input.refusalReason === 'more-than-one-product') reason = 'needs-a-check:more-than-one-product';
   else if (input.method === 'none') reason = 'no-qualified-subject-matte';
@@ -36,9 +36,9 @@ export function reviewCatalogueSegmentation(input: {
   if (reason === null && input.matteConfidence === 'low') reason = 'subject-matte-needs-check';
   // The missing-matte fallback uses 1 as a QC sentinel, so it cannot establish real frame contact.
   const frameContact = input.method === 'none' ? null : input.sourceBorderContact;
-  const lifestyle = reason !== null && input.method !== 'plain-background' && !input.hasSweep && !input.featureless
-    && (reason.startsWith('cluttered-surroundings:')
-      || hasLifestyleSceneEvidence(input.busyScene, input.hasPerson === true, frameContact));
+  const holdReason = reason !== null && input.method !== 'plain-background' && !input.hasSweep && !input.featureless
+    ? sceneHoldReason(input.busyScene, input.hasPerson === true, frameContact)
+      ?? (reason.startsWith('cluttered-surroundings:') ? GROUND_NOT_PLAIN_HOLD : undefined) : undefined;
   return { segmentationStatus: reason === null ? 'ok' : 'uncertain', segmentationReason: reason,
-    ...(lifestyle ? { holdReason: LIFESTYLE_SOURCE_HOLD } : {}) };
+    ...(holdReason ? { holdReason } : {}) };
 }

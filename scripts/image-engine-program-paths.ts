@@ -79,6 +79,7 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
  * `AGENT_LEAF_SOURCE_PATHS` in `chunk-policy.ts`; in the engine's core they would close an import cycle.
  */
 export const IMAGE_ENGINE_ASK_SOURCE_PATHS = Object.freeze([
+  'src/lib/automation/generalImage/collectionJournalProblem.ts',
   'src/lib/automation/generalImage/directPicture.ts',
   'src/lib/automation/generalImage/discovery.ts',
   'src/lib/automation/generalImage/engineProblem.ts',

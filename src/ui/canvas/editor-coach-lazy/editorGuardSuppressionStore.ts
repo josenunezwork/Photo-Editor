@@ -23,6 +23,7 @@
  * be inspected; only an explicit suppress or clear overwrites it, and clear
  * removes the key rather than writing a default.
  */
+import { storeText, tellNotStored } from '@/lib/platform/storedList';
 import { EDITOR_GUARD_LINE_CODES_V1, type EditorGuardLineCodeV1 } from './editorGuardTypes';
 
 /** `gimpshop:` prefix so Erase Local Data covers it with no edit elsewhere. */
@@ -244,13 +245,25 @@ export function saveEditorGuardSuppressionsV1(
   if (!target) {
     return Object.freeze({ code: 'guard-storage-unavailable' as const, ok: false as const });
   }
-  try {
-    target.setItem(EDITOR_GUARD_SUPPRESSION_STORAGE_KEY, serialized);
-  } catch {
+  if (!storeText(EDITOR_GUARD_SUPPRESSION_STORAGE_KEY, serialized, false, target)) {
     // Quota, private mode, or a dead channel. The previous value stands.
     return Object.freeze({ code: 'guard-storage-write-failed' as const, ok: false as const });
   }
   return Object.freeze({ ok: true as const });
+}
+
+/**
+ * Puts one notice away: added to what is stored now, which holds what another window put away. A document this build
+ * cannot read stays as it is. Refused, the notice stays away for this visit and the shared notice says so.
+ */
+export function putAwayEditorGuardCodeV1(
+  seen: EditorGuardSuppressionDocumentV1 | null, code: EditorGuardLineCodeV1, nowMs: number, storage?: Storage | null,
+): EditorGuardSuppressionDocumentV1 {
+  const stored = loadEditorGuardSuppressionsV1(storage);
+  const next = withEditorGuardSuppressionV1(stored.status === 'ready' ? stored.document : seen ?? createEditorGuardSuppressionDocumentV1(), code, nowMs);
+  if (stored.status === 'ready') saveEditorGuardSuppressionsV1(next, storage);
+  else tellNotStored(stored.code === 'guard-document-invalid' ? 'newer' : 'blocked');
+  return next;
 }
 
 /** `Show All Guard Notices`: removes the key rather than writing an empty document. */

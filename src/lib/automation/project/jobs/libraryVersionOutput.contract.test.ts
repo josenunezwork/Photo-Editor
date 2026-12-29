@@ -198,6 +198,37 @@ describe('M1 — a target with no way back never runs', () => {
     expect(calls.receipts).toEqual([]);
   });
 
+  it('does not skip as full when pinned versions keep the unpinned count below the limit', async () => {
+    const versions = Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, i) => ({
+      id: `v-${i}`, tileDocumentId: `library/v-${i}`, savedAt: i + 1, estimatedBytes: 1, revisionAtSave: 1,
+      ...(i < 5 ? { pinned: true } : {}),
+    }));
+    const { calls, runtime, port } = harness({
+      readTargetRef: () => ({
+        isSnapshot: true,
+        headTileDocumentId: 'library/head-a',
+        versionCount: MAX_DOCUMENT_VERSIONS,
+        versions,
+      }),
+    });
+
+    await executeProjectLookRolloutTargetV1(
+      {
+        executable: await executable(),
+        binding: { jobId: 'job-1', ordinal: 0, projectId: 'project-1', documentRefId: 'doc-a' },
+        title: 'Hero',
+        expectedHeadTileDocumentId: 'library/head-a',
+        expectedProjectUpdatedAt: 1_000,
+        recordIntent: async (receipt) => { calls.receipts.push(receipt.state); },
+        recordPrepared: async (receipt) => { calls.receipts.push(receipt.state); },
+      },
+      port,
+      { runtime },
+    );
+
+    expect(calls.receipts).toEqual(['intent']);
+  });
+
   it('the positive control: a granted target DOES run, capture, and commit', async () => {
     const { calls, runtime, port } = harness({
       mintTargetRestorePoint: async () => ({

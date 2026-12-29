@@ -225,10 +225,10 @@ it('keeps photos that may show a person here, and does not pay for a photo again
 it('leaves alone photos this computer made a picture of, and those a stage saw a person in', () => {
   const row = (source: string, more: object = {}) => ({ source, status: 'held', prepareReasons: ['segmentation:fail'], methodReasons: ['not-separated'], ...more });
   const { finished, people } = photosThatStay([row('plain'), row('poor-cut-out', { draft: { stage: 'prepare' } }), row('other-hold', { draft: { stage: 'prepare' }, prepareReasons: ['fill:fail'] }),
-    row('second-try', { draft: { stage: 'second-outline' } }), row('person', { prepareReasons: ['people-unchecked'] }), row('room', { prepareReasons: ['room-scene:lifestyle-source'] })]);
+    row('second-try', { draft: { stage: 'second-outline' } }), row('person', { prepareReasons: ['people-unchecked'] }), row('room', { prepareReasons: ['room-scene:lifestyle-source'] }), row('ground', { prepareReasons: ['room-scene:ground-not-plain'] })]);
   expect([...finished]).toEqual(['other-hold', 'second-try']);
   expect([...photosThatStay([row('poor-cut-out', { draft: { stage: 'prepare' } })], ['poor-cut-out']).finished]).toEqual(['poor-cut-out']);
-  expect([...people]).toEqual(['person', 'room']);
+  expect([...people]).toEqual(['person', 'room', 'ground']);
 });
 
 it('sends only what the free second model made no picture of, and nothing a person accepted, also when that model is gone', async () => {
