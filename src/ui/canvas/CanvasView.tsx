@@ -257,7 +257,7 @@ import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { closeOversizedFileReview, useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { canvasPointer } from '@/state/canvasPointerStore';
-import { flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, settleReleasedStroke, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { historyTimelineEntries } from '@/state/history';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -1448,7 +1448,7 @@ export function CanvasView() {
 
   /** Also a cut-out a person is mending: another photo or a reload would lose it, though the photo itself is not being changed. */
   const cutoutMendIsOpen = useCallback(() => cutoutReviewRef.current?.mend.canUndo === true, []);
-  const photoWorkIsOpen = useCallback((goingToAnotherPhoto = false) => { settleReleasedStroke(); return photoEditIsActive(goingToAnotherPhoto) || cutoutMendIsOpen(); }, [cutoutMendIsOpen, photoEditIsActive]);
+  const photoWorkIsOpen = useCallback((goingToAnotherPhoto = false) => photoEditIsActive(goingToAnotherPhoto) || cutoutMendIsOpen(), [cutoutMendIsOpen, photoEditIsActive]);
   const photoDraftIsOpen = useCallback(() => sourceDocumentDraftIsActive() || cutoutMendIsOpen(), [cutoutMendIsOpen, sourceDocumentDraftIsActive]);
 
   const guideWorkflowEditIsActive = useCallback((): boolean => (

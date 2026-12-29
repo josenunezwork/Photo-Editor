@@ -79,7 +79,7 @@ import type {
 } from '@/ui/automation/shared/librarySummaries';
 import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { settleReleasedStroke, useEditorStore } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
   useEditorCommandRegistry,
@@ -1089,7 +1089,6 @@ function createAutomationBridgeFacade(
       throw new Error(DETACHED_BRIDGE_MESSAGE);
     }
 
-    settleReleasedStroke();
     return instance.api;
   };
 

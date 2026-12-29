@@ -13,7 +13,7 @@ import { parseProjectManagementRequest, projectPhotoSourceKind, type ProjectPhot
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { inProjectTurn, recordedWrite, retireProjectChange } from '@/state/projectUndoStack';
-import { useEditorStore } from '@/state/editorStore';
+import { releasedStrokeFinished, useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoDateError } from '@/ui/projects/projectPhotoQueryModel';
@@ -199,6 +199,7 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
         height: version.height ?? null, fidelity: version.fidelity ?? null })) };
     }
     case 'save-document-version': {
+      await releasedStrokeFinished();
       const [ref] = requireProjectDocuments(project, [request.documentId]);
       const editor = useEditorStore.getState(), document = editor.document;
       const link = document ? getProjectDocumentLink(document.id) : null;
