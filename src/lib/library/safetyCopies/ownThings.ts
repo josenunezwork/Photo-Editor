@@ -97,7 +97,7 @@ export function whatStays(): { readonly why: string; readonly what: string }[] {
   const byWhy = new Map<string, Set<string>>();
   for (const { label, move } of LOCAL_STORES as readonly LocalStore[]) {
     if (move.way !== 'stays') continue;
-    byWhy.set(move.why, (byWhy.get(move.why) ?? new Set()).add(label));
+    byWhy.set(move.why, (byWhy.get(move.why) ?? new Set()).add(move.what ?? label));
   }
   for (const { label, move } of LOCAL_STORES as readonly LocalStore[]) {
     if (move.way === 'along' && move.but) byWhy.set(`Of ${label}, the looks go along.`, new Set([move.but]));

@@ -9,12 +9,12 @@ export type LocalStoreKind = 'indexeddb' | 'library-table' | 'opfs' | 'cache' | 
 /**
  * What becomes of a store when a person goes on at another computer with the safety copies folder. There is no fourth way.
  * `along`: it is in the folder. `again`: this computer makes it anew when it is needed. `stays`: it is left here on
- * purpose, and `why` is what the person is told. `but` names a part of an `along` store that is not in the folder.
+ * purpose, and `why` is what the person is told; `what` names it where `label` would name something larger. `but` names a part of an `along` store that is not in the folder.
  */
 export type LocalStoreMove =
   | { readonly way: 'along'; readonly but?: string }
   | { readonly way: 'again' }
-  | { readonly way: 'stays'; readonly why: string };
+  | { readonly way: 'stays'; readonly why: string; readonly what?: string };
 
 /** How a list of the person's own things is stored, for the safety copies: `field` when it lies in an envelope, `most` rows. */
 export interface OwnListShape {
@@ -53,7 +53,7 @@ const NOT_COPIED = { way: 'stays', why: 'These are not in the copies yet. Save w
 export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-library', holds: 'saved projects: names, notes, photo records, small previews, links to files', label: 'saved projects', move: ALONG, kept: PROJECTS_KEPT },
   { kind: 'indexeddb', name: 'gimpshop-library-tiles', holds: 'pixels of the photos, edits and saved versions in saved projects', label: 'saved projects', move: ALONG, kept: PROJECTS_KEPT },
-  { kind: 'indexeddb', name: 'gimpshop-project-films', holds: 'the film made in a saved project: its title, order and sound; deleted with the project', label: 'saved projects', move: NOT_COPIED, kept: PROJECTS_KEPT },
+  { kind: 'indexeddb', name: 'gimpshop-project-films', holds: 'the film made in a saved project: its title, order and sound; deleted with the project', label: 'saved projects', move: { ...NOT_COPIED, what: 'films made in projects' }, kept: PROJECTS_KEPT },
   { kind: 'indexeddb', name: 'gimpshop-shown-outlines', holds: 'outlines a person showed for photos in a saved project; deleted with the photo or the project', label: 'saved projects', move: AGAIN, kept: PROJECTS_KEPT },
   { kind: 'indexeddb', name: 'gimpshop-recovery', holds: 'crash-recovery records of open photos', label: 'crash recovery copies', move: ALONG },
   { kind: 'indexeddb', name: 'gimpshop-tile-checkpoints', holds: 'pixels of crash-recovery copies', label: 'crash recovery copies', move: ALONG },
@@ -69,7 +69,7 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-spatial-masks', holds: 'reviewed area masks', label: 'area masks', move: AGAIN },
   { kind: 'indexeddb', name: 'gimpshop-generated-references', holds: 'generated reference pictures', label: 'reference pictures', move: NOT_COPIED },
   { kind: 'indexeddb', name: 'gimpshop-creative-studio', holds: 'creative sessions, references and brand facts', label: 'creative sessions', move: NOT_COPIED },
-  { kind: 'indexeddb', name: 'gimpshop-creative-studio-integrity', holds: 'the key that signs creative sessions', label: 'creative sessions', move: HERE_ONLY },
+  { kind: 'indexeddb', name: 'gimpshop-creative-studio-integrity', holds: 'the key that signs creative sessions', label: 'creative sessions', move: { ...HERE_ONLY, what: 'the key that signs creative sessions' } },
   { kind: 'indexeddb', name: 'gimpshop-project-consistency', holds: 'Check Consistency measurements and choices', label: 'Check Consistency results', move: AGAIN },
   { kind: 'indexeddb', name: 'gimpshop-project-similar-shots', holds: 'similar-shot fingerprints for grouping shots in a project', label: 'similar-shot analysis', move: AGAIN },
   { kind: 'indexeddb', name: 'gimpshop-brand-kits', holds: 'brand kit logos', label: 'brand kits', move: ALONG },

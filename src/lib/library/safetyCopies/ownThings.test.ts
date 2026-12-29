@@ -4,7 +4,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LOCAL_STORES, type LocalStore } from '@/lib/platform/localStores';
 import { contentHash, differenceText, relationOf } from './copyContent';
 import { copyProject, type CopiedProject } from './copyProject';
-import { mergeOwnList, ownRows, OWN_LISTS } from './ownThings';
+import { mergeOwnList, ownRows, OWN_LISTS, whatStays } from './ownThings';
 import { ownThingsDevices, readOwnPart, readOwnThings, storeOwnPart, writeOwnThings } from './ownThingsFolder';
 import { Disk } from './safetyCopyDisk.fixture';
 import { openSafetyCopyFolder, readSafetyCopy, type SafetyCopy, type SafetyCopyFolder } from './safetyCopyFolder';
@@ -19,6 +19,11 @@ describe('things that belong to no project', () => {
       expect(along).not.toContain(name);
     }
     expect(OWN_LISTS.every(({ key }) => along.includes(key))).toBe(true);
+  });
+
+  it('never says that something stays behind which is in the folder', () => {
+    const along = new Set((LOCAL_STORES as readonly LocalStore[]).filter(store => store.move.way === 'along').map(store => store.label));
+    expect(whatStays().flatMap(({ what }) => what.split(', ')).filter(what => along.has(what))).toEqual([]);
   });
 
   it('adds what is missing, keeps what is here, and says what stayed', () => {
