@@ -7,6 +7,7 @@ import { stepsTo } from './maskReport';
 import { cut, cutCover } from './picture';
 import { PRELUDE } from './programKit';
 import type { ChainPorts, Pixels, ProgramLayer, ProgramThing } from './types';
+import { cutOff } from './wholeness';
 
 /** In a block of its own, a program may give its things the names it likes. */
 const LINES = PRELUDE.split('\n').length - 1, SOLID = 250, REACH = 3;
@@ -59,7 +60,7 @@ export const programPort = (port: ProgramBoxPort): NonNullable<ChainPorts['progr
   const bytes = (words: string): ProgramBoxGiven => ({ bytes: new TextEncoder().encode(words) }), raw = ({ data, height, width }: Pixels): ProgramBoxGiven => ({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
   const files = new Map<string, () => ProgramBoxGiven>([
     ...[...pictures].map(([name, pixels]) => [`${name}.png`, () => raw(pixels())] as const), ...things.flatMap((one) => [[`${one.name}.cut.png`, () => raw(lifted(one))], [`${one.name}.own.png`, () => raw(unmixed(one))]] as const), ...[...texts].map(([name, words]) => [name, () => bytes(words)] as const),
-    ['things.json', () => bytes(JSON.stringify(Object.fromEntries(things.map(({ box, name }) => [name, { left: box.left, top: box.top }]))))],
+    ['things.json', () => bytes(JSON.stringify(Object.fromEntries(things.map(({ box, cover, from, name }) => [name, { left: box.left, top: box.top, cut: cutOff(cover, from()) }]))))],
   ]);
   const read = new Set<string>(), given = (name: string): ProgramBoxGiven | null => { read.add(name.replace(/(?:\.cut|\.own)?\.png$/u, '')); return files.get(name)?.() ?? null; };
   try {

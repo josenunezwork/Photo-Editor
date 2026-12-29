@@ -13,12 +13,12 @@ export const PROGRAM_PAGE = `- {"do": "program", "of": picture, "as": "…"} and
 /** Runs in the box in front of the program, with the kit's own names in scope. */
 export const PRELUDE = `const photo = async (name) => ({...await readPicture(name + '.png'), name});
 const places__ = JSON.parse(await readText('things.json'));
-const thing = async (name) => { if (!places__[name]) throw new Error('There is no thing “' + name + '”. There are: ' + (Object.keys(places__).join(', ') || 'none; cut one out first') + '.'); return {...await readPicture(name + '.cut.png'), left: places__[name].left, top: places__[name].top, name}; };
+const thing = async (name) => { if (!places__[name]) throw new Error('There is no thing “' + name + '”. There are: ' + (Object.keys(places__).join(', ') || 'none; cut one out first') + '.'); return {...await readPicture(name + '.cut.png'), left: places__[name].left, top: places__[name].top, name, cut__: places__[name].cut}; };
 const recolored = async (of, name, color) => {
   if (!places__[name]) await thing(name);
   const own = {...await readPicture(name + '.own.png'), name}, {left, top} = places__[name], under = await photo(of), fresh = recolor(own, color), out = blank__(own.width, own.height, left, top);
   for (let p = 0; p < own.width * own.height; p += 1) { const a = own.data[p * 4 + 3] / 255, x = p % own.width + left, y = Math.floor(p / own.width) + top; if (!a || x >= under.width || y >= under.height) continue; const at = (y * under.width + x) * 4; for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = under.data[at + c] + a * (fresh.data[p * 4 + c] - own.data[p * 4 + c]); out.data[p * 4 + 3] = 255; }
-  return {...out, name};
+  return {...out, name, cut__: places__[name].cut};
 };
 // Where the straight edge from a to b really runs: along it the strongest step within reach is looked for, and a line is laid through most of them.
 const edge__ = (p, a, b, reach) => {
@@ -68,13 +68,13 @@ const tilt = (p, degrees) => {
     for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const px = x0 + i, py = y0 + j; if (px < 0 || py < 0 || px >= p.width || py >= p.height) continue; const by = (i ? u - x0 : 1 - u + x0) * (j ? v - y0 : 1 - v + y0), at = (py * p.width + px) * 4, al = p.data[at + 3] * by; sum[3] += al; for (let k = 0; k < 3; k += 1) sum[k] += p.data[at + k] * al; }
     if (sum[3] > 0) { const at = (y * w + x) * 4; for (let k = 0; k < 3; k += 1) out.data[at + k] = sum[k] / sum[3]; out.data[at + 3] = sum[3]; }
   }
-  return {...out, name: p.name};
+  return {...out, name: p.name, cut__: p.cut__};
 };
 const stand = (p, {width, height, centerX, foot}) => {
   const all = cut(p), by = height ? height / all.height : width ? width / all.width : 1;
   if (by > 1.3) throw new Error('“' + (p.name || 'It') + '” is ' + all.width + 'x' + all.height + ' and would be enlarged ' + by.toFixed(1) + ' times: it gets soft. Make everything smaller.');
   const now = by === 1 ? all : resize(all, {width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)), fit: 'stretch'});
-  return {...now, left: Math.round(centerX - now.width / 2), top: Math.round(foot - foot__(now)), name: p.name};
+  return {...now, left: Math.round(centerX - now.width / 2), top: Math.round(foot - foot__(now)), name: p.name, cut__: p.cut__};
 };
 const blur__ = (a, w, h, r) => { for (let n = 0; n < 3; n += 1) for (const [len, lines, step, next] of [[w, h, 1, w], [h, w, w, 1]]) { const line = new Float32Array(len); for (let l = 0; l < lines; l += 1) { let sum = 0; for (let i = -r; i <= r; i += 1) sum += i >= 0 && i < len ? a[l * next + i * step] : 0; for (let i = 0; i < len; i += 1) { line[i] = sum / (2 * r + 1); sum += (i + r + 1 < len ? a[l * next + (i + r + 1) * step] : 0) - (i - r >= 0 ? a[l * next + (i - r) * step] : 0); } for (let i = 0; i < len; i += 1) a[l * next + i * step] = line[i]; } } return a; };
 const shadow = (p, {strength = 0.5, toRight = 0.3} = {}) => {
@@ -100,7 +100,7 @@ const recolor = (p, color) => {
   let all = 0;
   for (let i = 0; i < p.data.length; i += 16) { const al = p.data[i + 3]; if (al < 200) continue; lab__(p.data[i], p.data[i + 1], p.data[i + 2]).forEach((v, k) => { mean[k] += v; }); all += 1; }
   const [l, a, b] = mean.map((v) => v / Math.max(1, all));
-  return {...change(p, (r, g, bl, al) => { const [x, y, z] = lab__(r, g, bl), light = x < l ? x * L / l : L + (x - l) * (1 - L) / (1 - l), full = Math.min(1.25, Math.max(0.25, x > l ? 1 - (x - l) / (1 - l) * 0.8 : light / L)); return [...rgb__(light, A * full + (y - a) * 0.25, B * full + (z - b) * 0.25), al]; }), left: p.left, top: p.top, name: p.name};
+  return {...change(p, (r, g, bl, al) => { const [x, y, z] = lab__(r, g, bl), light = x < l ? x * L / l : L + (x - l) * (1 - L) / (1 - l), full = Math.min(1.25, Math.max(0.25, x > l ? 1 - (x - l) / (1 - l) * 0.8 : light / L)); return [...rgb__(light, A * full + (y - a) * 0.25, B * full + (z - b) * 0.25), al]; }), left: p.left, top: p.top, name: p.name, cut__: p.cut__};
 };
 const arrange = (list, {left, top, right, bottom, columns = list.length, gap, heights, same}) => {
   if (!(right > left) || !(bottom > top)) throw new Error('arrange() needs left, top, right and bottom: the place all of them have together.');
@@ -112,9 +112,18 @@ const arrange = (list, {left, top, right, bottom, columns = list.length, gap, he
   // What is left of the width goes between them, up to a point: the same everywhere.
   const between = column.length > 1 ? Math.min(gap ?? air * 2.5, (right - left - sum(column) * by) / (column.length - 1)) : 0, down = rows.length > 1 ? Math.min(Math.max(air, between), (bottom - top - sum(high) * by) / (rows.length - 1)) : 0, start = (left + right - sum(column) * by - between * (column.length - 1)) / 2;
   let foot = (top + bottom - sum(high) * by - down * (rows.length - 1)) / 2;
-  rows.forEach((row, r) => { let x = start; foot += high[r] * by; row.forEach((n, k) => { out.push(stand({...all[n], name: list[n].name}, {height: tall[n] * by, centerX: x + column[k] * by / 2, foot})); x += column[k] * by + between; }); foot += down; });
+  rows.forEach((row, r) => { let x = start; foot += high[r] * by; row.forEach((n, k) => { out.push(stand({...all[n], name: list[n].name, cut__: list[n].cut__}, {height: tall[n] * by, centerX: x + column[k] * by / 2, foot})); x += column[k] * by + between; }); foot += down; });
   return out;
 };
+// Where a picture really ends: [left, top, right, bottom] of what is there.
+const ends__ = (p) => { const e = [p.width, p.height, 0, 0]; for (let y = 0; y < p.height; y += 1) for (let x = 0; x < p.width; x += 1) if (p.data[(y * p.width + x) * 4 + 3] >= 128) { e[0] = Math.min(e[0], x); e[1] = Math.min(e[1], y); e[2] = Math.max(e[2], x + 1); e[3] = Math.max(e[3], y + 1); } return e.map((v, n) => v + ((n % 2 ? p.top : p.left) || 0)); };
+// The photo ends in the middle of some things. Such a side lies on the edge of the picture, or on that of a photo below it; else one sees the flat cut.
+const whole__ = (width, height, layers) => layers.forEach((one, n) => {
+  if (!one.cut__ || !one.cut__.length) return;
+  const at = ends__(one), sides = ['left', 'top', 'right', 'bottom'], frames = [[0, 0, width, height], ...layers.slice(0, n).filter((p) => p.width > one.width * 0.9 && p.height > one.height * 0.9 && !p.below__).map((p) => [p.left || 0, p.top || 0, (p.left || 0) + p.width, (p.top || 0) + p.height])];
+  const open = one.cut__.filter((side) => { const k = sides.indexOf(side); return !frames.some((f, m) => (m ? Math.abs(at[k] - f[k]) <= 2 : k < 2 ? at[k] <= f[k] + 2 : at[k] >= f[k] - 2)); });
+  if (open.length) throw new Error('“' + (one.name || 'A thing') + '” is cut off flat at the ' + open.join(' and ') + ': the given photo ends there, and here one would see the cut. Either lay it so that this side is on the ' + open.join(' and ') + ' edge of the picture, or have the missing rest drawn first: a program that lays the given photo on a larger ground with room at that side, then "draw" of that with words like "the thing goes on to its whole end, what is there stays as it is", then cut it out of that.');
+});
 let isDone__ = false;
 const done = ({width, height, layers}) => {
   if (isDone__) throw new Error('done() comes once, at the end.');
@@ -122,6 +131,7 @@ const done = ({width, height, layers}) => {
   layers.forEach((one, n) => { if (!one || !one.data || one.data.length !== one.width * one.height * 4) throw new Error('Layer ' + (n + 1) + ' is no picture. Did you forget await?'); });
   // A shadow lies where its thing lies, whatever place it was given.
   layers = layers.map((one) => { const thing = one.below__ && layers.find((other) => other.data === one.below__); return thing ? {...one, left: (thing.left || 0) + one.by__[0], top: (thing.top || 0) + one.by__[1]} : one; });
+  whole__(width, height, layers);
   layers.forEach((one, n) => savePicture({width: one.width, height: one.height, left: 0, top: 0, data: one.data}, 'layer-' + n + '.png'));
   saveFile(JSON.stringify({width: Math.round(width), height: Math.round(height), layers: layers.map((one, n) => ({name: String(one.name || 'Layer ' + (n + 1)), left: Math.round(one.left || 0), top: Math.round(one.top || 0)}))}), 'layers.json');
   isDone__ = true;
