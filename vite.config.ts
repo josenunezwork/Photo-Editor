@@ -1750,18 +1750,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/projectPhotoMeasurements.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/photoMeasurementCache.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/projectTriageFlags.ts' },
-  // Designer delivery is explicit first-use work. Exact paths ensure a future
-  // import lands in its reviewed root instead of minting an `assets/` chunk.
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/index.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliverableCatalogue.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/reflowSpecV2.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/reflowV2.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryPlan.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/productionManifest.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryPublication.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryExport.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/svgHandoff.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/tokensHandoff.ts' },
   // Creative Studio remains exact-path first-use work; similarly named future
   // modules stay install-cached until their source and authority are reviewed.
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/CreativeStudioRoot.tsx' },
