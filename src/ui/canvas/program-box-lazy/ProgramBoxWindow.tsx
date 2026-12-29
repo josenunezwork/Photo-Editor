@@ -226,7 +226,7 @@ function ProgramBoxSheet() {
         <div className="flex flex-wrap items-center gap-2">
           {saves.length > 1 && !ended?.isFirstThree ? <button className={BUTTON_SECONDARY} aria-disabled={saving !== null || undefined} onClick={() => void save(saves)} type="button">{COPY.saveAll}</button> : null}
           {ended?.isRight && naming === null && !buttons.some(one => one.program === ended.program) ? <button className={BUTTON_SECONDARY} disabled={!canRun} onClick={() => setNaming(wish.trim().slice(0, 40))} type="button">{COPY.keepButton}</button> : null}
-          <span className={`${SMALL} flex min-w-0 items-center gap-2 text-secondary [overflow-wrap:anywhere]`} role="status">{saving ? <><BusyMark />{saving}</> : saved}</span>
+          <span className={`${SMALL} flex min-w-0 items-center gap-2 text-secondary [overflow-wrap:anywhere]`} role="status">{saving ? <><BusyMark />{saving}</> : saved ?? (saves.length > 0 && !ended?.isFirstThree ? COPY.notYet : null)}</span>
         </div>
         {naming === null ? null : <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); keepButton(); }}><input aria-label={COPY.buttonName} autoFocus className={`${TEXT_FIELD_CLASS.panel} min-w-0 flex-1`} maxLength={60} onChange={event => setNaming(event.target.value)} placeholder={COPY.buttonName} value={naming} /><button className={BUTTON_SECONDARY} disabled={naming.trim() === ''} type="submit">{COPY.saveButton}</button></form>}
         {writers ? (
