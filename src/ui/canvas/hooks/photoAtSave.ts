@@ -168,6 +168,8 @@ export function capturePhotoAtSave(
     const thumbnail = readThumbnail(compositor, document);
     return { thumbnail, pixels: await readPhoto(compositor, { document, lost: [], unreadable: [], older: [] }, 'editable') };
   };
+  // Its small picture is taken all the same: without one the save would blame the graphics card and never ask `store`.
+  const smallPicture = isTooLarge ? readThumbnail(compositor, document) : null;
   const read = isTooLarge ? null : isWhole ? readNow() : readLater();
   read?.catch(() => undefined);
   void warmPhotoReads(compositor).catch(() => undefined);
@@ -175,7 +177,7 @@ export function capturePhotoAtSave(
   return {
     document,
     thumbnail: async () => {
-      const pixels = (await read)?.thumbnail;
+      const pixels = read ? (await read).thumbnail : smallPicture;
       return pixels ? encodeStoredPicture(prepareBoundedPngSource(pixels)) : null;
     },
     store: async () => {
