@@ -2374,7 +2374,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ...(look ? { look } : {}),
       ...(presetRuns ? { presetRuns, ...(parts ? {} : { onPresetsSettled: (summary: string) => actions?.showToast(summary, 'info') }) } : {}),
       ...parts,
-      onOverFileSizeCap: summary => actions?.showToast(summary, 'info'), onSavedPicturesUsed: summary => actions?.showToast(summary, 'info'),
+      onOverFileSizeCap: summary => actions?.showToast(summary, 'info'), onSavedPicturesUsed: summary => actions?.showToast(summary, 'info'), onFilesStayed: summary => actions?.showToast(summary, 'info'),
       resolveDocumentFile: resolveProjectDocumentFile,
       runBatch: batchExport.run,
       request,

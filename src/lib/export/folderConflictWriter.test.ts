@@ -74,11 +74,12 @@ async function write(
   folder.calls.length = 0;
   return writeFolderFile(folder.directory, new File([bytes], plannedName), plannedName, {
     policy,
+    mayReplace: async () => true,
     current: () => true,
     names,
     plannedNames: new Set([folderNameKey(plannedName)]),
     ...overrides,
-  });
+  } as FolderWriteOptions);
 }
 
 describe('writeFolderFile', () => {
@@ -144,6 +145,14 @@ describe('writeFolderFile', () => {
     expect(folder.calls.filter((call) => !call.endsWith('a.jpg') && !call.includes('a.jpg '))).toEqual([]);
   });
 
+  it('replace leaves a file alone that changed between the look and the commit, and writes beside it', async () => {
+    const folder = memoryFolder([['a.jpg', 'old']]);
+    await expect(write(folder, 'replace', 'a.jpg', 'new', {
+      mayReplace: async () => { folder.entries.set('a.jpg', 'saved by the person just now'); return true; },
+    })).resolves.toEqual({ status: 'written', name: 'a (2).jpg' });
+    expect([...folder.entries]).toEqual([['a.jpg', 'saved by the person just now'], ['a (2).jpg', 'new']]);
+  });
+
   it('replace aborts and keeps the old bytes when the fence fails after the writable opens', async () => {
     const folder = memoryFolder([['a.jpg', 'old']]);
     let live = true;
@@ -151,6 +160,7 @@ describe('writeFolderFile', () => {
     folder.calls.length = 0;
     const result = await writeFolderFile(folder.directory, new File(['new'], 'a.jpg'), 'a.jpg', {
       policy: 'replace',
+      mayReplace: async () => true,
       current: () => {
         if (folder.calls.some((call) => call.startsWith('createWritable'))) live = false;
         return live;
@@ -178,7 +188,7 @@ describe('writeFolderFile', () => {
       for (const name of ['../a.jpg', 'a/b.jpg', 'a\\b.jpg', '..', '.', '', 'a\u0000.jpg', 'a\n.jpg', tooLong]) {
         const folder = memoryFolder([['a.jpg', 'old']]);
         const refusal = writeFolderFile(folder.directory, new File(['x'], 'x'), name, {
-          policy,
+          policy, mayReplace: async () => true,
           current: () => true,
           names: new Set(),
           plannedNames: new Set(),
@@ -207,7 +217,7 @@ describe('writeFolderFile', () => {
       const folder = memoryFolder([['other.jpg', 'old']]);
       const names = await knownNames(folder.directory);
       const stopped = await writeFolderFile(folder.directory, new File(['new'], 'a.jpg'), 'a.jpg', {
-        policy,
+        policy, mayReplace: async () => true,
         current: () => !folder.calls.includes('write a.jpg'),
         names,
         plannedNames: new Set(['a.jpg']),
