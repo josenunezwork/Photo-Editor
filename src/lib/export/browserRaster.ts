@@ -1,6 +1,6 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
-import { WEBP_REFUSAL_COPY } from './webpRefusalCopy';
+import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 import type { PixelBuffer } from './exportFormats';
 import { MAX_WEBP_DIMENSION } from './resolution';
 
@@ -11,7 +11,7 @@ export interface ReadBrowserRasterOptions {
 }
 
 export function assertWebpSize({ width, height }: PixelBuffer): void {
-  if (Math.max(width, height) > MAX_WEBP_DIMENSION) throw new Error(WEBP_REFUSAL_COPY.webpTooLarge);
+  if (Math.max(width, height) > MAX_WEBP_DIMENSION) throw new Error(EXPORT_DELIVERY_COPY.webpTooLarge);
 }
 
 /** A canvas of this size and its way to a file, in a worker as in the window. */

@@ -8,7 +8,7 @@
  */
 import webpEncoderFactory from '@jsquash/webp/codec/enc/webp_enc_simd.js';
 
-import { WEBP_REFUSAL_COPY } from './webpRefusalCopy';
+import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 
 /** SHA-256 of `node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm`; the bundle check pins the same one. */
 const WASM_SHA256 = '39c279269ec1163b987b6d69749458e3d5b03b9585f58b6ca5455b76b504a305';
@@ -49,7 +49,7 @@ async function download(): Promise<WebAssembly.Module> {
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) => byte.toString(16).padStart(2, '0')).join('');
     if (digest !== WASM_SHA256) throw new Error(`webp_enc_simd.wasm: sha256 ${digest} is not the pinned one`);
   } catch (cause) {
-    throw new Error(WEBP_REFUSAL_COPY.webpNotLoaded, { cause });
+    throw new Error(EXPORT_DELIVERY_COPY.webpNotLoaded, { cause });
   }
   return WebAssembly.compile(bytes);
 }
@@ -90,7 +90,7 @@ export async function encodeWebp(data: Uint8Array | Uint8ClampedArray, width: nu
   } catch (error) {
     // A lost connection may be back at the next try, and an instance that trapped cannot be used again.
     if (encoder === own) encoder = null;
-    if (error instanceof Error && error.message === WEBP_REFUSAL_COPY.webpNotLoaded) throw error;
-    throw new Error(WEBP_REFUSAL_COPY.webpFailed, { cause: error });
+    if (error instanceof Error && error.message === EXPORT_DELIVERY_COPY.webpNotLoaded) throw error;
+    throw new Error(EXPORT_DELIVERY_COPY.webpFailed, { cause: error });
   }
 }
