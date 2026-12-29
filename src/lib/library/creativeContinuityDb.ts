@@ -86,7 +86,8 @@ interface OwnedPreviewClaim {
   id: string; kind: 'context-owned-preview'; projectId: string; assignmentId: string | null;
   recordId: string; exampleId: string; exampleRevision: number; previewDigest: string;
 }
-interface UnreadableContextRow { id: string; recordId: string; exampleId: string | null }
+/** `text` is the whole stored row: a shape this version cannot read may name an example anywhere in it. */
+interface UnreadableContextRow { id: string; recordId: string; text: string }
 interface ParsedContext {
   records: StoredContext[]; unreadable: UnreadableContextRow[]; revision: number; revoked: Set<string>; paused: boolean;
   claims: OwnedPreviewClaim[]; shared: Set<string>; fence: ProjectContextFenceV1 | null;
@@ -246,10 +247,7 @@ function parseContext(values: readonly unknown[], projectId: string): ParsedCont
       const recordId = Array.isArray(parts) && parts.length === 3 && parts[0] === 'context' && typeof parts[2] === 'string'
         ? parts[2] : null;
       if (!recordId || !validId(recordId) || creativeContinuityReservedRecordIdV1(recordId)) return null;
-      const exampleId = typeof value.exampleId === 'string' ? value.exampleId
-        : isExactDataRecord(value.payload) && isExactDataRecord(value.payload.reference)
-          && typeof value.payload.reference.exampleId === 'string' ? value.payload.reference.exampleId : null;
-      result.unreadable.push({ id: value.id, recordId, exampleId });
+      result.unreadable.push({ id: value.id, recordId, text: JSON.stringify(value) });
       continue;
     }
     result.records.push({ id: value.id, kind: 'context-record', recordId: value.recordId as string, projectId,
@@ -288,7 +286,7 @@ function exclusivelyOwnedPreview(parsed: ParsedContext, recordId: string, projec
   if (!claim) return null;
   // Another saved record (readable or unreadable) naming the same example is an independent reference.
   if (parsed.records.some(row => row.recordId !== recordId && row.payload.reference?.exampleId === claim.exampleId)) return null;
-  if (parsed.unreadable.some(row => row.exampleId === claim.exampleId)) return null;
+  if (parsed.unreadable.some(row => row.text.includes(claim.exampleId))) return null;
   // A witnessed comparison is independent evidence about the same image.
   if (values.some(value => isExactDataRecord(value) && value.kind === 'event' && value.projectId === projectId
     && isExactDataRecord(value.event) && value.event.exampleId === claim.exampleId)) return null;
