@@ -2,8 +2,8 @@ import type { ProjectCollectionSaveStatus } from '@/lib/document/documentStats';
 import type { LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 
-import { documentIsBeingWritten, readLinkedProjectSaveAttempt, readProjectCollectionSave } from './projectCollectionSaveState';
-import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead } from './projectDocumentLinkState';
+import { documentIsBeingWritten, projectHoldsWork, readLinkedProjectSaveAttempt, readProjectCollectionSave, showsPhotoAsOpened } from './projectCollectionSaveState';
+import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto } from './projectDocumentLinkState';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /**
@@ -38,9 +38,8 @@ export function resolveProjectCollectionSaveStatus(
     return { state: 'saved', projectName: project.name };
   }
   if (attempt?.state === 'failed') return { ...attempt, projectName: project.name };
-  const cleanAtHead = projectDocumentMatchesOpenHead(document, project, ref);
   return {
-    state: cleanAtHead ? 'saved' : 'unsaved',
+    state: projectHoldsWork(document, projects) || showsPhotoAsOpened(document, projects) ? 'saved' : 'unsaved',
     projectName: project.name,
   };
 }

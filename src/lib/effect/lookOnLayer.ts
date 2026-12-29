@@ -1,4 +1,5 @@
 import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey, type LookPhotoAdaptation, type OpPreset } from '@/engine/ops/presets';
+import { repairOver, topRepairOver } from '@/lib/layer/repairLayers';
 import { layerUnitMap, rebaseAdjustmentAreas, stampAdjustmentAreas, type AdjustmentsAdded } from '@/model/AdjustmentArea';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { replaceLayers, type Document } from '@/model/Document';
@@ -76,10 +77,11 @@ export function lookOnLayer(effects: readonly AdjustmentNode[]): LookOnLayer | n
 
 /**
  * The layers that may hold the Look seen on this one, from the top: the adjustment layers directly over it, then the
- * layer itself. Over a photo that has other layers under it only those clipped to it count: a Look on the rest would
+ * layer itself. The repairs of a photo have its Look over them, so it is looked for there too. Over a photo that has other layers under it only those clipped to it count: a Look on the rest would
  * reach those layers too.
  */
-export function lookLayers({ layers }: Document, layerId: string): readonly Layer[] {
+export function lookLayers(document: Document, layerId: string): readonly Layer[] {
+  const { layers } = document;
   const at = layers.findIndex(({ id }) => id === layerId);
   const own = layers[at];
   if (!own) return [];
@@ -90,7 +92,14 @@ export function lookLayers({ layers }: Document, layerId: string): readonly Laye
     if (layer.type !== 'adjustment' || layer.parentId !== own.parentId || !(free || layer.clipToBelow)) break;
     over.unshift(layer);
   }
-  return [...over, own];
+  const repair = repairOver(document, own), worn = repair && adjustmentsOver(layers, repair).find(({ effects }) => lookOnLayer(effects));
+  return [...(worn ? [worn] : []), ...over, own];
+}
+
+/** The adjustment layers directly over this one, from the top. */
+function adjustmentsOver(layers: readonly Layer[], under: Layer): readonly Layer[] {
+  const after = layers.slice(layers.indexOf(under) + 1), end = after.findIndex(({ parentId, type }) => type !== 'adjustment' || parentId !== under.parentId);
+  return (end < 0 ? after : after.slice(0, end)).reverse();
 }
 
 /** The layer whose effects hold the Look seen on this one; the layer itself when it wears none. */
@@ -174,7 +183,8 @@ export function lookNodes(document: Document, layerId: string, preset: OpPreset,
 /**
  * Puts the `nodes` of the Look called `name` where the layer's Look is, or on top when it wears none; no nodes takes the
  * Look off. Nothing else moves. Under adjustment layers a new Look goes over them, in a layer of its own, or they would
- * take back what it does, as a cooler white balance takes the brown out of Sepia.
+ * take back what it does, as a cooler white balance takes the brown out of Sepia. So it does over the repairs of a photo,
+ * which would keep the old colors.
  */
 export function replaceLook(document: Document, layerId: string, nodes: readonly AdjustmentNode[], name: string): AdjustmentsAdded {
   const holder = lookHolder(document, layerId);
@@ -189,10 +199,11 @@ export function replaceLook(document: Document, layerId: string, nodes: readonly
   const isNamedAfterLook = holder.type === 'adjustment' && holder.name === on?.preset.label;
   const isLookLayer = isNamedAfterLook && !holder.hasMask && own.length === 0;
   const seen = lookLayers(document, layerId);
-  const over = isNew && (isLookLayer || holder.type === 'raster') ? seen.slice(0, seen.indexOf(holder)) : [];
+  const repair = isNew ? topRepairOver(document, holder) : null, onRepair = repair ? adjustmentsOver(document.layers, repair) : [];
+  const over = repair ? onRepair.length > 0 ? onRepair : [repair] : isNew && (isLookLayer || holder.type === 'raster') ? seen.slice(0, seen.indexOf(holder)) : [];
   const clipToBelow = over.length > 0 ? over.every((layer) => layer.clipToBelow) : holder.clipToBelow;
   const layer = over.length > 0 && !isLookLayer
-    ? createAdjustmentLayer({ id: 'look-' + nodes[0]!.id, name, width, height, effects: [], parentId: holder.parentId, clipToBelow })
+    ? createAdjustmentLayer({ id: 'look-' + nodes[0]!.id, name, width, height, effects: [], parentId: (repair ?? holder).parentId, clipToBelow })
     : { ...holder, clipToBelow, ...(isNew && isNamedAfterLook ? { name, visible: true } : {}) };
   let placed = nodes;
   if (isNew) {

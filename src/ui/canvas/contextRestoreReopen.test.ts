@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createHistoryState, pushCommand, type HistoryState } from '@/state/history';
 
 import { reopenContextFromSources, type ContextReopenRequest, type ContextReopenState } from './contextRestoreApply';
-import { planContextReopen, type ContextReopenInput } from './contextRestorePlan';
+import { planContextReopen, type ContextReopenInput } from './contextReopenPlan';
 
 interface FakeDocument { id: string; revision: number }
 interface FakeSession { document: FakeDocument | null; history: HistoryState; label: string }

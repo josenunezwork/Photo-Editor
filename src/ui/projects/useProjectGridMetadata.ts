@@ -3,6 +3,7 @@ import { ProjectFromNewerVersionError } from '@/lib/library/libraryDb';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useProjectChanges } from '@/state/projectUndoStack';
+import { refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { documentFlag, documentRating } from './browserModel';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
@@ -58,7 +59,7 @@ export function useProjectGridMetadata(projectId: string, reserve: () => Reserva
           setFailed(null);
         }
       }
-    } catch (error) { if (shown()) fail(error instanceof ProjectFromNewerVersionError ? error.message : undefined); }
+    } catch (error) { if (shown()) fail(error instanceof ProjectFromNewerVersionError ? error.message : refusedChangeWords(error, COPY.metadataFailed)); }
     finally { presses.writes -= 1; request?.finish(); }
   };
   // A saved note goes once its change is undone.

@@ -12,6 +12,8 @@ import {
   type StoredSession,
 } from '@/lib/platform/lazySessionRecovery';
 import { forgetRecoveryDeparture, readRecoveryDeparture } from '@/lib/platform/recoveryDeparture';
+import type { UnreadableRecoveryCopy } from '@/lib/platform/recoveryUnknownContent';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave, watchRecoveryCopiesNewerThanSave } from '@/ui/canvas/recoverySessionNewer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -43,6 +45,10 @@ export interface RecoveryReviewRow {
   newerThanSave: boolean;
   /** The work as it looked, when the copy kept a picture. */
   picture?: string;
+  /** What of this copy cannot be brought back here, and what to do about it. */
+  limit?: string;
+  /** Nothing of it can be brought back here: it waits for a newer version or for the person's Delete. */
+  cannotRestore?: true;
   selected: boolean;
   refreshIdentity: string | null;
 }
@@ -96,7 +102,38 @@ export type RecoveryStartupAnnounce = (message: string, tone: ToastTone, action:
 // Eviction bounds session metadata and can make an older undeleted checkpoint eligible again.
 const MAX_HANDLED_RECOVERY_CHECKPOINTS = MAX_DOCUMENT_TABS;
 
-function identity(session: StoredSession): RecoveryIdentity {
+/** A copy the review lists. One that cannot be read is listed too: it takes room, and only the person may delete it. */
+type ListedCopy = StoredSession | UnreadableRecoveryCopy;
+
+const isUnreadable = (copy: ListedCopy): copy is UnreadableRecoveryCopy => 'reason' in copy;
+
+function canRestore(copy: ListedCopy): copy is StoredSession {
+  return !isUnreadable(copy) && !(isTiledRecoverySession(copy) && copy.needsNewerVersion);
+}
+
+const NEEDS_NEWER_VERSION = 'A newer version of the app saved it. Update or reload the app, then restore it.';
+const UNREADABLE_COPY = {
+  newer: NEEDS_NEWER_VERSION,
+  empty: 'It is empty, so there is nothing to bring back. You can delete it.',
+  unknown: 'It cannot be read. A newer version of the app may still open it.',
+} as const satisfies Record<UnreadableRecoveryCopy['reason'], string>;
+
+function limitOf(copy: ListedCopy): string | null {
+  if (isUnreadable(copy)) return UNREADABLE_COPY[copy.reason];
+  if (!isTiledRecoverySession(copy)) return null;
+  if (copy.needsNewerVersion) return NEEDS_NEWER_VERSION;
+  return copy.layersLeftOut ? `${countNoun(copy.layersLeftOut, 'layer')} cannot be shown in this version. Restore brings back the rest and keeps this copy for a newer version.` : null;
+}
+
+/** Said at the start about the copies that Restore leaves out. */
+function heldNote(held: readonly ListedCopy[]): string | null {
+  if (held.length === 0) return null;
+  return held.length === 1 ? `${held[0]!.name.trim() ? `The recovery copy of “${held[0]!.name.trim()}”` : 'One recovery copy'} cannot be restored here. ${limitOf(held[0]!)!}`
+    : `${countNoun(held.length, 'recovery copy', 'recovery copies')} cannot be restored here. The review says why.`;
+}
+
+function identity(session: ListedCopy): RecoveryIdentity {
+  if (isUnreadable(session)) return { recordKey: session.witness.tabId, checkpointId: session.witness.checkpointId, savedAt: session.savedAt };
   return {
     recordKey: session.tabId ?? 'current',
     checkpointId: isTiledRecoverySession(session) ? session.checkpointId ?? null : null,
@@ -114,20 +151,20 @@ function tabIsOpen(recordKey: string): boolean {
   return useDocumentTabsStore.getState().tabs.some((tab) => tab.id === recordKey);
 }
 
-function checkpointKey(session: StoredSession): string {
+function checkpointKey(session: ListedCopy): string {
   const checkpoint = identity(session);
   return JSON.stringify([checkpoint.recordKey, checkpoint.checkpointId, checkpoint.checkpointId === null ? checkpoint.savedAt : null]);
 }
 
-function refreshIdentity(session: StoredSession): string | null {
-  const witness = recoveryCheckpointWitnessFromOffer(session);
+function refreshIdentity(session: ListedCopy): string | null {
+  const witness = isUnreadable(session) ? session.witness : recoveryCheckpointWitnessFromOffer(session);
   return witness ? JSON.stringify([witness.tabId, witness.tileDocumentId, witness.checkpointId, session.savedAt]) : null;
 }
 
 function rowsFor(
-  sessions: readonly StoredSession[],
+  sessions: readonly ListedCopy[],
   selected: ReadonlySet<string> = new Set<string>(),
-  inventory: readonly StoredSession[] = sessions,
+  inventory: readonly ListedCopy[] = sessions,
   departure = readRecoveryDeparture(),
 ): RecoveryReviewRow[] {
   const now = Date.now();
@@ -141,15 +178,18 @@ function rowsFor(
     const modernIdentity = refreshIdentity(session);
     const checkpoint = identity(session);
     const expectedCheckpoints = departure.get(checkpoint.recordKey);
+    const limit = limitOf(session);
     return {
       key,
-      summary: recoverySummary(session),
+      summary: isUnreadable(session) ? session.name.trim() || 'Copy without a name' : recoverySummary(session),
       age: recoveryAgeLabel(session.savedAt, now),
       savedAt: exactTimeTitle(session.savedAt),
-      mayMissLatestEdits: expectedCheckpoints !== undefined
+      mayMissLatestEdits: canRestore(session) && expectedCheckpoints !== undefined
         && (checkpoint.checkpointId === null || !expectedCheckpoints.includes(checkpoint.checkpointId)),
-      newerThanSave: recoveryCopyNewerThanSave(session),
-      ...(isTiledRecoverySession(session) && session.picture ? { picture: session.picture } : {}),
+      newerThanSave: !isUnreadable(session) && recoveryCopyNewerThanSave(session),
+      ...(!isUnreadable(session) && isTiledRecoverySession(session) && session.picture ? { picture: session.picture } : {}),
+      ...(limit ? { limit } : {}),
+      ...(canRestore(session) ? {} : { cannotRestore: true as const }),
       selected: selected.has(key),
       refreshIdentity: modernIdentity !== null && identityCounts.get(modernIdentity) === 1 ? modernIdentity : null,
     };
@@ -171,9 +211,11 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   const [startupNotice, setStartupNoticeState] = useState<StartupNotice | null>(null);
   const controllerRef = useRef({
     // Pending unchosen payloads live only here so Close can release them before native work finishes.
-    offered: [] as StoredSession[],
+    offered: [] as ListedCopy[],
     selected: new Set<string>(),
     handled: new Map<string, RecoveryIdentity>(),
+    // Copies this window has seen stored. One that is gone later was opened or deleted elsewhere: it is not lost work.
+    seen: new Set<string>(),
     lifetime: null as object | null,
     request: null as object | null,
     operation: null as object | null,
@@ -290,7 +332,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
           rows: previousRows, visit: request });
         return;
       }
-      const inventory = result.sessions;
+      const inventory: ListedCopy[] = [...result.sessions, ...(result.unreadable ?? [])];
       // Missing rows may be foreign-live, so absence cannot prove deletion. Successful
       // reads retire suppression only for a different checkpoint at the same record key.
       for (const session of inventory) {
@@ -309,7 +351,10 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       });
       const departure = readRecoveryDeparture();
       const inventoryTabIds = new Set(inventory.map((session) => identity(session).recordKey));
-      const missing = [...departure.keys()].filter((tabId) => !inventoryTabIds.has(tabId) && !tabIsOpen(tabId));
+      const everStored = controllerRef.current.seen;
+      for (const tabId of inventoryTabIds) everStored.add(tabId);
+      forgetRecoveryDeparture([...departure.keys()].filter((tabId) => !inventoryTabIds.has(tabId) && everStored.has(tabId)));
+      const missing = [...departure.keys()].filter((tabId) => !inventoryTabIds.has(tabId) && !tabIsOpen(tabId) && !everStored.has(tabId));
       if (startup && eligible.length === 0 && missing.length === 0) {
         if (silent) {
           controllerRef.current.offered = [];
@@ -330,15 +375,21 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       if (startup) {
         // Offers are held for a direct restore; the review itself stays closed until asked for.
         setState({ open: false, phase: 'ready', inventory: 'read', notice: copy.inventoryRead, rows, visit: request });
-        const single = eligible.length === 1 ? { name: eligible[0]!.name } : null;
+        const restorable = eligible.filter(canRestore);
+        const only = restorable.length === 1 ? restorable[0]! : null;
+        const single = only && { name: only.name };
+        const onlyRow = rows[eligible.findIndex((copy) => copy === only)];
+        const held = heldNote(eligible.filter((copy) => !canRestore(copy)));
         const lost = missing.length > 0 ? noticeCopy.missing(missing.length) : null;
         // The lead sentence plus at most one follow-up, most urgent first; the review shows every fact per row.
-        const message = () => eligible.length === 0 ? lost ?? '' : [
-          single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCopyNewerThanSave(eligible[0]!)) : noticeCopy.waiting(eligible.length),
-          rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies)
-            : !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
+        const message = () => restorable.length === 0 ? held ?? lost ?? '' : [
+          only && onlyRow ? noticeCopy.single(only.name, onlyRow.age, recoveryCopyNewerThanSave(only)) : noticeCopy.waiting(restorable.length),
+          restorable.some(limitOf) ? (only ? limitOf(only) : 'Some copies have layers that cannot be shown in this version. Those copies are kept.')
+            : rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies)
+              : !single && restorable.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
         ].filter(Boolean).join(' ');
-        presentStartup({ kind: 'read', visit: request, count: eligible.length, single, message: message(), lost: eligible.length > 0 ? lost : null, missing }, silent);
+        const beside = restorable.length > 0 ? [held, lost].filter(Boolean).join(' ') : held ? lost : null;
+        presentStartup({ kind: 'read', visit: request, count: restorable.length, single, message: message(), lost: beside || null, missing }, silent);
         // The Hub keeps the notice up while the person edits the Library: deleting or re-saving the
         // project photo updates the line without a reload.
         const follow = () => {
@@ -350,7 +401,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
           const noticeIsCurrent = () => controllerRef.current.lifetime === lifetime && controllerRef.current.request === request
             && controllerRef.current.startupNotice?.visit === request && controllerRef.current.newerWatch === watch;
           controllerRef.current.newerWatch = watch;
-          watch.stop = watchRecoveryCopiesNewerThanSave(eligible, () => {
+          watch.stop = watchRecoveryCopiesNewerThanSave(restorable, () => {
             const notice = controllerRef.current.startupNotice;
             if (!noticeIsCurrent() || notice?.kind !== 'read') return;
             setStartupNotice({ ...notice, message: message() });
@@ -399,6 +450,27 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     void review(true, undefined, true);
   }), [review]);
 
+  // Another window's changes are not reported, so the offer is compared with the store when the person comes back to this
+  // window. The full read starts only when an offered copy is gone: while it runs, the notice's buttons do not answer.
+  useEffect(() => {
+    const check = async (): Promise<void> => {
+      const controller = controllerRef.current;
+      const notice = controller.startupNotice;
+      if (window.document.visibilityState === 'hidden' || notice?.kind !== 'read' || controller.operation || controller.deletion) return;
+      const inventory = await readRecoveryInventory().catch(() => null);
+      if (inventory?.status !== 'read' || controller.startupNotice !== notice) return;
+      const stored = new Set(inventory.sessions.map((session) => identity(session).recordKey));
+      if (controller.offered.some((session) => !stored.has(identity(session).recordKey))) void review(true, undefined, true);
+    };
+    const onReturn = () => { void check(); };
+    window.addEventListener('focus', onReturn);
+    window.document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      window.document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [review]);
+
   const close = useCallback(() => {
     stopNewerWatch();
     // Inventory reads may settle after Close; native mutations keep their operation fence.
@@ -424,7 +496,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     } : current);
   }, []);
 
-  const eligible = useCallback((session: StoredSession) => {
+  const eligible = useCallback((session: ListedCopy) => {
     const checkpoint = identity(session);
     const handled = controllerRef.current.handled.get(checkpoint.recordKey);
     return !tabIsOpen(checkpoint.recordKey) && (!handled || !sameCheckpoint(handled, checkpoint));
@@ -436,8 +508,11 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     if (presentedRows.length !== controller.offered.length
       || presentedRows.some((row, index) => row.key !== checkpointKey(controller.offered[index]!)
         || row.selected !== controller.selected.has(row.key))) return;
-    const rows = presentedRows.flatMap((row, index) => scope === 'all-offered' || row.selected
-      ? [selectedRecoveryDeletionRow(controller.offered[index]!, row)] : []);
+    const rows = presentedRows.flatMap((row, index) => {
+      if (scope !== 'all-offered' && !row.selected) return [];
+      if (isUnreadable(controller.offered[index]!)) return [{ key: row.key, summary: row.summary, age: row.age, witness: controller.offered[index].witness, outcome: 'ready' as const }];
+      return [selectedRecoveryDeletionRow(controller.offered[index]!, row)];
+    });
     if (rows.length === 0) return;
     const deletion = { identity: {}, rows };
     controller.deletion = deletion;
@@ -504,7 +579,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     // A restore consumes the offered copies (the notice's direct restore included): the line stops following the Library.
     stopNewerWatch();
     const reviewOrder = controllerRef.current.offered.map(checkpointKey);
-    const sessions = restoreOrder(controllerRef.current.offered.filter((session) => eligible(session)
+    const sessions = restoreOrder(controllerRef.current.offered.filter(canRestore).filter((session) => eligible(session)
       && (kind !== 'restore-selected' || controllerRef.current.selected.has(checkpointKey(session)))));
     const attempted = new Set(sessions.map(checkpointKey));
     const selected = kind === 'restore' ? new Set(attempted) : new Set(controllerRef.current.selected);
@@ -549,7 +624,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     });
     const publishRetained = (failures: readonly StoredSession[], notice: string | null) => {
       if (controllerRef.current.lifetime !== lifetime || controllerRef.current.request !== request) return;
-      const remaining = new Map<string, StoredSession>();
+      const remaining = new Map<string, ListedCopy>();
       for (const session of controllerRef.current.offered) {
         if (eligible(session)) remaining.set(checkpointKey(session), session);
       }
@@ -563,16 +638,17 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         return session ? [session] : [];
       });
       controllerRef.current.offered = retained;
+      const canStillRestore = retained.some(canRestore);
       controllerRef.current.selected = new Set(retained.map(checkpointKey).filter((key) => selected.has(key)));
       const rows = rowsFor(retained, controllerRef.current.selected);
       setState((current) => current.visit === request ? { ...current, open: quiet ? current.open : true, phase: 'ready', inventory: 'read', rows, notice, visit: request,
         restoreBatch: current.restoreBatch?.identity === operation ? { ...current.restoreBatch, settled: true } : current.restoreBatch } : current);
       // A declined or failed direct restore keeps the copy and the notice: the line follows the Library again.
       const follow = controllerRef.current.followNewer;
-      if (quiet && retained.length > 0 && follow?.visit === request) follow.start();
+      if (quiet && canStillRestore && follow?.visit === request) follow.start();
       // The work is back and the line about what was lost has been read beside it: the notice has nothing left to say.
       const told = controllerRef.current.startupNotice;
-      if (quiet && retained.length === 0 && told?.kind === 'read' && told.visit === request) {
+      if (quiet && !canStillRestore && told?.kind === 'read' && told.visit === request) {
         forgetRecoveryDeparture(told.missing);
         setStartupNotice(null);
       }
@@ -594,7 +670,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
           rows: current.restoreBatch.rows.map((row) => ({ ...row,
             status: row.status === 'restoring' ? 'unconfirmed' : row.status === 'waiting' ? 'unattempted' : row.status })) },
       } : current);
-      publishRetained(sessions.filter((_, index) => lastProgress[index] !== 'restored' && lastProgress[index] !== 'skipped'), RECOVERY_REVIEW_FAILURE);
+      publishRetained(sessions.filter((_, index) => lastProgress[index] !== 'restored' && lastProgress[index] !== 'skipped' && lastProgress[index] !== 'elsewhere'), RECOVERY_REVIEW_FAILURE);
     } finally {
       if (controllerRef.current.operation === operation) controllerRef.current.operation = null;
       if (controllerRef.current.restoreBatch === batch) controllerRef.current.restoreBatch = null;
@@ -608,7 +684,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     const controller = controllerRef.current;
     const notice = controller.startupNotice;
     if (controller.operation) return;
-    if (notice?.kind === 'read' && notice.count > 0 && controller.request === notice.visit && controller.offered.length === notice.count) {
+    if (notice?.kind === 'read' && notice.count > 0 && controller.request === notice.visit && controller.offered.filter(canRestore).length === notice.count) {
       if (notice.count > 1) {
         forgetRecoveryDeparture(notice.missing);
         setStartupNotice(null);
@@ -638,7 +714,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     if (controller.lifetime !== lifetime || controller.request !== request) return;
     controller.operation = null;
     const chosen = result.status === 'read' ? result.sessions.find((session) => identity(session).recordKey === recordKey && eligible(session)) : undefined;
-    if (!chosen) {
+    // A copy that comes back in part, or not at all, says so in the review before anything opens.
+    if (!chosen || limitOf(chosen)) {
       void review();
       return;
     }

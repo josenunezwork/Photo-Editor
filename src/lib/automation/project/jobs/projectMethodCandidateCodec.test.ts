@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { methodCandidateByteLength, methodCandidatePayloadDigest, createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
+import * as snapshots from '@/lib/library/projectDocuments';
 import {
   adoptEncodedCandidate, COMPACT_CANDIDATE_ENCODING, decodeStoredCandidate, encodedCandidateTransfers, encodeStoredCandidate,
   rememberEncodedCandidate, takeEncodedCandidate, type CompactStoredCandidate,
@@ -217,6 +218,18 @@ describe('projectMethodCandidate.packedMutation', () => {
       expect(await validateMethodCandidate(plan, record)).toBe(true);
       record.candidate.source.rgba[0] ^= 1;
       expect(await validateMethodCandidate(plan, record)).toBe(false);
+    });
+
+    it('counts a stored draft too large to keep as intact, so it still opens and Keep says why it stays out', async () => {
+      const s = await methodJobTestSetup();
+      const plan = s.submission.plan, target = plan.projectMethod!.targets[0]!;
+      const prepared = await prepareProjectMethodItem({ source: s.sources[0]!, expected: projectMethodSource(target),
+        definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined,
+        reviewDraft: plan.projectMethod!.reviewDrafts });
+      if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
+      const record = await createMethodCandidateRecord('method-job', 0, structuredClone(prepared.result), undefined, projectMethodTargetHead(target), true);
+      const tooLarge = vi.spyOn(snapshots, 'estimateProjectSnapshotBytes').mockReturnValue(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES + 1);
+      try { expect(await validateMethodCandidate(plan, record)).toBe(true); } finally { tooLarge.mockRestore(); }
     });
   });
 });

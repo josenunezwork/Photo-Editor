@@ -43,7 +43,7 @@ import { AskTip } from './AskTip';
 import { AskSetEnginePhotoChoice, type AskSetEnginePhoto } from './AskSetEnginePhotoChoice';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
 import { ASK_SET_UNDO_ALL_COPY as UNDO_ALL_COPY } from './askSetKeepAllBatch';
-import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine, isWishForOneSet } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY, POINT_FIX_MISS_COPY, askSetEngineWords, isSendableToEngine, wayWithoutEngine } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
 import { ASK_SET_TILE_CONTROL_SELECTOR } from './askSetTileKeys';
@@ -256,7 +256,7 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
 
 /** A failed Keep or Undo leaves one of these notes; the row has no note line, so such a photo keeps the full tile. */
 const COMPACT_ROW_FAILURE_NOTES: ReadonlySet<string> = new Set([
-  COPY.noteSaveFailed, COPY.noteUndoFailed, COPY.noteCapacityFull, COPY.notePointNotFixed, COPY.engineBatchUnavailable,
+  COPY.noteSaveFailed, COPY.noteUndoFailed, COPY.noteCapacityFull, ...Object.values(POINT_FIX_MISS_COPY), COPY.engineBatchUnavailable,
   COPY.noteLayersLeftOut, ASK_SET_COPY.changed, ...Object.values(PROJECT_PHOTO_TAB_COPY),
 ]);
 /** Every refused Undo ("Not undone: …", including the project revert's link-changed note) starts with this. */
@@ -2145,7 +2145,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {COPY.engineNotice(engineWords)}{' '}
               {!setupOpen || canReviewEngine ? <>{engineState === 'origin-refused' ? engineStatus.label : engineStatus.sentence}{' '}</> : null}
               {COPY.engineSharing}
-            </> : isWishForOneSet(view.intent!.originalText) ? COPY.matchedInProject : COPY.engineUnavailableInBuild}</p>
+            </> : wayWithoutEngine(view.intent!.originalText) ?? COPY.engineUnavailableInBuild}</p>
             {canReviewEngine && !nothingToRun ? <>
               <p className="text-[11px] text-secondary">
                 {formattedEngineCost === null

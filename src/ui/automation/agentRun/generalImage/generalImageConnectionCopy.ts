@@ -48,6 +48,17 @@ export function engineMethodUnavailable(): string {
   return `Setting up your look needs an image engine whose planner is ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`;
 }
 
+/** Why a connected engine does not set up a look: it said it can't, or its check brought no answer. */
+export type EngineMethodRefusal = 'unavailable' | 'no-answer';
+
+export function engineMethodRefusalSentence(refusal: EngineMethodRefusal): string {
+  const sentences: Readonly<Record<EngineMethodRefusal, string>> = {
+    unavailable: engineMethodUnavailable(),
+    'no-answer': 'The image engine didn’t answer whether it can set up your look. Check again, or set it up on this device.',
+  };
+  return sentences[refusal];
+}
+
 export const ENGINE_CONNECTION_COPY = Object.freeze({
   idle: 'Image Engine',
   capacity: 'The engine has too many open connections. Restart it in Terminal.',

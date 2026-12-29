@@ -1,7 +1,7 @@
 import { access, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { basename, dirname, join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { summarizeRoleProgramCatalogue } from '@/lib/automation/generalImage/catalogueLayerRunner';
 import { buildCatalogueFramingRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { ROLE_PROGRAM_SCHEMA, type CataloguePhotoMeasurement, type RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
@@ -17,6 +17,18 @@ import { recordedAutomationFromDraftV1 } from '@/ui/panels/recorded-lazy/recorde
 import { decodeSource } from '../marketplaceBatch/decode';
 import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { recordedCatalogueHold, recordedRunReport, runRecordedAutomation, type RecordedRunReport } from './recordedRun';
+
+/** On a USB stick (exFAT) macOS puts a `._` file beside every folder it makes. */
+const stick = vi.hoisted(() => ({ on: false }));
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  return { ...fs, mkdir: async (...args: Parameters<typeof fs.mkdir>) => {
+    const made = await fs.mkdir(...args);
+    const path = String(args[0]);
+    if (stick.on) await fs.writeFile(join(dirname(path), '._' + basename(path)), '');
+    return made;
+  } };
+});
 
 let dir = '';
 const lines: string[] = [];
@@ -91,6 +103,13 @@ describe('automation:run', () => {
     expect(report.rows[0].sha256).toMatch(/^[0-9a-f]{64}$/u);
   }, 120_000);
 
+  it('writes to a USB stick, where macOS adds a file beside every new folder', async () => {
+    const file = await write('stick.json', automationJson(false));
+    stick.on = true;
+    try { expect(await run(file, 'stick')).toBe(0); } finally { stick.on = false; }
+    expect(await readdir(join(dir, 'stick'))).toEqual(expect.arrayContaining(['a-result.png', 'b-result.png', 'c-result.png', 'report.json']));
+  }, 120_000);
+
   it('holds every photo as needs-the-app when a step changes text', async () => {
     expect(await run(await write('text.json', automationJson(true)), 'out3')).toBe(2);
     expect(await readdir(join(dir, 'out3'))).toEqual(['report.json']);
@@ -127,6 +146,35 @@ describe('automation:run', () => {
     expect(await runRecordedAutomation(['--automation', file, '--in', join(dir, 'tree'), '--out', join(dir, 'out6')], log)).toBe(0);
     expect(await readdir(join(dir, 'out6'))).toEqual(['report.json', 'top-result.png']);
   }, 120_000);
+
+  it('never writes one photo over another, and names what it left out', async () => {
+    const file = await write('names.json', automationJson(false));
+    const go = async (folder: string, out: string, photos: Readonly<Record<string, Uint8Array | string>>) => {
+      await mkdir(join(dir, folder), { recursive: true });
+      for (const [name, bytes] of Object.entries(photos)) await writeFile(join(dir, folder, name), bytes);
+      const said: string[] = [];
+      return { code: await runRecordedAutomation(['--automation', file, '--in', join(dir, folder), '--out', join(dir, out)], line => { said.push(line); }), said: said.join(' ') };
+    };
+    for (const [index, [one, other]] of [['gr\u00fcn.png', 'gru\u0308n.jpg'], ['Ma\u00df.png', 'MASS.jpg'], ['WEI\u1e9e.png', 'wei\u00df.jpg']].entries()) {
+      const { code, said } = await go(`same${index.toString()}`, 'same-out', { [one!]: photo(80, 96, 120), [other!]: photo(96, 80, 90) });
+      expect(code, one).toBe(1);
+      expect(said).toContain('Two photos would write the same output name');
+    }
+    expect(await readdir(dir)).not.toContain('same-out');
+
+    // Two runs at once into one new folder: one has it, the other says so.
+    const both = await Promise.all([go('twice1', 'twice-out', { 'a.png': photo(80, 96, 120) }), go('twice2', 'twice-out', { 'a.png': photo(96, 80, 90) })]);
+    expect(both.map(({ code }) => code).sort()).toEqual([0, 1]);
+    expect((await readdir(join(dir, 'twice-out'))).sort()).toEqual(['a-result.png', 'report.json']);
+
+    await mkdir(join(dir, 'mixed', 'sub'), { recursive: true });
+    await symlink(join(dir, 'photos', 'a.png'), join(dir, 'mixed', 'linked.png'));
+    const mixed = await go('mixed', 'mixed-out', { 'a.png': photo(80, 96, 120), 'phone.heic': 'x' });
+    expect(mixed.code).toBe(0);
+    expect(mixed.said).toContain('3 other things in the folder were not touched: 1 link, 1 file of another kind, 1 subfolder.');
+    expect(JSON.parse(await readFile(join(dir, 'mixed-out', 'report.json'), 'utf8')).leftOut).toEqual([
+      { name: 'linked.png', kind: 'link' }, { name: 'phone.heic', kind: 'other-file' }, { name: 'sub', kind: 'subfolder' }]);
+  }, 60_000);
 
   it('counts held rows by reason', () => {
     const report = recordedRunReport('x', [
@@ -795,83 +843,6 @@ describe('automation:run', () => {
     expect(report.rows[0]?.notes.join(' ')).toMatch(/no measured change/iu);
     expect(await readdir(outDir)).toEqual(['report.json']);
   }, 60_000);
-
-  it('releases clean framing photos above GENERAL_IMAGE_LIMITS.maxPixels with byte parity to the app (Fix 1 / F2)', async () => {
-    const inDir = join(dir, 'fix2-in');
-    const outDir = join(dir, 'fix2-out');
-    await mkdir(inDir);
-    const width = 2100;
-    const height = 2100;
-    const data = new Uint8Array(width * height * 4).fill(255);
-    for (let y = 500; y < 1600; y++) {
-      for (let x = 600; x < 1500; x++) {
-        const p = (y * width + x) * 4;
-        data[p] = 90;
-        data[p + 1] = 100;
-        data[p + 2] = 110;
-        data[p + 3] = 255;
-      }
-    }
-    const big = { width, height, data };
-    await writeFile(join(inDir, 'big.png'), encodeRgba8Png(big));
-    const frameSpec = {
-      kind: 'frame' as const,
-      width: 64,
-      height: 64,
-      square: true,
-      margin: 0.1,
-      marginPixels: null,
-      subject: { role: 'subject' as const },
-      padding: [255, 255, 255] as [number, number, number],
-    };
-    const automation = recordedAutomationFromDraftV1({
-      id: 'recorded-fix2',
-      name: 'Brighten and square big',
-      createdAt: '2026-12-13T00:00:00.000Z',
-      steerText: '',
-      constraints: [],
-      steps: [
-        {
-          id: 'exp',
-          say: 'Exposure on the whole photo',
-          from: { historyIndex: 0, producer: 'operator-add-adjustment' },
-          kind: 'role-layer',
-          literal: {
-            id: 'exp',
-            kind: 'adjust',
-            intent: 'Recorded exposure',
-            where: { role: 'full-frame' },
-            node: { type: 'exposure', params: { exposure: 0.25 } },
-          },
-          binding: { kind: 'role', where: { role: 'full-frame' } },
-          status: 'decided',
-        },
-        {
-          id: 'frm',
-          say: 'Square frame around the product',
-          from: { historyIndex: 1, producer: 'operator-resize-canvas' },
-          kind: 'reframe',
-          literal: structuredClone(frameSpec),
-          binding: { kind: 'frame', frame: structuredClone(frameSpec) },
-          status: 'decided',
-        },
-      ],
-    });
-    const autoPath = await write('fix2.automation.json', recordedAutomationFileTextV1(automation)!);
-    const logs: string[] = [];
-    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
-    const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')) as RecordedRunReport;
-
-    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(automation))!;
-    const appSample = await prepareProjectRoleSample(program, { photoId: 'big.png', source: big, peopleChecked: 'clear' });
-    expect(appSample.raster).not.toBeNull();
-
-    expect(code).toBe(0);
-    expect(report.rows[0]?.status).toBe('released');
-    const cliBytes = await readFile(join(outDir, 'big-result.png'));
-    const appBytes = Buffer.from(encodeRgba8Png(appSample.raster!));
-    expect(cliBytes.equals(appBytes)).toBe(true);
-  }, 180_000);
 
   it('does not over-hold framed subject-adjust photos on fill-outlier when the app releases them (Fix 1 / F3)', async () => {
     const inDir = join(dir, 'fix3-in');

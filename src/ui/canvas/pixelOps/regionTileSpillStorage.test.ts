@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
   createRegionTileSpillId,
+  deleteRegionTileSpillRecord,
   readRegionTileSpillRecord,
   REGION_TILE_SPILL_SESSION_LOCK,
   regionTileSpillOwnerReadyForTests,
@@ -30,12 +31,7 @@ function memoryOpfs() {
     getDirectoryHandle: async () => directory,
     getFileHandle: async (name: string, options?: { create?: boolean }) => {
       if (!options?.create && !files.has(name)) throw new Error(`Missing ${name}`);
-      let pending = new Uint8Array(0);
       return {
-        createWritable: async () => ({
-          write: async (data: Uint8Array) => { pending = data.slice(); },
-          close: async () => { files.set(name, pending); },
-        }),
         getFile: async () => ({
           arrayBuffer: async () => files.get(name)!.slice().buffer,
         }) as unknown as File,
@@ -44,7 +40,8 @@ function memoryOpfs() {
     removeEntry: async (name: string) => { files.delete(name); },
     keys: async function* () { yield* [...files.keys()]; },
   };
-  return { files, storage: { getDirectory: async () => directory } };
+  const worker = stubFileWorker(files);
+  return { files, worker, storage: { getDirectory: async () => directory } };
 }
 
 function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
@@ -234,8 +231,83 @@ it.each(['refused', 'not yet granted'] as const)('a live window whose lock was %
   const storage = await import('./regionTileSpillStorage');
 
   const liveId = store.createRegionTileSpillId();
-  await expect(store.writeRegionTileSpillRecord(liveId, new Uint8Array([42, 43]))).resolves.toBe('opfs');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const written = store.writeRegionTileSpillRecord(liveId, new Uint8Array([42, 43]));
+  await vi.advanceTimersByTimeAsync(1_000);
+  vi.useRealTimers();
+  await expect(written).resolves.toBe('opfs');
   await storage.sweepOrphanedRegionTileSpills('o-sibling-win002', lm.locks);
   lm.grantAll();
   await expect(store.readRegionTileSpillRecord(liveId)).resolves.toEqual(new Uint8Array([42, 43]));
+});
+
+/** A worker over the files of `memoryOpfs`; `answer` decides what it does with the next request. */
+function stubFileWorker(files: Map<string, Uint8Array>) {
+  const worker: { answer: 'works' | 'stops' | 'disk full' | 'silent' } = { answer: 'works' };
+  vi.stubGlobal('Worker', class {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor() { if (worker.answer !== 'silent') queueMicrotask(() => this.onmessage?.({ data: { id: 0 } })); }
+    terminate() {}
+    postMessage({ id, name, bytes }: { id: number; name: string; bytes: Uint8Array | null }) {
+      const { answer } = worker;
+      queueMicrotask(() => {
+        if (answer === 'silent') return;
+        if (answer === 'stops') { this.onerror?.(); return; }
+        if (bytes && answer === 'disk full') { files.set(name, bytes.slice(0, 1)); this.onmessage?.({ data: { id, error: { name: 'QuotaExceededError', message: 'full' } } }); return; }
+        if (bytes) files.set(name, bytes.slice());
+        this.onmessage?.({ data: { id, ...(bytes ? {} : { bytes: files.get(name) }) } });
+      });
+    }
+  });
+  return worker;
+}
+
+it.each(['stops', 'silent'] as const)('a worker that answers “%s” sends new Undo pixels to IndexedDB, never through createWritable, and files written before stay readable', async (answer) => {
+  const opfs = memoryOpfs();
+  vi.stubGlobal('navigator', { storage: opfs.storage });
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  await expect(writeRegionTileSpillRecord('fast', new Uint8Array([1, 2, 3]))).resolves.toBe('opfs');
+
+  // Only a worker that has not started yet can fail to start.
+  if (answer === 'silent') resetRegionTileSpillStoreForTests();
+  opfs.worker.answer = answer;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const slow = writeRegionTileSpillRecord('slow', new Uint8Array([4, 5]));
+    if (answer === 'silent') {
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+      await vi.advanceTimersByTimeAsync(4_000);
+    }
+    await expect(slow).resolves.toBe('idb');
+  } finally { vi.useRealTimers(); }
+  expect(opfs.files.has('slow.bin')).toBe(false);
+  await expect(readRegionTileSpillRecord('slow')).resolves.toEqual(new Uint8Array([4, 5]));
+  await expect(readRegionTileSpillRecord('fast')).resolves.toEqual(new Uint8Array([1, 2, 3]));
+});
+
+it('a full disk in the worker leaves no half-written Undo file, says that the disk is full, and keeps the earlier records', async () => {
+  const opfs = memoryOpfs();
+  vi.stubGlobal('navigator', { storage: opfs.storage });
+  vi.stubGlobal('indexedDB', undefined);
+  await expect(writeRegionTileSpillRecord('early', new Uint8Array([7]))).resolves.toBe('opfs');
+  opfs.worker.answer = 'disk full';
+  await expect(writeRegionTileSpillRecord('big', new Uint8Array([1, 2, 3]))).resolves.toBe('quota');
+  expect([...opfs.files.keys()]).toEqual(['early.bin']);
+  await expect(readRegionTileSpillRecord('early')).resolves.toEqual(new Uint8Array([7]));
+});
+
+it('the first file of a visit has an owner, so a later visit clears it after a crash', async () => {
+  const opfs = memoryOpfs();
+  const lm = controllableLocks();
+  vi.stubGlobal('navigator', { storage: opfs.storage, locks: lm.locks });
+  vi.stubGlobal('indexedDB', undefined);
+  const id = createRegionTileSpillId();
+  const written = writeRegionTileSpillRecord(id, new Uint8Array([5]));
+  lm.grantAll();
+  await expect(written).resolves.toBe('opfs');
+  expect([...opfs.files.keys()]).toEqual([expect.stringMatching(/^spill-o-[0-9a-z]+-[0-9a-z]+-[0-9a-z]+\.bin$/)]);
+  await expect(readRegionTileSpillRecord(id)).resolves.toEqual(new Uint8Array([5]));
+  await deleteRegionTileSpillRecord(id);
+  expect(opfs.files.size).toBe(0);
 });

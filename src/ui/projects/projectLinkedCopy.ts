@@ -44,15 +44,15 @@ export const PROJECT_LINKED_COPY = {
   conflictRecoveryUnavailable: 'Your edit is still in its editor tab.',
   /** Said beside Reload Latest and Save as New Version: a refused save loses nothing. */
   conflictEditsOpen: 'Your edits are still open in this tab. Nothing was saved over the other change.',
+  /** The same place when the tab holds nothing the project lacks: opened and only looked at, or saved before the other change. */
+  conflictNothingUnsaved: 'You have no unsaved changes in this tab.',
   reviewSaveConflict: 'Review Save Conflict',
   reloadLatest: 'Reload Latest', saveAsNewVersion: 'Save as New Version',
   reloadFailed: 'The latest photo could not be opened. Your editor tab is still available.',
   reloadMissing: 'The linked file is gone from its folder. Your editor tab is still available.',
   reloadNoAccess: `${APP_SHORT_NAME} no longer has access to the linked folder. Your editor tab is still available.`,
   changed: 'The photo or project changed. Review it and try again.', full: 'This photo has no free version slots. Existing versions were kept.',
-  exportTitle: 'Export edited versions or originals?', exportEdited: 'Export Edited Versions', exportOriginals: 'Export Originals',
   exportReadDenied: 'Permission to read the linked original was denied.',
-  exportMeaning: 'Edited versions use the current editor appearance, including edits not yet saved to the project. Originals use the linked files where available.',
   cancel: 'Cancel', close: 'Close',
 };
 
@@ -76,6 +76,7 @@ export function projectLinkedFailureMessage(error: unknown, fallback = PROJECT_L
   if (isUnreadableProjectRefusal(error)) return PROJECT_LINKED_COPY.unreadableProject;
   // Matched by name, so that this copy never loads the engine.
   if (error instanceof Error && error.name === 'AdjustmentAreaRefusedError') return PROJECT_LINKED_COPY.pictureRefused;
+  // Its own words say what is short; for a photo that is too large they name a button only the project panel has.
   if (error instanceof Error && error.name === 'ProjectSnapshotCapacityError') {
     return error.cause instanceof Error && error.cause.name === 'PhotoLeftAloneError' ? PROJECT_LINKED_COPY.tooLargeWithLayers : error.message;
   }

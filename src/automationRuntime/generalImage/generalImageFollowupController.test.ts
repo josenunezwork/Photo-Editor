@@ -13,7 +13,8 @@ import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHol
  */
 const createControllerWithWholePhotoYes: typeof createGeneralImageTaskController = (...args) => withSimulatedWholePhotoHoldYes(createGeneralImageTaskController(...args));
 import { createGeneralImageFollowupController, generalImageFollowups, pinGeneralImageFollowupWorker } from './generalImageFollowupController';
-import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/generalImageLimits';
+import { FOLLOWUP_LIMIT_COPY, GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 
 function fixture(width = 2, composite = false) {
   const sourceBytes = new Uint8Array(width * 4);
@@ -378,7 +379,22 @@ describe('ephemeral engine follow-up chain', () => {
     const calls = vi.mocked(worker.propose).mock.calls.length;
     await session.send('smaller');
     expect(worker.propose).toHaveBeenCalledTimes(calls);
-    expect(session.snapshot().notice).toBe(COPY.limit);
+    expect(session.snapshot().notice).toBe(FOLLOWUP_LIMIT_COPY.spending);
+  });
+  it('says the passes are used up, not the money, and a new request takes passes again', async () => {
+    const { controller, session, input, worker } = fixture();
+    await controller.start(input);
+    for (let pass = 1; pass < GENERAL_IMAGE_LIMITS.maxAssignmentTasks; pass += 1) await session.send(pass % 2 ? 'smaller' : 'larger');
+    expect(session.snapshot().notice).not.toBe(FOLLOWUP_LIMIT_COPY.passes);
+    const calls = vi.mocked(worker.propose).mock.calls.length;
+    await session.send('smaller');
+    expect(worker.propose).toHaveBeenCalledTimes(calls);
+    expect(session.snapshot()).toMatchObject({ notice: FOLLOWUP_LIMIT_COPY.passes, failureCause: 'limit' });
+    await controller.keep('human');
+    await controller.start(input);
+    await session.send('smaller');
+    expect(session.snapshot().notice).toBeNull();
+    expect(session.snapshot().count).toBe(2);
   });
   it('continues after Keep from its pixels with a fresh binding without spending for local strength', async () => {
     const { controller, session, input, worker, canvas } = fixture();

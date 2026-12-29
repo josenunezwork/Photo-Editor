@@ -5,7 +5,7 @@ import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { isFeatheredCoverage, SOFT_RIM_MAX_REACH, softRim } from '@/lib/fill/softRim';
-import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
+import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';

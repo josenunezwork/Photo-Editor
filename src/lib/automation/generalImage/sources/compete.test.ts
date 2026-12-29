@@ -426,6 +426,40 @@ function grainCompetitionFixture() {
 }
 
 describe('per-layer on-device candidate competition (sources/compete)', () => {
+  it('keeps the grain under specks at full size when a larger mark beside them takes another fill', async () => {
+    const native = { width: 480, height: 360, data: new Uint8Array(480 * 360 * 4) };
+    // One-pixel grain: gone at working size, so only a heal on native pixels can bring it back.
+    for (let y = 0; y < 360; y++) for (let x = 0; x < 480; x++) {
+      const v = 140 + ((x + y) % 2 ? 14 : -14);
+      native.data.set([v, v, v, 255], (y * 480 + x) * 4);
+    }
+    const marked = new Uint8Array(240 * 180);
+    const mark = (x0: number, y0: number, w: number, h: number) => {
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+        marked[y * 240 + x] = 255;
+        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) native.data.set([20, 20, 20, 255], ((2 * y + dy) * 480 + 2 * x + dx) * 4);
+      }
+    };
+    mark(30, 30, 6, 6); mark(60, 120, 6, 6); mark(120, 60, 90, 40);
+    const base = { width: 240, height: 180, data: new Uint8Array(240 * 180 * 4) };
+    for (let i = 0; i < marked.length; i++) { const v = marked[i] ? 20 : 140; base.data.set([v, v, v, 255], i * 4); }
+    const roi = { x: 0, y: 0, width: 240, height: 180 };
+    const layer = { id: 'crumbs', kind: 'patch', where: { part: 'crumbs' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const result = await runLayerCompetition({
+      layer, intent: 'Remove the crumbs.', baseRaster: base, sharePreviews: false,
+      matte: { roi, alpha: marked, band: computeRing(marked, 240, 180, 6), reliable: true },
+      proposals: proposeLayerCandidates(layer), runSource: (source, crop, alpha, ring) => runSourceWithContext(source, crop, alpha, ring, {}),
+    });
+    const healed = result!.candidates.find(({ proposal }) => proposal.id === 'crumbs:component-local')!;
+    const kept = applyRetainedMaskedPatch(native, {
+      sourceSize: base, roi, patch: healed.crop, mask: healed.alpha, detail: 'none', featherPx: 0, nativeReplay: healed.nativeReplay,
+    });
+    const grain = (x: number, y: number) => Math.abs(kept.data[(y * 480 + x) * 4]! - kept.data[(y * 480 + x + 1) * 4]!);
+    expect(grain(65, 65)).toBeGreaterThan(15);
+    expect(grain(125, 245)).toBeGreaterThan(15);
+    expect(Math.abs(kept.data[(160 * 480 + 330) * 4]! - 140)).toBeLessThan(6);
+  });
+
   it.each(['donor', 'lama'] as const)('keeps %s ahead when synthetic grain alone raises the fill score', async method => {
     const { base, matte, flat, reconstructed } = grainCompetitionFixture();
     const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },

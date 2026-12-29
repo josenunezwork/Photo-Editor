@@ -51,6 +51,7 @@ let unavailable: Promise<BatchResult>;
 let disappearing: Promise<BatchResult>;
 let texture: Promise<BatchResult>;
 let walmart: Promise<BatchResult>;
+let oldShadow: Promise<BatchResult>;
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'mkt-batch-'));
@@ -69,12 +70,25 @@ beforeAll(async () => {
   const jpegPromise = q(['--in', inDir, '--out', join(root, 'jpeg'), '--profile', 'amazon-main,ebay', '--format', 'jpeg', '--sam', 'none', '--concurrency', '3']);
   again = q(['--in', inDir, '--out', join(root, 'png-again'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1']);
   walmart = q(['--in', inDir, '--out', join(root, 'walmart'), '--profile', 'walmart', '--walmart-min', '2200', '--shadow', 'contact-soft', '--sam', 'none', '--limit', '1']);
+  oldShadow = (async () => {
+    const dir = join(root, 'old-shadow-in'), side = 960, data = Buffer.alloc(side * side * 4);
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+      const inside = x >= 300 && x < 660 && y >= 260 && y < 700;
+      const shade = Math.max(0, Math.min(1, (1 - Math.hypot((x - 480) / 220, (y - 700) / 35)) * 220 / 40)) * 45;
+      data.set(inside ? Math.abs(y - 400) < 40 ? [150, 110, 80, 255] : [205, 195, 180, 255] : [242 - shade, 242 - shade, 239 - shade, 255], (y * side + x) * 4);
+    }
+    await mkdir(dir);
+    await writeFile(join(dir, 'box.jpg'), jpeg.encode({ width: side, height: side, data }, 95).data);
+    return q(['--in', dir, '--out', join(root, 'old-shadow'), '--profile', 'amazon-main', '--sam', 'none', '--shadow', 'contact-soft']);
+  })();
   unavailable = q(['--in', inDir, '--out', join(root, 'unavailable-model'), '--profile', 'shopify', '--limit', '1', '--sam', 'sam31', '--sam31-python', join(root, 'missing-python'), '--sam31-checkpoint', join(root, 'missing-model'), '--sam31-code-root', join(root, 'missing-code')]);
   codec = (async () => {
     const dir = join(root, 'codec-input'), out = join(root, 'codec-output');
     await mkdir(dir);
     await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'a.jpg'));
     await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'b.webp'));
+    await writeFile(join(dir, 'phone.HEIC'), 'not read');
+    await mkdir(join(dir, 'more'));
     const args = ['--in', dir, '--out', out, '--profile', 'shopify'];
     const original = await q(args);
     const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8')) as { rows: unknown[] };
@@ -241,6 +255,15 @@ describe('marketplace batch over generated images (--sam none)', () => {
     expect(second.equals(first)).toBe(true);
   });
 
+  it('names what it did not take from the folder, in its answer, its record and its list for a person', async () => {
+    const { triage, original, resumed, out } = await codec;
+    const phone = { path: 'phone.HEIC', why: 'unsupported-format' }, more = { path: 'more', why: 'subfolder-not-read' };
+    expect(original.leftOut).toEqual([{ path: 'b.webp', why: 'unsupported-format' }, more, phone]);
+    expect(resumed.leftOut).toEqual([more, phone]);
+    expect(JSON.parse(await readFile(join(out, 'run-v1', 'run.json'), 'utf8'))).toMatchObject({ inputs: { photos: 2 }, leftOut: [more, phone] });
+    expect(triage.rows).toEqual(expect.arrayContaining([expect.objectContaining({ photo: 'phone.HEIC', status: 'abstained' })]));
+  });
+
   it('reports the default WebP exclusion and reuses finished candidates when admission is requested', async () => {
     const { triage, original, resumed, out, first, inode } = await codec;
     expect(original.report.images.map(image => image.stem)).toEqual(['a']);
@@ -401,6 +424,14 @@ describe('marketplace batch subject evidence', () => {
     }
     // An alpha input's frame is not a photograph edge: border contact is not applicable.
     for (const output of png.report.images.find(image => image.stem === 'c-alpha')!.outputs) expect(output.metrics.source!.borderContact).toBeNull();
+  });
+});
+
+describe('marketplace batch damage under a drawn shadow', () => {
+  it('holds a cut-out that kept a torn piece of the old shadow, also when the new shadow lies over it', async () => {
+    const image = (await oldShadow).report.images[0]!;
+    expect(image).toMatchObject({ verdict: 'held', damage: [expect.objectContaining({ kind: 'backdrop-left' })] });
+    expect(image.outputs[0]!.path).toBe(join('held', 'amazon-main', 'box.png'));
   });
 });
 

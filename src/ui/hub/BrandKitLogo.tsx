@@ -44,7 +44,7 @@ export function useLogoUrl(draft: LogoDraft, store: BrandKitLogoStore): { readon
 
 /** The logo on its ground, whole, whatever its shape. Named by the row or field around it. */
 export function LogoPicture({ url, ground, className }: { readonly url: string | null; readonly ground: LogoGround; readonly className: string }) {
-  return <span aria-hidden="true" className={clsx('grid min-h-0 min-w-0 place-items-center overflow-hidden', GROUND[ground], className)}>
+  return <span aria-hidden="true" className={clsx('grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden', GROUND[ground], className)}>
     {url ? <img alt="" className="block max-h-full max-w-full object-contain" draggable={false} src={url} /> : null}
   </span>;
 }

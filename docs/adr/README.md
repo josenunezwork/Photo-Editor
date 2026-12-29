@@ -496,3 +496,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2178 | [Command-Z in a project and on the Projects screen takes back the last thing done, or says why not](2178-command-z-in-a-project-and-on-the-projects-screen-takes-back.md) |
 | 2179 | [Draft ADR: A Photoshop file never opens with other colors than its own finished picture](2179-draft-adr-a-photoshop-file-never-opens-with-other-colors.md) |
 | 2180 | [A linked file must be the one its photo was added from](2180-a-linked-file-must-be-the-one-its-photo-was-added-from.md) |
+| 2181 | [A project photo's picture is what its stored layers show, and Keep checks against that](2181-a-project-photo-s-picture-is-what-its-stored-layers-show-and.md) |
+| 2182 | [One Watch Folder record per project](2182-one-watch-folder-record-per-project.md) |

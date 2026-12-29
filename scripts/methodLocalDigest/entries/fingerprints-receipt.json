@@ -1,25 +1,14 @@
 {
-  "base": "d9c61a8a1814a02286dd54880140392d2b5a788f3aba0b1e452182129e721153",
-  "result": "b7590add35cec59bf9bae346b26f7dd29e095e2ffc60ebab3d1ce6b74e937344",
+  "base": "0e8bc7bc0d4be221bb57e63da0daf71c078c146ba1c606d30a588b309fc19fb7",
+  "result": "53bce5aaa41725cfc13bb3e610210f2acffabb9b322a5af150633a09853371dc",
   "declarations": [
     {
-      "lane": "mb-u5-samemend",
+      "lane": "mb-u5-askpairs",
       "files": [
-        "src/lib/library/projectPhotoPrep.worker.ts"
+        "src/lib/automation/agent/creativePartner/colorTreatments.ts"
       ],
       "kind": "equivalent",
-      "reason": "A linked file already opened by the worker goes straight to readProjectMethodPixels, as a folder file did before: the same call readProjectMethodSource makes for it, with the same File and the same limit. A file with other bytes is again answered as changed by the worker's own hash check, before anything is measured. The recorded answers of projectPhotoPrep.worker.test.ts come out byte for byte as on main."
-    },
-    {
-      "lane": "mb-u5-samephoto",
-      "files": [
-        "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
-        "src/lib/library/projectPhotoBrandRaster.ts",
-        "src/lib/library/projectPhotoPrepStore.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Only the option that says whose file a linked file must be was added to the reads. projectMethodSourceReader now refuses a file whose bytes are not the ones the photo was added from, before any pixel is read; the other three pass the value that changes nothing. An unchanged file gives the same File, so every measurement, mask and saved Look comes out as before."
+      "reason": "Two functions added that read words: one names a look together with the steps beside it, one puts black and white before warmer in a list of wishes. No code that reads, writes or renders a saved Look changed."
     }
   ]
 }

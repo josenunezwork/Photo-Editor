@@ -11,7 +11,8 @@ import { SANDBOX_COPY } from '@/ui/dialogs/accounts/sandboxCopy';
 import { generalImageConnection, generalImageSessionAddress, type EngineConnection } from './generalImageConnection';
 import {
   ENGINE_CONNECTION_COPY, ENGINE_RECHECK_AFTER_COPY_MS, ENGINE_RECHECK_DEBOUNCE_MS, ENGINE_RECHECK_PHASES,
-  engineConnectionState, engineHostMismatch, engineImageServiceOff, engineNewerModelSentence, engineProviderStateSentence,
+  engineConnectionState, engineHostMismatch, engineImageServiceOff, engineMethodRefusalSentence, engineNewerModelSentence, engineProviderStateSentence,
+  type EngineMethodRefusal,
 } from './generalImageConnectionCopy';
 import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine, type DesktopEngineView } from './desktopEngineStart';
 import { EngineSignal } from './EngineSignal';
@@ -42,7 +43,7 @@ export interface EngineDoorBodyProps {
   readonly onDone?: () => void;
   /** An icon close in the headline row (an inline door the person can put away). */
   readonly onDismiss?: () => void;
-  readonly methodStatus?: 'checking' | 'unavailable';
+  readonly methodStatus?: 'checking' | EngineMethodRefusal;
   readonly onUseOnDevice?: () => void;
   /** The transport phase a caller already holds (a reconnect block); the connection store's phase otherwise. */
   readonly phase?: EngineConnection['phase'];
@@ -89,6 +90,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
+  const methodRefusal = methodStatus === 'checking' ? undefined : methodStatus;
   const phase = checking || methodStatus === 'checking' ? 'checking' : engineConnectionState(state, working || state.working === true);
   const accounts = desktop && canOpenAccounts();
   const view = engineDoorView({
@@ -110,8 +112,8 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     needsReconnect: reconnect !== undefined || state.needsReconnect === true,
     reconnecting: reconnect?.reconnecting ?? defaultReconnecting,
     checkingSentence: methodStatus === 'checking' && !checking && stored.phase === 'connected' ? ENGINE_CONNECTION_COPY.methodChecking : undefined,
-    methodUnavailable: methodStatus === 'unavailable',
-    methodUnavailableSentence: methodStatus === 'unavailable' ? ENGINE_CONNECTION_COPY.methodUnavailable : undefined,
+    methodRefusal,
+    methodRefusalSentence: methodRefusal && engineMethodRefusalSentence(methodRefusal),
     useOnDevice: onUseOnDevice !== undefined,
     imagesOn: !engineImageServiceOff(state) && (state.worker?.imageService ?? null) !== null,
     paidImagesTurnedOff,
@@ -175,7 +177,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
         const latest = generalImageConnection.get();
         if (latest.phase === 'connected') {
           onConnectedRef.current?.();
-          if (mode === 'paired' && onDoneRef.current && methodStatus !== 'unavailable' && latest.needsReconnect !== true) {
+          if (mode === 'paired' && onDoneRef.current && !methodRefusal && latest.needsReconnect !== true) {
             const ready = engineConnectionState(latest, working || latest.working === true);
             if (ready === 'connected' || ready === 'working' || ready === 'replay') setArrived(true);
           }

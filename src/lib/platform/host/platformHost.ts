@@ -159,6 +159,8 @@ export interface PlatformAiSection {
 /** The system Photos picker; a person's click only. */
 export interface PlatformPhotosSection {
   readonly pick: Call<'photos.pick'>;
+  /** The rest of the last pick, while its reply says `waiting`. */
+  readonly next: Call<'photos.next'>;
 }
 
 /** Opening the app at login; `set` answers a person's click only. */

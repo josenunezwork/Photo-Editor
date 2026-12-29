@@ -26,7 +26,7 @@ export function graphicsMemoryAdvice(then: string): string {
   return `Close other ${others ? 'photos' : 'apps or browser tabs'}, then ${then}.`;
 }
 
-function graphicsMemorySentence(during: RefusedStep): string {
+export function graphicsMemorySentence(during: RefusedStep): string {
   return `${LEAD}${REFUSED[during]}. ${graphicsMemoryAdvice('try again')}`;
 }
 

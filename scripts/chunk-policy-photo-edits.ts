@@ -474,6 +474,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/PhotoSheetParts.tsx',
     'src/ui/dialogs/photoPress.ts',
   ],
+  // The fill itself, where it runs on the page: a healing stroke's surface, and the specks Ask cleans.
+  'menu-rare-fill-texture': ['src/lib/fill/textureFill.ts', 'src/lib/fill/textureFillWasm.ts'],
   // Fills small marks from what is round them: for Find Specks and Touch Up Portrait.
   'menu-rare-fill-specks': [
     'src/lib/specks/speckPatches.ts',
@@ -609,6 +611,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-contact-shadow': ['src/lib/layer/contactShadow.ts'],
   // The separate pieces of a mask: contact shadows, cutouts and the checks of a project ask for them.
   // With them two leaves that Ask, the hand and the filters read too.
+  // Read only after a photo could not be opened.
+  'menu-rare-jpeg-without-end': ['src/lib/image/jpegWithoutEnd.ts'],
   'menu-rare-mask-pieces': ['src/lib/hand/touched.ts', 'src/lib/photoBlurShape.ts', 'src/lib/pixelOps/connectedComponents.ts'],
   // Checks whether an opened OpenRaster file matches its saved finished picture.
   'menu-rare-openraster-check': [

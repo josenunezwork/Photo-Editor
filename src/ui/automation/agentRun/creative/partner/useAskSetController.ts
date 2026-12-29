@@ -57,6 +57,7 @@ export function useAskSetController(options: {
   readonly actions: CanvasActions | null;
   readonly onReply?: AskSetReplyHandler;
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
+  readonly noEngine?: boolean;
 }) {
   const {
     actionsRef,
@@ -964,6 +965,7 @@ export function useAskSetController(options: {
     engineRepliesRunning,
     hasSample: sample !== null,
     hasPendingReference: pendingReferenceRef.current !== null,
+    noEngine: options.noEngine,
     tiles,
   });
 

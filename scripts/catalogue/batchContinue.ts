@@ -117,9 +117,11 @@ export async function withContinuedBatch<T, R>(
     };
     try {
       await live.open(root);
-      const result = await work(journal, run);
+      // Before the work, never after it: what this run answers with stays, also when its photo leaves the folder meanwhile, and
+      // a renamed photo finds its name free ("Blue_Mug.png" and "blue_mug.png" are one file on a Mac's disk).
       const withdrawn = await withdrawRemovedPhotos(root, binding.input, journal);
       if (withdrawn) log(`Pictures whose photo is no longer in the photo folder: ${withdrawn}, moved to ${REPLACED}/ in --out.`);
+      const result = await work(journal, run);
       await live.end();
       await report(true);
       return result;

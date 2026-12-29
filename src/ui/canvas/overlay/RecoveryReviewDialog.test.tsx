@@ -69,6 +69,21 @@ describe('RecoveryReviewDialog', () => {
     expect(handlers.onReviewDeletion).not.toHaveBeenCalled();
   });
 
+  it('offers no Restore for copies that cannot be brought back here, and still offers their Delete', () => {
+    const held: RecoveryReviewRow = { ...row('held'), limit: 'A newer version saved it.', cannotRestore: true };
+    const { handlers, footerButtons } = renderReview([held]);
+    const [del, , restore] = footerButtons();
+    expect((restore as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(del!);
+    expect(handlers.onReviewAllDeletion).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    const mixed = renderReview([{ ...held, selected: true }, row('whole')]);
+    fireEvent.click(mixed.footerButtons()[2]!);
+    expect(mixed.handlers.onRestoreSelected).not.toHaveBeenCalled();
+    expect(mixed.handlers.onRestore).not.toHaveBeenCalled();
+  });
+
   it('does not restore under a late click on Delete, nor delete under a late click on Restore', () => {
     vi.useFakeTimers();
     try {

@@ -18,7 +18,7 @@ import {
   readSavedHotFolder,
   saveHotFolder,
 } from './hotFolderRun';
-import { parseHotFolderLedger } from './hotFolderLedger';
+import { hotFolderOwnLedgerFile, parseHotFolderLedger } from './hotFolderLedger';
 import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
@@ -33,7 +33,7 @@ const isIngestable = (name: string) => /\.(jpe?g|png)$/iu.test(name);
 class FakeFolder {
   files = new Map<string, { bytes: Uint8Array; modified: number }>();
   dirs = new Set<string>([OUT]);
-  listener: ((change: { grantId: string; paths: readonly string[] }) => void) | null = null;
+  listeners = new Set<(change: { grantId: string; paths: readonly string[] }) => void>();
   gone = false;
   extraEntries = 0;
   reads: string[] = [];
@@ -41,7 +41,7 @@ class FakeFolder {
   watching = false;
 
   put(path: string, text: string, modified = 1) { this.files.set(path, { bytes: new TextEncoder().encode(text), modified }); }
-  emit(paths: string[]) { this.listener?.({ grantId: GRANT, paths }); }
+  emit(paths: string[]) { for (const listener of this.listeners) listener({ grantId: GRANT, paths }); }
 
   section: HotFolderDeps['folders'] = {
     entries: async ({ maxFiles, exclude }) => {
@@ -69,7 +69,7 @@ class FakeFolder {
     },
     read: async ({ path }) => {
       if (this.gone) return fail('gone');
-      if (path !== LEDGER) this.reads.push(path);
+      if (!path.startsWith(LEDGER.replace('.json', ''))) this.reads.push(path);
       const file = this.files.get(path);
       return file ? ok(file.bytes) : fail('not-found');
     },
@@ -86,7 +86,7 @@ class FakeFolder {
     },
     watch: async () => { this.watching = true; return ok(null); },
     unwatch: async () => { this.watching = false; return ok(null); },
-    onChanged: (listener) => { this.listener = listener; return () => { this.listener = null; }; },
+    onChanged: (listener) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; },
   };
 }
 
@@ -101,6 +101,9 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
     isIngestable,
     projectDeleted: () => false,
     isOriginal: async () => false,
+    projectCreatedAt: 1,
+    earlierHeads: () => [],
+    newVersionAt: () => null,
     addPhoto: async (file) => {
       if (opts.add) return opts.add(file);
       added.push(file.name);
@@ -368,6 +371,225 @@ describe('hot folder', () => {
     expect(new TextDecoder().decode(next.folder.files.get(`${OUT}/a (2).png`)!.bytes)).toBe('another result');
   });
 
+  it('counts a kept result it could not save until it is saved', async () => {
+    const h = harness();
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    const write = h.deps.folders.write;
+    let full = true;
+    vi.spyOn(h.deps.folders, 'write').mockImplementation(async request => (full && request.path.endsWith('.png') ? { ok: false, code: 'failed' } : write(request)));
+    h.heads.set('doc1', 'kept');
+    for (let tries = 0; tries < 2; tries += 1) {
+      await h.hot.collectKept();
+      expect(h.hot.status()).toMatchObject({ kind: 'watching', queued: 1, unsaved: 1 });
+    }
+    full = false;
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ queued: 0, done: 1 });
+    expect(h.hot.status()).not.toHaveProperty('unsaved');
+    expect([...h.folder.files.keys()].filter(path => path.endsWith('.png'))).toEqual([`${OUT}/a.png`]);
+  });
+
+  describe('two projects on one folder', () => {
+    /** A project keeps its photos while the app is closed; `open` is the app started again. */
+    function project(folder: FakeFolder, projectId: string) {
+      const heads = new Map<string, string>();
+      const runs: string[][] = [];
+      return { heads, runs, open: async () => {
+        const timers: (() => void)[] = [];
+        const hot = createHotFolder({ ...CONFIG, projectId }, { ...harness(folder).deps,
+          addPhoto: async () => { const documentId = `${projectId}-${heads.size + 1}`; heads.set(documentId, 'h0'); return { kind: 'added', documentId, head: 'h0' }; },
+          runLook: async (ids) => { runs.push([...ids]); return 'started'; },
+          photoHead: id => heads.get(id) ?? null,
+          // The same photo with the same look: both projects make the same bytes.
+          exportPhoto: async id => new File([heads.get(id)!], 'out.png'),
+          schedule: (run) => { timers.push(run); return () => { timers.splice(0); }; },
+        });
+        await hot.start();
+        const tick = async () => { for (const run of timers.splice(0)) run(); await hot.idle(); };
+        await tick();
+        return { hot, tick };
+      } };
+    }
+
+    it('gives the next project all photos and leaves the first one\'s record alone, also one from before records had a name', async () => {
+      for (const version of [2, 1]) {
+        const folder = new FakeFolder();
+        folder.put('a.jpg', 'aaa');
+        const one = project(folder, 'p1');
+        await (await one.open()).hot.pause();
+        if (version === 1) folder.put(LEDGER, JSON.stringify({ version, entries: ledgerOf(folder).entries }));
+        const before = folder.files.get(LEDGER)!.bytes;
+        const two = project(folder, 'p2');
+        const opened = await two.open();
+        expect(opened.hot.status()).toMatchObject({ kind: 'watching', queued: 1, removed: 0 });
+        expect(folder.files.get(LEDGER)!.bytes).toEqual(before);
+        await opened.hot.pause();
+        const again = await one.open();
+        expect(again.hot.status()).toMatchObject({ queued: 1, removed: 0 });
+        expect([one.heads.size, one.runs.length, two.heads.size, two.runs.length]).toEqual([1, 1, 1, 1]);
+      }
+    });
+
+    it('keeps both records when both watch at once, so a restart adds, runs and writes nothing twice', async () => {
+      const folder = new FakeFolder();
+      const one = project(folder, 'p1');
+      const two = project(folder, 'p2');
+      const first = [await one.open(), await two.open()];
+      folder.put('a.jpg', 'aaa');
+      folder.emit(['a.jpg']);
+      for (let passes = 0; passes < 2; passes += 1) for (const { tick } of first) await tick();
+      for (const [index, { heads }] of [one, two].entries()) {
+        for (const id of heads.keys()) heads.set(id, 'kept');
+        await first[index]!.hot.collectKept();
+        await first[index]!.hot.pause();
+      }
+      const written = folder.writes.filter(write => write.path.endsWith('.png')).length;
+      const reopened = [await one.open(), await two.open()] as const;
+      for (const next of reopened) {
+        await next.hot.collectKept();
+        expect(next.hot.status()).toMatchObject({ done: 1, queued: 0, removed: 0 });
+      }
+      expect([one.heads.size, one.runs.length, two.heads.size, two.runs.length]).toEqual([1, 1, 1, 1]);
+      expect(folder.writes.filter(write => write.path.endsWith('.png'))).toHaveLength(written);
+      const texts = () => ['a.png', 'a (2).png'].map(name => new TextDecoder().decode(folder.files.get(`${OUT}/${name}`)?.bytes));
+      expect(texts()).toEqual(['kept', 'kept']);
+      // Each has a file of its own: one project's next Keep leaves the other's result as it is.
+      one.heads.set('p1-1', 'kept again');
+      await reopened[0].hot.collectKept();
+      expect(texts()).toEqual(['kept again', 'kept']);
+      expect([...folder.files.keys()].filter(path => path.endsWith('.png'))).toHaveLength(2);
+    });
+
+    /** Both projects have the same photos with the same look, kept and not saved yet. */
+    async function bothKept(count: number) {
+      const folder = new FakeFolder();
+      const both = [project(folder, 'p1'), project(folder, 'p2')] as const;
+      const opened = [await both[0].open(), await both[1].open()] as const;
+      const names = Array.from({ length: count }, (_, n) => `${n}.jpg`);
+      names.forEach((name) => { folder.put(name, name); });
+      folder.emit(names);
+      for (let passes = 0; passes < 3; passes += 1) for (const { tick } of opened) await tick();
+      for (const { heads } of both) for (const id of heads.keys()) heads.set(id, 'kept');
+      return { folder, both, opened, results: () => [...folder.files].flatMap(([path, { bytes }]) => (path.endsWith('.png') ? [new TextDecoder().decode(bytes)] : [])) };
+    }
+
+    it('gives each its own file when both save at the same moment, as after a full disk', async () => {
+      const { folder, both, opened, results } = await bothKept(8);
+      // The slower record leaves the moment between a result and its record open, as a real disk does.
+      const write = folder.section.write;
+      vi.spyOn(folder.section, 'write').mockImplementation(async (request) => {
+        if (request.path.endsWith('.json')) for (let n = 0; n < 30; n += 1) await new Promise((next) => { setImmediate(next); });
+        return write(request);
+      });
+      await Promise.all(opened.map(({ hot }) => hot.collectKept()));
+      expect(results()).toHaveLength(16);
+      for (const id of both[0].heads.keys()) both[0].heads.set(id, 'kept again');
+      await opened[0].hot.collectKept();
+      expect(results().filter(text => text === 'kept')).toHaveLength(8);
+    });
+
+    it('gives each its own file when the disk had room for the first one\'s result and not for its record', async () => {
+      const { folder, both, opened, results } = await bothKept(1);
+      const write = folder.section.write;
+      const full = vi.spyOn(folder.section, 'write').mockImplementation(async request => (request.path.endsWith('.json') ? fail('failed') : write(request)));
+      await opened[0].hot.collectKept();
+      expect(opened[0].hot.status()).toMatchObject({ kind: 'paused' });
+      full.mockRestore();
+      await opened[1].hot.collectKept();
+      expect(results()).toEqual(['kept', 'kept']);
+      both[0].heads.set('p1-1', 'kept again');
+      await opened[0].hot.start();
+      await opened[0].hot.collectKept();
+      expect(results().sort()).toEqual(['kept', 'kept again']);
+    });
+  });
+
+  describe('a photo kept again after its file was written', () => {
+    const versions: string[] = [];
+    const exported = (heads: Map<string, string | null>): Partial<HotFolderDeps> => ({
+      exportPhoto: async id => new File([`${heads.get(id)}`], 'out.png'),
+      earlierHeads: () => versions,
+    });
+    async function keptOnce() {
+      versions.splice(0, Infinity, 'h0');
+      const heads = new Map<string, string | null>();
+      const h = harness(undefined, { extra: { ...exported(heads), photoHead: id => heads.get(id) ?? null, addPhoto: async () => { heads.set('doc1', 'h0'); return { kind: 'added', documentId: 'doc1', head: 'h0' }; } } });
+      h.folder.put('a.jpg', 'aaa');
+      await h.hot.start();
+      await h.tick();
+      heads.set('doc1', 'first');
+      await h.hot.collectKept();
+      return { ...h, heads };
+    }
+    const saved = (folder: FakeFolder, name = 'a.png') => { const file = folder.files.get(`${OUT}/${name}`); return file && new TextDecoder().decode(file.bytes); };
+
+    it('writes the new version over its own file; Undo writes nothing, also after a restart', async () => {
+      const h = await keptOnce();
+      versions.push('first', 'never seen');
+      h.heads.set('doc1', 'second');
+      await h.hot.collectKept();
+      expect(saved(h.folder)).toBe('second');
+      const next = harness(h.folder, { extra: { ...exported(h.heads), photoHead: id => h.heads.get(id) ?? null } });
+      await h.hot.pause();
+      for (const undone of ['first', 'never seen', 'h0']) {
+        h.heads.set('doc1', undone);
+        await next.hot.start();
+        await next.hot.collectKept();
+        expect(saved(h.folder)).toBe('second');
+      }
+      h.heads.set('doc1', 'third');
+      await next.hot.collectKept();
+      expect(saved(h.folder)).toBe('third');
+      expect(saved(h.folder, 'a (2).png')).toBeUndefined();
+    });
+
+    it('never writes over the file once somebody changed it: the new version goes beside it', async () => {
+      const h = await keptOnce();
+      h.folder.put(`${OUT}/a.png`, 'by hand');
+      h.heads.set('doc1', 'second');
+      await h.hot.collectKept();
+      expect([saved(h.folder), saved(h.folder, 'a (2).png')]).toEqual(['by hand', 'second']);
+    });
+
+    it('leaves files from before versions were recorded alone until the next Keep', async () => {
+      const h = await keptOnce();
+      await h.hot.pause();
+      const stored = h.folder.files.get(LEDGER)!;
+      const old = new TextDecoder().decode(stored.bytes).replace(/,"keptHead":"first","earlierHeads":\["h0"\]/u, '');
+      expect(old).not.toContain('keptHead');
+      h.folder.files.set(LEDGER, { ...stored, bytes: new TextEncoder().encode(old) });
+      h.folder.files.delete(`${OUT}/a.png`);
+      h.heads.set('doc1', 'changed before the update');
+      const next = harness(h.folder, { extra: { ...exported(h.heads), photoHead: id => h.heads.get(id) ?? null } });
+      await next.hot.start();
+      await next.hot.collectKept();
+      expect(saved(h.folder)).toBeUndefined();
+      h.heads.set('doc1', 'second');
+      await next.hot.collectKept();
+      expect(saved(h.folder)).toBe('second');
+    });
+
+    it('saves a photo kept again between the update and the first Resume, and no undone or restored one', async () => {
+      // The record's times are 1000. Undo takes the newer version away again; the photo as it was added is no Keep.
+      for (const [head, newVersionAt, file] of [['second', 1001, 'second'], ['undone', 999, 'first'], ['h0', 1001, 'first']] as const) {
+        const h = await keptOnce();
+        await h.hot.pause();
+        const stored = h.folder.files.get(LEDGER)!;
+        const old = new TextDecoder().decode(stored.bytes).replace(/,"keptHead":"first","earlierHeads":\["h0"\]/u, '');
+        expect(old).not.toContain('keptHead');
+        h.folder.files.set(LEDGER, { ...stored, bytes: new TextEncoder().encode(old) });
+        h.heads.set('doc1', head);
+        const next = harness(h.folder, { extra: { ...exported(h.heads), photoHead: id => h.heads.get(id) ?? null, newVersionAt: () => newVersionAt } });
+        await next.hot.start();
+        await next.hot.collectKept();
+        expect(saved(h.folder)).toBe(file);
+        expect(saved(h.folder, 'a (2).png')).toBeUndefined();
+      }
+    });
+  });
+
   it('pause stops watching and keeps the ledger; resume carries on', async () => {
     const h = harness();
     h.folder.put('a.jpg', 'aaa');
@@ -508,9 +730,11 @@ describe('hot folder', () => {
     expect(parseHotFolderLedger(folder.files.get(LEDGER)!.bytes).entries['a.jpg']).toMatchObject({ state: 'done', output: `${OUT}/a.png` });
   });
 
-  it('a damaged saved ledger pauses instead of starting over, and is left as it was', async () => {
+  it.each([
+    ['cut in half', '{"version":1,"entries":{"a.jpg":{"size":3,"modified":1,"state":"done","updatedAt":1}'], ['emptied', ''],
+  ])('a damaged saved ledger pauses instead of starting over, and is left as it was: %s', async (_how, text) => {
     const folder = new FakeFolder();
-    folder.put(LEDGER, '{"version":1,"entries":{"a.jpg":{"size":3,"modified":1,"state":"done","updatedAt":1}');
+    folder.put(LEDGER, text);
     folder.put('a.jpg', 'aaa');
     const before = folder.files.get(LEDGER)!.bytes;
     const h = harness(folder);
@@ -714,7 +938,6 @@ describe('hot folder: add while the earlier photo still waits for its Keep', () 
     expect(h.folder.writes.filter(w => w.path === `${OUT}/a.png`)).toEqual([{ path: `${OUT}/a.png`, replace: false }]);
     expect(written).toEqual([`a.jpg>doc1>${OUT}/a.png`, `a.jpg>doc2>${OUT}/a (2).png`]);
     expect(ledgerOf(h.folder).entries['a.jpg:doc1']).toMatchObject({ state: 'done', output: `${OUT}/a.png` });
-    expect(h.hot.pendingKeptIds()).toEqual(new Set());
   });
 
   it('the newer photo kept first: the earlier one\'s later Keep gets its own file', async () => {
@@ -1018,6 +1241,40 @@ describe('hot folder: closing, pausing and trying again', () => {
     expect(h.added.filter(name => name.endsWith('.png'))).toEqual([]);
   });
 
+  it('an earlier output folder that holds only a further project\'s record is known by that one too', async () => {
+    const h = harness();
+    h.folder.dirs.add('Old');
+    h.folder.put('Old/a.png', 'written before');
+    h.folder.put(`Old/${hotFolderOwnLedgerFile({ id: 'p2', createdAt: 7 })}`, '{}');
+    h.folder.put('b.jpg', 'b');
+    await h.hot.start();
+    await h.tick();
+    expect(h.added).toEqual(['b.jpg']);
+  });
+
+  it('one photo in two watched folders keeps one file, also when it is kept again or the app stopped between the two records', async () => {
+    let head = 'h0';
+    const h = harness(undefined, { add: () => ({ kind: 'already-in-project', documentId: 'doc1', head: 'h0' }),
+      extra: { photoHead: () => head, exportPhoto: async () => new File([head], 'out.png') } });
+    for (const name of ['100/a.jpg', '101/a.jpg']) h.folder.put(name, 'same');
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([['doc1']]);
+    expect(h.hot.status()).toMatchObject({ queued: 1, done: 0 });
+    for (head of ['kept', 'kept again', 'kept a third time']) {
+      await h.hot.collectKept();
+      expect(results(h.folder)).toEqual([RESULTS[0]]);
+      expect(new TextDecoder().decode(h.folder.files.get(RESULTS[0]!)!.bytes)).toBe(head);
+    }
+    // The app was gone after the first of the two entries was saved as done.
+    const stored = JSON.parse(new TextDecoder().decode(h.folder.files.get(LEDGER)!.bytes));
+    const { size, modified, documentId, submitted, updatedAt } = stored.entries['101/a.jpg'];
+    stored.entries['101/a.jpg'] = { size, modified, documentId, submitted, updatedAt, state: 'queued', head: 'h0' };
+    h.folder.put(LEDGER, JSON.stringify(stored));
+    await createHotFolder(CONFIG, h.deps).start();
+    expect(results(h.folder)).toEqual([RESULTS[0]]);
+  });
+
   it('paused during a write, then closed: that result is not written a second time', async () => {
     const h = await threeKept();
     const { write } = h.folder.section;
@@ -1233,6 +1490,9 @@ describe('hotFolder.races', () => {
         isIngestable: (name) => name.endsWith('.jpg'),
         projectDeleted: () => false,
         isOriginal: async () => false,
+        projectCreatedAt: 1,
+        earlierHeads: () => [],
+        newVersionAt: () => null,
         addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
         runLook: async () => 'started',
         photoHead: () => 'h1',
@@ -1275,6 +1535,9 @@ describe('hotFolder.races', () => {
         isIngestable: (name) => name.endsWith('.jpg'),
         projectDeleted: () => false,
         isOriginal: async () => false,
+        projectCreatedAt: 1,
+        earlierHeads: () => [],
+        newVersionAt: () => null,
         addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
         runLook: async (ids) => {
           runLookCalls.push([...ids]);
@@ -1333,6 +1596,9 @@ describe('hotFolder.races', () => {
         isIngestable: name => name.endsWith('.jpg'),
         projectDeleted: () => false,
         isOriginal: async () => false,
+        projectCreatedAt: 1,
+        earlierHeads: () => [],
+        newVersionAt: () => null,
         addPhoto: async (file) => { added.push(file.name); return { kind: 'added', documentId: `doc-${file.name}`, head: 'h1' }; },
         runLook: async () => 'not-turned-on',
         photoHead: () => 'h1',
@@ -1419,7 +1685,7 @@ describe('hotFolder.races', () => {
       const folder = new FakeFolder();
       const baseDeps: HotFolderDeps = {
         folders: { ...folder.section, entries: async () => fail('denied') },
-        isIngestable, projectDeleted: () => false,
+        isIngestable, projectDeleted: () => false, projectCreatedAt: 1, earlierHeads: () => [], newVersionAt: () => null,
         addPhoto: async () => ({ kind: 'failed' }),
         runLook: async () => 'not-turned-on',
         photoHead: () => null, keptPhotos: async () => new Set(), exportPhoto: async () => null, isOriginal: async () => false,

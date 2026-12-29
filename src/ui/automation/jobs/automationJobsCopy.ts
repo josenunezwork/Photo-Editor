@@ -44,6 +44,8 @@ export const ACTIVITY_COPY = {
   showAllProjects: 'Show All Projects',
   /** The Hub corner's line for a Look that finished in the last hour: History's own row line, then the name, which may be cut. */
   finishedLook: (lookName: string, summary: string) => `${summary} · ${lookName}`,
+  /** The Hub corner, while the look goes on photos whose product the person has just shown. */
+  redoing: (count: number) => `Applying the look to ${countNoun(count, 'photo')}`,
   /** The Hub corner's words for the rest of the list. "Runs" sets these apart from a finished look's photos that need you. */
   runsNeedYou: (count: number) => `${countNoun(count, 'run')} ${count === 1 ? 'needs' : 'need'} you`,
   pausedCount: (count: number) => `${count} paused`,

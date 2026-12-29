@@ -35,7 +35,6 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { SAMPLE_OPEN_FAILED } from '@/ui/canvas/editorActionErrorCopy';
 
 import type { Compositor } from '@/engine/Compositor';
-import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 
@@ -131,7 +130,7 @@ import {
   retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteStoredVersion, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteStoredVersion, readHeldProjectSave, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { pendingPhotoSave, readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -159,8 +158,6 @@ import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
 import {
   liveSessionIsTransientDocument,
-} from '@/ui/canvas/pixelOps/spatialContentAwareFill';
-import {
   transientRecoveryCheckpointDisposition,
   transientSourceRestorationHolds,
 } from '@/ui/canvas/transientDocumentLifecycle';
@@ -398,7 +395,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const stopLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) noteProjectSavepoints(); });
     return () => { stopReceipts(); stopLibrary(); };
   }, [noteProjectSavepoints]);
-  useSavedProjectPhotoMark({ opened: projectDocumentsAtOpen, readSave: readProjectCollectionSave, recordSave: recordProjectCollectionSave });
+  useSavedProjectPhotoMark({ opened: projectDocumentsAtOpen, readSave: readHeldProjectSave, recordSave: recordProjectCollectionSave });
   useUnfinishedEditUnloadGuard({ inlineTextEditRef, sourceDocumentEditIsActive });
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
@@ -1246,9 +1243,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try {
         compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
         compositor.clearLayer(layer.id, fillColor);
-      } catch {
+      } catch (error) {
         try { compositor.resources.dispose(layer.id); } catch { /* The refusal below still stands. */ }
-        throw new FileOpenRefusal(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`);
+        throw Object.assign(new FileOpenRefusal(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`), { cause: error });
       }
       setLoadedDocument(nextDocument, {
         dirty: false,
@@ -1540,8 +1537,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         );
       }
 
-      opening?.signal.throwIfAborted();
-      await (opening ? opening.race(operation(transitionToken)) : operation(transitionToken));
+      const load = () => { opening?.signal.throwIfAborted(); return opening ? opening.race(operation(transitionToken)) : operation(transitionToken); };
+      // An opener publishes last: while the photo before is still the open one, nothing of the new one is left behind.
+      if (paging && willPageSource) await paging.pageOutForArrival(compositorRef.current, () => documentTabsRef.current, (next) => { releaseResourceVisit?.(); releaseResourceVisit = next; })
+        .loadMakingRoom(load, async () => { if (keepLoadedId && capturedSource) { keepLoadedId = undefined; await pageSourceForTransition(capturedSource); } }, () => useEditorStore.getState().document === documentBefore);
+      else await load();
       opening?.keep();
       const documentAfter = useEditorStore.getState().document;
 
@@ -2244,7 +2244,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: targetTabId === currentTabId ? 'completed' : 'refused', code: targetTabId === currentTabId ? 'none' : 'busy' };
         return null;
       }
-      const staying = displayAwayRef?.current ? IO_COPY.switchTab : reasonToStayOnPhoto();
+      // Not a refusal: the tab strip would offer to try again, which cannot work until the display is back.
+      if (displayAwayRef?.current) { outcome = { disposition: 'cancelled', code: 'none' }; showToast(IO_COPY.displayAway, 'refused'); return null; }
+      const staying = reasonToStayOnPhoto();
       if (staying) {
         outcome = { disposition: 'refused', code: 'edit', reason: staying };
         // The tab strip shows the reason itself, with a way to try again. It is not on the project page, whose observers read no reason.
@@ -2734,10 +2736,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         busyHeld = true;
         acquireTabBusy();
         cancelledDeferred = cancelDeferredPaging();
-        let releaseClosedRenderer = () => {};
+        let releaseClosedRenderer = () => {}, room: ReturnType<typeof import('./documentTabPaging').pageOutForArrival> | undefined;
         if (compositorRef.current) {
           const paging = await import('./documentTabPaging');
           releaseResourceVisit = await paging.acquireDocumentResourceVisit(compositorRef.current);
+          room = paging.pageOutForArrival(compositorRef.current, () => documentTabsRef.current, (next) => { releaseResourceVisit?.(); releaseResourceVisit = next; });
           if (closingDocument) releaseClosedRenderer = paging.closedDocumentRelease(() => compositorRef.current, closingDocument);
         }
         assertNoEffectDraft();
@@ -2799,15 +2802,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             epoch: source.documentReplacementEpoch + 1,
           } }));
           if (targetTab.session?.document) {
-            const next = targetTab.session.document;
-            try { await hydratePagedDocument(next); }
-            catch (error) {
-              if (!(error instanceof TextureRefusedError)) throw error;
-              // Closing the open photo is how a person makes room, so what it holds must not refuse its own close.
+            const next = targetTab.session.document, load = () => hydratePagedDocument(next);
+            // Closing the open photo is how a person makes room, so what it holds must not refuse its own close.
+            await (room ? room.loadMakingRoom(load, async (refusal) => {
               putAway = true;
-              try { await pageSourceForTransition({ ...currentClosingTab, session: sourceSession }); } catch { throw error; }
-              await hydratePagedDocument(next);
-            }
+              try { await pageSourceForTransition({ ...currentClosingTab, session: sourceSession }); } catch { throw refusal; }
+            }) : load());
             await waitForFileChecks();
             if (fileLosses() !== lossesKnown) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
           }

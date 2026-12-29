@@ -160,7 +160,7 @@ that, **Export Photos…** stands at the top. While the page makes its own offer
 - File names from the photo's name, a number, or product details.
 - One ZIP file, or straight into a folder where the browser allows it.
 
-Location and camera details are always removed. After a change, **Export Again** sends only what changed.
+Location and camera details are always removed. After a change, **Export 3 Changed** sends only what changed; **Export 24 Again** sends every photo once more.
 
 A photo kept from a look and exported as a PNG at full size is the same file the command line writes for it. Once you edit the
 photo, the export shows your edit.
@@ -175,7 +175,7 @@ upload the files there first and paste the address of one of them. Nothing is se
 ## Brand kits
 
 A brand kit holds a shop's logo (one for light and one for dark backgrounds), up to eight colors, two fonts and a saved
-look. Make it with **File ▸ Photo & Brand ▸ Brand Kits…**. The colors and fonts then come first in the editor, and **Place Logo** puts the
+look. Make it with **File ▸ Photo & Brand ▸ Brand Kits…**. A kit changed in two windows keeps both changes; where both changed the same part, you choose. The colors and fonts then come first in the editor, and **Place Logo** puts the
 logo on the open photo as its own layer. Kits stay on this device; **Save to File…** keeps everything but the logo.
 
 ## Undo, versions and deleted projects
@@ -227,6 +227,9 @@ Firefox, need **Back Up Project** from time to time.
 
 - **Project options ▸ Watch Folder…** adds every photo you put into a folder to the project while the app is open. If you
   tick it, your look runs on new photos too, as drafts. A result is written into the output folder only after you keep it.
+  Keep a photo again and its file there is replaced, unless you changed that file yourself: then the new one goes beside
+  it. Saving a change you made by hand to such a photo replaces the file too. Several projects can watch the same
+  folder: each gets all its photos, and a result file of its own.
 - **Project options ▸ Schedule…** runs a saved look at a time you choose, on photos that do not have it yet.
 
 ## When something is not right
@@ -241,5 +244,6 @@ Firefox, need **Back Up Project** from time to time.
 | *Photos from an earlier version: nobody can check whether their files are still their own* | The export of originals says it once. Look at these photos if you copied new files over the old ones |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |
 | *Could not add* under **Watch Folder** | Make room or repair the file, then press **Pause** and **Resume**: these photos are tried again |
+| *Could not save* under **Watch Folder** | Make room on the disk that holds the folder, or unlock the folder. The kept photos are then saved by themselves |
 
 A project holds up to 5,000 photos. Cloud backup exists only in the [hosted version](hosted-access.md).
