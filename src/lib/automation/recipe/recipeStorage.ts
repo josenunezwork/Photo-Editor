@@ -2,6 +2,7 @@
  * localStorage persistence for user-saved recipes.
  */
 
+import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
 import type { AutomationRecipe } from './recipeTypes';
 import { cloneAutomationRecipe, parseStoredAutomationRecipeJson, validateAutomationRecipe } from './recipeValidation';
 
@@ -108,6 +109,11 @@ export function appendCustomAutomationRecipeStrict(
   }
 }
 
+function readStoredRecipe(value: unknown): AutomationRecipe | null {
+  const recipe = parseStoredAutomationRecipeJson(JSON.stringify(value)).recipe;
+  return recipe && cloneAutomationRecipe(recipe);
+}
+
 function persistRecipeInventory(recipes: readonly AutomationRecipe[]): CustomAutomationRecipePersistenceResult;
 function persistRecipeInventory(recipes: readonly AutomationRecipe[], expectedPrior: { readonly raw: string | null; readonly stillAdmitted?: () => boolean }):
   CustomAutomationRecipePersistenceResult | { readonly status: 'drifted' | 'refused' };
@@ -116,8 +122,9 @@ function persistRecipeInventory(
   expectedPrior?: { readonly raw: string | null; readonly stillAdmitted?: () => boolean },
 ): CustomAutomationRecipePersistenceResult | { readonly status: 'drifted' | 'refused' } {
   let encoded: string;
+  let detached: AutomationRecipe[];
   try {
-    const detached = recipes.map((recipe) => cloneAutomationRecipe(recipe));
+    detached = recipes.map((recipe) => cloneAutomationRecipe(recipe));
     if (detached.some((recipe) => !validateAutomationRecipe(recipe).ok)) return { status: 'rolled-back' };
     encoded = JSON.stringify(detached);
   } catch {
@@ -134,15 +141,16 @@ function persistRecipeInventory(
     try {
       if (expectedPrior?.stillAdmitted && !expectedPrior.stillAdmitted()) return { status: 'refused' };
     } catch { return { status: 'refused' }; }
-    if (previous === encoded) return { status: 'saved' };
-    localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, encoded);
+    // The catalog left out rows this version cannot read; they stay stored beside the ones it knows.
+    let next: string;
+    try { next = listJsonKeepingUnreadable(detached, previous, readStoredRecipe); } catch { return { status: 'rolled-back' }; }
+    if (previous === next) return { status: 'saved' };
+    localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, next);
     const readBack = localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY);
     if (readBack === null) throw new Error('Custom recipe storage did not retain the write.');
     const parsed = JSON.parse(readBack);
     if (!Array.isArray(parsed)) throw new Error('Custom recipe storage returned a non-array.');
-    const restored = parsed.map((value) => parseStoredAutomationRecipeJson(JSON.stringify(value)).recipe);
-    if (restored.some((recipe) => recipe === null)
-      || JSON.stringify(restored.map((recipe) => cloneAutomationRecipe(recipe!))) !== encoded) {
+    if (JSON.stringify(parsed.map(readStoredRecipe).filter((recipe) => recipe !== null)) !== encoded) {
       throw new Error('Custom recipe storage changed recipe semantics.');
     }
   } catch {
