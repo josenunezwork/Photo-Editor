@@ -1,0 +1,9 @@
+{
+  "lane": "heicreal",
+  "files": [
+    "src/lib/image/foreignImageDecode.ts",
+    "src/lib/image/heicPictureData.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A HEIC is now refused only when its own picture data is missing (the container's item places against the file's length) or when the decoder gave up on a tile. A good HEIC with another decoder warning, or with a cut-off box behind its picture, was refused by the reader of lane xndamaged and is read again, so a Look or batch now works on it instead of holding it. Files that both readers open give the same pixels."
+}

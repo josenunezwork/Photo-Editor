@@ -147,6 +147,7 @@ export const CODE_PARTS = {
   ],
   'decode-heic': [
     'src/lib/image/foreignImageDecode.ts',
+    'src/lib/image/heicPictureData.ts',
     'src/lib/image/iccTransformWasm.ts',
     'src/lib/image/isobmffColorProfile.ts',
     'src/lib/image/libheifWasm.ts',
