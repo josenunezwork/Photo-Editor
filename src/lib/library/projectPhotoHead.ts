@@ -130,6 +130,24 @@ export function versionEpochInReplacement(replacement: LibraryPhotoReplacement, 
 }
 
 /**
+ * The person saved this photo from the editor (here, or before a backup/safety copy brought it over). A replaced file
+ * also shelves a version, but is not an edit. The first save of a photo linked to a file shelves none: that file stays
+ * its original.
+ */
+export function photoHasOwnEdit(ref: LibraryDocumentRef): boolean {
+  const { source } = ref;
+  // An Undo shelves the edit it took back: what counts is the photo as it is now, and this one is its original again.
+  if (source.kind === 'handle' || source.kind === 'folder') return false;
+  if (source.kind === 'snapshot' && source.tileDocumentId === ref.importedSnapshot?.tileDocumentId) return false;
+  const epoch = photoReplacementEpoch(ref);
+  if (source.kind === 'snapshot' && epoch === 0 && (ref.edited === true || ref.originalHandle || ref.originalFolder)) return true;
+  const versions = ref.versions ?? [];
+  const replacement = readPhotoReplacement(ref);
+  if (!replacement) return versions.length > 0;
+  return versions.some(version => versionEpochInReplacement(replacement, version.id) === epoch);
+}
+
+/**
  * Returns the snapshot tile ids belonging to the photo's active epoch once the
  * photo has a replacement marker, or `null` when the photo has never been replaced.
  */

@@ -170,4 +170,13 @@ describe('safety copies in a folder', () => {
     disk.files.set(file, new Uint8Array());
     expect(await readSafetyCopy(folder, copyId)).toBeNull();
   });
+
+  it('carries the edited flag in the manifest for photos with saved edits and omits it for untouched ones', async () => {
+    const edited = { ...photo('a'), originalHandle: { kind: 'file', name: 'a.jpg' } as FileSystemFileHandle };
+    const untouched = photo('b');
+    const { copyId } = await copy(project([edited, untouched]), null);
+    const back = await load(copyId);
+    expect(back.manifest.documents.find(doc => doc.id === 'a')?.edited).toBe(true);
+    expect(back.manifest.documents.find(doc => doc.id === 'b')?.edited).toBeUndefined();
+  });
 });

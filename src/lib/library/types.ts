@@ -126,6 +126,11 @@ export interface LibraryDocumentRef {
    */
   sourceByteHash?: string;
   /**
+   * True when this photo came from a backup or safety copy where it already had
+   * saved edits (without carrying local version history or original file links).
+   */
+  edited?: boolean;
+  /**
    * Local-only provenance of a photo initially imported directly as a snapshot
    * (no linked file handle). Binds the source file's SHA-256 and byte length
    * to the initial snapshot identity, revision, and flattened composite hash in

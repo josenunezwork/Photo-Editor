@@ -2,6 +2,23 @@ import { APP_SHORT_NAME } from '@/lib/brand';
 import type { ProjectArchiveManifest, RestoredProjectDetails } from '@/lib/project/projectArchive';
 import { countNoun } from '@/lib/shell/copyFormat';
 
+/** What neither a single-project backup file nor a Safety Copies folder carries. */
+export const SHARED_BACKUP_OUTSIDE = [
+  'Saved versions, Undo history and unsaved edits in open tabs',
+  'Ask conversations, drafts waiting for review and past runs',
+  'Accounts, keys, spending, and your answers about sending photos',
+  'Links to files and folders on this Mac, watched folders and schedules',
+  'Export history',
+  'Looks with steps the engine wrote',
+  'Details that only a newer version of the app knows',
+  'Photos left out of looks, remembered choices, and the dates photos saved in the project were taken',
+] as const;
+
+/** Device-wide items a single-project backup file leaves out (Safety Copies folders carry these beside Projects). */
+export const PROJECT_ONLY_BACKUP_OUTSIDE = [
+  'Brand kits, looks from Adjust, text styles, layer styles and export presets',
+] as const;
+
 /**
  * What a project backup holds and leaves out. `inside` and `outside` are the person's only notice of what the file
  * carries: a part added to `projectArchiveDetails.ts` must be named here in the same change.
@@ -20,14 +37,8 @@ export const PROJECT_BACKUP_COPY = {
   ],
   outsideTitle: 'Not in the backup',
   outside: [
-    'Saved versions, Undo history and unsaved edits in open tabs',
-    'Ask conversations, drafts waiting for review and past runs',
-    'Accounts, keys, spending, and your answers about sending photos',
-    'Links to files and folders on this Mac, watched folders and schedules',
-    'Export history, export presets and brand kits',
-    'Looks with steps the engine wrote',
-    'Details that only a newer version of the app knows',
-    'Photos left out of looks, remembered choices, and the dates photos saved in the project were taken',
+    ...SHARED_BACKUP_OUTSIDE,
+    ...PROJECT_ONLY_BACKUP_OUTSIDE,
   ],
   reader: 'Anyone who opens the file can read everything in it. Original files keep the camera and location details they came with.',
   move: 'Move to Another Mac',

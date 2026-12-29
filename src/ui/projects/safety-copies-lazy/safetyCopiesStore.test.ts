@@ -192,4 +192,48 @@ describe('safety copies in open windows', () => {
     change();
     expect((await one.findCopies(folder))!.copies.map(copy => copy.state).sort()).toEqual(['away', 'earlier']);
   });
+
+  it('marks identical cameFrom copies from another computer as here and summarizes real diffs on changed ones', async () => {
+    const one = await openWindow();
+    const folder = await pick('F');
+    const p1 = project('Mugs', 10, { id: 'p1', notes: 'Original notes' });
+    const p2 = project('Bowls', 10, { id: 'p2', notes: 'Keep' });
+    change(p1, p2);
+    await one.keepCopiesIn(folder);
+
+    // Another computer brings back both projects and copies them back: Bowls unchanged, Mugs edited in notes and rating.
+    const { openSafetyCopyFolder } = await import('@/lib/library/safetyCopies/safetyCopyFolder');
+    const { copyProject } = await import('@/lib/library/safetyCopies/copyProject');
+    const safetyFolder = await openSafetyCopyFolder(folder, 'Read me');
+    const row1 = shared.rows.get('p1') as CopiedProject;
+    const row2 = shared.rows.get('p2') as CopiedProject;
+    const otherDeps = {
+      deviceId: 'other-mac', deviceName: 'Other Mac', seen: new Map<string, string>(), remember: async () => undefined,
+      opens: async () => true, readSnapshot: async (id: string) => new TextEncoder().encode(id), details: {},
+    };
+    await copyProject(safetyFolder, { ...p2, id: 'p2-other', updatedAt: 20 }, {
+      projectId: 'p2-other', copyId: null, writeId: '', cameFrom: { copyId: row2.copyId!, writeId: row2.writeId }, stamp: '', photos: {}, uncopied: [],
+    }, 's2', otherDeps);
+    const p1Changed = {
+      ...p1, id: 'p1-other', updatedAt: 25, notes: 'Updated notes',
+      documents: p1.documents.map(doc => ({ ...doc, rating: 5 })),
+    };
+    await copyProject(safetyFolder, p1Changed, {
+      projectId: 'p1-other', copyId: null, writeId: '', cameFrom: { copyId: row1.copyId!, writeId: row1.writeId }, stamp: '', photos: {}, uncopied: [],
+    }, 's1', otherDeps);
+
+    const found = (await one.findCopies(folder))!.copies;
+    const bowlsFromOther = found.find(entry => entry.copy?.deviceId === 'other-mac' && entry.copy.manifest.project.name === 'Bowls');
+    const mugsFromOther = found.find(entry => entry.copy?.deviceId === 'other-mac' && entry.copy.manifest.project.name === 'Mugs');
+    expect(bowlsFromOther?.state).toBe('here');
+    expect(mugsFromOther?.state).toBe('here-other');
+    expect(mugsFromOther?.copy && mugsFromOther.state === 'here-other' ? mugsFromOther.diffSummary : '').toBe('1 rating, notes');
+    expect(mugsFromOther?.copy && mugsFromOther.state === 'here-other' ? mugsFromOther.fromComputer : '').toBe('Other Mac');
+  });
+
+  it('names unsaved open project photos in the copied line', async () => {
+    const { copiedText } = await import('./safetyCopiesCopy');
+    expect(copiedText('Backup Drive', Date.now(), [], 2)).toContain('2 photos have unsaved changes');
+    expect(copiedText('Backup Drive', Date.now(), [], 1)).toContain('1 photo has unsaved changes');
+  });
 });

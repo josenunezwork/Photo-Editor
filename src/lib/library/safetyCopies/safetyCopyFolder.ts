@@ -41,6 +41,8 @@ export interface SafetyCopy {
   readonly id: string;
   /** The device that writes this file. No other one does. */
   readonly deviceId: string;
+  /** Short plain label for the computer/browser that wrote this copy. Optional so older copies still read. */
+  readonly deviceName?: string;
   readonly cameFrom?: CopyOrigin;
   /** New with every write, so a device sees when another one wrote last. */
   readonly writeId: string;
@@ -60,6 +62,8 @@ export type SeenFiles = Map<string, string>;
 const factsOf = (file: File, writeId = ''): string => `${file.size.toString()}:${file.lastModified.toString()}:${writeId}`;
 
 export interface SafetyCopyFolder {
+  /** The `Project Copies` root directory holding `Projects`, `Photos`, `safety-copies.json` and `workspace.json`. */
+  readonly root?: FileSystemDirectoryHandle;
   readonly projects: FileSystemDirectoryHandle;
   readonly photos: FileSystemDirectoryHandle;
   /** Ends every wait for the folder at once. */
@@ -104,7 +108,7 @@ const subfolder = (parent: FileSystemDirectoryHandle, name: string, signal?: Abo
 
 async function existingFolder(parent: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<SafetyCopyFolder | null> {
   try {
-    return { projects: await subfolder(parent, PROJECTS, signal), photos: await subfolder(parent, PHOTOS, signal), signal };
+    return { root: parent, projects: await subfolder(parent, PROJECTS, signal), photos: await subfolder(parent, PHOTOS, signal), signal };
   } catch (error) {
     if (isNotFound(error) || isOtherKind(error)) return null;
     throw error;
@@ -177,7 +181,7 @@ export async function openSafetyCopyFolder(
   const mended = unmarked !== null && await readMark(unmarked, signal) !== 'foreign';
   if (mended) await writeMark(unmarked, signal);
   root ??= unmarked ?? await makeOurFolder(picked, readMe, signal);
-  return { projects: await subfolder(root, PROJECTS, signal, true), photos: await subfolder(root, PHOTOS, signal, true), signal, mended };
+  return { root, projects: await subfolder(root, PROJECTS, signal, true), photos: await subfolder(root, PHOTOS, signal, true), signal, mended };
 }
 
 const writeMark = (root: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<void> =>
@@ -318,8 +322,8 @@ export async function copyIsWhole(folder: SafetyCopyFolder, copy: Pick<SafetyCop
 }
 
 export async function writeSafetyCopy(folder: SafetyCopyFolder, copy: Omit<SafetyCopy, 'unread'>): Promise<void> {
-  const { id, deviceId, cameFrom, writeId, projectId, copiedAt, manifest, photos } = copy;
-  const body = JSON.stringify({ id, deviceId, cameFrom, writeId, projectId, copiedAt, manifest, photos });
+  const { id, deviceId, deviceName, cameFrom, writeId, projectId, copiedAt, manifest, photos } = copy;
+  const body = JSON.stringify({ id, deviceId, ...(deviceName ? { deviceName } : {}), cameFrom, writeId, projectId, copiedAt, manifest, photos });
   const head = JSON.stringify({ format: FORMAT, version: VERSION, sha256: await sha256Hex(new TextEncoder().encode(body)) });
   await writeWhole(folder.projects, safetyCopyFileName(id), new TextEncoder().encode(`${head}\n${body}`), folder.signal);
 }
@@ -365,7 +369,8 @@ export async function readSafetyCopy(folder: SafetyCopyFolder, id: string): Prom
     }
     const from = body.cameFrom;
     const cameFrom = isRecord(from) && typeof from.copyId === 'string' && typeof from.writeId === 'string' ? { copyId: from.copyId, writeId: from.writeId } : undefined;
-    return { id, deviceId: body.deviceId, ...(cameFrom ? { cameFrom } : {}), writeId: body.writeId, projectId: body.projectId, copiedAt: body.copiedAt, photos, ...parseProjectArchiveManifest(body.manifest) };
+    const deviceName = typeof body.deviceName === 'string' && body.deviceName.trim().length > 0 && body.deviceName.length <= 80 ? body.deviceName.trim() : undefined;
+    return { id, deviceId: body.deviceId, ...(deviceName ? { deviceName } : {}), ...(cameFrom ? { cameFrom } : {}), writeId: body.writeId, projectId: body.projectId, copiedAt: body.copiedAt, photos, ...parseProjectArchiveManifest(body.manifest) };
   } catch {
     return 'damaged';
   }

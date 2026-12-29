@@ -43,6 +43,7 @@ export interface CopiedProject {
 
 export interface CopyProjectDeps {
   readonly deviceId: string;
+  readonly deviceName?: string;
   readonly seen: SeenFiles;
   /** Keeps what is known so far on the device. When that fails nothing more is written, or each round would add files. */
   readonly remember: (known: CopiedProject) => Promise<void>;
@@ -178,7 +179,7 @@ export async function copyProject(
   const nextWriteId = createId('write');
   await deps.remember(soFar({ nextWriteId }));
   await writeSafetyCopy(folder, {
-    id: copyId, deviceId, ...(cameFrom ? { cameFrom } : {}), writeId: nextWriteId, projectId: project.id, copiedAt: (deps.now ?? Date.now)(), photos,
+    id: copyId, deviceId, ...(deps.deviceName ? { deviceName: deps.deviceName } : {}), ...(cameFrom ? { cameFrom } : {}), writeId: nextWriteId, projectId: project.id, copiedAt: (deps.now ?? Date.now)(), photos,
     manifest: fullBackupManifest(project, rows, excluded, deps.details),
   });
   const unsure = new Set(uncopied.filter(photo => photo.copy !== 'kept').map(photo => photo.id));
