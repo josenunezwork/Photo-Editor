@@ -10,14 +10,14 @@
   document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) { meta.content = theme === 'light' ? '#ececec' : '#1c1c1e'; });
 })(document.documentElement);
 /* Reads the projects while the app loads; src/lib/library/projectsAhead.ts takes them, and pins the version. */
-window.projectsAhead = new Promise(function (done) {
-  var asked = window.indexedDB.open('gimpshop-library');
-  asked.onupgradeneeded = function () { asked.transaction.abort(); };
+window.projectsAhead = new Promise((done) => {
+  const asked = indexedDB.open('gimpshop-library');
+  asked.onupgradeneeded = () => asked.transaction.abort();
   asked.onerror = done;
-  asked.onsuccess = function () {
-    var db = asked.result, read = db.version === 12 && db.transaction('projects').objectStore('projects').getAll();
-    if (read) read.onsuccess = read.onerror = function () { done(read.error ? 0 : read.result); };
-    else done();
+  asked.onsuccess = () => {
+    const db = asked.result;
+    if (db.version !== 12) done();
+    else db.transaction('projects').objectStore('projects').getAll().onsuccess = (read) => done(read.target.result);
     db.close();
   };
-}).catch(function () {});
+}).catch(() => {});
