@@ -60,7 +60,7 @@ import { withDraftExposure } from '@/lib/automation/agent/creativePartner/photoS
 import { withPlaceLight, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { askPhotoSoftness } from './photoSharpnessParts';
 import { blurToUndo, sharpensAsMeasured, withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
-import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
+import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { autoCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { isVagueBackdropAskV1, otherVagueReadingsV1, vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
 import { answerWhyV1, readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';

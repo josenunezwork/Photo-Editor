@@ -92,6 +92,12 @@ export type AutoCorrectionKind = 'all' | 'light' | 'colour';
 export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 
 type WhiteBalanceOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'temperature' }>;
+/** True when a large low-chroma light backdrop frames a darker or midtone subject. */
+export function isStudioLightBackground(stats: PhotoStatistics): boolean {
+  return (stats.borderHighKeyFraction ?? 0) >= 0.6
+    || ((stats.nearWhiteNeutralFraction ?? 0) >= 0.45 && stats.lowLuminance < 0.35);
+}
+
 export type WhiteBalanceEstimate = Readonly<{ status: 'balanced' | 'uncertain' }>
   | Readonly<{ status: 'correction'; operation: WhiteBalanceOperation }>;
 

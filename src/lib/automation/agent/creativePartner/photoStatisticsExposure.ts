@@ -2,8 +2,7 @@ import { measurePhotoFaults } from '@/lib/color/photoLightFaults';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import type { LightBackgroundMask, LightBackgroundSample } from './lightBackground';
 import { analyseLookPhoto } from './lookPhotoAnalysis';
-import { isStudioLightBackground } from './photoCorrection';
-import { analysePhotoStatistics, LINEAR, type ExposureEvidence, type FaultEvidence, type PhotoSampleDimensions, type PhotoStatistics } from './photoStatistics';
+import { analysePhotoStatistics, isStudioLightBackground, LINEAR, type ExposureEvidence, type FaultEvidence, type PhotoSampleDimensions, type PhotoStatistics } from './photoStatistics';
 
 type Backdrop = Omit<ExposureEvidence, 'clear'>;
 const NO_BACKDROP: Backdrop = Object.freeze({ maybeWhitePaper: false, lightEdge: false });
