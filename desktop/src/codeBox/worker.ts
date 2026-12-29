@@ -3,11 +3,11 @@
 // commands of the kit (kit/PAGE.md), and speaks with the app in frames. Nothing here is trusted by the app: a program can change every
 // object it finds. The walls that hold are the process around this worker (electron.ts) and `checkResultHead`.
 
-import { packBoxFrame, PROGRAM_BOX_LIMITS, readBoxFrame, type ProgramBoxFolder } from '../../../src/lib/automation/generalImage/capability/programBox';
+import { packBoxFrame, PROGRAM_BOX_LIMITS, readBoxFrame, type ProgramBoxFacts, type ProgramBoxFolder } from '../../../src/lib/automation/programBox/programBox';
 
-import { makeCommands } from './kit/commands';
-import type { KitFolder, KitResult, Lettering } from './kit/folder';
-import type { Picture } from './kit/pictures';
+import { makeCommands } from '../../../src/lib/automation/programBox/kit/commands';
+import type { KitFolder, KitResult, Lettering } from '../../../src/lib/automation/programBox/kit/folder';
+import type { Picture } from '../../../src/lib/automation/programBox/kit/pictures';
 
 /** False only in the build of the attacks (codeBoxAttacks/run.mjs), which tests the walls behind this one alone. */
 declare const PROGRAM_BOX_INNER_WALL: boolean;
@@ -32,6 +32,11 @@ let turn = 0;
 let answered: ((given: Given) => void) | null = null;
 let outgoing: KitResult[] = [];
 let sending: { item: KitResult; at: number } | null = null;
+/** Results that have left the box: only their names stay in it. */
+const gone = new Set<KitResult>();
+/** Said when nothing waits to leave any more: the program's next question, or that it is done. */
+let whenSent: () => void = () => undefined;
+let isOver = false;
 let ending: { readonly printed: string; readonly answer: unknown } = { printed: '', answer: null };
 
 function reply(header: unknown, payload?: Uint8Array): void {
@@ -40,15 +45,28 @@ function reply(header: unknown, payload?: Uint8Array): void {
   post({ id: turn, ok: true, kind: 'program', usedBytes: 0, fuelRemaining: 0, buffer: frame.buffer }, [frame.buffer]);
 }
 
-const ask = (what: Record<string, unknown>): Promise<Given> => new Promise((resolve) => { answered = resolve; reply({ say: 'want', ...what }); });
+let asking: Promise<unknown> = Promise.resolve();
+let answers = true;
+/** One question at a time: a second one before the first answer would get the first one's pixels. */
+const ask = (what: Record<string, unknown>): Promise<Given> => {
+  const answer = asking.then(() => new Promise<Given>((resolve, refuse) => {
+    if (!answers) { refuse(new Error('The program has ended')); return; }
+    whenSent = () => { answered = resolve; reply({ say: 'want', ...what }); };
+    if (outgoing.reduce((sum, { bytes }) => sum + bytes.byteLength, 0) > PROGRAM_BOX_LIMITS.waitingBytes) sendNext(); else whenSent();
+  }));
+  asking = answer.catch(() => undefined);
+  return answer;
+};
 
-/** The next piece of the results, or the end. The app asks for each piece, so the box never holds a queue of copies. */
+/** The next piece of the results, or what follows them. The app asks for each piece, so the box never holds a queue of copies. New names go last: until the end a program may change them. */
 function sendNext(): void {
-  sending ??= outgoing.length > 0 ? { item: outgoing.shift()!, at: 0 } : null;
-  if (!sending) { reply({ say: 'done', ...ending }); return; }
+  const next = sending ? undefined : outgoing.find(one => !gone.has(one) && (isOver || one.kind !== 'move'));
+  if (next) sending = { item: next, at: 0 };
+  if (!sending) { whenSent(); return; }
   const { item, at } = sending, { bytes, ...result } = item;
-  const piece = bytes.subarray(at, at + PROGRAM_BOX_LIMITS.chunkBytes - PROGRAM_BOX_LIMITS.headerBytes);
+  const piece = bytes.subarray(at, at + PROGRAM_BOX_LIMITS.pieceBytes);
   sending = at + piece.byteLength >= bytes.byteLength ? null : { item, at: at + piece.byteLength };
+  if (!sending) { const left = { ...item, bytes: new Uint8Array() }; gone.add(left); outgoing[outgoing.indexOf(item)] = left; }
   reply({ say: 'result', at, length: bytes.byteLength, ...(at === 0 ? { result } : {}) }, piece);
 }
 
@@ -74,17 +92,29 @@ function letters(text: string, { bold, color, font, size }: Lettering): Picture 
   return { width, height, left: 0, top: 0, data };
 }
 
+/** Pixels from a frame begin at any byte; programs read them four at a time, too, which works from every fourth one only. */
+const evenly = ({ buffer, byteLength, byteOffset }: Uint8Array<ArrayBuffer>): Uint8ClampedArray<ArrayBuffer> => (byteOffset % 4 ? new Uint8ClampedArray(buffer.slice(byteOffset, byteOffset + byteLength)) : new Uint8ClampedArray(buffer, byteOffset, byteLength));
+
+/** Whoever reads what a program printed, or its mistake, is told when that is not all. */
+const CUT_SHORT = `(cut off here: ${PROGRAM_BOX_LIMITS.printedLength.toString()} letters at most are shown. Print less for each file, or only some of them)`;
+const MOST_DETAIL = 1000;
+const shortened = (text: string): string => (text.length > MOST_DETAIL ? `${text.slice(0, MOST_DETAIL - 20)} … (cut off here)` : text);
+
 function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFolder {
-  let left = PROGRAM_BOX_LIMITS.printedLength;
+  let left = PROGRAM_BOX_LIMITS.printedLength - CUT_SHORT.length - 1, isCut = false;
   return {
     names: files, open, results: outgoing, letters,
     read: async (name) => {
       const { header, payload } = await ask({ file: name });
       if (header.unread === true) return null;
-      return typeof header.width === 'number' ? { width: header.width, height: header.height as number, left: 0, top: 0, data: new Uint8ClampedArray(payload.buffer, payload.byteOffset, payload.byteLength) } : payload;
+      return typeof header.width === 'number' ? { width: header.width, height: header.height as number, left: 0, top: 0, data: evenly(payload) } : payload;
     },
+    facts: async (name) => { const { header } = await ask({ facts: name }); return header.unread === true ? null : header.facts as ProgramBoxFacts; },
     readLayer: async id => (await ask({ layer: id })).payload.slice(),
-    print: (line) => { if (left > 0) { printed.push(line.slice(0, left)); left -= line.length + 1; } },
+    print: (line) => {
+      if (isCut) return;
+      if (line.length > left) { isCut = true; printed.push(line.slice(0, Math.max(0, left)), CUT_SHORT); } else { printed.push(line); left -= line.length + 1; }
+    },
   };
 }
 
@@ -92,7 +122,7 @@ function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFo
 function closeInnerWall(): void {
   for (let at: object | null = globalThis; at && at !== Object.prototype; at = Object.getPrototypeOf(at) as object | null) {
     for (const key of Reflect.ownKeys(at)) {
-      if (typeof key === 'string' && (KEPT.has(key) || key === 'constructor')) continue;
+      if (typeof key === 'string' && KEPT.has(key)) continue;
       if (!Reflect.deleteProperty(at, key)) { try { Object.defineProperty(at, key, { value: undefined, writable: false, configurable: false }); } catch { /* It cannot be changed, and `KEPT` names all that may matter. */ } }
     }
   }
@@ -109,13 +139,24 @@ async function start(header: Record<string, unknown>): Promise<void> {
     const { names, said } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed));
     if (PROGRAM_BOX_INNER_WALL) closeInnerWall();
     else Object.assign(globalThis, { post: (word: string) => (names.answer as (what: unknown) => void)({ say: word }), sendResult: (result: KitResult) => outgoing.push(result) });
+    // As globals, the commands give way to a program's own names: as parameters, `const row = …` would not even start.
+    const { console: printer, ...commands } = names;
+    for (const [name, value] of Object.entries(commands)) Object.defineProperty(globalThis, name, { value, writable: false, configurable: false });
     // The engine reads the text as the body of one function, so a program cannot close the function around it.
-    await new makeFunction(...Object.keys(names), `"use strict";${String(header.program)}\n`)(...Object.values(names));
+    await new makeFunction('console', `"use strict";${String(header.program)}\n`)(printer);
+    // Questions nobody waited for still get their answer before the results go; later ones are refused.
+    answers = false;
+    await asking;
     ending = { printed: printed.join('\n'), answer: said() };
+    isOver = true;
+    whenSent = () => reply({ say: 'done', ...ending });
     sendNext();
   } catch (error) {
+    answers = false;
     outgoing = [];
-    reply({ say: 'failed', line: lineOf(error), detail: (error instanceof Error ? `${error.name}: ${error.message}` : 'The program stopped').slice(0, 1000), printed: printed.join('\n') });
+    // An answer out of turn is lost: with a question still open, the person would read "too long" instead of the mistake.
+    await asking;
+    reply({ say: 'failed', line: lineOf(error), detail: shortened(error instanceof Error ? `${error.name}: ${error.message}` : 'The program stopped'), printed: printed.join('\n') });
   }
 }
 

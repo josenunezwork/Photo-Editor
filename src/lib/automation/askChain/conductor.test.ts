@@ -74,7 +74,7 @@ const broken: readonly [string, Partial<ChainPorts>, string][] = [
   ['a mask of another size', { cutout: () => Promise.resolve(new Uint8Array(1024 * 1024).fill(255)) }, 'another size'],
   ['an empty mask', { cutout: (part) => Promise.resolve(new Uint8Array(part.width * part.height)) }, 'Nothing stands out'],
   ['a mask of everything', { cutout: (part) => Promise.resolve(new Uint8Array(part.width * part.height).fill(255)) }, 'Everything there'],
-  ['a fill of another size', { fill: () => Promise.resolve({ ...blank(W * 2, H * 2) }) }, 'not 160x120'],
+  ['a fill of another size', { fill: () => Promise.resolve({ ...blank(W * 2, H * 2) }) }, 'not 160 × 120'],
   ['a fill whose bytes do not fit its size', { fill: () => Promise.resolve({ width: W, height: H, data: new Uint8ClampedArray(12) }) }, 'fewer or more pixels'],
   ['a fill that is shifted', { fill: (whole, hole) => Promise.resolve(shifted(whole, hole)) }, 'outside the hole'],
   ['a fill in linear light', { fill: (whole, hole) => { const made = fill(whole, hole); return Promise.resolve({ ...made, data: made.data.map((value, at) => (at % 4 === 3 ? value : (value / 255) ** 2.2 * 255)) as Uint8ClampedArray<ArrayBuffer> }); } }, 'outside the hole'],

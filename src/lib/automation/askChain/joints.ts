@@ -1,4 +1,6 @@
 /** What the receiver checks before work goes from one part to another. A refusal names the step that would mend it, and makes no state. */
+import { dimensionText } from '@/lib/shell/copyFormat';
+
 import { grown, holds, stepsTo } from './maskReport';
 import { apart, isEmpty, whole, within } from './picture';
 import { crossed, refused, type Box, type Crossed, type Mask, type Pixels, type Size, type State } from './types';
@@ -9,7 +11,7 @@ const all = (names: Iterable<string>): string => [...names].join(', ') || 'none'
 export function asPixels(joint: string, given: { readonly width: number; readonly height: number; readonly data: ArrayLike<number> } | null, size?: Size): Crossed<Pixels> {
   if (!given || !Number.isInteger(given.width) || !Number.isInteger(given.height) || given.width < 1 || given.height < 1) return refused(joint, 'Nothing came out.');
   if (given.data.length !== given.width * given.height * 4) return refused(joint, 'What came out has fewer or more pixels than it says.');
-  if (size && (given.width !== size.width || given.height !== size.height)) return refused(joint, `What came out is ${given.width.toString()}x${given.height.toString()}, not ${size.width.toString()}x${size.height.toString()}.`);
+  if (size && (given.width !== size.width || given.height !== size.height)) return refused(joint, `What came out is ${dimensionText(given.width, given.height, '')}, not ${dimensionText(size.width, size.height, '')}.`);
   return crossed({ width: given.width, height: given.height, data: given.data instanceof Uint8ClampedArray ? given.data as Uint8ClampedArray<ArrayBuffer> : Uint8ClampedArray.from(given.data) });
 }
 
@@ -32,7 +34,7 @@ export function asCover(given: Uint8Array | null, size: Size): Crossed<Uint8Arra
 export function maskFor(joint: string, state: State, name: string, photo: Pixels, mayBeWrong = false, isKept = false): Crossed<Mask> {
   const mask = state.masks.get(name);
   if (!mask) return refused(joint, `There is no mask “${name}” in s${state.number.toString()}. It has: ${all(state.masks.keys())}.`);
-  if (mask.width !== photo.width || mask.height !== photo.height) return refused(joint, `The mask “${name}” is for a picture of ${mask.width.toString()}x${mask.height.toString()}, this one has ${photo.width.toString()}x${photo.height.toString()}. Make it anew on this picture.`);
+  if (mask.width !== photo.width || mask.height !== photo.height) return refused(joint, `The mask “${name}” is for a picture of ${dimensionText(mask.width, mask.height, '')}, this one has ${dimensionText(photo.width, photo.height, '')}. Make it anew on this picture.`);
   if (mask.seen !== 'right' && !mayBeWrong) return refused(joint, `The mask “${name}” is not right, as a look at it said. Make a better one first: "mask" can add to it or take from it.`);
   return isKept || holds(mask, photo) ? crossed(mask) : refused(joint, `The picture has changed where “${name}” lies since its mask was made. Make the mask anew on this picture.`);
 }

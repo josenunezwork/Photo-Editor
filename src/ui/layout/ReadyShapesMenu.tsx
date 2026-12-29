@@ -1,8 +1,8 @@
 import { Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { createId, findLayerById } from '@/model/Layer';
 import type { VectorSubpath } from '@/model/VectorContent';
-import { readMyShapes, removeMyShape, saveMyShapeFromPath, type MyShape, type MyShapeSaveResult } from '@/ui/layout/myShapes';
+import { myShapes, removeMyShape, saveMyShapeFromPath, type MyShape, type MyShapeSaveResult } from '@/ui/layout/myShapes';
 import { READY_SHAPE_GROUPS, type ReadyShapeKey } from '@/lib/vector/readyShapeNames';
 import { readyShapeDrawings } from '@/lib/vector/readyShapeDrawings';
 import { readyShapePath, readyShapes, type ReadyShape } from '@/lib/vector/readyShapes';
@@ -81,7 +81,7 @@ export default function ReadyShapesMenu({ onPicked }: { onPicked: () => void }) 
   const chosenPath = chosenLayer?.vector
     ? { name: chosenLayer.name.replace(/\s+\d+$/, '') || chosenLayer.name, subpaths: chosenLayer.vector.shapes.flatMap((shape) => shape.path.subpaths) }
     : null;
-  const [mine, setMine] = useState(readMyShapes);
+  const mine = useSyncExternalStore(myShapes.subscribe, myShapes.read);
   const [said, setSaid] = useState<string | null>(null);
   const shapes = readyShapes();
   const myDrawables = mine.flatMap((shape) => myDrawable(shape) ?? []);
@@ -114,7 +114,6 @@ export default function ReadyShapesMenu({ onPicked }: { onPicked: () => void }) 
                         return;
                       }
                       if (armedKey === shape.key) armReadyShape(null);
-                      setMine(readMyShapes());
                       setSaid(null);
                     }}
                     title={`Remove ${shape.name}`}
@@ -138,7 +137,6 @@ export default function ReadyShapesMenu({ onPicked }: { onPicked: () => void }) 
               if (!chosenPath) return;
               const result = saveMyShapeFromPath({ subpaths: chosenPath.subpaths }, chosenPath.name, createId('my-shape'));
               setSaid(SAVE_WORDS[result]);
-              setMine(readMyShapes());
             }}
             type="button"
           >

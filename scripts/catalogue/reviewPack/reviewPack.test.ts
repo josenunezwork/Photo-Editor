@@ -52,7 +52,7 @@ const put = async (path: string, bytes: Uint8Array) => { await mkdir(dirname(pat
 const folder = async () => { await mkdir('.tmp', { recursive: true }); const root = resolve(await mkdtemp('.tmp/review-pack-')); roots.push(root); return root; };
 
 /** A real release over drawn photos with stand-in stages: `ready` photos released by Method, three stuck with a draft, one with a person. `how` changes one photo's picture size or the route of its outline. */
-async function release(ready = 9, stuck = ['stuck-a.png', 'stuck-b.png', 'stuck-c.png'], how: { edge?: (name: string) => number; route?: (name: string) => string } = {}) {
+async function release(ready = 9, stuck = ['stuck-a.png', 'stuck-b.png', 'stuck-c.png'], how: { edge?: (name: string) => number; route?: (name: string) => string; hold?: MethodRunRow['holdReason'] } = {}) {
   const root = await folder(), input = join(root, 'in'), out = join(root, 'out');
   const names = [...Array.from({ length: ready }, (_, n) => `ready-${n}.png`), ...stuck, 'someone.png'];
   for (const [index, name] of names.entries()) await put(join(input, name), png(drawn(index * 3, 215)));
@@ -63,7 +63,7 @@ async function release(ready = 9, stuck = ['stuck-a.png', 'stuck-b.png', 'stuck-
     method: async (options: { out: string }) => { const rows = await Promise.all(names.map(async (name, index): Promise<MethodRunRow> => {
       const held = !name.startsWith('ready'), path = held ? `needs-check/${name}` : name;
       return { source: name, status: held ? 'needs-check' : 'written', failures: held ? [name === 'stuck-b.png' ? 'detached-ink-islands' : 'overlay-text'] : [],
-        ...(name === 'someone.png' ? { holdReason: 'room-scene:lifestyle-source' as const } : {}), sourceSha256: hash(await readFile(join(input, name))), originalUnchanged: true,
+        ...(name === 'someone.png' ? { holdReason: how.hold ?? 'room-scene:lifestyle-source' } : {}), sourceSha256: hash(await readFile(join(input, name))), originalUnchanged: true,
         outputs: [{ path, sha256: await put(join(options.out, path), png(drawn(index * 3 + (redo[name] ?? 0), 255, how.edge?.(name)))), verified: true },
           { path: path + '.gimpshop', sha256: await put(join(options.out, path + '.gimpshop'), Buffer.from('project of ' + name)), verified: true }],
         execution: { subject: { route: how.route?.(name) ?? 'plain-background' } } };
@@ -340,6 +340,11 @@ describe('an agent\'s answers', () => {
     await answer(one.truth, unsure, { kind: 'person', name: 'Bo' });
     await expect(answer(two.truth, {}, { may: true })).rejects.toThrow('left for an agent');
     expect((await pack()).result).toMatchObject({ dir: null, leftOut: { lookedAtTwice: 3 } });
+  });
+
+  it('leaves out a photo held for its ground: it may be somebody’s room', async () => {
+    const { pack } = await release(1, [], { hold: 'room-scene:ground-not-plain' });
+    expect((await pack()).result.leftOut.personOrRoom).toBe(1);
   });
 
   it('a room scene is counted under the one group its release lists it in', () => {

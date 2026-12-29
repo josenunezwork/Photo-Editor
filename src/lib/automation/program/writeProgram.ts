@@ -1,0 +1,132 @@
+/**
+ * A wish becomes a program: a model writes it, the program box runs it, and what went wrong goes back at most twice; where the
+ * gear says so, what came out goes back, too, before it counts (writerGears.ts). The app and the runner that measures models
+ * both call `writeProgram`; they differ only in who is asked.
+ *
+ * In the app that is the model the person has connected (docs/adr/draft-askdoor.md). This is the third caller of the desktop
+ * turn's grant (desktopCliProviderTurn.ts): it is minted only in the person's click on the window that shows what is sent, for
+ * one wish, one photo and one model, and each turn is spent before it leaves.
+ */
+import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import {
+  consumeDesktopCliProviderGrantV1, DESKTOP_CLI_PROVIDER_GRANT_V1, DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1, DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1,
+  desktopCliProviderSourcesV1, mintDesktopCliProviderGrantV1, settlingDesktopCliAiV1, type DesktopCliSourceV1,
+} from '@/lib/automation/provider/desktopCliProviderTurn';
+import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
+
+import type { Look } from './programLook';
+import { happenedIn, keptIn, picturesFor, programIn, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, promptFor, turnsFor, WRITER_SYSTEM, type EarlierTry, type ProgramTask, type SeenPicture } from './programTask';
+import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
+import { gearOf } from './writerGears';
+
+export { desktopCliProviderSourcesV1 as programWriters, type DesktopCliSourceV1 as ProgramWriter };
+
+export type WriterTrouble = 'consent' | 'too-long' | 'timeout' | 'cancelled' | 'no-program' | 'not-kept' | 'changed' | 'failed';
+export class WriterError extends Error {
+  constructor(readonly code: WriterTrouble) { super(`program-writer:${code}`); this.name = 'WriterError'; }
+}
+
+const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+
+/** Sends one text with its pictures to a model, and gives back what it says. Throws a `WriterError`. */
+export type AskWriter = (prompt: string, pictures: readonly SeenPicture[], signal: AbortSignal) => Promise<string>;
+
+export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: DesktopCliSourceV1 }
+/** Call it in the click itself: without one the grant is null and nothing is sent. */
+export function consentToWrite(writer: DesktopCliSourceV1, documentId: string): WriterConsent {
+  const runId = newId();
+  return { runId, documentId, writer, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(gearOf(writer.id).look) } }) };
+}
+
+/** What the bridge to the person's own model is given, besides the text and the pictures. */
+export function howToAsk(writerId: string): { readonly model?: string; readonly effort?: 'low' | 'medium' | 'high'; readonly system?: string } {
+  const { effort, model } = gearOf(writerId);
+  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(writerId === 'claude' ? { system: WRITER_SYSTEM } : {}) };
+}
+
+/** `onPiece` hears the answer while it is written, where the person's model gives it in pieces. */
+export const askConnected = (ai: PlatformAiSection, { documentId, grant, runId, writer }: WriterConsent, onPiece?: (piece: string) => void): AskWriter => async (prompt, pictures, signal) => {
+  if (prompt.length > DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1) throw new WriterError('too-long');
+  if (signal.aborted) throw new WriterError('cancelled');
+  if (!consumeDesktopCliProviderGrantV1(grant, { runId, documentId, source: writer }).ok) throw new WriterError('consent');
+  const settling = settlingDesktopCliAiV1(ai), turn = newId(), cancel = (): void => { void settling.cancel({ runId: turn }).catch(() => undefined); };
+  signal.addEventListener('abort', cancel, { once: true });
+  const deafen = onPiece && ai.onWrote?.((piece) => { if (piece.runId === turn && !signal.aborted) onPiece(piece.text); });
+  try {
+    const reply = await settling.run({ runId: turn, id: writer.id, prompt, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id), ...(onPiece ? { pieces: true as const } : {}), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
+    if (signal.aborted) throw new WriterError('cancelled');
+    if (!reply.ok) throw new WriterError(reply.code === 'timeout' || reply.code === 'cancelled' ? reply.code : 'failed');
+    return reply.value.text;
+  } finally { signal.removeEventListener('abort', cancel); deafen?.(); }
+};
+
+export interface WishJob {
+  readonly ask: AskWriter;
+  readonly page: string;
+  readonly task: ProgramTask;
+  /** The files as given, small. None when there is none or the person keeps them back: then no picture of a result goes, either. */
+  readonly pictures: readonly SeenPicture[];
+  readonly run: (program: string) => Promise<ProgramBoxOutcome>;
+  /** What a program made, as its writer sees it. Where nobody looks, our own code still does: a sign that something went wrong goes back once. */
+  readonly lookAt: (outcome: ProgramBoxOutcome) => Promise<Look>;
+  readonly look: 'never' | 'always';
+  readonly onStep: (step: 'writing' | 'mending' | 'running' | 'looking') => void;
+  readonly signal: AbortSignal;
+}
+export interface WrittenProgram { readonly program: string; readonly outcome: ProgramBoxOutcome; /** What our own code still finds odd about it, for the person. Not what its writer was asked about and stands by: most signs mean what was wanted. */ readonly doubts: readonly string[] }
+
+/** Text without a program: nothing of it runs, and its writer is told so. */
+const NO_PROGRAM = 'Nothing ran: your answer held no whole ```js block. Answer with the program alone; to refuse or ask, let the program say it with `answer`.';
+
+const NOT_KEPT_IN_WORDS = 'The AI saw this result and did not say whether it is right.';
+const NOT_COMPARED = 'The result could not be compared with what you gave, so nobody has looked for mistakes in it.';
+
+/** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
+export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, run, signal, task }: WishJob): Promise<WrittenProgram> {
+  const doubtsIn = (signs: readonly string[]): string[] => signs.map(signForPerson), earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
+  let unsettled: readonly string[] = [], failure: ProgramBoxError | WriterError = new WriterError('no-program');
+  for (let left = PROGRAMS_FOR_A_WISH; ;) {
+    const isCheck = answered.size > 0;
+    onStep(answered.has(earlier.length) ? 'looking' : earlier.length > 0 ? 'mending' : 'writing');
+    const text = await ask(promptFor(page, task, earlier, left, [...answered.keys()]), picturesFor(pictures, earlier), signal);
+    const kept = isCheck ? keptIn(text) : null;
+    // A number nobody gave means the last one that came to an answer.
+    if (kept !== null) return answered.get(kept) ?? [...answered.values()].at(-1)!;
+    if (left === 0) return { ...[...answered.values()].at(-1)!, doubts: [NOT_KEPT_IN_WORDS] };
+    left -= 1;
+    const program = programIn(text), number = earlier.length + 1;
+    let happened = NO_PROGRAM, seen: readonly SeenPicture[] = [];
+    if (program !== '') {
+      onStep('running');
+      try {
+        const outcome = await run(program);
+        if (outcome.answer) {
+          if (look === 'never') {
+            const seenByUs = await lookAt(outcome).catch(() => null), signs = signsOf(seenByUs?.words ?? '');
+            if (signal.aborted) throw new WriterError('cancelled');
+            // The one mend after a sign is the last: it counts when it comes to an answer, and what is odd about it is the person's to see.
+            if (!seenByUs || signs.length === 0 || answered.size > 0) return { program, outcome, doubts: seenByUs ? doubtsIn(signs) : [NOT_COMPARED] };
+            answered.set(number, { program, outcome, doubts: [] });
+            unsettled = doubtsIn(signs);
+            left = 1;
+            earlier.push({ program, happened: seenByUs.words, pictures: pictures.length > 0 ? seenByUs.pictures : [] });
+            continue;
+          }
+          if (answered.size === 0) left = PROGRAMS_AFTER_A_LOOK;
+          answered.set(number, { program, outcome, doubts: [] });
+        } else failure = new WriterError('not-kept');
+        ({ pictures: seen, words: happened } = await lookAt(outcome));
+      } catch (error) {
+        if (!(error instanceof ProgramBoxError) || signal.aborted || ['cancelled', 'busy', 'unavailable'].includes(error.code)) throw error;
+        failure = error;
+        happened = happenedIn(error, error.printed);
+      }
+    } else if (!isCheck) failure = new WriterError('no-program');
+    earlier.push({ program, happened, pictures: pictures.length > 0 ? seen : [] });
+    if (left > 0 || (answered.size > 1 && answered.has(number))) continue;
+    // The mend after a sign failed: the result it was about is still there for the person, who sees it before anything is kept.
+    if (look === 'never' && answered.size > 0) return { ...[...answered.values()].at(-1)!, doubts: unsettled };
+    // Its writer looked at every result, would keep none, and made no better one.
+    throw answered.size === 0 ? failure : new WriterError('not-kept');
+  }
+}

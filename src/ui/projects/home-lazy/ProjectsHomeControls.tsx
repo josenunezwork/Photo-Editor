@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { LayoutGrid, List, ListChecks, Search } from 'lucide-react';
+import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectsView } from '@/lib/library/projectsHomePrefs';
 import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
@@ -8,12 +9,20 @@ import { takeBackInLibrary } from '@/ui/projects/ProjectLifecycleArea';
 import { useLibraryStore } from '@/state/libraryStore';
 import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Tooltip } from '@/ui/primitives';
+import { DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { FindFieldKeyCap, PAGE_FIND_FIELD } from '@/ui/projects/findField';
-import { GHOST, ICON_GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, ICON_GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { HOME_COPY as COPY } from './homeCopy';
+
+const ProjectsDestinationsDialog = retryableSurface(
+  async () => ({ default: (await import('@/ui/projects/destinations/window/ProjectsDestinationsDialog')).ProjectsDestinationsDialog }),
+  'Export to Destinations', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 6 },
+);
 
 /** Find by name, tiles or list, and choosing several: the row a long list earns. `find` is null while the list is short. */
 export function ProjectsHomeControls({ find, onFind, view, onView, onSelect }: {
@@ -55,9 +64,21 @@ export function ProjectSelectBar({ selected, shownIds, isBusy, actions, onSelect
   readonly onDone: () => void;
 }) {
   const [progress, setProgress] = useState<{ readonly done: number; readonly total: number } | null>(null);
+  const [exportRequest, setExportRequest] = useState<{ readonly projects: readonly LibraryProject[]; readonly busyIds: ReadonlySet<string> } | null>(null);
   const running = useRef(false);
   const chosen = shownIds.filter(id => selected.has(id));
   const all = chosen.length > 0 && chosen.length === shownIds.length;
+  const openExport = (opener: HTMLButtonElement) => {
+    if (progress !== null || chosen.length === 0) return;
+    rememberDialogOpener(opener);
+    const byId = new Map(useLibraryStore.getState().projects.map(project => [project.id, project]));
+    const selectedProjects = chosen.flatMap(id => {
+      const project = byId.get(id);
+      return project ? [project] : [];
+    });
+    const busyIds = new Set(chosen.filter(id => isBusy(id) || isProjectShopReadyRunning(id)));
+    setExportRequest({ projects: selectedProjects, busyIds });
+  };
   const done = useRef(onDone);
   useEffect(() => { done.current = onDone; });
   useEffect(() => {
@@ -108,13 +129,22 @@ export function ProjectSelectBar({ selected, shownIds, isBusy, actions, onSelect
     if (failed > 0 || busy > 0 || shopReady.length > 0) onSelected(new Set(chosen.filter(id => !archived.includes(id)))); else onDone();
   };
 
-  return <header className="flex min-h-11 shrink-0 items-center gap-2 px-4 py-2" data-project-select-bar="true">
-    <p aria-live="polite" className="numeric mr-2 text-[13px] font-medium text-primary">{progress ? COPY.archiving(progress.done, progress.total) : COPY.selected(chosen.length)}</p>
-    <button className={GHOST} disabled={progress !== null} onClick={() => onSelected(all ? new Set() : new Set(shownIds))} type="button">{all ? COPY.selectNone : COPY.selectAll}</button>
-    <span className="flex-1" />
-    <button className={GHOST} data-project-select-done="true" disabled={progress !== null} onClick={onDone} type="button">{COPY.done}</button>
-    <button className={PRIMARY} data-project-select-archive="true" disabled={progress !== null || chosen.length === 0} onClick={() => void archive()} type="button">{COPY.archive}</button>
-  </header>;
+  return <>
+    <header className="flex min-h-11 shrink-0 items-center gap-2 px-4 py-2" data-project-select-bar="true">
+      <p aria-live="polite" className="numeric mr-2 text-[13px] font-medium text-primary">{progress ? COPY.archiving(progress.done, progress.total) : COPY.selected(chosen.length)}</p>
+      <button className={GHOST} disabled={progress !== null} onClick={() => onSelected(all ? new Set() : new Set(shownIds))} type="button">{all ? COPY.selectNone : COPY.selectAll}</button>
+      <span className="flex-1" />
+      <button className={GHOST} data-project-select-done="true" disabled={progress !== null} onClick={onDone} type="button">{COPY.done}</button>
+      <button className={SECONDARY} data-project-select-export="true" disabled={progress !== null || chosen.length === 0}
+        onClick={event => openExport(event.currentTarget)} type="button">{COPY.exportToDestinations}</button>
+      <button className={PRIMARY} data-project-select-archive="true" disabled={progress !== null || chosen.length === 0} onClick={() => void archive()} type="button">{COPY.archive}</button>
+    </header>
+    {exportRequest ? (
+      <Suspense fallback={null}>
+        <ProjectsDestinationsDialog busyIds={exportRequest.busyIds} onClose={() => setExportRequest(null)} projects={exportRequest.projects} />
+      </Suspense>
+    ) : null}
+  </>;
 }
 
 /** The whole set as one step, for ⌘Z and the notice alike. It brings back only what this set archived, while it is still archived. */

@@ -3,7 +3,7 @@ import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import type { Layer } from '@/model/Layer';
 import { commandPublishedForDocument, documentsSharePublishedLineage } from '@/state/editorStore';
-import type { Command } from '@/state/history';
+import { retainedUndoStackAfterSinglePush, type Command } from '@/state/history';
 import { expandedLayerTreeIds, operationLayerIdsForRequestedLayer, insertClonesAfterSourceAnchors } from '@/state/layerStateHelpers';
 import type {
   LayerDuplicateAdmission, LayerDuplicateLiveState, LayerDuplicateObservation,
@@ -115,13 +115,10 @@ export function inspectLayerDuplicateSettlement(
   }
   if (!source || !document || source === document) return { kind: 'uncertain' };
   const command = commandPublishedForDocument(document);
-  if (!command || undoBefore.includes(command) || redoBefore.includes(command)
-    || after.history.undoStack.at(-1) !== command || after.history.redoStack.length !== 0
+  if (!command || after.history.undoStack.at(-1) !== command || after.history.redoStack.length !== 0
     || after.history.maxDepth !== before.history.maxDepth || after.history.maxMemoryBytes !== before.history.maxMemoryBytes
-    || !documentsSharePublishedLineage(source, document)) return { kind: 'uncertain' };
-  const retained = after.history.undoStack.slice(0, -1);
-  if (retained.length > undoBefore.length
-    || !sameReferences(retained, undoBefore.slice(undoBefore.length - retained.length))) return { kind: 'uncertain' };
+    || !documentsSharePublishedLineage(source, document)
+    || retainedUndoStackAfterSinglePush({ ...before.history, undoStack: [...undoBefore], redoStack: [...redoBefore] }, after.history, command) === null) return { kind: 'uncertain' };
 
   const sourceIds = new Set(source.layers.map((layer) => layer.id));
   const roots = operationLayerIdsForRequestedLayer(source, admission.selectedIds, admission.sourceId, 'structural', admission.includeSelection);

@@ -4,7 +4,7 @@ import { parseGeneralImagePythonToolQualificationJson } from './generalImageWork
 import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { openCollectionJournal } from './generalImageWorker/collectionJournal';
+import { openCollectionJournalState } from './generalImageWorker/collectionJournalState';
 
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImageLauncherRestart } from './generalImageWorker/launcherBackend';
@@ -77,12 +77,10 @@ const lamaNative = lamaConfiguration ? new LamaNativeRunner(lamaConfiguration) :
 const stateDirectory = port === 48732
   ? join(homedir(), 'Library', 'Application Support', 'GIMPshop Web')
   : join(process.cwd(), '.artifacts', 'image-engine', String(port));
-const collectionJournal = await openCollectionJournal(port === 48732
+const collectionJournalState = await openCollectionJournalState(port === 48732
   ? join(stateDirectory, 'collection-journal', 'journal.jsonl')
-  : join(stateDirectory, 'collection-journal.jsonl')).catch(() => {
-  process.stderr.write('Collection journal is unavailable; image collections are disabled.\n');
-  return undefined;
-});
+  : join(stateDirectory, 'collection-journal.jsonl'));
+if (!collectionJournalState.journal()) process.stderr.write('Collection journal is unavailable; image collections are disabled.\n');
 const methodAuthor = await (await import('./generalImageWorker/methodAuthoringSelect')).createConfiguredMethodAuthor(backendConfiguration, backendEnvironment);
 const capabilityAuthor = await (async () => {
   const provider = backendConfiguration.plannerProvider;
@@ -122,7 +120,7 @@ const imageProviderTimeoutMs = backendConfiguration.plannerTurnTimeoutSec !== un
   : undefined;
 // Jobs in steps: the approved `claude`, and Google by the key and the limits this engine was started with.
 const googleKey = backendEnvironment.GEMINI_API_KEY?.trim() || backendEnvironment.GOOGLE_API_KEY?.trim() || '';
-const service = createGeneralImageWorkerService({ chain: chainMeans(backendConfiguration, googleKey ? createGeminiInteractions(googleKey) : null), backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks, restart: generalImageLauncherRestart(process.argv),
+const service = createGeneralImageWorkerService({ chain: chainMeans(backendConfiguration, googleKey ? createGeminiInteractions(googleKey) : null), backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournalState, methodAuthor, capabilityAuthor, computePool, maxActiveTasks, restart: generalImageLauncherRestart(process.argv),
   ...(taskTimeoutMs === undefined ? {} : { taskTimeoutMs }),
   ...(imageProviderTimeoutMs === undefined ? {} : { imageProviderTimeoutMs }),
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),
@@ -133,7 +131,7 @@ const workerStartup: { dockerReadiness?: Promise<boolean> } = {};
 async function closeWorkerResources(): Promise<void> {
   // Service settlement drains journal producers even on failure; only then may journal leases be released.
   const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close()), workerStartup.dockerReadiness]);
-  const journalResults = await Promise.allSettled([Promise.resolve().then(() => collectionJournal?.close())]);
+  const journalResults = await Promise.allSettled([Promise.resolve().then(() => collectionJournalState.close())]);
   computePool.close();
   if ([...serviceResults, ...journalResults].some(result => result.status === 'rejected')) throw new Error('Worker cleanup is uncertain.');
 }

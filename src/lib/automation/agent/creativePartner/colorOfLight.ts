@@ -2,6 +2,9 @@ import {
   detectCastNobodyNamed,
   doesLightLeanToColor,
   isBrightestPainted,
+  LIGHT_LINE,
+  measureColorOfLight,
+  strengthOfLight,
   type LightCast,
   type LightWitnessesLog,
   type LogLight,
@@ -19,55 +22,21 @@ function witnessesOf({ lightColor, brightColor, lightestColor: lightest }: Photo
   return { lightest: [log(lightest[0]), log(lightest[1])], bright, edges };
 }
 
-/** No lamp takes more than this from the blue of a white thing; a yellower one is painted, or skin. */
-const YELLOWEST_LAMP = 0.4;
-/** Lamps, shade and tubes each change red and blue in a fixed proportion. What a photo tells beside it comes from its things, not from its light. */
-const LINE: Readonly<Record<LightCast, LogLight>> = { yellow: [0.36, -1], blue: [-0.95, 1], green: [-0.75, -1] };
-/** Most things are warm and hide a part of the shade they stand in, so who sees blue sees at least this much of it. */
-const LEAST_BLUE = 0.06;
 /** How much more than the things the haze is heard; and about how light is encoded. */
 const HAZE_HEARD = 0.9, GAMMA = 2.3;
-/** The lightest things say what color the light has, for they are seldom painted; the edges are heard where those may be. */
-const LIGHTEST_HEARD = 0.75, LIGHTEST_HEARD_GREEN = 0.9;
 
 /** The color of the light that made a photo look yellow, blue or green; 1 is neutral. Null for a part of a photo. */
 export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly [red: number, blue: number] | null {
-  const read = lightOfThings(stats, cast), veil = stats.coloredVeil;
-  if (!read) return null;
-  if (!veil) return withCutOffWhite(read, cast, stats.faultEvidence?.paperShare ?? 0);
+  const seen = witnessesOf(stats), veil = stats.coloredVeil;
+  if (!seen) return null;
+  if (!veil) return measureColorOfLight(seen, cast, stats.faultEvidence?.paperShare ?? 0);
   // The haze hangs in the same light, and nothing in it is painted.
-  const [r, b] = LINE[cast], length = r * r + b * b, things = (Math.log(read[0]) * r + Math.log(read[1]) * b) / length;
-  const haze = Math.max(0, (odds(veil[0]) - odds(veil[1])) * r + (odds(veil[2]) - odds(veil[1])) * b) / length / GAMMA, much = things * (1 - HAZE_HEARD) + haze * HAZE_HEARD;
+  const [r, b] = LIGHT_LINE[cast];
+  const haze = Math.max(0, (odds(veil[0]) - odds(veil[1])) * r + (odds(veil[2]) - odds(veil[1])) * b) / (r * r + b * b) / GAMMA, much = strengthOfLight(seen, cast) * (1 - HAZE_HEARD) + haze * HAZE_HEARD;
   return [Math.exp(r * much), Math.exp(b * much)];
-}
-/**
- * White paper in blue light has its blue cut off: it is less blue than the light, and all of the correction would turn it yellow.
- * The more of a photo is such paper, the less of that channel goes, down to half. In a lamp's light the same is true of red.
- */
-function withCutOffWhite([red, blue]: LogLight, cast: LightCast, paper: number): LogLight {
-  const part = 1 - 0.5 * Math.min(1, paper / 0.3);
-  return cast === 'blue' ? [red, blue ** part] : cast === 'yellow' ? [red ** part, blue] : [red, blue];
 }
 /** Each channel is stretched once its own veil is off, the more the more it loses. */
 const odds = (veil: number) => Math.log(veil / (1 - veil));
-function lightOfThings(stats: PhotoStatistics, cast: LightCast): readonly [red: number, blue: number] | null {
-  const seen = witnessesOf(stats);
-  if (!seen) return null;
-  let [red, blue] = seen.lightest;
-  if (cast === 'yellow') {
-    const yellow = 0.926 * Math.min(YELLOWEST_LAMP, Math.max(0, -Math.max(seen.bright[1], blue ?? seen.bright[1])));
-    return [Math.exp(LINE.yellow[0] * yellow), Math.exp(-yellow)];
-  }
-  if (cast === 'blue') {
-    // Shade and an overcast sky take from the red about what they add to the blue, so either tells of the other.
-    if (red === null && blue === null) [red, blue] = seen.bright;
-    const half = ((blue ?? -red!) - (red ?? -blue!)) / 2;
-    [red, blue] = [-half, half];
-  } else { red ??= seen.bright[0]; blue ??= seen.bright[1]; }
-  const heard = cast === 'green' ? LIGHTEST_HEARD_GREEN : LIGHTEST_HEARD, mean = (lightest: number, edges: number) => lightest * heard + edges * (1 - heard);
-  const [r, b] = LINE[cast], along = (mean(red, seen.edges[0]) * r + mean(blue, seen.edges[1]) * b) / (r * r + b * b), much = cast === 'blue' ? Math.max(LEAST_BLUE, along) : along;
-  return [Math.exp(r * much), Math.exp(b * much)];
-}
 
 /**
  * Whether the light itself has a color, though nobody said so. A colored wall, wood or a sunset leaves something gray, or

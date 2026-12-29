@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import type { Compositor } from '@/engine/Compositor';
 import { applyHomography, homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import type { OpenedImage } from '@/lib/image/open';
@@ -30,7 +31,7 @@ export function swapCutsOut(): boolean {
 }
 
 export function rememberSwapCutsOut(value: boolean): void {
-  try { localStorage.setItem(KEEP_CUTTING_OUT, String(value)); } catch { /* This swap still follows the choice. */ }
+  storeText(KEEP_CUTTING_OUT, String(value));
 }
 
 /** Long side a layer is looked at with; enough to stand a thing on its feet to the pixel. */

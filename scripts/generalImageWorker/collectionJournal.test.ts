@@ -1,8 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, open, readFile, rm, stat, utimes, writeFile, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { collectionJournalCapacityForMembers, openCollectionJournal, type CollectionJournal, type CollectionJournalEvent } from './collectionJournal';
+import {
+  collectionJournalCapacityForMembers,
+  collectionJournalErrorReason,
+  openCollectionJournal,
+  setAsideDamagedCollectionJournal,
+  type CollectionJournal,
+  type CollectionJournalEvent,
+} from './collectionJournal';
+import { answerCollectionJournalSetAside, openCollectionJournalState } from './collectionJournalState';
+import { parseCollectionJournalProblemHeader, parseCollectionJournalSetAsideResponse } from '@/lib/automation/generalImage/collectionJournalProblem';
 import {
   createGeneralImageMethodReferenceWitnessFromCollection,
   digestGeneralImageMethodReferenceWitness,
@@ -163,6 +173,38 @@ describe('durable collection authority journal', () => {
     await replay.record(attempt(2, 40, 20, 2));
     expect(replay.events().filter(event => event.kind === 'charge')).toHaveLength(4);
   });
+  it('opens again after every restart that had to stop a running set, also with a stop written in the old field order', async () => {
+    const path = await location(); let journal = await opened(path); await admitted(journal); await journal.close();
+    for (let start = 0; start < 3; start += 1) { journal = await opened(path); await journal.close(); }
+    const lines = (await readFile(path, 'utf8')).trim().split('\n'), stop = JSON.parse(lines.pop()!) as { sequence: number; previous: string; event: { eventId: string; collectionId: string; executionEpoch: number } };
+    const { eventId, collectionId, executionEpoch } = stop.event, payload = { version: 1, sequence: stop.sequence, previous: stop.previous, event: { kind: 'stop', eventId, collectionId, executionEpoch } };
+    const old = JSON.stringify({ ...payload, hash: createHash('sha256').update(JSON.stringify(payload)).digest('hex') });
+    await writeFile(path, `${[...lines, old].join('\n')}\n`);
+    journal = await opened(path); expect(journal.events().map(event => event.kind)).toEqual(['admission', 'epoch', 'stop']); await journal.close();
+    await writeFile(path, `${[...lines, old.replace('"executionEpoch":1', '"executionEpoch":2')].join('\n')}\n`);
+    await expect(openCollectionJournal(path)).rejects.toThrow();
+  });
+  it('takes back half a record when the disk is full, writes no more, and opens again with every confirmed record', async () => {
+    const path = await location(), journal = await opened(path); await admitted(journal); const confirmed = await readFile(path, 'utf8');
+    const probe = await open(path, 'r'), prototype = Object.getPrototypeOf(probe) as FileHandle; await probe.close();
+    const write = prototype.write; let calls = 0;
+    const spy = vi.spyOn(prototype, 'write').mockImplementation(function (this: FileHandle, ...input: unknown[]) {
+      calls += 1;
+      if (calls > 1) return Promise.reject(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+      return (write as (...values: unknown[]) => Promise<never>).call(this, input[0], input[1], 40);
+    } as never);
+    try { await expect(journal.record(attempt(0, 10, 10))).rejects.toThrow(); } finally { spy.mockRestore(); }
+    expect(calls).toBe(2); expect(await readFile(path, 'utf8')).toBe(confirmed);
+    await expect(journal.record(attempt(0, 10, 10))).rejects.toThrow(); await journal.close();
+    const again = await opened(path); expect(again.events().map(event => event.kind)).toEqual(['admission', 'epoch', 'stop']);
+  });
+  it('takes over a lock whose process number now belongs to a program started later, and never one that may be its owner', async () => {
+    const path = await location(), owner = `${path}.lock/owner`;
+    await mkdir(`${path}.lock`, { mode: 0o700 }); await writeFile(owner, JSON.stringify({ pid: process.pid, token: 'gone' }));
+    await expect(openCollectionJournal(path)).rejects.toThrow(); expect(await readFile(owner, 'utf8')).toContain('gone');
+    const before = new Date(Date.now() - process.uptime() * 1000 - 600_000); await utimes(owner, before, before);
+    const journal = await opened(path); await expect(openCollectionJournal(path)).rejects.toThrow(); await admitted(journal);
+  });
   it('rejects canary bypass, undersettled charges, uncertain refunds and reused identities', async () => {
     const journal = await opened(await location()); await admitted(journal);
     await expect(journal.record(attempt(1, 10, 10))).rejects.toThrow(); await journal.record(attempt(0, 30, 40));
@@ -198,6 +240,119 @@ describe('durable collection authority journal', () => {
     await expect(openCollectionJournal(path)).rejects.toThrow(); await journal.close();
     const content = await readFile(path, 'utf8'); await writeFile(path, content + '{incomplete');
     await expect(openCollectionJournal(path)).rejects.toThrow(); expect(await readFile(path, 'utf8')).toBe(content + '{incomplete');
+  });
+  it('reclaims unused room from finished sets on live writes and replay while preserving late-record room', async () => {
+    const path = await location(); let journal = await opened(path);
+    // Five sets of 300 photos exceed the single-file 128,000-record reservation limit when room is never reclaimed (3 x 19,216 = 57,648; 5 x 19,216 = 96,080; 7 x 19,216 = 134,512 > 128,000).
+    for (let set = 0; set < 7; set += 1) {
+      const id = `set-${set}`;
+      await journal.reserveCapacity(id, 300);
+      await journal.record(admission(id, 300));
+      await journal.record(epoch(1, id));
+      await journal.record({ ...attempt(0, 10, 20), eventId: `att-${set}`, collectionId: id, attemptId: `att-${set}`, taskId: `task-${set}` });
+      await journal.record({ ...charge(0, 'image', 20), eventId: `chg-${set}`, collectionId: id, attemptId: `att-${set}`, reservationId: `res-${set}` });
+      // Non-conclusive canary settles the set: no other photo in this set can ever be attempted.
+      await journal.record({ ...terminal(0, 10, 20, false), eventId: `term-${set}`, collectionId: id, attemptId: `att-${set}` });
+    }
+    // Late records (`image-overage`, `retire`, `stop`) still fit on the first settled set after six more sets used the reclaimed room.
+    await journal.record({ kind: 'image-overage', eventId: 'late-overage', collectionId: 'set-0', attemptId: 'att-0', reservationId: 'res-0', receipt: { chargedMicros: 25, reservedMicros: 20, costStatus: 'actual', usage: { textInputTokens: 1, imageInputTokens: 1, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1 } } });
+    await journal.record({ kind: 'retire', eventId: 'late-retire', collectionId: 'set-0', attemptId: 'att-0', taskId: 'task-0' });
+    await journal.record({ kind: 'stop', eventId: 'late-stop', collectionId: 'set-0', executionEpoch: 1 });
+    await journal.close();
+    // Replay applies the same settlement rule so the journal reopens cleanly and still refuses three simultaneous unfinished 500-photo sets.
+    journal = await opened(path);
+    await journal.reserveCapacity('live-a', 500);
+    await journal.reserveCapacity('live-b', 500);
+    await expect(journal.reserveCapacity('live-c', 500)).rejects.toSatisfy((err: unknown) => collectionJournalErrorReason(err) === 'full');
+  });
+  it('rotates to a new journal segment when maxCollections is full while keeping prior ids readable and enforceable', async () => {
+    const path = await location(); let journal = await opened(path, { maxCollections: 3 });
+    for (let set = 0; set < 5; set += 1) {
+      const id = `rot-${set}`;
+      await journal.reserveCapacity(id, 1);
+      await journal.record(admission(id, 1));
+      await journal.record(epoch(1, id));
+      await journal.record({ ...attempt(0, 1, 0), eventId: `rot-att-${set}`, collectionId: id, attemptId: `rot-att-${set}`, taskId: `rot-task-${set}` });
+      await journal.record({ ...charge(0, 'model', 1), eventId: `rot-chg-${set}`, collectionId: id, attemptId: `rot-att-${set}`, reservationId: `rot-res-${set}` });
+      await journal.record({ ...terminal(0, 1, 0, true), eventId: `rot-term-${set}`, collectionId: id, attemptId: `rot-att-${set}` });
+    }
+    expect((await stat(`${path}.2`)).isFile()).toBe(true);
+    // Late records for segment-1 sets still append to segment 1, and cross-segment id reuse is refused.
+    await journal.record({ kind: 'retire', eventId: 'rot-retire-0', collectionId: 'rot-0', attemptId: 'rot-att-0', taskId: 'rot-task-0' });
+    await journal.reserveCapacity('rot-dup', 1);
+    await expect(journal.record({ ...admission('rot-dup', 1), ledgerId: 'ledger-rot-0' })).rejects.toThrow();
+    await journal.close();
+    // Reopen replays both segments and preserves every event and tombstone.
+    journal = await opened(path, { maxCollections: 3 });
+    expect(journal.events().filter(event => event.kind === 'admission')).toHaveLength(5);
+    await journal.close();
+    // A missing middle segment fails closed as damaged.
+    await writeFile(`${path}.4`, '', { mode: 0o600 });
+    await expect(openCollectionJournal(path, { maxCollections: 3 })).rejects.toSatisfy((err: unknown) => collectionJournalErrorReason(err) === 'damaged');
+  });
+  it('recovers an empty lock file and an interrupted dead-lock takeover while refusing live locks as in-use', async () => {
+    const emptyLockPath = await location();
+    await mkdir(`${emptyLockPath}.lock`, { mode: 0o700 });
+    await writeFile(`${emptyLockPath}.lock/owner`, '');
+    const recoveredEmpty = await opened(emptyLockPath);
+    await admitted(recoveredEmpty);
+    await expect(openCollectionJournal(emptyLockPath)).rejects.toSatisfy((err: unknown) => collectionJournalErrorReason(err) === 'in-use');
+    await recoveredEmpty.close();
+
+    const midReclaimPath = await location();
+    await mkdir(`${midReclaimPath}.lock`, { mode: 0o700 });
+    await writeFile(`${midReclaimPath}.lock/owner`, JSON.stringify({ pid: 99999999, token: 'dead-owner' }));
+    await writeFile(`${midReclaimPath}.lock/reclaim`, '');
+    const recoveredReclaim = await opened(midReclaimPath);
+    await admitted(recoveredReclaim);
+    await recoveredReclaim.close();
+
+    const reclaimOnlyPath = await location();
+    await mkdir(`${reclaimOnlyPath}.lock`, { mode: 0o700 });
+    await writeFile(`${reclaimOnlyPath}.lock/reclaim`, JSON.stringify({ pid: 99999999, token: 'dead-reclaim' }));
+    const recoveredReclaimOnly = await opened(reclaimOnlyPath);
+    await admitted(recoveredReclaimOnly);
+    await recoveredReclaimOnly.close();
+
+    // A live reclaim in progress is never stolen.
+    const liveReclaimPath = await location();
+    await mkdir(`${liveReclaimPath}.lock`, { mode: 0o700 });
+    await writeFile(`${liveReclaimPath}.lock/reclaim`, JSON.stringify({ pid: process.pid, token: 'live-reclaim' }));
+    await expect(openCollectionJournal(liveReclaimPath)).rejects.toSatisfy((err: unknown) => collectionJournalErrorReason(err) === 'in-use');
+  });
+  it('reports typed journal reasons and moves a damaged file aside unchanged only on explicit set-aside', async () => {
+    const path = await location();
+    const first = await opened(path); await admitted(first);
+    const inUseState = await openCollectionJournalState(path);
+    expect(parseCollectionJournalProblemHeader(inUseState.statusHeader())).toEqual({ kind: 'in-use' });
+    expect(await inUseState.setAside()).toBeNull();
+    await first.close();
+
+    // Healthy journal cannot be set aside.
+    await expect(setAsideDamagedCollectionJournal(path)).rejects.toThrow();
+
+    // Cut last line: refused on open, bytes kept unchanged, reports damaged;set-aside, and recovers on explicit set-aside.
+    const damagedBytes = `${await readFile(path, 'utf8')}{cut-by-power-loss`;
+    await writeFile(path, damagedBytes);
+    const damagedState = await openCollectionJournalState(path);
+    expect(damagedState.journal()).toBeUndefined();
+    expect(parseCollectionJournalProblemHeader(damagedState.statusHeader())).toEqual({ kind: 'damaged', canSetAside: true });
+    expect(await readFile(path, 'utf8')).toBe(damagedBytes);
+
+    let readyJournal: CollectionJournal | undefined;
+    const reply = await answerCollectionJournalSetAside(damagedState, { version: 'general-image-v13' }, journal => { readyJournal = journal; });
+    expect(reply.status).toBe(200);
+    expect(parseCollectionJournalSetAsideResponse(reply.body)).toEqual({ version: 'general-image-v13', ready: true });
+    expect(readyJournal).toBeDefined();
+    expect(damagedState.statusHeader()).toBeNull();
+    // Archived file exists beside the journal with the exact damaged bytes intact.
+    const { readdir } = await import('node:fs/promises');
+    const dir = join(path, '..');
+    const archivedName = (await readdir(dir)).find(name => name.startsWith('collection.jsonl.damaged-'));
+    expect(archivedName).toBeDefined();
+    expect(await readFile(join(dir, archivedName!), 'utf8')).toBe(damagedBytes);
+    await admitted(readyJournal!);
+    await damagedState.close();
   });
 });
 

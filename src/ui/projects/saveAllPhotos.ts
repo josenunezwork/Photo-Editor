@@ -9,6 +9,7 @@ import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/Canv
 import { tabsSettled } from '@/ui/layout/stepPhoto';
 import { collectProjectOwedTabIds, collectSavedProjectTabIds, documentIsBeingWritten } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink } from './projectDocumentLinkState';
+import { projectUnsavedDocuments } from './projectEditorSession';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { saveTogether, type SaveTogetherRun } from './saveTogether';
 
@@ -130,6 +131,26 @@ export function saveAllPhotos(
   const ended = run.then(() => undefined, () => undefined).then(() => { if (running === ended) running = null; });
   running = ended;
   return run;
+}
+
+/** The open documents of these photos that the project does not hold yet. */
+function unsavedDocumentIds(projectId: string, refIds: ReadonlySet<string>): ReadonlySet<string> {
+  const { tabs, activeTabId } = useDocumentTabsStore.getState();
+  const { document, dirty } = useEditorStore.getState();
+  const project = useLibraryStore.getState().projects.find(({ id }) => id === projectId);
+  return new Set((project ? projectUnsavedDocuments(project, tabs, activeTabId, document, dirty) : [])
+    .flatMap(({ refId, documentId }) => refIds.has(refId) ? [documentId] : []));
+}
+
+/** Saves the open edits of these photos of one project; whichever is unsaved afterwards is in `left`, whatever its Save said. */
+export async function saveOpenProjectPhotos(projectId: string, refIds: Iterable<string>,
+  readActions: () => SaveAllActions | null = peekPublishedCanvasActions): Promise<SaveAllResult> {
+  const wanted = new Set(refIds);
+  const { saved, left } = await saveAllPhotos(unsavedDocumentIds(projectId, wanted), readActions);
+  const still = unsavedDocumentIds(projectId, wanted);
+  const named = new Set(left.map(({ documentId }) => documentId));
+  const missed = unsavedPhotos().filter(({ documentId }) => still.has(documentId) && !named.has(documentId));
+  return { saved: saved.filter(({ documentId }) => !still.has(documentId)), left: [...left, ...missed.map(photo => ({ ...photo, reason: SAVE_ALL_COPY.failed }))] };
 }
 
 async function saveThem(

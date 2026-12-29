@@ -85,6 +85,9 @@ it('classifies each direct project head writer reachable from the editor', () =>
     // Answers about a replaced file: under the photo's write lock and only while the head is the one shown. A stored version
     // is put in front as in Back to Original, and an open tab keeps its own receipt and says that the photo changed.
     'ui/projects/replaced-files-lazy/settleReplacedFiles.ts',
+    // Bring Back lays a copy from another computer on the project, and only while the project is the one it was compared with.
+    // The picture before goes into the photo's versions, and an open tab keeps its own receipt, as in Back to Original.
+    'ui/projects/safety-copies-lazy/bringUpToDate.ts',
     'ui/projects/saveProjectEdit.ts',
     // Saves documents made off screen and refuses a photo open in any tab, so no editor document has a receipt to publish.
     'ui/projects/shop-ready-lazy/projectShopReadyRun.ts',

@@ -4,8 +4,14 @@ export interface ProjectUndoMenu {
   readonly createdAt: number;
   /** Work in front of the page, such as an export, holds it: the keys do nothing then, and neither may Edit. */
   readonly busy: boolean;
-  readonly undo: () => void;
-  readonly redo: () => void;
+  readonly undo: (words?: ProjectUndoWords) => Promise<boolean>;
+  readonly redo: (words?: ProjectUndoWords) => Promise<boolean>;
+}
+
+/** The same press, said in words: Ask gives the photos meant and hears the answer the page would have shown on its card. */
+export interface ProjectUndoWords {
+  readonly only?: ReadonlySet<string>;
+  readonly answer: (message: string) => void;
 }
 
 let current: ProjectUndoMenu | null = null;

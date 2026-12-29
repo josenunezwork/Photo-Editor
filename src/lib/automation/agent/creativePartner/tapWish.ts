@@ -3,6 +3,9 @@ import { readPlacedWish } from '@/lib/command/steps/plainWish';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
 import { canDraftCreativeAssignmentInRegionV1 } from './intentCompiler';
 import { LEAVES_AS_IT_IS } from './messageSentences';
+import { namedThingV1 } from './regions/namedObject';
+import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
+import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 
 /** A wish that is clear but for the thing in the photo it is meant for. One tap on that thing answers it. */
 export interface TapWish {
@@ -19,7 +22,7 @@ const THING = new RegExp(`\\b${DETERMINER} (?:[\\p{L}'’-]+ ){0,6}?[\\p{L}'’-
 /** The photo, its light and its colors are no thing a finger can point at. */
 const OF_THE_PHOTO = /\b(?:whole|entire|(?:whole|entire|overall) .+|room|kitchen|bathroom|bedroom|house|interior|place|view|garden|food|dish|day|weather|photo|picture|pic|image|shot|scene|light|lighting|colou?rs?|tones?|shadows?|highlights?|contrast|exposure|mood|look|feel|vibe|rest|everything|edges?|corners?|frame|crop|background|backdrop|bg|reds?|greens?|blues?|yellows?|oranges?|pinks?|purples?|whites?|blacks?|gr[ae]ys?)$/iu;
 /** What says a color, an amount or a time stands after the thing and not in it. */
-const IN_NO_THING = /\b(?:is|are|was|were|be|look|looks|seem|seems|a|an|and|or|but|so|to|too|more|less|much|bit|little|very|really|just|it|than|please|out|away|up|down|there|here|pop|stand|need|needs|want|should|could|can|(?:bright|dark|light|warm|cool|sharp|soft|blu|blurri|redd|green|clean|clear|strong|deep|shini|smooth|small|larg|bigg|whit|rich|pal|crisp|cold|dimm|bold|fresh|nic|yellow|pink|loud|calm)er)\b/iu;
+const IN_NO_THING = /\b(?:is|are|was|were|be|has|have|had|got|gone|went|turned|became|become|look|looks|seem|seems|a|an|and|or|but|so|to|too|more|less|much|bit|little|very|really|just|it|than|please|out|away|up|down|there|here|pop|stand|need|needs|want|should|could|can|(?:bright|dark|light|warm|cool|sharp|soft|blu|blurri|redd|green|clean|clear|strong|deep|shini|smooth|small|larg|bigg|whit|rich|pal|crisp|cold|dimm|bold|fresh|nic|yellow|pink|loud|calm)er)\b/iu;
 const BEFORE_IT = /\s+(?:on|in|at|of|for|to|from|over|around)$/iu;
 
 const sayBack = (thing: string): string => thing.replace(/^(?:my|our)\b/iu, 'your').replace(/^(?:this|that)\b/iu, 'the').replace(/^(?:these|those)\b/iu, 'the').replace(/^The\b/u, 'the');
@@ -78,6 +81,21 @@ export function readTapWish(wording: string): TapWish | null {
   }
   return null;
 }
+
+/** Words for whatever the photo is of: there is nothing to look for by such a name. */
+const NAMES_NO_ONE_THING = /\b(?:subjects?|products?|items?|objects?|things?|stuff|one|portrait|foreground)$/iu;
+
+/** The thing a wish would change, as a finder can look for it ("the red mug"), or ''. What is to go has its own card. */
+export function thingToFindV1(wording: string): string {
+  const wish = readTapWish(wording), noun = wish?.takesOut ? '' : wish?.thing ?? namedThingV1(wording) ?? '';
+  return NAMES_NO_ONE_THING.test(noun) || / (?:and|but|then) /iu.test(noun) ? '' : noun.includes(' ') || !noun ? noun : `the ${noun}`;
+}
+
+/** Whether Ask takes the photo's main subject for a thing of this name ("the bottle", "the dog", "the person"). */
+export const isSubjectNameV1 = (thing: string): boolean => SUBJECT_NOUN_RE.test(thing.toLowerCase().split(' ').at(-1)!) || namedThingV1(`make ${thing.toLowerCase()} brighter`) !== null;
+
+/** The words that can be drafted at a marked place: the person's own, or else the same wish without the thing's name ("brighten this"). */
+export const wordsAtPlaceV1 = (wording: string): string => readSubjectBackgroundRequest(wording, 'local') || canDraftCreativeAssignmentInRegionV1(wording) ? wording : readTapWish(wording)?.say ?? wording;
 
 /** "The drums" and "the people" are asked for in the plural. */
 export const isSeveral = (thing: string): boolean => /(?:[^su'’i]s|people|men|children)$/iu.test(thing.split(/ (?:on|in|at|of|by|with|behind|under|next)\b/u, 1)[0]!);

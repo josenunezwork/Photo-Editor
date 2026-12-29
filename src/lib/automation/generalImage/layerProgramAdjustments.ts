@@ -1257,37 +1257,27 @@ function areaLevelsRound(source: StepSource, roi: PixelRect, sigma: number): { r
 }
 
 /**
- * The editor's shadows-highlights shader: a Lab correction steered by the lightness of a blurred copy. Only the
- * blurred luminance is needed, so one blurred plane (and coverage, for a cut-out) stands in for the blurred photo.
+ * The editor's shadows-highlights shader: a Lab correction steered by the lightness of a blurred copy. Red, green and
+ * blue are blurred apart although only their luminance is read: the editor cuts each to half floats, and one blurred
+ * luminance plane is off by a last bit that the correction multiplies near white.
  */
 function shadowsHighlightsKernel(node: AdjustmentNodeValue, source: StepSource, roi: PixelRect, spatialScale: number): PixelKernel {
-  const { codes, values: { exactLinear: LIN, coverage: covers } } = source;
+  const { exactLinear: LIN } = source.values;
   const shadows = Math.max(-1, Math.min(1, numParam(node, 'shadows', 0)));
   const highlights = Math.max(-1, Math.min(1, numParam(node, 'highlights', 0)));
   if (shadows === 0 && highlights === 0) return { srgb: false, run: () => false };
   const radius = numParam(node, 'radius', 0);
   const sigma = Math.max(0.1, Math.min(1500, radius <= 0 ? Math.min(source.width, source.height) * 0.05 : radius * spatialScale));
-  const covered = !isOpaque(source);
-  const planes = covered ? 2 : 1;
   const area = usesAreaStoppingAtEdges(node.params) ? areaLevelsRound(source, roi, sigma) : null;
-  const blurred = area ? null : editorBlurPlanes(source, roi, sigma, sigma, planes, (y, x, width, plane, coverage) => {
-    let p = (y * source.width + x) * 4;
-    for (let i = 0; i < width; i += 1, p += 4) {
-      const luminance = 0.22248840332 * LIN[codes[p]!]! + 0.71690368652 * LIN[codes[p + 1]!]! + 0.06060791016 * LIN[codes[p + 2]!]!;
-      const a = covered ? covers[codes[p + 3]!]! : 1;
-      plane![i] = luminance * a;
-      if (coverage) coverage[i] = a;
-    }
-  });
+  const blurred = area ? null : gaussianBlurRoi(source, roi, sigma, sigma).colour;
   let line = 0;
   const areaY = (r: number, g: number, b: number, rx: number): number => {
     if (area) {
       const own = 0.22248840332 * LIN[r]! + 0.71690368652 * LIN[g]! + 0.06060791016 * LIN[b]!;
-      return areaLuminanceAt(area.levels, roi.x + rx - area.rect.x, line - area.rect.y, own);
+      return halfValue(halfBits(areaLuminanceAt(area.levels, roi.x + rx - area.rect.x, line - area.rect.y, own)));
     }
-    const at = ((line - roi.y) * roi.width + rx) * planes;
-    const coverage = covered ? blurred![at + 1]! : 1;
-    return coverage > 1e-6 ? blurred![at]! / coverage : blurred![at]!;
+    const at = ((line - roi.y) * roi.width + rx) * 3;
+    return 0.22248840332 * blurred![at]! + 0.71690368652 * blurred![at + 1]! + 0.06060791016 * blurred![at + 2]!;
   };
   const lab = new Float64Array(3);
   return {
@@ -1296,20 +1286,26 @@ function shadowsHighlightsKernel(node: AdjustmentNodeValue, source: StepSource, 
       line = docY;
     },
     run: (r, g, b, rx, t) => {
-      const mask = 1 - (116 * labF(areaY(r, g, b, rx)) - 16) / 100;
+      const light = areaY(r, g, b, rx);
+      const mask = 1 - (116 * labF(light) - 16) / 100;
       const doHighlights = highlights !== 0 && mask < 0.5;
       const doShadows = shadows !== 0 && mask > 0.5;
       if (!doHighlights && !doShadows) return false;
-      const lR = LIN[r]!;
-      const lG = LIN[g]!;
-      const lB = LIN[b]!;
+      // `correctAboveWhite` of the shader: an area above white is divided by its own light instead.
+      const above = mask < 0 && doHighlights;
+      const ease = above && highlights < 0 ? Math.exp(mask / 0.05) : 1;
+      const down = above && highlights < 0 ? Math.min(1, 4 * highlights * highlights) : 0;
+      const over = down > 0 ? light ** down : 1;
+      const lR = LIN[r]! / over;
+      const lG = LIN[g]! / over;
+      const lB = LIN[b]! / over;
       const fx = labF((0.43603515625 * lR + 0.38511657715 * lG + 0.14305114746 * lB) / LAB_WHITE_X);
       const fy = labF(0.22248840332 * lR + 0.71690368652 * lG + 0.06060791016 * lB);
       const fz = labF((0.013916015625 * lR + 0.097061157227 * lG + 0.713928222656 * lB) / LAB_WHITE_Z);
       lab[0] = (116 * fy - 16) / 100;
       lab[1] = (500 * (fx - fy)) / 128;
       lab[2] = (200 * (fy - fz)) / 128;
-      if (doHighlights) correctRegion(lab, mask, highlights, Math.min(1, 1 - mask / 0.5), true);
+      if (doHighlights) correctRegion(lab, above ? 0 : mask, highlights * Math.sqrt(ease), Math.min(1, 1 - mask / 0.5), true);
       if (doShadows) correctRegion(lab, mask, shadows, Math.min(1, (mask - 0.5) / 0.5), false);
       const l = lab[0]! * 100;
       const f = (l + 16) / 116;
@@ -1319,6 +1315,12 @@ function shadowsHighlightsKernel(node: AdjustmentNodeValue, source: StepSource, 
       t[0] = XYZ_TO_RGB[0]! * X + XYZ_TO_RGB[1]! * Y + XYZ_TO_RGB[2]! * Z;
       t[1] = XYZ_TO_RGB[3]! * X + XYZ_TO_RGB[4]! * Y + XYZ_TO_RGB[5]! * Z;
       t[2] = XYZ_TO_RGB[6]! * X + XYZ_TO_RGB[7]! * Y + XYZ_TO_RGB[8]! * Z;
+      if (down > 0) {
+        const fits = 1 + (Math.max(1, Y) / Math.max(1, t[0]!, t[1]!, t[2]!) - 1) * down * (1 - ease);
+        t[0] = t[0]! * fits;
+        t[1] = t[1]! * fits;
+        t[2] = t[2]! * fits;
+      }
       return true;
     },
   };

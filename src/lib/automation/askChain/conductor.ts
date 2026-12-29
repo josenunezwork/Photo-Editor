@@ -4,6 +4,7 @@
  */
 import { asCover, boxIn, filledInto, holeFor, isShadow, maskFor, RIM } from './joints';
 import { isRecord } from '@/lib/guards';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { bitsIn } from './bits';
 import { placesOf } from './changes';
@@ -62,7 +63,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
   /** The one way to a model. A question that has left is paid: one that is late is waited for once more and never sent again; after Stop no answer is taken. */
   const ask = async (one: ModelAsk): Promise<string> => {
     const large = one.pictures.find(({ height, width }) => Math.max(width, height) > MOST_EDGE);
-    if (large) throw new Error(`A picture of ${large.width.toString()}x${large.height.toString()} was about to go to a model.`);
+    if (large) throw new Error(`A picture of ${dimensionText(large.width, large.height, '')} was about to go to a model.`);
     gate();
     onEvent?.(one.for === 'steer' ? { kind: 'thinks' } : { kind: 'looks', for: one.for });
     const going = ports.ask(one, signal);
@@ -72,7 +73,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
         const answer = await Promise.race([going, new Promise<never>((_, reject) => { either.addEventListener('abort', () => { reject(either.reason as Error); }, { once: true }); })]);
         signal.throwIfAborted();
         usd += answer.usd;
-        await store.note({ asked: one.for, model: one.model, pictures: one.pictures.map(({ height, width }) => `${width.toString()}x${height.toString()}`), tokens: Math.round((one.page.length + one.words.length) / 4) + one.pictures.reduce((sum, each) => sum + tokensOf(each), 0), usd: answer.usd, ms: answer.ms, answer: answer.text });
+        await store.note({ asked: one.for, model: one.model, pictures: one.pictures.map(({ height, width }) => `${dimensionText(width, height, '')}`), tokens: Math.round((one.page.length + one.words.length) / 4) + one.pictures.reduce((sum, each) => sum + tokensOf(each), 0), usd: answer.usd, ms: answer.ms, answer: answer.text });
         return answer.text;
       } catch (error) {
         if (signal.aborted || !late.aborted) throw error;
@@ -440,7 +441,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
         if (area.right - area.left < 16 || area.bottom - area.top < 16) return;
         const one = view(pixels, picture.name, area);
         seen.push(one);
-        captions.push(`Picture ${seen.length.toString()}: ${picture.name}, ${box ? `closer: ${told(area, pixels)} of it` : 'whole'}, ${one.pixels.width.toString()}x${one.pixels.height.toString()}.`);
+        captions.push(`Picture ${seen.length.toString()}: ${picture.name}, ${box ? `closer: ${told(area, pixels)} of it` : 'whole'}, ${dimensionText(one.pixels.width, one.pixels.height, '')}.`);
       };
       const find: FindView = (on, of, from, isLoose) => {
         // A picture lies in the state the answer goes on from.

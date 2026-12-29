@@ -6,6 +6,7 @@ import * as libraryDb from '@/lib/library/libraryDb';
 import { loadProjectDocumentSnapshotResource, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -1167,6 +1168,43 @@ it.each(['hidden RGB', 'visible RGB', 'alpha'] as const)('checks a reopened tran
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
 });
 
+it.each([
+  ['open and painted on: a save would store the kept picture', 'stored', 'none', 'kept'],
+  ['stored one level off, and nothing changed since', 'one off', 'one off', 'kept'],
+  ['really edited by one level', 'one off', 'stored', 'not-kept'],
+  ['stored two levels off', 'two off', 'two off', 'not-kept'],
+  ['stored with another transparency', 'alpha off', 'alpha off', 'not-kept'],
+] as const)('checks a photo against its stored layers: %s', async (_name, photo, version, outcome) => {
+  const s = await setup();
+  const source = s.sources[0]!, size = { width: source.width, height: source.height };
+  const visible = source.rgba.findIndex((alpha, i) => i % 4 === 3 && alpha > 1) - 3;
+  const picture = (kind: 'stored' | 'one off' | 'two off' | 'alpha off') => {
+    const data = source.rgba.slice(), at = visible + (kind === 'alpha off' ? 3 : 0), by = kind === 'stored' ? 0 : kind === 'two off' ? 2 : 1;
+    data[at] = data[at]! >= by ? data[at]! - by : data[at]! + by;
+    return { ...size, data };
+  };
+  s.readCompositePixelsSrgb.mockReturnValueOnce(picture('one off'));
+  const readStoredPicture = vi.fn(async (_document: unknown, tileDocumentId?: string) =>
+    tileDocumentId === undefined ? picture(photo) : version === 'none' ? null : picture(version));
+  Object.assign(s.renderer, { readStoredPicture });
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([outcome]);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(outcome === 'kept' ? 1 : 0);
+});
+
+it.each([
+  ['unchanged since', 0, 'kept'], ['edited since', 1, 'not-kept'],
+] as const)('keeps on a photo whose Highlights drew light above white another way when it was saved only if it is %s', async (_name, editedBy, outcome) => {
+  const s = await setup();
+  const source = s.sources[0]!, size = { width: source.width, height: source.height };
+  const visible = source.rgba.findIndex((alpha, i) => i % 4 === 3 && alpha > 1) - 3;
+  const drawnNow = (by: number) => { const data = source.rgba.slice(); data[visible] = data[visible]! ^ 64 ^ by; return { ...size, data }; };
+  const document = useEditorStore.getState().document!, node = createAdjustmentNode('shadows-highlights');
+  useEditorStore.getState().setDocument({ ...document, layers: document.layers.map(layer => ({ ...layer, effects: [{ ...node, params: { ...node.params, highlights: -0.3 } }] })) });
+  s.readCompositePixelsSrgb.mockReturnValueOnce(drawnNow(editedBy));
+  Object.assign(s.renderer, { readStoredPicture: async (_document: unknown, tileDocumentId?: string) => drawnNow(tileDocumentId === undefined ? editedBy : 0) });
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([outcome]);
+});
+
 it.each([true, false])('keeps on a photo saved before small layers were averaged only if its earlier drawing matches (%s)', async matches => {
   const s = await setup();
   const source = s.sources[0]!, size = { width: source.width, height: source.height };
@@ -2191,4 +2229,35 @@ it('undoes a kept Look after the photo was opened and its file noted (lastOpened
   expect(restored.source).toEqual(s.project.documents[0]!.source);
   expect(restored.lastOpenedAt).toBe(openedAt);
   expect(restored.openCount).toBe(1);
+});
+
+it('keeps and undoes a Look when pinned versions bring total versions to the limit and preserves headPinned', async () => {
+  const s = await setup();
+  const versions = Array.from({ length: libraryDb.MAX_DOCUMENT_VERSIONS }, (_, i) => ({
+    id: `v-${i}`, tileDocumentId: `tile-v-${i}`, savedAt: i + 1, estimatedBytes: 100, revisionAtSave: 0,
+    ...(i < 5 ? { pinned: true } : {}),
+  }));
+  s.project.documents[0] = { ...s.project.documents[0]!, versions, headPinned: true as const };
+  await saveProject(s.project);
+  const { readProjectMethodPlan, createProjectMethodSubmission } = await import('./projectMethodPlan');
+  const { sampleTestProof, sampleTestVersion } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const version = await sampleTestVersion();
+  const { proof } = await sampleTestProof(version, 3);
+  const witnesses = await Promise.all(s.sources.map(source => methodSampleWitness(source.identity, source)));
+  const submission = await createProjectMethodSubmission({
+    id: 'method-job-pinned', dedupeKey: 'run-pinned', project: s.project, version, proof,
+    targets: witnesses.map((source, index) => ({ documentRefId: s.sources[index]!.identity, source: source! })),
+  });
+  await s.database.submit(submission);
+  await s.coordinator.runNext();
+  expect((await readProjectMethodPlan((await s.database.load('method-job-pinned')).job!.plan))?.scope.targets[0]?.versionCount)
+    .toBe(libraryDb.MAX_DOCUMENT_VERSIONS);
+  expect(await keepProjectMethodResults('method-job-pinned', [0], s.ports)).toEqual(['kept']);
+  const afterKeep = (await loadProject(s.project.id))!.documents[0]!;
+  expect(afterKeep.headPinned).toBeUndefined();
+  expect(afterKeep.versions?.at(-1)?.pinned).toBe(true);
+  expect(await undoProjectMethodResult('method-job-pinned', 0, s.ports)).toBe('undone');
+  const afterUndo = (await loadProject(s.project.id))!.documents[0]!;
+  expect(afterUndo.headPinned).toBe(true);
 });

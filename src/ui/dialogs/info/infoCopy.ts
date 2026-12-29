@@ -3,9 +3,8 @@ import { arrowText } from '@/lib/shell/copyFormat';
 
 /**
  * Words of Photo Info and Document Info. The privacy lines state what the export code does. Every image encoder starts
- * from pixels, so no source metadata reaches those files. A photo's own Export button (`projectEditExportFile`,
- * "originals"), the Project panel's export (`ProjectPanel.tsx`) and a project backup (`projectArchive.ts`) hand over a
- * linked file's own bytes instead, so a linked photo is never promised a clean copy there.
+ * from pixels, so no source metadata reaches those files. Save Original File (`ProjectDetail.tsx`) and a project backup
+ * (`projectArchive.ts`) hand over a linked file's own bytes instead, so a linked photo is never promised a clean copy there.
  */
 export const INFO_COPY = {
   photo: 'Photo Info',
@@ -35,8 +34,8 @@ export const INFO_COPY = {
   pinned: 'Pinned',
   privacy: {
     saved: 'Location isn’t read here. Exported photos leave out location and camera details.',
-    linked: 'Location isn’t read here. Export Photos leaves it out. The Export button in Photo details, the Project panel’s export and project backups copy the linked file unchanged, including any location in it.',
-    original: 'Location isn’t read here. Export Photos leaves it out. Exporting the original from Photo details copies that file unchanged, including any location in it.',
+    linked: 'Location isn’t read here. Exported photos leave out location and camera details. Save Original File and project backups copy the linked file unchanged, including any location in it.',
+    original: 'Location isn’t read here. Exported photos leave out location and camera details. Save Original File copies the linked file unchanged, including any location in it.',
     document: `Location isn’t read here. ${arrowText('File', EXPORT_IMAGE_COPY.title)} leaves out location and camera details.`,
   },
 } as const;

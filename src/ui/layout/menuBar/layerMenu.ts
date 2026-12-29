@@ -892,7 +892,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: deleteLayer },
       { label: '-' },
       putOnSurfaceItem,
-      ...(useProgramBoxWindow.getState().on ? [{ label: 'Run a Program…', opensDialog: true, disabled: !hasDocument, onSelect: openProgramBoxWindow }] : []),
+      ...(useProgramBoxWindow.getState().on ? [{ label: 'Ask About Files…', opensDialog: true, disabled: !hasDocument, onSelect: openProgramBoxWindow }] : []),
       {
         label: 'Masks',
         children: [

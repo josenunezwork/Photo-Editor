@@ -19,6 +19,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/test/everyStoreBreak.test.ts",
+      "reason": "Scans src/ so every file that writes localStorage has a row in the break table or a reason why not.",
+      "include": ["^src/.*\\.tsx?$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/lib/platform/localStores.contract.test.ts",
       "reason": "Scans src/ so nothing opens a database, private folder, cache or storage key that Erase does not know about.",
       "include": ["^src/.*\\.tsx?$", "^public/sw\\.js$"],
@@ -273,6 +280,25 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/ui/canvas/contextRefusedCapture.test.ts",
+      "reason": "Runs the autosave cut from CanvasView's source, so a change there cannot bring back an older photo after a lost display.",
+      "include": ["^src/ui/canvas/CanvasView\\.tsx$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/ui/canvas/everyRecoveryBreak.test.ts",
+      "reason": "Runs the autosave cut from CanvasView's source, so a change there cannot lose stored work when something breaks.",
+      "include": ["^src/ui/canvas/CanvasView\\.tsx$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/ui/canvas/everyRecoveryBreak.heavy.test.ts",
+      "reason": "Tries every order of breaks on the recovery copies, so a change to any of their parts cannot lose stored work.",
+      "include": ["^src/ui/canvas/(?:CanvasView\\.tsx|lostCardSession\\.ts|contextRestore(?:Apply|Plan)\\.ts|recovery(?:CheckpointWriter|CopySchedule|DeferredCleanup)\\.ts)$", "^src/lib/platform/(?:sessionRecovery|recovery[^/]*|storageOutlivesWindow|workspaceErasedElsewhere)\\.ts$"],
+      "exclude": ["\\.test\\.ts$"],
+      "scopes": ["gate"]
+    },
+    {
       "test": "src/ui/dialogs/accounts/desktopAccountsActions.test.ts",
       "reason": "Runs git grep across src/ so desktop account and engine channels are called only via desktopAccountsActions.",
       "include": ["^src/.*\\.tsx?$"],
@@ -317,6 +343,25 @@
       "include": ["^\\.github/workflows/", "^\\.github/actions/"],
       "exclude": [],
       "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/lib/automation/programBox/place.test.ts",
+      "reason": "Follows every import of the program box's shared place to prove that it reaches no window, page, store or platform.",
+      "include": [
+        "^src/lib/automation/programBox/",
+        "^src/engine/blend(?:Modes|Reference)\\.ts$",
+        "^src/lib/(?:brand|mathUtils)\\.ts$",
+        "^src/lib/(?:color|marketplace)/color\\.ts$",
+        "^src/lib/project/photoshop(?:ColorModes|Mixing|StoredPicture)\\.ts$",
+        "^src/lib/selection/subjectBackgroundColours\\.ts$",
+        "^src/lib/library/products-lazy/listTable\\.ts$",
+        "^src/lib/shell/copyFormat\\.ts$",
+        "^src/lib/automation/generalImage/(?:detailTransfer|capability/capability(?:BrowserSandbox|Protocol))\\.ts$"
+      ],
+      "scopes": [
+        "fast",
+        "gate"
+      ]
     }
   ],
   "nonScanners": [
@@ -327,6 +372,10 @@
     {
       "test": "scripts/catalogue/webPhotos.test.ts",
       "reason": "Lists only temporary folders its own cases make."
+    },
+    {
+      "test": "scripts/generalImageWorker/collectionJournal.test.ts",
+      "reason": "Lists only the temporary folder its own case makes."
     },
     {
       "test": "scripts/generalImageWorker/agyImageService.test.ts",

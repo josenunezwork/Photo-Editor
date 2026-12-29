@@ -1,0 +1,50 @@
+import { useEffect, useRef } from 'react';
+
+import { sourcesOf } from '@/lib/automation/programBox/manyNames';
+import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+
+import { bitmapOf, type PictureResult } from './packedPictures';
+import { PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
+import { isPhotoFile, smallPhoto } from './programBoxResults';
+
+const EDGE = 320, MOST = 6;
+
+function Small({ label, load }: { readonly label: string; readonly load: () => Promise<ImageBitmap> }) {
+  const ref = useRef<HTMLCanvasElement>(null), loadRef = useRef(load);
+  useEffect(() => {
+    let live = true;
+    void loadRef.current().then((bitmap) => {
+      const canvas = ref.current, scale = Math.min(1, EDGE / Math.max(bitmap.width, bitmap.height));
+      if (live && canvas) {
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const at = canvas.getContext('2d');
+        if (at) { at.imageSmoothingQuality = 'high'; at.drawImage(bitmap, 0, 0, canvas.width, canvas.height); }
+      }
+      bitmap.close();
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  return <canvas aria-label={label} className="h-28 w-full min-w-0 rounded bg-inset object-contain" height={1} ref={ref} role="img" width={1} />;
+}
+
+/** The first pictures a program made, each beside the photo it came from. Mount it anew for each run. */
+export function ResultPictures({ files, results }: { readonly files: readonly File[]; readonly results: readonly ProgramBoxResult[] }) {
+  const pictures = results.filter((one): one is PictureResult => one.kind === 'picture').slice(0, MOST);
+  if (pictures.length === 0) return null;
+  const photos = files.filter(isPhotoFile), comesFrom = sourcesOf(results.map(({ name }) => name), photos.map(({ name }) => name));
+  return (
+    <ul className="grid gap-2">
+      {pictures.map((picture) => {
+        const { name } = picture, from = comesFrom(name), source = photos.find(file => file.name === from);
+        return (
+          <li className="grid min-w-0 gap-1" key={name}>
+            <div className={source ? 'grid grid-cols-2 gap-1' : 'grid'}>
+              {source ? <Small label={`${COPY.before}: ${source.name}`} load={() => smallPhoto(source)} /> : null}
+              <Small label={`${COPY.after}: ${name}`} load={() => bitmapOf(picture)} />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CaptureRawTextureTilesOptions, RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import { documentToSourcePoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
-import { solveLaplaceFill } from '@/lib/poisson';
+import { fillSmooth } from '@/lib/fill/smoothFill';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
@@ -19,12 +19,11 @@ import { useCanvasInteraction, useCanvasInteractionState } from '@/ui/canvas/hoo
 import { loadCanvasEditing } from '@/ui/canvas/lazyCanvasEditing';
 import { commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 import { coverageFromSelection, selectionValue } from '@/ui/canvas/pixelOps/coverage';
-import { fillSelectionRegion } from '@/ui/canvas/pixelOps/selectionRegionFill';
+import { applySelectionFill, prepareSelectionFill } from '@/ui/canvas/pixelOps/selectionFill';
 import {
   coverageBytesDirtyRect,
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
-  imagePixelsRegion,
   planRegionTileHistory,
   regionTileRects,
   type RegionTileDiff,
@@ -1061,12 +1060,11 @@ export function executeOrderedToolPairMatrix(
         const selRect = slot === 'A' ? { x: 228, y: 228, w: 44, h: 44 } : { x: 244, y: 244, w: 52, h: 52 };
         const sel = rasterizeRectangle(selRect, { width: currentDoc.width, height: currentDoc.height, antialias: false });
         const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer)!;
-        const result = fillSelectionRegion(liveLayer, sourcePixels, sel, { margin: () => 24, cap: 256 }, (region, mask) =>
-          solveLaplaceFill(region, mask),
-        );
-        if ('skip' in result) {
-          throw new Error(`Selection fill skipped: ${result.skip.message}`);
-        }
+        const prepared = prepareSelectionFill(liveLayer, sourcePixels, sel, 'smooth');
+        if ('skip' in prepared) throw new Error(`Selection fill skipped: ${prepared.skip.message}`);
+        const filled = fillSmooth({ width: prepared.region.w, height: prepared.region.h, data: prepared.pixels }, prepared.state, { seed: 1 });
+        if (!filled) throw new Error('Selection fill found no known pixel beside the hole');
+        const result = applySelectionFill(prepared, filled);
         const backupId = createId('fill-backup');
         bridge.copyLayer(liveLayer.id, backupId);
         const regionUploaded = bridge.applyImageRegion?.(
@@ -1076,14 +1074,12 @@ export function executeOrderedToolPairMatrix(
           sourcePixels.width,
           sourcePixels.height,
           result.rect,
-          imagePixelsRegion(result.output, sourcePixels.width, result.rect),
+          result.output,
           1,
           true,
         ) === true;
-        if (!regionUploaded) {
-          compositor.uploadPixelsToLayer(liveLayer.id, sourcePixels.width, sourcePixels.height, result.output);
-        }
-        const plan = regionUploaded ? planLayerTileHistory(liveLayer.id, backupId, result.rect) : ({ status: 'unavailable' } as const);
+        if (!regionUploaded) throw new Error('Selection fill region was not uploaded');
+        const plan = planLayerTileHistory(liveLayer.id, backupId, result.rect);
         if (plan.status === 'tiles') {
           commitLayerTileCommand('Smooth fill', liveLayer.id, plan.diff);
           bridge.disposeBackup(backupId);

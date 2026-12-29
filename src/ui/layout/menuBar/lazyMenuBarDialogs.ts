@@ -1,5 +1,6 @@
 /** The dialogs and hosts the menu bar opens, each loaded on first use. One copy only: each constant holds its own retry state. */
 import { retryableLazy } from '@/lib/platform/retryableLazy';
+import { atIdleAfterCanvas } from '@/ui/canvas/earlyCanvasActions';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { requirePhotoMenus } from '@/ui/layout/menuBar/lazyPhotoMenus';
 import { OPEN_DOCUMENTS_COPY } from '@/ui/layout/openDocumentsCopy';
@@ -40,12 +41,7 @@ const importShortcutsDialog = () => import('@/ui/dialogs/ShortcutsDialog');
 // Warm the dialog chunk once the browser is idle so the first open resolves
 // from cache (AppShell's `warmEditorChrome` precedent).
 export const prefetchMenuBarDialogs = (): void => {
-  const warm = () => void Promise.allSettled([importMenuBarDialogs(), importRareMenuBarDialogs(), importSavedSelectionDialog(), importShortcutsDialog()]);
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(warm, { timeout: 2000 });
-  } else {
-    window.setTimeout(warm, 300);
-  }
+  atIdleAfterCanvas(() => void Promise.allSettled([importMenuBarDialogs(), importRareMenuBarDialogs(), importSavedSelectionDialog(), importShortcutsDialog()]), 2000);
 };
 export const DocumentSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }), 'New Canvas', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5 });
 export const NewLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewLayerDialog }), 'New Layer', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]' });

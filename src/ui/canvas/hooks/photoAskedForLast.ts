@@ -1,7 +1,6 @@
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import type { DocumentTabTransitionOutcome, DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { clearHubOpenTransitionFrame, setHubOpenTransitionFrame } from '@/lib/shell/hubOpenTransition';
-import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -35,15 +34,15 @@ export function showPhotosOnTheirWay(openTabId: string, readTab: ReadTab): () =>
  * they came back to it. Every wait may end with another photo asked for, so each is followed by the question; the caller
  * publishes without a further wait.
  */
-export async function loadPhotoAskedForLast({ leaving, readTab, tabInFrontNow, mayStayLoaded, writeLeaving, writeLeftEarlier, load, unload }: Readonly<{
+export async function loadPhotoAskedForLast({ leaving, readTab, tabInFrontNow, mayStayLoaded, writeLeaving, makeRoom, load, unload }: Readonly<{
   leaving: DocumentTabSession;
   readTab: ReadTab;
   tabInFrontNow: () => string;
   /** Whether the photo being left may stay in memory beside this one. */
   mayStayLoaded: (arriving: DocumentTabSession) => boolean;
   writeLeaving: (stayLoaded: boolean) => Promise<void>;
-  /** Writes away the photos left before this one. Only after a refusal: otherwise nobody waits for it. */
-  writeLeftEarlier: () => Promise<void>;
+  /** Writes away every other photo once the graphics card refused this one; throws any other error again. */
+  makeRoom: (error: unknown, writeLeaving?: () => Promise<void>) => Promise<void>;
   load: (document: EditorDocument) => Promise<void>;
   unload: (document: EditorDocument) => Promise<unknown>;
 }>): Promise<DocumentTabSession> {
@@ -66,14 +65,10 @@ export async function loadPhotoAskedForLast({ leaving, readTab, tabInFrontNow, m
     // A photo nobody waits for any more may also fail to load.
     if (arriving) try { await load(arriving); } catch (error) {
       if (tabInFrontNow() === front) {
-        if (madeRoom || !(error instanceof TextureRefusedError)) throw error;
-        // The graphics card has no room for all of them, so every photo but the one asked for goes first after all.
+        if (madeRoom) throw error;
+        const leavingIsLoaded = stayedLoaded && front !== leaving.id;
+        await makeRoom(error, leavingIsLoaded ? async () => { stayedLoaded = false; await writeLeaving(false); } : undefined);
         madeRoom = true;
-        if (stayedLoaded && front !== leaving.id) {
-          stayedLoaded = false;
-          await writeLeaving(false);
-        }
-        await writeLeftEarlier();
         continue;
       }
     }

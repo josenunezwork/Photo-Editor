@@ -1,5 +1,5 @@
 import { resolvePaletteActionIds } from '@/lib/command/commandPaletteCore';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { clsx } from 'clsx';
@@ -53,12 +53,9 @@ import { commandPaletteAskDraftMatch, commandPaletteAskOffer, commandPaletteAskO
 import { MAX_CONTEXTUAL_COMMANDS, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import {
-  isFavoriteCommand,
-  loadFavoriteCommands,
-  persistFavoriteCommands,
-  toggleFavoriteCommand,
+  favoriteCommands,
 } from '@/lib/shell/favoriteCommands';
-import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
+import { clearRecentCommands, loadRecentCommands, rememberRecentCommand } from '@/lib/recent/recentCommands';
 import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
@@ -212,7 +209,7 @@ export function CommandPalette({
   const [requestProbe, setRequestProbe] = useState<CommandPaletteRequestProbe | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [storedRecentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
-  const [storedFavoriteCommandIds, setFavoriteCommandIds] = useState<string[]>(() => loadFavoriteCommands());
+  const storedFavoriteCommandIds = useSyncExternalStore(favoriteCommands.subscribe, favoriteCommands.read);
   const recentCommandIds = useMemo(() => resolvePaletteActionIds(commands, storedRecentCommandIds), [commands, storedRecentCommandIds]);
   const favoriteCommandIds = useMemo(() => resolvePaletteActionIds(commands, storedFavoriteCommandIds), [commands, storedFavoriteCommandIds]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -367,7 +364,7 @@ export function CommandPalette({
   const activeMatchId = activeMatch?.command.id;
   const activeMatchGoal = activeMatchId === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
     ? agentOfferGoal : null;
-  const activeMatchFavorite = activeMatch ? isFavoriteCommand(favoriteCommandIds, activeMatch.command.id) : false;
+  const activeMatchFavorite = activeMatch ? favoriteCommandIds.includes(activeMatch.command.id) : false;
   // The listbox popup is only in the DOM when we are not showing the empty
   // state; aria-expanded / aria-controls must reflect that to stay valid.
   const listRendered = !showContextualHome && !(displayMatches.length === 0 && emptyState);
@@ -444,7 +441,6 @@ export function CommandPalette({
       capturedOnCloseRef.current = false;
       setAnnouncement('');
       setRecentCommandIds(loadRecentCommands());
-      setFavoriteCommandIds(loadFavoriteCommands());
     }
   }, [open, typedAhead]);
 
@@ -499,10 +495,7 @@ export function CommandPalette({
     // The synthetic agent-offer row is query-specific, and Command Palette itself
     // never enters Recent (matching MenuBar.tsx); every other real command records as before.
     if (command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID && command.id !== 'editor.edit.command-palette') {
-      const nextRecentCommandIds = recentCommandsWith(recentCommandIds, command.id);
-
-      setRecentCommandIds(nextRecentCommandIds);
-      persistRecentCommands(nextRecentCommandIds);
+      setRecentCommandIds(rememberRecentCommand(command.id));
     }
 
     ranRef.current = true;
@@ -523,10 +516,10 @@ export function CommandPalette({
   };
 
   const toggleFavorite = (commandId: string) => {
-    setFavoriteCommandIds((currentIds) => {
-      const nextIds = toggleFavoriteCommand(resolvePaletteActionIds(commands, currentIds), commandId);
-      persistFavoriteCommands(nextIds);
-      return nextIds;
+    const pinned = favoriteCommandIds.includes(commandId);
+    favoriteCommands.change((ids) => {
+      const others = resolvePaletteActionIds(commands, ids).filter((id) => id !== commandId);
+      return pinned ? others : [commandId, ...others];
     });
   };
 
@@ -1228,7 +1221,7 @@ export function CommandPalette({
                   if (match.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID) {
                     return <div aria-hidden="true" className="h-9 w-8" key={match.command.id} />;
                   }
-                  const favorite = isFavoriteCommand(favoriteCommandIds, match.command.id);
+                  const favorite = favoriteCommandIds.includes(match.command.id);
 
                   return (
                     <Fragment key={match.command.id + ':' + (favorite ? 'pinned' : 'unpinned')}>

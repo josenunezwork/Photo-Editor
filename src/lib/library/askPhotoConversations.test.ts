@@ -85,3 +85,24 @@ it('keeps a picked request’s label as a display field, and reads older and typ
   localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, JSON.stringify([{ key: key('bad'), messages: [{ ...message('x'), via: 'spoken' }] }]));
   expect(readAskPhotoConversation(key('bad'))).toEqual([]);
 });
+
+it('keeps conversations only a newer version can read, within the size cap, until their own photo is deleted', () => {
+  const newer = { key: key('newer'), messages: [{ id: 'n', role: 'tool', parts: ['x'.repeat(100_000)] }] };
+  const known = { key: key('known'), messages: [message('k')], pinned: true };
+  localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, JSON.stringify([newer, known]));
+  const stored = () => JSON.parse(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)!) as unknown[];
+  expect(writeAskPhotoConversation(key('photo'), [message('m')])).toBe(true);
+  expect(stored()).toEqual([known, { key: key('photo'), messages: [message('m')] }, newer]);
+  for (let n = 0; n < 6; n += 1) writeAskPhotoConversation(key(`large-${n}`), Array.from({ length: 25 }, (_, id) => message(String(id), 'x'.repeat(8000))));
+  expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)!.length * 2).toBeLessThanOrEqual(ASK_PHOTO_STORAGE_BYTES);
+  expect(readAskPhotoConversation(key('known'))).toEqual([]);
+  expect(readAskPhotoConversation(key('large-5'))).toHaveLength(25);
+  expect(stored()).toContainEqual(newer);
+  expect(clearAskPhotoConversation(key('newer'))).toBe(true);
+  expect(stored()).not.toContainEqual(newer);
+
+  const envelope = JSON.stringify({ version: 2, conversations: [newer] });
+  localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, envelope);
+  expect(writeAskPhotoConversation(key('photo'), [message('m')])).toBe(false);
+  expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)).toBe(envelope);
+});

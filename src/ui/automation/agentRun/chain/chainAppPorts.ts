@@ -1,7 +1,7 @@
 /** What a job in steps may call in the Mac app: Claude and the image model through the engine, the cut-out model of the shell, and the fill of Content-Aware Fill. */
 import { programPort } from '@/lib/automation/askChain/programPort';
 import { NoAnswer, type ChainPorts, type Pixels } from '@/lib/automation/askChain/types';
-import { programBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
+import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import { chainCan, chainEngineAt, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
 import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';

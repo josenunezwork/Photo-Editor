@@ -5,6 +5,7 @@
  * file, or history. Storage that is missing, malformed, or throws reads as closed, and a refused
  * write keeps the in-memory state the person chose.
  */
+import { storeText } from '@/lib/platform/storedList';
 export const COLOR_PANEL_MORE_STORAGE_KEY = 'gimpshop:colorPanelMoreOpen';
 
 function browserStorage(): Storage | null {
@@ -24,9 +25,5 @@ export function loadColorPanelMoreOpen(storage: Storage | null = browserStorage(
 }
 
 export function saveColorPanelMoreOpen(open: boolean, storage: Storage | null = browserStorage()): void {
-  try {
-    storage?.setItem(COLOR_PANEL_MORE_STORAGE_KEY, open ? 'true' : 'false');
-  } catch {
-    // Best effort: the disclosure still follows the click for this session.
-  }
+  if (storage) storeText(COLOR_PANEL_MORE_STORAGE_KEY, open ? 'true' : 'false', false, storage);
 }

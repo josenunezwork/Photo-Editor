@@ -1,0 +1,180 @@
+/** The names a program finds, besides those of files and layers (kit.ts). `PAGE.md` is all a writer is told of them. */
+import { dimensionText } from '@/lib/shell/copyFormat';
+import type { ProgramBoxFacts } from '@/lib/automation/programBox/programBox';
+
+import { Doc } from './kit';
+import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
+import { checkNames, findName, giveResult, movesOf, quoted, type KitFolder } from './folder';
+import { blankPicture, checkedPicture, cut, fill, inRange, readColor, resize, turn, type Picture } from './pictures';
+import { row } from './layout';
+import { widen } from './ground';
+import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
+import * as records from './records';
+import * as own from './ownPlaces';
+import { splitPsd } from './container';
+import { keepsEnding, startsAsPhotoshopFile } from '@/lib/automation/programBox/programBox';
+import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
+
+/** Reading takes a moment. Whoever forgets to wait for it is told so, instead of finding nothing in it. */
+function awaited<T>(work: Promise<T>, call: string): Promise<T> {
+  return new Proxy(work, {
+    get(target, name) {
+      const own = Reflect.get(target, name) as unknown;
+      if (typeof name === 'symbol' || typeof own === 'function') return typeof own === 'function' ? (own as (...args: unknown[]) => unknown).bind(target) : own;
+      throw new Error(`Reading takes a moment: write “await ${call}(…)”.`);
+    },
+  });
+}
+
+const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
+
+export interface Answer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
+
+/** `said` is asked once, when the program has ended: it throws when the new names do not fit together. */
+export function makeCommands(folder: KitFolder): { readonly names: Record<string, unknown>; readonly said: () => Answer | null } {
+  let said: Answer | null = null;
+  const nameOf = (path: unknown): string => {
+    const found = typeof path === 'string' ? findName(folder.names, path) : undefined;
+    if (found === undefined && typeof path === 'string') {
+      const move = movesOf(folder).find(({ name }) => findName([name], path)), inside = folder.names.filter((name) => name.toLowerCase().startsWith(`${path.replace(/\/$/u, '').toLowerCase()}/`));
+      if (move) throw new Error(`“${path}” is a new name, and new names count when the program has ended. Until then this file is “${move.from}”.`);
+      if (inside.length) throw new Error(`“${path}” is a folder. Name the files in it one by one: ${quoted(inside)}.`);
+    }
+    if (found === undefined) throw new Error(`There is no file ${typeof path === 'string' ? `“${path}”` : 'without a name'}. There are: ${quoted(folder.names)}.`);
+    return found;
+  };
+  const read = async (path: string): Promise<Picture | Uint8Array<ArrayBuffer>> => {
+    const own = typeof path === 'string' ? folder.results.find((one) => one.kind !== 'layer' && one.kind !== 'move' && findName([one.name], path)) : undefined;
+    if (own?.kind === 'picture' && own.bytes.length === 0) throw new Error(`“${path}” has left the box already, to make room for more. Keep a picture you need again in a name of your own, small if you can.`);
+    if (own?.kind === 'picture') return { width: own.width, height: own.height, left: 0, top: 0, data: new Uint8ClampedArray(own.bytes) };
+    if (own) return new Uint8Array(own.bytes);
+    const name = nameOf(path), given = await folder.read(name);
+    if (!given) throw new Error(`“${name}” cannot be read: it is damaged, larger than 480 MB (a photo: 120 million pixels), or of a kind this Mac does not open.`);
+    return given;
+  };
+
+  const readPicture = async (path: string): Promise<Picture> => {
+    if (PHOTOSHOP.test(path)) throw new Error('For a Photoshop file use await openFile(path), then doc.draw() for its picture.');
+    const given = await read(path);
+    if (given instanceof Uint8Array) throw new Error(`“${path}” is no picture. Read words with await readText(path).`);
+    return given;
+  };
+  const newFile = (size: { width: number; height: number }): Doc => {
+    const { data, height, width } = blankPicture(size?.width, size?.height), parts = records.makeParts({ version: 1, width, height }, { width, height, imageData: { width, height, data } });
+    return new Doc({ ...parts, records: [] }, null, folder);
+  };
+  const openPicture = async (): Promise<Doc> => {
+    if (!folder.open) throw new Error(`No picture is open here. Say which file: ${quoted(folder.names)}.`);
+    const { height, layers, width } = folder.open, doc = newFile({ width, height });
+    const laid = [];
+    for (const { blendMode, groups, height: h, id, left, name, opacity, top, visible, width: w } of layers) {
+      const layer = doc.lay({ width: w, height: h, left, top, data: new Uint8ClampedArray((await folder.readLayer(id)).buffer) }, name || 'Layer');
+      if (!visible) layer.hidden = true;
+      if (opacity < 1) layer.opacity = opacity;
+      if (blendMode !== undefined && blendMode !== 'normal') layer.blendMode = blendMode as typeof layer.blendMode;
+      laid.push({ groups, layer });
+    }
+    for (let depth = 0; laid.some(({ groups }) => groups.length > depth); depth += 1) for (const path of new Set(laid.filter(({ groups }) => groups.length > depth).map(({ groups }) => JSON.stringify(groups.slice(0, depth + 1))))) {
+      doc.group(laid.filter(({ groups }) => groups.length > depth && JSON.stringify(groups.slice(0, depth + 1)) === path).map(({ layer }) => layer), (JSON.parse(path) as string[]).at(-1)!);
+    }
+    return doc.startHere();
+  };
+  const openFile = async (path?: string): Promise<Doc> => {
+    if (path === undefined) return openPicture();
+    const given = await read(path);
+    if (!(given instanceof Uint8Array)) { const doc = newFile(given); doc.add(given, { name: 'Background' }); return doc; }
+    if (!PHOTOSHOP.test(path)) throw new Error(`“${path}” is no picture. Read words with await readText(path).`);
+    if (!startsAsPhotoshopFile(given)) throw new Error(`“${path}” is no Photoshop file, whatever its name says.`);
+    const doc = new Doc(splitPsd(given), path, folder);
+    const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(given, { useImageData: true, skipThumbnail: true }).imageData : undefined;
+    // A file without layers is its finished picture, which Photoshop calls Background too.
+    if (flat) doc.lay({ width: flat.width, height: flat.height, left: 0, top: 0, data: new Uint8ClampedArray(flat.data) }, 'Background');
+    return doc;
+  };
+  const readText = async (path: string): Promise<string> => {
+    const given = await read(path);
+    if (!(given instanceof Uint8Array)) throw new Error(`“${path}” is a picture: await readPicture(path). Words in it can only be seen, not read by a command.`);
+    if (PHOTOSHOP.test(path)) throw new Error('For the words in a Photoshop file use await openFile(path), then layer.text.');
+    return new TextDecoder().decode(given).replace(/^\ufeff/u, '');
+  };
+
+  const fileFacts = async (path: string): Promise<ProgramBoxFacts> => {
+    if (typeof path === 'string' && findName(folder.results.flatMap((one) => (one.kind === 'layer' || one.kind === 'move' ? [] : [one.name])), path)) throw new Error(`“${path}” is written when the program has ended: how many bytes it takes is not known before. fileFacts is for the given files.`);
+    const name = nameOf(path), facts = await folder.facts?.(name);
+    if (!facts) throw new Error(`“${name}” cannot be read.`);
+    return facts;
+  };
+
+  /** By the ending of the name. A .jpg gets white where the picture is clear. */
+  const savePicture = (picture: Picture, path: string, { quality }: { quality?: number } = {}): void => {
+    const { data, height, width } = checkedPicture(picture), bytes = new Uint8Array(data);
+    if (!data.length) throw new Error('This picture is empty: there is nothing to save.');
+    if (quality !== undefined) inRange(quality, 1, 100, 'quality', '90 is good, 60 is small.');
+    if (/\.jpe?g$/iu.test(path)) for (let at = 0; at < bytes.length; at += 4) { const a = bytes[at + 3]! / 255; for (let channel = 0; channel < 3; channel += 1) bytes[at + channel] = 255 - (255 - bytes[at + channel]!) * a; bytes[at + 3] = 255; }
+    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
+  };
+  /** Text or bytes as they are: a table, a list, the file of a smart object. */
+  const saveFile = (content: string | Uint8Array, path: string): void => {
+    if (typeof content !== 'string' && !(content instanceof Uint8Array)) throw new Error('saveFile writes a text or bytes. For pictures use savePicture, for layers doc.saveCopy.');
+    giveResult(folder, { kind: 'file', name: path, bytes: typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content) }, /\.(?:csv|txt|json|md|png|jpe?g|webp|tiff?|ps[db]|pdf)$/iu, 'saveFile writes .csv, .txt, .json or .md, and pictures or .pdf that lay in a smart object.');
+  };
+  const rename = (path: string, to: string): void => {
+    // A name in between, 'a' to 'x' and then 'x' to 'b', is one rename.
+    const between = typeof path === 'string' && !findName(folder.names, path) ? movesOf(folder).find(({ name }) => findName([name], path)) : undefined;
+    const from = between?.from ?? nameOf(path), ending = /\.[^./]+$/u.exec(from)?.[0] ?? '';
+    if (from === to && !between) return;
+    if (!between && movesOf(folder).some((one) => one.from === from)) throw new Error(`“${from}” has a new name from this program already. All renames count together when it has ended: name each file once, its old name and its last one.`);
+    if (typeof to !== 'string' || !keepsEnding(from, to)) throw new Error(ending ? `The new name must keep the ending “${ending}”.` : `“${from}” has no ending, so its new name has none, either.`);
+    if (between) folder.results.splice(folder.results.indexOf(between), 1);
+    if (from === to) return;
+    try { giveResult(folder, { kind: 'move', from, name: to, bytes: new Uint8Array() }, /./u, ''); }
+    catch (error) { if (between) folder.results.push(between); throw error; }
+  };
+
+  const words = (text: string, { bold = false, color = '#000000', font = 'Helvetica', size }: { size?: number; color?: string; font?: string; bold?: boolean } = {}): Picture => {
+    if (typeof text !== 'string' || !text.trim()) throw new Error('words needs at least one letter.');
+    inRange(size, 4, 4000, 'size', 'It is the height of the letters in pixels: words(text, { size: 48 }).');
+    readColor(color);
+    const made = folder.letters(text, { size: size!, color, font, bold });
+    if (!made) throw new Error(`The font “${font}” is not on this Mac. Helvetica, Arial, Georgia, Times New Roman and Courier New are.`);
+    return cut(made);
+  };
+  const answer = (input: Partial<Answer>): void => {
+    const { did = 'done', say, value = null } = input ?? {}, wrong = Object.keys(input ?? {}).find((name) => !['did', 'say', 'value'].includes(name));
+    if (said) throw new Error('This program has answered already. Give one answer, at the end.');
+    if (wrong) throw new Error(`answer takes { say, value, did }, not ${wrong}.`);
+    if (did !== 'done' && did !== 'ask' && did !== 'refuse') throw new Error(`did is 'done', 'ask' or 'refuse', not ${String(did)}.`);
+    if (typeof say !== 'string' || !say.trim()) throw new Error('answer needs say: one or two sentences to the person.');
+    if (say.length > 2000) throw new Error('say is one or two sentences, 2000 letters at most. Longer lists go into a file: saveFile(text, name).');
+    const plain = JSON.stringify(value) ?? 'null';
+    if (plain.length > 100_000) throw new Error('value is too large. Put it into a file: saveFile(text, name).');
+    said = { did, say, value: JSON.parse(plain) as unknown };
+  };
+
+  const shown = (value: unknown): string => {
+    if (typeof value === 'string') return value;
+    if (value instanceof Error) return `${value.name}: ${value.message}`;
+    try {
+      return JSON.stringify(value, (_key, own: unknown) => (own instanceof Doc ? own.list() : own !== null && typeof own === 'object' && 'data' in own && 'width' in own ? `picture ${dimensionText((own as Picture).width, (own as Picture).height, '')}`
+        : own !== null && typeof own === 'object' && 'record' in own && 'path' in own ? own.path : own instanceof Map || own instanceof Set ? [...own] as unknown : own)) ?? String(value);
+    } catch { return String(value); }
+  };
+  const print = (...values: unknown[]): void => { folder.print(values.map(shown).join(' ')); };
+  const tools = { names: folder.names, openFile, print: folder.print, readPicture, readText, savePicture, saveFile };
+  const doubles = async (paths: readonly string[] = folder.names): Promise<string[][]> => {
+    if (!Array.isArray(paths)) throw new Error('doubles takes a list of names, like files.');
+    const all: SmallCopy[] = [];
+    for (const path of paths as readonly string[]) if (PICTURE.test(path)) all.push(smallCopyOf(path, await readPicture(path)));
+    return groupDoubles(all);
+  };
+  return {
+    said: () => { checkNames(folder); return said; },
+    names: {
+      showGiven: () => showGiven(tools), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
+      files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
+      fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
+      openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), ...own,
+    },
+  };
+}

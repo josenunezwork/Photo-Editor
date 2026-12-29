@@ -1,4 +1,6 @@
 /** What the models read. The page comes first and never changes within a job, so that it is read from the cache. */
+import { dimensionText } from '@/lib/shell/copyFormat';
+
 import { KEYS, type Key } from './keyed';
 import { told, wholeBy } from './shown';
 import { PROGRAM_PAGE } from './programKit';
@@ -79,7 +81,7 @@ export const goalWords = (goals: readonly GoalLine[]): string => goals.map(({ ki
 /** The list of states, newest last, and what each holds. */
 export const statesWords = (states: readonly State[]): string => states.map((state) => {
   const { did, facts, masks, note, number, parent, pictures } = state;
-  return `s${number.toString()}${parent === null ? '' : ` from s${parent.toString()}`}: ${did}${note ? ` (${note})` : ''}${facts.length ? `\n   ${facts.join('\n   ')}` : ''}\n   pictures: ${[...pictures.values()].map((one) => `${one.name} (shown ${Math.round(one.width * wholeBy(one)).toString()}x${Math.round(one.height * wholeBy(one)).toString()}, really ${one.width.toString()}x${one.height.toString()})`).join(', ')}; masks: ${[...masks.values()].map(({ name, seen }) => `${name}${seen === 'right' ? '' : ' (wrong)'}`).join(', ') || 'none'}`;
+  return `s${number.toString()}${parent === null ? '' : ` from s${parent.toString()}`}: ${did}${note ? ` (${note})` : ''}${facts.length ? `\n   ${facts.join('\n   ')}` : ''}\n   pictures: ${[...pictures.values()].map((one) => `${one.name} (shown ${dimensionText(Math.round(one.width * wholeBy(one)), Math.round(one.height * wholeBy(one)), '')}, really ${dimensionText(one.width, one.height, '')})`).join(', ')}; masks: ${[...masks.values()].map(({ name, seen }) => `${name}${seen === 'right' ? '' : ' (wrong)'}`).join(', ') || 'none'}`;
 }).join('\n');
 
 export const HUNT_PAGE = `These are close pairs of places in a photo that was changed for a shop: before on the left, now on the right. Somebody says it is finished. You hunt for what gives it away: a rest of what was to go (a sliver of skin, a rim, a shadow), a bite out of something that stays or an outline that is no longer round or straight, a flat or blurred patch where the photo around it has grain or detail, a hard edge or seam where the new part begins, a piece that floats, two things that do not fit together.

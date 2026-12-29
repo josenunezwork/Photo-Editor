@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
+import { Blob as ReadableBlob } from 'node:buffer';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { changeOfPhotosWaitsForCopies, registerRecoveryCopyWriter } from '@/lib/platform/recoveryCheckpointPort';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { registerLiveRasterGesture, useEditorStore } from '@/state/editorStore';
 import { loadPhotoAskedForLast } from './photoAskedForLast';
 import { useLoadTabAhead } from './useLoadTabAhead';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
@@ -14,6 +16,7 @@ import { createHistoryState } from '@/state/history';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { historyCopiesNotice } from './documentHistoryCopies';
 import { copyLayersIntoOpenPhoto } from './copyLayersBetweenPhotos';
+import { pasteCopiedLayers } from './pasteCopiedLayers';
 import {
   acquireDocumentResourceVisit, armDeferredPagingSlot, canKeepLeavingPhotoLoaded, captureDocumentTabPreview, DEFERRED_PAGING_DELAY_MS,
   hydrateDocumentResources, pageInactiveDocument, pageOtherDocuments, pageOtherTabsForVisit, pageOutForArrival, pageTransitionDocument, photosLeftLoaded, residentTabBytes, scheduleDeferredPaging,
@@ -102,6 +105,77 @@ describe('shared full-size photo visits', () => {
     expect(fake.cold.has(logo.id)).toBe(true);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document!.layers).toEqual(target.layers);
+  });
+
+  describe('a paste of copied layers', () => {
+    const png = (width: number, shade: number) => {
+      const bytes = new Uint8Array(25), head = new DataView(bytes.buffer);
+      head.setUint32(0, 0x89504e47); head.setUint32(12, 0x49484452); head.setUint32(16, width); head.setUint32(20, 80);
+      bytes[24] = shade;
+      return new ReadableBlob([bytes]) as Blob;
+    };
+    const begin = () => {
+      vi.stubGlobal('createImageBitmap', async (file: Blob) => {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        return { width: new DataView(bytes.buffer).getUint32(16), height: 80, shade: bytes[24], close: () => undefined };
+      });
+      vi.stubGlobal('OffscreenCanvas', class {
+        getContext() {
+          let shade = 0;
+          return { drawImage: (picture: { shade: number }) => { shade = picture.shade; }, getImageData: () => ({ data: new Uint8ClampedArray(8).fill(shade) }) };
+        }
+      });
+      const fake = renderer();
+      Object.assign(fake.renderer, { duplicateLayerTexture: vi.fn() });
+      const caption = createRasterLayer({ name: 'Caption', width: 100, height: 50 });
+      fake.resident.add(caption.id);
+      const source = { ...createBlankDocument(1000, 800), layers: [caption], activeLayerId: caption.id };
+      useEditorStore.getState().setDocument(createBlankDocument(400, 300));
+      const layers = { source, rootIds: [caption.id], documentId: 'left', originalIds: ['original'], looseIds: new Set<string>(), picture: png(100, 200), release: () => undefined };
+      return { fake, paste: (file: Blob) => pasteCopiedLayers({ file, layers, mayPaste: () => true, renderer: fake.renderer }) };
+    };
+    const names = () => useEditorStore.getState().document!.layers.map(({ name }) => name);
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('does not wait for the photo that is being put away', async () => {
+      const { fake, paste } = begin();
+      const release = await acquireDocumentResourceVisit(fake.renderer);
+      try {
+        const late = new Promise((resolve) => { setTimeout(resolve, 500, 'still waiting'); });
+        await expect(Promise.race([paste(png(100, 201)), late])).resolves.toEqual({ refusal: null, scale: 1 });
+        expect(names()).toContain('Caption');
+      } finally { release(); }
+    });
+
+    it('lands after a step and a stroke made since the key, and Undo takes them back one by one', async () => {
+      const { paste } = begin();
+      const before = names();
+      let isDown = true;
+      const rollBack = vi.fn();
+      const pasting = paste(png(100, 201));
+      useEditorStore.getState().addLayer();
+      const worked = names();
+      const unregister = registerLiveRasterGesture(rollBack, () => isDown);
+      try {
+        await new Promise((resolve) => { setTimeout(resolve, 60); });
+        expect(names()).toEqual(worked);
+        isDown = false;
+        await expect(pasting).resolves.toEqual({ refusal: null, scale: 1 });
+        expect(rollBack).not.toHaveBeenCalled();
+        expect(names()).toHaveLength(worked.length + 1);
+        useEditorStore.getState().undo();
+        expect(names()).toEqual(worked);
+        useEditorStore.getState().undo();
+        expect(names()).toEqual(before);
+      } finally { unregister(); }
+    });
+
+    it('gives way to a picture another app put on the clipboard, also after a paste that was ours', async () => {
+      const { paste } = begin();
+      await expect(paste(png(100, 201))).resolves.not.toBeNull();
+      await expect(paste(png(100, 90))).resolves.toBeNull();
+      await expect(paste(png(120, 201))).resolves.toBeNull();
+    });
   });
 
   it('keeps the visible source and existing History memory charged; cold sources release only their actual charge', async () => {
@@ -534,7 +608,7 @@ describe('deferred paging on new-tab open', () => {
       leaving: tabs[0]!, readTab: (id) => tabs.find((tab) => tab.id === id), tabInFrontNow: () => front,
       mayStayLoaded: (arriving) => arriving.id === 'small',
       writeLeaving: async (stayLoaded) => { steps.push(stayLoaded ? 'kept' : 'written'); },
-      writeLeftEarlier: async () => { steps.push('others written'); },
+      makeRoom: async (_error, writeLeaving) => { await writeLeaving?.(); steps.push('others written'); },
       load: async (document) => { steps.push(`load ${document.name}`); front = 'otherLarge'; },
       unload: async (document) => { steps.push(`unload ${document.name}`); },
     });
@@ -684,7 +758,7 @@ describe('a photo left loaded and its recovery copy', () => {
       release();
     });
     let done = false;
-    const written = pageOutForArrival(fake.renderer, () => [tab], (next) => { held?.(); held = next; }).writeLeftEarlier().then(() => { done = true; });
+    const written = pageOutForArrival(fake.renderer, () => [tab], (next) => { held?.(); held = next; }).makeRoom(new TextureRefusedError('No room.')).then(() => { done = true; });
     await vi.advanceTimersByTimeAsync(900);
     expect([done, isLoaded()]).toEqual([inTime, !inTime]);
     await vi.advanceTimersByTimeAsync(300);

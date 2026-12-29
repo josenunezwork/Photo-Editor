@@ -10,6 +10,8 @@ export const DOCUMENT_IO_ERROR_COPY = {
   openNamed: (name: string) => `${quotedFileName(name)} could not be opened. It may be damaged or only partly downloaded. The file and your open work are unchanged.`,
   alreadyOpen: (name: string) => `${quotedFileName(name)} is already open, so its tab is shown.`,
   switchTab: 'The editor could not switch tabs. Your current work is still open. Try switching again.',
+  /** True while the display is on its way back, and when only a reload brings it back. */
+  displayAway: 'The photo display is not back yet, so you cannot go to another photo. If it stays away, reload.',
   /** Why the photo in front cannot be left. They name it, because they are also read on the project page. */
   photoBusy: 'Your last change is still being worked out. Try again when it is done.',
   textNotFinished: (photo: string) => `The text you are typing on “${photo}” could not be finished. Go back to it, press Apply or Cancel, then try again.`,

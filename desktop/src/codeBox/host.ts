@@ -1,9 +1,8 @@
 // The main process's side of the program box: one closed page, one program at a time, a clock, a memory limit, and an end
-// that does not ask the page. It passes frames on without reading them; what a program says is checked by the app page
-// (`ProgramBoxResults`), and what it may do is decided by the page's process (electron.ts).
+// that does not ask the page. It never reads what a program says: that is checked by the app page (`ProgramBoxResults`),
+// and what it may do is decided by the page's process (electron.ts).
 
-import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/generalImage/capability/programBox';
-import type { ProgramBoxFailureCode } from '../../../src/lib/platform/host/programBoxFailures';
+import { PROGRAM_BOX_LIMITS, readBoxFrame, type ProgramBoxFailureCode } from '../../../src/lib/automation/programBox/programBox';
 
 export interface BoxPageMessage { readonly mounted?: true; readonly reply?: Uint8Array; readonly broken?: true; readonly holds?: number }
 
@@ -24,8 +23,10 @@ export interface ProgramBoxDeps {
 export type BoxAnswer = { readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode };
 
 const WATCH_MS = 100;
-/** A page that has not said for this long how much it holds is no longer in our hands. */
+/** A page of which nobody has told for this long how much it holds is no longer in our hands. */
 const SILENT_MS = 5_000;
+/** The watch looks ten times a second; after a pause this long the Mac was asleep, and the program was, too. */
+const ASLEEP_MS = 10_000;
 
 export class ProgramBox {
   private page: BoxPage | null = null;
@@ -35,9 +36,10 @@ export class ProgramBox {
   private ended: ProgramBoxFailureCode = 'cancelled';
   private waitingSince = 0;
   private spentMs = 0;
-  /** Pieces handed over or taken back since the start: each gives the clock a little more. */
+  /** Files and layers handed over since the start, each counted once: each gives the clock a little more. */
   private steps = 0;
   private heardAt = 0;
+  private lookedAt = 0;
   private busy = false;
   private run = 0;
   /** The most the process held during the last program, for measuring. */
@@ -45,7 +47,7 @@ export class ProgramBox {
 
   constructor(private readonly deps: ProgramBoxDeps) {}
 
-  /** Starts a program in a worker that no other program has used, and answers its first frame. */
+  /** Starts a program in a process that no other program has used, and answers its first frame. */
   async start(frame: Uint8Array): Promise<BoxAnswer> {
     if (this.busy) return { frame: null, failed: 'busy' };
     this.busy = true;
@@ -54,14 +56,12 @@ export class ProgramBox {
     this.steps = 0;
     this.peakBytes = 0;
     try {
-      // What earlier programs left in the process is not this one's: past a quarter of the limit it gets a new one.
-      if (this.page && this.page.resident() > (this.deps.limits?.memoryBytes ?? PROGRAM_BOX_LIMITS.memoryBytes) / 4) this.stop('cancelled');
-      if (!this.page) {
-        const page = await this.deps.openPage(message => { if (this.run === run || this.page === page) this.hear(message); }, () => { if (this.page === page) this.stop('crashed'); });
-        if (this.run !== run) { page.kill(); return { frame: null, failed: 'cancelled' }; }
-        this.page = page;
-      }
-      this.startWatch(this.page);
+      // Whoever started the last program ends the box after it; what is left all the same is not for this one.
+      if (this.page) this.stop('cancelled');
+      const page = await this.deps.openPage(message => { if (this.run === run || this.page === page) this.hear(message); }, () => { if (this.page === page) this.stop('crashed'); });
+      if (this.run !== run) { page.kill(); return { frame: null, failed: 'cancelled' }; }
+      this.page = page;
+      this.startWatch(page);
       const mounted = await this.wait({ mount: this.deps.workerSource() });
       if (mounted !== 'mounted') return mounted;
       return await this.exchange(frame);
@@ -77,8 +77,9 @@ export class ProgramBox {
   async step(frame: Uint8Array): Promise<BoxAnswer> {
     if (this.busy || !this.page) return { frame: null, failed: this.page ? 'busy' : this.ended };
     this.busy = true;
-    this.steps += 1;
     const { run } = this;
+    // The app's own frame: only `runProgramInBox` says `more`.
+    try { if (readBoxFrame(frame).header.more === true) this.steps += 1; } catch { /* No frame of ours: the worker will not know it, either. */ }
     try { return await this.exchange(frame); } finally { if (this.run === run) this.busy = false; }
   }
 
@@ -103,9 +104,9 @@ export class ProgramBox {
   private startWatch(page: BoxPage): void {
     const limits = { ...PROGRAM_BOX_LIMITS, ...this.deps.limits };
     if (this.watch) clearInterval(this.watch);
-    this.heardAt = Date.now();
+    this.heardAt = this.lookedAt = Date.now();
     this.watch = setInterval(() => {
-      const now = Date.now();
+      const now = this.look();
       // A box that cannot be counted is not in our hands: it ends.
       try { this.peakBytes = Math.max(this.peakBytes, page.resident()); } catch { this.stop('crashed'); return; }
       if (this.peakBytes > limits.memoryBytes) this.stop('memory');
@@ -128,8 +129,16 @@ export class ProgramBox {
     });
   }
 
+  /** The time now. A night with the lid closed is neither the program's time nor its silence. */
+  private look(): number {
+    const now = Date.now(), pause = now - this.lookedAt;
+    if (pause > ASLEEP_MS) { this.waitingSince += pause; this.heardAt = now; }
+    this.lookedAt = now;
+    return now;
+  }
+
   private hear(message: BoxPageMessage): void {
-    this.heardAt = Date.now();
+    this.heardAt = this.look();
     if (typeof message.holds === 'number') {
       this.peakBytes = Math.max(this.peakBytes, message.holds);
       if (this.peakBytes > (this.deps.limits?.memoryBytes ?? PROGRAM_BOX_LIMITS.memoryBytes)) this.stop('memory');

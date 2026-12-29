@@ -184,6 +184,11 @@ function readJpegDensity(bytes: Uint8Array): number | null {
     }
 
     const marker = bytes[offset + 1] ?? 0;
+    if (marker === 0xff) {
+      // Any number of fill bytes may stand before a marker.
+      offset += 1;
+      continue;
+    }
     if (marker === 0xd9 || marker === 0xda) {
       break;
     }

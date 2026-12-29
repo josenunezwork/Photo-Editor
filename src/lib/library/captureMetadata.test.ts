@@ -565,6 +565,32 @@ describe('readCaptureMetadata', () => {
     expect(sliced).toEqual([MAX_CAPTURE_SCAN_BYTES]);
   });
 
+  it('finds the taken date of a TIFF whose main directory lies behind the pixels', async () => {
+    // As macOS writes it: header, Exif directory, pixels, main directory with the date of the last edit.
+    const pixelsEnd = 1024 * 1024;
+    const file = new Uint8Array(pixelsEnd + 256);
+    const view = new DataView(file.buffer);
+    const entry = (at: number, tag: number, type: number, count: number, value: number) => {
+      view.setUint16(at, tag, true);
+      view.setUint16(at + 2, type, true);
+      view.setUint32(at + 4, count, true);
+      view.setUint32(at + 8, value, true);
+    };
+    file.set([0x49, 0x49, 42, 0]);
+    view.setUint32(4, pixelsEnd, true);
+    view.setUint16(8, 1, true);
+    entry(10, 0x9003, TYPE_ASCII, 20, 26);
+    file.set(asciiBytes('2026:07:04 15:30:12'), 26);
+    view.setUint16(pixelsEnd, 2, true);
+    entry(pixelsEnd + 2, 0x0132, TYPE_ASCII, 20, pixelsEnd + 30);
+    entry(pixelsEnd + 14, 0x8769, TYPE_LONG, 1, 8);
+    file.set(asciiBytes('2026:12:01 09:00:00'), pixelsEnd + 30);
+
+    await expect(readCaptureMetadata(new Blob([file]))).resolves.toEqual({
+      capturedAt: localEpoch(2026, 7, 4, 15, 30, 12),
+    });
+  });
+
   it('resolves null instead of throwing when the blob cannot be read', async () => {
     const broken = asBlob({
       size: 128,

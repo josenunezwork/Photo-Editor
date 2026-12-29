@@ -240,7 +240,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'text in circle', 'bend text', 'warp text', 'wavy text', 'round text', 'badge text']],
   [['Tools > Pen', 'Tools > Text'], ['text on path', 'text along path', 'type on path', 'put text on path', 'put text on this path']],
   [['Tools > Text', 'Layer > Add Text Layer'], ['bold', 'italic', 'change font', 'font size', 'bigger text', 'text size', 'edit text', 'change text', 'emoji', 'add emoji', 'letters', 'words', 'lettering', 'typography', 'underline']],
-  [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
+  [['Tool Options > Draw Line', 'Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line']],
+  [['Tools > Shape', 'Tool Options > Draw Arrow'], ['triangle', 'draw arrow line', 'draw shape']],
   [['Layer > Turn into Shapes'], [
     'image trace', 'trace', 'trace image', 'trace logo', 'trace drawing', 'trace signature', 'signature to svg', 'signature to vector', 'handwriting',
     'vectorize', 'vectorise', 'make vector', 'convert to vector', 'turn into vector', 'photo to vector', 'drawing to vector', 'bitmap to vector', 'jpeg to svg', 'jpg to svg', 'png to svg', 'logo to svg', 'drawing to svg', 'turn into svg', 'make shapes', 'convert to shapes', 'vector shapes']],

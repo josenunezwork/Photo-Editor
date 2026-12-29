@@ -115,6 +115,12 @@ describe('Erase local workspace', () => {
     }
   });
 
+  it('erases what a later version keeps of the settings, so that its next start puts nothing erased back', async () => {
+    (await seedDatabase('gimpshop-local-storage-copy')).close();
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: true });
+    expect(await databases()).not.toContain('gimpshop-local-storage-copy');
+  });
+
   it('deletes the pixels of photos taken out of a project by Undo, and is not complete while one is left', async () => {
     const { IndexedDbTileStore } = await import('@/lib/platform/tileStore');
     const deleted = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument').mockRejectedValueOnce(new Error('Busy.')).mockResolvedValue(undefined);
@@ -195,6 +201,29 @@ describe('Erase local workspace', () => {
     (await seedDatabase('gimpshop-undo-spill')).close();
   });
 
+  it('leaves nothing in the diary but that everything was erased, and still reports complete', async () => {
+    const { startStorageDiary } = await import('@/lib/platform/storageDiary');
+    class Kept { get length() { return values.length; } key(at: number) { return values.key(at); } getItem(key: string) { return values.getItem(key); } setItem(key: string, value: string) { values.setItem(key, value); } removeItem(key: string) { values.removeItem(key); } }
+    const values = memoryStorage();
+    vi.stubGlobal('localStorage', new Kept());
+    vi.stubGlobal('window', { localStorage, sessionStorage: session });
+    const events = new EventTarget();
+    vi.stubGlobal('addEventListener', events.addEventListener.bind(events)); vi.stubGlobal('dispatchEvent', events.dispatchEvent.bind(events));
+    const copy = await startStorageDiary({ storage: localStorage, indexedDb: indexedDB, restMs: 0, onFull: () => undefined, onRefused: () => undefined });
+    try {
+      localStorage.setItem('gimpshop:favoriteLooks', '["private"]');
+      await copy.settled();
+      await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: true });
+      const left = await new Promise<unknown>((resolve, reject) => {
+        const request = indexedDB.open('gimpshop-local-storage-copy');
+        request.onerror = () => reject(request.error as Error);
+        request.onsuccess = () => { const all = request.result.transaction('changes').objectStore('changes').getAll(); all.onsuccess = () => { request.result.close(); resolve(all.result); }; };
+      });
+      expect(left).toEqual([{ number: expect.any(Number) as number, at: expect.any(Number) as number, key: null, before: null, text: null }]);
+      expect(localStorage.length).toBe(0);
+    } finally { copy.stop(); }
+  });
+
   it('is never complete while a tab from an older version runs a batch', async () => {
     const { PROCESS_RESOURCE_NAMES, scopedResourceName } = await import('@/lib/platform/resourceScope');
     held.push({ name: scopedResourceName(PROCESS_RESOURCE_NAMES.automationExecution), clientId: 'other-window' });
@@ -216,7 +245,7 @@ describe('Erase local workspace', () => {
     held.push({ name: `gimpshop-photo-pages-session:${OWNER.other}`, clientId: 'other-window' });
 
     await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false, remaining: ['open photos', 'undo history', `work in other open ${APP_SHORT_NAME} tabs`] });
-    expect((await databases()).filter(name => !KEPT_DATABASES.includes(name))).toEqual([pages + OWNER.other, 'gimpshop-undo-spill']);
+    expect((await databases()).filter(name => !KEPT_DATABASES.includes(name))).toEqual(['gimpshop-local-storage-copy', pages + OWNER.other, 'gimpshop-undo-spill']);
     expect(opfs.files()).toEqual([`gimpshop-photo-pages/${OWNER.other}--b.bin`, 'gimpshop-photo-pages/unowned.bin']);
   });
 

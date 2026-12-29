@@ -39,7 +39,7 @@ import { approvalReason, effectiveComparableView, readComparableViewLabels, rech
 import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, presentationMarkClearance, presentationMarkOverlapsSubject,
   presentationMarkPlacement, PRESENTATION_MARK_CLEARANCE_PX, relativeMarkClearance, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
 import { checkPresentationMarkInkClearance, presentationMarkReference, type ApprovedPresentationMark, type CheckedMarkClearance } from './presentationMarkProgram';
-import { LIFESTYLE_SOURCE_ACTION } from './lifestyleSource';
+import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 import { inProcessQualifier, startQualifyWorker, type OutputQualifier } from './releaseQualifyWorkerPool';
 import { inThreadEncoder, releaseEncodePoolSize, startReleaseEncodePool, type ReleaseEncoder } from './releaseEncodePool';
 
@@ -1595,7 +1595,7 @@ export async function runCatalogue(
           : row.approvedForRelease && !row.exceptions.some(entry => entry.reason.startsWith('render:')) ? 'completed' : 'review',
         stage: row.exceptions[0]?.stage ?? 'prepare',
         ...(row.holdReason ? { holdReason: row.holdReason } : {}),
-        action: row.holdReason ? LIFESTYLE_SOURCE_ACTION
+        action: row.holdReason === LIFESTYLE_SOURCE_HOLD ? LIFESTYLE_SOURCE_ACTION
           : needsCleanSource ? 'Request clean original' : row.status === 'held' ? 'Held for review' : row.status === 'prepared' ? 'Prepared' : 'No candidate',
         reasons: [...(row.holdReason ? [row.holdReason] : []), ...row.exceptions.map(entry => entry.reason)],
         rowReasons: [...(row.holdReason ? [row.holdReason] : []),

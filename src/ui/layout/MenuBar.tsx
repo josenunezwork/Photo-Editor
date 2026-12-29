@@ -101,13 +101,14 @@ import {
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { hubMenuRows, hubPaletteCommandAvailability } from '@/lib/shell/menuCommands';
+import { getProjectExportTwin, isSwitchedProjectCommandTwin, subscribeProjectExportTwin } from '@/lib/command/projectCommandTwins';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openMoveThing } from '@/lib/shell/moveThingState';
 import { useRecentFilters } from '@/lib/shell/repeatLastFilter';
 import { hasPhotoLayer } from '@/lib/shell/smoothSkinRequest';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
-import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
+import { rememberRecentCommand } from '@/lib/recent/recentCommands';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
@@ -123,6 +124,7 @@ import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { includeAutomationInWorkspaceReset } from '@/ui/layout/menuBar/workspaceResetWithAutomation';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { atIdleAfterCanvas } from '@/ui/canvas/earlyCanvasActions';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
@@ -430,6 +432,7 @@ export function MenuBar() {
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
+  const projectExportTwin = useSyncExternalStore(subscribeProjectExportTwin, getProjectExportTwin);
   const projectSteps = useProjectSteps(projectUndoMenu?.projectId ?? null, projectUndoMenu?.createdAt ?? null);
   const projectUndoLabel = projectSteps.undo && (projectSteps.undo.field === 'cannot' ? 'Can’t Undo ' : 'Undo ') + projectChangeName(projectSteps.undo);
   const projectUndoStuck = projectSteps.undo === null || projectSteps.stuck;
@@ -675,13 +678,8 @@ export function MenuBar() {
       return () => { cancelled = true; };
     }
 
-    if (typeof window.requestIdleCallback === 'function') {
-      const handle = window.requestIdleCallback(load, { timeout: 2000 });
-      return () => { cancelled = true; window.cancelIdleCallback(handle); };
-    }
-
-    const handle = window.setTimeout(load, 300);
-    return () => { cancelled = true; window.clearTimeout(handle); };
+    const cancelLoad = atIdleAfterCanvas(load, 2000);
+    return () => { cancelled = true; cancelLoad(); };
   }, [commandAliasKeywords, commandPaletteOpen]);
 
   useEffect(() => {
@@ -2152,7 +2150,10 @@ export function MenuBar() {
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen
     ? paletteCommands.map((command) => {
-        const availability = hubPaletteCommandAvailability(command, true, hasDocument);
+        const availability = hubPaletteCommandAvailability(command, true, hasDocument, projectExportTwin !== null);
+        if (projectExportTwin && isSwitchedProjectCommandTwin(command)) {
+          return { ...command, ...availability, disabledReason: undefined, alreadySatisfied: false, run: () => projectExportTwin.openExport('all') };
+        }
 
         return availability.enabled === command.enabled
           && availability.disabledReason === command.disabledReason
@@ -2160,12 +2161,15 @@ export function MenuBar() {
           // Blocked by the Hub, whatever the layer's own state: that is a refusal, not a satisfied request.
           : { ...command, ...availability, alreadySatisfied: false };
       })
-    : paletteCommands), [hasDocument, hubOpen, paletteCommands]);
+    : paletteCommands), [hasDocument, hubOpen, paletteCommands, projectExportTwin]);
   const searchPaletteCommands = useMemo(() => uniquePaletteActions(hubScopedPaletteCommands), [hubScopedPaletteCommands]);
   // Annotation placement and visibility deliberately stay out of the
   // agent-facing catalog. They remain in this palette list for the operator.
   const agentSafePaletteCommands = useMemo(
     () => hubScopedPaletteCommands.filter((command) => !command.humanOnly).map(command => {
+      // The project's own Export is a person's button; programs keep the editor's, which waits for the editor.
+      if (hubOpen && projectExportTwin && isSwitchedProjectCommandTwin(command)) return { ...command, ...hubPaletteCommandAvailability(command, true, hasDocument, false),
+        ...(command.id === 'editor.file.export-as' ? { title: 'Export for Web' } : {}) };
       // The bridge keeps the file command even when the operator's Save targets the Library.
       if (command.id === 'editor.file.save-project') return { ...command, title: 'Save Project', run: () => actions?.saveProject() };
       if (command.id === 'editor.file.save-project-as') return { ...command, title: 'Save Project As' };
@@ -2190,7 +2194,7 @@ export function MenuBar() {
       if (command.id === 'editor.select.subject') return { ...command, run: subjectCommand(actions) };
       return command;
     }),
-    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hasDocument, hubScopedPaletteCommands],
+    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hasDocument, hubOpen, hubScopedPaletteCommands, projectExportTwin],
   );
 
   // MAGIC2 N1 — the newest change, read off History (the top entry, only while
@@ -2246,7 +2250,7 @@ export function MenuBar() {
     if (item.onSelect && !(item.menuOnly && !item.commandId && !item.originalLabel)) {
       const id = menuLeafPaletteId(group, item);
       if (id !== 'editor.edit.command-palette') {
-        persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));
+        rememberRecentCommand(id);
       }
     }
     return true;

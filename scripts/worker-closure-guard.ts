@@ -174,6 +174,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: dedicated worker for finding number plates and writing (with covered-picture self-attack), split out of hidePrivateDetails.worker so it loads only on Find.
   'worker-lazy/hidePrivateFind.worker': 18 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
+  // 2026-12-28: dedicated worker for the files of large Undo steps, loaded with the first of them.
+  'worker-lazy/regionTileSpillFile.worker': 1 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
   // 2026-12-27: the numbered map of a photo and what a sum over it selects (15.4 kB esbuild gzip-9).
   'worker-lazy/photoMap.worker': 20 * KB,
@@ -244,13 +246,14 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-26: raised from 29 kB; it carries the round rims of plates and cups on as well (31.19 kB measured).
   // 2026-12-27: 33 to 37 KB. The large fill looks for what a careless mark left beside the hole (leftOver.ts); it loads with the first fill, never at the start.
   // 2026-12-27: raised from 37 kB; it weighs the two fills against each other and takes the better one (38.56 kB measured).
+  // 2026-12-29: moves saved selections with the photo off the main thread (6.85 kB esbuild gzip-9).
+  'worker-lazy/savedSelectionMove.worker': 8 * KB,
   'worker-lazy/selectionFill.worker': 40 * KB,
   // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).
   'worker-lazy/similarShots.worker': 13 * KB,
   'worker-lazy/steady.worker': 16 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/surface.worker': 20 * KB,
-  'worker-lazy/tileEncode.worker': 8 * KB,
   // 2026-12-26: Touch Up Portrait looks at the skin here (4.4 kB measured).
   'worker-lazy/touchUpPortrait.worker': 8 * KB,
   // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).

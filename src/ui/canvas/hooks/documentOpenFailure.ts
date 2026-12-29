@@ -63,12 +63,15 @@ export function explainedFailure(file: File, error: unknown): Promise<unknown> {
     .then((problem) => new FileOpenRefusal(problem.message, problem.reason), () => error);
 }
 
-/** Runs one image decode; a failure with no plain reason of its own is explained from the file's bytes. */
+/**
+ * Runs one image decode; a failure with no plain reason of its own is explained from the file's bytes. A refusal of the
+ * graphics card goes on as it is: the open makes room for it and tries again, and the file is not damaged.
+ */
 export async function decodeOrExplain<T>(file: File, decode: () => Promise<T>): Promise<T> {
   try {
     return await decode();
   } catch (error) {
-    if (error instanceof TextureLimitError || error instanceof FileOpenRefusal || isStalledDecode(error) || openDecodeReason(error, file.name)) throw error;
+    if (error instanceof TextureLimitError || error instanceof TextureRefusedError || error instanceof FileOpenRefusal || isStalledDecode(error) || openDecodeReason(error, file.name)) throw error;
     throw await explainedFailure(file, error);
   }
 }
@@ -86,6 +89,8 @@ export function fileOpenFailure(error: unknown, fallback: string, fileName?: str
   if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
   if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
+  const refused = graphicsMemoryNotice(error, 'other');
+  if (refused) return refused.message;
   const decodeReason = openDecodeReason(error, fileName);
-  return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : graphicsMemoryNotice(error, 'other')?.message ?? fallback;
+  return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : fallback;
 }

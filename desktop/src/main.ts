@@ -807,6 +807,7 @@ async function run(): Promise<void> {
   window.webContents.on('did-navigate', pageGone);
   window.webContents.on('render-process-gone', (_event, { reason }) => {
     pageGone();
+    if (hungPage.consumeReopening()) return;
     if (isSmoke || reason === 'clean-exit') return;
     const target = window;
     if (target === null || target.isDestroyed()) return;

@@ -5,6 +5,7 @@ import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 
 vi.mock('@/lib/library/libraryDb', async importOriginal => ({
@@ -47,6 +48,20 @@ describe('owned project rename recovery', () => {
     expect(rename).toHaveBeenCalledTimes(1);
     act(() => result.current.useStoredName());
     expect(result.current.view).toMatchObject({ phase: 'draft', name: 'Requested', edited: false });
+  });
+
+  it('knows a full device kept the old name, and drops that reason on the next try', async () => {
+    const full = Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+    const rename = vi.fn<typeof initialLibrary.renameProject>().mockRejectedValueOnce(full).mockRejectedValue(new Error('unknown outcome'));
+    useLibraryStore.setState({ renameProject: rename });
+    const { result } = renderHook(() => useProjectRenameWorkflow('detail', project.id, project.name));
+    act(() => result.current.changeName(project.id, project.name, 'Requested'));
+    act(() => result.current.submit());
+    await waitFor(() => expect(result.current.view?.phase).toBe('different'));
+    expect(result.current.view).toMatchObject({ requestedName: 'Requested', storedName: 'Stored', reason: refusedChangeWords(full, '') });
+    act(() => result.current.renameAgain());
+    await waitFor(() => expect(result.current.view?.phase).toBe('unconfirmed'));
+    expect(result.current.view?.reason).toBeUndefined();
   });
 
   it('uses a newer canonical name when cache publication follows a strict read', async () => {

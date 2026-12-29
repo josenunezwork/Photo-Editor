@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { FoldMotion } from '@/ui/primitives/layoutMotion';
 import { ProjectGridWait } from './ProjectWait';
@@ -9,7 +10,7 @@ import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { ProjectQualityChoiceLazy } from './quality/ProjectQualityChoiceLazy';
-import { ProjectStatusBand, CatalogueBeforeButton, CatalogueInlineNotice, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/ProjectStatusBand';
+import { ProjectStatusBand, CatalogueBeforeButton, CatalogueInlineNotice, catalogueDeliveryStageInput, interruptedExportRequest, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/ProjectStatusBand';
 import { ASK_SET_KEEP_SETTLE_MS, askSetKeepFocusOwed, oweAskSetKeepFocus, payAskSetKeepFocus } from './askSetKeepFocus';
 import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, askSetTileWord, hostAskSetGrid, subscribeAskSetGrid,
   askSetHiddenDrafts, publishShownGridPhotos, type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
@@ -51,15 +52,17 @@ import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/proj
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
-import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
+import { ORIGINAL_FILE_COPY, ProjectEditSaveDialog, SaveOriginalFileButton, useOriginalFileConsent } from './ProjectEditDialogs';
+import { useUnsavedProjectPhotoIds } from './useUnsavedProjectPhotoIds';
+import { usePhotosBeingRedone } from '@/state/photosBeingRedone';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
-import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
+import { projectDocumentHasEdits, projectEditExportFile, projectExportOriginalSource } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 import type { BatchExportReviewRequest, ConfirmedBatchExportReview } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import type { ExportReviewedSelection } from './project-methods-lazy/projectMethodGroupDecisions';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { batchExportResumeOf, captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, type ProjectDocumentBatchOperation } from './projectDocumentBatch';
-import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
+import { projectLinkedFailureMessage, PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
@@ -78,7 +81,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, Info, LifeBuoy, Pin, ScanSearch, Star, SwatchBook, Upload, X } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
-import { downloadBlob } from '@/lib/export/exportFormats';
+import { DownloadNotSavedError, saveToDownloads } from '@/lib/export/saveToDownloads';
 import type { Document as EditorDocument } from '@/model/Document';
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -100,7 +103,7 @@ import { ProjectGridTile, projectMenuMarkRoute, type ProjectGridTileHost } from 
 import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridUndo, type ProductFamilyUndoPort } from './useProjectGridUndo';
-import { publishProjectUndoMenu } from './projectUndoMenu';
+import { publishProjectUndoMenu, type ProjectUndoMenu } from './projectUndoMenu';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectGridMarquee } from './useProjectGridMarquee';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
@@ -139,6 +142,7 @@ import { setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenT
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { getProjectSyncBackend, refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { canvasIsHere } from '@/ui/canvas/earlyCanvasActions';
 import { openLinkedProjectPhoto } from '@/ui/canvas/openLinkedProjectPhoto';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
@@ -846,9 +850,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     openRequestedRun();
     return subscribeProjectRunAutomation(openRequestedRun);
   }, [project.id]);
-  const exportChoice = useProjectExportChoice(project.id);
+  const originalFile = useOriginalFileConsent(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
-  const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
   const activeTabTitle = useDocumentTabsStore((state) => (
     state.activeTabId === null ? null : state.tabs.find((tab) => tab.id === state.activeTabId)?.title ?? null
   ));
@@ -1025,8 +1028,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     [project.documents, docSort],
   );
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoDecisions);
-  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent);
+  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent, delivery?.writtenByReceipt);
   const changedDelivery = useMemo(() => partitionChangedDelivery(delivery?.changed, overview), [delivery?.changed, overview]);
+  const unsavedIds = useUnsavedProjectPhotoIds(project);
   const [destinationsOpen, setDestinationsOpen] = useState(false);
   const [destinationShownIds, setDestinationShownIds] = useState<ReadonlySet<string> | null>(null);
   const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, destinationShownIds ?? usualShownIds ?? leftAloneIds, changedDelivery.ids, overview.ids);
@@ -1265,6 +1269,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const nameNumbers = useMemo(() => sameNameNumbers(gridDocuments), [gridDocuments]);
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
+  const beingRedone = usePhotosBeingRedone(state => state.ids);
   // Once the need-you row has shown for a run it stays mounted for that run: its sentence and Undo for the last
   // decision (Use Originals, Leave Out) must outlive the photos that decision took off the row.
   const [needYouRunShown, setNeedYouRunShown] = useState<string | null>(null);
@@ -1489,10 +1494,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return true;
     },
   });
-  const undoPorts = useRef({ undo: () => undefined as void, redo: () => undefined as void });
-  undoPorts.current = { undo: () => void selection.undoMarks(), redo: () => void selection.redoMarks() };
+  const undoPorts = useRef<Pick<ProjectUndoMenu, 'undo' | 'redo'>>({ undo: async () => false, redo: async () => false });
+  undoPorts.current = { undo: words => selection.undoMarks(undefined, words), redo: words => selection.redoMarks(words) };
   // Edit's Undo and Redo for this page; Cull covers the page and has its own.
-  useEffect(() => (culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered, undo: () => undoPorts.current.undo(), redo: () => undoPorts.current.redo() })),
+  useEffect(() => (culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered, undo: words => undoPorts.current.undo(words), redo: words => undoPorts.current.redo(words) })),
     [culling, project.createdAt, project.id, undoCovered]);
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
@@ -1744,8 +1749,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Reject-flagged documents drive the "Remove rejects" batch action + its count.
 
   // --- Notes autosave (one retained draft and serialized writer per project) ---
-  const reportNotesFailure = useCallback(() => {
-    actions?.showToast(unreadableRefusal ?? PROJECT_DETAIL_COPY.notesSaveFailedToast, 'error');
+  const reportNotesFailure = useCallback((error: unknown) => {
+    actions?.showToast(unreadableRefusal ?? refusedChangeWords(error, PROJECT_DETAIL_COPY.notesSaveFailedToast), 'error');
   }, [actions, unreadableRefusal]);
 
   const handleNotesChange = (value: string) => {
@@ -1879,7 +1884,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [contextOpen, optionsOpen, project.id]);
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
-  const ownedDialogOpen = duplicatesOpen || consistencyOpen || productList.open || photoRename.open || grid.quickLook !== null || grid.info !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
+  const ownedDialogOpen = duplicatesOpen || consistencyOpen || productList.open || photoRename.open || grid.quickLook !== null || grid.info !== null || saveEditRefId !== null || originalFile.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
   useEffect(() => {
     onDialogOpenChange(ownedDialogOpen);
   }, [ownedDialogOpen, onDialogOpenChange]);
@@ -2187,10 +2192,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   const beginRestoreVersion = (ref: LibraryDocumentRef, version: LibraryDocumentVersion, description: string, reviewTarget?: VersionReviewTarget) => {
     if (documentWorkRef.current || restoreVisitRef.current?.active || !selection.isCurrentView()) return;
-    if (ref.source.kind !== 'snapshot') return;
+    if (ref.source.kind === 'placeholder') return;
     const target: ProjectVersionRestoreTarget = { projectId: project.id, ref: { id: ref.id, title: ref.title }, version: { id: version.id }, description, savedAt: version.savedAt };
     restoreVisitRef.current = { target, expected: {
-      expectedProjectCreatedAt: project.createdAt, expectedHeadTileDocumentId: ref.source.tileDocumentId,
+      expectedProjectCreatedAt: project.createdAt, expectedHeadTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
       expectedHeadRevisionAtAdd: ref.revisionAtAdd, expectedVersionTileDocumentId: version.tileDocumentId,
       expectedVersionRevisionAtSave: version.revisionAtSave, expectedVersionSavedAt: version.savedAt,
     }, trigger: versionsTriggerRef.current, active: true, ...(reviewTarget ? { reviewTarget } : {}) };
@@ -2218,10 +2223,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id, visit.expected, mayRestore);
         if (result.status === 'conflict') {
           if (result.reason === 'open-in-editor') return { status: 'busy' };
+          if (result.reason === 'version-picture-missing') return { status: 'not-restored', reason: PROJECT_DETAIL_COPY.restoreVersionPictureMissing };
           await useLibraryStore.getState().hydrateLibrary();
-          if (result.reason === 'head-moved' || result.reason === 'ref-not-snapshot') {
-            return { status: 'not-restored', reason: PROJECT_LINKED_COPY.stalePhoto };
-          }
+          if (result.reason === 'head-moved' || result.reason === 'ref-not-snapshot') return { status: 'not-restored', reason: PROJECT_LINKED_COPY.stalePhoto };
         }
         return { status: result.status === 'changed' ? 'changed' : 'not-restored' };
       });
@@ -2238,7 +2242,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (!visit?.active || visit.target !== target || target.projectId !== project.id || !selection.isCurrentView()) return 'unavailable';
     if (documentWorkRef.current) return 'busy';
     const ref = useLibraryStore.getState().projects.find(entry => entry.id === target.projectId)?.documents.find(entry => entry.id === target.ref.id);
-    if (ref?.source.kind !== 'snapshot') return 'unavailable';
+    if (!ref || ref.source.kind === 'placeholder') return 'unavailable';
     retirePendingVersionOpen();
     const minReset = photoQueryResetRef.current + 1;
     photoQuery.clear();
@@ -2254,23 +2258,21 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     });
   };
 
-  const handleExportDocument = async (ref: LibraryDocumentRef) => {
-    if (!actions || documentWorkRef.current || ref.source.kind === 'placeholder') {
-      return;
-    }
+  /** One photo goes out through the same window as all others; its name stands where a group's name would. */
+  const handleExportDocument = (ref: LibraryDocumentRef) => {
+    if (!refuseIfShopReadyRunning(project.id, actions?.showToast)) reviewSelectedExport([ref], undefined, undefined, ref.title);
+  };
+
+  /** The linked file byte for byte, place and camera details included: only after the person agreed to exactly that. */
+  const handleSaveOriginalFile = async (ref: LibraryDocumentRef) => {
+    if (!actions || documentWorkRef.current) return;
     setWorking(true);
     try {
-      // An explicit choice binds this request to the editor appearance or the original file.
-      const choice = hasEdits([ref]) ? await exportChoice.choose() : 'originals';
-      if (!choice) return;
-      const file = await projectEditExportFile(project.id, ref, choice, actions, resolveProjectDocumentFile);
-      if (!file) {
-        actions.showToast('This photo could not be read on this device, so it was not exported.', 'error');
-        return;
-      }
-      downloadBlob(file, file.name);
-    } catch {
-      actions.showToast(PROJECT_DETAIL_COPY.exportFailed, 'error');
+      if (!await originalFile.ask()) return;
+      const file = await projectEditExportFile(project.id, ref, 'originals', actions, resolveProjectDocumentFile, { untouched: true });
+      if (file) await saveToDownloads(file, file.name);
+    } catch (error) {
+      actions.showToast(error instanceof DownloadNotSavedError ? error.message : projectLinkedFailureMessage(error, ORIGINAL_FILE_COPY.failed), 'error');
     } finally {
       setWorking(false);
     }
@@ -2312,7 +2314,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       });
       if (request.current()) {
         setRemoveRejectsOpen(false);
-        if (result.failed.length > 0 || result.stopped || !actions) setRejectRemovalResult(result);
+        if (result.failed.length > 0 || result.stopped || !actions || !canvasIsHere()) setRejectRemovalResult(result);
         else actions.showToast(rejectRemovalSummary(result), 'success');
         // With no reject left, their filter would show an empty page in place of the photos that stay.
         if (result.failed.length === 0 && !result.stopped && photoQuery.query.flag === 'reject') photoQueryChangeRef.current({ flag: 'any' });
@@ -2390,9 +2392,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return false;
     }
     const namingUniverse = guard?.namingUniverse ?? exportableProjectDocuments;
-    const tabs = useDocumentTabsStore.getState();
-    const editor = useEditorStore.getState();
-    const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
+    const unsavedPhotoIds = unsavedPhotoIdsNow();
     const elsewhere = project.documents.filter(ref => ref.source.kind === 'placeholder');
     void batchExportReview.review({ ...request, namingUniverse, elsewhere, unsavedPhotoIds }).then(async review => {
       const back = exportReturnRef.current;
@@ -2576,6 +2576,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       scopeOptions,
       // A photo the person fixed by hand counts as finished in the dialog's unfinished count.
       ...(exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
+      ...(delivery?.status === 'interrupted' && delivery.receipt.delivery === 'folder' ? { interruptedDestination: 'folder' as const } : {}),
       ...(delivery?.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
     });
   };
@@ -2888,7 +2889,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         },
       });
       // A pick that a Stop overtook says nothing more: the stop already reported itself.
-      const notice = owner.controller.signal.aborted ? null : photosImportNotice(result.status, PROJECT_INGEST_BUSY);
+      const notice = owner.controller.signal.aborted ? null : photosImportNotice(result, PROJECT_INGEST_BUSY);
       if (notice) actions?.showToast(notice, result.status === 'not-taken' ? 'info' : 'error');
     } finally {
       if (!taken) releaseIngest(owner);
@@ -3134,7 +3135,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The live Look run's own counts, so the running band splits ready from need-you instead of reading only its label.
   const runJobId = waiting?.destination.kind === 'review' && waiting.destination.section === 'progress' ? waiting.destination.jobId : null;
   const runJob = runJobId ? waitingInputs?.jobs?.find(job => job.id === runJobId) ?? null : null;
-  const runReady = runJob ? [...photoResolvedStates.values()].filter(state => state === 'ready').length : 0;
+  const allReady = [...photoResolvedStates.values()].filter(state => state === 'ready').length;
   // The finished run on the grid, counted from the grid's own states (one source for the band, Ask, Details and Keep):
   // its ready drafts, and how many Keep may take now (the measured ones while the full-size pass works, else all).
   const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
@@ -3188,7 +3189,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportCanRetryRemaining = selection.result?.operation.kind === 'export' && retrySelectedAvailable;
   const retryRemainingExport = () => {
     const operation = selection.result?.operation;
-    if (operation?.kind !== 'export') return;
+    if (operation?.kind !== 'export') {
+      const request = interruptedExportRequest(project, delivery, photoLookStates);
+      if (request) reviewExport(request);
+      return;
+    }
     // What each destination still needs is kept with the destination, so finishing starts there.
     if (operation.destinations) { setDestinationsOpen(true); return; }
     const previous = reviewedExportRun.current;
@@ -3209,7 +3214,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
-      ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel', pausing: runJob.control.kind === 'pause',
+      ready: allReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel', pausing: runJob.control.kind === 'pause',
       // `completed` is every photo the run has finished; `processed` leaves out the ones that need the person.
       ...(runJob.batchSummary ? { done: runDone ?? runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
     } : measuredRun ?? (finishedRunId ? { ready: waiting?.readyCount ?? 0, measured: waiting?.readyCount ?? 0, held: resultPinned.length, stopping: false } : null),
@@ -3231,24 +3236,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     originals: statusCounts.originals,
     leftOut: statusCounts.leftOut,
     ...bandExport(deliverableExport.documents, photoDecisions, leftAloneIds),
-    delivery: hasPhotos && delivery ? {
-      when: formatRecentRelativeTime(delivery.receipt.at),
-      summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
-      changed: delivery.changed?.length ?? null,
-      originalsToSend: delivery.originalsToSend,
-      ...(changedDelivery.untouched ? { untouched: changedDelivery.untouched } : {}),
-    } : null,
+    delivery: hasPhotos && delivery ? catalogueDeliveryStageInput(delivery, changedDelivery.untouched,
+      [...unsavedIds].filter(id => overview.ids.chosen.has(id) && !changedDelivery.ids.has(id)).length, formatRecentRelativeTime(delivery.receipt.at),
+      projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status)) : null,
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
     // Set-aside results sit in the pinned row but are counted on their own.
-    needYou: resultPinned.filter(ref => !setAside.inEveryRun.has(ref.id)).length,
+    needYou: resultPinned.filter(ref => !setAside.inEveryRun.has(ref.id) && !beingRedone.has(ref.id)).length,
     ...(setAside.inEveryRun.size ? { setAside: setAside.inEveryRun.size } : {}),
     ...(lookThroughFirst ? { lookFirst: true } : {}),
     ...(savesOnKeep ? { keepLabel: KEPT_FILES_COPY.keepAndSave } : {}),
-    ...(sinceLine ? { resultsHeadline: own => own.ready !== sinceLine.ready || own.needYou !== sinceLine.needYou ? own.line
+    resultsHeadline: own => !sinceLine || own.ready !== sinceLine.ready || own.needYou !== sinceLine.needYou ? PROJECT_STATUS_BAND_COPY.resultsInAll(own, allReady)
       : sinceLine.working > 0 ? SINCE_COPY.readySoFar(sinceLine.total, sinceLine.words, sinceLine.ready)
-        : SINCE_COPY.withParts(sinceLine.total, sinceLine.words, sinceLine.ready, sinceLine.needYou) } : {}),
+        : SINCE_COPY.withParts(sinceLine.total, sinceLine.words, sinceLine.ready, sinceLine.needYou),
     keeping: keepingReady,
     // Asked for, it holds the band from the press: rejects would otherwise take the stage before the suggestion mounts
     // to answer, and the button would do nothing.
@@ -3371,9 +3372,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const kind = quickExportKind;
     if (refuseIfShopReadyRunning(project.id, actions?.showToast) || !quickExportCode || !kind || !actions || documentWorkRef.current || batchExportReview.showing) return;
     const openDialog = () => kind === 'export-changed' ? beginProjectExportReview(quickExportDocuments) : beginProjectExportReview();
-    const tabs = useDocumentTabsStore.getState();
-    const editor = useEditorStore.getState();
-    const unsaved = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
+    const unsaved = unsavedPhotoIdsNow();
     // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
     if (photoLookSnapshot.status !== 'ready' || project.documents.some(ref => unsaved.has(ref.id) && (ref.flag !== 'reject' || quickExportDocuments.includes(ref)))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
@@ -3866,18 +3865,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   aria-disabled={working || undefined}
                   className="btn btn-ghost focus-ring mo-press inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                   data-project-doc-export={ref.id}
-                  onClick={() => { if (!working) void handleExportDocument(ref); }}
+                  onClick={() => { if (!working) handleExportDocument(ref); }}
                   type="button"
                 >
                   <Download aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
               </Tooltip>
             ) : null}
+            {projectExportOriginalSource(ref) ? <SaveOriginalFileButton refId={ref.id} title={ref.title}
+              refusal={working ? PROJECT_BUSY_REFUSAL : null} onSave={() => { void handleSaveOriginalFile(ref); }} /> : null}
             {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : null} side="top">
               <button type="button" className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover" aria-disabled={working || undefined}
                 aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
                 onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
-            {isSnapshot ? (
+            {isSnapshot || (ref.source.kind !== 'placeholder' && reviewSourceCount > 0) ? (
               <Popover.Root open={versionsOpen}
                 onOpenChange={open => {
                   if (open) {
@@ -3920,7 +3921,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       <History aria-hidden="true" className="h-3.5 w-3.5" />
                       Versions
                     </div>
-                    {reviewSourceCount > 0 ? <button
+                    {isSnapshot && reviewSourceCount > 0 ? <button
                       className="btn btn-quiet focus-ring mo-press mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover"
                       data-doc-versions-review={ref.id} aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || undefined}
                       onClick={() => {
@@ -4098,7 +4099,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }}
       onDrop={handleIngestDrop}
     >
-      {brandKits !== 'unopened' ? <Suspense fallback={null}><BrandKitsDialog onOpenChange={open => setBrandKits(open ? 'open' : 'closed')} open={brandKits === 'open'} /></Suspense> : null}
+      {brandKits !== 'unopened' ? <Suspense fallback={null}><BrandKitsDialog onOpenChange={open => setBrandKits(open ? 'open' : 'closed')} open={brandKits === 'open'} projectCreatedAt={project.createdAt} projectId={project.id} /></Suspense> : null}
       {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker emptyView={(message) => <DialogEmptyState message={message} spot="looks" />} onClose={() => { setRunAutomationOpen(false); setRunAutomationPreselect(null); }} preselectedId={runAutomationPreselect}
         onOpenInEditor={runAutomationEditorPhoto ? () => {
           setRunAutomationOpen(false);
@@ -4337,7 +4338,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 const projectId = project.id;
                 const name = project.name;
                 const previous = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId)?.colorTag ?? null;
-                const colorFailed = () => actions?.showToast(unreadableRefusal ?? PROJECT_DETAIL_COPY.colorSaveFailed(name), 'error');
+                const colorFailed = (error: unknown) => actions?.showToast(unreadableRefusal ?? refusedChangeWords(error, PROJECT_DETAIL_COPY.colorSaveFailed(name)), 'error');
                 void setProjectColor(projectId, colorTag).then(() => {
                   const key = `project-color:${projectId}`;
                   actions?.showToast(PROJECT_CARD_COPY.colorSet(name, colorTag), 'success', previous === colorTag ? undefined : {
@@ -4440,7 +4441,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {hasPhotos ? <Suspense fallback={<div className="mt-2 h-9" />}><ProjectOverviewStrip project={project} overview={overview} receipt={overviewReceipt}
         jobs={waitingInputs?.jobs ?? NO_JOBS} storage={storage} away={away} shown={overviewShown}
         onShow={showStage} exportRefusal={exportPhotosRefusal}
-        onExportPending={() => beginProjectExportReview(changedDelivery.ready.length ? changedDelivery.ready : undefined)}
+        onExportPending={() => delivery?.interruptedRemaining?.length ? retryRemainingExport() : beginProjectExportReview(changedDelivery.ready.length ? changedDelivery.ready : undefined)}
         onOpenRun={(jobId, opener) => openFullReview({ kind: 'review', jobId, section: 'stopped' }, methodsTriggerRef.current ?? opener)} /></Suspense> : null}
 
       {/* What an import skipped, and why, is read here without opening anything, until it is dismissed. */}
@@ -4580,7 +4581,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onChangeWithAsk={lookProposal => {
           if (waitsForKeep()) return;
           // Ask beside the project, composer first; where this build has no Ask, the Looks dialog takes the look as before.
-          if (__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ && openHubAskEntry(__AGENT_RUNS__, project.id)) return;
+          if (openHubAskEntry(__AGENT_RUNS__, project.id)) return;
           rememberDialogOpener(methodsTriggerRef.current);
           setMethodsOpen({ reviewJobId: null, lookProposal });
         }}
@@ -4917,11 +4918,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onClick={() => {
               const open = !projectDetailsOpen;
               setProjectDetailsOpen(open);
-              try {
-                localStorage.setItem(PROJECT_DETAILS_STORAGE_KEY, String(open));
-              } catch {
-                // The disclosure still follows the click if the browser refuses the preference write.
-              }
+              storeText(PROJECT_DETAILS_STORAGE_KEY, String(open));
             }}
             type="button"
           >
@@ -5190,7 +5187,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </p>}
       </Dialog> : null}
 
-      {exportChoice.dialog}
+      {originalFile.dialog}
       {batchExportReview.dialog}
       {saveEditRefId && actions ? <ProjectEditSaveDialog project={project} refId={saveEditRefId} actions={actions} onClose={() => setSaveEditRefId(null)} /> : null}
       {restoreTarget ? <ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}

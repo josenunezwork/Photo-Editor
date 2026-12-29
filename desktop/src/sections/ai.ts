@@ -16,6 +16,8 @@
 //   then SIGKILL after a grace. Nothing else is ever signalled.
 // - stdout is capped; stderr is drained and dropped. Every failure is a coded `DesktopSectionError`: no stderr, path,
 //   prompt or reply text crosses IPC or reaches a log.
+// - A run that asks for `pieces` also sends the answer's text as it arrives (`ai.wrote`), to the app's own page only.
+//   claude and ollama write in pieces; codex and agy give everything at the end, and then no piece is sent.
 // - Which renderer code may call `ai.run` (a person's Ask turn only, under its own consent grant) is pinned in
 //   src/lib/automation/provider/desktopCliProviderTurn.ts.
 
@@ -23,6 +25,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
@@ -56,7 +59,7 @@ export interface AiDeps {
   readonly now: () => number;
 }
 
-function nodeDeps(): AiDeps {
+export function nodeDeps(): AiDeps {
   return {
     platform: process.platform,
     detect: () => detectAiCatalog(),
@@ -93,12 +96,17 @@ export interface RunPlan {
   readonly reply: (stdout: string, lastMessage: string | null) => string | null;
   /** codex writes its final message here (relative to the run folder). */
   readonly lastMessageFile?: string;
+  /** Reads the answer's text out of stdout while it comes; missing where the command writes nothing before the end. */
+  readonly pieces?: () => (chunk: string) => string;
 }
 
 /** Control and escape characters out, newlines and tabs kept. */
 export function cleanText(text: string): string {
+  return withoutControls(text).trim();
+}
+function withoutControls(text: string): string {
   // eslint-disable-next-line no-control-regex -- stripping terminal escapes and control characters is the point.
-  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/gu, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/gu, '').trim();
+  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/gu, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/gu, '');
 }
 
 /** The `result` text of claude's stream-json output; null unless it is one successful result event. */
@@ -119,11 +127,27 @@ export function claudeStreamResult(stdout: string): string | null {
   return result;
 }
 
+/** The new text in claude's partial messages. A line may come in two chunks; its rest waits for the next. */
+export function claudePieces(): (chunk: string) => string {
+  let rest = '';
+  return (chunk) => {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop()!;
+    return lines.map((line) => {
+      if (!line.includes('"text_delta"')) return '';
+      try {
+        const { event, type } = JSON.parse(line) as { type?: unknown; event?: { type?: unknown; delta?: { type?: unknown; text?: unknown } } };
+        return type === 'stream_event' && event?.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string' ? withoutControls(event.delta.text) : '';
+      } catch { return ''; }
+    }).join('');
+  };
+}
+
 /** codex runs with these features off; defined beside the tools probe that proves them (aiCliCatalog.ts). */
 export { CODEX_TOOLS_OFF } from '../aiCliCatalog';
 
 /** Image files are referenced by their name inside the run folder (the working directory), never by full path. */
-export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'model' | 'prompt'>, imageNames: readonly string[]): RunPlan {
+export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'effort' | 'model' | 'pieces' | 'prompt' | 'system'>, imageNames: readonly string[]): RunPlan {
   const model = request.model;
   switch (entry.kind) {
     case 'codex': {
@@ -148,10 +172,14 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
           '--print', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands',
           '--no-session-persistence', '--permission-mode', 'dontAsk', '--max-turns', '1',
           ...(model ? ['--model', model] : []),
-          '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+          ...(request.effort ? ['--effort', request.effort] : []),
+          // Without the person's settings no notes of theirs (CLAUDE.md) and no hooks join in: what is sent is what was shown.
+          ...(request.system ? ['--system-prompt', request.system, '--setting-sources', ''] : []),
+          '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(request.pieces ? ['--include-partial-messages'] : []),
         ],
         stdin: '', // Filled in by `run`, which has the image bytes.
         reply: stdout => claudeStreamResult(stdout),
+        pieces: claudePieces,
       };
     case 'agy':
       return {
@@ -164,6 +192,7 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
         args: ['run', entry.model!, '--nowordwrap'],
         stdin: imageNames.length ? `${request.prompt}\n${imageNames.map(name => `./${name}`).join(' ')}` : request.prompt,
         reply: stdout => stdout,
+        pieces: () => withoutControls,
       };
   }
 }
@@ -184,7 +213,7 @@ interface ActiveRun {
   stop(reason: 'cancelled' | 'shutdown'): void;
 }
 
-export function createSection(_context: SectionContext, overrides: Partial<AiDeps> = {}): DesktopSection {
+export function createSection(context: SectionContext, overrides: Partial<AiDeps> = {}): DesktopSection {
   const deps: AiDeps = { ...nodeDeps(), ...overrides };
   const active = new Map<string, ActiveRun>();
   let catalog = null as { at: number; value: AiCatalog } | null;
@@ -239,7 +268,7 @@ export function createSection(_context: SectionContext, overrides: Partial<AiDep
           reject(new DesktopSectionError('failed'));
           return;
         }
-        const chunks: Buffer[] = [];
+        const chunks: Buffer[] = [], decoder = new StringDecoder('utf8'), piecesOf = request.pieces ? plan.pieces?.() : undefined;
         let bytes = 0;
         let exited = false;
         let killTimer = null as ReturnType<typeof setTimeout> | null;
@@ -254,6 +283,8 @@ export function createSection(_context: SectionContext, overrides: Partial<AiDep
           bytes += chunk.byteLength;
           if (bytes > MAX_STDOUT_BYTES) { stopReason ??= 'too-large'; terminate(); return; }
           chunks.push(chunk);
+          const text = piecesOf?.(decoder.write(chunk)) ?? '';
+          if (text !== '' && stopReason === null) context.emit('ai.wrote', { runId: request.runId, text });
         });
         child.stderr!.on('data', () => undefined);
         child.stdin!.on('error', () => undefined);

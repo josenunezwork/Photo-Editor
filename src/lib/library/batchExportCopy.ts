@@ -1,5 +1,5 @@
 /**
- * Copy for summarizeProjectExport's first retained failure. Only closed authored
+ * Copy for an export's first retained failure. Only closed authored
  * refusals and known producer sentences pass into user-facing copy; arbitrary
  * exceptions stay out of the UI and fall back to destination-honest wording.
  */
@@ -16,10 +16,13 @@ export type BatchExportDeliveryTarget = 'folder' | 'zip';
 export class BatchExportRefusal extends Error {
   readonly authored = true as const;
   readonly fatalDestination?: true;
-  constructor(message: string, options?: ErrorOptions & { readonly fatalDestination?: true }) {
+  /** True when the photo was left alone by the person's own "Skip it" choice, not a fault. */
+  readonly skippedExisting?: true;
+  constructor(message: string, options?: ErrorOptions & { readonly fatalDestination?: true; readonly skippedExisting?: true }) {
     super(message, options);
     this.name = 'BatchExportRefusal';
     if (options?.fatalDestination) this.fatalDestination = true;
+    if (options?.skippedExisting) this.skippedExisting = true;
   }
 }
 

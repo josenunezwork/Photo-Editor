@@ -113,10 +113,15 @@ src/
         run/          # conversations, checkpoints, history, receipts, replay, retries, and continuation
         selection/    # color-range and saved-selection proposals and brief bindings
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
+      askChain/       # Ask jobs in steps: states, hand-overs, and close pairs
+      askLook/        # a close look at a finished Ask picture, and what "Done" rests on
+      programBox/     # the program box's contract and kit, the only part of src/ that desktop/ reads besides the bridge contract; reaches nothing impure
+      askLive/        # what a person sees while Ask works: one stream of events, and the plan read out of a program
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
+      program/        # a wish turned into a small program: the task a writer reads, its consent, and the mends
       project/        # project planning and durable jobs/
       provider/       # browser-safe protocol types and Node/loopback provider transports
                       #   (+ the ADR 0046 agentic-only browser responder, BYO key)
@@ -175,7 +180,7 @@ src/
 **Loose files in `src/lib`, on purpose.** The unpinned editor-algorithm group is
 `autoEnhance.ts`, `cropToSelection.ts`, `dimensions.ts`, `flattenImage.ts`, `homography.ts`,
 `matchColor.ts`, `medianCut.ts`, `multiLayerMerge.ts`, `patchMatch.ts`, `pixelOutput.ts`,
-`poisson.ts`, `seamCarving.ts`, and `stampVisible.ts`, plus their co-located tests. They stay in
+`seamCarving.ts`, and `stampVisible.ts`, plus their co-located tests. They stay in
 Rollup's caller-owned chunks, including the eager editor graph. `vite.config.ts` retains 22 exact
 manual-chunk pins: 21 whole-layer filter modules plus their registry, above the `src/lib/pixelOps/`
 prefix pin; first-match routing makes that order binding. Those pins describe source routing, not

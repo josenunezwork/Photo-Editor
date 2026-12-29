@@ -1,6 +1,6 @@
 /** From a job in steps to the program box and back: the same box, limits and checks as for a program over a folder. */
-import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/generalImage/capability/programBox';
-import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
+import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
+import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { isRecord } from '@/lib/guards';
 
 import { standingSays, standsAt } from './contact';

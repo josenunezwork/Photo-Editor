@@ -1,7 +1,6 @@
 import { WaitLine } from '@/ui/primitives/Waiting';
 import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
-import { CullWait } from '@/ui/projects/CullWait';
 import { readPointedLayerRow } from '@/lib/layer/pointedLayerRow';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
@@ -37,6 +36,7 @@ import { closeChangeWords, useChangeWordsOpen } from './changeWordsState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { refuseWithoutPixelLayer } from './lockRefusal';
+import { refuseRedrawnLayer } from './hooks/paintRefusal';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import { redoFromCopy } from './hooks/useDrawableTarget';
 import { installGraphicsRefusalNet } from './graphicsRefusalNet';
@@ -54,18 +54,18 @@ import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWo
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
 import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel } from './contentAwareScaleCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
-import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
-import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
+import { cleanUpRestoredCopy, cleanupEntryFor, createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
+import type { RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
+import { useRecoveryOnCanvas } from '@/ui/canvas/recoveryReviewHost';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { createRecoveryStorageRetry } from './recoveryStorageRetry';
-import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
+import { recoveryCopyIsGone, recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
   RECOVERY_STORAGE_FULL_ACTION,
   recoveryRestoreBatchSummary,
   RECOVERY_REVIEW_BOUNDARY,
-  RECOVERY_REVIEW_COPY,
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { canvasDraftPresent, publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
@@ -77,7 +77,7 @@ import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
-import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
+import { askSpotPointActive, askSpotStroke, markAskSpot, type AskClickCanvasPort } from './agent/askSpotPointPort';
 import { useHandCanvasPort } from './hand/handCanvasPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
@@ -147,6 +147,7 @@ import {
 } from './engineErrorCopy';
 import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestoreApply';
 import { checkpointAsResumed, copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
+import { createLostCardSessionHolder } from './lostCardSession';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
@@ -155,16 +156,14 @@ import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
-  cleanupRecoveryCheckpoint,
   isTiledRecoverySession,
   recoveryCheckpointIdsForDeparture,
-  recoveryCheckpointWitnessFromOffer,
   recoverySavepointCovers,
   type StoredSession,
 } from '@/lib/platform/lazySessionRecovery';
 import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/platform/recoveryDeparture';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
-import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { useRecoveryCopies } from './hooks/useRecoveryCopies';
 import { useReloadAdvice } from './hooks/useReloadAdvice';
@@ -200,7 +199,6 @@ import {
   createEmptyDocumentTab,
   documentTabTitle,
   estimateDocumentSessionBytes,
-  toDocumentTabSummary,
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
 import { cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
@@ -231,7 +229,7 @@ import { photoFrameTarget } from './photoFrameTarget';
 import { textMoveMarks } from './textMoveMarks';
 import { drawPhotoFrames } from './overlay/photoFramePainter';
 import { usePhotoFrames } from './hooks/usePhotoFrames';
-import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
+import { shouldPublishCanvasSizeDuringRecovery, sourceDocumentDraftBlocksTransientDocument, sourceRasterEditSessionBlocksTransientDocument } from './transientDocumentLifecycle';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
@@ -244,13 +242,8 @@ import {
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
 import {
-  emptyCanvasActionMeta,
   emptyCanvasDropOverlayMeta,
-  emptyCanvasSampleTourItems,
 } from '@/lib/shell/emptyCanvas';
-// The Hub shell stays resident; Projects waits for a resolved landing destination or explicit navigation.
-import { ProjectHub } from '@/ui/hub/ProjectHub';
-import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { closeOversizedFileReview, useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
@@ -259,7 +252,7 @@ import { flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRaste
 import { historyTimelineEntries } from '@/state/history';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
-import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView, type MaskFill } from '@/model/EditorValueTypes';
 import { useAsksForModel } from '@/lib/shell/modelQuestion';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -417,7 +410,7 @@ import type { AgentCheckpointDeltaESamplerV1, AgentCheckpointDiffBaselineStoreV1
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type PlaceDocumentCompositeCopyRequest, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import type { MatchColorLook } from './hooks/matchColorLook';
 import { matchColorReferences, photosBelow, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
@@ -431,7 +424,6 @@ import { showCutoutMend, useBackgroundReplacement } from './hooks/useBackgroundR
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
-import { sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument } from './pixelOps/spatialContentAwareFill';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { NotificationCenterHost } from './overlay/NotificationCenterHost';
@@ -506,6 +498,7 @@ import { transformMeasurement } from './overlay/rectMeasurementPlacement';
 import { CropActionStripSeat } from './overlay/CropActionStripSeat';
 import { InlineTextSeat } from './overlay/InlineTextSeat';
 import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImportDialogs';
+import { openWithProjectLink } from './recoveryProjectLink';
 import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 import { useContentAwareScale } from './hooks/useContentAwareScale';
 import { useRunningJobUndo } from './hooks/useRunningJobUndo';
@@ -519,7 +512,7 @@ import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 //   4. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
 //   5. Mutation fences                          — Cancellation checks fail closed before raster work begins.
 //   6. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX (export and merge families: hooks/useCompositeExport.ts, hooks/useLayerMergeActions.ts).
-// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, recoverySessionDismissal.test.ts, pixelOps/spatialContentAwareFill.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, recoverySessionDismissal.test.ts, transientDocumentLifecycle.test.ts.
 // 2026-09-15 (ADR 0068 §2 addendum): the bottom-right view bar is overlay/CanvasViewBar.tsx and
 // the corner's four seat insets are overlay/canvasCornerSeats.ts, which also declares
 // CANVAS_PEEK_INSET_VARIABLE (re-exported here). A chmod-000 probe of this file failed 52 suites —
@@ -557,11 +550,8 @@ function OversizedFileSeat() {
   return review === undefined ? null : <OversizedFileDialog loadOpen={review !== null} onLoadClose={closeOversizedFileReview} />;
 }
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'corner');
-const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review', 'dialog', { title: RECOVERY_REVIEW_COPY.label, rows: 4 });
 const MatchColorDialog = retryableSurface(async () => ({ default: (await import('./overlay/MatchColorDialog')).MatchColorDialog }), MATCH_COLOR_COPY.title, 'dialog', { widthClass: 'w-[min(400px,calc(100vw-24px))]', rows: 5 });
 const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (await import('./overlay/BackgroundReplacementDialog')).BackgroundReplacementDialog }), BACKGROUND_REPLACEMENT_COPY.title, 'dialog', { widthClass: 'w-[min(400px,calc(100vw-24px))]', rows: 5 });
-const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
-const CullMode = retryableSurface(async () => ({ default: (await import('@/ui/projects/CullMode')).CullMode }), 'Cull', 'page');
 const OpenedPhotoBefore = retryableSurface(async () => ({ default: (await import('./overlay/OpenedPhotoBefore')).OpenedPhotoBefore }), 'Before', 'corner');
 const MaskViewNotice = retryableSurface(async () => ({ default: (await import('./overlay/MaskViewNotice')).MaskViewNotice }), 'Mask View', 'corner');
 const InstantEffectPill = retryableSurface(async () => ({ default: (await import('./overlay/InstantEffectPill')).InstantEffectPill }), 'Last Change', 'corner');
@@ -588,12 +578,6 @@ const ToolHintLazy = lazy(async () => {
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
-const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
-  width: 1600,
-  height: 1000,
-  dpi: 72,
-  fill: 'transparent',
-};
 
 type FilePickerMode = 'open' | 'place';
 
@@ -1032,18 +1016,7 @@ export function CanvasView() {
   const transientGpuTrimControllerRef = useRef<TransientGpuTrimController | null>(null);
   const contextRestorePendingRef = useRef(false);
   const contextResourceOwnerRef = useRef<ResourceManager | null>(null);
-  const resourceCheckpointRef = useRef<{
-    capturedAt: number;
-    signature: string;
-    pagedSignature: string;
-    snapshot: ResourceManagerSnapshot;
-    /** The tabs the snapshot was captured under, so a stale checkpoint can still be resumed. */
-    tabs: readonly DocumentTabSession[];
-    activeTabId: string;
-    savedSelections: unknown;
-  } | null>(null);
-  /** The checkpoint above while a newer copy lands; back in its place if the copy is refused. */
-  const setAsideCheckpointRef = useRef<typeof resourceCheckpointRef.current>(null);
+  const [resourceCheckpointRef] = useState(createLostCardSessionHolder);
   const contextRestoreNoticeRef = useRef<((message: string, policy?: NotificationPolicy) => void) | null>(null);
   const maskViewOpen = useMaskViewStore((state) => state.mode !== null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
@@ -1108,13 +1081,7 @@ export function CanvasView() {
   const setCompareEffectsSplit = useEditorStore((state) => state.setCompareEffectsSplit);
   const setEffectSoloTarget = useEditorStore((state) => state.setEffectSoloTarget);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
-  const recentFiles = useEditorStore((state) => state.recentFiles);
-  const recentAssets = useLibraryStore((state) => state.recentAssets);
   const putRecentAsset = useLibraryStore((state) => state.putRecentAsset);
-  // The immersive cull lightbox mounts as a full-bleed sibling of the hub when a
-  // project requests it (the dynamic import of `@/ui/projects/CullMode` below).
-  // Non-null ⇒ overlay is open.
-  const cullRequest = useLibraryStore((state) => state.cullRequest);
   // The Hub and the always-mounted canvas workspace share the stage.
   // `document === null ⇒ hubOpen === true`
   // (the store enforces the invariant); document-opening paths leave it and the
@@ -1428,16 +1395,17 @@ export function CanvasView() {
     editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit,
     onStyleRefused: refuseInlineTextStyle, onUndoPlaced: () => undoPlacedWordsRef.current(), readUnder: readUnderNewText, words: wordsInShape,
   });
-  const sourceDocumentDraftIsActive = useCallback((): boolean => {
+  const sourceDocumentDraftIsActive = useCallback((forCopy = false): boolean => {
     const state = useEditorStore.getState();
-    return inlineTextEditRef.current !== null || sourceDocumentDraftBlocksTransientDocument({
+    return sourceDocumentDraftBlocksTransientDocument({
+      openText: inlineTextEditRef.current !== null,
       move: moveRef.current !== null,
       transform: interactionRef.current?.type === 'transform',
       opacityDraft: state.opacityDraft !== null,
       effectDraft: state.effectDraft !== null,
-    });
+    }, forCopy);
   }, [interactionRef, moveRef]);
-  const photoEditIsActive = useCallback((goingToAnotherPhoto: boolean): boolean => (
+  const photoEditIsActive = useCallback((goingToAnotherPhoto: boolean, forCopy = false): boolean => (
     sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
     || healStrokeRef.current !== null
     || convolveRef.current !== null
@@ -1451,7 +1419,7 @@ export function CanvasView() {
     || (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current)
       && !(goingToAnotherPhoto && draftWaitsForItsPhoto(interactionRef.current)))
     || moveRef.current !== null
-    || sourceDocumentDraftIsActive()
+    || sourceDocumentDraftIsActive(forCopy)
   ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
   const sourceDocumentEditIsActive = useCallback((): boolean => photoEditIsActive(false), [photoEditIsActive]);
 
@@ -1540,14 +1508,6 @@ export function CanvasView() {
       useEditorStore.getState().markDocumentSaved();
     }
   }, [activeAtSavepoint, dirty]);
-
-  // Hydrate the Home & Library cache once on mount so the recents cards can show
-  // thumbnails and reopen from captured handles. Best-effort — a failure just
-  // leaves the localStorage MRU (name/kind/time) rendering without thumbnails.
-  useEffect(() => {
-    void useLibraryStore.getState().hydrateLibrary();
-    return subscribeLibraryProjectRefresh();
-  }, []);
 
   useActiveDocumentTabSync({
     document, dirty, history, savedProjectName,
@@ -2795,7 +2755,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, restoreWaitsForPhotoChange, healStrokeRef, cloneRef, convolveRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, smudgeRef, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef]);
+  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, restoreWaitsForPhotoChange, healStrokeRef, cloneRef, convolveRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, smudgeRef, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef, resourceCheckpointRef]);
 
   const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
@@ -4785,7 +4745,6 @@ export function CanvasView() {
     openProjectInDocumentTab,
     commitSmartObjectContents,
     editSmartObjectContents,
-    openSampleTour,
     placeFilePicker,
     replaceContentsFilePicker,
     runAsNewDocumentTab,
@@ -4828,7 +4787,7 @@ export function CanvasView() {
   const runDeferredRecoveryCleanup = useCallback((entry: DeferredRecoveryCleanupEntry) => {
     void clearRecoveryCheckpointAfterCompletedAction(
       entry.tabId,
-      cleanupRecoveryCheckpoint,
+      cleanUpRestoredCopy,
       (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
       entry.witness,
     );
@@ -4837,18 +4796,12 @@ export function CanvasView() {
     activeDocumentTabIdRef, compositorRef, documentTabsRef, tabTransitionRef, lastViewportActivityAtRef, syncLiveDocumentTab, refreshPagedTabBytes, showToast,
     rendererIsWhole: () => !!compositorRef.current && !compositorRef.current.isContextLost() && !renderHaltedRef.current && !contextRestorePendingRef.current,
     viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
-    editIsHeld: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
-    // A session resumed from an older checkpoint would overwrite the copy, or clear it. Without one a reload brings the copy back.
-    beforeLanding: (document) => {
-      const held = resourceCheckpointRef.current;
-      if (!held || held.tabs.some((tab) => tab.session?.document === document)) return;
-      setAsideCheckpointRef.current = held;
-      resourceCheckpointRef.current = null;
-    },
-    // Refused after all (the disk is full): the older session is still the best there is.
+    editIsHeld: () => photoEditIsActive(false, true) || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
+    beforeLanding: resourceCheckpointRef.beforeLanding,
     afterLanding: (landed) => {
-      if (!landed) resourceCheckpointRef.current ??= setAsideCheckpointRef.current;
-      setAsideCheckpointRef.current = null;
+      // The display may have come back while the session was set aside. That restore found none, and the browser does not tell again.
+      if (resourceCheckpointRef.afterLanding(landed) && contextRestorePendingRef.current
+        && canvasRef.current?.getContext('webgl2')?.isContextLost() === false) setCanvasGeneration((generation) => generation + 1);
     },
     onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
   });
@@ -4946,7 +4899,7 @@ export function CanvasView() {
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             // The last checkpoint stays restorable until this capture is about to rewrite its pixel arrays.
-            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, () => { resourceCheckpointRef.current = null; setAsideCheckpointRef.current = null; })
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, resourceCheckpointRef.drop)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (captureStillCurrent()) {
@@ -4983,7 +4936,7 @@ export function CanvasView() {
     // only from the context and tab list this run started from.
     if (!captureStillAllowed()) return refused();
     return writeCopies();
-  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef, writeCopies]);
+  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef, writeCopies, resourceCheckpointRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -5015,7 +4968,8 @@ export function CanvasView() {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
       const refusal = recoveryRestoreRefusal(session, documentTabsRef.current, activeDocumentTabIdRef.current, useEditorStore.getState().document !== null);
       if (refusal) return refusal;
-      const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
+      if (await recoveryCopyIsGone(session)) return 'elsewhere';
+      const cleanup = cleanupEntryFor(session);
       let keepCheckpoint = false;
       let restoredTabId = null as string | null;
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
@@ -5024,13 +4978,13 @@ export function CanvasView() {
         } else {
           const fileName = (session.name.trim() || 'Recovered session') + PROJECT_FILE_EXTENSION;
           const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
-          await openProject(file, {
+          await openWithProjectLink(session.projectLink, () => openProject(file, {
             announce: false,
             dirty: true,
             rememberRecent: false,
             savedProjectName: null,
             transitionToken,
-          });
+          }));
         }
       }, {
         allowSessionByteCeiling: true,
@@ -5042,12 +4996,7 @@ export function CanvasView() {
         recoverySuccessObserverRef.current?.(session);
         // The new tab cannot hold a mask that was not read, so the checkpoint is still its only copy.
         // Keep the old checkpoint until the restored tab writes its own (or is explicitly saved or closed).
-        if (cleanupWitness && !keepCheckpoint && restoredTabId) {
-          deferredRecoveryCleanupRef.current.enqueue(restoredTabId, {
-            tabId: session.tabId ?? 'current',
-            witness: cleanupWitness,
-          });
-        }
+        if (cleanup && !keepCheckpoint && restoredTabId) deferredRecoveryCleanupRef.current.enqueue(restoredTabId, cleanup);
       }
       return opened ? 'restored' : 'unconfirmed';
     }, controls);
@@ -5066,6 +5015,7 @@ export function CanvasView() {
       lastViewportActivityAt: lastViewportActivityAtRef.current,
       gestureActive: canvasInteractionState.panRef.current !== null
         || pinchRef.current !== null
+        // Also for an open text: its session is refused while it is open, and Cancel would start no other autosave.
         || sourceDocumentEditIsActive()
         || hasPendingRasterCommit()
         || hasActiveMaskPropertiesDraft()
@@ -5081,7 +5031,7 @@ export function CanvasView() {
   }));
   useEffect(() => autosaveStorageRetry.cancel, [autosaveStorageRetry]);
 
-  const recoveryReview = useRecoveryReview(restoreSessions, showToast, autosaveStorageRetry.request);
+  const recoveryReview = useRecoveryOnCanvas(restoreSessions, autosaveStorageRetry.request);
   reviewRecoveryCopiesRef.current = recoveryReview.review;
   const { observeHandled: observeRecoveryHandled } = recoveryReview;
   useLayoutEffect(() => {
@@ -5113,7 +5063,7 @@ export function CanvasView() {
 
     return () => window.clearTimeout(timer);
   // A photo change ends the autosave it finds running, also one that comes back to this photo: `documentTabsBusy` arms the next.
-  }, [autosaveDeferMs, autosaveRecovery, dirty, document, documentTabsBusy, history]);
+  }, [autosaveDeferMs, autosaveRecovery, dirty, document, documentTabsBusy, history, resourceCheckpointRef]);
 
   const hasInlineTextDraft = useCallback((documentId: string) => inlineTextEditRef.current?.documentId === documentId, []);
   const {
@@ -5728,6 +5678,7 @@ export function CanvasView() {
       refuseWithoutPixelLayer(showToast, 'Select a pixel layer to cut pixels.');
       return;
     }
+    if (refuseRedrawnLayer(showToast, currentDocument, layer)) return;
     const blocked = fullResolutionBlockReason(currentDocument.id);
     if (blocked) {
       showToast(blocked, 'info');
@@ -5971,6 +5922,8 @@ export function CanvasView() {
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
         return canvasActionNoOp(refuseWithoutPixelLayer(showToast, messages.noLayer), revisionBefore);
       }
+      const redrawn = refuseRedrawnLayer(showToast, currentDocument, layer);
+      if (redrawn) return canvasActionNoOp(redrawn, revisionBefore);
       if (!layerHasVisibleAncestry(currentDocument, layer)) {
         showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
         return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);
@@ -6186,6 +6139,8 @@ export function CanvasView() {
       || !bridge.applyImageRegion || !document.selection) {
       return canvasActionNoOp(refuseWithoutPixelLayer(showToast, 'Select a pixel layer and the area around the eye first.'), document?.revision ?? null);
     }
+    const redrawn = refuseRedrawnLayer(showToast, document, layer);
+    if (redrawn) return canvasActionNoOp(redrawn, document.revision);
     if (!layerHasVisibleAncestry(document, layer)) {
       showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
       return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, document.revision);
@@ -7313,6 +7268,8 @@ export function CanvasView() {
     openDocumentInTab,
     openFileByMode,
     openFileList,
+    openChosenFiles,
+    openChosenFolder,
     openFilePicker,
     openFolderPicker,
     openLibrarySnapshotInTab,
@@ -7380,7 +7337,6 @@ export function CanvasView() {
     compositorRef, containerRef, createNewDocument: createNewDocumentInTab, dirtyRef, handleCanvasDrop, otherPhotoPorts, placeFilePicker, placeFiles,
   });
   useLaunchedFiles(openFileByMode, openFileList, showToast);
-  const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
 
   const readCreativeStudioEnvironment = useCallback(() => {
     try {
@@ -7600,6 +7556,7 @@ export function CanvasView() {
           uploadMaskDataTopDown: (id, width, height, data) => renderer.uploadMaskDataTopDown(id, width, height, data),
           readCompositePixelsSrgb: document => renderer.readCompositePixelsSrgb(document),
           readEarlierCompositePixelsSrgb: (...args) => renderer.readEarlierCompositePixelsSrgb(...args),
+          readStoredPicture: async (...args) => (await import('./snapshot/storedLayersPicture')).readStoredPicture(renderer, ...args),
           maxTextureSize: renderer.caps.maxTextureSize,
         } : null;
       },
@@ -7635,6 +7592,9 @@ export function CanvasView() {
       focusInlineText,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
+      openChosenFiles,
+      openChosenFolder,
+      openDroppedFiles: handleCanvasDrop,
       openNewDocumentSetup,
       photoLayouts,
       placeFilePicker,
@@ -7772,15 +7732,19 @@ export function CanvasView() {
     (file: File, mode?: FilePickerMode) => openImageInDocumentTab(file, mode, { recordRecent: false, pasted: true }),
     [openImageInDocumentTab],
   );
+  const askClickPort = (): AskClickCanvasPort | null => {
+    const renderer = compositorRef.current;
+    return renderer ? {
+      renderer, redraw: () => { dirtyRef.current = true; }, preview: previewTransientDocument,
+      awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
+    } : null;
+  };
   const canvasInteractionHandlers = useCanvasInteraction({
     askSpotPointActive,
-    markAskSpot: point => {
-      const renderer = compositorRef.current;
-      return markAskSpot(point, renderer ? {
-        renderer, redraw: () => { dirtyRef.current = true; }, preview: previewTransientDocument,
-        awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
-      } : null);
-    },
+    markAskSpot: point => markAskSpot(point, askClickPort()),
+    askTakesStroke: () => askSpotStroke() !== null,
+    drawAskStroke: (host, points) => askSpotStroke()?.draw(host, points),
+    endAskStroke: points => askSpotStroke()?.end(points, askClickPort()),
     straightPaintGesture: straightPaintGesture.gesture,
     zoomRegionGesture: zoomRegionGesture.gesture,
     activeEditTarget,
@@ -7991,12 +7955,6 @@ export function CanvasView() {
 
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
   const comparisonLineLeft = comparisonGeometry ? `calc(50% + ${String(comparisonGeometry.divider.x - effectComparisonGripX(comparisonGeometry))}px)` : undefined;
-  const recentPreview = recentFiles.slice(0, 12);
-  const emptyNewMeta = emptyCanvasActionMeta('new');
-  const emptyOpenMeta = emptyCanvasActionMeta('open');
-  const emptyPasteMeta = emptyCanvasActionMeta('paste');
-  const emptySampleMeta = emptyCanvasActionMeta('sample');
-  const sampleTourItems = emptyCanvasSampleTourItems();
   const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen, fileDrag, framesUnderDrag);
   const inlineTextLayer = inlineTextEdit
     ? inlineTextEdit.newLayer ?? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
@@ -8599,14 +8557,6 @@ export function CanvasView() {
         setArchiveImportResult={setArchiveImportResult}
         setConfirmDeleteEmptyImport={setConfirmDeleteEmptyImport}
       />
-      {recoveryReview.open ? <Suspense fallback={null}><RecoveryReviewDialog open phase={recoveryReview.phase} rows={recoveryReview.rows}
-        restoreBatch={recoveryReview.restoreBatch} onStopRestore={recoveryReview.stopRestore}
-        inventory={recoveryReview.inventory} onRefresh={recoveryReview.refresh}
-        notice={recoveryReview.notice} onClose={recoveryReview.close} onRestore={recoveryReview.restore}
-        onSelectionChange={recoveryReview.select} onRestoreSelected={recoveryReview.restoreSelected}
-        deletion={recoveryReview.deletion} onReviewDeletion={recoveryReview.reviewDeletion}
-        onLeaveDeletion={recoveryReview.leaveDeletion} onConfirmDeletion={recoveryReview.confirmDeletion}
-        onReviewAllDeletion={recoveryReview.reviewAllDeletion} /></Suspense> : null}
       {geometryBusyWork ? <Suspense fallback={null}><GeometryProgressDialog onSave={requestDocumentSave} work={geometryBusyWork} /></Suspense> : null}
       {/*
         Corner ownership (keep new widgets a deliberate choice). The bottom-right
@@ -8855,44 +8805,5 @@ export function CanvasView() {
       ) : null}
     </section>
     <OpeningWaitCard />
-    {hubOpen ? (
-      <LazySurfaceBoundary catches="defects" name="Projects" presentation="page"><ProjectHub
-        activeTabId={activeDocumentTabId}
-        continueTabs={documentTabSummaries}
-        documentTabsBusy={documentTabsBusy}
-        hasLiveDocument={document !== null}
-        newMeta={emptyNewMeta}
-        onActivateTab={async (tabId) => {
-          if (tabOperationBusyRef.current || !documentTabsRef.current.some((tab) => tab.id === tabId)) return false;
-          await switchDocumentTab(tabId);
-          return activeDocumentTabIdRef.current === tabId && documentTabsRef.current.some((tab) => tab.id === tabId);
-        }}
-        onCreateNewDocument={(request) => void createNewDocumentInTab(request)}
-        onCreateSample={() => void createSampleInTab()}
-        onImportFolder={() => void openFolderPicker()}
-        onOpenFilePicker={openFilePicker}
-        onOpenNewDocumentSetup={openNewDocumentSetup}
-        onOpenRecent={(entry) => void openRecentEntry(entry)}
-        onReviewRecovery={recoveryReview.review}
-        recoveryReviewOpen={recoveryReview.open}
-        recoveryNotice={recoveryReview.startupNotice}
-        onOpenSampleTour={(item) => void openSampleTour(item)}
-        onPasteImage={() => void pasteImageFromClipboard()}
-        openMeta={emptyOpenMeta}
-        pasteMeta={emptyPasteMeta}
-        projectsSlot={<Suspense fallback={<ProjectsLoading />}><ProjectsSection /></Suspense>}
-        quickCanvasRequest={QUICK_CANVAS_REQUEST}
-        recentAssets={recentAssets}
-        recentPreview={recentPreview}
-        sampleMeta={emptySampleMeta}
-        sampleTourItems={sampleTourItems}
-      /></LazySurfaceBoundary>
-    ) : null}
-    {/* Cull shares the Hub's stage and reads its target from the store. */}
-    {hubOpen && cullRequest ? (
-      <Suspense fallback={<CullWait onClose={() => useLibraryStore.getState().closeCull()} />}>
-        <CullMode onLoadClose={() => useLibraryStore.getState().closeCull()} />
-      </Suspense>
-    ) : null}
   </>;
 }

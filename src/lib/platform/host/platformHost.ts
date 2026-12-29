@@ -154,11 +154,15 @@ export interface PlatformAiSection {
   readonly list: Call<'ai.list'>;
   readonly run: Call<'ai.run'>;
   readonly cancel: Call<'ai.cancel'>;
+  /** Pieces of the answers of runs that asked for them; missing where nothing hands them on. */
+  onWrote?(listener: (piece: DesktopEventTable['ai.wrote']) => void): Unsubscribe;
 }
 
 /** The system Photos picker; a person's click only. */
 export interface PlatformPhotosSection {
   readonly pick: Call<'photos.pick'>;
+  /** The rest of the last pick, while its reply says `waiting`. */
+  readonly next: Call<'photos.next'>;
 }
 
 /** Opening the app at login; `set` answers a person's click only. */

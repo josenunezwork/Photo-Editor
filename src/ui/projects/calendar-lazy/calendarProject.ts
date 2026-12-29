@@ -1,5 +1,6 @@
 /** Calendar project persistence, WebGL2 Compositor rendering, cross-page design apply + Undo, and PDF/pictures export. */
 
+import { storedRows } from '@/lib/platform/storedList';
 import { formatCalendarYearSpan } from '@/lib/document/calendar/calendarDates';
 import {
   buildCalendarPageDocument, buildCalendarPrintPdf, CALENDAR_PHOTO_MIN_LONG_EDGE, CENTER_FOCUS, decodeFittedCalendarPhoto,
@@ -37,15 +38,13 @@ export const CALENDAR_PROJECTS_STORAGE_KEY = 'gimpshop:calendars:v1';
 export interface CalendarBuildProgress { readonly completed: number; readonly total: number; readonly label: string }
 export interface CalendarPhotoSlotInput { readonly name: string; readonly file?: File; readonly tabId?: string; readonly pixels?: PixelBuffer; readonly existingPageIndex?: number; readonly focus: Point }
 
-function readStore(): CalendarProjectRecord[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(CALENDAR_PROJECTS_STORAGE_KEY) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((r): r is CalendarProjectRecord => typeof r === 'object' && r !== null && typeof r.calendarId === 'string' && Array.isArray(r.pages)) : [];
-  } catch { return []; }
-}
-export const loadCalendarRecord = (calendarId: string): CalendarProjectRecord | null => readStore().find((r) => r.calendarId === calendarId) ?? null;
+const calendarRecords = storedRows<CalendarProjectRecord>({
+  key: CALENDAR_PROJECTS_STORAGE_KEY, tidy: records => records.slice(0, 48),
+  row: r => typeof r === 'object' && r !== null && typeof (r as CalendarProjectRecord).calendarId === 'string' && Array.isArray((r as CalendarProjectRecord).pages) ? r as CalendarProjectRecord : null,
+});
+export const loadCalendarRecord = (calendarId: string): CalendarProjectRecord | null => calendarRecords.read().find((r) => r.calendarId === calendarId) ?? null;
 export function saveCalendarRecord(record: CalendarProjectRecord): void {
-  try { localStorage.setItem(CALENDAR_PROJECTS_STORAGE_KEY, JSON.stringify([record, ...readStore().filter((r) => r.calendarId !== record.calendarId)].slice(0, 48))); } catch { /* Library persists. */ }
+  calendarRecords.change(records => [record, ...records.filter((r) => r.calendarId !== record.calendarId)]);
   bumpCalendarUiRevision();
 }
 
@@ -118,7 +117,7 @@ async function openAndLink(project: LibraryProject, ref: LibraryDocumentRef, act
 }
 
 const archiveVersion = (ref: LibraryDocumentRef, savedAt: number): LibraryDocumentVersion | null =>
-  ref.source.kind === 'snapshot' ? { id: createId('library-doc-version'), tileDocumentId: ref.source.tileDocumentId, savedAt, estimatedBytes: ref.storageBytes ?? 0, revisionAtSave: ref.revisionAtAdd ?? 0, fidelity: ref.source.fidelity, title: ref.title, width: ref.width, height: ref.height, layerCount: ref.layerCount, ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}) } : null;
+  ref.source.kind === 'snapshot' ? { id: createId('library-doc-version'), tileDocumentId: ref.source.tileDocumentId, savedAt, estimatedBytes: ref.storageBytes ?? 0, revisionAtSave: ref.revisionAtAdd ?? 0, fidelity: ref.source.fidelity, title: ref.title, width: ref.width, height: ref.height, layerCount: ref.layerCount, ...(ref.headPinned ? { pinned: true } : {}), ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}) } : null;
 
 function mergeVersions(existing: readonly LibraryDocumentVersion[] | undefined, adds: readonly LibraryDocumentVersion[], keep: ReadonlySet<string>): LibraryDocumentVersion[] {
   const byTile = new Map<string, LibraryDocumentVersion>();
@@ -224,7 +223,7 @@ async function saveActivePageIfDirty(
     if (!options?.silent) actions.showToast('This page is no longer in its project, so it can’t be saved there.', 'error');
     return false;
   }
-  if (!link) rememberProjectDocumentLink(doc.id, { ...projectDocumentLink(project.id, ref, doc.revision - 1, project.createdAt), projectName: project.name });
+  if (!link) rememberProjectDocumentLink(doc.id, { ...projectDocumentLink(project.id, ref, doc.revision - 1, project.createdAt), projectName: project.name }, false);
   try { await saveProjectEdit(project.id, ref, doc, actions, 'editable'); return true; }
   catch (e) {
     if (!options?.silent) actions.showToast(e instanceof Error ? e.message : 'Could not save calendar page.', 'error');
@@ -469,7 +468,7 @@ export async function applyCalendarDesignToAllPages(params: {
   if (!savedOpen.ok) {
     throw new Error(otherTabSaveError(
       savedOpen.failedOtherTabName,
-      'Could not save the current page before updating the calendar.',
+      'The current page could not be saved, so the design was not changed. Save the page, then try again.',
       'could not be saved, so the design was not changed. Open that page and try again.',
     ));
   }
@@ -528,7 +527,8 @@ export async function applyCalendarDesignToAllPages(params: {
         const prior = byId.get(e.refId), headV = prior ? archiveVersion(prior, now) : null;
         const adds = [...(headV ? [headV] : []), ...(e.pageIndex === 0 ? extraArchived : [])];
         const versions = mergeVersions(prior?.versions, adds, new Set(adds.map((v) => v.tileDocumentId)));
-        return { ...(prior ?? {}), id: e.refId, title: e.title, width: e.width, height: e.height, layerCount: e.layerCount, thumbnail: e.thumbnail, source: { kind: 'snapshot' as const, tileDocumentId: e.saved.tileDocumentId, fidelity: 'editable' as const }, addedAt: prior?.addedAt ?? (now + e.pageIndex), revisionAtAdd: e.revision, storageBytes: e.saved.estimatedBytes, ...(versions.length ? { versions } : {}) };
+        const { headPinned: _clearedHeadPinned, ...priorBase } = prior ?? {};
+        return { ...priorBase, id: e.refId, title: e.title, width: e.width, height: e.height, layerCount: e.layerCount, thumbnail: e.thumbnail, source: { kind: 'snapshot' as const, tileDocumentId: e.saved.tileDocumentId, fidelity: 'editable' as const }, addedAt: prior?.addedAt ?? (now + e.pageIndex), revisionAtAdd: e.revision, storageBytes: e.saved.estimatedBytes, ...(versions.length ? { versions } : {}) };
       });
       return { ...fresh, name: nextCalendarProjectName(fresh.name, record.spec, nextSpec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: withOtherPhotos(nextDocs, fresh, record) };
     }, 'project-replace', now);
@@ -619,7 +619,7 @@ async function planPages(record: CalendarProjectRecord, actions: CanvasActions |
   if (!savedOpen.ok) {
     throw new Error(otherTabSaveError(
       savedOpen.failedOtherTabName,
-      'Could not save the current page before exporting.',
+      'The current page could not be saved, so nothing was exported. Save the page, then export again.',
       'could not be saved, so nothing was exported. Open that page and try again.',
     ));
   }

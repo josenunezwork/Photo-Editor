@@ -1,25 +1,59 @@
 {
-  "base": "d9c61a8a1814a02286dd54880140392d2b5a788f3aba0b1e452182129e721153",
-  "result": "b7590add35cec59bf9bae346b26f7dd29e095e2ffc60ebab3d1ce6b74e937344",
+  "base": "53bce5aaa41725cfc13bb3e610210f2acffabb9b322a5af150633a09853371dc",
+  "result": "5345659c7244cf0b23d764c256034ca4a10cf25d9a0a4ac41a27a74ad1b2eadb",
   "declarations": [
     {
-      "lane": "mb-u5-samemend",
+      "lane": "heicreal",
       "files": [
-        "src/lib/library/projectPhotoPrep.worker.ts"
+        "src/lib/image/foreignImageDecode.ts",
+        "src/lib/image/heicPictureData.ts"
       ],
-      "kind": "equivalent",
-      "reason": "A linked file already opened by the worker goes straight to readProjectMethodPixels, as a folder file did before: the same call readProjectMethodSource makes for it, with the same File and the same limit. A file with other bytes is again answered as changed by the worker's own hash check, before anything is measured. The recorded answers of projectPhotoPrep.worker.test.ts come out byte for byte as on main."
+      "kind": "identity-change",
+      "reason": "A HEIC is now refused only when its own picture data is missing (the container's item places against the file's length) or when the decoder gave up on a tile. A good HEIC with another decoder warning, or with a cut-off box behind its picture, was refused by the reader of lane xndamaged and is read again, so a Look or batch now works on it instead of holding it. Files that both readers open give the same pixels."
     },
     {
-      "lane": "mb-u5-samephoto",
+      "lane": "mb-u5-readneonb",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
-        "src/lib/library/projectPhotoBrandRaster.ts",
-        "src/lib/library/projectPhotoPrepStore.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts"
+        "src/lib/automation/project/jobs/projectMethodKeep.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the option that says whose file a linked file must be was added to the reads. projectMethodSourceReader now refuses a file whose bytes are not the ones the photo was added from, before any pixel is read; the other three pass the value that changes nothing. An unchanged file gives the same File, so every measurement, mask and saved Look comes out as before."
+      "reason": "Only the loop that keeps finished results changed: after the device has refused a write for lack of room, the photos not yet started are left as they are. No result is computed there, so no pixel, matte, tone or hold can differ; projectMethodFlow.test.ts shows that a photo too large to keep still lets the next one through."
+    },
+    {
+      "lane": "mb-u5-xnjobs",
+      "files": [
+        "src/lib/automation/project/jobs/projectMethodExecutor.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only guards the post-batch report artifact write and record-report completion step against duplicate writes during crash recovery; no photo processing, matte, tone, or hold output can differ."
+    },
+    {
+      "lane": "truereasons",
+      "files": [
+        "scripts/catalogue/lifestyleSource.ts",
+        "scripts/catalogue/localMethod.ts",
+        "scripts/catalogue/methodRun.ts",
+        "src/lib/automation/generalImage/methodLocalSam.ts",
+        "src/lib/automation/generalImage/methodLocalSubject.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only the word a held photo carries changes. A release over 78 photos before and after: no status, no failure, no released picture and no draft differs (compared by sha256); the hold reason differs on 12. The new measure is taken after a photo was refused and admits nothing."
+    },
+    {
+      "lane": "xndamaged",
+      "files": [
+        "src/lib/image/foreignImageDecode.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "A HEIC file cut off before the end of one of its known ISO-BMFF boxes or decoded by libheif with decoding warnings was previously opened with missing tiles filled in and is now refused as damaged (ForeignImageDecodeError), so a Look or batch holds a truncated HEIC instead of processing a corrupted image. Whole HEIC files (including files with trailing bytes after their last box) decode to the exact same pixels."
+    },
+    {
+      "lane": "xntiles",
+      "files": [
+        "src/lib/library/projectDocuments.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only tracks corrupt/verified CAS hashes for rewrites, schedules post-save background verification of reused rows, and sets an optional depthUnreadable boolean when requested 16-bit copies cannot be read. The size up to which a stored result keeps its layers now grows with the Mac app's memory and is unchanged on the web; it decides how a finished result is stored, not what a Look computes. No decoded pixel values, mattes, tones, or holds change for any readable snapshot used by a saved Look; verified by projectDocuments.test.ts codec compatibility tests."
     }
   ]
 }

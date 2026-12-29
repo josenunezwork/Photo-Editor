@@ -26,6 +26,9 @@ import type { EditorState } from './gesturePolicies';
 export interface CanvasInteractionPorts {
   readonly askSpotPointActive?: () => boolean;
   readonly markAskSpot?: (point: LocalPoint) => boolean;
+  readonly askTakesStroke?: () => boolean;
+  readonly drawAskStroke?: (host: Element, points: readonly LocalPoint[]) => void;
+  readonly endAskStroke?: (points: readonly LocalPoint[] | null) => void;
   readonly straightPaintGesture?: StraightPaintGesturePort;
   readonly zoomRegionGesture?: ZoomRegionGesturePort;
   readonly state: CanvasInteractionState;
@@ -113,6 +116,13 @@ export interface CircleItRingPortV1 {
   readonly onRingCleared: () => void;
   /** A cancelled or empty gesture; unlike clearing, never fires on pointer-down. */
   readonly onRingCancelled?: () => void;
+}
+
+/** Follows a press for Ask that is a click until it has left its start by 6 px of the screen. Whether it is a drag by now. */
+export function followAskSpotPress(press: { readonly start: LocalPoint; dragged: boolean; readonly trail: LocalPoint[] }, onScreen: LocalPoint, onPhoto: LocalPoint): boolean {
+  if (Math.hypot(onScreen.x - press.start.x, onScreen.y - press.start.y) > 6) press.dragged = true;
+  press.trail.push(onPhoto);
+  return press.dragged;
 }
 
 /**

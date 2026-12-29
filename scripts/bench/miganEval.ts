@@ -1,6 +1,6 @@
 /**
  * Offline synthetic evaluation comparing MI-GAN against the editor's classical on-device
- * inpainting drafts (harmonic Laplace fill, device donor/exemplar fill, and PatchMatch)
+ * inpainting drafts (Smooth Fill, device donor/exemplar fill, and PatchMatch)
  * on four deterministic synthetic hole scenes:
  *   1. structured-stripes
  *   2. tiled-texture
@@ -25,8 +25,9 @@ import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoP
 import { measureSymmetricBoundarySeam } from '@/lib/automation/generalImage/sources/generatedDraftSelection';
 import { runDeviceDonorInpaint } from '@/lib/automation/generalImage/sources/inpaintSource';
 import { clampCropToMatte } from '@/lib/automation/generalImage/sources/types';
+import { fillSmooth } from '@/lib/fill/smoothFill';
+import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/textureFill';
 import { inpaint as patchMatchInpaint, mulberry32 } from '@/lib/patchMatch';
-import { solveLaplaceFill } from '@/lib/poisson';
 import { composeFill, startInpaintWorker, type Inpainter } from '../engine-eval/localGenBake';
 import { scoreTruth, type TruthScore } from '../engine-eval/oracleBudgetMetrics';
 import { isEntryModule } from '../lib/isEntryModule';
@@ -371,18 +372,15 @@ export function measureEdgeSeamError(result: Raster, mask: Uint8Array): number {
   return pairs > 0 ? sum / pairs : 0;
 }
 
-/** Harmonic Laplace fill draft (`solveLaplaceFill` from `@/lib/poisson`). */
+/** Smooth Fill's draft (`fillSmooth`): a harmonic surface with the surround's grain. */
 export function runHarmonicDraft(scene: SyntheticHoleScene): Raster {
-  const solved = solveLaplaceFill(
-    { width: scene.width, height: scene.height, data: new Uint8ClampedArray(scene.marked.data) },
-    scene.mask,
-    { iterations: 400 },
-  );
+  const solved = fillSmooth({ width: scene.width, height: scene.height, data: new Uint8ClampedArray(scene.marked.data) }, scene.mask.map((v) => (v ? FILL_HOLE : FILL_KNOWN)), { seed: 1 });
+  if (!solved) throw new Error('Smooth Fill found no known pixel beside the hole');
   const rawCrop: RgbCrop = {
     width: scene.width,
     height: scene.height,
     roi: scene.roi,
-    data: new Uint8Array(solved.data),
+    data: new Uint8Array(solved),
   };
   const clamped = clampCropToMatte(
     { width: scene.width, height: scene.height, roi: scene.roi, data: scene.marked.data },

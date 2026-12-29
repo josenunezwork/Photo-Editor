@@ -138,7 +138,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
   // Desktop app only: the picks open in the editor the way a drop does; `trigger` is the person's click.
   const importPhotos = (trigger: PersonEvent) => {
     void importFromPhotos(trigger).then((result) => {
-      const notice = photosImportNotice(result.status);
+      const notice = photosImportNotice(result);
       if (notice) actions?.showToast(notice, result.status === 'not-taken' ? 'info' : 'error');
     });
   };

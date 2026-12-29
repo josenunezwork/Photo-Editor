@@ -83,6 +83,7 @@ vi.mock('@/ui/primitives', async () => ({
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => mocks.actions.current,
+  peekPublishedCanvasActions: () => mocks.actions.current,
 }));
 vi.mock('@/lib/shell/projectHub', () => ({
   openProjectHub: mocks.openProjectHub,
@@ -200,7 +201,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  useEditorStore.setState({ document: null });
+  useEditorStore.setState({ document: null, dirty: false });
   useLibraryStore.setState({
     ...originalLibraryActions,
     hydrated: false,
@@ -218,7 +219,7 @@ describe('ProjectPanel save-version document identity', () => {
     const { loadProject, mutateProject, saveProject } = await import('@/lib/library/libraryDb');
     vi.stubGlobal('indexedDB', new IDBFactory());
     const open = createBlankDocument(2, 2, 'Hero retouch');
-    useEditorStore.setState({ document: open });
+    useEditorStore.setState({ document: open, dirty: true });
     rememberProjectDocumentLink(open.id, projectDocumentLink(CAMPAIGN.id, HEAD_REF, open.revision, CAMPAIGN.createdAt));
     const tabs = useDocumentTabsStore.getState();
     useDocumentTabsStore.setState({ activeTabId: 'photo-tab' });
@@ -462,7 +463,7 @@ describe('ProjectPanel save-version document identity', () => {
     vi.stubGlobal('indexedDB', new IDBFactory());
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     const open = createBlankDocument(2, 2, 'Hero retouch');
-    useEditorStore.setState({ document: open });
+    useEditorStore.setState({ document: open, dirty: true });
     rememberProjectDocumentLink(open.id, projectDocumentLink(CAMPAIGN.id, HEAD_REF, open.revision, CAMPAIGN.createdAt));
     const winner: LibraryDocumentRef = { ...HEAD_REF, source: { kind: 'snapshot', tileDocumentId: 'local-head' } };
     const capture = vi.fn(async () => {

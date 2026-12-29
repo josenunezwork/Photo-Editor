@@ -14,6 +14,7 @@
  */
 import { settleByteHealMembrane, solveByteHealMembrane } from '@/tools/paint/healMembraneMultigrid';
 
+import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from './fillRoles';
 import { MARK_CLEAN, MARK_TARGET, type LevelArrays, type TextureFillNative } from './textureFillWasm';
 
 export interface TextureFillImage {
@@ -23,11 +24,7 @@ export interface TextureFillImage {
   readonly data: Uint8ClampedArray;
 }
 
-/** Per-pixel role of the region handed to a fill. */
-export const FILL_KNOWN = 0;
-export const FILL_HOLE = 1;
-/** Neither filled nor looked at: transparent or otherwise meaningless colour. */
-export const FILL_IGNORED = 2;
+export { FILL_HOLE, FILL_IGNORED, FILL_KNOWN };
 
 /** `mulberry32` with its state in reach, so the native loops can carry on the same sequence. */
 class Dice {

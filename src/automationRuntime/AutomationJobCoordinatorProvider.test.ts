@@ -21,7 +21,7 @@ import {
   submitReviewedProjectBatch,
   type ProjectAiTreatmentCanaryDeps,
 } from './AutomationJobCoordinatorProvider';
-import { canAutoResumeProjectMethod, runtimeWhenExecutionAvailable } from './AutomationJobCoordinatorProvider';
+import { findProjectMethodAutoResumeBlocker, runtimeWhenExecutionAvailable } from './AutomationJobCoordinatorProvider';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { createRunPresence, DESKTOP_QUIT_ANSWERED_EVENT, DESKTOP_QUIT_WITHDRAWN_EVENT, runningHereProgress, runProgressTitle } from './AutomationJobCoordinatorProvider';
 import { hasActiveAutomationJobInTab } from './automationJobCoordinatorStore';
@@ -286,6 +286,27 @@ describe('submitReviewedProjectBatch', () => {
       reviewedProjects: [current], resolveLookPreset: () => undefined, submit: vi.fn(async () => createdSubmitResult()),
     })).rejects.toThrow(/scope/i);
     expect(rejectedPreflight).not.toHaveBeenCalled();
+
+    const adaptivePreflight = vi.fn(async () => ({}));
+    const adaptiveSubmission = {
+      ...submission,
+      adaptiveEnvelope: {
+        envelope: {
+          version: 'adaptive-goal-envelope-v1' as const, profileId: 'project-l' as const, goalDigest: 'a'.repeat(64),
+          operations: [{ operation: 'set-layer-opacity' as const, parameterBounds: [{ key: 'opacityBps' as const, min: 1, max: 9_999, unit: 'basis-points' as const }] }],
+          requiredPostconditions: [{ metric: 'opacity-basis-points' as const, comparator: 'gte' as const, value: 1, tolerance: 0 }],
+          measurement: { scope: 'active-layer' as const, metrics: ['opacity-basis-points' as const], maxSamples: 1 },
+          maxTargets: 1, maxMutationsPerTarget: 1,
+        },
+        fingerprint: 'b'.repeat(64),
+        reviewedAt: 1,
+      },
+    };
+    await expect(submitReviewedProjectBatch(adaptiveSubmission, {}, {
+      assertExecutionAvailable: vi.fn(), loadProject: vi.fn(async () => current), preflight: adaptivePreflight,
+      reviewedProjects: [current], resolveLookPreset: () => undefined, submit: vi.fn(async () => createdSubmitResult()),
+    })).rejects.toThrow(/Adaptive Goal Envelope/i);
+    expect(adaptivePreflight).not.toHaveBeenCalled();
   });
 
   it('requests one initially-ungranted handle permission, hashes it once, then creates the witnessed durable job', async () => {
@@ -845,7 +866,7 @@ describe('runningHereProgress', () => {
   });
 });
 
-describe('canAutoResumeProjectMethod', () => {
+describe('findProjectMethodAutoResumeBlocker', () => {
   function handle(state: PermissionState) {
     const requestPermission = vi.fn(async () => 'granted' as PermissionState);
     const queryPermission = vi.fn(async () => state);
@@ -861,7 +882,7 @@ describe('canAutoResumeProjectMethod', () => {
     const s = await orphan();
     const granted = handle('granted');
     s.project.documents[0]!.source = { kind: 'handle', handle: granted.value };
-    expect(await canAutoResumeProjectMethod(s.job, async () => s.project)).toBe(true);
+    expect(await findProjectMethodAutoResumeBlocker(s.job, async () => s.project)).toBeNull();
     expect(granted.queryPermission).toHaveBeenCalledWith({ mode: 'read' });
     expect(granted.requestPermission).not.toHaveBeenCalled();
   });
@@ -870,19 +891,19 @@ describe('canAutoResumeProjectMethod', () => {
     const s = await orphan();
     const prompt = handle('prompt');
     s.project.documents[1]!.source = { kind: 'handle', handle: prompt.value };
-    expect(await canAutoResumeProjectMethod(s.job, async () => s.project)).toBe(false);
+    expect(await findProjectMethodAutoResumeBlocker(s.job, async () => s.project)).toBe('photos-need-access');
     expect(prompt.requestPermission).not.toHaveBeenCalled();
   });
 
   it('refuses when a remaining photo is gone, the project changed identity, or the project cannot load', async () => {
     const s = await orphan();
     const missing = { ...s.project, documents: s.project.documents.slice(0, 2) };
-    expect(await canAutoResumeProjectMethod(s.job, async () => missing)).toBe(false);
-    expect(await canAutoResumeProjectMethod(s.job, async () => ({ ...s.project, createdAt: 99 }))).toBe(false);
-    expect(await canAutoResumeProjectMethod(s.job, async () => { throw new Error('unreadable'); })).toBe(false);
+    expect(await findProjectMethodAutoResumeBlocker(s.job, async () => missing)).toBe('photo-gone');
+    expect(await findProjectMethodAutoResumeBlocker(s.job, async () => ({ ...s.project, createdAt: 99 }))).toBe('project-gone');
+    expect(await findProjectMethodAutoResumeBlocker(s.job, async () => { throw new Error('unreadable'); })).toBe('library-unreadable');
     const placeholder = structuredClone(s.project);
     placeholder.documents[2]!.source = { kind: 'placeholder', reason: 'remote-handle' };
-    expect(await canAutoResumeProjectMethod(s.job, async () => placeholder)).toBe(false);
+    expect(await findProjectMethodAutoResumeBlocker(s.job, async () => placeholder)).toBe('photo-gone');
   });
 
   it('ignores photos already finished: only targets from the next ordinal count', async () => {
@@ -890,7 +911,7 @@ describe('canAutoResumeProjectMethod', () => {
     const prompt = handle('prompt');
     s.project.documents[0]!.source = { kind: 'handle', handle: prompt.value };
     const job = { ...s.job, batchSummary: { ...s.job.batchSummary!, nextOrdinal: 1, completed: 1 } } as AutomationJobRecord;
-    expect(await canAutoResumeProjectMethod(job, async () => s.project)).toBe(true);
+    expect(await findProjectMethodAutoResumeBlocker(job, async () => s.project)).toBeNull();
     expect(prompt.queryPermission).not.toHaveBeenCalled();
   });
 });

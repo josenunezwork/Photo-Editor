@@ -1,8 +1,17 @@
-import type { RecoveryCheckpointWitness } from '@/lib/platform/sessionRecovery';
+import {
+  BROUGHT_TAB_PREFIX,
+  cleanupRecoveryCheckpoint,
+  clearRecoverySession,
+  recoveryCheckpointWitnessFromOffer,
+  type RecoveryCheckpointCleanupAttempt,
+  type RecoveryCheckpointWitness,
+  type StoredSession,
+} from '@/lib/platform/lazySessionRecovery';
 
 export interface DeferredRecoveryCleanupEntry {
   readonly tabId: string;
-  readonly witness: RecoveryCheckpointWitness;
+  /** Null for edits brought from another computer: a whole project file, which no tab writes again. */
+  readonly witness: RecoveryCheckpointWitness | null;
 }
 
 export interface DeferredRecoveryTabState {
@@ -28,8 +37,20 @@ export interface RecoveryDeferredCleanupCoordinator {
 
 function sameEntry(a: DeferredRecoveryCleanupEntry, b: DeferredRecoveryCleanupEntry): boolean {
   return a.tabId === b.tabId
-    && a.witness.checkpointId === b.witness.checkpointId
-    && a.witness.tileDocumentId === b.witness.tileDocumentId;
+    && a.witness?.checkpointId === b.witness?.checkpointId
+    && a.witness?.tileDocumentId === b.witness?.tileDocumentId;
+}
+
+/** What to remove once a restored copy is safe in its new tab. Null keeps it: an old whole file is only removed by hand. */
+export function cleanupEntryFor(session: StoredSession): DeferredRecoveryCleanupEntry | null {
+  const witness = recoveryCheckpointWitnessFromOffer(session);
+  if (witness) return { tabId: witness.tabId, witness };
+  return session.tabId?.startsWith(BROUGHT_TAB_PREFIX) ? { tabId: session.tabId, witness: null } : null;
+}
+
+export async function cleanUpRestoredCopy(tabId: string, witness: RecoveryCheckpointWitness | null): Promise<RecoveryCheckpointCleanupAttempt> {
+  if (witness || !tabId.startsWith(BROUGHT_TAB_PREFIX)) return cleanupRecoveryCheckpoint(tabId, witness);
+  return { outcome: await clearRecoverySession(tabId) ? 'cleared' : 'failed', witness: null };
 }
 
 /**

@@ -195,6 +195,25 @@ it('Cmd+S pressed while a photo is on its way saves that photo, whatever is pres
   }
 });
 
+it('a tool key pressed during a photo change outlives a click that is refused after it', () => {
+  useEditorStore.getState().setDocument(createBlankDocument(16, 8, 'Next'));
+  useEditorStore.setState({ hubOpen: false });
+  useDocumentTabsStore.setState({ busy: true, activeTabId: 'next', arrivingTabId: null });
+  const heard: string[] = [];
+  const hear = (event: KeyboardEvent) => { heard.push(event.key); };
+  window.addEventListener('keydown', hear);
+  try {
+    holdKeyForNextPhoto(new KeyboardEvent('keydown', { key: 'j' }), () => false);
+    expect(holdKeyForNextPhoto(new MouseEvent('click'), () => false)).toBe(true);
+    useDocumentTabsStore.setState({ busy: false });
+    pressKeyHeldForNextPhoto(null);
+    expect(heard).toEqual(['j']);
+  } finally {
+    window.removeEventListener('keydown', hear);
+    useDocumentTabsStore.setState({ busy: false, activeTabId: null, arrivingTabId: null });
+  }
+});
+
 it.each([
   { opacity: '1', picture: 'shows', made: ['pointerdown', 'pointerup', 'click', 'Delete'] },
   { opacity: '0.001', picture: 'is not drawn yet', made: [] },

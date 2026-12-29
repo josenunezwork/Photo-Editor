@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { create } from 'zustand';
 
 /**
@@ -31,13 +32,7 @@ export const useLocalInpaintPreference = create<LocalInpaintPreferenceState>(set
   enabled: readLocalLearnedInpaintPreference(),
   setEnabled: enabled => {
     const next = enabled === true;
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(LOCAL_LEARNED_INPAINT_STORAGE_KEY, String(next));
-      }
-    } catch {
-      /* The current page still honors the choice. */
-    }
+    storeText(LOCAL_LEARNED_INPAINT_STORAGE_KEY, String(next));
     set({ enabled: next });
   },
 }));

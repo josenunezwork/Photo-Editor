@@ -494,6 +494,41 @@ it('opens ProjectLooksDialog scoped to one photo on targetPhotoIds even if a Rev
   expect(await within(dialog).findByText(new RegExp(PROJECT_METHODS_COPY.runSelection(1).replace(/[()]/g, '\\$&')))).toBeTruthy();
 });
 
+it('sends one photo from its card through the export window, and its untouched file only after a yes to that', async () => {
+  const untouched = new File([new Uint8Array([255, 216, 255, 225, 7])], 'lamp.jpg', { type: 'image/jpeg' });
+  const handle = { kind: 'file', name: 'lamp.jpg', getFile: async () => untouched, queryPermission: async () => 'granted', requestPermission: async () => 'granted' } as unknown as FileSystemFileHandle;
+  const lamp: LibraryDocumentRef = { ...versionedDocument(), id: 'lamp', title: 'lamp', versions: [], source: { kind: 'handle', handle } };
+  const shown = project('one-photo', [lamp, { ...versionedDocument(), id: 'other', title: 'other', versions: [] }]);
+  useLibraryStore.setState({ projects: [shown], hubProjectId: shown.id });
+  useAutomationJobsStore.setState({ hydrationState: 'ready' });
+  const download = vi.spyOn(exportEncoder, 'downloadBlob').mockReturnValue(undefined);
+  const user = userEvent.setup();
+  try {
+    renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+    const press = async (selector: string) => {
+      if (!document.querySelector(selector)) await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('lamp') }));
+      await user.click(await waitFor(() => { const button = document.querySelector<HTMLElement>(selector); if (!button) throw new Error(selector); return button; }));
+    };
+    await press('[data-project-doc-export="lamp"]');
+    const review = within(await screen.findByRole('dialog', { name: BATCH_EXPORT_REVIEW_COPY.projectTitle }));
+    expect(review.getByRole('button', { name: BATCH_EXPORT_REVIEW_COPY.confirm(1) })).toBeTruthy();
+    expect(download).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: BATCH_EXPORT_REVIEW_COPY.projectTitle })).toBeNull());
+
+    for (const answer of ['Cancel', 'Save Original File']) {
+      await press('[data-project-doc-save-original="lamp"]');
+      const ask = within(await screen.findByRole('dialog', { name: 'Save the original file?' }));
+      expect(download).not.toHaveBeenCalled();
+      await user.click(ask.getByRole('button', { name: answer }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save the original file?' })).toBeNull());
+    }
+    await waitFor(() => expect(download).toHaveBeenCalledExactlyOnceWith(untouched, 'lamp.jpg'));
+  } finally {
+    download.mockRestore();
+  }
+});
+
 describe('Project Detail reviewed selection export', () => {
   const copy = BATCH_EXPORT_REVIEW_COPY;
   const originalTabs = useDocumentTabsStore.getState();
@@ -611,8 +646,9 @@ describe('Project Detail reviewed selection export', () => {
     const before = useLibraryStore.getState().projects;
     const unsaved = { ...createDocument({ id: 'unsaved-export-trap', name: 'Unsaved trap', width: 8, height: 8 }), revision: 17 };
     act(() => {
-      useEditorStore.setState({ document: unsaved, dirty: true });
+      useEditorStore.setState({ document: { ...unsaved, revision: 1 }, dirty: false });
       rememberProjectDocumentLink(unsaved.id, projectDocumentLink(shown.id, shown.documents[1]!, 1, shown.createdAt));
+      useEditorStore.setState({ document: unsaved, dirty: true });
       const tab = { id: 'dirty-export-tab', title: unsaved.name, kind: 'document' as const, dirty: true, memoryBytes: 0, session: null };
       useDocumentTabsStore.setState({ tabs: [tab], activeTabId: tab.id });
     });

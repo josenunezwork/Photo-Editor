@@ -36,7 +36,7 @@ export type ExportWrittenNames = ReadonlyMap<string, ExportDirectoryWrittenNames
 const DIGEST_PREFIX = 'sha256:';
 const nameKey = (value: string): string => value.normalize('NFC').toLowerCase();
 
-interface ExportedRow { readonly seq: number; readonly refId: string; readonly receiptId: string; readonly fileName: string; readonly contentKey: string | null }
+export interface ExportedRow { readonly seq: number; readonly refId: string; readonly receiptId: string; readonly fileName: string; readonly contentKey: string | null }
 interface FinishedRow extends ExportFinishedPayloadV1 { readonly seq: number; readonly at: number }
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
@@ -44,7 +44,7 @@ const isSeq = (value: unknown): value is number => typeof value === 'number' && 
 const isCount = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 // The record's decoder has already checked these rows; this only keeps a wrong row from reaching the page as one.
-function exportedRow(value: unknown): ExportedRow | null {
+export function exportedRow(value: unknown): ExportedRow | null {
   if (!isObject(value) || value.type !== 'exported' || !isSeq(value.seq) || typeof value.refId !== 'string'
     || typeof value.receiptId !== 'string' || typeof value.fileName !== 'string'
     || (value.contentKey !== null && typeof value.contentKey !== 'string')) return null;
@@ -99,6 +99,19 @@ export function sameContentIds(exported: readonly unknown[], now: ReadonlyMap<st
 /** `changedOrNew` without the photos that would come out the same; the same array when there are none. */
 export function withoutSameContent<T extends { readonly id: string }>(changedOrNew: readonly T[], same: ReadonlySet<string>): readonly T[] {
   return same.size === 0 ? changedOrNew : changedOrNew.filter(entry => !same.has(entry.id));
+}
+
+/** Photo ids recorded as exported under each receipt id, including interrupted exports with no `export-finished` row. */
+export function exportedIdsByReceipt(exported: readonly unknown[]): ReadonlyMap<string, ReadonlySet<string>> {
+  const byReceipt = new Map<string, Set<string>>();
+  for (const value of exported) {
+    const row = exportedRow(value);
+    if (!row) continue;
+    let ids = byReceipt.get(row.receiptId);
+    if (!ids) byReceipt.set(row.receiptId, ids = new Set());
+    ids.add(row.refId);
+  }
+  return byReceipt;
 }
 
 /**

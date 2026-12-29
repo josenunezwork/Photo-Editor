@@ -2,7 +2,7 @@
  * A folder run whose --out holds the results and nothing else: one photo that goes away never costs the others their
  * results, and the same command goes on after a stop. Its journal (`batchContinue.ts`) lies beside --out, in `<out>-run`.
  */
-import { mkdir, open, readFile, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, parse } from 'node:path';
 import { exists } from '../run/replaced';
@@ -10,6 +10,7 @@ import { withContinuedBatch, type BatchContinueOptions, type BatchRun, type Batc
 import { batchDigest, batchInput, missing, whoHolds, type BatchJournal } from './batchJournal';
 import type { TriagePhoto } from './batchTriage';
 import { hash } from './identity';
+import { writeWholePhoto } from './publishNewFile';
 import { CatalogueUsageError } from './spec';
 import { inside, json, outputPath } from './storage';
 
@@ -26,17 +27,6 @@ export const readListedPhoto = (path: string): Promise<Buffer | null> => readFil
   if (missing(error)) return null;
   throw error;
 });
-
-/** Writes a new file, never over another one. When the disk is full, no cut-off picture stays under the photo's name. */
-export async function writeWholePhoto(path: string, bytes: Uint8Array): Promise<void> {
-  const file = await open(path, 'wx');
-  try {
-    try { await file.writeFile(bytes); } finally { await file.close(); }
-  } catch (error) {
-    await unlink(path);
-    throw error;
-  }
-}
 
 /** The real path of --in. */
 export async function photoFolder(path: string): Promise<string> {

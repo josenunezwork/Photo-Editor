@@ -54,7 +54,7 @@ function useResultOnPhoto(job: ChainJob, { end, photo, show }: ChainView, showsB
     void (async () => {
       const { openProgramBoxDraft } = await import('@/ui/canvas/program-box-lazy/programBoxDraft');
       if (signal.aborted) return;
-      const opened = await openProgramBoxDraft(actions, document, layers, signal, setTrouble, { frame, hidesPhoto, words: COPY.draft });
+      const opened = await openProgramBoxDraft(actions, document, layers.map((one) => ({ ...one, opacity: 1, blendMode: 'normal' })), signal, setTrouble, { frame, hidesPhoto, words: COPY.draft });
       if (signal.aborted) { if (typeof opened !== 'string') opened.drop(); return; }
       if (typeof opened === 'string') { setTrouble(opened); return; }
       mine = opened;

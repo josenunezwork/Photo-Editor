@@ -358,7 +358,7 @@ function byteCycle(levels: ByteLevel[], depth: number): number {
 /**
  * Multigrid solve of the sRGB Healing-brush membrane (byte units, no bias).
  *
- * Solves the same system as `solveLaplaceFill` in `@/lib/poisson`: every
+ * Solves Laplace's equation with the pixels around the mask as the boundary: every
  * masked pixel is free, including masked pixels on the outer edge, which
  * average only the neighbours they have; unmasked pixels are the fixed
  * boundary. `membrane` (interleaved RGB) holds the boundary values and the

@@ -13,6 +13,7 @@ import {
   runAutomationProjectBatch,
   runAutomationProjectBatchWhileExclusive,
   runAutomationRecipe,
+  runAutomationRecipeWhileExclusive,
   runAutomationVariantQueue,
   withAutomationRuntimeSession,
   type AutomationRuntime,
@@ -31,6 +32,8 @@ import type { AutomationDocumentMutationAuthority } from '@/lib/automation/agent
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { ProjectSnapshotCapacityError } from '@/lib/library/projectDocuments';
 import { PhotoLeftAloneError, TOO_LARGE_MESSAGE } from '@/lib/project/layersLeftOut';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
 
 const runtimeSource = readFileSync(resolve(import.meta.dirname, 'runtime.ts'), 'utf8');
@@ -450,6 +453,25 @@ describe('automation runtime', () => {
       expect.objectContaining({ documentRevisionBefore: 8, documentRevisionAfter: 9, sideEffect: 'document', status: 'applied' }),
     ]);
     expect(result.steps[1]?.documentWitnessAfter).toEqual({ documentId: 'active-document', revision: 9 });
+  });
+
+  it('takes the photo’s saved selections along with a Canvas Size step', async () => {
+    const { useEditorStore } = await import('@/state/editorStore');
+    const store = useEditorStore.getState;
+    store().setDocument(createDocument({ id: 'recipe-photo', name: 'Photo', width: 4, height: 4, layers: [createRasterLayer({ name: 'Photo', width: 4, height: 4 })] }));
+    store().selectAll();
+    store().saveActiveSelection('All');
+    store().selectNone();
+    const isolationToken = store().acquireDocumentIsolation('recipe-photo');
+    const value = makeRuntime([]);
+    value.actions!.resizeCanvas = ({ anchor, height, width }) => { store().resizeCanvas(width, height, anchor, { isolationToken }); };
+    await automationExecutionGate.runExclusive(() => runAutomationRecipeWhileExclusive({ id: 'larger', name: 'Larger', description: 'Larger.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'resize-canvas', width: 8, height: 8, anchor: 'center' }] }, value, {}, undefined, undefined, undefined, { ...testMutationAuthority(), isolationToken }));
+    const { document, savedSelections } = store();
+    expect(document).toMatchObject({ width: 8, height: 8 });
+    expect(savedSelections['recipe-photo']![0]).toMatchObject({ width: 8, height: 8, bounds: { x: 2, y: 2, w: 4, h: 4 } });
+    store().releaseDocumentIsolation(isolationToken, () => true);
+    store().setDocument(null);
   });
 
   it('waits for the open photo’s resize before the next step, and stops when it was refused', async () => {

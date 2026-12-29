@@ -114,10 +114,11 @@ export function useAskToolOffer(read: AskToolOffer | null, messageId: string | u
     if (messageId !== undefined && command) rememberOfferedCommand(`${useEditorStore.getState().document?.id ?? ''}:${messageId}`, readLayerCommandId(first!.id).layerId ? first! : command, read?.words.get(first!.id) ?? command.title);
   }, [read, messageId, commands]);
   const shown = useRef<{ messageId: string | undefined; offer: AskToolOffer } | null>(null);
-  const isTakenUpAgain = takenUp && messageId !== undefined && shown.current?.messageId === messageId;
-  // A guess is made where nothing answered. After the first press the answer is still there, with the click that takes a thing out and its Undo.
-  if (read && read.commands.length > 0 && !(isTakenUpAgain && read.nearest)) shown.current = { messageId, offer: read };
-  else if (isTakenUpAgain && shown.current) {
+  const isSameMessage = messageId !== undefined && shown.current?.messageId === messageId;
+  // A guess is made where nothing answered. After the first press, and after an Undo of it, the answer is still there, with the click that takes a thing out.
+  const holds = isSameMessage && (read?.nearest ? takenUp || !shown.current?.offer.nearest : takenUp);
+  if (read && read.commands.length > 0 && !(holds && read.nearest)) shown.current = { messageId, offer: read };
+  else if (holds && shown.current) {
     const { offer } = shown.current;
     return { held: true, offer: withPhotoBackdropOffer({ ...offer, commands: [...offer.words].flatMap(([id, words]) =>
       // A button for a named layer is in no menu; its words are read again, for the layer as it is now.

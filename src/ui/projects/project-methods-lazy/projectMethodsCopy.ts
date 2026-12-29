@@ -22,6 +22,7 @@ import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/projectMethodFixCopy';
+import type { LookPartLeftOut } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
@@ -35,6 +36,10 @@ function formatPercent(percent: number): string {
 
 const EDITOR_UPDATED_LOOK = 'The editor was updated after this look was saved. Try it on samples again to keep using it.';
 
+const LOOK_PART_WORDS: Readonly<Record<LookPartLeftOut, string>> = {
+  product: 'which product to find', checks: 'how strictly results are checked', margin: 'the margin', background: 'the background',
+  steps: 'some of its steps', other: 'some of its settings',
+};
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Looks',
   description: 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.',
@@ -640,10 +645,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   importMenu: 'Import…',
   undoAllKept: (count: number) => `Undo Every Keep (${count})…`,
   undoAllTitle: 'Undo Every Keep',
-  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep its draft again.'
-    : `Put back the originals for ${countNoun(count, 'photo')}? You can keep the drafts again.`,
-  undoAllConfirm: 'Put Back Originals',
-  undoAllProgress: (done: number, total: number) => `Putting back originals… ${done} of ${total}`,
+  undoAllBody: (count: number) => count === 1 ? 'Take this look off 1 photo? It goes back to how it was before it, with your own corrections. You can keep its draft again.'
+    : `Take this look off ${countNoun(count, 'photo')}? Each goes back to how it was before it, with your own corrections. You can keep the drafts again.`,
+  undoAllConfirm: 'Take Look Off',
+  undoAllProgress: (done: number, total: number) => `Taking look off… ${done} of ${total}`,
   undoAllStop: 'Stop',
   undoAllStopping: 'Stopping after this photo…',
   undoAllSummary: (putBack: number, stillKept: number) => stillKept ? `${putBack} put back · ${stillKept} still kept` : `${putBack} put back`,
@@ -658,6 +663,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     [`${kept} of ${total} kept`, leftOut ? `${leftOut} left out` : '', prepared ? `${prepared} ready` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
   apply: 'Apply…',
   applySelected: 'Apply to Selection',
+  runTooLargeOriginals: (count: number) => count === 1
+    ? '1 photo is too large to keep a result on this device. It is left out.'
+    : `${countNoun(count, 'photo')} are too large to keep a result on this device. They are left out.`,
   applyNew: PROJECT_CARD_COPY.applyToNewPhotos,
   applyWaiting: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   checkingLookCoverage: 'Checking which photos need this look…',
@@ -701,6 +709,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
   importedSamplesNeeded: 'Try these settings on samples from this project.',
   importedLightingLeftOut: 'This look matched lighting to a photo of the other project. Here it keeps each photo’s lighting. To match it again, choose a photo in Change Settings.',
+  importedPartsLeftOut: (parts: readonly LookPartLeftOut[]) => `This look comes from another version of the editor. Not carried over: ${
+    parts.map(part => LOOK_PART_WORDS[part]).join(', ')}. Look closely at the samples before you save it.`,
   importedEnlargementDefault: 'Small products may be enlarged up to 1.25× (default for looks without an enlargement limit).',
   saveLookFile: 'Save Look to a File…',
   openLookFile: 'Open a Look File…',

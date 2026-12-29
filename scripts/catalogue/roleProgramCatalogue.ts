@@ -1,7 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants as fsConstants, readFileSync } from 'node:fs';
-import { lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +44,8 @@ import type {
 } from '@/lib/automation/generalImage/roleProgramTypes';
 import { encodePngBytes } from '../engine-eval/imageIo';
 import { decodeSource, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { firstSameFile } from './nameOnDisk';
+import { publishNewFile } from './publishNewFile';
 import { readRegularMethodFile } from './methodFileIO';
 import { decodeSourceSrgbCached, decodedSourceCacheForkEnv, resolveCatalogueSubject } from './localMethod';
 import { runOrderedMethodBatch } from './methodBatch';
@@ -495,7 +497,8 @@ export async function runRoleProgramCatalogueFiles(
 ): Promise<RunRoleProgramFilesResult> {
   const template = resolveRoleProgramInput(input.programOrMethod, input.parameters);
   const names = input.photoPaths.map(path => basename(path).replace(/\.[^.]+$/, ''));
-  if (new Set(names.map(name => name.toLowerCase())).size !== names.length) throw new Error('Catalogue output names would collide.');
+  const same = firstSameFile(names);
+  if (same) throw new Error(`Catalogue output names would collide: ${basename(input.photoPaths[same[0]]!)} and ${basename(input.photoPaths[same[1]]!)}.`);
   input.signal?.throwIfAborted();
 
   const absPaths = input.photoPaths.map(filePath => resolve(filePath));
@@ -669,7 +672,7 @@ export async function runRoleProgramCatalogueFiles(
           needsCheckCreated = true;
         }
         const targetPath = join(outDir, held ? 'needs-check' : '', targetName);
-        await rename(entry.stagedPath!, targetPath);
+        await publishNewFile(entry.stagedPath!, targetPath);
         writtenFiles.push(targetPath);
         finalPhotos.push({
           ...row,

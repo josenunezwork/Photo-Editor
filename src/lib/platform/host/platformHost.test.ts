@@ -573,9 +573,11 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
       { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: new Array(65).fill({ x: 0, y: 0, positive: true }) },
       { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: null },
       { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), path: '/tmp/a.png' },
+      ...['', ' spoon', 'a\nb', 'gpj\u202eexe', 'x'.repeat(121), 7].map(text => ({ model: 'sam31', width: 2, height: 1, rgba: new Uint8Array(8), text })),
+      { model: 'sam31', width: 2, height: 1, rgba: new Uint8Array(8), text: 'spoon', points: [{ x: 1, y: 0, positive: true }] },
     ],
     goodReply: { width: 2, height: 1, alpha: new Uint8Array(2) },
-    badReplies: [{ width: 2, height: 1, alpha: new Uint8Array(3) }, { width: 2, height: 1, alpha: [0, 0] }, { width: 2, height: 1, alpha: new Uint8Array(2), score: 1 }],
+    badReplies: [{ width: 2, height: 1, alpha: new Uint8Array(2), named: [{ alpha: new Uint8Array(3), score: 1 }] }, { width: 2, height: 1, alpha: new Uint8Array(2), named: [], masks: [] }, { width: 2, height: 1, alpha: new Uint8Array(3) }, { width: 2, height: 1, alpha: [0, 0] }, { width: 2, height: 1, alpha: new Uint8Array(2), score: 1 }],
   },
   'files.dragOut': {
     good: { name: 'cut out.png', bytes: BYTES },
@@ -671,12 +673,17 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   'photos.pick': {
     good: { max: 100 },
     badRequests: [{ max: 0 }, { max: 101 }, { max: 1.5 }, { max: '3' }, {}, { max: 3, album: 'All' }],
-    goodReply: { items: [{ name: 'IMG_0001.HEIC', bytes: BYTES, width: 4032, height: 3024 }, { name: 'b.jpg', bytes: BYTES }] },
+    goodReply: { items: [{ name: 'IMG_0001.HEIC', bytes: BYTES, width: 4032, height: 3024 }, { name: 'b.jpg', bytes: BYTES }], left: ['IMG_0002.cr2'] },
     badReplies: [
-      { items: [{ name: 'a.jpg', bytes: BYTES, assetId: 'x' }] }, { items: [{ name: '../a.jpg', bytes: BYTES }] },
+      { items: [], waiting: 0 }, { items: [], waiting: 101 }, { items: [], left: ['../a.jpg'] }, { items: [], left: 1 }, { items: [{ name: 'a.jpg', bytes: BYTES, assetId: 'x' }] }, { items: [{ name: '../a.jpg', bytes: BYTES }] },
       { items: [{ name: 'a.jpg', bytes: new Uint8Array(0) }] }, { items: [{ name: 'a.jpg', bytes: BYTES, width: 0 }] },
       { items: new Array(101).fill({ name: 'a.jpg', bytes: BYTES }) }, { items: [], ok: false },
     ],
+  },
+  'photos.next': {
+    good: {}, badRequests: [{ max: 3 }],
+    goodReply: { items: [{ name: 'c.jpg', bytes: BYTES }], left: [], waiting: 3 },
+    badReplies: [{ items: [{ name: '../a.jpg', bytes: BYTES }] }, { waiting: 1 }],
   },
   'login.get': { good: {}, badRequests: [{ openAtLogin: true }], goodReply: { openAtLogin: false }, badReplies: [{ openAtLogin: 'yes' }, {}, { openAtLogin: true, hidden: true }] },
   'login.set': {
@@ -819,6 +826,8 @@ describe('channel parsers', () => {
     const half = Object.setPrototypeOf({ byteLength: DESKTOP_MAX_TRANSFER_BYTES / 2 + 1 }, Uint8Array.prototype) as Uint8Array;
     expect(parseResponse('photos.pick', { ok: true, value: { items: [{ name: 'a.jpg', bytes: half }, { name: 'b.jpg', bytes: half }] } }).ok).toBe(false);
     expect(parseRequest('ai.run', { runId: GRANT, id: 'codex', prompt: 'p', timeoutMs: 1000, images: [half, half] }).ok).toBe(false);
+    // Only claude takes them: another tool must not drop them without a word.
+    expect(['claude', 'codex'].map(id => parseRequest('ai.run', { runId: GRANT, id, prompt: 'p', timeoutMs: 1000, effort: 'low', system: 'Ours.' }).ok)).toEqual([true, false]);
   });
 
   it.each([

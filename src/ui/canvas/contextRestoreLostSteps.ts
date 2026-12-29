@@ -13,6 +13,9 @@ export interface LostCopies {
   hasLostCopies(documentId?: string, isKnown?: boolean): boolean;
   forgetLostCopies(): void;
   isLayerResourcePaged(layerId: string): boolean;
+  /** What is loaded on the card and not known to belong to another photo, or to the layers a person copied. */
+  residentLayerResourceIds(documentId: string): readonly string[];
+  dispose(layerId: string): void;
 }
 
 interface TabWithHistory {
@@ -63,10 +66,27 @@ export function checkpointAsResumed<Checkpoint extends { readonly snapshot: Reso
   return { ...checkpoint, ...now, snapshot: { ...snapshot, resources, byteLength, ...(snapshot.leftOut ? { leftOut: [] } : {}) } };
 }
 
-/** True when steps had to go, which the person is told. */
+/**
+ * A checkpoint older than the last edit can bring the photo back without its steps, but it still loads their copies, and no
+ * step is left to free them. With no step at all in the open photo, only its layers have a claim. While one step stays
+ * nothing is freed: not every step names all it holds.
+ */
+function freeCopiesOfClearedSteps<Tab extends TabWithHistory>(copies: LostCopies, { activeSession: { document, history }, activeTabId, tabs }: LostStepsPorts<Tab>): void {
+  if (!document || history.undoStack.length > 0 || history.redoStack.length > 0) return;
+  const others = tabs.flatMap(({ id, session }) => (id !== activeTabId && session ? [session] : []));
+  const claimed = new Set([
+    ...[document, ...others.map((session) => session.document)].flatMap((photo) => photo?.layers.map(({ id }) => id) ?? []),
+    ...copiesNewestFirst(others.map((session) => session.history)),
+  ]);
+  for (const id of copies.residentLayerResourceIds(document.id)) if (!claimed.has(id)) copies.dispose(id);
+}
+
+/** Also frees what steps that are already gone left on the card. True when steps had to go, which the person is told. */
 export function dropLostSteps<Tab extends TabWithHistory>(copies: LostCopies, readPorts: () => LostStepsPorts<Tab>): boolean {
+  const ports = readPorts();
+  freeCopiesOfClearedSteps(copies, ports);
   if (!copies.hasLostCopies()) return false;
-  const { activeSession, activeTabId, publishActiveSession, publishTabs, tabs } = readPorts();
+  const { activeSession, activeTabId, publishActiveSession, publishTabs, tabs } = ports;
   const history = withoutLostSteps(activeSession.history, copies, activeSession.document?.id);
   const session = { ...activeSession, history };
   const next = tabs.map((tab): Tab => {

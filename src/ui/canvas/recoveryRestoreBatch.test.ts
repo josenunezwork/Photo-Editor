@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { StoredSession } from '@/lib/platform/sessionRecovery';
+import type { RecoveryInventoryReadResult, StoredSession } from '@/lib/platform/sessionRecovery';
 import { createEmptyDocumentTab, MAX_DOCUMENT_TABS, type DocumentTabSession } from '@/lib/document/documentTabs';
-import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreStatus } from './recoveryRestoreBatch';
+import { recoveryCopyIsGone, recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreStatus } from './recoveryRestoreBatch';
 import { recoveryRestoreBatchSummary } from './recoverySessionCopy';
+
+const inventory = vi.hoisted(() => ({ read: vi.fn<() => Promise<RecoveryInventoryReadResult>>() }));
+vi.mock('@/lib/platform/lazySessionRecovery', () => ({ readRecoveryInventory: inventory.read }));
 
 function offer(tabId: string): StoredSession {
   return { tabId, name: tabId, width: 1, height: 1, layerCount: 0, savedAt: 1, archive: new Uint8Array([1]) };
@@ -58,6 +61,15 @@ describe('serial recovery restore scheduling', () => {
       shouldContinue: () => true, canPresent: () => true, onProgress: () => undefined,
     })).resolves.toEqual({ retained: [sessions[1]], unattempted: [], statuses: ['skipped', 'unconfirmed', 'restored'] });
     expect(restore.mock.calls.map(([session]) => session)).toEqual(sessions);
+  });
+
+  it('takes a copy for gone only when the store was read and no longer has it', async () => {
+    inventory.read.mockResolvedValueOnce({ status: 'read', sessions: [offer('other')] });
+    await expect(recoveryCopyIsGone(offer('taken'))).resolves.toBe(true);
+    inventory.read.mockResolvedValueOnce({ status: 'read', sessions: [offer('taken')] });
+    await expect(recoveryCopyIsGone(offer('taken'))).resolves.toBe(false);
+    inventory.read.mockResolvedValueOnce({ status: 'unconfirmed' });
+    await expect(recoveryCopyIsGone(offer('taken'))).resolves.toBe(false);
   });
 
   it('does not issue work when the owner is already retired', async () => {

@@ -32,6 +32,7 @@ import {
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
+  createCanvasChunkRule,
   createIconChunkRule,
   isLutPickerOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
@@ -474,6 +475,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['agent-ask-rules', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
     ['agent-run', 'src/lib/shell/askKeys.ts'],
     ['agent-run', 'src/lib/shell/askEngineEntry.ts'],
+    ['agent-run', 'src/lib/command/steps/workWords.ts'],
+    ['agent-run', 'src/ui/projects/projectWorkState.ts'],
     ['agent-leaf', 'src/ui/projects/projectMethodFixRecords.ts'],
     ['agent-ask-surfaces', 'src/ui/projects/projectBriefDraftWrites.ts'],
     ['agent-review', 'src/lib/automation/agent/agentImageInspectionProtocol.ts'],
@@ -520,6 +523,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/thumbnailBudget.ts' },
   { chunk: 'tile-store', match: 'exact', path: 'src/lib/platform/tileStore.ts' },
   { chunk: 'recovery-worker-client', match: 'exact', path: 'src/lib/platform/recoveryResourceClient.ts' },
+  { chunk: 'recovery-worker-client', match: 'exact', path: 'src/lib/platform/resourceIntegrityVerify.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/fastHeaderProbe.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/downsamplePixelBuffer.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/library/projectGridDerivativeStore.ts' },
@@ -650,7 +654,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...IMAGE_FILE_HEADER_SOURCE_PATHS.map(path => ({ chunk: 'image-file-headers' as const, match: 'exact' as const, path })),
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerTransform.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerQuad.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/tools/cropOutput.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/digest.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
@@ -922,6 +925,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/model/AdjustmentArea.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/lutEffect.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/repairLayerNames.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/repairLayers.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/toneAdjustmentEntry.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/repeatLastFilter.ts' },
   // Quota feedback uses documentStats and errorLog. A shared shell chunk would import back into editor-core.
@@ -1081,6 +1086,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/projects/projectSubsetCopy.ts',
     'src/ui/projects/projectVersionInspectionRequest.ts',
     'src/ui/projects/refusedProjectControlCopy.ts',
+    'src/lib/shell/runProgressTitle.ts',
     'src/ui/projects/runningProjectExports.ts',
     'src/ui/projects/useProjectSavedLookLabel.ts',
   ] as const).map((path) => ({ chunk: 'project-shared-parts' as const, match: 'exact' as const, path })),
@@ -1139,10 +1145,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/canvas/hooks/layerMergeRun.ts',
     'src/ui/canvas/manualGeometryTransaction.ts',
-    'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
-    'src/ui/canvas/pixelOps/selectionRegionFill.ts',
-    'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
-    'src/ui/canvas/pixelOps/spatialOpaqueCover.ts',
   ] as const).map((path) => ({ chunk: 'canvas-edit-runs' as const, match: 'exact' as const, path })),
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
@@ -1294,6 +1296,32 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-hand', match: 'prefix', path: 'src/ui/canvas/hand/hand.worker.ts' },
   { chunk: 'agent-hand', match: 'prefix', path: 'src/ui/canvas/color-old-photo-lazy/colorOldPhoto.worker.ts' },
   { chunk: 'menu-rare-paint-by-numbers', match: 'prefix', path: 'src/lib/paintByNumbers/paintByNumbers.worker.ts' },
+  // The addresses of workers that only first-use parts start: one small file, stored after start-up like those parts.
+  ...([
+    'src/lib/combineGroup/combineGroupPhotos.worker.ts',
+    'src/lib/export/printRender.worker.ts',
+    'src/lib/image/photoMosaic/photoMosaic.worker.ts',
+    'src/lib/movingPicture/movingPictureEncode.worker.ts',
+    'src/lib/panorama/panorama.worker.ts',
+    'src/lib/photoMap/photoMap.worker.ts',
+    'src/lib/sky/skyMask.worker.ts',
+    'src/lib/vector/traceShapes.worker.ts',
+    'src/ui/canvas/change-words-lazy/changeWords.worker.ts',
+    'src/ui/canvas/find-cables-lazy/findCables.worker.ts',
+    'src/ui/canvas/find-specks-lazy/findSpecks.worker.ts',
+    'src/ui/canvas/hand/handLook.worker.ts',
+    'src/ui/canvas/hand/handLight.worker.ts',
+    'src/ui/canvas/pixelOps/photoNoiseFilter.worker.ts',
+    'src/ui/canvas/pixelOps/detailUpscale.worker.ts',
+    'src/ui/canvas/pixelOps/multiLayerMerge.worker.ts',
+    'src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreOldPhoto.worker.ts',
+    'src/ui/canvas/segmentation-lazy/upscale.worker.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/touchUpPortrait.worker.ts',
+    'src/ui/dialogs/add-from-photo-lazy/otherPhoto.worker.ts',
+    'src/ui/dialogs/learn-from-pair-lazy/learnFromPair.worker.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotos.worker.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-worker-addresses', match: 'prefix', path })),
   // The Pro panel and the review interfaces load at their own triggers. Shared write guards stay installed.
   { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
   { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },
@@ -1395,6 +1423,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Only first-use chunks read it; unpinned it was a precached chunk of its own that nothing precached reached.
   { chunk: 'upright-image-source', match: 'exact', path: 'src/lib/image/uprightImageSource.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitMerge.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/brandKitForm.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitOvertaken.tsx' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/projectBrandKit.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
@@ -1467,9 +1499,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   // w-precachetrim: read only by the batch export review; unpinned they shared an install-precached chunk.
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
+  // The Projects panel's door to that window: it loads when Export is pressed there, and only to open it.
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/ProjectPanelExport.tsx' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/replaceRule.ts' },
-  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportReceipts.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/knownOriginals.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectFileAiMark.ts' },
   // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
@@ -1521,7 +1554,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
     // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
     'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
-    'CatalogueNeedYouRuns.tsx', 'FoundOutlinesLine.tsx', 'useSampleOutlines.tsx',
+    'CatalogueNeedYouRuns.tsx', 'FoundOutlinesLine.tsx', 'useSampleOutlines.tsx', 'keepableLookSize.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   // The first row, the look-through and Details' spot-check counts: reached through `import()` from the project page.
   // The hooks, the walk order and the copy they share stay unpinned: the page imports them statically.
@@ -1609,6 +1642,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/projects/CullPreviewCanvas.tsx',
     'src/ui/projects/CullPreviewPane.tsx',
+    'src/ui/projects/CullRejectOthersButton.tsx',
     'src/ui/projects/cullModeCopy.ts',
     'src/ui/projects/cullPersistenceCopy.ts',
     'src/ui/projects/cullPreviewCache.ts',
@@ -1749,18 +1783,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/projectPhotoMeasurements.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/photoMeasurementCache.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/projectTriageFlags.ts' },
-  // Designer delivery is explicit first-use work. Exact paths ensure a future
-  // import lands in its reviewed root instead of minting an `assets/` chunk.
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/index.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliverableCatalogue.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/reflowSpecV2.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/reflowV2.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryPlan.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/productionManifest.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryPublication.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryExport.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/svgHandoff.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/tokensHandoff.ts' },
   // Creative Studio remains exact-path first-use work; similarly named future
   // modules stay install-cached until their source and authority are reviewed.
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/CreativeStudioRoot.tsx' },
@@ -1882,7 +1904,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentMutationCheckpoint.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalPlannerPresetRouting.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/core/agentPositiveGoalGrammar.ts' },
-  { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/canvas/agent/agentDisplayedTransientFrameInspection.ts' },
   // CR6: the Look feature behind the reserved `agent-look` root.
   // Only a human Look
@@ -2330,9 +2351,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'marketplace-color-difference', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentImageInspectionSample' },
-  // Only inspection requests and exact agent resource commands fetch these implementations.
+  // Only inspection requests fetch this implementation.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentImageInspection.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentExactResourceCommand.ts' },
   // CR7c — the inverted inspection twin. cr7's first lane landed the module with
   // no consumer and no pin, because the two cannot be separated: the budget gate
   // fails a dead pin, and an unpinned member of this directory forms its own
@@ -2844,6 +2864,7 @@ export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
+  const isCanvasOnly = createCanvasChunkRule();
   const iconChunk = createIconChunkRule(chunkPolicyCache, source => isBackgroundSource(source, cspBuildMode));
   const sharedLazyWasmState = createSharedLazyWasmBuildState();
   const speed = buildSpeedOptions(process.env);
@@ -2916,7 +2937,7 @@ export default defineConfig(({ command }) => {
         // bust them. React and the rest stay in `vendor` — splitting React out
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
-        manualChunks(id, { getModuleInfo }) {
+        manualChunks(id, { getModuleIds, getModuleInfo }) {
           if (id === exportJpegEncoderPath) return 'export-jpeg-encoder';
           // Workers also decode images; the interop helper must not pull the DOM-owning vendor bundle into them.
           if (id === '\0commonjsHelpers.js') return 'worker-codec-core';
@@ -2924,12 +2945,15 @@ export default defineConfig(({ command }) => {
           // first matching exact or prefix pin, preserving every root's routing
           // without duplicating that ordered dispatch here.
           const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);
+          // These two are part of the start: what only the canvas needs of them goes with the canvas, or the start would import its file.
+          if ((pinnedChunk === undefined || pinnedChunk === 'editor-core' || pinnedChunk === 'start-up-shared') && isCanvasOnly(id, getModuleInfo, getModuleIds)) return 'canvas-core';
           if (pinnedChunk !== undefined) return pinnedChunk;
           // The generated helper depends on the core preload guard and has no source map of its own.
           if (id === '\0vite/preload-helper.js') return 'worker-codec-core';
           // The manual's pages, read as text by `manualPages.ts`. Not a source pin, those name files below src/; on their own
           // they join a file of the offline install, 80 kB that nothing there can open.
           if (id.includes('/docs/manual/')) return 'menu-rare-manual';
+          if (id.includes('/src/lib/automation/programBox/kit/PAGE.md')) return 'menu-rare-program-box';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.

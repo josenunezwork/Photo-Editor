@@ -34,7 +34,7 @@ pixels, strict TypeScript for all of it. The standard version has no server of i
    painting, cropping, flattening and filters on a whole layer write pixels.
 5. **Colors are linear inside and sRGB at the edges.** Layers blend in linear light at 16 bits a channel; the screen and
    exported files get sRGB.
-6. **Starting is quick.** The start page loads first, the editor's bars and panels a moment later, everything else when it is
+6. **Starting is quick.** The start page loads first, the canvas, the editor's bars and panels a moment later, everything else when it is
    first used.
 
 ## Where to start
@@ -61,6 +61,7 @@ pixels, strict TypeScript for all of it. The standard version has no server of i
 | What opens and what is saved | `src/lib/image/`, `src/lib/project/`, `src/lib/export/` |
 | Projects | `src/ui/projects/`, `src/lib/library/` |
 | What Ask understands | `src/lib/automation/agent/creativePartner/intentCompiler.ts` |
+| Ask jobs in steps, and the close look at a finished Ask picture | `src/lib/automation/askChain/`, `src/lib/automation/askLook/` |
 | The image engine | `scripts/generalImageWorker/`, `src/lib/automation/generalImage/` |
 | A command for many photos | `scripts/`; what exists is in [BATCH_TOOLS.md](BATCH_TOOLS.md) |
 | Colors, spacing, buttons | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), `src/theme/tokens.css` |
@@ -94,9 +95,9 @@ canvas only through `src/lib/automation/agent/canvasPort.ts`.
 **The app starts.** `src/main.tsx` reads the appearance and the build's settings before React draws anything, then mounts
 `src/App.tsx`, which asks for a sign-in only in the hosted version. `src/ui/layout/AppShell.tsx` arranges the window.
 
-**One canvas for the whole visit.** `CanvasView` and its canvas element are mounted once and never leave. The start page, the
-project page and the full-size view for picking photos are drawn over it. If the canvas went away, so would the graphics
-memory of every open photo.
+**One canvas for the whole visit.** `CanvasView` and its canvas element are mounted once and never leave. `EditorStage` puts the
+start page, the project page and the full-size view for picking photos beside it, drawn over it. If the canvas went away, so
+would the graphics memory of every open photo.
 
 **A brush stroke:**
 
@@ -294,7 +295,8 @@ of the value before you remove one.
 | Own key | `VITE_AGENTIC_BUILD=true` | May also call a model provider with the person's own key and pair with the image engine ([ADR 0046](adr/0046-byo-key-browser-provider-transport.md)). The desktop app in `desktop/` uses this one |
 | Hosted | `VITE_HOSTED_ACCESS_ENABLED=true` | Sign-in, plans and Cloud backup, no offline use. Its server code is in `supabase/`; see [HOSTED_DEPLOYMENT.md](HOSTED_DEPLOYMENT.md) |
 
-- **What loads when.** The start page and the canvas are in the first download. `src/ui/layout/lazyEditorChrome.ts` is the door
+- **What loads when.** The start page is in the first download; the canvas follows right after the first picture, and what is
+  pressed before it has come waits in `src/ui/canvas/earlyCanvasActions.ts`. `src/ui/layout/lazyEditorChrome.ts` is the door
   to the editor's bars and panels. Folders that end in `-lazy` load on first use. One careless import can pull megabytes into
   the start: `node scripts/gate/boundary.mjs` finds that without a build, and `scripts/check-bundle-budget.ts` weighs the
   finished one.
@@ -341,6 +343,9 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | --- | --- |
 | `core/`, `src/lib/automation/provider/` | Strict parsing, digests, limits; talking to model providers |
 | `src/lib/automation/recipe/`, `recorded/`, `procedure/` | Recipes and the list of commands, recorded steps, reviewed procedures |
+| `src/lib/automation/askLive/` | What a person sees while Ask works: one stream of events for a program, a job in steps and a batch |
+| `src/lib/automation/program/` | A wish turned into a small program for the Mac app's closed box: the task, the consent, the mends |
+| `src/lib/automation/programBox/` | The program box's contract and kit: the one part of `src/` that `desktop/` reads besides the bridge contract; it reaches no window, page, store or platform |
 | `src/lib/automation/project/` | Plans for projects, saved looks, long runs |
 | `src/lib/automation/generalImage/`, `sources/` | The app's half of the image engine, and where its new pixels come from |
 | `spatial/`, `studio/` | Drafts of areas; the formats of Creative Studio |

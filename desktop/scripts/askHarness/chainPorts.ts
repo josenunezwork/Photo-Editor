@@ -12,7 +12,7 @@ import { fillContentAware } from '@/lib/fill/contentAwareFill';
 import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
-import { resize } from '../../src/codeBox/kit/pictures';
+import { resize } from '@/lib/automation/programBox/kit/pictures';
 import type { Purse } from './purse';
 
 /** Haiku and Sonnet only: dollars for a million tokens in and out, list prices of 29 December 2026. A cached token costs a tenth to read, a quarter more to write. */

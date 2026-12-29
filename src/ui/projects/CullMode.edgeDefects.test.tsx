@@ -316,4 +316,32 @@ describe('CullMode edge cases: single photo, odd titles, compare pinning, and re
     expect(document.querySelector('[data-cull-pane="challenger"]')).toBeNull();
     expect(currentId()).toBe('a');
   });
+
+  it('marks one photo for a key held too long, and leaves Space to move on after a mouse click on Reject', async () => {
+    const docs = ['a', 'b', 'c', 'd'].map((id) => makeDoc(id));
+    const proj = await saveProject(makeProject('proj-slips', docs));
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-slips', initialIndex: 0, documentIds: docs.map(({ id }) => id) },
+    });
+    render(<CullMode />);
+
+    fireEvent.keyDown(window, { key: 'x' });
+    fireEvent.keyDown(window, { key: 'x', repeat: true });
+    fireEvent.keyDown(window, { key: '3', repeat: true });
+    expect(currentId()).toBe('b');
+
+    const reject = document.querySelector<HTMLButtonElement>('[data-cull-flag-reject="true"]')!;
+    if (fireEvent.mouseDown(reject)) reject.focus(); // as a browser does
+    fireEvent.click(reject);
+    expect(currentId()).toBe('c');
+    expect(document.activeElement).not.toBe(reject);
+    fireEvent.keyDown(document.activeElement!, { key: ' ' });
+    expect(currentId()).toBe('d');
+
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-slips'))!.documents.map(({ flag }) => flag)).toEqual(['reject', 'reject', undefined, undefined]);
+    });
+  });
 });

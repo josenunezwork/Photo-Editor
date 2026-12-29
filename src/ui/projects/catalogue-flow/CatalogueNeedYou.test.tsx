@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { usePhotosBeingRedone } from '@/state/photosBeingRedone';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -23,6 +24,11 @@ vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabas
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
 } }));
+const review = vi.hoisted(() => ({ openHeldPhoto: vi.fn(), keepShownOutline: vi.fn(async () => undefined), runWithShownOutline: vi.fn() }));
+vi.mock('@/ui/projects/project-methods-lazy/showProductReview', () => review);
+vi.mock('@/ui/projects/project-methods-lazy/RgbaView', () => ({ RgbaView: () => null }));
+// jsdom has neither the theme's colors nor a canvas to draw the outline on.
+vi.mock('@/lib/selection/subjectBackgroundFill', () => ({ parseHexBackgroundColor: () => [0, 0, 0] }));
 vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
 const { CatalogueNeedYou } = await import('./CatalogueCheckStrip');
 const { resetPendingProjectMethodFixes } = await import('@/ui/projects/project-methods-lazy/ProjectMethodFixMenu');
@@ -353,4 +359,55 @@ it.each([
   expect(screen.queryByRole('alert')).toBeNull();
   expect(document.querySelector('[data-catalogue-need-you-message]')).toBeNull();
   expect(stored()).toEqual([]);
+});
+
+it('a photo answered in Show the Product asks nothing more after the window is closed, and comes back only when refused, with its new reason', async () => {
+  vi.stubGlobal('ImageData', class { readonly data: Uint8ClampedArray; constructor(width: number, height: number) { this.data = new Uint8ClampedArray(width * height * 4); } });
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const held = (ordinal: number, failures: readonly string[]) => ({ ...items.list[ordinal] as object, methodFailureJson: JSON.stringify({ failures }) });
+  items.list = [held(0, ['low-contrast']), held(1, ['low-contrast']), held(2, ['cropped-at-source-frame'])];
+  const { jobs, refresh } = useAutomationJobsStore.getState();
+  useAutomationJobsStore.setState({ refresh: async () => { useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job, updatedAt: job.updatedAt + 1 })) })); return true; } });
+  const mask = new Uint8Array(16).fill(1), answers: ((why: readonly string[] | null) => void)[] = [];
+  review.openHeldPhoto.mockImplementation(async () => ({ shown: mask, session: { photo: { width: 4, height: 4, rgba: new Uint8Array(64) }, ask: vi.fn(),
+    whole: async () => mask, leftOut: async () => null, look: async () => ({ places: [], stop: null, faults: [] }) } }));
+  review.runWithShownOutline.mockImplementation(() => new Promise(settle => { answers.push(settle); }));
+  const page = (ids: readonly number[]) => <CatalogueNeedYou project={{ ...project }} jobId={JOB} held={ids.map(i => project.documents[i]!)} runOrdinal={id => Number(id.slice(1))}
+    renderTile={ref => <span>{ref.title}</span>} />;
+  const view = render(page([0, 1, 2])), listed = () => [...document.querySelectorAll<HTMLElement>('[data-need-you-group]')].map(line => line.dataset.needYouGroup);
+  try {
+    await userEvent.click(within(await group('low-contrast')).getByRole('button', { name: /Show the Product/ }));
+    for (const title of ['Photo p0', 'Photo p1']) {
+      await waitFor(() => expect(document.querySelector('[role=dialog] canvas')).not.toBeNull());
+      expect(document.querySelector('[role=dialog]')!.textContent).toContain(title);
+      await waitFor(() => expect(document.querySelector('[data-show-product-use]')?.getAttribute('aria-disabled')).not.toBe('true'));
+      fireEvent.click(document.querySelector('[data-show-product-use]')!);
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull());
+    expect(listed()).toEqual(['cropped-at-edge']);
+    expect(document.querySelector('[data-shown-outlines]')!.textContent).toBe('Applying the look to 2 photos…');
+    // The band leaves these out of the photos that need the person.
+    expect(usePhotosBeingRedone.getState().ids.size).toBe(2);
+
+    // Ready: it stays out while the page's rows are still the old ones, and the next in line runs.
+    const seen: unknown[] = [], watch = new MutationObserver(() => seen.push(...listed()));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    items.list = [{ ...items.list[0] as object, status: 'succeeded', needsCheck: false, skipReason: null, methodFailureJson: undefined,
+      methodResult: { sourceHead: head('p0'), payloadDigest: 'd', candidateId: 'c', executionJson: '{}' } }, ...items.list.slice(1)];
+    await act(async () => answers[0]!(null));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => view.rerender(page([1, 2])));
+    watch.disconnect();
+    expect([...new Set(seen)].filter(line => line !== 'cropped-at-edge')).toEqual([]);
+
+    // Refused for its outline again: storage keeps the old reason, the page says the new one.
+    await act(async () => answers[1]!(['outline-ragged']));
+    await waitFor(() => expect(listed()).toEqual(['ragged-edge', 'cropped-at-edge']));
+    expect(document.querySelector('[data-shown-outlines]')!.textContent).toContain('Photo p1 still needs a check.');
+  } finally {
+    canvas.mockRestore();
+    useAutomationJobsStore.setState({ jobs, refresh });
+  }
 });

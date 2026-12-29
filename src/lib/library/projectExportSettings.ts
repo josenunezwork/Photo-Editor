@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { isRecord } from '@/lib/guards';
 import {
   BATCH_EXPORT_PRESETS_STORAGE_KEY, BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY, presetDiffersFromDraft, readBatchExportPresets,
@@ -64,11 +65,10 @@ export function writeProjectExportSettings(
   if (!storage || row === 'newer') return;
   const settings = next.settings ?? row?.settings;
   const presets = (next.presets ?? row?.presets ?? []).map(({ id, name, settings: own }) => ({ id, name, settings: stored(own) }));
-  try {
-    storage.setItem(PROJECT_EXPORT_SETTINGS_KEY_PREFIX + projectId, JSON.stringify({
-      v: 1, at: Date.now(), ...(settings ? { settings: stored(settings) } : {}), ...(presets.length ? { presets } : {}),
-    }));
-  } catch { /* No room must not stop the export. */ }
+  // No room must not stop the export.
+  storeText(PROJECT_EXPORT_SETTINGS_KEY_PREFIX + projectId, JSON.stringify({
+    v: 1, at: Date.now(), ...(settings ? { settings: stored(settings) } : {}), ...(presets.length ? { presets } : {}),
+  }), false, storage);
   listeners.forEach(listener => { listener(); });
 }
 

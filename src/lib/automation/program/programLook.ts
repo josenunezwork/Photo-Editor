@@ -1,0 +1,92 @@
+/**
+ * The two looks a writer gets, for the app and for the runner that measures models: the files before it writes, and what its
+ * program made of them. The looking itself runs in the closed box (src/lib/automation/programBox/kit/looks.ts), so no Photoshop file is
+ * opened outside it; here is only what is handed over and the words around it.
+ */
+import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
+
+import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourcesOf, touchedBy } from '@/lib/automation/programBox/manyNames';
+import type { SeenPicture } from './programTask';
+import { beginningOf, signsOf } from '@/lib/automation/programBox/seenWords';
+
+export interface Look { readonly words: string; readonly pictures: readonly SeenPicture[] }
+type Read = (name: string) => Promise<ProgramBoxGiven | null>;
+export interface LookTools {
+  readonly port: ProgramBoxPort;
+  readonly readFile: Read;
+  readonly jpeg: (picture: { readonly width: number; readonly height: number; readonly bytes: Uint8Array }) => Promise<Uint8Array<ArrayBuffer>>;
+  readonly signal?: AbortSignal;
+  /** The pixels of a picture that is held as a file. */
+  readonly unpack?: (file: Blob) => Promise<ProgramBoxGiven | null>;
+}
+
+async function look({ jpeg, port, signal }: LookTools, files: readonly string[], program: string, readFile: Read): Promise<Look> {
+  const { printed, results } = await runProgramInBox(port, { folder: { files, open: null }, program, readFile }, signal), pictures: SeenPicture[] = [];
+  // A sheet is called by its place and what it shows; the names of many files come as a text of their own.
+  for (const one of results) if (one.kind === 'picture') { const shows = one.name.replace(/^\d+ |\.jpg$/gu, ''); pictures.push({ jpeg: await jpeg(one), width: one.width, height: one.height, ...(shows ? { shows } : {}) }); }
+  return { words: [...results.flatMap(one => (one.kind === 'file' ? [new TextDecoder().decode(one.bytes)] : [])), printed].filter(Boolean).join('\n'), pictures };
+}
+
+export const lookAtFiles = (tools: LookTools, files: readonly string[]): Promise<Look> => look(tools, files, 'await showGiven();', tools.readFile);
+
+const isPhotoshop = (name: string): boolean => /\.ps[db]$/iu.test(name), endingOf = (name: string): string => /\.[^./]+$/u.exec(name)?.[0] ?? '';
+
+/** The given Photoshop file these bytes are: the one it was made of, or, when no name tells that, any of a few. A file nobody changed is written back byte for byte, whatever its new name. */
+async function copyOf(bytes: Uint8Array, from: string | null, given: readonly string[], readFile: Read): Promise<string | null> {
+  for (const name of from === null ? given.filter(isPhotoshop).slice(0, 12) : [from]) {
+    const file = await readFile(name);
+    if (file && 'bytes' in file && file.bytes.byteLength === bytes.byteLength && file.bytes.every((byte, at) => byte === bytes[at])) return name;
+  }
+  return null;
+}
+
+/** Results compared at once. The box takes 1000 files, each result is two, and the folders have some. */
+const ROWS_AT_ONCE = 350;
+
+/** Pictures a program saved only to look at them: so few, none like a given one. */
+const SHEETS_TO_LOOK_AT = 6;
+/** Many photos sorted into folders, with the numbers they had: seen together, one in the wrong place stands out. */
+function foldersOf(results: readonly ProgramBoxResult[], given: readonly string[]): [string, { readonly from: string; readonly number: string }[]][] {
+  const { of } = numbersFor(given), moves = results.flatMap(one => (one.kind === 'move' && one.name.includes('/') && isPicture(one.from) && !isPhotoshop(one.from) ? [{ from: one.from, number: of.get(one.from) ?? '', to: one.name.split('/').slice(0, -1).join('/') }] : []));
+  return moves.length > MANY && moves.length <= MOST_SEEN ? groupsOf(moves, ({ to }) => to) : [];
+}
+
+/** `open`: how the open photo looks, small, and how wide it really is. New layers are shown on it. */
+export async function lookAtOutcome(tools: LookTools, given: readonly string[], { answer, printed, results }: ProgramBoxOutcome, open: { readonly picture: ProgramBoxGiven; readonly width: number } | null = null): Promise<Look> {
+  const handed = new Map<string, () => Promise<ProgramBoxGiven | null>>(), rows: object[] = [], said: string[] = [], layers: object[] = [], layerNames: string[] = [];
+  const hand = (folder: string, name: string, read: () => Promise<ProgramBoxGiven | null>): string => { const as = `${folder}/${handed.size.toString()}${endingOf(name)}`; handed.set(as, read); return as; };
+  const comesFrom = sourcesOf(results.map(({ name }) => name), given), made = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop'), isLook = !answer && made.length > 0 && made.length <= SHEETS_TO_LOOK_AT && made.every(one => one.kind === 'picture' && comesFrom(one.name) === null);
+  const pixels = (one: Extract<ProgramBoxResult, { kind: 'picture' | 'layer' }>) => () => (one.packed ? tools.unpack?.(one.packed.file) ?? Promise.resolve(null) : Promise.resolve({ width: one.width, height: one.height, data: one.bytes }));
+  said.push(...movesInWords(results.flatMap(one => (one.kind === 'move' ? [one] : []))));
+  for (const result of results) {
+    if (result.kind === 'move') continue;
+    if (result.kind === 'file') said.push(`${result.name}, new:\n${/\.(?:csv|txt|json|md)$/iu.test(result.name) ? beginningOf(new TextDecoder().decode(result.bytes)) : `${result.bytes.length.toString()} bytes, not shown here`}`);
+    else if (result.kind === 'layer') { layerNames.push(`“${result.name}”`); layers.push({ now: hand('now', 'layer.png', pixels(result)), left: result.left, top: result.top, width: result.width, opacity: result.opacity, blendMode: result.blendMode }); }
+    else {
+      const from = comesFrom(result.name), same = result.kind === 'photoshop' ? await copyOf(result.bytes, from, given, tools.readFile) : result.packed?.same ?? null;
+      rows.push({ name: result.name, from, same, now: hand('now', result.name, result.kind === 'picture' ? pixels(result) : () => Promise.resolve({ bytes: result.bytes })), before: from === null ? null : hand('before', from, () => tools.readFile(from)), ...(isLook ? { isLook } : {}), ...(result.kind === 'photoshop' && result.notes.length > 0 ? { notes: result.notes } : {}) });
+    }
+  }
+  const folders = foldersOf(results, given).map(([folder, some]) => ({ folder, photos: some.map(({ from, number }) => ({ number, now: hand('sorted', from, () => tools.readFile(from)) })) }));
+  if (folders.length > 0) said.push(`Each of the folders is on a sheet of its own (${folders.map(({ folder }) => folder).join(', ')}): does each picture belong with the others of its folder?`);
+  if (layers.length > 0) rows.push({ name: `The open picture with ${layerNames.join(', ')}`, from: null, now: '', layers, of: open?.width, before: open ? hand('before', 'open.png', () => Promise.resolve(open.picture)) : null });
+  let seen: Look = { words: '', pictures: [] };
+  for (let at = 0; at < Math.max(rows.length, folders.length > 0 ? 1 : 0); at += ROWS_AT_ONCE) {
+    const some = JSON.stringify(rows.slice(at, at + ROWS_AT_ONCE)), sorted = JSON.stringify(at === 0 ? folders : []), files = [...handed.keys()].filter(name => some.includes(`"${name}"`) || sorted.includes(`"${name}"`));
+    const part = await look(tools, files, `await showCameOut(${some}, ${sorted});`, name => handed.get(name)?.() ?? Promise.resolve(null));
+    // The first ones are told and shown; of the others a writer needs what is wrong with them.
+    seen = at === 0 ? part : { ...seen, words: [seen.words, ...signsOf(part.words)].filter(Boolean).join('\n') };
+  }
+  const touched = touchedBy(results, given), left = given.filter(name => !touched.has(name));
+  if (results.length > 0 && left.length > 0) said.push(`Nothing new was made of${left.length > MANY ? ` (${left.length.toString()})` : ''}: ${namesOf(left, 200)}.`);
+  return {
+    // The signs stand at the end of what the box tells, so what the app adds comes before them.
+    words: [
+      answer ? `It ran to its end. It answered ${JSON.stringify(answer)}.` : 'It ended without `answer`, so nothing it made is kept.',
+      printed ? `It printed:\n${printed}` : '',
+      results.length > 0 ? `What came out, compared by program with what was given:\n${[...said, seen.words].filter(Boolean).join('\n')}` : 'It made no file and changed nothing.',
+    ].filter(Boolean).join('\n'),
+    pictures: seen.pictures,
+  };
+}

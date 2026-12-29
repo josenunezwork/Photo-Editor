@@ -145,7 +145,7 @@ export async function automationProjectPhotoMeasurements(projectId: string) {
   await ensureLibraryHydrated();
   requireProject(projectId, '');
   const { readProjectPhotoEvidence } = await import('@/ui/projects/projectPhotoSubjectEvidence');
-  const { triageProjectPhotos } = await import('@/lib/library/projectPhotoTriage');
+  const { triageProjectPhotos } = await import('@/lib/library/projectPhotoTriageRun');
   const photos = await readProjectPhotoEvidence(projectId);
   const duplicates = triageProjectPhotos(photos, { kind: 'duplicates' });
   const groups = new Map<string, string[]>();

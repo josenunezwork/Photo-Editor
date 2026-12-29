@@ -5,6 +5,8 @@ import {
   type Command,
   type HistoryState,
 } from '@/state/history';
+import { isRecord } from '@/lib/guards';
+import { listJsonKeepingUnreadable, storeText, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 
 export const MAX_HISTORY_BOOKMARKS = 24;
@@ -89,7 +91,8 @@ interface StoredDocumentBookmarks {
 
 interface HistoryBookmarkEnvelope {
   version: number;
-  documents: StoredDocumentBookmarks[];
+  /** As stored; `normalizeStoredDocument` reads one. */
+  documents: unknown[];
 }
 
 const commandTokens = new WeakMap<Command, string>();
@@ -234,68 +237,29 @@ function normalizeBookmarkList(value: unknown): HistoryBookmark[] {
   return bookmarks;
 }
 
-function emptyEnvelope(): HistoryBookmarkEnvelope {
-  return { version: HISTORY_BOOKMARKS_STORAGE_VERSION, documents: [] };
+/** Null for a stored document this version cannot read, or whose bookmarks it cannot read. */
+function normalizeStoredDocument(entry: unknown): StoredDocumentBookmarks | null {
+  if (!isRecord(entry) || !validIdentifier(entry.documentId) || !finiteTimestamp(entry.updatedAt)) return null;
+  const bookmarks = normalizeBookmarkList(entry.bookmarks);
+  return bookmarks.length > 0 ? { documentId: entry.documentId, updatedAt: entry.updatedAt, bookmarks } : null;
 }
 
+/** Throws for a value of another shape or version. Saving then stays in this runtime: writing over it would lose it. */
 function parseEnvelope(raw: string | null): HistoryBookmarkEnvelope {
-  if (!raw || raw.length > MAX_STORAGE_BYTES) {
-    return emptyEnvelope();
+  const value: unknown = raw ? JSON.parse(raw) : { version: HISTORY_BOOKMARKS_STORAGE_VERSION, documents: [] };
+  if (!isRecord(value) || value.version !== HISTORY_BOOKMARKS_STORAGE_VERSION || !Array.isArray(value.documents)) {
+    throw new Error('The stored bookmarks could not be read.');
   }
+  return { ...value, version: value.version, documents: value.documents };
+}
 
-  try {
-    const value: unknown = JSON.parse(raw);
-
-    if (!value || typeof value !== 'object') {
-      return emptyEnvelope();
-    }
-
-    const candidate = value as { documents?: unknown; version?: unknown };
-
-    if (candidate.version !== HISTORY_BOOKMARKS_STORAGE_VERSION || !Array.isArray(candidate.documents)) {
-      return emptyEnvelope();
-    }
-
-    const seenDocumentIds = new Set<string>();
-    const documents: StoredDocumentBookmarks[] = [];
-
-    for (const entry of candidate.documents) {
-      if (!entry || typeof entry !== 'object') {
-        continue;
-      }
-
-      const documentEntry = entry as { bookmarks?: unknown; documentId?: unknown; updatedAt?: unknown };
-
-      if (
-        !validIdentifier(documentEntry.documentId)
-        || seenDocumentIds.has(documentEntry.documentId)
-        || !finiteTimestamp(documentEntry.updatedAt)
-      ) {
-        continue;
-      }
-
-      const bookmarks = normalizeBookmarkList(documentEntry.bookmarks);
-
-      if (bookmarks.length === 0) {
-        continue;
-      }
-
-      seenDocumentIds.add(documentEntry.documentId);
-      documents.push({
-        documentId: documentEntry.documentId,
-        updatedAt: documentEntry.updatedAt,
-        bookmarks,
-      });
-
-      if (documents.length >= MAX_STORED_DOCUMENTS) {
-        break;
-      }
-    }
-
-    return { version: HISTORY_BOOKMARKS_STORAGE_VERSION, documents };
-  } catch {
-    return emptyEnvelope();
+function readableDocuments({ documents }: HistoryBookmarkEnvelope): StoredDocumentBookmarks[] {
+  const readable = new Map<string, StoredDocumentBookmarks>();
+  for (const entry of documents) {
+    const stored = normalizeStoredDocument(entry);
+    if (stored && !readable.has(stored.documentId)) readable.set(stored.documentId, stored);
   }
+  return [...readable.values()].slice(0, MAX_STORED_DOCUMENTS);
 }
 
 function browserStorage(): Storage | null {
@@ -304,6 +268,14 @@ function browserStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+/** Per photo, the bookmarks this window last read or stored: they tell its own removals from another window's new ones. */
+const seenByStorage = new WeakMap<Storage, Map<string, readonly string[]>>();
+function seenFor(storage: Storage): Map<string, readonly string[]> {
+  const seen = seenByStorage.get(storage) ?? new Map<string, readonly string[]>();
+  seenByStorage.set(storage, seen);
+  return seen;
 }
 
 function runtimeBookmarksFor(storage: Storage | null): Map<string, RuntimeBookmarkCache> {
@@ -351,15 +323,19 @@ export function loadHistoryBookmarksWithStatus(
   }
   if (!storage) return cacheRuntimeOnlyBookmarks(documentId, [], storage);
 
+  let raw: string | null;
   try {
-    const envelope = parseEnvelope(storage.getItem(HISTORY_BOOKMARKS_STORAGE_KEY));
-    return {
-      bookmarks: envelope.documents.find((entry) => entry.documentId === documentId)?.bookmarks ?? [],
-      storageState: 'persistent',
-    };
+    raw = storage.getItem(HISTORY_BOOKMARKS_STORAGE_KEY);
   } catch {
     return cacheRuntimeOnlyBookmarks(documentId, [], storage);
   }
+
+  let bookmarks: HistoryBookmark[] = [];
+  try {
+    bookmarks = readableDocuments(parseEnvelope(raw)).find((entry) => entry.documentId === documentId)?.bookmarks ?? [];
+  } catch { /* Nothing readable to show; `persistHistoryBookmarks` leaves the value alone. */ }
+  seenFor(storage).set(documentId, bookmarks.map((bookmark) => bookmark.id));
+  return { bookmarks, storageState: 'persistent' };
 }
 
 export function loadHistoryBookmarks(documentId: string, storage: Storage | null = browserStorage()): HistoryBookmark[] {
@@ -391,34 +367,39 @@ export function persistHistoryBookmarks(
 
   try {
     const envelope = parseEnvelope(storage.getItem(HISTORY_BOOKMARKS_STORAGE_KEY));
-    const retainedDocuments = envelope.documents.filter((entry) => entry.documentId !== documentId);
+    const own = envelope.documents.find((entry) => normalizeStoredDocument(entry)?.documentId === documentId);
+    // The document's own bookmarks are written beside those of it that this version cannot read.
+    // Another window may have this photo open too: its new bookmarks stay.
+    const storedBookmarks = isRecord(own) && Array.isArray(own.bookmarks) ? own.bookmarks : [];
+    const kept = normalizeBookmarkList(withRowsOfOtherWindows(normalizedBookmarks, normalizeBookmarkList(storedBookmarks), seenFor(storage).get(documentId) ?? [], (bookmark) => bookmark.id));
+    const ownBookmarks = JSON.parse(listJsonKeepingUnreadable(kept, JSON.stringify(storedBookmarks), normalizeBookmark)) as unknown[];
+    const documents: { documentId: string; updatedAt: number; bookmarks: unknown[] }[] = readableDocuments(envelope)
+      .filter((entry) => entry.documentId !== documentId);
 
-    if (normalizedBookmarks.length > 0) {
-      retainedDocuments.unshift({
-        documentId,
-        updatedAt: finiteTimestamp(now) ? now : Date.now(),
-        bookmarks: normalizedBookmarks,
-      });
+    if (ownBookmarks.length > 0) {
+      documents.unshift({ documentId, updatedAt: finiteTimestamp(now) ? now : Date.now(), bookmarks: ownBookmarks });
     }
 
-    const documents = retainedDocuments
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, MAX_STORED_DOCUMENTS);
-    let serialized = JSON.stringify({ version: HISTORY_BOOKMARKS_STORAGE_VERSION, documents } satisfies HistoryBookmarkEnvelope);
+    documents.sort((a, b) => b.updatedAt - a.updatedAt).splice(MAX_STORED_DOCUMENTS);
+    const storedDocuments = JSON.stringify(envelope.documents);
+    const envelopeStart = JSON.stringify({ ...envelope, documents: undefined }).slice(0, -1);
+    const serialize = () => `${envelopeStart},"documents":${listJsonKeepingUnreadable(documents, storedDocuments, normalizeStoredDocument)}}`;
+    let serialized = serialize();
     // The byte ceiling evicts like the document-count ceiling: least recently saved first, so other
     // documents' older lists can never leave the newest list runtime-only. Only the written
-    // document's own list, alone over the ceiling, falls back.
+    // document's own list, alone over the ceiling beside unreadable documents, falls back.
     while (serialized.length > MAX_STORAGE_BYTES && documents.length > 1 && documents[documents.length - 1]?.documentId !== documentId) {
       documents.pop();
-      serialized = JSON.stringify({ version: HISTORY_BOOKMARKS_STORAGE_VERSION, documents } satisfies HistoryBookmarkEnvelope);
+      serialized = serialize();
     }
 
     if (serialized.length > MAX_STORAGE_BYTES) {
       return { storageState: cacheRuntimeOnlyBookmarks(documentId, normalizedBookmarks, storage).storageState };
     }
 
-    storage.setItem(HISTORY_BOOKMARKS_STORAGE_KEY, serialized);
+    if (!storeText(HISTORY_BOOKMARKS_STORAGE_KEY, serialized, true, storage)) throw new Error('The bookmarks could not be stored.');
     runtimeBookmarksFor(storage).delete(documentId);
+    seenFor(storage).set(documentId, normalizedBookmarks.map((bookmark) => bookmark.id));
     return { storageState: 'persistent' };
   } catch {
     return { storageState: cacheRuntimeOnlyBookmarks(documentId, normalizedBookmarks, storage).storageState };

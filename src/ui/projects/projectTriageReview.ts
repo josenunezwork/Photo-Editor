@@ -3,7 +3,8 @@ import { loadProjectStrict, mutateProject } from '@/lib/library/libraryDb';
 import type { ProjectWriteStep } from '@/lib/library/projectChangeUndo';
 import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { readProjectPhotoEvidence } from './projectPhotoSubjectEvidence';
-import { PHOTO_TRIAGE_COPY, triageProjectPhotos, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
+import { PHOTO_TRIAGE_COPY, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
+import { triageProjectPhotos } from '@/lib/library/projectPhotoTriageRun';
 import { applyTriageFlagChange, captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useProjectTriageStore, type ProjectTriageView, type TriageFlagRefusal } from '@/state/projectTriageStore';
@@ -55,7 +56,7 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
     const result = triageProjectPhotos(photos, request);
     patch({ phase: 'ready', result, offer: captureTriageFlagChange(fresh, result.photos.map(photo => photo.id), result.flag) });
     const titles = new Map(photos.map(photo => [photo.id, photo.title]));
-    const line = PHOTO_TRIAGE_COPY.answer(request.kind, result.photos.map(photo => titles.get(photo.id) ?? photo.id), result.measured, result.unavailable);
+    const line = PHOTO_TRIAGE_COPY.answer(request.kind, result.photos.map(photo => titles.get(photo.id) ?? photo.id), result.measured, result.missed);
     return { line: line ?? result.summary, found: result.photos.length, token };
   } catch { if (!abort.signal.aborted) patch({ phase: 'error', message: PHOTO_TRIAGE_COPY.failed }); return null; }
   finally { finishTriageReview(abort); }

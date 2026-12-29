@@ -16,12 +16,12 @@ import { GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
 import { Dialog } from '@/ui/primitives/Dialog';
-import type { ReviewStillHeld } from './projectMethodReviewResolve';
 import { projectMethodReasonText } from './projectMethodsCopy';
 import { RgbaView } from './RgbaView';
 import { SHOW_PRODUCT_COPY as COPY } from './showProductCopy';
-import { keepShownOutline, openHeldPhoto, runWithShownOutline, type OpenHeldPhoto, type ShownPhotoInput } from './showProductReview';
+import { keepShownOutline, openHeldPhoto, type OpenHeldPhoto, type ShownPhotoInput } from './showProductReview';
 import type { ShowProductGesture, ShowProductSession } from './showProductSession';
+import { applyShownOutline, stillHeldText } from './shownOutlineRuns';
 
 export interface HeldPhotoToShow { readonly ordinal: number; readonly documentRefId: string; readonly title: string }
 interface Step { readonly mask: Uint8Array | null; readonly box: ShownBox | null }
@@ -38,12 +38,6 @@ const HEIGHT = 'min(66vh, 720px)';
 const CLOSEST = 6;
 const inside = (value: number): number => Math.max(0, Math.min(1, value));
 const boxOf = (a: Point, b: Point): ShownBox => ({ left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), right: Math.max(a.x, b.x), bottom: Math.max(a.y, b.y) });
-
-function whyText(why: ReviewStillHeld): string {
-  if (why === 'not-saved') return COPY.notSaved;
-  if (typeof why === 'string') return COPY.photoChanged;
-  return why.length ? projectMethodReasonText(why) : COPY.failed;
-}
 
 /** What a photo would be held for, said while the person can still mend it. */
 function stopText(stop: string): string {
@@ -117,7 +111,6 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const [near, setNear] = useState<{ readonly place: OutlinePlace; readonly next: number } | null>(null);
   const [work, setWork] = useState({ running: 0, done: 0, still: [] as readonly { readonly index: number; readonly text: string; readonly mendable: boolean }[] });
   const ahead = useRef<{ readonly index: number; readonly aborter: AbortController; readonly held: Promise<OpenHeldPhoto | null> } | null>(null);
-  const queue = useRef<Promise<void>>(Promise.resolve());
   const latestChanged = useRef(onChanged);
   latestChanged.current = onChanged;
   const picture = useRef<HTMLDivElement>(null);
@@ -216,11 +209,10 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     if (faults.length && !isWarned) { setNote(null); setWarned(step.mask); setNear({ place: faults[0]!.place, next: left + 1 }); return; }
     const index = at, { width, height } = open.photo, outline = { width, height, alpha: step.mask, places: isWarned ? [...unclear, ...faults.map(({ seen }) => seen)] : unclear };
     setWork(before => ({ ...before, running: before.running + 1 }));
-    const input = inputOf(index, new AbortController().signal), kept = keepShownOutline(input, outline).then(() => true, () => false);
-    queue.current = queue.current.then(async () => {
-      const why = !await kept ? 'not-saved' : await runWithShownOutline({ ...input, ensureReadPermission }).catch((): ReviewStillHeld => []);
+    const input = inputOf(index, new AbortController().signal);
+    void applyShownOutline(input, keepShownOutline(input, outline)).then(why => {
       setWork(before => ({ running: before.running - 1, done: before.done + Number(why === null),
-        still: why === null ? before.still : [...before.still, { index, text: COPY.still(photos[index]!.title, whyText(why)), mendable: typeof why !== 'string' && (why.length === 0 || isMethodOutlineFailure(why)) }] }));
+        still: why === null ? before.still : [...before.still, { index, text: stillHeldText(photos[index]!.title, why), mendable: typeof why !== 'string' && (why.length === 0 || isMethodOutlineFailure(why)) }] }));
       latestChanged.current();
     });
     next();

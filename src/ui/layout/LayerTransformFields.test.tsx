@@ -3,6 +3,8 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { frameCenter } from '@/lib/layer/layerSetTransform';
 import { createBlankDocument, updateLayer } from '@/model/Document';
 import { activeLayerOf, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -48,6 +50,22 @@ it('commits linked dimensions once, with exact undo; Escape cancels', () => {
   fireEvent.keyDown(input, { key: 'Escape' });
   expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual(layer.size);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
+});
+it('sizes a turned layer around its middle in the Free Transform row, in one Undo step', () => {
+  const layer = activeLayerOf(useEditorStore.getState().document)!;
+  act(() => useEditorStore.getState().setLayerRotation(layer.id, 0.5));
+  const before = useEditorStore.getState().document;
+  const depth = useEditorStore.getState().history.undoStack.length;
+  const middle = () => frameCenter(layerContentCorners(activeLayerOf(useEditorStore.getState().document)!));
+  const was = middle();
+  fields(true);
+  enter(copy.scalePercent, '50');
+  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 50, h: 40 });
+  expect(middle().x).toBeCloseTo(was.x, 6);
+  expect(middle().y).toBeCloseTo(was.y, 6);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
+  act(() => useEditorStore.getState().undo());
+  expect(useEditorStore.getState().document).toEqual(before);
 });
 it('offers a source-relative scale percentage and independent pixel dimensions', () => {
   fields();

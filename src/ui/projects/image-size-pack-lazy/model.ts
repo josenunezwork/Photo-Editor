@@ -20,6 +20,15 @@ export function targetErrors(drafts: TargetDraft[]): Partial<Record<TargetField,
     return errors;
   });
 }
+/** How many of these copies one run keeps, at most: `processPack` sets this much aside for each and passes over one that no longer fits. */
+export function copiesWithRoom(photos: number, targets: readonly Target[]): number {
+  const pixels = targets.map(target => target.width * target.height);
+  let room = LIMITS.retainedBytes - 4 * Math.max(0, ...pixels), copies = 0;
+  for (let photo = 0; photo < photos; photo++) for (const size of pixels) {
+    if (5 * size + 65_536 <= room) { room -= 5 * size + 65_536; copies++; }
+  }
+  return copies;
+}
 export interface Selection { binding: string; keys: string[] }
 export const outputKey = (row: Outcome): string => JSON.stringify([row.id, row.hash]);
 // The complete settled result set is part of selection authority, including held rows.

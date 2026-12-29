@@ -17,6 +17,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { isLetGo } from '@/test/isLetGo';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { clearProjectDocumentLinks } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from '@/ui/projects/projectLinkedCopy';
@@ -27,15 +28,23 @@ import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type Documen
 
 vi.mock('@/lib/export/exportFormats', async (original) => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), downloadBlob: vi.fn() }));
 
+// This environment draws no canvas; what is drawn is not the matter here, only whether there was something to draw.
+vi.mock('@/ui/canvas/snapshot/snapshotEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/snapshotEncode')>(), prepareBoundedPngSource: ({ width, height }: { width: number; height: number }) => ({ canvas: null, width, height }) }));
+vi.mock('@/ui/canvas/snapshot/photoThumbnailEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/photoThumbnailEncode')>(), encodeStoredPicture: async () => 'data:image/png;base64,YQ==' }));
+
+// The stand-in for IndexedDB hands bytes back as Node's Uint8Array, which jsdom's does not know; a browser has only one kind.
+Object.defineProperty(Uint8Array, Symbol.hasInstance, { value: (value: unknown) => Object.prototype.toString.call(value) === '[object Uint8Array]' });
+
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
 const pixels = (value: number) => ({ width: 2, height: 2, data: new Uint8Array(16).fill(value) });
 let document: Document;
 
-/** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. */
-function app() {
+/** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. `ownPicture`: the save takes that one itself. */
+function app(ownPicture = false) {
   const card = { refuses: true, small: true, refuses16Bits: false, edits: 0 };
   const compositorRef = { current: {
     readCompositePixelsSrgb: () => { if (card.refuses) throw new AdjustmentAreaRefusedError(); return pixels(149 + card.edits); },
+    captureCompositeSample: () => pixels(149),
     readLayerPixelsSrgb: () => pixels(71 + card.edits),
     readMaskPixelsSrgb: () => null,
     readLayerHalfPixels: () => {
@@ -69,7 +78,7 @@ function app() {
     // This environment draws no canvas, so only the small picture is stood in for.
     return saveCurrentDocument({ ...actions, capturePhotoAtSave: taken => ({
       ...capturePhotoAtSave(taken, { compositor: compositorRef.current, savedSelections: undefined, tabId: 'source', holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast }),
-      thumbnail: photoWhileOpen(taken, actions).thumbnail,
+      ...(ownPicture ? {} : { thumbnail: photoWhileOpen(taken, actions).thumbnail }),
     }) });
   };
   return { card, save, saveFile: () => lifecycle.current.saveProject('photo.gimpshop'), showToast };
@@ -168,6 +177,18 @@ it('still saves the whole photo to a project file while the card refuses', async
   expect(Object.keys(file).filter(name => name.endsWith('.png'))).toHaveLength(1);
 });
 
+it('says that a photo is too large to save with its layers even while the graphics card refuses', async () => {
+  document = createDocument({ id: 'photo', name: 'Photo', width: 6000, height: 4000,
+    layers: Array.from({ length: 7 }, (_, at) => createRasterLayer({ id: `layer-${at}`, name: 'Layer', width: 6000, height: 4000 })) });
+  useEditorStore.getState().setDocument(document, { dirty: true });
+  useDocumentTabsStore.getState().publish([{ ...createEmptyDocumentTab('source'), kind: 'document', title: 'Photo', dirty: true,
+    session: useEditorStore.getState().captureDocumentSession() }], 'source');
+  const { save, showToast } = app(true);
+  expect(await save()).toBe(false);
+  expect(showToast.mock.lastCall!.slice(0, 2)).toEqual([COPY.tooLargeWithLayers, 'error']);
+  expect(await versions()).toEqual([]);
+});
+
 it('says that a photo is too large for its layers, and does not blame the graphics card', async () => {
   const layers = ['a', 'b', 'c', 'd'].map(id => createRasterLayer({ id, name: id, width: 8660, height: 5773 }));
   document = createDocument({ id: 'photo', name: 'Photo', width: 8660, height: 5773, layers });
@@ -228,4 +249,35 @@ it('defers reading 50 MP layered photos on a >= 16 GB Mac instead of reading all
     installPlatformHost(webPlatformHost);
     resetDeviceMemoryForTests();
   }
+});
+
+it('keeps the pixels of a photo through a refused store, and lets them go once they are stored', async () => {
+  const held: WeakRef<object>[] = [];
+  const read = (value: number) => { const taken = pixels(value); held.push(new WeakRef(taken.data)); return taken; };
+  const photo = capturePhotoAtSave(document, {
+    compositor: { readCompositePixelsSrgb: () => read(149), readLayerPixelsSrgb: () => read(71) } as unknown as Compositor,
+    savedSelections: undefined, tabId: 'source', holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast: vi.fn(),
+  });
+  const library = await import('@/lib/library/projectDocuments');
+  vi.stubGlobal('navigator', { userAgent: navigator.userAgent, storage: { estimate: async () => ({ quota: 1, usage: 1 }) } });
+  await expect(photo.store()).rejects.toThrow();
+  expect(await isLetGo(held[0]!)).toBe(false);
+
+  vi.stubGlobal('navigator', { userAgent: navigator.userAgent, storage: { estimate: async () => ({ quota: 2 ** 30, usage: 0 }) } });
+  const { tileDocumentId } = await photo.store();
+  expect((await library.loadProjectDocumentSnapshotHeader(tileDocumentId))?.document.layers).toHaveLength(1);
+  expect(held).toHaveLength(2);
+  for (const buffer of held) expect(await isLetGo(buffer)).toBe(true);
+  await expect(photo.store()).rejects.toThrow(/stored already/u);
+});
+
+it('keeps nothing of the saved project behind the button of its notice', async () => {
+  const { card, save, showToast } = app();
+  card.refuses = false;
+  expect(await save()).toBe(true);
+  expect(showToast.mock.lastCall![2]).toMatchObject({ label: COPY.viewProject });
+  const project = new WeakRef(useLibraryStore.getState().projects[0]!);
+  useLibraryStore.setState({ projects: [] });
+  clearProjectDocumentLinks();
+  expect(await isLetGo(project)).toBe(true);
 });

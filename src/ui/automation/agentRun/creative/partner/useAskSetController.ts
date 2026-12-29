@@ -15,6 +15,7 @@ import { askSetPreparedCount, askSetToneSummary, countAskSetOutcomes, isAskSetSe
 import { openAskSetProjectLooks } from './askSetOpenProjectLooks';
 import { ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { carrySetWords, FIRST_THREE_COPY, readFirstThreeAnswer } from './pickFirstThree';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import {
   askSetProjectLookCandidates,
@@ -57,6 +58,7 @@ export function useAskSetController(options: {
   readonly actions: CanvasActions | null;
   readonly onReply?: AskSetReplyHandler;
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
+  readonly noEngine?: boolean;
 }) {
   const {
     actionsRef,
@@ -693,10 +695,12 @@ export function useAskSetController(options: {
 
   // ── 6. Follow-ups by Tile Number ───────────────────────────────────────────
 
+  const answerFirstThreeRef = useRef<(text: string) => { readonly answer: 'go-on' | 'stop'; readonly act: () => void } | null>(() => null);
   const {
     handleFollowUp,
     takesWords,
   } = useAskSetFollowUps({
+    answerFirstThree: text => answerFirstThreeRef.current(text),
     tilesRef,
     internalMapRef,
     engineRunActiveRef,
@@ -751,12 +755,15 @@ export function useAskSetController(options: {
   );
 
   // "Do the Other N" counts what `resolveAskSetTargets` will run: a photo removed since the sample is no longer one.
-  const sampleOthers = useLibraryStore(state => {
-    if (!sample) return 0;
-    const covered = new Set(sample.refIds.slice(1));
+  const triedIds = sample?.three?.map(({ id }) => id) ?? sample?.refIds.slice(0, 1) ?? [];
+  const openOthers = useDocumentTabsStore(state => sample && sample.projectId === null ? state.tabs.filter(tab => sample.refIds.includes(tab.id) && !triedIds.includes(tab.id)).length : 0);
+  const projectOthers = useLibraryStore(state => {
+    if (!sample?.projectId) return 0;
+    const covered = new Set(sample.refIds.filter(id => !triedIds.includes(id)));
     return state.projects.find(item => item.id === sample.projectId)?.documents
       .filter(ref => ref.source.kind !== 'placeholder' && covered.has(ref.id)).length ?? 0;
   });
+  const sampleOthers = openOthers + projectOthers;
 
   // The sample's own line follows a photo that leaves the project, or comes back, as the button beside it does.
   useEffect(() => {
@@ -771,10 +778,19 @@ export function useAskSetController(options: {
    */
   const finishSample = useCallback(() => {
     if (refuseWhileBusy() || !sample) return;
+    if (!sample.three) {
+      if (sample.projectId) void runPreparation(sample.intent, sample.scope, sample.reply, {
+        preserveKept: true, only: { projectId: sample.projectId, refIds: sample.refIds }, sampleWords: wordsFor(1, followUpLogRef.current).map(words => ({ words, only: null, not: [] })),
+      });
+      return;
+    }
+    const leftOut = new Set(tilesRef.current.filter(tile => tile.skipped).map(tile => tile.id));
+    const points = new Map(tilesRef.current.flatMap(({ id }) => { const point = internalMapRef.current.get(id)?.chosenPoint; return point ? [[id, point] as const] : []; }));
     void runPreparation(sample.intent, sample.scope, sample.reply, {
-      preserveKept: true, only: { projectId: sample.projectId, refIds: sample.refIds }, sampleWords: wordsFor(1, followUpLogRef.current),
+      ...(sample.projectId ? { only: { projectId: sample.projectId, refIds: sample.refIds.filter(id => !leftOut.has(id)) } } : {}), rest: { leftOut, points },
+      sampleWords: carrySetWords(followUpLogRef.current, ordinal => tilesRef.current.find(tile => tile.ordinal === ordinal)?.id ?? null),
     });
-  }, [followUpLogRef, refuseWhileBusy, runPreparation, sample]);
+  }, [followUpLogRef, internalMapRef, refuseWhileBusy, runPreparation, sample, tilesRef]);
 
   /**
    * Ask's after-Keep repeat (askProjectRepeatFix): the kept words drafted as a new set on exactly the plan's photos
@@ -955,6 +971,15 @@ export function useAskSetController(options: {
     if (discarded) answerRequest?.(COPY.replyDiscardedSet(kept, unconfirmed, engineUsed), kept > 0, undefined, undefined, true);
   }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, chosenScopeRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, tilesRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepAllActionId, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setSample, setScope, setStorageNotice, setUndoProgress, setUndoingActionId, setUndoingAll, undoAbortRef]);
 
+  // Said over the first three, "go on" and "stop" are answers to the review's question, not changes to the drafts.
+  answerFirstThreeRef.current = text => {
+    const answer = sample?.three ? readFirstThreeAnswer(text) : null;
+    return answer && { answer, act: answer === 'go-on' ? finishSample : close };
+  };
+
+  /** Stop, pressed beside the first three: the line that asked to go on then says what became of it. */
+  const stopFirstThree = useCallback(() => { sample?.reply(FIRST_THREE_COPY.answered.stop, false); close(); }, [close, sample]);
+
   const settled = isAskSetSettled({
     open,
     preparing,
@@ -964,6 +989,7 @@ export function useAskSetController(options: {
     engineRepliesRunning,
     hasSample: sample !== null,
     hasPendingReference: pendingReferenceRef.current !== null,
+    noEngine: options.noEngine,
     tiles,
   });
 
@@ -1018,7 +1044,7 @@ export function useAskSetController(options: {
   // to point at and the 100% view still need the review. `gridHold` keeps a new set off the grid for one commit, so
   // the deferred host, which marked it live and off the grid when the request started, hears the change.
   const gridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
-  const onGrid = open && !gridHold && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
+  const onGrid = open && !gridHold && !sample?.three && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
     && !askSetNeedsPanel({ tiles, inspection, engineRunning: engineRunning || engineRepliesRunning > 0, engineStarted });
   useLayoutEffect(() => { if (gridHold && open) setGridHold(false); }, [gridHold, open]);
   const gridLabel = intent?.summaryLabel ?? '';
@@ -1079,9 +1105,10 @@ export function useAskSetController(options: {
 
   const sampleTile = sample && open ? tiles[0] : undefined;
   const sampleView: AskSetSampleView | undefined = sample && sampleTile && sampleOthers > 0 ? {
-    name: sampleTile.name, total: sampleOthers + 1,
+    name: sampleTile.name, total: sampleOthers + triedIds.length,
     ready: !preparing && !sampleTile.skipped && sampleTile.busyAction === null && (sampleTile.status === 'ready' || sampleTile.status === 'kept'),
     keepFirst: sampleTile.status !== 'kept' && sampleTile.productChosen === true,
+    ...(sample.three ? { ready: !preparing && !tiles.some(tile => tile.busyAction !== null), three: { photos: sample.three, rest: sampleOthers } } : {}),
   } : undefined;
 
   const view: AskSetSessionView = {
@@ -1164,6 +1191,7 @@ export function useAskSetController(options: {
     forgetScope: () => { chosenScopeRef.current = null; },
     // The project's Looks… dialog; the runtime only passes it to the review.
     openProjectLooks: openAskSetProjectLooks,
+    stopFirstThree,
     repeatKeptFix,
     setFidelity,
     stop,

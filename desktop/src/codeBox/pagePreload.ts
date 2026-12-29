@@ -4,15 +4,8 @@
 
 import { ipcRenderer } from 'electron';
 
-import { CAPABILITY_IFRAME_BRIDGE_SHA256, CAPABILITY_IFRAME_SRCDOC } from '../../../src/lib/automation/generalImage/capability/capabilityBrowserSandbox';
-import { decodeCapabilityBinaryReplyFrame, isCapabilityReadyBinaryFrame } from '../../../src/lib/automation/generalImage/capability/capabilityProtocol';
-import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/generalImage/capability/programBox';
-
-/**
- * The one difference from the shared frame: the engine itself turns the program's text into a function, which a page
- * must allow. A program is JavaScript already, so it gains nothing by it.
- */
-const FRAME = CAPABILITY_IFRAME_SRCDOC.replace(`script-src ${CAPABILITY_IFRAME_BRIDGE_SHA256}`, `script-src ${CAPABILITY_IFRAME_BRIDGE_SHA256} 'unsafe-eval'`);
+import { BOX_FRAME, isFrameReady, readFrameReply } from '../../../src/lib/automation/programBox/frame';
+import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/programBox/programBox';
 
 /** How often the frame says how much memory its process holds. */
 const MEMORY_BEAT_MS = 100;
@@ -25,16 +18,16 @@ function mount(workerSource: string, toMain: MessagePort): Promise<void> {
   frame = null;
   const element = document.createElement('iframe');
   element.setAttribute('sandbox', 'allow-scripts');
-  element.srcdoc = FRAME;
+  element.srcdoc = BOX_FRAME;
   return new Promise((resolve) => {
     element.addEventListener('load', () => {
       const { port1, port2 } = new MessageChannel();
       port1.onmessage = (ready: MessageEvent<unknown>) => {
-        if (!isCapabilityReadyBinaryFrame(ready.data)) return;
+        if (!isFrameReady(ready.data)) return;
         port1.onmessage = (event: MessageEvent<unknown>) => {
-          const read = decodeCapabilityBinaryReplyFrame(event.data, PROGRAM_BOX_LIMITS.chunkBytes);
-          const head = read.ok ? read.header as { readonly ok?: unknown; readonly id?: unknown } : null;
-          toMain.postMessage(read.ok && head?.ok === true && head.id === turn ? { reply: new Uint8Array(read.payload) } : { broken: true });
+          const read = readFrameReply(event.data, PROGRAM_BOX_LIMITS.chunkBytes);
+          const head = read?.header as { readonly ok?: unknown; readonly id?: unknown } | null | undefined;
+          toMain.postMessage(read && head?.ok === true && head.id === turn ? { reply: new Uint8Array(read.payload) } : { broken: true });
         };
         frame = { element, port: port1 };
         resolve();
@@ -46,7 +39,8 @@ function mount(workerSource: string, toMain: MessagePort): Promise<void> {
 }
 
 // The program's worker shares the process of the frame, not of this page. `private` counts what macOS has compressed or
-// moved to the disk, which the count from outside misses.
+// moved to the disk. It is quick, and silent while a program works without a pause: then the slower count from outside
+// (electron.ts) is all there is.
 if (!process.isMainFrame) {
   setInterval(() => { void process.getProcessMemoryInfo().then(info => { ipcRenderer.send('program-box-holds', info.private * 1024); }, () => undefined); }, MEMORY_BEAT_MS);
 }

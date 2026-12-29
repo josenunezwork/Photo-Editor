@@ -75,6 +75,15 @@ beforeEach(() => {
 });
 
 describe('layer mask history', () => {
+  it('goes back to the layer that was active when the mask went to another one', () => {
+    state().addLayerMask('white', 'b');
+    expect([state().activeLayerId, state().document?.layers.map(({ hasMask }) => Boolean(hasMask))]).toEqual(['b', [false, true]]);
+    state().undo();
+    expect([state().activeLayerId, state().selectedLayerIds]).toEqual(['a', ['a']]);
+    state().redo();
+    expect(state().activeLayerId).toBe('b');
+  });
+
   it('waits for effective mask readback before publishing one undoable selection', async () => {
     state().addLayerMask('white');
     state().setLayerMaskProperties('a', { inverted: true });

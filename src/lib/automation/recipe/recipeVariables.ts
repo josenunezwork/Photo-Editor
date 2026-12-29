@@ -247,6 +247,15 @@ export function bindAutomationRecipeParameters(
   });
 
   const tokenIds = recipeTokenIds(clonedRecipe);
+  const wordIds = new Set([...automationRecipeParameterIds(clonedRecipe), ...tokenIds]);
+  const unknownIds = Object.keys(variables).filter((id) => !wordIds.has(id));
+
+  // Ignoring a misspelt name would put the recipe's old words on every photo, and nobody would notice.
+  if (unknownIds.length > 0) {
+    throw new Error('This recipe has no word called ' + unknownIds.join(', ') + '. '
+      + (wordIds.size > 0 ? 'It has: ' + Array.from(wordIds).sort((a, b) => a.localeCompare(b)).join(', ') + '.' : 'It has no words to fill in.'));
+  }
+
   const missingIds = new Set<string>();
 
   clonedRecipe.parameters?.forEach((parameter) => {
@@ -276,17 +285,25 @@ export function bindAutomationRecipeParameters(
     throw new Error('Resolved automation recipe is invalid:\n' + validation.errors.join('\n'));
   }
 
-  const usedVariableIds = new Set([...automationRecipeParameterIds(clonedRecipe), ...tokenIds]);
   const usedVariables: Record<string, string> = {};
 
-  Array.from(usedVariableIds).sort((a, b) => a.localeCompare(b)).forEach((id) => {
+  Array.from(wordIds).sort((a, b) => a.localeCompare(b)).forEach((id) => {
     if (Object.prototype.hasOwnProperty.call(mergedVariables, id)) {
       usedVariables[id] = mergedVariables[id] ?? '';
     }
   });
 
+  const boundRecipe = cloneAutomationRecipe(replaced as AutomationRecipe);
+  const declaredIds = automationRecipeParameterIds(clonedRecipe);
+  const undeclaredIds = tokenIds.filter((id) => !declaredIds.includes(id));
+
+  // A project run binds the filled-in recipe again with the same words, when a token that was never declared is gone.
+  if (undeclaredIds.length > 0) {
+    boundRecipe.parameters = [...(boundRecipe.parameters ?? []), ...undeclaredIds.map((id) => ({ id, label: id }))];
+  }
+
   return {
-    recipe: cloneAutomationRecipe(replaced as AutomationRecipe),
+    recipe: boundRecipe,
     variables: usedVariables,
   };
 }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import type { ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
+import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { CHAIN_LIMITS, runChain, type ChainEnd } from './conductor';
 import { layersOf } from './layers';

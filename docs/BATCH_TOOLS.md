@@ -90,6 +90,8 @@ into an editable project, but only with the exact versions they were approved wi
   help offers it to deliver the rest.
 - **The answer is in the exit code.** 0: all done. 2: finished, but some are held. 1: refused or stopped (`data:merge`
   says 3 when it was stopped). Programs that read results should use [the run files](run-contract.md).
+- **The last lines count what you can use.** `catalogue:release` says how many photos `catalogue:package` takes now and how
+  many wait for you; `marketplace:batch` says how many need a look and how many are held, as its page `triage.html` does.
 - **What goes to a client** is in a folder named `client` or `public`, or in `client.zip`. The rest holds your file
   names and paths: keep it.
 - **Nothing is uploaded.** Two commands can send picture parts to Google and cost money, and only with these options:

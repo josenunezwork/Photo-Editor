@@ -16,6 +16,7 @@ import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
 import { PRODUCT_FAMILY_COPY } from './families-lazy/productFamilyCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as SELECTION } from './projectDetailCopy';
+import { refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { getProjectUndoMenu } from './projectUndoMenu';
 import { writeProjectGridView } from './projectGridViewState';
@@ -209,6 +210,17 @@ describe('one undo order in the project grid', () => {
     act(() => useLibraryStore.setState({ setDocumentFlag, undoProjectChange }));
     await undoKey();
     await reaches(id, [[null, null], [null, null]]);
+  });
+
+  it('says the device is full when that is why a mark was not saved', async () => {
+    const id = await open();
+    const full = Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+    const { setDocumentRating } = useLibraryStore.getState();
+    useLibraryStore.setState({ setDocumentRating: async () => { throw full; } });
+    await press('a', '3');
+    expect(await screen.findByText(refusedChangeWords(full, ''))).toBeTruthy();
+    expect(await marks(id)).toEqual([[null, null], [null, null]]);
+    act(() => useLibraryStore.setState({ setDocumentRating }));
   });
 
   it('forgets the order on leaving the project, including a write that landed after leaving, and keeps what was saved', async () => {

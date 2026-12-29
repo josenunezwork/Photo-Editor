@@ -1,6 +1,6 @@
-import { layerContentBounds, type layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentMovedTo, layerContentPosition, layerContentSize, layerContentSizedTo } from '@/lib/layer/layerContentGeometry';
-import { mappedAreaEffects, type LayerSetMap } from '@/lib/layer/layerSetTransform';
+import { frameCenter, mappedAreaEffects, type LayerSetMap } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners, layerHasLockedAncestry, tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { frameShapesOf, stretchedPath, type FrameShape } from '@/lib/vector/rectCorners';
 import { growShapeLayer, strokeGrown, type ShapeLayerGrowth } from '@/lib/vector/shapeSourcePlan';
@@ -195,16 +195,27 @@ function applySharpScale(layerId: string, size: Size, position: Point | null, la
   return redrawScaledShape(layer, sized, label, position) ? 'applied' : 'fallback';
 }
 
-/** The W, H and Scale fields: words and shapes sized evenly are drawn again and stay sharp, as they do when a corner is dragged. */
+/** W, H and Scale in the Adjust panel, X and Y stay: words and shapes sized evenly are drawn again and stay sharp, as they do when a corner is dragged. */
 export function sizeLayer(layerId: string, size: Size): void {
   if (applySharpScale(layerId, size, null, 'Resize layer') !== 'fallback') return;
   useEditorStore.getState().setLayerSize(layerId, size);
 }
 
+/** W, H and Scale in the Free Transform row: the middle of the layer stays where it is, turned or bent too. */
+export function sizeLayerAroundMiddle(layerId: string, size: Size): void {
+  const layer = findLayerById(useEditorStore.getState().document?.layers, layerId);
+  if (!layer || !(size.w >= 1 && size.h >= 1)) return;
+  const current = layerContentSize(layer);
+  if (Math.abs(current.w - size.w) < 1e-6 && Math.abs(current.h - size.h) < 1e-6) return;
+  const sized = layerContentSizedTo(layer, size);
+  const position = layerContentPosition(sized), from = frameCenter(layerContentCorners(layer)), to = frameCenter(layerContentCorners(sized));
+  placeLayer(layerId, { x: position.x + from.x - to.x, y: position.y + from.y - to.y }, size, 'Resize layer');
+}
+
 /** Places a layer at `(x, y)` and optionally scales it to `size` in one History step, using the same sharp-scale path as `sizeLayer`. */
-export function placeLayer(layerId: string, position: Point, size?: Size): void {
-  if (size && applySharpScale(layerId, size, position, 'Place layer') !== 'fallback') return;
-  useEditorStore.getState().setLayerPlacement(layerId, position, size);
+export function placeLayer(layerId: string, position: Point, size?: Size, label = 'Place layer'): void {
+  if (size && applySharpScale(layerId, size, position, label) !== 'fallback') return;
+  useEditorStore.getState().setLayerPlacement(layerId, position, size, label);
 }
 
 /** Words set again are measured in whole pixels, which can move their edge by one: X and Y stay as the fields show them. */

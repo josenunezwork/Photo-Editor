@@ -5,6 +5,7 @@
  * Every row is keyed under its project, and read and checked on its own: a row this build cannot read is skipped and
  * left where it is. Nothing here is synced, archived or sent.
  */
+import { storedRows } from '@/lib/platform/storedList';
 import { createIndexedDbEnvelope, idbRequestResult, type IndexedDbEnvelope } from '@/lib/platform/indexedDb';
 import { MAX_PROJECT_DESTINATIONS, isStoredId, isStoredTimestamp, parseDestination, type DestinationProjectKey, type ProjectDestination } from './destination';
 import { parseDeliveryChoiceRow, parseDeliveryRow, type DeliveryChoiceRow, type DeliveryRow } from './deliveryState';
@@ -33,8 +34,11 @@ export interface ProjectDeliveries {
 
 export interface DeliveryStore {
   readonly read: (project: DestinationProjectKey) => Promise<ProjectDeliveries>;
-  /** Adds or replaces one destination. False when the project already has as many as it may hold. */
-  readonly saveDestination: (destination: ProjectDestination) => Promise<boolean>;
+  /**
+   * Adds or changes one destination. False when the project already has as many as it may hold. `from` is the destination
+   * as the person was shown it: what they left as it was keeps the value stored now, which another window may have changed.
+   */
+  readonly saveDestination: (destination: ProjectDestination, from?: ProjectDestination) => Promise<boolean>;
   /** Removes one destination with its ledger rows and choices. */
   readonly removeDestination: (project: DestinationProjectKey, destinationId: string) => Promise<void>;
   /** Writes ledger rows; a row for a destination that is gone, or older than the one kept, is not written. */
@@ -123,7 +127,7 @@ export function createDeliveryStore(factory?: IDBFactory): DeliveryStore {
         choices: byDestination(choices!, parseDeliveryChoiceRow),
       };
     }),
-    async saveDestination(destination) {
+    async saveDestination(destination, from) {
       const row = parseDestination(destination);
       if (!row) throw new Error(FAILED);
       const saved = await database.transact(DESTINATIONS, 'readwrite', async tx => {
@@ -133,7 +137,12 @@ export function createDeliveryStore(factory?: IDBFactory): DeliveryStore {
         if (!known && keys.length >= MAX_PROJECT_DESTINATIONS) return false;
         // What a later build added to this row is not this build's to drop.
         const kept = known ? await ask<unknown>(store.get([...projectParts(row), row.id])) as Partial<ProjectDestination> : null;
-        await ask(store.put({ ...kept, ...row, recipe: { ...kept?.recipe, ...row.recipe } }));
+        const stored = kept && from ? parseDestination(kept) : null;
+        const changed = <T extends object>(mine: T, shown: T, now: T): T =>
+          Object.fromEntries(Object.entries(mine).map(([field, value]) => [field, value === shown[field as keyof T] ? now[field as keyof T] : value])) as T;
+        const merged = stored && from
+          ? { ...row, name: row.name === from.name ? stored.name : row.name, recipe: changed(row.recipe, from.recipe, stored.recipe) } : row;
+        await ask(store.put({ ...kept, ...merged, recipe: { ...kept?.recipe, ...merged.recipe } }));
         return true;
       });
       if (saved) announce(row.projectId);
@@ -210,25 +219,16 @@ export function projectDeliveryStore(): DeliveryStore {
 const isKey = (value: unknown): value is DestinationProjectKey => typeof value === 'object' && value !== null
   && isStoredId((value as DestinationProjectKey).projectId) && isStoredTimestamp((value as DestinationProjectKey).projectCreatedAt);
 
-function pendingRemovals(): DestinationProjectKey[] {
-  try {
-    const parsed: unknown = JSON.parse(globalThis.localStorage.getItem(PENDING_DELIVERY_REMOVALS_KEY) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter(isKey) : [];
-  } catch { return []; }
-}
-
-function writePendingRemovals(list: readonly DestinationProjectKey[]): void {
-  try {
-    if (list.length === 0) globalThis.localStorage.removeItem(PENDING_DELIVERY_REMOVALS_KEY);
-    else globalThis.localStorage.setItem(PENDING_DELIVERY_REMOVALS_KEY, JSON.stringify(list.slice(-MAX_PENDING_REMOVALS)));
-  } catch { /* Storage refused too: the rows hold no pictures or names of files, and stay until the workspace is erased. */ }
-}
+/** Refused too: the rows hold no pictures or names of files, and stay until the workspace is erased. */
+const pendingRemovals = storedRows<DestinationProjectKey>({
+  key: PENDING_DELIVERY_REMOVALS_KEY, row: value => isKey(value) ? value : null, tidy: rows => rows.slice(-MAX_PENDING_REMOVALS),
+});
 
 export async function drainPendingDeliveryRemovals(store: DeliveryStore): Promise<void> {
-  for (const project of pendingRemovals()) {
+  for (const project of pendingRemovals.read()) {
     try {
       await store.removeProject(project);
-      writePendingRemovals(pendingRemovals().filter(entry => entry.projectId !== project.projectId || entry.projectCreatedAt !== project.projectCreatedAt));
+      pendingRemovals.change(rows => rows.filter(entry => entry.projectId !== project.projectId || entry.projectCreatedAt !== project.projectCreatedAt));
     } catch { /* Left in the list for the next visit. */ }
   }
 }
@@ -236,5 +236,5 @@ export async function drainPendingDeliveryRemovals(store: DeliveryStore): Promis
 /** For a project deleted for good. Never throws: a failed removal is kept in a list and tried again later. */
 export async function removeProjectDeliveries(project: DestinationProjectKey, store: DeliveryStore = projectDeliveryStore()): Promise<void> {
   try { await store.removeProject(project); }
-  catch { writePendingRemovals([...pendingRemovals(), { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt }]); }
+  catch { pendingRemovals.change(rows => [...rows, { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt }]); }
 }

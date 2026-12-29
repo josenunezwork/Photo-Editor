@@ -4,10 +4,7 @@ import {
   batchExportBaseName,
   planProjectExport,
   planUniqueExportNames,
-  projectExportTone,
   runControlledProjectExport,
-  summarizeProjectExport,
-  type BatchExportSummary,
   type ProjectExportDeps,
   type ProjectExportWriter,
 } from './batchExport';
@@ -185,62 +182,6 @@ describe('planProjectExport', () => {
 
   it('returns an empty plan for no documents', () => {
     expect(planProjectExport([])).toEqual([]);
-  });
-});
-
-describe('summarizeProjectExport', () => {
-  const summary = (over: Partial<BatchExportSummary>): BatchExportSummary => ({
-    total: 0,
-    succeeded: 0,
-    failed: [],
-    ...over,
-  });
-
-  it('reports an empty project', () => {
-    expect(summarizeProjectExport(summary({}))).toBe('This project has no documents to export.');
-  });
-
-  it('reports a full success (singular and plural)', () => {
-    expect(summarizeProjectExport(summary({ total: 1, succeeded: 1 }))).toBe('Exported 1 document.');
-    expect(summarizeProjectExport(summary({ total: 3, succeeded: 3 }))).toBe('Exported all 3 documents.');
-  });
-
-  it('reports a total failure (singular and plural)', () => {
-    expect(
-      summarizeProjectExport(summary({ total: 1, failed: [{ id: 'a', title: 'x', reason: 'boom' }] })),
-    ).toBe('Could not export the document. ' + batchExportFirstFailureDetail('x', 'boom'));
-    expect(
-      summarizeProjectExport(
-        summary({
-          total: 2,
-          failed: [
-            { id: 'a', title: 'x', reason: 'boom' },
-            { id: 'b', title: 'y', reason: 'boom' },
-          ],
-        }),
-      ),
-    ).toBe('Could not export any of the 2 documents. ' + batchExportFirstFailureDetail('x', 'boom'));
-  });
-
-  it('reports a partial success', () => {
-    expect(
-      summarizeProjectExport(
-        summary({ total: 3, succeeded: 2, failed: [{ id: 'c', title: 'z', reason: 'boom' }] }),
-      ),
-    ).toBe('Exported 2 of 3 documents. 1 could not be exported. ' + batchExportFirstFailureDetail('z', 'boom'));
-  });
-});
-
-describe('projectExportTone', () => {
-  it('maps outcomes to tones', () => {
-    expect(projectExportTone({ total: 0, succeeded: 0, failed: [] })).toBe('info');
-    expect(projectExportTone({ total: 2, succeeded: 2, failed: [] })).toBe('success');
-    expect(
-      projectExportTone({ total: 2, succeeded: 0, failed: [{ id: 'a', title: 'x', reason: 'e' }] }),
-    ).toBe('error');
-    expect(
-      projectExportTone({ total: 2, succeeded: 1, failed: [{ id: 'a', title: 'x', reason: 'e' }] }),
-    ).toBe('info');
   });
 });
 

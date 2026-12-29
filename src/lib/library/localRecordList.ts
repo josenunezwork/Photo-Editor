@@ -4,9 +4,11 @@
  * is the envelope `{ version: 1, [field]: records }`. Reading drops the whole
  * list on any envelope mismatch and each record that `parse` refuses, keeps the
  * first record per `identity`, and caches the decoded list per raw string.
- * Writing never throws: a missing or refusing storage returns false, and so does a list a newer version of the app
- * stored, which reads as empty here and is never overwritten.
+ * Writing never throws and keeps the rows `parse` refuses: a missing or refusing storage returns false, and so does a
+ * value in a form of its own (a newer version's), which reads as empty here and is never overwritten.
  */
+
+import { storeText, tellNotStored } from '@/lib/platform/storedList';
 
 const ENVELOPE_VERSION = 1;
 const WRITE_SHRINK_RETRIES = 3;
@@ -21,8 +23,8 @@ export interface LocalRecordListOptions<T extends { readonly at: number }> {
   /** Records sharing an identity are duplicates; the first one stored wins. */
   readonly identity: (record: T) => string;
   /**
-   * For a list the person made, rather than a log: a write keeps the rows `parse` refuses, never replaces a list from
-   * another version, and on a full quota fails with the old value in place instead of dropping the oldest half.
+   * For a list the person made, rather than a log: on a full quota a write fails with the old value in place instead
+   * of dropping the oldest half.
    */
   readonly keepAll?: boolean;
 }
@@ -58,17 +60,6 @@ export function localStorageOrNull(): Storage | null {
   }
 }
 
-/** True for an envelope a newer version of the app wrote: this one cannot read it and must not replace it. */
-function isNewerEnvelope(raw: string | null): boolean {
-  if (!raw) return false;
-  try {
-    const envelope = JSON.parse(raw) as { version?: unknown } | null;
-    return typeof envelope?.version === 'number' && envelope.version > ENVELOPE_VERSION;
-  } catch {
-    return false;
-  }
-}
-
 export function createLocalRecordList<T extends { readonly at: number }>(options: LocalRecordListOptions<T>): LocalRecordList<T> {
   const { key, field, limit, parse, identity, keepAll = false } = options;
   const empty: readonly T[] = Object.freeze([]);
@@ -96,13 +87,13 @@ export function createLocalRecordList<T extends { readonly at: number }>(options
     }
   };
 
-  /** The envelope to write back into and the rows this version cannot read; null when the value is another version's. */
+  /** The envelope to write back into and the rows this version cannot read; null when the value has a form of its own. */
   const unread = (raw: string | null): { readonly envelope: object; readonly rows: readonly unknown[] } | null => {
-    let stored: unknown;
-    try { stored = JSON.parse(raw ?? 'null'); } catch { stored = null; }
-    if (typeof stored !== 'object' || stored === null) return { envelope: {}, rows: [] };
+    let stored: unknown = null;
+    try { stored = JSON.parse(raw || 'null'); } catch { /* Damaged: written anew. */ }
+    if (stored === null) return { envelope: {}, rows: [] };
     const { version, [field]: rows } = stored as Record<string, unknown>;
-    return version === ENVELOPE_VERSION && Array.isArray(rows) ? { envelope: stored, rows: rows.filter(row => parse(row) === null) } : null;
+    return version === ENVELOPE_VERSION && Array.isArray(rows) ? { envelope: stored as object, rows: rows.filter(row => parse(row) === null) } : null;
   };
 
   return {
@@ -116,22 +107,15 @@ export function createLocalRecordList<T extends { readonly at: number }>(options
     write(records) {
       const target = localStorageOrNull();
       if (!target) return false;
-      try { if (isNewerEnvelope(target.getItem(key))) return false; }
-      catch { return false; }
       let kept = records;
-      let rest: ReturnType<typeof unread> = { envelope: {}, rows: [] };
-      if (keepAll) {
-        try { rest = unread(target.getItem(key)); } catch { return false; }
-        if (!rest) return false;
-      }
+      let rest: ReturnType<typeof unread>;
+      try { rest = unread(target.getItem(key)); } catch { return false; }
+      if (!rest) { if (!keepAll) tellNotStored('newer'); return false; }
       for (let attempt = 0; ; attempt += 1) {
-        try {
-          target.setItem(key, JSON.stringify({ ...rest.envelope, version: ENVELOPE_VERSION, [field]: [...kept, ...rest.rows] }));
-          break;
-        } catch {
-          if (keepAll || attempt >= WRITE_SHRINK_RETRIES || kept.length <= 1) return false;
-          kept = kept.slice(0, Math.max(1, Math.floor(kept.length / 2)));
-        }
+        // A list the person made: the caller tells a refusal.
+        if (storeText(key, JSON.stringify({ ...rest.envelope, version: ENVELOPE_VERSION, [field]: [...kept, ...rest.rows] }), keepAll, target)) break;
+        if (keepAll || attempt >= WRITE_SHRINK_RETRIES || kept.length <= 1) return false;
+        kept = kept.slice(0, Math.max(1, Math.floor(kept.length / 2)));
       }
       for (const listener of [...listeners]) listener();
       return true;

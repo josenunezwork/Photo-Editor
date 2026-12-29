@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProgramBoxError, ProgramBoxResults, checkResultHead, packBoxFrame } from '../../../src/lib/automation/generalImage/capability/programBox';
-import { runProgramInBox } from '../../../src/lib/automation/generalImage/capability/programBoxRun';
+import { PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, checkResultHead, packBoxFrame } from '../../../src/lib/automation/programBox/programBox';
+import { runProgramInBox } from '../../../src/lib/automation/programBox/programBoxRun';
 import { createSection } from '../sections/programBox';
 import { ProgramBox, type BoxPageMessage } from './host';
 
@@ -47,11 +47,10 @@ describe('the program box', () => {
   });
 
   it('does not count the time the app needs to read a layer', async () => {
-    const { box, state } = fakePage([packBoxFrame({ say: 'want', layer: 7 }), packBoxFrame({ say: 'done' })]);
+    const { box } = fakePage([packBoxFrame({ say: 'want', layer: 7 }), packBoxFrame({ say: 'done' })]);
     const results = runProgramInBox(box, { folder, program: '', readFile, readLayer: () => new Promise(resolve => { setTimeout(() => resolve(new Uint8Array(8)), 60_000); }) });
     await vi.advanceTimersByTimeAsync(61_000);
     expect(await results).toEqual(nothing);
-    expect(state.kills).toBe(0);
   });
 
   it('counts memory between short steps, too, and says so at the next one', async () => {
@@ -62,15 +61,38 @@ describe('the program box', () => {
     expect(state.kills).toBe(1);
   });
 
-  it('gives the next file a new process when the files before it left much behind', async () => {
-    const { box, state } = fakePage([packBoxFrame({ say: 'done' }), packBoxFrame({ say: 'done' }), packBoxFrame({ say: 'done' })]);
-    const one = async () => { const run = runProgramInBox(box, { folder, program: '', readFile }); await vi.advanceTimersByTimeAsync(10); return run; };
-    await one();
-    await one();
+  it('ends the process with its program, whatever that left working there, and gives none to two programs', async () => {
+    const { box, state } = fakePage([packBoxFrame({ say: 'done' }), packBoxFrame({ say: 'done' })]);
+    for (const kills of [1, 2]) {
+      const run = runProgramInBox(box, { folder, program: '', readFile });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await run).toEqual(nothing);
+      expect(state.kills).toBe(kills);
+    }
+  });
+
+  it('leaves a box alone that works for another program', async () => {
+    const { box, state } = fakePage(['silence']);
+    const first = runProgramInBox(box, { folder, program: '', readFile }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(runProgramInBox(box, { folder, program: '', readFile })).rejects.toMatchObject({ code: 'busy' });
     expect(state.kills).toBe(0);
-    state.resident = () => 2000;
-    expect(await one()).toEqual(nothing);
-    expect(state.kills).toBe(1);
+    box.end();
+    expect(await first).toMatchObject({ code: 'cancelled' });
+  });
+
+  it.each([
+    ['the same file again and again', Array.from({ length: 30 }, () => packBoxFrame({ say: 'want', file: 'a.psd' }))],
+    ['facts', Array.from({ length: 30 }, () => packBoxFrame({ say: 'want', facts: 'a.psd' }))],
+    ['results', Array.from({ length: 30 }, (_, at) => packBoxFrame({ say: 'result', at: 0, length: 0, result: { kind: 'file', name: `${String(at)}.txt` } }))],
+  ])('gives more time for each file it hands over, and none for %s', async (_what, replies) => {
+    const { box } = fakePage([...replies, 'silence']);
+    const run = runProgramInBox(box, { folder, program: '', readFile: () => Promise.resolve({ bytes: new Uint8Array(1) }), readFacts: () => Promise.resolve(null) }).catch((error: unknown) => error);
+    let ended: unknown = null;
+    void run.then((error) => { ended = error; });
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(ended).toMatchObject({ code: 'time' });
+    box.end();
   });
 
   it('ends the box when the person cancels', async () => {
@@ -82,6 +104,17 @@ describe('the program box', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(await run).toMatchObject({ code: 'cancelled' });
     expect(state.kills).toBeGreaterThan(0);
+  });
+
+  it('does not count a night with the lid closed', async () => {
+    const { box, state } = fakePage(['silence']);
+    const answer = box.start(packBoxFrame({ op: 'start' }));
+    await vi.advanceTimersByTimeAsync(500);
+    vi.setSystemTime(Date.now() + 8 * 3_600_000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(state.kills).toBe(0);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await answer).toEqual({ frame: null, failed: 'time' });
   });
 
   it('opens nothing while its switch is off', () => {
@@ -104,11 +137,19 @@ describe('what a program gives back', () => {
     [{ kind: 'script', name: 'a' }, 0],
   ])('refuses %j', (head, bytes) => { expect(() => checkResultHead(head, bytes)).toThrow(ProgramBoxError); });
 
+  it('lets no file change what it is by a new name, whatever the program says of it', () => {
+    const named = (from: string, name: string) => () => new ProgramBoxResults([from]).add({ at: 0, length: 0, result: { kind: 'move', from, name } }, new Uint8Array());
+    for (const [from, name] of [['notes.txt', 'open-me.command'], ['notes.txt', 'page.html'], ['notes.txt', 'notes'], ['README', 'README.command'], ['a.jpg', 'x/a.jpg.scpt']]) expect(named(from!, name!)).toThrow(ProgramBoxError);
+    for (const [from, name] of [['a.JPG', 'x/b.jpg'], ['README', 'LICENSE'], ['a.b.txt', 'c.txt']]) expect(named(from!, name!)).not.toThrow();
+  });
+
   it('refuses pieces that do not follow each other', () => {
-    const results = new ProgramBoxResults([]);
-    results.add({ at: 0, length: 8, result: { kind: 'picture', name: 'a.png', width: 2, height: 1 } }, new Uint8Array(4));
-    expect(() => results.add({ at: 0, length: 8 }, new Uint8Array(4))).toThrow(ProgramBoxError);
+    const length = 4 * 4096 * 2048, picture = { kind: 'picture', name: 'a.png', width: 4096, height: 2048 }, results = new ProgramBoxResults([]);
+    results.add({ at: 0, length, result: picture }, new Uint8Array(PROGRAM_BOX_LIMITS.pieceBytes));
+    expect(() => results.add({ at: 0, length }, new Uint8Array(length - PROGRAM_BOX_LIMITS.pieceBytes))).toThrow(ProgramBoxError);
     expect(() => results.finish()).toThrow(ProgramBoxError);
+    // Each piece costs the app a turn: a program that cuts them small would keep it busy.
+    expect(() => new ProgramBoxResults([]).add({ at: 0, length, result: picture }, new Uint8Array(1))).toThrow(ProgramBoxError);
   });
 
   it('never puts a result where a file that was handed in lies, but lets two files change names', () => {
@@ -117,5 +158,8 @@ describe('what a program gives back', () => {
     expect(() => over.finish()).toThrow(ProgramBoxError);
     for (const [from, name] of [['a.csv', 'b.csv'], ['b.csv', 'a.csv']]) swap.add({ at: 0, length: 0, result: { kind: 'move', from, name } }, new Uint8Array());
     expect(swap.finish()).toHaveLength(2);
+    const within = new ProgramBoxResults(['a.csv', 'b.csv']);
+    within.add({ at: 0, length: 0, result: { kind: 'move', from: 'a.csv', name: 'b.csv/a.csv' } }, new Uint8Array());
+    expect(() => within.finish()).toThrow(ProgramBoxError);
   });
 });

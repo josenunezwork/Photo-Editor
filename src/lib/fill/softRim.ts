@@ -8,7 +8,7 @@
  * interior unselected islands and photo borders untouched.
  */
 import { planeThrough } from './carriedLight';
-import { FILL_HOLE, FILL_KNOWN } from './textureFill';
+import { FILL_HOLE, FILL_KNOWN } from './fillRoles';
 
 const DIRECTIONS = 24;
 const RING = 2;
