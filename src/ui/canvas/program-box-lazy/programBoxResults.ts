@@ -5,10 +5,16 @@ import { encodeInWorker } from '@/lib/export/encoderWorker';
 import { saveToDownloads } from '@/lib/export/saveToDownloads';
 
 export const PROGRAM_BOX_FILES = '.psd,.psb,.png,.jpg,.jpeg,.webp,.csv,.txt';
+export const isPhotoFile = ({ name }: File): boolean => /\.(?:png|jpe?g|webp)$/iu.test(name);
+/** More pictures than `most`: the first three are tried before the rest, with every list beside them. Null when all may run at once. */
+export function firstThree(files: readonly File[], most = 10): readonly File[] | null {
+  const isList = ({ name }: File): boolean => /\.(?:csv|txt)$/iu.test(name), pictures = files.filter(file => !isList(file));
+  return pictures.length > most ? [...pictures.slice(0, 3), ...files.filter(isList)] : null;
+}
 
 /** Photos go in as upright sRGB pixels, all else as its bytes. Null when the file cannot be read. */
 export async function readForProgram(file: File): Promise<ProgramBoxGiven | null> {
-  if (!/\.(?:png|jpe?g|webp)$/iu.test(file.name)) return { bytes: new Uint8Array(await file.arrayBuffer()) };
+  if (!isPhotoFile(file)) return { bytes: new Uint8Array(await file.arrayBuffer()) };
   try {
     const { data, height, width } = await decodeBlobToImageData(file);
     return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
@@ -44,4 +50,15 @@ export function notesOf(results: readonly ProgramBoxResult[]): string[] {
   const files = new Map<string, string[]>();
   for (const one of results) if (one.kind === 'photoshop') for (const note of one.notes) files.set(note, [...files.get(note) ?? [], one.name]);
   return [...files].map(([note, names]) => `${names.length > 1 ? `${names[0]!} and ${String(names.length - 1)} more` : names[0]!}: ${note}`);
+}
+
+/** What happened, from the app's own record and not from the program's words: what it made, and which files it never looked at. */
+export function recordOf(over: readonly File[], looked: ReadonlySet<string>, unread: readonly string[], results: readonly ProgramBoxResult[]): string[] {
+  const some = (names: readonly string[]): string => `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${String(names.length - 3)} more` : ''}`;
+  const made = results.filter(({ kind }) => kind !== 'layer').length, moved = new Set(results.flatMap(one => (one.kind === 'move' ? [one.from] : []))), left = over.map(({ name }) => name).filter(name => !looked.has(name) && !moved.has(name));
+  return [
+    ...(over.length > 0 && made > 0 ? [`${made === 1 ? 'One new file' : `${String(made)} new files`}. The files you chose are as they were.`] : []),
+    ...(over.length > 0 && looked.size > 0 && left.length > 0 ? [`Not looked at: ${some(left)}.`] : []),
+    ...(unread.length > 0 ? [`Could not be read: ${some(unread)}.`] : []),
+  ];
 }

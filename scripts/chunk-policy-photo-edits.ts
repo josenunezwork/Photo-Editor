@@ -95,14 +95,21 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
   ],
-  // Layer ▸ Run a Program…: only in the Mac app, and off unless it was started with `--program-box`.
+  // Layer ▸ Run a Program… and Ask's door to it: only in the Mac app, and off unless it was started with `--program-box`.
   'menu-rare-program-box': [
     'src/lib/automation/generalImage/capability/programBox.ts',
     'src/lib/automation/generalImage/capability/programBoxRun.ts',
+    'src/lib/automation/program/programTask.ts',
+    'src/lib/automation/program/writeProgram.ts',
+    'src/ui/automation/agentRun/creative/partner/AskProgramDoor.tsx',
     'src/ui/canvas/program-box-lazy/ProgramBoxWindow.tsx',
+    'src/ui/canvas/program-box-lazy/ResultPictures.tsx',
+    'src/ui/canvas/program-box-lazy/WishCard.tsx',
     'src/ui/canvas/program-box-lazy/programBoxCopy.ts',
     'src/ui/canvas/program-box-lazy/programBoxDraft.ts',
     'src/ui/canvas/program-box-lazy/programBoxResults.ts',
+    'src/ui/canvas/program-box-lazy/programButtons.ts',
+    'src/ui/canvas/program-box-lazy/programGlance.ts',
   ],
   'menu-rare-line-up-photos': [
     'src/lib/layer/lineUpDocumentPlan.ts',

@@ -1,6 +1,7 @@
 /** The names a program finds, besides those of files and layers (kit.ts). `PAGE.md` is all a writer is told of them. */
 import { Doc } from './kit';
 import { findName, giveResult, quoted, type KitFolder } from './folder';
+import { widen } from './ground';
 import { areas, blankPicture, change, checkedPicture, cut, fill, inRange, measure, readColor, resize, turn, type Picture } from './pictures';
 import * as records from './records';
 import { splitPsd } from './container';
@@ -137,7 +138,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     names: {
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn,
+      newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn, widen,
     },
   };
 }

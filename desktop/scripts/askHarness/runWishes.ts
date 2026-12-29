@@ -24,12 +24,13 @@ import { parseArgs, promisify } from 'node:util';
 
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
 import { runProgramInBox } from '@/lib/automation/generalImage/capability/programBoxRun';
+import { happenedIn, PROGRAMS_FOR_A_WISH as PROGRAMS, promptFor, type EarlierTry } from '@/lib/automation/program/programTask';
 
 import { openBox } from './boxPort';
 import { filesIn, glanceAt, isFolder, leaveFolder, readGiven } from './wishFolder';
-import { askWriter, promptFor, type EarlierTry } from './writer';
+import { askWriter } from './writer';
 
-const TREE = resolve(dirname(fileURLToPath(import.meta.url)), '../../..'), KIT = join(TREE, 'desktop/src/codeBox/kit'), PROGRAMS = 3;
+const TREE = resolve(dirname(fileURLToPath(import.meta.url)), '../../..'), KIT = join(TREE, 'desktop/src/codeBox/kit');
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: {
   wishes: { type: 'string' }, writer: { type: 'string' }, out: { type: 'string' }, draw: { type: 'string' }, lot: { type: 'string', default: 'lot' }, 'at-once': { type: 'string', default: '1' }, 'writer-seconds': { type: 'string', default: '300' },
 } });
@@ -54,14 +55,6 @@ interface Row {
   trouble: string | null; tokensIn: number; tokensOut: number; isEstimate: boolean; writerMs: number; boxMs: number;
 }
 
-/** What a failure or a look says to the writer: the kit's own sentence and what the program printed. Who may read it: docs/adr/draft-askharness.md. */
-function happenedIn(error: ProgramBoxError | null, printed: string): string {
-  const seen = printed ? ` It printed:\n${printed}` : ' It printed nothing.';
-  if (!error) return `It ended without \`answer\`.${seen}`;
-  const why = { time: 'It took too long and was stopped.', memory: 'It took too much memory and was stopped.', result: `Its result was refused: ${error.detail}.`, input: 'A file is too large for the box.' }[error.code as 'time'] ?? error.detail;
-  return `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${why}${seen}`;
-}
-
 const { port, close } = await openBox();
 let boxIsFree: Promise<unknown> = Promise.resolve();
 /** One box: programs of wishes that run side by side wait for each other. */
@@ -74,7 +67,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
   while (!outcome?.answer && row.tries < PROGRAMS) {
     row.tries += 1;
     try {
-      const written = await askWriter(writer, join(desk, number.toString(), `try-${row.tries.toString()}`), promptFor(page, wish, glance, earlier, PROGRAMS - row.tries + 1), glance, Number(args['writer-seconds']));
+      const written = await askWriter(writer, join(desk, number.toString(), `try-${row.tries.toString()}`), promptFor(page, { ...wish, about: glance.words, hasPicture: glance.picture !== null }, earlier, PROGRAMS - row.tries + 1), glance, Number(args['writer-seconds']));
       row.tokensIn += written.tokensIn; row.tokensOut += written.tokensOut; row.writerMs += written.ms; row.isEstimate ||= written.isEstimate;
       const { failed, ran } = await inBox(async () => {
         const from = Date.now();

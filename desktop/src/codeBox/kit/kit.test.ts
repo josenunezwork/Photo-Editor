@@ -4,6 +4,7 @@ import { readPsd, writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd, type LayerRecord } from './container';
 import type { KitFolder } from './folder';
+import { widen } from './ground';
 import type { Doc } from './kit';
 import { areas, change, fill, measure, turn, type Picture } from './pictures';
 
@@ -93,6 +94,18 @@ it('gives only the new layers of the open picture back', async () => {
 
 it('says so when a program does not wait for a file', () => {
   expect(() => (kit.openFile('a.psd') as unknown as Doc).layers).toThrow('await openFile');
+});
+
+it('goes on with even ground past the edges, and refuses an edge that a thing reaches', () => {
+  // Light that falls off to the right, with grain, and a dark thing in the middle.
+  const ground = change(fill(200, 120, '#ffffff'), (_r, _g, _b, a, x, y) => { const light = 230 - x / 5 + (x * 7 + y * 13) % 5; return [light, light, light - 6, a]; });
+  const photo = change(ground, (r, g, b, a, x, y) => (x > 80 && x < 120 && y > 40 && y < 80 ? [20, 20, 20, a] : [r, g, b, a]));
+  const wide = widen(photo, { left: 60, bottom: 40 }), at = (x: number, y: number): number => wide.data[((y - wide.top) * wide.width + x - wide.left) * 4]!;
+  expect([wide.width, wide.height, wide.left, wide.top]).toEqual([260, 160, -60, 0]);
+  expect([at(100, 60), at(5, 5), at(199, 119)]).toEqual([20, photo.data[(5 * 200 + 5) * 4], photo.data[(119 * 200 + 199) * 4]]);
+  for (const [x, y] of [[-1, 60], [-60, 10], [-30, 150]] as const) expect(Math.abs(at(x, y) - 231)).toBeLessThan(6);
+  for (const x of [10, 190]) expect(Math.abs(at(x, 155) - (232 - x / 5))).toBeLessThan(10);
+  expect(() => widen(change(photo, (r, g, b, a, x, y) => (y > 90 && x > 90 && x < 130 ? [20, 20, 20, a] : [r, g, b, a])), { bottom: 40 })).toThrow('Something reaches the bottom edge');
 });
 
 it('turns clockwise, and finds separate patches with their places', () => {

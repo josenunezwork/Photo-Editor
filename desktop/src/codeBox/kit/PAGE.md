@@ -32,6 +32,7 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 **Pictures** are `{width, height, left, top, data}`, RGBA bytes. These give new ones:
 `fill(width, height, color)` · `words(text, {size, color, font, bold})` size in pixels · `turn(picture, 90 | 180 | 270)` clockwise
 `cut(picture, {left, top, right, bottom})`; without a box: trims clear edges · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
+`widen(picture, {left, top, right, bottom})` that many pixels more, with even ground, its light and grain going on; refused where a thing reaches that edge
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `measure(picture)` → `{box, filled, color, brightness}`: painted box or null, painted share 0–1, average color, 0 black–1 white
 `areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: `{left, top, right, bottom, width, height, pixels, color}`
