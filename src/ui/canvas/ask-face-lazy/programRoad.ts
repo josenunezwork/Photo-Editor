@@ -110,7 +110,6 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     // In the click itself: the consent is for these words, this writer and this photo.
     const consent = isWish ? consentToWrite(writer, document?.id ?? 'files') : null, says = programLive(send, { who: isWish ? writerName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
     live = says;
-    before?.draft?.show(false);
     const run = async (text: string): Promise<ProgramBoxOutcome> => {
       if (!over && useEditorStore.getState().document !== document) throw new WriterError('changed');
       try { const ran = await runOver(port, text, over, document, signal, looked, unread, says); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
