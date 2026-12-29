@@ -498,3 +498,13 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2180 | [A linked file must be the one its photo was added from](2180-a-linked-file-must-be-the-one-its-photo-was-added-from.md) |
 | 2181 | [A project photo's picture is what its stored layers show, and Keep checks against that](2181-a-project-photo-s-picture-is-what-its-stored-layers-show-and.md) |
 | 2182 | [One Watch Folder record per project](2182-one-watch-folder-record-per-project.md) |
+| 2183 | [What a crash takes back from localStorage is made again from a diary](2183-what-a-crash-takes-back-from-localstorage-is-made-again-from.md) |
+| 2184 | [One place writes localStorage](2184-one-place-writes-localstorage.md) |
+| 2185 | ["Changed" is counted against the folder that was picked](2185-changed-is-counted-against-the-folder-that-was-picked.md) |
+| 2186 | [A wish over ten photos is tried on three first, and a name that fits two things is asked about](2186-a-wish-over-ten-photos-is-tried-on-three-first-and-a-name.md) |
+| 2187 | [Draft ADR: The start page stands beside the canvas, and the canvas loads after the first picture](2187-draft-adr-the-start-page-stands-beside-the-canvas-and-the.md) |
+| 2188 | [Draft ADR (undonekeep): Undo of a Keep brings the ready result back](2188-draft-adr-undonekeep-undo-of-a-keep-brings-the-ready-result.md) |
+| 2189 | [The safety copies folder carries everything of a person's work, and unsaved edits too](2189-the-safety-copies-folder-carries-everything-of-a-person-s.md) |
+| 2190 | [Draft ADR — Destinations width sizing and persisted over-cap status](2190-draft-adr-destinations-width-sizing-and-persisted-over-cap.md) |
+| 2191 | [Draft ADR (xnsets) — Finished photo sets give back journal room, full journals roll over, and damaged files stay untouched until the person sets them aside](2191-draft-adr-xnsets-finished-photo-sets-give-back-journal-room.md) |
+| 2192 | [Draft ADR: Restoring a version keeps the photo's current name and Keep-forever pin](2192-draft-adr-restoring-a-version-keeps-the-photo-s-current-name.md) |

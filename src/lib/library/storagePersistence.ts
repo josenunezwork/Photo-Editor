@@ -1,7 +1,8 @@
 /**
- * Asking the browser to keep this origin's storage. Imports nothing: the library store loads it at
+ * Asking the browser to keep this origin's storage. Imports the shared writer alone: the library store loads it at
  * start, and reaching `storageUsage` from there makes the built chunks wait on each other and the page stay blank.
  */
+import { storeText } from '@/lib/platform/storedList';
 
 /**
  * Whether this origin's storage is persistent (`navigator.storage.persisted()`),
@@ -59,12 +60,7 @@ function browserPromptsForPersistence(): boolean {
 }
 
 function rememberPersistencePrompt(): boolean {
-  try {
-    localStorage.setItem(PERSISTENCE_PROMPTED_KEY, '1');
-    return true;
-  } catch {
-    return false;
-  }
+  return storeText(PERSISTENCE_PROMPTED_KEY, '1', true);
 }
 
 function persistencePromptSpent(): boolean {

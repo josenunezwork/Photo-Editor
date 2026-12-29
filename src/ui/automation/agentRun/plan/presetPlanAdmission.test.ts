@@ -9,12 +9,8 @@ import {
   pinAgentPresetPlanEvaluationV1,
   type AgentPresetPlanRefusalCodeV1,
 } from './presetPlanAdmission';
-import {
-  deriveProposalStrengthVariants,
-  fingerprintProposalStrengthSourceV2,
-} from '@/automationRuntime/proposalPreviewCoordinator';
-import type { ProposalPreviewableRequestV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
 import { mintAgentProposalStrengthReleaseV1 } from '@/lib/automation/agent/trust/agentProposalStrengthRelease';
+import { statedProposalFingerprint } from '@/lib/automation/agent/trust/agentProposalStrengthRelease.testFixtures';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import {
@@ -539,23 +535,14 @@ describe('preset plan admission — a released strength supersedes the shipped v
     }) as AgentRunPlanStateV1;
   }
 
-  /** The 170% variant of the warm preset, derived exactly as the rail does. */
+  /** The warm preset at 170% of its strength. */
   async function releasedWarmAct() {
     const preset = AGENT_PLAN_PRESETS_V1['warm-subtle'];
     const admission = admitAgentPresetPlanStepV1(wireStep(preset), GOAL);
     if (!admission.ok) throw new Error('expected an admitted preset');
     const resolution = admission.resolution;
-    const request: ProposalPreviewableRequestV1 = {
-      family: 'add-adjustment',
-      documentBinding: { documentId: RELEASE_DOCUMENT_ID, revision: 2 },
-      layerBinding: null,
-      proposal: resolution.act.args,
-    };
-    const derivation = await deriveProposalStrengthVariants(request, { strengthsPermille: [1_700] });
-    if (derivation.code !== 'derived') throw new Error(`expected derived, got ${derivation.code}`);
-    const variant = derivation.variants[0]!;
-    const sourceFingerprint = await fingerprintProposalStrengthSourceV2(request);
-    if (sourceFingerprint === null) throw new Error('expected a source fingerprint');
+    const releasedArgs = { ...resolution.act.args, params: { temperature: 0.306, tint: 0.068 } };
+    const sourceFingerprint = await statedProposalFingerprint('add-adjustment', resolution.act.args);
     const plan = proposedPlanFor(preset);
     const document = releaseDocument();
     const minted = await mintAgentProposalStrengthReleaseV1({
@@ -570,14 +557,14 @@ describe('preset plan admission — a released strength supersedes the shipped v
       documentGeneration: 1,
       sourceProposal: resolution.act.args,
       sourceProposalFingerprint: sourceFingerprint,
-      releasedProposal: variant.proposal,
-      releasedProposalFingerprint: variant.fingerprint,
+      releasedProposal: releasedArgs,
+      releasedProposalFingerprint: await statedProposalFingerprint('add-adjustment', releasedArgs),
       strengthPermille: 1_700,
       displayedFrameProof: Object.freeze({ lease: 'frame' }),
       displayedFrameLive: true,
     });
     if (!minted.ok) throw new Error(`expected a token, got ${minted.code}`);
-    return { resolution, release: minted.release, args: variant.proposal, plan };
+    return { resolution, release: minted.release, args: releasedArgs, plan };
   }
 
   it('replaces the act values and the displayed rows, and nothing else', async () => {

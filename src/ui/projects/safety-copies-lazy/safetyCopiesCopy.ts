@@ -11,7 +11,21 @@ export const SAFETY_COPIES_COPY = {
   open: 'Safety copies',
   intro: 'Projects live in this browser, and clearing its data deletes them. Pick a folder once, and every changed project is copied there by itself while the app is open.',
   where: 'A folder on another drive is safest. If a service such as iCloud syncs the folder, the copies go there too.',
-  holds: 'Copies hold photos with their layers, original files, names, ratings and notes. They do not hold earlier versions or conversations with Ask. Anyone who can open the folder can open them.',
+  holds: 'Copies hold photos with their layers, original files, names, ratings and notes. Beside the projects lie your looks, styles, recipes, presets, colors, brush tips, brand kits with logos, pins, export settings, and edits you have not saved yet. Anyone who can open the folder can open them.',
+  ownTitle: 'Also in the folder',
+  staysTitle: 'What stays on this computer',
+  staysThere: 'What stays on the other computer',
+  staysVersions: 'Earlier versions of photos and conversations with Ask are not copied.',
+  same: (count: number) => `${countNoun(count, 'project')} in this folder ${count === 1 ? 'is' : 'are'} here already, just as copied.`,
+  earlier: (count: number) => countNoun(count, 'earlier copy', 'earlier copies'),
+  own: 'Your own things',
+  ownNone: 'Nothing else yet',
+  ownUnread: 'One file with looks, styles and presets in this folder cannot be read.',
+  ownCame: 'Also brought back',
+  ownUpdated: 'Also brought up to date',
+  ownSame: 'Your looks, styles, presets and kits are all here already.',
+  ownOnly: 'Your own things were looked through.',
+  ownStayed: 'Not brought back',
   stays: 'A deleted project’s copy stays in the folder.',
   folder: 'Folder',
   copyNow: 'Copy Now',
@@ -45,7 +59,10 @@ export const SAFETY_COPIES_COPY = {
   unnamed: 'A project whose name cannot be read',
   photoGone: 'Its copy is missing from the folder.',
   otherFolder: 'Choose Another Folder…',
-  beside: 'They are added beside the projects that are here. Nothing here is replaced.',
+  newTitle: 'New here',
+  updatesTitle: 'Will change here',
+  beside: 'New projects are added beside the ones that are here.',
+  updates: 'A project that is brought up to date keeps its film, pin, versions and exports. A changed photo keeps the one before it, and no photo is taken out.',
   bringButton: (count: number) => count === 0 ? 'Bring Back' : `Bring Back ${countNoun(count, 'Project')}`,
   progressLabel: 'Bringing projects back',
   progress: (name: string, project: number, projects: number, done: number, total: number) =>
@@ -53,6 +70,11 @@ export const SAFETY_COPIES_COPY = {
   broughtBack: (projects: number, photos: number) => `${countNoun(projects, 'project')} brought back, with ${countNoun(photos, 'photo')}.`,
   noneBroughtBack: 'No project could be brought back.',
   notAll: 'Not everything came back',
+  broughtBeside: 'The one here is open, has changed or could not take the changes, so both versions stay.',
+  unchanged: 'Not every photo could be read, so the project here stays as it was.',
+  updated: (names: readonly string[]) => `Brought up to date here: ${names.join(', ')}.`,
+  onlyHere: 'is no longer in the later version. It stays here.',
+  wentOn: (names: readonly string[]) => `Went on where it stopped: ${names.join(', ')}.`,
   projectFailed: 'This project could not be added.',
   keepHere: (folder: string) => `Keep copying changes into ${folder}?`,
   keepHereButton: 'Keep Copying',
@@ -60,7 +82,7 @@ export const SAFETY_COPIES_COPY = {
 
 To bring them back, open ${APP_SHORT_NAME}, go to Projects, choose Storage, then Safety Copies, then Bring Back Projects, and pick this folder.
 
-Projects holds one file for each project and computer. Photos holds the photos. Please do not rename or move single files, and keep safety-copies.json: it marks this folder.
+Projects holds one file for each project and computer. Photos holds the photos. Own Things holds looks, styles, presets, brand kits and unsaved edits. Please do not rename or move single files, and keep safety-copies.json: it marks this folder.
 `,
 } as const;
 
@@ -101,6 +123,8 @@ export const uncopiedText = ({ project, title, why, copy }: UncopiedHere): strin
 /** What is said behind a copy's name, or null when it is whole and not here. */
 export function foundCopyNote(found: FoundCopy): string | null {
   if (found.copy === null) return { damaged: 'Damaged, cannot be brought back', newer: `Needs a newer version of ${APP_SHORT_NAME}`, unread: 'Cannot be read right now' }[found.state];
-  const place = { away: null, here: 'Already here', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
-  return [found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, place].filter(Boolean).join(' · ') || null;
+  const place = { away: null, here: null, half: 'Goes on where it stopped, in', newer: 'Newer than here', older: 'The one here is newer', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
+  const { name } = found.copy.manifest.project;
+  const here = found.updates && found.updates.name !== name ? `Changes ${found.updates.name} here` : null;
+  return [here, found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, found.difference ? `${place ?? ''}${found.state === 'half' ? ' ' : ': '}${found.difference}` : place].filter(Boolean).join(' · ') || null;
 }

@@ -109,6 +109,9 @@ void bootPlatformHost(mount);
 // never emitted; `privacy:inspect:dist` fails a dist that still names `__gimpshopDriver`.
 if (import.meta.env.DEV || import.meta.env.VITE_GIMPSHOP_DRIVER === 'true') void import('./driver/installDriver').then((m) => m.installDriver());
 
+// Without it the app keeps working; a killed browser then loses what was saved in its last seconds.
+void import('./lib/platform/storageDiary').then(m => m.keepStorageDiary()).catch(() => undefined);
+
 scheduleSafetyCopies(async () => (await import('./ui/projects/safety-copies-lazy/safetyCopiesStore')).loadSafetyCopies());
 
 // Register the service worker in production builds only, so the dev server is

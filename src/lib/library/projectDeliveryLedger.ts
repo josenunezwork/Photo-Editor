@@ -5,16 +5,18 @@
  * and holds only what those cannot: per photo, a short hash of the photo's
  * head identity at export time.
  *
- * The witness hashes non-sensitive head fields only (source kind, tile id,
- * add time and revision, replacement epoch, version count, dimensions). The
- * store never holds pixels, titles, file or folder names, paths, handles or
- * error text. It is strictly local (kept rule 2): nothing here is synced,
- * archived or reported. A record with any field outside the schema is dropped
+ * The witness hashes non-sensitive head fields (source kind, tile id, add time
+ * and revision, replacement epoch, version count, dimensions), and for the
+ * ledger also the photo's title and product number, so that a rename marks it
+ * changed since the last export. The store holds only the short hash — never pixels, titles,
+ * SKUs, file or folder names, paths, handles or error text. It is strictly local
+ * (kept rule 2): nothing here is synced, archived or reported. A record with any field outside the schema is dropped
  * rather than repaired. Every project has a row of its own (`projectRows.ts`):
  * no limit on projects or photos drops a mark, and it goes with its project.
  */
 import type { ControlledProjectExportResult } from './batchExport';
 import { isStoredTime } from './localRecordList';
+import { storedText, storeText } from '@/lib/platform/storedList';
 import { photoReplacementEpoch } from './projectPhotoHead';
 import { createProjectRows, type ProjectRowKey } from './projectRows';
 import type { LibraryDocumentRef } from './types';
@@ -65,10 +67,9 @@ function hash(text: string, seed: number): number {
   return value >>> 0;
 }
 
-/** A short, stable hash of the photo's head identity. Editorial metadata (rating, flag, notes, opens) is not part of it. */
-export function photoDeliveryHeadWitness(ref: LibraryDocumentRef): string {
+function headIdentity(ref: LibraryDocumentRef): readonly (string | number)[] {
   const { source } = ref;
-  const identity = [
+  return [
     source.kind,
     source.kind === 'snapshot' ? `${source.tileDocumentId}|${source.fidelity ?? ''}` : source.kind === 'placeholder' ? source.reason : '',
     ref.addedAt,
@@ -76,12 +77,34 @@ export function photoDeliveryHeadWitness(ref: LibraryDocumentRef): string {
     photoReplacementEpoch(ref),
     ref.versions?.length ?? 0,
     `${ref.width}:${ref.height}`,
-  ].join('\u0000');
+  ];
+}
+
+function witnessOf(parts: readonly (string | number)[]): string {
+  const identity = parts.join('\u0000');
   return hash(identity, 0x811c9dc5).toString(36) + hash(identity, 0x9e3779b9).toString(36);
 }
 
+/** A short, stable hash of the photo's head identity. Editorial metadata (name, product, rating, flag, notes, opens) is not part of it. */
+export function photoDeliveryHeadWitness(ref: LibraryDocumentRef): string {
+  return witnessOf(headIdentity(ref));
+}
+
+/** The same with what a file is named by: the photo's title and product number. */
+export function photoDeliveredWitness(ref: LibraryDocumentRef): string {
+  return witnessOf([...headIdentity(ref), ref.title, ref.product?.sku ?? '']);
+}
+
+/**
+ * Whether the photo is still as it was delivered. An entry from before names counted holds only the head: it stays
+ * good, so no project looks changed because the app was updated.
+ */
+export function isAsDelivered(ref: LibraryDocumentRef, delivered: string | undefined): boolean {
+  return delivered !== undefined && (delivered === photoDeliveredWitness(ref) || delivered === photoDeliveryHeadWitness(ref));
+}
+
 export function captureDeliveryHeads(refs: readonly LibraryDocumentRef[]): Map<string, string> {
-  return new Map(refs.map(ref => [ref.id, photoDeliveryHeadWitness(ref)]));
+  return new Map(refs.map(ref => [ref.id, photoDeliveredWitness(ref)]));
 }
 
 type SettledExport = Pick<ControlledProjectExportResult, 'termination' | 'unrequested' | 'summary' | 'delivery'>;
@@ -123,19 +146,27 @@ function joined(stored: ProjectDeliveryHeads | null, other: ProjectDeliveryHeads
   return Object.freeze({ ...later, heads: Object.freeze({ ...earlier.heads, ...later.heads }) });
 }
 
+/** The records of the old list; null when it is not one this build can read. */
+function oldRecords(raw: string): ProjectDeliveryHeads[] | null {
+  return oldList(raw)?.map(parseRecord).filter(record => record !== null) ?? null;
+}
+function oldList(raw: string): readonly unknown[] | null {
+  let list: unknown;
+  try { list = JSON.parse(raw); } catch { return null; }
+  return typeof list === 'object' && list !== null && 'version' in list && list.version === 1 && 'projects' in list && Array.isArray(list.projects) ? list.projects : null;
+}
+/** The old list with these records and those of `raw` that only a newer version can read; null when it would be empty. */
+function oldListWith(records: readonly ProjectDeliveryHeads[], raw: string | null): string | null {
+  const projects = [...records, ...(raw === null ? null : oldList(raw))?.filter(record => parseRecord(record) === null) ?? []];
+  return projects.length ? JSON.stringify({ version: 1, projects }) : null;
+}
+
 const marks = createProjectRows<ProjectDeliveryHeads>({
   kind: 'delivered', parse: parseRecord,
   old: {
     key: PROJECT_DELIVERY_LEDGER_KEY,
-    entries: raw => {
-      let list: unknown;
-      try { list = JSON.parse(raw); } catch { return null; }
-      if (typeof list !== 'object' || list === null || !('version' in list) || list.version !== 1 || !('projects' in list) || !Array.isArray(list.projects)) return null;
-      return list.projects.flatMap(entry => {
-        const value = parseRecord(entry);
-        return value ? [{ project: { projectId: value.projectId, projectCreatedAt: value.projectCreatedAt }, value }] : [];
-      });
-    },
+    entries: raw => oldRecords(raw)?.map(value => ({ project: { projectId: value.projectId, projectCreatedAt: value.projectCreatedAt }, value })) ?? null,
+    left: raw => oldListWith([], raw),
     join: joined,
   },
 });
@@ -150,18 +181,35 @@ export function readProjectDeliveryHeads(projectId: string, projectCreatedAt: nu
 /** The same, once read. */
 export const loadProjectDeliveryHeads = (project: ProjectRowKey) => marks.load(project);
 
+function recordOf(input: ProjectDeliveryHeadsInput): ProjectDeliveryHeads | null {
+  if (typeof input !== 'object' || input === null) return null;
+  const keys = Object.keys(input);
+  if (keys.length !== 6 || !['projectId', 'projectCreatedAt', 'receiptId', 'at', 'heads', 'delivered'].every(key => keys.includes(key))) return null;
+  const { projectId, projectCreatedAt, receiptId, at, heads, delivered } = input;
+  if (!(heads instanceof Map) || !Array.isArray(delivered) || delivered.length === 0) return null;
+  if (!delivered.every(id => heads.has(id))) return null;
+  return parseRecord({ projectId, projectCreatedAt, receiptId, at, heads: Object.fromEntries(delivered.map(id => [id, heads.get(id)])) });
+}
+
+/**
+ * For a page that is closing: a row may not be stored in time, so the marks are left at once in the old shared list,
+ * from where the next read takes them over.
+ */
+export function leaveProjectDeliveryHeads(input: ProjectDeliveryHeadsInput): boolean {
+  const record = recordOf(input), raw = storedText(PROJECT_DELIVERY_LEDGER_KEY);
+  const left = raw === null ? [] : oldRecords(raw);
+  if (record === null || left === null) return false;
+  const isSame = (entry: ProjectDeliveryHeads) => entry.projectId === record.projectId && entry.projectCreatedAt === record.projectCreatedAt;
+  const records = [joined(left.find(isSame) ?? null, record), ...left.filter(entry => !isSame(entry))];
+  return storeText(PROJECT_DELIVERY_LEDGER_KEY, oldListWith(records, raw), true);
+}
+
 /**
  * Merges the delivered photos' witnesses onto the project's earlier heads.
  * Resolves to whether the marks are stored; a refused write never throws into the export.
  */
 export async function recordProjectDeliveryHeads(input: ProjectDeliveryHeadsInput): Promise<boolean> {
-  if (typeof input !== 'object' || input === null) return false;
-  const keys = Object.keys(input);
-  if (keys.length !== 6 || !['projectId', 'projectCreatedAt', 'receiptId', 'at', 'heads', 'delivered'].every(key => keys.includes(key))) return false;
-  const { projectId, projectCreatedAt, receiptId, at, heads, delivered } = input;
-  if (!(heads instanceof Map) || !Array.isArray(delivered) || delivered.length === 0) return false;
-  if (!delivered.every(id => heads.has(id))) return false;
-  const record = parseRecord({ projectId, projectCreatedAt, receiptId, at, heads: Object.fromEntries(delivered.map(id => [id, heads.get(id)])) });
+  const record = recordOf(input);
   return record !== null && marks.change(record, stored => stored ? { ...record, heads: Object.freeze({ ...stored.heads, ...record.heads }) } : record);
 }
 
@@ -204,7 +252,7 @@ export function diffProjectDeliveryState(
     if (delivered === undefined) {
       neverExportedCount += 1;
       changedOrNew.push(ref);
-    } else if (delivered !== photoDeliveryHeadWitness(ref)) {
+    } else if (!isAsDelivered(ref, delivered)) {
       changedOrNew.push(ref);
     } else {
       unchangedExportedCount += 1;

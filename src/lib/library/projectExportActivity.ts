@@ -49,12 +49,15 @@ export interface ProjectExportReceipt {
   readonly delivery: ProjectExportActivityDelivery;
   readonly total: number;
   readonly requested: number;
+  /** Photos left alone by the person's own "Skip it" choice; absent when 0. */
+  readonly skippedExisting?: number;
   readonly failed: number;
   readonly unrequested: number;
   readonly outcome: ProjectExportActivityOutcome;
 }
 
 const RECEIPT_KEYS = ['id', 'projectId', 'projectCreatedAt', 'at', 'delivery', 'total', 'requested', 'failed', 'unrequested', 'outcome'] as const;
+const OPTIONAL_RECEIPT_KEYS = ['skippedExisting'] as const;
 const DELIVERIES: readonly string[] = ['downloads', 'zip', 'folder'] satisfies ProjectExportActivityDelivery[];
 const OUTCOMES: readonly string[] = ['completed', 'stopped', 'unconfirmed', 'interrupted'] satisfies ProjectExportActivityOutcome[];
 
@@ -67,26 +70,31 @@ export function parseProjectExportReceipt(value: unknown): ProjectExportReceipt 
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record);
-  if (keys.length !== RECEIPT_KEYS.length || !keys.every(key => (RECEIPT_KEYS as readonly string[]).includes(key))) return null;
-  const { id, projectId, projectCreatedAt, at, delivery, total, requested, failed, unrequested, outcome } = record;
+  const hasSkipped = 'skippedExisting' in record && record.skippedExisting !== undefined;
+  const allowedKeys: readonly string[] = hasSkipped ? [...RECEIPT_KEYS, ...OPTIONAL_RECEIPT_KEYS] : RECEIPT_KEYS;
+  if (keys.length !== allowedKeys.length || !keys.every(key => allowedKeys.includes(key))) return null;
+  const { id, projectId, projectCreatedAt, at, delivery, total, requested, skippedExisting, failed, unrequested, outcome } = record;
   if (typeof id !== 'string' || !RECEIPT_ID.test(id)) return null;
   if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return null;
   if (!isStoredTime(projectCreatedAt) || !isStoredTime(at)) return null;
   if (typeof delivery !== 'string' || !DELIVERIES.includes(delivery)) return null;
   if (typeof outcome !== 'string' || !OUTCOMES.includes(outcome)) return null;
   if (!isCount(total) || !isCount(requested) || !isCount(failed) || !isCount(unrequested)) return null;
-  if (total === 0 || requested + failed + unrequested !== total) return null;
+  if (hasSkipped && (!isCount(skippedExisting) || skippedExisting === 0)) return null;
+  const skipped = hasSkipped ? (skippedExisting as number) : 0;
+  if (total === 0 || requested + skipped + failed + unrequested !== total) return null;
   return {
-    id, projectId, projectCreatedAt, at, total, requested, failed, unrequested,
+    id, projectId, projectCreatedAt, at, total, requested, ...(skipped > 0 ? { skippedExisting: skipped } : {}), failed, unrequested,
     delivery: delivery as ProjectExportActivityDelivery, outcome: outcome as ProjectExportActivityOutcome,
   };
 }
 
-/** Full success needs a completed attempt with every photo requested and nothing failed or left out. */
+/** Full success needs a completed attempt with every photo saved or skipped by choice and nothing failed or left out. */
 export function projectExportReceiptStatus(receipt: ProjectExportReceipt): ProjectExportReceiptStatus {
   if (receipt.outcome !== 'completed') return receipt.outcome;
-  if (receipt.requested === receipt.total && receipt.failed === 0 && receipt.unrequested === 0) return 'complete';
-  return receipt.requested === 0 ? 'failed' : 'partial';
+  const skipped = receipt.skippedExisting ?? 0;
+  if (receipt.requested + skipped === receipt.total && receipt.failed === 0 && receipt.unrequested === 0) return 'complete';
+  return receipt.requested === 0 && skipped === 0 ? 'failed' : 'partial';
 }
 
 const activity = createLocalRecordList({
@@ -118,6 +126,10 @@ export function readProjectExportActivity(): readonly ProjectExportReceipt[] {
 export function readLastProjectExport({ projectId, projectCreatedAt }: ProjectRowKey): ProjectExportReceipt | null | undefined {
   return readProjectExportActivity().find(entry => entry.projectId === projectId && entry.projectCreatedAt === projectCreatedAt)
     ?? lastExports.read({ projectId, projectCreatedAt });
+}
+/** The same, once read. Undefined only when it cannot be read. */
+export async function loadLastProjectExport(project: ProjectRowKey): Promise<ProjectExportReceipt | null | undefined> {
+  return readLastProjectExport(project) ?? lastExports.load(project);
 }
 
 /**
@@ -158,7 +170,7 @@ function removeInFlight(id: string): void {
 
 export interface ProjectExportInFlight {
   /** Counts proven so far; call it on every step. */
-  update: (counts: { readonly requested: number; readonly failed: number }) => void;
+  update: (counts: { readonly requested: number; readonly failed: number; readonly skippedExisting?: number }) => void;
   /** Call once the attempt's own receipt is written, or when it leaves none. */
   end: () => void;
 }
@@ -170,12 +182,19 @@ export interface ProjectExportInFlight {
  */
 export function beginProjectExportInFlight(start: Pick<ProjectExportReceipt, 'id' | 'projectId' | 'projectCreatedAt' | 'delivery' | 'total'>): ProjectExportInFlight {
   const { id, total } = start;
-  let counts = { requested: 0, failed: 0 };
+  let counts = { requested: 0, failed: 0, skippedExisting: 0 };
   let held = false, ended = false;
   let release = () => {};
   const store = () => {
-    const receipt = parseProjectExportReceipt({ ...start, ...counts, unrequested: total - counts.requested - counts.failed,
-      at: Date.now(), outcome: 'interrupted' });
+    const receipt = parseProjectExportReceipt({
+      ...start,
+      requested: counts.requested,
+      ...(counts.skippedExisting > 0 ? { skippedExisting: counts.skippedExisting } : {}),
+      failed: counts.failed,
+      unrequested: total - counts.requested - counts.skippedExisting - counts.failed,
+      at: Date.now(),
+      outcome: 'interrupted',
+    });
     if (receipt) inFlight.write(newestRecords([receipt, ...inFlight.read().filter(entry => entry.id !== id)], PROJECT_EXPORT_ACTIVITY_LIMIT));
   };
   const locks = exportLocks();
@@ -189,9 +208,9 @@ export function beginProjectExportInFlight(start: Pick<ProjectExportReceipt, 'id
     })).catch(() => undefined);
   }
   return {
-    update({ requested, failed }) {
-      if (ended || (requested === counts.requested && failed === counts.failed)) return;
-      counts = { requested, failed };
+    update({ requested, failed, skippedExisting = 0 }) {
+      if (ended || (requested === counts.requested && failed === counts.failed && skippedExisting === counts.skippedExisting)) return;
+      counts = { requested, failed, skippedExisting };
       if (held) store();
     },
     end() {

@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { Download } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
@@ -31,7 +32,7 @@ function hintSeen(): boolean {
   try { return localStorage.getItem(HINT_KEY) !== null; } catch { return true; }
 }
 function rememberHint(): void {
-  try { localStorage.setItem(HINT_KEY, 'seen'); } catch { /* Unwritable storage reads as seen. */ }
+  storeText(HINT_KEY, 'seen');
 }
 
 /** In a narrow window the menus need its room. */

@@ -597,7 +597,7 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     const { outcome } = await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => true }, presetRuns);
     expect(outcome?.folderName).toBe('Autumn-Drop-Folder');
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
-    const stored = JSON.stringify([{ ...localStorage }, readProjectExportActivity(), await recordRows('export-finished'), await recordRows('exported')]);
+    const stored = JSON.stringify([{ ...localStorage }, readProjectExportActivity(), await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt }), await recordRows('export-finished'), await recordRows('exported')]);
     expect(stored).toContain('p0');
     expect(stored).not.toContain('Autumn-Drop-Folder');
   });

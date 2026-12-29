@@ -3,6 +3,7 @@
  * device preference only: both modes continue to use the same document model,
  * command catalog, and rendering engine.
  */
+import { storeText } from '@/lib/platform/storedList';
 
 export type ExperienceMode = 'essentials' | 'pro';
 
@@ -100,16 +101,7 @@ export function saveExperienceMode(
   mode: ExperienceMode,
   storage: Storage | null = browserStorage(),
 ): boolean {
-  if (!storage) {
-    return false;
-  }
-
-  try {
-    storage.setItem(EXPERIENCE_MODE_STORAGE_KEY, normalizeExperienceMode(mode));
-    return true;
-  } catch {
-    return false;
-  }
+  return storage !== null && storeText(EXPERIENCE_MODE_STORAGE_KEY, normalizeExperienceMode(mode), false, storage);
 }
 
 /**

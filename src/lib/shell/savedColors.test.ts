@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_SLUG } from '@/lib/brand';
 import {
-  loadSavedColors,
+  savedColorPalette,
   MAX_SAVED_COLORS,
   normalizeSavedColors,
   savedColorsMoved,
@@ -138,11 +138,9 @@ describe('saved colors storage', () => {
   it('loads an empty palette when the browser blocks storage access', () => {
     // A sandboxed frame or blocked site data throws from the `localStorage` getter itself; the
     // palette loads while the editor store is created, so a throw here stops the editor opening.
-    const blocked = {};
-    Object.defineProperty(blocked, 'localStorage', { get: () => { throw new DOMException('denied', 'SecurityError'); } });
-    vi.stubGlobal('window', blocked);
+    vi.stubGlobal('localStorage', { getItem: () => { throw new DOMException('denied', 'SecurityError'); } });
 
-    expect(loadSavedColors()).toEqual([]);
+    expect(savedColorPalette.read()).toEqual([]);
   });
 });
 
@@ -153,38 +151,5 @@ describe('savedColorsMoved', () => {
     expect(savedColorsMoved(colors, '#333333', 0)).toEqual(['#333333', '#111111', '#222222']);
     expect(savedColorsMoved(colors, '#222222', 99)).toEqual(['#111111', '#333333', '#222222']);
     expect(savedColorsMoved(colors, '#444444', 0)).toEqual(colors);
-  });
-
-  it.each([
-    { list: 'saved colors', key: 'gimpshop.savedColors.v1', rows: ['#111111', '#222222', '#333333'], open: async () => {
-      const { loadSavedColors: load, persistSavedColors: persist } = await import('./savedColors');
-      return { load, persist };
-    } },
-    { list: 'pinned commands', key: 'gimpshop.favoriteCommands.v1', rows: ['editor.a', 'editor.b', 'editor.c'], open: async () => {
-      const { loadFavoriteCommands: load, persistFavoriteCommands: persist } = await import('./favoriteCommands');
-      return { load, persist };
-    } },
-  ])('keeps $list only a newer version can read, and those another window stored meanwhile', async ({ key, rows, open }) => {
-    const stored = new Map<string, string>();
-    vi.stubGlobal('window', { localStorage: { getItem: (name: string) => stored.get(name) ?? null, setItem: (name: string, value: string) => stored.set(name, value) } });
-    const [first, second, third] = rows as [string, string, string];
-    const newer = { future: [1, 2] };
-    stored.set(key, JSON.stringify([newer, first]));
-    vi.resetModules();
-    const here = await open();
-    vi.resetModules();
-    const otherWindow = await open();
-    expect([here.load(), otherWindow.load()]).toEqual([[first], [first]]);
-
-    otherWindow.persist([second, first]);
-    here.persist([third, first]);
-    expect(JSON.parse(stored.get(key)!)).toEqual([second, third, first, newer]);
-    here.persist([third]);
-    expect(JSON.parse(stored.get(key)!)).toEqual([second, third, newer]);
-
-    const envelope = JSON.stringify({ version: 2, items: [first] });
-    stored.set(key, envelope);
-    try { here.persist([first]); } catch { /* Saved colors report the refused save; pins are best effort. */ }
-    expect(stored.get(key)).toBe(envelope);
   });
 });

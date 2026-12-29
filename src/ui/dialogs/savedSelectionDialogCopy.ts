@@ -2,6 +2,8 @@ import {
   MAX_SAVED_SELECTIONS_PER_DOCUMENT,
   nextSavedSelectionName,
   normalizeSavedSelectionName,
+  SAVED_SELECTION_EMPTY,
+  savedSelectionIsEmpty,
   type SavedSelection,
 } from '@/model/SavedSelection';
 
@@ -83,6 +85,10 @@ export function savedSelectionSizeLine(bounds: { readonly w: number; readonly h:
   return dimensionText(bounds.w, bounds.h)
     + (feather > 0 ? ` · Feather ${numberText(feather, 1)} px` : '');
 }
+
+/** The same of one already stored, which a step on the photo may have left with nothing. */
+export const storedSelectionSizeLine = (entry: SavedSelection): string =>
+  savedSelectionIsEmpty(entry) ? SAVED_SELECTION_EMPTY : savedSelectionSizeLine(entry.bounds, entry.feather);
 
 /** The name a save that takes a new slot would store, as the readout shows it. */
 export function savedSelectionSavesAsLine(name: string): string {

@@ -19,6 +19,10 @@ function wasExported(outcome: ProjectDocumentOutcome): boolean {
   return outcome.status === 'written' || outcome.status === 'download-requested';
 }
 
+function wasHandledExport(outcome: ProjectDocumentOutcome): boolean {
+  return wasExported(outcome) || outcome.skippedExisting === true;
+}
+
 function operationLabel(operation: ProjectDocumentBatchResult['operation']): string {
   const kind = COPY.resultKinds[operation.kind];
   if (operation.kind === 'rating') {
@@ -113,15 +117,20 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
       : entries).map(outcome => outcome.target);
     const count = (status: ProjectDocumentOutcome['status']) => result?.outcomes.filter(outcome => outcome.status === status).length ?? 0;
     const written = count('written');
+    const alreadyThere = result?.outcomes.filter(outcome => outcome.skippedExisting === true).length ?? 0;
+    const realSkipped = count('skipped') - alreadyThere;
+    const failed = count('unconfirmed');
     const summary = result?.exportDelivery
-      ? COPY.deliverySummary(written, count('skipped'), count('unconfirmed'))
-      : COPY.summary(count('changed'), count('no-op') + count('absent'), count('unconfirmed'), count('missing'), count('not-attempted'), count('download-requested'));
-    return { outcomes, targets, written, summary };
+      ? (alreadyThere > 0 && realSkipped === 0 && failed === 0
+        ? PROJECT_BATCH_EXPORT_COPY.skippedExistingResult(written, alreadyThere)
+        : COPY.deliverySummary(written, realSkipped + alreadyThere, failed))
+      : COPY.summary(count('changed'), count('no-op') + count('absent'), failed, count('missing'), count('not-attempted'), count('download-requested'));
+    return { outcomes, targets, written, alreadyThere, summary };
   }, [result]);
   const manifestIssue = result?.exportManifestIssue;
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
     && !manifestIssue
-    && result.outcomes.every(wasExported);
+    && result.outcomes.every(wasHandledExport);
   const compactMark = result !== null && isCleanMarkResult(result);
   const compact = compactExport || compactMark;
   const anyRetryable = result?.outcomes.some(outcome => isRetryableProjectDocumentOutcome(result.operation, outcome)) ?? false;
@@ -148,7 +157,8 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
   const renderOutcome = (target: ProjectDocumentTarget, above: ProjectDocumentTarget | null) => {
     const outcome = projection.outcomes.get(target.id);
     const label = outcome
-      ? result?.operation.kind === 'export' && outcome.status === 'unconfirmed' ? COPY.exportFailed : COPY[outcome.status]
+      ? outcome.skippedExisting ? COPY.alreadyThere
+        : result?.operation.kind === 'export' && outcome.status === 'unconfirmed' ? COPY.exportFailed : COPY[outcome.status]
       : COPY.unconfirmed;
     return <><span className="font-medium text-primary">“{target.title}”</span> · {label}
       {outcome?.reason && outcome.reason !== (above && projection.outcomes.get(above.id)?.reason) ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
@@ -162,7 +172,7 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
         <div aria-live="polite" aria-atomic="true" className="min-w-0">
           {zipReceipt}
           <p className={zipReceipt ? 'text-secondary' : 'font-medium text-primary'}>
-            {result.exportDelivery === 'zip' ? projection.summary
+            {result.exportDelivery === 'zip' || projection.alreadyThere > 0 ? projection.summary
               : PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length, result.exportDelivery, result.exportFolderName)}
           </p>
         </div>

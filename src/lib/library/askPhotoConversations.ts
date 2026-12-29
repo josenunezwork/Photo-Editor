@@ -1,6 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
-import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
+import { listJsonKeepingUnreadable, storeText } from '@/lib/platform/storedList';
 
 export interface StoredAskSavedPhoto { readonly projectId: string; readonly photoId: string }
 export function isStoredAskSavedPhotos(value: unknown): value is readonly StoredAskSavedPhoto[] {
@@ -104,8 +104,7 @@ function oldConversation(entry: unknown): { readonly key: [string, number, strin
 /** Takes the entries `gone` names out of the old list and leaves the others exactly as they were stored. */
 function keepInOldList(encoded: string, gone: (entry: unknown) => boolean): void {
   const left = listJsonKeepingUnreadable([], encoded, entry => gone(entry) ? true : null);
-  if (left === '[]') localStorage.removeItem(ASK_PHOTO_CONVERSATIONS_KEY);
-  else if (left !== encoded) localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, left);
+  if (left !== encoded) storeText(ASK_PHOTO_CONVERSATIONS_KEY, left === '[]' ? null : left, true);
 }
 
 /**

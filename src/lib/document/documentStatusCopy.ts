@@ -1,15 +1,11 @@
 import {
   documentSaveStatusText,
   type DocumentStatusMeta,
-  documentStructureStatusText,
   DOWNLOAD_REQUESTED,
-  estimateDocumentMemoryBytes,
   type ProjectCollectionSaveStatus,
 } from '@/lib/document/documentStats';
 import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
-import { byteSizeText } from '@/lib/shell/byteFormat';
 import type { Document } from '@/model/Document';
-import type { HistoryState } from '@/state/history';
 
 function projectCollectionSaveDetail(projectCollection: ProjectCollectionSaveStatus): string {
   const collectionName = `“${projectCollection.projectName}”`;
@@ -58,41 +54,5 @@ export function documentSaveStatusMeta(
     ariaLabel: 'Document save state: ' + label + '. ' + projectDetail,
     label,
     tooltip: !projectCollection && !savedProjectName && !dirty ? projectDetail : label + ' · ' + projectDetail,
-  };
-}
-
-export function documentStructureStatusMeta(document: Document | null): DocumentStatusMeta {
-  const label = documentStructureStatusText(document);
-
-  if (!document) {
-    return {
-      ariaLabel: 'Document structure: No document open',
-      label,
-      tooltip: 'No document open',
-    };
-  }
-
-  return {
-    ariaLabel: 'Document structure: ' + label,
-    label,
-    tooltip: 'Document structure · ' + label,
-  };
-}
-
-export function documentMemoryStatusMeta(document: Document | null, history?: HistoryState): DocumentStatusMeta {
-  const label = byteSizeText(estimateDocumentMemoryBytes(document, history));
-
-  if (!document) {
-    return {
-      ariaLabel: 'Document memory: 0 B',
-      label,
-      tooltip: 'No document memory allocated',
-    };
-  }
-
-  return {
-    ariaLabel: 'Approximate document memory: ' + label,
-    label,
-    tooltip: 'Approximate document memory ' + label + ' including layer pixels, masks, selections, and undo history',
   };
 }

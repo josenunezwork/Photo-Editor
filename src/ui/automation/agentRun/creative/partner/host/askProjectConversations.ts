@@ -3,9 +3,9 @@ import { createProjectRows, type ProjectRowKey } from '@/lib/library/projectRows
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { ASK_WORK_UNDO_UNFINISHED, ASK_WORK_UNDOING } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { isRecord } from '@/lib/guards';
-import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
-import { withRowsOfOtherWindows } from '@/lib/shell/savedColors';
+import { listJsonKeepingUnreadable, storedText, storeText, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
 
 const PREFIX = 'gimpshop:ask-project-conversation:v1:';
@@ -13,8 +13,10 @@ const PREFIX = 'gimpshop:ask-project-conversation:v1:';
 const NEWEST = 100;
 const EMPTY: readonly AskMessage[] = [];
 const cache = new Map<string, readonly AskProjectThreadLine[]>();
-/** Per thread, the lines this window last read or stored: they tell its own removals from another window's new lines. */
+/** Per thread, the lines this window last read or handed in: they tell its own removals from another window's new lines. */
 const seenIds = new Map<string, readonly string[]>();
+/** Per thread, every line that was stored when this window last looked: one of them that is gone was removed elsewhere. */
+const storedIds = new Map<string, readonly string[]>();
 const listeners = new Set<() => void>();
 export const askProjectConversationKey = (id: string, createdAt: number) => `${PREFIX}${encodeURIComponent(id)}:${createdAt}`;
 
@@ -55,7 +57,7 @@ export function askProjectThreadForDisplay(lines: readonly AskProjectThreadLine[
 /** Persist only words and saved-photo navigation references, never a draft, source, review, grant, or native frame. */
 export function projectConversationWords(messages: readonly AskProjectThreadLine[]): readonly AskProjectThreadLine[] {
   return messages.map(message => ({ id: message.id.slice(0, 160), role: message.role, text: (message.role === 'assistant' ? message.text.replace(ASK_SET_REVIEW_COPY.legacyUndoHint, '') : message.text).slice(0, 8000),
-    ...(message.reply === undefined ? {} : { reply: message.reply.replace(ASK_SET_REVIEW_COPY.legacyUndoHint, '').slice(0, 8000) }),
+    ...(message.reply === undefined ? {} : { reply: (message.reply === ASK_WORK_UNDOING ? ASK_WORK_UNDO_UNFINISHED : message.reply).replace(ASK_SET_REVIEW_COPY.legacyUndoHint, '').slice(0, 8000) }),
     ...(message.requestOrdinal === undefined ? {} : { requestOrdinal: message.requestOrdinal }),
     ...(message.savedPhotos ? { savedPhotos: storedAskSavedPhotos(message.savedPhotos) } : {}),
     ...(message.photoIds ? { photoIds: message.photoIds.slice(0, 1000).map(id => id.slice(0, 160)) } : {}),
@@ -88,27 +90,26 @@ const projectOf = (key: string): ProjectRowKey => {
   const end = key.lastIndexOf(':');
   return { projectId: decodeURIComponent(key.slice(PREFIX.length, end)), projectCreatedAt: Number(key.slice(end + 1)) };
 };
-const sameLine = (a: AskProjectThreadLine) => (b: AskProjectThreadLine) => a.id === b.id && a.role === b.role && a.text === b.text;
+const sameLine = (a: AskProjectThreadLine) => (b: AskProjectThreadLine) => a.id === b.id && a.role === b.role && a.text.slice(0, 8000) === b.text.slice(0, 8000);
 /** `earlier`, then every line of `later`; a line in both is said once, as `later` has it. */
 const saidOnce = (earlier: readonly AskProjectThreadLine[], later: readonly AskProjectThreadLine[]) => {
   const beyond = earlier.filter(line => !later.some(sameLine(line)));
   return beyond.length ? [...beyond, ...later] : later;
 };
+const earlierLines = (key: string) => earlierRows.read(projectOf(key)) ?? EMPTY;
+const idsOf = (lines: readonly AskProjectThreadLine[]) => lines.map(line => line.id);
+/** Every stored line this window can see: a line on its way to the row is in one of the two, or in both. */
+const knownLines = (key: string) => saidOnce(earlierLines(key), storedLines(storedText(key)));
 
 export function readAskProjectConversation(key: string): readonly AskProjectThreadLine[] {
   const current = cache.get(key);
   if (current) return current;
   let messages: readonly AskProjectThreadLine[] = EMPTY;
-  try { messages = storedLines(localStorage.getItem(key)); } catch { /* Unavailable storage leaves the current conversation usable. */ }
+  try { messages = knownLines(key); } catch { /* Unavailable storage leaves the current conversation usable. */ }
   cache.set(key, messages);
-  seenIds.set(key, messages.map(line => line.id));
-  void earlierRows.load(projectOf(key)).then(earlier => {
-    const now = cache.get(key) ?? EMPTY;
-    const whole = earlier ? saidOnce(earlier, now) : now;
-    if (whole === now) return;
-    cache.set(key, whole);
-    for (const listener of listeners) listener();
-  });
+  seenIds.set(key, idsOf(messages));
+  storedIds.set(key, seenIds.get(key)!);
+  void earlierRows.load(projectOf(key)).then(() => heard({ key }));
   return messages;
 }
 
@@ -117,11 +118,12 @@ async function moveEarlier(key: string, words: readonly AskProjectThreadLine[]):
   const earlier = words.slice(0, -NEWEST);
   if (!await earlierRows.change(projectOf(key), stored => saidOnce(stored ?? EMPTY, earlier))) return;
   try {
-    const encoded = localStorage.getItem(key);
+    const encoded = storedText(key);
     const kept = storedLines(encoded);
     const left = kept.filter(line => !earlier.some(sameLine(line)));
-    if (left.length < kept.length) localStorage.setItem(key, listJsonKeepingUnreadable(left, encoded, parseLine));
-  } catch { /* The lines are in both places until the next one is said. */ }
+    // Refused or not a list: the lines are in both places until the next one is said.
+    if (left.length < kept.length) storeText(key, listJsonKeepingUnreadable(left, encoded, parseLine));
+  } catch { /* As above. */ }
 }
 
 /**
@@ -130,29 +132,59 @@ async function moveEarlier(key: string, words: readonly AskProjectThreadLine[]):
  */
 export function writeAskProjectConversation(key: string, messages: readonly AskProjectThreadLine[]): boolean {
   cache.set(key, messages);
-  let saved = true;
+  let saved = false;
   try {
-    const encoded = localStorage.getItem(key);
-    const words = projectConversationWords(withRowsOfOtherWindows(messages, storedLines(encoded), seenIds.get(key) ?? [], line => line.id));
-    const inRow = earlierRows.read(projectOf(key)) ?? EMPTY;
-    const unmoved = words.length > NEWEST ? words.filter((line, index) => index >= words.length - NEWEST || !inRow.some(sameLine(line))) : words;
-    localStorage.setItem(key, listJsonKeepingUnreadable(unmoved, encoded, parseLine));
-    seenIds.set(key, messages.map(line => line.id));
-    if (unmoved.length > NEWEST) void moveEarlier(key, words);
-  } catch { saved = false; }
+    const encoded = storedText(key);
+    const earlier = earlierLines(key), seen = seenIds.get(key) ?? [];
+    // A thread that is gone as a whole was cleared with site data or elsewhere, which `heard` tells; what is on the screen is written again.
+    const lines = encoded === null && !earlier.length ? messages : withRowsOfOtherWindows(messages, knownLines(key), seen, line => line.id);
+    const words = projectConversationWords(lines);
+    const unmoved = words.length > NEWEST ? words.filter((line, index) => index >= words.length - NEWEST || !earlier.some(sameLine(line))) : words;
+    saved = storeText(key, listJsonKeepingUnreadable(unmoved, encoded, parseLine));
+    if (saved) {
+      cache.set(key, lines);
+      seenIds.set(key, idsOf(messages));
+      storedIds.set(key, idsOf(lines));
+      // Clear Steps takes a line away wherever it is stored.
+      const shown = new Set(idsOf(lines)), known = new Set(seen), cleared = (line: AskProjectThreadLine) => known.has(line.id) && !shown.has(line.id);
+      if (earlier.some(cleared)) void earlierRows.change(projectOf(key), stored => { const left = stored?.filter(line => !cleared(line)); return left?.length ? left : null; });
+      if (unmoved.length > NEWEST) void moveEarlier(key, words);
+    }
+  } catch { /* Not a list: a newer version's, which stays. */ }
   for (const listener of listeners) listener();
   return saved;
 }
 export function clearAskProjectConversation(key: string): boolean {
   cache.set(key, EMPTY);
-  void earlierRows.change(projectOf(key), () => null);
   seenIds.delete(key);
-  let cleared = true;
-  try { localStorage.removeItem(key); } catch { cleared = false; }
+  void earlierRows.change(projectOf(key), () => null);
+  const cleared = storeText(key, null);
   for (const listener of listeners) listener();
   return cleared;
 }
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+/** The earlier lines, and another window's, join the open thread, whose own lines keep what is never stored, such as a draft's state. */
+function heard({ key }: Pick<StorageEvent, 'key'>): void {
+  let isNew = false;
+  for (const [thread, lines] of cache) {
+    if (key !== null && key !== thread) continue;
+    try {
+      const stored = knownLines(thread);
+      const next = withRowsOfOtherWindows(lines, stored, storedIds.get(thread) ?? [], line => line.id);
+      storedIds.set(thread, idsOf(stored));
+      if (next.length === lines.length && next.every((line, index) => line === lines[index])) continue;
+      cache.set(thread, next);
+      seenIds.set(thread, [...new Set([...seenIds.get(thread) ?? [], ...idsOf(next)])]);
+      isNew = true;
+    } catch { /* A newer version's: this window keeps what it shows. */ }
+  }
+  if (isNew) for (const listener of listeners) listener();
+}
+let stopRows: (() => void) | null = null;
+const subscribe = (listener: () => void) => {
+  if (!listeners.size) { window.addEventListener('storage', heard); stopRows = earlierRows.subscribe(() => heard({ key: null })); }
+  listeners.add(listener);
+  return () => { listeners.delete(listener); if (!listeners.size) { window.removeEventListener('storage', heard); stopRows?.(); } };
+};
 export function useAskProjectConversation(key: string | null) {
   const messages = useSyncExternalStore(subscribe, () => key ? readAskProjectConversation(key) : EMPTY);
   // Typed as plain messages so the host can swap this setter with a photo thread's; kept-fix lines ride along unchanged.

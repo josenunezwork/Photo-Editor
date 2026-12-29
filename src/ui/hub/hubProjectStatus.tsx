@@ -124,16 +124,16 @@ export function useHubProjectStatuses(): { statuses: readonly HubProjectStatus[]
 /** What a tile draws from the project's overview: plain values, so the status can be compared as text. */
 export interface HubProjectStanding {
   readonly counts: Readonly<Record<ProjectStage, number>>;
-  /** The same photos counted once each, for the bar. */
-  readonly parts: Readonly<Record<ProjectStage, number>>;
+  /** The same photos counted once each, for the bar; null when delivery counts are unknown (unrecorded interrupted export). */
+  readonly parts: Readonly<Record<ProjectStage, number>> | null;
   /** The next step where no waiting item says it; null when there is none to say. */
   readonly nextStep: string | null;
 }
 
 function useProjectStanding(project: LibraryProject, waiting: ProjectWaiting | null) {
   const looks = useProjectPhotoLookSnapshot(project);
-  const { sameContent } = useExportRecord(project, project.documents);
-  const { overview, receipt, heads } = useProjectOverview(project, looks, sameContent);
+  const { sameContent, writtenByReceipt } = useExportRecord(project, project.documents);
+  const { overview, receipt, heads } = useProjectOverview(project, looks, sameContent, writtenByReceipt);
   const cull = useMemo(
     () => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length),
     [project.documents],
@@ -144,7 +144,17 @@ function useProjectStanding(project: LibraryProject, waiting: ProjectWaiting | n
     [project, receipt, heads, states, fixKinds, sameContent],
   );
   const standing = useMemo((): HubProjectStanding | null => {
-    if (!overview.looksKnown || !overview.deliveryKnown) return null;
+    if (!overview.looksKnown) return null;
+    if (!overview.deliveryKnown) {
+      if (waiting || overview.lastExport !== 'interrupted') return null;
+      const step = projectNextStep({ overview, waiting, cull });
+      const { ids } = overview;
+      return step ? {
+        counts: { chosen: ids.chosen.size, edited: ids.edited.size, checked: ids.checked.size, delivered: 0 },
+        parts: null,
+        nextStep: projectNextStepWords(step),
+      } : null;
+    }
     const step = waiting ? null : projectNextStep({ overview, waiting, cull });
     const { ids } = overview;
     return {

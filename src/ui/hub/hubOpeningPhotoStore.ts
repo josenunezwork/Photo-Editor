@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { useSyncExternalStore } from 'react';
 
 import {
@@ -175,11 +176,7 @@ export function rememberEditorCanvasEdges(rect: Readonly<{ left: number; top: nu
   const edges = { left: rect.left, top: rect.top, right: windowWidth - rect.right, bottom: windowHeight - rect.bottom };
   if (validEdges(edges) && rect.right - rect.left > 2 * EDITOR_FIT_MARGIN && rect.bottom - rect.top > 2 * EDITOR_FIT_MARGIN) {
     editorEdges = Object.freeze(edges);
-    try {
-      globalThis.localStorage?.setItem(EDGES_STORAGE_KEY, JSON.stringify(edges));
-    } catch {
-      // Storage full or blocked: this session still uses the measured box.
-    }
+    storeText(EDGES_STORAGE_KEY, JSON.stringify(edges));
   }
 }
 
@@ -196,6 +193,6 @@ function rememberEditorCanvasBoxSoon(): void {
 export function resetHubOpeningPhotoForTests(): void {
   current = null;
   editorEdges = null;
-  try { globalThis.localStorage?.removeItem(EDGES_STORAGE_KEY); } catch { /* no storage in this environment */ }
+  storeText(EDGES_STORAGE_KEY, null);
   listeners.clear();
 }

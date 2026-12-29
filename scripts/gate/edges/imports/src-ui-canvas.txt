@@ -12,8 +12,6 @@ dynamic src/ui/canvas/CanvasView.tsx -> src/ui/canvas/agent/partner/askSetFullSi
 dynamic src/ui/canvas/CanvasView.tsx -> src/ui/canvas/agent/partner/askSetPreview.ts
 dynamic src/ui/canvas/CanvasView.tsx -> src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts
 dynamic src/ui/canvas/CanvasView.tsx -> src/ui/canvas/creativeStudio/creativeStudioCanvasArtifacts.ts
-dynamic src/ui/canvas/CanvasView.tsx -> src/ui/hub/ProjectsSection.tsx
-dynamic src/ui/canvas/CanvasView.tsx -> src/ui/projects/CullMode.tsx
 dynamic src/ui/canvas/CanvasView.tsx -> src/ui/projects/projectBackupCopy.ts
 dynamic src/ui/canvas/CanvasView.tsx -> src/ui/projects/projectBackupDetails.ts
 dynamic src/ui/canvas/pixelOps/recipeSubjectCutout.ts -> src/ui/projects/marketplace-batch-lazy/subjectCutout.ts
@@ -29,9 +27,6 @@ type src/ui/canvas/CanvasView.tsx -> src/ui/projects/projectArchiveResultModel.t
 type src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts -> src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts
 value src/ui/canvas/CanvasView.tsx -> src/ui/automation/shared/EditorCommandRegistry.tsx
 value src/ui/canvas/CanvasView.tsx -> src/ui/canvas/agent/askSpotPointPort.ts
-value src/ui/canvas/CanvasView.tsx -> src/ui/hub/ProjectHub.tsx
-value src/ui/canvas/CanvasView.tsx -> src/ui/hub/ProjectsLoading.tsx
-value src/ui/canvas/CanvasView.tsx -> src/ui/projects/CullWait.tsx
 value src/ui/canvas/CanvasView.tsx -> src/ui/projects/projectCollectionSaveState.ts
 value src/ui/canvas/CanvasView.tsx -> src/ui/projects/saveLinkedProjectDocument.ts
 value src/ui/canvas/hooks/launchedFiles.ts -> src/ui/hub/hubOpeningPhotoStore.ts

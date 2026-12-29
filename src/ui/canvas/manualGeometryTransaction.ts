@@ -8,6 +8,7 @@ import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { publishPointMove } from '@/lib/document/canvasPointMoves';
+import { prepareSavedSelectionMove } from '@/lib/selection/savedSelectionMoveWorker';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { selectionRetainedBytes } from '@/model/Selection';
 import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge } from '@/state/editorStore';
@@ -87,7 +88,7 @@ export async function executeCheckedGeometry({
     return;
   }
   try {
-    await runtime.prepareAgentDocumentGeometryResources();
+    await Promise.all([runtime.prepareAgentDocumentGeometryResources(), prepareSavedSelectionMove(planned, initial.savedSelections[beforeDocument.id])]);
   } catch {
     showToast(geometryEditRendererUnavailableMessage, 'error');
     return;

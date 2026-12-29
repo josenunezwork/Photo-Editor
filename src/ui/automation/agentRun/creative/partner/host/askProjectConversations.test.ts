@@ -2,6 +2,7 @@ import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/p
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { expect, it, vi } from 'vitest';
+import { ASK_WORK_UNDO_UNFINISHED, ASK_WORK_UNDOING } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { askProjectConversationKey, askProjectThreadForDisplay, clearAskProjectConversation, isAskProjectKeptFix, projectConversationWords, readAskProjectConversation, withAskProjectKeptFix, writeAskProjectConversation } from './askProjectConversations';
 
 it('stores requests, answers and affected ids locally, with no native state or draft authority', () => {
@@ -51,6 +52,34 @@ it('leaves the earlier lines where they are while their row cannot be stored', a
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual(lines);
   vi.unstubAllGlobals();
   vi.resetModules();
+});
+it('takes a cleared step away among the earlier lines too, puts it back in its place, and shows another window both', async () => {
+  const key = askProjectConversationKey('cleared steps', 1);
+  const lines = Array.from({ length: 250 }, (_, i) => ({ id: `ask-message-${i + 1}`, role: 'user' as const, text: `Request ${i + 1}` }));
+  const stored = () => JSON.parse(localStorage.getItem(key)!) as unknown[];
+  writeAskProjectConversation(key, lines);
+  await vi.waitFor(() => expect(stored()).toEqual(lines.slice(150)));
+  const fresh = async () => { vi.resetModules(); const opened = await import('./askProjectConversations'); opened.readAskProjectConversation(key); return opened; };
+  const left = lines.filter((_, i) => i !== 10 && i !== 200);
+  const here = await fresh();
+  await vi.waitFor(() => expect(here.readAskProjectConversation(key)).toEqual(lines));
+  expect(here.writeAskProjectConversation(key, left)).toBe(true);
+  expect(here.readAskProjectConversation(key)).toEqual(left);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const later = await fresh();
+  await vi.waitFor(() => expect(later.readAskProjectConversation(key)).toEqual(left));
+  expect(later.writeAskProjectConversation(key, lines)).toBe(true);
+  await vi.waitFor(() => expect(stored()).toEqual(lines.slice(150)));
+  const last = await fresh();
+  await vi.waitFor(() => expect(last.readAskProjectConversation(key)).toEqual(lines));
+});
+it('says after a reload that an Undo the app was closed under did not finish', async () => {
+  const key = askProjectConversationKey('closed-under-undo', 1);
+  writeAskProjectConversation(key, [{ id: 'ask-work-1', role: 'user', text: 'undo that', reply: ASK_WORK_UNDOING }]);
+  expect(readAskProjectConversation(key)[0]?.reply).toBe(ASK_WORK_UNDOING);
+  vi.resetModules();
+  const reloaded = await import('./askProjectConversations');
+  expect(reloaded.readAskProjectConversation(key)[0]?.reply).toBe(ASK_WORK_UNDO_UNFINISHED);
 });
 it('bounds each line and ignores corrupt storage', () => {
   expect(projectConversationWords([{ id: 'r', role: 'assistant', text: 'x'.repeat(9000) }])[0]?.text).toHaveLength(8000);

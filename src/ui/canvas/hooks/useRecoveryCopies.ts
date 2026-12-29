@@ -153,6 +153,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
     // An erase, here or in another window, takes the copies with it: once all have heard, the photos count as without one.
     const erased = () => { setTimeout(schedule.look); };
     window.addEventListener('gimpshop:workspace-erase', erased);
+    window.addEventListener('gimpshop:recovery-repair-needed', erased);
     schedule.look();
     void lookWhetherStorageIsKept();
     return () => {
@@ -161,6 +162,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
       window.document.removeEventListener('visibilitychange', hurry);
       window.removeEventListener('beforeunload', schedule.hurry);
       window.removeEventListener('gimpshop:workspace-erase', erased);
+      window.removeEventListener('gimpshop:recovery-repair-needed', erased);
       schedule.stop();
     };
   }, [writeCopies]);

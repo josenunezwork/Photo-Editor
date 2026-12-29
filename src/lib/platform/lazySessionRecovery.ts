@@ -8,7 +8,7 @@ import type { RecoveryCheckpointWitness } from './sessionRecovery';
 
 export type * from './sessionRecovery';
 export { hasRecoverySavepoint, noteRecoverySavepoint, recoverySavepointCovers } from './recoverySavepoints';
-export { isTiledRecoverySession, recoveryCheckpointNewerThanSave, recoveryCheckpointWitnessFromOffer } from './recoverySessionOffer';
+export { BROUGHT_TAB_PREFIX, isTiledRecoverySession, recoveryCheckpointNewerThanSave, recoveryCheckpointWitnessFromOffer } from './recoverySessionOffer';
 
 type SessionRecovery = typeof import('./sessionRecovery');
 

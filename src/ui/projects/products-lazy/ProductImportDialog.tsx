@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { ProductRow } from '@/lib/library/productSheet';
 import { MAX_LIST_BYTES, decodeListBytes, guessListColumns, listedProducts, parseListTable, type ListColumn, type ListMapping, type ListTable, type ListedProduct } from '@/lib/library/products-lazy/productListTable';
-import { matchPhotosToList, type MatchPhoto, type PhotoMatch } from '@/lib/library/products-lazy/productListMatch';
+import { matchPhotosToList, planPlacements, savedProductsNotInList, valuesEmptiedByList, type MatchPhoto, type PhotoMatch } from '@/lib/library/products-lazy/productListMatch';
 import { FileSpreadsheet } from '@/ui/icons/moreIcons';
 import { Checkbox, Dialog, Select } from '@/ui/primitives';
 import { BUTTON_CHIP, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
@@ -20,11 +21,11 @@ const ANSWER = `${BUTTON_CHIP} max-w-80 aria-pressed:border-accent aria-pressed:
 const FIELD = TEXT_AREA_CLASS.dialog;
 
 interface Source { readonly table: ListTable; readonly mapping: ListMapping; readonly headings: boolean }
-type Tab = 'unsure' | 'sure' | 'unmatched' | 'absent';
+type Tab = 'unsure' | 'sure' | 'unmatched' | 'absent' | 'notInThisList';
 
 /** Paste or open, say which column is which, then check the photos the names could not settle. Nothing is saved before the last button. */
-export function ProductImportDialog({ documents, photos, onClose, onSave }: {
-  documents: readonly LibraryDocumentRef[]; photos: readonly MatchPhoto[]; onClose: () => void;
+export function ProductImportDialog({ project, rows, documents, photos, onClose, onSave }: {
+  project: LibraryProject; rows: readonly ProductRow[]; documents: readonly LibraryDocumentRef[]; photos: readonly MatchPhoto[]; onClose: () => void;
   onSave: (products: readonly ListedProduct[], chosen: ReadonlyMap<string, string>) => void;
 }) {
   const [step, setStep] = useState<'list' | 'columns' | 'photos'>('list');
@@ -54,11 +55,14 @@ export function ProductImportDialog({ documents, photos, onClose, onSave }: {
   }, [listed, matches, photos, step]);
 
   const products = listed?.products ?? [];
-  const chosen = new Map<string, string>();
-  for (const match of matches ?? []) {
-    const key = match.sure ? match.options[0]!.key : answers.get(match.photoId);
-    if (key && key !== NONE) chosen.set(match.photoId, key);
-  }
+  const chosen = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const match of matches ?? []) {
+      const key = match.sure ? match.options[0]!.key : answers.get(match.photoId);
+      if (key && key !== NONE) map.set(match.photoId, key);
+    }
+    return map;
+  }, [answers, matches]);
   return <Dialog open icon={FileSpreadsheet} surfaceWidthClass={DIALOG_WIDTH_XL} title={COPY.title} dismissable={text === '' && source === null} escapeDismissable
     onOpenChange={open => { if (!open) onClose(); }} footer={<>
       <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mr-auto`} onClick={onClose} type="button">{COPY.cancel}</button>
@@ -77,7 +81,7 @@ export function ProductImportDialog({ documents, photos, onClose, onSave }: {
       </> : null}
       {step === 'columns' && source && listed ? <ColumnsStep listed={listed} onChange={setSource} source={source} /> : null}
       {step === 'photos' ? (matches === null ? <p role="status">{COPY.matching}</p>
-        : <PhotosStep answers={answers} documents={documents} matches={matches} onAnswers={setAnswers} products={products} />) : null}
+        : <PhotosStep answers={answers} chosen={chosen} documents={documents} matches={matches} onAnswers={setAnswers} photos={photos} products={products} project={project} rows={rows} />) : null}
     </div>
   </Dialog>;
 }
@@ -93,6 +97,8 @@ function ColumnsStep({ source, listed, onChange }: { source: Source; listed: Ret
     for (const other of COLUMNS) if (at !== null && next[other] === at) next[other] = null;
     onChange({ ...source, mapping: { ...next, [column]: at } });
   };
+  const mapped = new Set(COLUMNS.map(column => mapping[column]).filter((at): at is number => at !== null));
+  const leftOut = first.map((cell, index) => (mapped.has(index) ? null : (headings && cell) || COPY.column(index))).filter((label): label is string => label !== null);
   return <>
     <div className="flex items-center justify-between gap-3"><h3 className="text-[13px] font-semibold text-primary">{COPY.columnsTitle}</h3>
       <Checkbox checked={headings} label={COPY.headings} onChange={event => onChange({ ...source, headings: event.currentTarget.checked })} /></div>
@@ -100,6 +106,7 @@ function ColumnsStep({ source, listed, onChange }: { source: Source; listed: Ret
       <Select className="h-8 w-full" label={COPY.columns[column]} onChange={value => set(column, value)} options={options} value={mapping[column]?.toString() ?? NONE} /></div>)}</div>
     {mapping.name === null && mapping.code === null ? <p role="alert">{COPY.needColumn}</p> : <>
       <p className="text-primary" role="status">{COPY.found(listed.products.length)}{table.cut ? ` ${COPY.cut}` : ''}</p>
+      {leftOut.length > 0 ? <p className="text-secondary" data-import-unmapped-columns="true">{COPY.leftOutColumns(leftOut)}</p> : null}
       <table className="w-full table-fixed text-left"><thead className="text-[11px] text-muted"><tr>{COLUMNS.map(column => <th className="py-1 pr-3 font-medium" key={column}>{COPY.columns[column]}</th>)}</tr></thead>
         <tbody>{listed.products.slice(0, 6).map(product => <tr className="border-t border-hairline" key={product.key}>
           {[product.name, product.code, product.variant, product.files.join(', '), product.note].map((value, index) => <td className="truncate py-1.5 pr-3 text-primary" key={COLUMNS[index]} title={value}>{value ?? ''}</td>)}</tr>)}</tbody></table>
@@ -110,35 +117,63 @@ function ColumnsStep({ source, listed, onChange }: { source: Source; listed: Ret
   </>;
 }
 
-function PhotosStep({ documents, products, matches, answers, onAnswers }: {
-  documents: readonly LibraryDocumentRef[]; products: readonly ListedProduct[]; matches: readonly PhotoMatch[];
-  answers: ReadonlyMap<string, string>; onAnswers: (answers: ReadonlyMap<string, string>) => void;
+function PhotosStep({ project, rows, documents, photos, products, matches, answers, chosen, onAnswers }: {
+  project: LibraryProject; rows: readonly ProductRow[]; documents: readonly LibraryDocumentRef[]; photos: readonly MatchPhoto[];
+  products: readonly ListedProduct[]; matches: readonly PhotoMatch[];
+  answers: ReadonlyMap<string, string>; chosen: ReadonlyMap<string, string>; onAnswers: (answers: ReadonlyMap<string, string>) => void;
 }) {
   const byId = useMemo(() => new Map(documents.map(photo => [photo.id, photo])), [documents]);
+  const matchPhotoById = useMemo(() => new Map(photos.map(photo => [photo.id, photo])), [photos]);
   const byKey = useMemo(() => new Map(products.map(product => [product.key, product])), [products]);
   const sure = matches.filter(match => match.sure), unsure = matches.filter(match => !match.sure);
   const named = new Set(matches.map(match => match.photoId)), used = new Set(matches.flatMap(match => match.options.map(option => option.key)));
   const unmatched = documents.filter(photo => !named.has(photo.id)), absent = products.filter(product => !used.has(product.key));
+  const { notInList, emptied } = useMemo(() => {
+    const placements = planPlacements(project, rows, products, chosen);
+    return { notInList: savedProductsNotInList(rows, placements), emptied: valuesEmptiedByList(project, placements) };
+  }, [chosen, products, project, rows]);
   const [tab, setTab] = useState<Tab>(unsure.length > 0 ? 'unsure' : 'sure');
   const [shown, setShown] = useState(LISTED_AT_A_TIME);
-  const counts: Record<Tab, number> = { unsure: unsure.length, sure: sure.length, unmatched: unmatched.length, absent: absent.length };
+  const counts: Record<Tab, number> = { unsure: unsure.length, sure: sure.length, unmatched: unmatched.length, absent: absent.length, notInThisList: notInList.length };
+  const tabs: readonly Tab[] = notInList.length > 0 ? ['sure', 'unsure', 'unmatched', 'absent', 'notInThisList'] : ['sure', 'unsure', 'unmatched', 'absent'];
+  const activeTab: Tab = tab === 'notInThisList' && notInList.length === 0 ? 'sure' : tab;
   const label = (key: string) => { const product = byKey.get(key)!; return [product.name, product.variant, product.code !== product.name ? product.code : undefined].filter(Boolean).join(' · '); };
+  const rowLabel = (row: Pick<ProductRow, 'name' | 'variant' | 'code'>) => [row.name, row.variant, row.code !== row.name ? row.code : undefined].filter(Boolean).join(' · ');
   const open = unsure.filter(match => !answers.has(match.photoId)).length;
-  const line = (photo: LibraryDocumentRef, end: React.ReactNode) => <li className="flex min-h-12 items-center gap-3 border-b border-hairline py-1.5" key={photo.id}>
-    <Thumb className="h-10 w-10 shrink-0" photo={photo} /><span className="w-56 shrink-0 truncate text-primary" title={photo.title}>{photo.title}</span>{end}</li>;
+  const line = (photo: LibraryDocumentRef, end: React.ReactNode, subtitle?: string) => <li className="flex min-h-12 items-center gap-3 border-b border-hairline py-1.5" key={photo.id}>
+    <Thumb className="h-10 w-10 shrink-0" photo={photo} />
+    <span className="w-56 shrink-0 min-w-0">
+      <span className="block truncate text-primary" title={photo.title}>{photo.title}</span>
+      {subtitle ? <span className="block truncate text-[11px] text-muted" title={subtitle}>{subtitle}</span> : null}
+    </span>{end}</li>;
+  const emptiedLines = (['name', 'code', 'variant', 'note'] as const).map(column => ({ column, products: emptied.filter(entry => entry.column === column).map(({ product }) =>
+    rowLabel({ name: product.name, variant: product.variant ?? null, code: product.code ?? null })) })).filter(entry => entry.products.length > 0);
   return <>
-    <div aria-label={COPY.title} className={SEGMENT_TRACK} role="group">{(['sure', 'unsure', 'unmatched', 'absent'] as const).map(name =>
-      <button aria-pressed={tab === name} className={BUTTON_SEGMENT} key={name} onClick={() => { setTab(name); setShown(LISTED_AT_A_TIME); }} type="button">{COPY[name]}<span className="numeric text-muted">{counts[name]}</span></button>)}</div>
-    {tab === 'unsure' ? (unsure.length === 0 ? <p>{COPY.noneUnsure}</p> : <div className="flex items-center justify-between gap-3"><p>{COPY.unsureHint}{open > 0 ? ` ${COPY.leftOut(open)}` : ''}</p>
+    {emptiedLines.length > 0 ? <div data-import-emptied="true" role="status">
+      {emptiedLines.map(entry => <p className="text-primary" key={entry.column}>{COPY.emptied(entry.column, entry.products)}</p>)}
+      <p>{COPY.emptiedHint}</p>
+    </div> : null}
+    <div aria-label={COPY.title} className={SEGMENT_TRACK} role="group">{tabs.map(name =>
+      <button aria-pressed={activeTab === name} className={BUTTON_SEGMENT} key={name} onClick={() => { setTab(name); setShown(LISTED_AT_A_TIME); }} type="button">{COPY[name]}<span className="numeric text-muted">{counts[name]}</span></button>)}</div>
+    {activeTab === 'unsure' ? (unsure.length === 0 ? <p>{COPY.noneUnsure}</p> : <div className="flex items-center justify-between gap-3"><p>{COPY.unsureHint}{open > 0 ? ` ${COPY.leftOut(open)}` : ''}</p>
       <button className={SECONDARY} disabled={open === 0} onClick={() => onAnswers(new Map(unsure.map(match => [match.photoId, answers.get(match.photoId) ?? match.options[0]!.key])))} type="button">{COPY.useBest}</button></div>) : null}
+    {activeTab === 'notInThisList' ? <p>{COPY.notInListHint}</p> : null}
     <ul className="max-h-[42vh] overflow-y-auto">
-      {tab === 'sure' ? sure.slice(0, shown).map(match => line(byId.get(match.photoId)!, <span className="min-w-0 truncate">{label(match.options[0]!.key)}</span>)) : null}
-      {tab === 'unsure' ? unsure.slice(0, shown).map(match => line(byId.get(match.photoId)!, <span className="flex min-w-0 flex-wrap gap-1.5">
-        {[...match.options.map(option => option.key), NONE].map(key => <button aria-pressed={answers.get(match.photoId) === key} className={ANSWER} key={key}
-          onClick={() => onAnswers(new Map(answers).set(match.photoId, key))} type="button">{answers.get(match.photoId) === key ? <Check aria-hidden="true" className="h-3 w-3 shrink-0" /> : null}<span className="truncate">{key === NONE ? COPY.notOne : label(key)}</span></button>)}</span>)) : null}
-      {tab === 'unmatched' ? unmatched.slice(0, shown).map(photo => line(photo, null)) : null}
-      {tab === 'absent' ? absent.slice(0, shown).map(product => <li className="border-b border-hairline py-2 text-primary" key={product.key}>{label(product.key)}</li>) : null}
+      {activeTab === 'sure' ? sure.slice(0, shown).map(match => line(byId.get(match.photoId)!, <span className="min-w-0 truncate">{label(match.options[0]!.key)}</span>)) : null}
+      {activeTab === 'unsure' ? unsure.slice(0, shown).map(match => {
+        const current = matchPhotoById.get(match.photoId)?.row;
+        const subtitle = current?.saved ? COPY.currentProduct(rowLabel(current)) : undefined;
+        return line(byId.get(match.photoId)!, <span className="flex min-w-0 flex-wrap gap-1.5">
+          {[...match.options.map(option => option.key), NONE].map(key => <button aria-pressed={answers.get(match.photoId) === key} className={ANSWER} key={key}
+            onClick={() => onAnswers(new Map(answers).set(match.photoId, key))} type="button">{answers.get(match.photoId) === key ? <Check aria-hidden="true" className="h-3 w-3 shrink-0" /> : null}<span className="truncate">{key === NONE ? COPY.notOne : label(key)}</span></button>)}</span>, subtitle);
+      }) : null}
+      {activeTab === 'unmatched' ? unmatched.slice(0, shown).map(photo => line(photo, null)) : null}
+      {activeTab === 'absent' ? absent.slice(0, shown).map(product => <li className="border-b border-hairline py-2 text-primary" key={product.key}>{label(product.key)}</li>) : null}
+      {activeTab === 'notInThisList' ? notInList.slice(0, shown).map(row => <li className="flex items-center justify-between gap-3 border-b border-hairline py-2" key={row.id}>
+        <span className="min-w-0 truncate text-primary">{rowLabel(row)}</span>
+        <span className="numeric shrink-0 text-muted">{COPY.photoCount(row.photos.length)}</span>
+      </li>) : null}
     </ul>
-    {counts[tab] > shown ? <button className={SECONDARY} onClick={() => setShown(count => count + LISTED_AT_A_TIME)} type="button">{`Show ${Math.min(LISTED_AT_A_TIME, counts[tab] - shown).toString()} More`}</button> : null}
+    {counts[activeTab] > shown ? <button className={SECONDARY} onClick={() => setShown(count => count + LISTED_AT_A_TIME)} type="button">{`Show ${Math.min(LISTED_AT_A_TIME, counts[activeTab] - shown).toString()} More`}</button> : null}
   </>;
 }

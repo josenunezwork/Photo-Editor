@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { useLibraryStore } from '@/state/libraryStore';
+import { canvasIsHere, subscribeCanvasPresence } from '@/ui/canvas/earlyCanvasActions';
 
 /** With no answer from the library by now, background work starts anyway. */
 export const FIRST_SCREEN_WAIT_MS = 1000;
@@ -31,14 +32,16 @@ export function warmAfterFirstScreen(load: () => Promise<unknown>): void {
 
 /**
  * False until the first screen has had the main thread to itself: the Hub's library read has settled (it decides what
- * the Hub shows) and one frame has been painted since. Never returns to false. For code that must run on every visit
- * but draws nothing.
+ * the Hub shows), the canvas has come and one frame has been painted since. Never returns to false. For code that must
+ * run on every visit but draws nothing. The automation bridge is such code: its client starts as soon as it appears, so
+ * the canvas must be there to answer.
  */
 export function useAfterFirstScreen(hubOpen: boolean): boolean {
   const settled = useLibraryStore((state) => state.hydrationStatus !== 'loading') || !hubOpen;
+  const hasCanvas = useSyncExternalStore(subscribeCanvasPresence, canvasIsHere, canvasIsHere);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (ready) return;
+    if (ready || !hasCanvas) return;
     const start = () => {
       setReady(true);
       if (isFirstScreenDrawn) return;
@@ -58,6 +61,6 @@ export function useAfterFirstScreen(hubOpen: boolean): boolean {
       window.clearTimeout(fallback);
       if (afterPaint !== null) window.clearTimeout(afterPaint);
     };
-  }, [ready, settled]);
+  }, [hasCanvas, ready, settled]);
   return ready;
 }

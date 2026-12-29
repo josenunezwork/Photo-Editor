@@ -8,6 +8,7 @@ import {
   restoreProjectDocumentVersion,
   saveProject,
 } from '@/lib/library/libraryDb';
+import * as snapshots from '@/lib/library/projectDocuments';
 import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
@@ -176,6 +177,11 @@ describe('projectImportUpgradeActions', () => {
     expect(secondRun.replacedCount).toBe(1);
     const reUpgraded = (await loadProjectStrict('proj-1'))!.documents[0]!;
     const archivedVersion = reUpgraded.versions![0]!;
+    vi.spyOn(snapshots, 'loadProjectDocumentFittedComposite').mockResolvedValueOnce({
+      pixels: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) },
+      sourceWidth: 1,
+      sourceHeight: 1,
+    });
     const restoredViaShelf = await restoreProjectDocumentVersion(
       'proj-1',
       'ex-1',
@@ -746,6 +752,11 @@ describe('projectImportUpgradeActions', () => {
     });
 
     // Restore ver-oldest at savedAt=60 so the first slot now holds ver-restored-out (savedAt=60) ahead of savedAt=20 and 40.
+    vi.spyOn(snapshots, 'loadProjectDocumentFittedComposite').mockResolvedValueOnce({
+      pixels: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) },
+      sourceWidth: 1,
+      sourceHeight: 1,
+    });
     const restoredStep = await restoreProjectDocumentVersion(
       'proj-shelf-order',
       'ex-order',

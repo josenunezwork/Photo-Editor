@@ -76,6 +76,7 @@ import { toSyncableProject } from '@/lib/hosted/syncEngine';
 import { buildProjectArchiveWithManifest } from '@/lib/project/projectArchive';
 import { ingestFilesToProject } from './bulkIngest';
 import { saveProjectProductListMatches } from './organization-lazy/productListMatch';
+import { createBlankDocument } from '@/model/Document';
 
 
 /**
@@ -2382,7 +2383,19 @@ describe('pushProjectDocumentVersionIfCapacityV1 CR9 modes (reserve first, then 
 
 
 describe('Creative Partner Put Back project incarnation', () => {
-  beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); });
+  beforeEach(async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const projectDocuments = await import('./projectDocuments');
+    vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockResolvedValue({
+      pixels: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) },
+      sourceWidth: 1,
+      sourceHeight: 1,
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
   it('refuses a deleted and recreated project despite identical head, versions and project time', async () => {
     const project = makeProject();
     project.documents[0] = { ...project.documents[0], revisionAtAdd: 7, versions: [{ id: 'before', tileDocumentId: 'library/before',
@@ -3742,8 +3755,14 @@ describe('libraryDb.restore', () => {
   }
 
   describe('reviewed Library version restore transaction', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
       vi.stubGlobal('indexedDB', new IDBFactory());
+      const projectDocuments = await import('./projectDocuments');
+      vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockResolvedValue({
+        pixels: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) },
+        sourceWidth: 1,
+        sourceHeight: 1,
+      });
     });
     afterEach(() => {
       vi.restoreAllMocks();
@@ -3758,7 +3777,7 @@ describe('libraryDb.restore', () => {
       const stored = await loadProjectStrict('project');
       expect(result).toEqual({ status: 'changed', project: stored });
       expect(stored?.documents[0]).toMatchObject({
-        title: 'Before', width: 10, height: 6, layerCount: 1,
+        title: 'Rollout', width: 10, height: 6, layerCount: 1,
         source: { kind: 'snapshot', tileDocumentId: 'library/before', fidelity: 'editable' },
         storageBytes: 500, revisionAtAdd: 5,
         versions: [{
@@ -3919,6 +3938,67 @@ describe('libraryDb.restore', () => {
       await saveProject(projectFixture());
       expect((await restoreProjectDocumentVersion('project', 'photo', 'absent', 'out', 400)).status).toBe('no-op');
       expect((await restoreProjectDocumentVersion('project', 'photo', 'before', 'out', 400)).status).toBe('changed');
+    });
+  });
+
+  describe('stored version picture check, centralized thumbnail, and local-only headPinned', () => {
+    beforeEach(() => {
+      vi.stubGlobal('indexedDB', new IDBFactory());
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    it('refuses restore without writing when the version’s stored picture is missing from the tile store', async () => {
+      const before = projectFixture();
+      await saveProject(before);
+      expect(await restore()).toEqual({ status: 'conflict', reason: 'version-picture-missing' });
+      expect(await restoreProjectDocumentVersion('project', 'photo', 'before', 'out', 400))
+        .toEqual({ status: 'conflict', reason: 'version-picture-missing' });
+      expect(await loadProjectStrict('project')).toEqual(before);
+      expect(await loadTileMaintenanceRecords()).toEqual([]);
+    });
+
+    it('reads the real stored picture and renders its thumbnail inside restoreProjectDocumentVersion for every caller', async () => {
+      const [projectDocuments, thumbnailSizing] = await Promise.all([
+        import('./projectDocuments'),
+        import('./thumbnailSizing'),
+      ]);
+      const tileId = 'library-doc-real-before';
+      const doc = createBlankDocument(2, 2, 'Before');
+      const pixels = { width: 2, height: 2, data: new Uint8Array(16).fill(200) };
+      await projectDocuments.saveProjectDocumentSnapshotAtIdV1(
+        { document: doc, composite: pixels, readLayerPixels: () => pixels, fidelity: 'editable' },
+        tileId,
+      );
+      const renderedThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+      vi.stubGlobal('document', {});
+      const renderThumb = vi.spyOn(thumbnailSizing, 'pixelsToLibraryThumbnail').mockReturnValue(renderedThumb);
+      const project = projectFixture();
+      project.documents[0]!.versions![0]!.tileDocumentId = tileId;
+      await saveProject(project);
+
+      const result = await restoreProjectDocumentVersion('project', 'photo', 'before', 'put-back-rollout', 400, {
+        ...expectationFixture(),
+        expectedVersionTileDocumentId: tileId,
+      });
+      expect(result.status).toBe('changed');
+      expect(renderThumb).toHaveBeenCalledTimes(1);
+      const stored = await withLibraryThumbnailDataUrls((await loadProjectStrict('project'))!);
+      expect(stored.documents[0]!.thumbnail).toBe(renderedThumb);
+      expect(stored.documents[0]!.source).toMatchObject({ tileDocumentId: tileId });
+    });
+
+    it('persists local-only headPinned, strips corrupt values on load, and never includes it in Cloud sync', async () => {
+      const project = projectFixture();
+      project.documents[0]!.headPinned = true;
+      await saveProject(project);
+      expect((await loadProjectStrict('project'))?.documents[0]?.headPinned).toBe(true);
+      expect(JSON.stringify(toSyncableProject(project))).not.toContain('headPinned');
+      const corrupt = projectFixture();
+      (corrupt.documents[0] as unknown as Record<string, unknown>).headPinned = 'yes';
+      await expect(saveProject(corrupt)).rejects.toThrow('Cannot store a malformed library project.');
     });
   });
 });

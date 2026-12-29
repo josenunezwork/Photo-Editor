@@ -44,6 +44,7 @@
  * `'conflict'` on mismatch), never a lease — the Assignment is not a Jobs
  * record and imports nothing from the Jobs coordinator.
  */
+import { storeText } from '@/lib/platform/storedList';
 import { clearCreativeAssignmentDataV1, deleteCreativeAssignmentDataV1 } from '@/lib/library/libraryDb';
 import {
   createAgentAssignmentRecordV1,
@@ -175,9 +176,7 @@ function writeAssignments(
   } catch {
     return 'write-failed';
   }
-  try {
-    target.setItem(AGENT_ASSIGNMENT_STORAGE_KEY, serialized);
-  } catch {
+  if (!storeText(AGENT_ASSIGNMENT_STORAGE_KEY, serialized, true, target)) {
     // Quota, private mode, and a dead channel all land here. The failure is
     // returned, never swallowed: a silently dropped Assignment is the defect
     // this store exists to prevent.

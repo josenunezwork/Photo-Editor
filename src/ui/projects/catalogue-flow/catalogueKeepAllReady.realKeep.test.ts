@@ -19,8 +19,10 @@ import { KEEP_UNDO_COPY } from './keepUndoStepCopy';
 const page = vi.hoisted(() => ({
   editorUpdated: false,
   jobs: [] as AutomationJobRecord[],
+  database: null as object | null,
   ports: null as ProjectMethodKeepPorts | null,
   ready: [] as number[],
+  rows: [] as { ordinal: number; state: string; undoneOperationId?: string }[],
 }));
 vi.mock('@/lib/automation/generalImage/methodLocalCatalog', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/methodLocalCatalog')>();
@@ -39,7 +41,11 @@ vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', async importOr
   return { ...actual, installedLocalMethodCatalog: () => page.editorUpdated ? localMethodCatalog() : actual.installedLocalMethodCatalog() };
 });
 vi.mock('@/lib/automation/project/jobs/database', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/automation/project/jobs/database')>(), automationJobsDatabase: {},
+  ...await importOriginal<typeof import('@/lib/automation/project/jobs/database')>(),
+  automationJobsDatabase: new Proxy({}, { get: (_, key) => {
+    const value: unknown = Reflect.get(page.database!, key);
+    return typeof value === 'function' ? value.bind(page.database) as unknown : value;
+  } }),
 }));
 vi.mock('@/lib/library/libraryDb', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/library/libraryDb')>(), loadProjectStrict: vi.fn(),
@@ -49,9 +55,9 @@ vi.mock('@/state/automationJobsStore', () => ({ useAutomationJobsStore: { getSta
 }) } }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('@/ui/projects/project-methods-lazy/projectMethodFlow')>(),
-  projectMethodResultRows: async () => [],
+  projectMethodResultRows: async () => page.rows,
   deriveProjectMethodRowFreshness: (rows: unknown) => rows,
-  passingOrdinals: () => page.ready,
+  passingOrdinals: (rows: typeof page.rows) => page.ready.filter(ordinal => rows.find(row => row.ordinal === ordinal)?.state !== 'undone'),
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodKeepHost', () => ({
   projectMethodKeepPorts: () => page.ports,
@@ -64,10 +70,12 @@ const actions = {} as CanvasActions;
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
   page.editorUpdated = false;
+  page.rows = [];
 });
 afterEach(() => vi.unstubAllGlobals());
 
 async function onPage(s: Awaited<ReturnType<typeof tenPhotoKeepProject>>, jobIds: readonly string[]) {
+  page.database = s.database;
   page.ports = s.ports;
   page.jobs = await Promise.all(jobIds.map(async id => (await s.database.load(id)).job!));
 }
@@ -125,6 +133,38 @@ it('one Keep is one step of the project’s Undo, in its order with ratings, and
     expect(await states()).toEqual(['kept', 'undone', 'undone']);
     expect(await undoProjectGridChange(first!)).toBe(KEEP_UNDO_COPY.undone(1));
     expect(newest()).toBe(before);
+  } finally {
+    clearProjectChanges(id);
+  }
+});
+
+it('Keep takes results whose Keep was undone together with the others, as one step', async () => {
+  const { id, keep, newest, s, states } = await keptBetweenRatings();
+  try {
+    await keep(0, 1);
+    await undoProjectGridChange(newest()!);
+    expect(await states()).toEqual(['undone', 'undone', undefined]);
+    page.rows = (await s.database.listItems('run')).items.map(({ ordinal, methodKeep }) => methodKeep
+      ? { ordinal, state: 'undone', undoneOperationId: methodKeep.operationId } : { ordinal, state: 'changed' });
+    expect(await keep(0, 1, 2)).toMatchObject({ requested: 3, kept: 3 });
+    expect(await states()).toEqual(['kept', 'kept', 'kept']);
+    expect(await undoProjectGridChange(newest()!)).toBe(KEEP_UNDO_COPY.undone(3));
+    expect(newest()).toBeNull();
+  } finally {
+    clearProjectChanges(id);
+  }
+});
+
+it('Keep leaves a result alone whose Keep was undone once a later look has worked on the photo', async () => {
+  const { id, keep, newest, s, states } = await keptBetweenRatings();
+  try {
+    await keep(0, 1);
+    await undoProjectGridChange(newest()!);
+    await s.run('later-run', await sampleTestVersion(), [0]);
+    page.rows = (await s.database.listItems('run')).items.map(({ ordinal, methodKeep }) => methodKeep
+      ? { ordinal, state: 'undone', undoneOperationId: methodKeep.operationId } : { ordinal, state: 'changed' });
+    expect(await keep(0, 1, 2)).toMatchObject({ requested: 2, kept: 2 });
+    expect(await states()).toEqual(['undone', 'kept', 'kept']);
   } finally {
     clearProjectChanges(id);
   }

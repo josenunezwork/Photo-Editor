@@ -18,6 +18,7 @@ import {
   type BatchExportListRow,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
+import { isAsDelivered, loadProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { KnownOriginals } from '@/lib/library/knownOriginals';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { BATCH_EXPORT_FAILURE_COPY, BatchExportRefusal, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
@@ -33,7 +34,7 @@ import {
 import { createProjectExportRecordHold, recordAggregatePresetExport, recordDroppedArchiveReceipt } from '@/ui/projects/projectBatchExportRecords';
 
 import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
-import { REPLACE_EVIDENCE, replaceCheck, type ReplaceEvidenceSource } from './replaceOwnExports';
+import { findEarlierExportFilesNotWritten, REPLACE_EVIDENCE, replaceCheck, type ReplaceEvidenceSource } from './replaceOwnExports';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
 import { exportsKeptPicturesExactly, openKeptMethodPictures } from './keptMethodPictures';
@@ -247,8 +248,8 @@ export async function createFolderDelivery(
       } : { ...facts, policy });
       if (result.status === 'stopped') return false;
       if (result.status === 'skipped-existing') {
-        // A manifest left alone is not an error; a photo left alone is reported as not exported.
-        if (notifyWritten) throw new BatchExportRefusal(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name));
+        // A manifest left alone is not an error; a photo left alone by "Skip it" is reported as already there, not a fault.
+        if (notifyWritten) throw new BatchExportRefusal(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name), { skippedExisting: true });
         return true;
       }
       // Without its receipt the file only counts as somebody's next time, so a full or blocked store stops nothing.
@@ -417,6 +418,8 @@ export interface DeliveredExportPart {
   readonly receiptId: string;
   readonly via: BatchExportDestination['kind'];
   readonly photoIds: readonly string[];
+  /** Subset of `photoIds` exported although no quality brought them under the file-size limit. */
+  readonly overCapIds?: readonly string[];
 }
 
 /** One part of an export after it ended. A photo in none of the lists was not reached. */
@@ -489,13 +492,17 @@ export async function runConfiguredBatchExport(input: ConfiguredBatchExportInput
   if (single.settled) {
     const { settled } = single;
     if (settled.delivered.length > 0) {
-      input.onPartDelivered?.({ index: 0, receiptId: settled.receiptId, via: input.destination.kind, photoIds: settled.delivered });
+      input.onPartDelivered?.({
+        index: 0, receiptId: settled.receiptId, via: input.destination.kind, photoIds: settled.delivered,
+        ...(settled.overCap.size > 0 ? { overCapIds: [...settled.overCap] } : {}),
+      });
     }
     input.onPartsSettled?.([{ ...settled, index: 0 }]);
   }
   if (single.overCapSummary) input.onOverFileSizeCap?.(single.overCapSummary);
   if (single.savedPictureNames.length > 0) input.onSavedPicturesUsed?.(COPY.savedPictureSummary(single.savedPictureNames));
   if (single.stayedNames.length > 0) input.onFilesStayed?.(COPY.filesStayed(single.stayedNames));
+  if (single.earlierExportNames.length > 0) input.onFilesStayed?.(COPY.earlierExportFiles(single.earlierExportNames));
   return single.outcome;
 }
 
@@ -526,7 +533,10 @@ async function runPresetBatchExport(
     settledParts.push({ ...single.settled, index });
     // A ZIP holds nothing until the whole archive is saved.
     if (destination.kind === 'folder' && single.settled.delivered.length > 0) {
-      input.onPartDelivered?.({ index, receiptId: batchReceiptId(single.settled), via: 'folder', photoIds: single.settled.delivered });
+      input.onPartDelivered?.({
+        index, receiptId: batchReceiptId(single.settled), via: 'folder', photoIds: single.settled.delivered,
+        ...(single.settled.overCap.size > 0 ? { overCapIds: [...single.settled.overCap] } : {}),
+      });
     }
   };
   const settled = input.onPartDelivered || input.onPartsSettled ? { settled: true } : {};
@@ -538,12 +548,14 @@ async function runPresetBatchExport(
     if (single.overCapSummary) overCapLines.push(COPY.presets.several.overCap(presetName, single.overCapSummary));
     for (const name of single.savedPictureNames) savedPictureNames.add(name);
     stayedNames.push(...single.stayedNames);
+    earlierExportNames.push(...single.earlierExportNames);
     return single.outcome;
   };
   let zipIssue = null as 'stopped' | 'failed' | null;
   const overCapLines: string[] = [];
   const savedPictureNames = new Set<string>();
   const stayedNames: string[] = [];
+  const earlierExportNames: string[] = [];
   // Hold per-preset receipts, delivery heads and export records for BOTH folder and ZIP multi-preset runs so the batch
   // emits ONE aggregate receipt, ONE delivery-heads update (only photos written by every preset), and ONE export record.
   const recordHold = createProjectExportRecordHold();
@@ -596,7 +608,12 @@ async function runPresetBatchExport(
           } else {
             archiveSaved = true;
             for (const part of settledParts) {
-              if (part.delivered.length > 0) input.onPartDelivered?.({ index: part.index, receiptId: batchReceiptId(part), via: 'zip', photoIds: part.delivered });
+              if (part.delivered.length > 0) {
+                input.onPartDelivered?.({
+                  index: part.index, receiptId: batchReceiptId(part), via: 'zip', photoIds: part.delivered,
+                  ...(part.overCap.size > 0 ? { overCapIds: [...part.overCap] } : {}),
+                });
+              }
             }
           }
         } catch {
@@ -637,9 +654,14 @@ async function runPresetBatchExport(
     const summary = COPY.presets.several.summary(sequence.results, zipIssue !== null && destination.kind === 'zip');
     // A ZIP that was never downloaded wrote nothing, so it names no photo as over the limit.
     const shownOverCap = destination.kind === 'zip' && zipIssue !== null ? [] : overCapLines;
-    input.onPresetsSettled?.([summary, ...shownOverCap].join(' '));
+    if (input.onPresetsSettled) {
+      input.onPresetsSettled([summary, ...shownOverCap].join(' '));
+    } else if (shownOverCap.length > 0) {
+      input.onOverFileSizeCap?.(shownOverCap.join(' '));
+    }
     if (savedPictureNames.size > 0 && !(destination.kind === 'zip' && zipIssue !== null)) input.onSavedPicturesUsed?.(COPY.savedPictureSummary([...savedPictureNames]));
     if (stayedNames.length > 0) input.onFilesStayed?.(COPY.filesStayed(stayedNames));
+    if (earlierExportNames.length > 0) input.onFilesStayed?.(COPY.earlierExportFiles(earlierExportNames));
     return merged;
   } finally {
     // Anything not released by a saved archive (stopped, failed, thrown) is never recorded.
@@ -671,8 +693,22 @@ interface SingleExportResult {
   readonly savedPictureNames: readonly string[];
   /** Files in the folder that "Replace it" left alone, by the path planned for the new one. */
   readonly stayedNames: readonly string[];
+  readonly earlierExportNames: readonly string[];
   /** Only when asked for with `settled`; null when the export never started. */
   readonly settled?: (Omit<SettledExportPart, 'index'> & { readonly receiptId: string }) | null;
+}
+
+/**
+ * Whether photos outside this export still have a good file from an earlier one. Then the export was only a part of the
+ * project, such as the changed photos, and what else lies in the folder is not left over.
+ */
+async function leavesGoodFiles(project: LibraryProject, refs: readonly LibraryDocumentRef[]): Promise<boolean> {
+  const ledger = await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
+  // Unread marks: what else lies in the folder may be good, so nothing is called left over.
+  if (!ledger) return ledger === undefined;
+  const delivered = ledger.heads;
+  const going = new Set(refs.map(ref => ref.id));
+  return project.documents.some(ref => !going.has(ref.id) && isAsDelivered(ref, delivered[ref.id]));
 }
 
 async function runSingleConfiguredBatchExport(
@@ -753,10 +789,12 @@ async function runSingleConfiguredBatchExport(
   };
   const recordPathPrefix = part?.recordPathPrefix ?? '';
   const stayedNames: string[] = [];
+  const writtenFolderPaths: string[] = [];
   const recordPathByFile = new WeakMap<File, string>();
   const noteWrittenName = (plannedName: string, actualName: string, file?: File) => {
     const refId = (file ? refIdByFile.get(file) : undefined) ?? refIdByPlannedName.get(plannedName);
     if (refId !== undefined) writtenNameById.set(refId, actualName);
+    writtenFolderPaths.push(actualName);
     if (file) recordPathByFile.set(file, `${recordPathPrefix}${actualName}`);
   };
   const deliveryOptions = manifestNames.length > 0
@@ -858,18 +896,27 @@ async function runSingleConfiguredBatchExport(
     });
     if (over.length > 0) overCapSummary = COPY.fileSize.overCapSummary(over.map(entry => entry.name), over[0].capKb);
   }
+  const earlierExportNames = destination.kind === 'folder'
+    && batchExportConflictPolicy(settings) === 'replace'
+    && outcome?.termination === 'completed'
+    && outcome.summary.succeeded > 0
+    && !input.onPartsSettled
+    && !await leavesGoodFiles(project, refs)
+    ? (await findEarlierExportFilesNotWritten(destination.directory, [...writtenFolderPaths, ...manifestNames]).catch(() => []))
+      .map(name => `${recordPathPrefix}${name}`)
+    : [];
   if (!downloadsDeliverer || !outcome || !deliveryOptions || outcome.summary.succeeded === 0) {
-    return { outcome, overCapSummary, savedPictureNames, stayedNames, ...(settled === undefined ? {} : { settled }) };
+    return { outcome, overCapSummary, savedPictureNames, stayedNames, earlierExportNames, ...(settled === undefined ? {} : { settled }) };
   }
   if (outcome.termination === 'stopped' || !request.current() || !outcome.current()) {
-    return { outcome: { ...outcome, manifestIssue: 'stopped' }, overCapSummary, savedPictureNames, stayedNames, ...(settled === undefined ? {} : { settled }) };
+    return { outcome: { ...outcome, manifestIssue: 'stopped' }, overCapSummary, savedPictureNames, stayedNames, earlierExportNames, ...(settled === undefined ? {} : { settled }) };
   }
   try {
     await downloadsDeliverer.finish();
   } catch {
-    return { outcome: { ...outcome, manifestIssue: 'failed' }, overCapSummary, savedPictureNames, stayedNames, ...(settled === undefined ? {} : { settled }) };
+    return { outcome: { ...outcome, manifestIssue: 'failed' }, overCapSummary, savedPictureNames, stayedNames, earlierExportNames, ...(settled === undefined ? {} : { settled }) };
   }
-  return { outcome, overCapSummary, savedPictureNames, stayedNames, ...(settled === undefined ? {} : { settled }) };
+  return { outcome, overCapSummary, savedPictureNames, stayedNames, earlierExportNames, ...(settled === undefined ? {} : { settled }) };
 }
 
 function settledPart(

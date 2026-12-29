@@ -249,3 +249,49 @@ it('chunks priorThumbnails prefetch in slices of 256 for 300+ photos during bulk
     vi.unstubAllGlobals();
   }
 });
+
+it('does not treat pinned versions as full slots when estimating Keep capacity', async () => {
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(950 * MiB);
+  const versions = Array.from({ length: libraryDb.MAX_DOCUMENT_VERSIONS }, (_, i) => ({
+    id: `v-${i}`, tileDocumentId: `tile-v-${i}`, savedAt: i + 1, estimatedBytes: 100, revisionAtSave: 1,
+    ...(i < 5 ? { pinned: true } : {}),
+  }));
+  const pinnedProject: LibraryProject = {
+    ...project,
+    documents: [{
+      id: handleTarget.documentRefId, title: 'Photo', width: 8495, height: 5663, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'handle', handle: { kind: 'file', name: 'p.jpg' } as FileSystemFileHandle },
+      versions,
+    }],
+  };
+  const ports = projectMethodKeepPorts(actions);
+  const output = await profile();
+  const targetWith20Total = { ...handleTarget, versionCount: libraryDb.MAX_DOCUMENT_VERSIONS };
+  expect(await ports.refusePublication?.(pinnedProject, targetWith20Total, output, false)).toBeNull();
+  const unpinnedProject: LibraryProject = {
+    ...pinnedProject,
+    documents: [{ ...pinnedProject.documents[0]!, versions: versions.map(({ pinned: _p, ...rest }) => rest) }],
+  };
+  expect(await ports.refusePublication?.(unpinnedProject, targetWith20Total, output, false)).toBe('versions-full');
+});
+
+it('flags 6000x9000 originals over the 640 MiB editable limit on web, and raises the limit with Mac RAM on desktop', async () => {
+  const { maxEditableSnapshotBytes, projectPhotoExceedsEditableLimit } = await import('@/lib/library/projectSnapshotHostLimits');
+  const { installPlatformHost, webPlatformHost } = await import('@/lib/platform/host/platformHost');
+  const { primeDeviceMemoryFromHost, resetDeviceMemoryForTests } = await import('@/lib/platform/deviceMemoryBudget');
+  try {
+    resetDeviceMemoryForTests();
+    installPlatformHost(webPlatformHost);
+    expect(projectPhotoExceedsEditableLimit({ width: 6000, height: 9000 }, { width: 1600, height: 1600 }, true)).toBe(true);
+    expect(projectPhotoExceedsEditableLimit({ width: 4000, height: 3000 }, { width: 1600, height: 1600 }, true)).toBe(false);
+
+    const desktopHost = { ...webPlatformHost, memory: { limits: async () => ({ ok: true as const, value: { deviceMemoryBytes: 32 * 1024 ** 3, heapLimitBytes: 4 * 1024 ** 3 } }) } };
+    installPlatformHost(desktopHost);
+    await primeDeviceMemoryFromHost(desktopHost);
+    expect(maxEditableSnapshotBytes()).toBe(2 * 1024 ** 3);
+    expect(projectPhotoExceedsEditableLimit({ width: 6000, height: 9000 }, { width: 1600, height: 1600 }, true)).toBe(false);
+  } finally {
+    resetDeviceMemoryForTests();
+    installPlatformHost(webPlatformHost);
+  }
+});

@@ -6,71 +6,19 @@
  * advances its timestamp past `dismissedAt` and brings it back naturally.
  */
 
+import { storedEntries } from '@/lib/platform/storedList';
+
 const HIDDEN_RECENT_WORK_KEY = 'gimpshop.hiddenRecentWork.v1';
 
 export type HiddenRecentWorkMap = Readonly<Record<string, number>>;
 
-const EMPTY: HiddenRecentWorkMap = Object.freeze({});
-const listeners = new Set<() => void>();
-let cachedRaw: string | null = null;
-let cachedSnapshot: HiddenRecentWorkMap = EMPTY;
-let storageBound = false;
-
-function parseHiddenMap(raw: string | null): HiddenRecentWorkMap {
-  if (!raw) return EMPTY;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return EMPTY;
-    const entries: [string, number][] = [];
-    for (const [id, at] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof at === 'number' && Number.isFinite(at)) entries.push([id, at]);
-    }
-    if (entries.length === 0) return EMPTY;
-    return Object.freeze(Object.fromEntries(entries));
-  } catch {
-    return EMPTY;
-  }
-}
-
-function readRaw(): string | null {
-  try {
-    return typeof window === 'undefined' ? null : window.localStorage.getItem(HIDDEN_RECENT_WORK_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function notify(): void {
-  listeners.forEach((listener) => listener());
-}
-
-function bindStorageListener(): void {
-  if (storageBound || typeof window === 'undefined') return;
-  storageBound = true;
-  window.addEventListener('storage', (event) => {
-    if (event.key === null || event.key === HIDDEN_RECENT_WORK_KEY) {
-      cachedRaw = readRaw();
-      cachedSnapshot = parseHiddenMap(cachedRaw);
-      notify();
-    }
-  });
-}
+const hidden = storedEntries<number>({
+  key: HIDDEN_RECENT_WORK_KEY, strict: true, entry: at => typeof at === 'number' && Number.isFinite(at) ? at : null,
+});
 
 /** Stable snapshot for `useSyncExternalStore`. */
-export function getHiddenRecentWorkSnapshot(): HiddenRecentWorkMap {
-  const raw = readRaw();
-  if (raw !== cachedRaw) {
-    cachedRaw = raw;
-    cachedSnapshot = parseHiddenMap(raw);
-  }
-  return cachedSnapshot;
-}
-
-export function subscribeHiddenRecentWork(listener: () => void): () => void {
-  bindStorageListener();
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
+export const getHiddenRecentWorkSnapshot: () => HiddenRecentWorkMap = hidden.read;
+export const subscribeHiddenRecentWork = hidden.subscribe;
 
 /** True when `id` was removed from Recents at or after its current timestamp `at`. */
 export function isRecentWorkHidden(hidden: HiddenRecentWorkMap | undefined, id: string, at: number): boolean {
@@ -84,19 +32,5 @@ export function isRecentWorkHidden(hidden: HiddenRecentWorkMap | undefined, id: 
  * if browser storage refused to read or write, leaving the entry visible.
  */
 export function hideRecentWork(id: string, at: number): boolean {
-  if (typeof window === 'undefined' || !Number.isFinite(at)) return false;
-  try {
-    const raw = window.localStorage.getItem(HIDDEN_RECENT_WORK_KEY);
-    const current = parseHiddenMap(raw);
-    const nextAt = Math.max(current[id] ?? -Infinity, at);
-    const next = { ...current, [id]: nextAt };
-    const serialized = JSON.stringify(next);
-    window.localStorage.setItem(HIDDEN_RECENT_WORK_KEY, serialized);
-    cachedRaw = serialized;
-    cachedSnapshot = Object.freeze(next);
-    notify();
-    return true;
-  } catch {
-    return false;
-  }
+  return Number.isFinite(at) && hidden.change(all => ({ ...all, [id]: Math.max(all[id] ?? -Infinity, at) })).stored;
 }

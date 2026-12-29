@@ -5,6 +5,7 @@
  */
 import { isRecord } from '@/lib/guards';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
+import { storedText, storeText } from '@/lib/platform/storedList';
 
 export interface ProjectRowKey { readonly projectId: string; readonly projectCreatedAt: number }
 
@@ -28,6 +29,8 @@ export interface ProjectRowsOptions<T> {
     readonly key: string;
     /** Null when the list is not one this build can read: it is then left where it is. */
     readonly entries: (raw: string) => readonly { readonly project: ProjectRowKey; readonly value: T }[] | null;
+    /** The list with only what this build cannot read, or null when nothing is left. */
+    readonly left: (raw: string) => string | null;
     readonly join: (stored: T | null, older: T) => T;
   };
 }
@@ -115,7 +118,7 @@ export function createProjectRows<T>({ kind, parse, old }: ProjectRowsOptions<T>
     return value;
   });
 
-  const oldRaw = () => { try { return old ? globalThis.localStorage.getItem(old.key) : null; } catch { return null; } };
+  const oldRaw = () => old ? storedText(old.key) : null;
   let moving: Promise<void> | null = null;
   /** The old list goes only once its rows are committed and only if nothing wrote to it since: a kill in between repeats
    *  the move, and an older window beside this one loses nothing. */
@@ -131,7 +134,10 @@ export function createProjectRows<T>({ kind, parse, old }: ProjectRowsOptions<T>
           if (row === undefined || stored !== null) await ask(store.put({ ...project, kind, value: old.join(stored, value) }));
         }));
       });
-      if (oldRaw() === raw) globalThis.localStorage.removeItem(old.key);
+      if (oldRaw() !== raw) continue;
+      const left = old.left(raw);
+      if (left !== raw) storeText(old.key, left, true);
+      return;
     }
   };
   const moved = (): Promise<void> => {

@@ -1,4 +1,4 @@
-import { deflateSync, inflateSync } from 'fflate';
+import { inflateSync } from 'fflate';
 
 import {
   isRecoveryPixelResourceFormat,
@@ -11,7 +11,7 @@ import {
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Records and snapshots                        — The shapes written to and read from the tile and resource stores.
-//   2. Tile encoding and decoding                   — Run-length and raw tile payloads with validation on read.
+//   2. Legacy tile decoding                         — Decoding pre-CAS tile payloads with validation on read.
 //   3. Database names, addresses and tile blitting  — Versions, store names, tile keys and assembling tiles into an image.
 //   4. The IndexedDB store                          — Checkpoints, content-addressed resources, torn-write guard and collection.
 //   5. Keys and database opening                    — Storage keys and the versioned upgrade path.
@@ -49,14 +49,6 @@ export interface LayerTileCheckpoint {
   tileSize: number;
   width: number;
 }
-
-export interface TileCheckpointSaveResult {
-  deleted: number;
-  unchanged: number;
-  written: number;
-}
-
-export type TileCheckpointSaveMode = 'merge' | 'replace';
 
 export interface TileDocumentRecord<Payload = unknown> {
   documentId: string;
@@ -122,31 +114,11 @@ export interface RecoveryResourceDocumentSnapshot {
   readonly resourcesByHash: Map<string, LoadedRecoveryResourceRecord>;
 }
 
-export interface TileDocumentResourceSave {
-  checkpoint: Omit<LayerTileCheckpoint, 'fingerprints'>;
-  /**
-   * Omit tiles only when the previously committed manifest is known to remain
-   * valid. This updates checkpoint metadata without deleting or rewriting any
-   * tile. A supplied tile list follows `mode` semantics exactly.
-   */
-  tiles?: readonly RasterTile[];
-  /**
-   * `merge` updates only the supplied addresses and retains every other tile.
-   * Use `replace` for a complete layer snapshot or after dimensions change so
-   * addresses omitted from the new snapshot are pruned deliberately.
-   */
-  mode?: TileCheckpointSaveMode;
-}
-
 export interface TileDocumentSaveOptions {
   /** Refuse an existing document or orphan resources in its namespace inside the final transaction. */
   mode?: 'replace' | 'create-only';
   /** Optional aggregate admission, measured again inside the same write transaction. */
   maxAggregateBytes?: number;
-}
-
-export interface TileDocumentSaveResult extends TileCheckpointSaveResult {
-  retained: number;
 }
 
 export interface TileResourceReadSpec {
@@ -168,9 +140,7 @@ interface StoredTile extends RasterTile {
   fingerprint: string;
 }
 
-const MIN_ENCODED_TILE_RAW_BYTES = 64;
-
-// ── 2. Tile encoding and decoding ───────────────────────────────────────
+// ── 2. Legacy tile decoding ─────────────────────────────────────────────
 
 /** Name of the error a save rejects with when a document would exceed the aggregate budget it was given. */
 export const TILE_AGGREGATE_BUDGET_ERROR = 'TileAggregateBudgetError';
@@ -195,52 +165,6 @@ function isStoredTileEncoding(value: unknown): value is StoredTileEncoding {
     || value === 'mask8-rle'
     || value === 'rgba8-rle'
     || value === 'rgba8-deflate';
-}
-
-function encodePackBits(source: Uint8Array, maxBytes: number): Uint8Array | null {
-  const out = new Uint8Array(maxBytes);
-  let write = 0;
-  let read = 0;
-  const length = source.byteLength;
-
-  while (read < length) {
-    const first = source[read]!;
-    let run = 1;
-    while (read + run < length && run < 128 && source[read + run] === first) {
-      run += 1;
-    }
-
-    if (run >= 3) {
-      if (write + 2 > maxBytes) return null;
-      out[write] = 257 - run;
-      out[write + 1] = first;
-      write += 2;
-      read += run;
-      continue;
-    }
-
-    const literalStart = read;
-    let literalCount = 0;
-    while (read < length && literalCount < 128) {
-      const b = source[read]!;
-      if (
-        read + 2 < length
-        && source[read + 1] === b
-        && source[read + 2] === b
-      ) {
-        break;
-      }
-      read += 1;
-      literalCount += 1;
-    }
-
-    if (write + 1 + literalCount > maxBytes) return null;
-    out[write] = literalCount - 1;
-    out.set(source.subarray(literalStart, literalStart + literalCount), write + 1);
-    write += 1 + literalCount;
-  }
-
-  return out.slice(0, write);
 }
 
 function decodePackBits(encoded: Uint8Array, expectedLength: number): Uint8Array | null {
@@ -269,59 +193,6 @@ function decodePackBits(encoded: Uint8Array, expectedLength: number): Uint8Array
   }
 
   return write === expectedLength ? out : null;
-}
-
-function encodeRgbaPackBits(raw: Uint8Array, pixelCount: number, maxBytes: number): Uint8Array | null {
-  const out = new Uint8Array(maxBytes);
-  let write = 0;
-  let pixel = 0;
-
-  const samePixel = (a: number, b: number): boolean => {
-    const oa = a * 4;
-    const ob = b * 4;
-    return raw[oa] === raw[ob]
-      && raw[oa + 1] === raw[ob + 1]
-      && raw[oa + 2] === raw[ob + 2]
-      && raw[oa + 3] === raw[ob + 3];
-  };
-
-  while (pixel < pixelCount) {
-    let run = 1;
-    while (pixel + run < pixelCount && run < 128 && samePixel(pixel, pixel + run)) {
-      run += 1;
-    }
-
-    if (run >= 2) {
-      if (write + 5 > maxBytes) return null;
-      out[write] = 257 - run;
-      const offset = pixel * 4;
-      out[write + 1] = raw[offset]!;
-      out[write + 2] = raw[offset + 1]!;
-      out[write + 3] = raw[offset + 2]!;
-      out[write + 4] = raw[offset + 3]!;
-      write += 5;
-      pixel += run;
-      continue;
-    }
-
-    const literalStart = pixel;
-    let literalCount = 0;
-    while (pixel < pixelCount && literalCount < 128) {
-      if (pixel + 1 < pixelCount && samePixel(pixel, pixel + 1)) {
-        break;
-      }
-      pixel += 1;
-      literalCount += 1;
-    }
-
-    const literalBytes = literalCount * 4;
-    if (write + 1 + literalBytes > maxBytes) return null;
-    out[write] = literalCount - 1;
-    out.set(raw.subarray(literalStart * 4, (literalStart + literalCount) * 4), write + 1);
-    write += 1 + literalBytes;
-  }
-
-  return out.slice(0, write);
 }
 
 function decodeRgbaPackBits(encoded: Uint8Array, pixelCount: number): Uint8Array | null {
@@ -379,93 +250,6 @@ function expandMaskChannelToRgba8(channel: Uint8Array): Uint8Array {
     rgba[offset + 3] = 255;
   }
   return rgba;
-}
-
-function encodeStoredTile(tile: RasterTile, fingerprint: string): StoredTile {
-  const raw = tile.data;
-  const pixelCount = tile.width * tile.height;
-  if (raw.byteLength < MIN_ENCODED_TILE_RAW_BYTES || raw.byteLength !== pixelCount * 4) {
-    return { ...tile, data: raw.slice(), fingerprint };
-  }
-
-  const r0 = raw[0]!;
-  const g0 = raw[1]!;
-  const b0 = raw[2]!;
-  const a0 = raw[3]!;
-  let uniform = true;
-  let greyscaleOpaque = r0 === g0 && r0 === b0 && a0 === 255;
-
-  for (let offset = 4; offset < raw.byteLength; offset += 4) {
-    const r = raw[offset]!;
-    const g = raw[offset + 1]!;
-    const b = raw[offset + 2]!;
-    const a = raw[offset + 3]!;
-    if (uniform && (r !== r0 || g !== g0 || b !== b0 || a !== a0)) {
-      uniform = false;
-    }
-    if (greyscaleOpaque && (r !== g || r !== b || a !== 255)) {
-      greyscaleOpaque = false;
-    }
-    if (!uniform && !greyscaleOpaque) {
-      break;
-    }
-  }
-
-  if (uniform) {
-    return {
-      ...tile,
-      data: Uint8Array.of(r0, g0, b0, a0),
-      encoding: 'solid-rgba8',
-      fingerprint,
-    };
-  }
-
-  if (greyscaleOpaque) {
-    const channel = new Uint8Array(pixelCount);
-    for (let index = 0; index < pixelCount; index += 1) {
-      channel[index] = raw[index * 4]!;
-    }
-    const rle = encodePackBits(channel, pixelCount - 1);
-    if (rle) {
-      return { ...tile, data: rle, encoding: 'mask8-rle', fingerprint };
-    }
-    return { ...tile, data: channel, encoding: 'mask8', fingerprint };
-  }
-
-  // Sample 32 strided pixel pairs so noisy camera tiles skip RLE immediately while
-  // sparse text, vector, and graphic tiles compress their transparent/flat runs.
-  const stride = Math.max(1, Math.floor((pixelCount - 1) / 32));
-  let repeatedPairs = 0;
-  let samples = 0;
-  for (let index = 1; index < pixelCount && samples < 32; index += stride) {
-    const offset = index * 4;
-    if (
-      raw[offset] === raw[offset - 4]
-      && raw[offset + 1] === raw[offset - 3]
-      && raw[offset + 2] === raw[offset - 2]
-      && raw[offset + 3] === raw[offset - 1]
-    ) {
-      repeatedPairs += 1;
-    }
-    samples += 1;
-  }
-
-  if (samples > 0 && repeatedPairs * 4 >= samples) {
-    const rle = encodeRgbaPackBits(raw, pixelCount, raw.byteLength - 1);
-    if (rle) {
-      return { ...tile, data: rle, encoding: 'rgba8-rle', fingerprint };
-    }
-  }
-
-  const deflated = deflateSync(raw, { level: 1 });
-  if (deflated.byteLength > 0 && deflated.byteLength < raw.byteLength) {
-    const owned = deflated.byteOffset === 0 && deflated.buffer.byteLength === deflated.byteLength
-      ? deflated
-      : deflated.slice();
-    return { ...tile, data: owned, encoding: 'rgba8-deflate', fingerprint };
-  }
-
-  return { ...tile, data: raw.slice(), fingerprint };
 }
 
 function isAdmissibleStoredTileData(tile: StoredTile): boolean {
@@ -570,6 +354,42 @@ export class MissingRecoveryResourceError extends Error {
 }
 
 const inFlightResourcesByDb = new Map<string, Map<string, number>>();
+
+interface ResourceIntegritySets {
+  readonly corrupt: Set<string>;
+  readonly verified: Set<string>;
+}
+
+// Scoped per IDBFactory so swapping indexedDB in tests starts with clean integrity tracking.
+const integrityByFactory = new WeakMap<IDBFactory, Map<string, ResourceIntegritySets>>();
+const fallbackIntegrityByDb = new Map<string, ResourceIntegritySets>();
+
+function integritySetsForDatabase(databaseName: string): ResourceIntegritySets {
+  let byDb: Map<string, ResourceIntegritySets>;
+  if (typeof indexedDB !== 'undefined' && indexedDB !== null) {
+    let existing = integrityByFactory.get(indexedDB);
+    if (!existing) {
+      existing = new Map<string, ResourceIntegritySets>();
+      integrityByFactory.set(indexedDB, existing);
+    }
+    byDb = existing;
+  } else {
+    byDb = fallbackIntegrityByDb;
+  }
+  let sets = byDb.get(databaseName);
+  if (!sets) {
+    sets = { corrupt: new Set<string>(), verified: new Set<string>() };
+    byDb.set(databaseName, sets);
+  }
+  return sets;
+}
+
+globalThis.addEventListener?.('gimpshop:workspace-erase', () => {
+  fallbackIntegrityByDb.clear();
+  if (typeof indexedDB !== 'undefined' && indexedDB !== null) {
+    integrityByFactory.delete(indexedDB);
+  }
+});
 
 function inFlightMapForDatabase(databaseName: string): Map<string, number> {
   let map = inFlightResourcesByDb.get(databaseName);
@@ -790,59 +610,20 @@ export function blitRgbaTiles(
   return pixels;
 }
 
+/**
+ * Legacy 32-bit FNV-1a tile checksum retained only to validate pre-CAS tile rows
+ * on read (`loadLayer`, `scanLayerTiles`, `loadDocumentSnapshotIf`). Never reuse
+ * for change detection: on flat-color 256×256 tiles its low 14 bits never change.
+ */
 export function tileFingerprint(data: Uint8Array): string {
   let hash = 0x811c9dc5;
 
-  // Indexed, not `for…of`: this runs over every byte of every tile of every
-  // dirty layer on each crash checkpoint, and the iterator protocol's per-byte
-  // result object is pure overhead on that path. Byte-identical output.
   for (let index = 0; index < data.length; index += 1) {
     hash ^= data[index] as number;
     hash = Math.imul(hash, 0x01000193);
   }
 
   return `${data.length.toString(16)}-${(hash >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-/** One tile's save-time result: its fingerprint and the record to write (`null` when unchanged). */
-export interface TileEncodeOutput {
-  fingerprint: string;
-  stored: StoredTile | null;
-}
-
-/** The save-time work for a batch of tiles; the worker runs this same function. */
-export function encodeTilesInline(
-  tiles: readonly RasterTile[],
-  previousFingerprints: Readonly<Record<string, string>> | null,
-): TileEncodeOutput[] {
-  return tiles.map((tile) => {
-    const fingerprint = tileFingerprint(tile.data);
-    if (previousFingerprints?.[tileAddressKey(tile)] === fingerprint) {
-      return { fingerprint, stored: null };
-    }
-    return { fingerprint, stored: encodeStoredTile(tile, fingerprint) };
-  });
-}
-
-/** Writes whose tiles total less than this stay on the calling thread; the worker round trip would cost more. */
-const TILE_ENCODE_WORKER_MIN_RAW_BYTES = 1024 * 1024;
-
-async function encodeTilesForSave(
-  tiles: readonly RasterTile[],
-  previousFingerprints: Readonly<Record<string, string>> | null,
-): Promise<TileEncodeOutput[]> {
-  let rawBytes = 0;
-  for (const tile of tiles) rawBytes += tile.data.byteLength;
-  if (rawBytes >= TILE_ENCODE_WORKER_MIN_RAW_BYTES) {
-    try {
-      const { encodeTilesInWorker } = await import('./tileEncodeClient');
-      const results = await encodeTilesInWorker(tiles, previousFingerprints);
-      if (results) return results;
-    } catch {
-      // A failed worker is retried inline once below (no logging in src/**: no-console).
-    }
-  }
-  return encodeTilesInline(tiles, previousFingerprints);
 }
 
 export interface IndexedDbTileStoreOptions {
@@ -869,7 +650,7 @@ export interface IndexedDbTileStoreOptions {
  * without either one purging the other.
  */
 export class IndexedDbTileStore {
-  private readonly databaseName: string;
+  readonly databaseName: string;
   private readonly reuseConnection: boolean;
   private connection?: { factory: IDBFactory; pending: Promise<IDBDatabase> };
 
@@ -902,191 +683,30 @@ export class IndexedDbTileStore {
     if (!this.reuseConnection) db.close();
   }
 
-  /**
-   * Atomically commits one complete document checkpoint. Resources omitted
-   * from `resources` are stale and removed; resources present with omitted
-   * `tiles` retain their prior tile set.
-   */
-  async saveDocument<Payload>(
-    record: TileDocumentRecord<Payload>,
-    resources: readonly TileDocumentResourceSave[],
-    options: TileDocumentSaveOptions = {},
-  ): Promise<TileDocumentSaveResult> {
-    options = { ...options };
-    if (options.maxAggregateBytes !== undefined && (!Number.isSafeInteger(options.maxAggregateBytes) || options.maxAggregateBytes < 0)) {
-      throw new Error('The tile document aggregate budget is invalid.');
-    }
-    const resourceIds = resources.map(({ checkpoint }) => checkpoint.layerId);
+  /** Records a resource key whose stored row failed structural or content verification. */
+  markResourceCorrupt(contentHash: string): void {
+    if (typeof contentHash !== 'string' || contentHash.length === 0) return;
+    const sets = integritySetsForDatabase(this.databaseName);
+    sets.corrupt.add(contentHash);
+    sets.verified.delete(contentHash);
+  }
 
-    if (new Set(resourceIds).size !== resourceIds.length) {
-      throw new Error('A tile document checkpoint cannot contain duplicate resource ids.');
-    }
+  /** Whether a stored resource key is known corrupt and must be rewritten instead of reused. */
+  isResourceCorrupt(contentHash: string): boolean {
+    return integritySetsForDatabase(this.databaseName).corrupt.has(contentHash);
+  }
 
-    if (record.documentId.length === 0 || resources.some(({ checkpoint }) => checkpoint.documentId !== record.documentId)) {
-      throw new Error('Every tile resource must belong to its document checkpoint.');
-    }
+  /** Records that a stored resource row was read back and matched its content hash in this session. */
+  markResourceVerified(contentHash: string): void {
+    if (typeof contentHash !== 'string' || contentHash.length === 0) return;
+    const sets = integritySetsForDatabase(this.databaseName);
+    sets.corrupt.delete(contentHash);
+    sets.verified.add(contentHash);
+  }
 
-    const db = await this.open();
-    const previousRecord = await idbRequest<TileDocumentRecord | undefined>(
-      db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).get(record.documentId),
-    );
-    if (options.mode === 'create-only' && previousRecord !== undefined) {
-      this.release(db);
-      throw new Error('The requested tile document identity already exists.');
-    }
-    const previousResourceIds = previousRecord?.resourceIds ?? [];
-    const manifestIds = [...new Set([...resourceIds, ...previousResourceIds])];
-    const previousManifests = await loadManifests(db, record.documentId, manifestIds);
-    const nextResourceIds = new Set(resourceIds);
-    const manifestWrites: LayerTileCheckpoint[] = [];
-    const tileWrites: Array<{ key: string; value: StoredTile }> = [];
-    const tileDeletes = new Set<string>();
-    const manifestDeletes: string[] = [];
-    let unchanged = 0;
-    let retained = 0;
-
-    for (const resource of resources) {
-      const checkpoint = resource.checkpoint;
-      const previous = previousManifests.get(checkpoint.layerId) ?? null;
-
-      if (resource.tiles === undefined) {
-        if (
-          !previous
-          || previous.width !== checkpoint.width
-          || previous.height !== checkpoint.height
-          || previous.tileSize !== checkpoint.tileSize
-        ) {
-          this.release(db);
-          throw new Error(`Cannot retain missing or resized tile resource "${checkpoint.layerId}".`);
-        }
-
-        manifestWrites.push({ ...checkpoint, fingerprints: { ...previous.fingerprints } });
-        retained += Object.keys(previous.fingerprints).length;
-        continue;
-      }
-
-      const mode = resource.mode ?? 'merge';
-
-      if (
-        mode === 'merge'
-        && previous
-        && (previous.width !== checkpoint.width
-          || previous.height !== checkpoint.height
-          || previous.tileSize !== checkpoint.tileSize)
-      ) {
-        this.release(db);
-        throw new Error('A resized layer checkpoint must replace the complete tile set.');
-      }
-
-      const fingerprints: Record<string, string> = mode === 'merge'
-        ? { ...(previous?.fingerprints ?? {}) }
-        : {};
-
-      const encodedTiles = await encodeTilesForSave(resource.tiles, previous?.fingerprints ?? null);
-      for (let tileIndex = 0; tileIndex < resource.tiles.length; tileIndex += 1) {
-        const tile = resource.tiles[tileIndex]!;
-        const encoded = encodedTiles[tileIndex]!;
-        fingerprints[tileAddressKey(tile)] = encoded.fingerprint;
-
-        if (encoded.stored === null) {
-          unchanged += 1;
-        } else {
-          tileWrites.push({
-            key: tileStorageKey(record.documentId, checkpoint.layerId, tile),
-            value: encoded.stored,
-          });
-        }
-      }
-
-      if (mode === 'replace') {
-        for (const address of Object.keys(previous?.fingerprints ?? {})) {
-          if (!(address in fingerprints)) {
-            tileDeletes.add(tileKeyFromAddress(record.documentId, checkpoint.layerId, address));
-          }
-        }
-      }
-
-      manifestWrites.push({ ...checkpoint, fingerprints });
-    }
-
-    for (const resourceId of previousResourceIds) {
-      if (nextResourceIds.has(resourceId)) {
-        continue;
-      }
-
-      manifestDeletes.push(manifestStorageKey(record.documentId, resourceId));
-
-      for (const address of Object.keys(previousManifests.get(resourceId)?.fingerprints ?? {})) {
-        tileDeletes.add(tileKeyFromAddress(record.documentId, resourceId, address));
-      }
-    }
-
-    await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE], 'readwrite');
-      const documents = transaction.objectStore(DOCUMENT_STORE);
-      const manifests = transaction.objectStore(MANIFEST_STORE);
-      const tiles = transaction.objectStore(TILE_STORE);
-      let admissionError: Error | undefined;
-      const write = () => {
-      if (options.mode === 'create-only') documents.add({ ...record, resourceIds: [...resourceIds] }, record.documentId);
-      else documents.put({ ...record, resourceIds: [...resourceIds] }, record.documentId);
-
-      for (const manifest of manifestWrites) {
-        manifests.put(manifest, manifestStorageKey(record.documentId, manifest.layerId));
-      }
-
-      for (const key of manifestDeletes) {
-        manifests.delete(key);
-      }
-
-      for (const write of tileWrites) {
-        tiles.put(write.value, write.key);
-      }
-
-      for (const key of tileDeletes) {
-        tiles.delete(key);
-      }
-
-      };
-      if (options.mode === 'create-only') {
-        const prefix = `${record.documentId}:`;
-        const range = IDBKeyRange.bound(prefix, `${record.documentId};`, false, true);
-        const manifest = manifests.getKey(range);
-        const tile = tiles.getKey(range);
-        const inventory = documents.getAll();
-        let reads = 0;
-        const admit = () => {
-          if (++reads !== 3) return;
-          try {
-            if (manifest.result !== undefined || tile.result !== undefined) throw new Error('The requested tile document identity has existing resources.');
-            if (options.maxAggregateBytes !== undefined) {
-              const bytes = (inventory.result as TileDocumentRecord[]).reduce((total, item) =>
-                total + (Number.isFinite(item.estimatedBytes) && item.estimatedBytes >= 0 ? item.estimatedBytes : Infinity), record.estimatedBytes);
-              if (!Number.isFinite(bytes) || bytes > options.maxAggregateBytes) throw tileAggregateBudgetError();
-            }
-            write();
-          } catch (error) { admissionError = error instanceof Error ? error : new Error('Tile document admission failed.'); transaction.abort(); }
-        };
-        manifest.onsuccess = admit; tile.onsuccess = admit; inventory.onsuccess = admit;
-      } else { write(); }
-
-      transaction.oncomplete = () => {
-        this.release(db);
-        resolve();
-      };
-      transaction.onerror = (event) => {
-        this.release(db);
-        reject(admissionError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to save tile document checkpoint.'));
-      };
-      transaction.onabort = transaction.onerror;
-    });
-
-    return {
-      deleted: tileDeletes.size,
-      retained,
-      unchanged,
-      written: tileWrites.length,
-    };
+  /** Whether a stored resource row has already been read back and verified in this session. */
+  isResourceVerified(contentHash: string): boolean {
+    return integritySetsForDatabase(this.databaseName).verified.has(contentHash);
   }
 
   async loadDocument<Payload = unknown>(documentId: string): Promise<TileDocumentRecord<Payload> | null> {
@@ -1460,7 +1080,8 @@ export class IndexedDbTileStore {
       const keys = await idbRequest<IDBValidKey[]>(
         db.transaction(RESOURCE_STORE, 'readonly').objectStore(RESOURCE_STORE).getAllKeys(),
       );
-      return new Set(keys.filter((key): key is string => typeof key === 'string'));
+      const { corrupt } = integritySetsForDatabase(this.databaseName);
+      return new Set(keys.filter((key): key is string => typeof key === 'string' && !corrupt.has(key)));
     } finally {
       this.release(db);
     }
@@ -1470,6 +1091,7 @@ export class IndexedDbTileStore {
     if (!isAdmissibleStoredResourceRecord(record, record.contentHash)) {
       throw new Error('Invalid recovery pixel resource record.');
     }
+    const sets = integritySetsForDatabase(this.databaseName);
     const db = await this.open();
     return new Promise<{ written: boolean; byteLength: number }>((resolve, reject) => {
       const transaction = db.transaction(RESOURCE_STORE, 'readwrite');
@@ -1478,7 +1100,7 @@ export class IndexedDbTileStore {
       let writeError: unknown;
       const keyReq = store.getKey(record.contentHash);
       keyReq.onsuccess = () => {
-        if (keyReq.result !== undefined) {
+        if (keyReq.result !== undefined && !sets.corrupt.has(record.contentHash)) {
           return;
         }
         try {
@@ -1490,6 +1112,7 @@ export class IndexedDbTileStore {
         }
       };
       transaction.oncomplete = () => {
+        if (written) sets.corrupt.delete(record.contentHash);
         this.release(db);
         resolve({ written, byteLength: written ? record.byteLength : 0 });
       };
@@ -1503,8 +1126,8 @@ export class IndexedDbTileStore {
 
   /**
    * Stores a batch of content-addressed recovery pixel resources inside one
-   * `readwrite` transaction, skipping any hash already present on disk or
-   * duplicated within `records`. An abort rolls back the entire batch.
+   * `readwrite` transaction, skipping any hash already present on disk (unless
+   * marked corrupt) or duplicated within `records`. An abort rolls back the entire batch.
    */
   async putResources(
     records: readonly StoredRecoveryResourceRecord[],
@@ -1525,6 +1148,7 @@ export class IndexedDbTileStore {
       }
     }
     const uniqueRecords = [...uniqueByHash.values()];
+    const sets = integritySetsForDatabase(this.databaseName);
     const db = await this.open();
     return new Promise<{ writtenResources: number; reusedResources: number; writtenBytes: number }>((resolve, reject) => {
       const transaction = db.transaction(RESOURCE_STORE, 'readwrite');
@@ -1532,6 +1156,7 @@ export class IndexedDbTileStore {
       let writtenResources = 0;
       let reusedResources = duplicateCount;
       let writtenBytes = 0;
+      const writtenHashes: string[] = [];
       let writeError: unknown;
       let aborted = false;
 
@@ -1539,7 +1164,7 @@ export class IndexedDbTileStore {
         const keyReq = store.getKey(record.contentHash);
         keyReq.onsuccess = () => {
           if (aborted) return;
-          if (keyReq.result !== undefined) {
+          if (keyReq.result !== undefined && !sets.corrupt.has(record.contentHash)) {
             reusedResources += 1;
             return;
           }
@@ -1547,6 +1172,7 @@ export class IndexedDbTileStore {
             store.put(record, record.contentHash);
             writtenResources += 1;
             writtenBytes += record.byteLength;
+            writtenHashes.push(record.contentHash);
           } catch (error) {
             aborted = true;
             writeError = error;
@@ -1556,12 +1182,62 @@ export class IndexedDbTileStore {
       }
 
       transaction.oncomplete = () => {
+        for (const hash of writtenHashes) sets.corrupt.delete(hash);
         this.release(db);
         resolve({ writtenResources, reusedResources, writtenBytes });
       };
       transaction.onerror = (event) => {
         this.release(db);
         reject(writeError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to store recovery pixel resources.'));
+      };
+      transaction.onabort = transaction.onerror;
+    });
+  }
+
+  /** Replaces an existing recovery resource row in place; never resurrects a deleted key. */
+  async replaceStoredRecoveryResource(record: StoredRecoveryResourceRecord): Promise<boolean> {
+    return this.replaceStoredResourceIn(RESOURCE_STORE, record.contentHash, record);
+  }
+
+  /** Replaces an existing CAS resource row in place; never resurrects a deleted key. */
+  async replaceStoredCasResource(record: StoredRecoveryResourceRecord): Promise<boolean> {
+    return this.replaceStoredResourceIn(TILE_STORE, casResourceKey(record.contentHash), record);
+  }
+
+  private async replaceStoredResourceIn(
+    storeName: string,
+    key: string,
+    record: StoredRecoveryResourceRecord,
+  ): Promise<boolean> {
+    if (!isAdmissibleStoredResourceRecord(record, record.contentHash)) {
+      throw new Error('Invalid recovery pixel resource record.');
+    }
+    const sets = integritySetsForDatabase(this.databaseName);
+    const db = await this.open();
+    return new Promise<boolean>((resolve, reject) => {
+      const transaction = db.transaction(storeName, 'readwrite');
+      const store = transaction.objectStore(storeName);
+      let replaced = false;
+      let writeError: unknown;
+      const keyReq = store.getKey(key);
+      keyReq.onsuccess = () => {
+        if (keyReq.result === undefined) return;
+        try {
+          store.put(record, key);
+          replaced = true;
+        } catch (error) {
+          writeError = error;
+          transaction.abort();
+        }
+      };
+      transaction.oncomplete = () => {
+        if (replaced) sets.corrupt.delete(record.contentHash);
+        this.release(db);
+        resolve(replaced);
+      };
+      transaction.onerror = (event) => {
+        this.release(db);
+        reject(writeError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to replace stored pixel resource.'));
       };
       transaction.onabort = transaction.onerror;
     });
@@ -1634,10 +1310,11 @@ export class IndexedDbTileStore {
 
       legacyManifestKeys.onsuccess = finishRead;
       legacyTileKeys.onsuccess = finishRead;
+      const { corrupt } = integritySetsForDatabase(this.databaseName);
       for (const hash of checkedHashes) {
         const check = resources.getKey(hash);
         check.onsuccess = () => {
-          if (check.result === undefined) {
+          if (check.result === undefined || corrupt.has(hash)) {
             missingHashes.push(hash);
           }
           finishRead();
@@ -1667,6 +1344,7 @@ export class IndexedDbTileStore {
       const allResourceKeysReq = resources.getAllKeys();
       let reads = 0;
       let deletedCount = 0;
+      const deletedHashes: string[] = [];
 
       const sweep = () => {
         reads += 1;
@@ -1678,6 +1356,7 @@ export class IndexedDbTileStore {
         for (const key of allResourceKeysReq.result) {
           if (typeof key === 'string' && !referenced.has(key)) {
             resources.delete(key);
+            deletedHashes.push(key);
             deletedCount += 1;
           }
         }
@@ -1686,6 +1365,11 @@ export class IndexedDbTileStore {
       allDocumentsReq.onsuccess = sweep;
       allResourceKeysReq.onsuccess = sweep;
       transaction.oncomplete = () => {
+        const sets = integritySetsForDatabase(databaseName);
+        for (const hash of deletedHashes) {
+          sets.corrupt.delete(hash);
+          sets.verified.delete(hash);
+        }
         this.release(db);
         resolve({ deletedCount });
       };
@@ -1817,9 +1501,13 @@ export class IndexedDbTileStore {
               if (!pendingResult) return;
               try {
                 const stored = req.result;
+                if (!isAdmissibleStoredResourceRecord(stored, hash)) {
+                  if (stored !== undefined) this.markResourceCorrupt(hash);
+                  refuse();
+                  return;
+                }
                 if (
-                  !isAdmissibleStoredResourceRecord(stored, hash)
-                  || stored.format !== spec.format
+                  stored.format !== spec.format
                   || stored.width !== spec.width
                   || stored.height !== spec.height
                 ) {
@@ -1862,6 +1550,7 @@ export class IndexedDbTileStore {
       const compressed = loadedBytes[index]!;
       // No byte-wise checksum on the main thread: decode verifies contentHash over the raw bytes once, in the worker.
       if (compressed.byteLength !== stored.byteLength) {
+        this.markResourceCorrupt(hash);
         resourcesByHash.clear();
         return null;
       }
@@ -1889,7 +1578,7 @@ export class IndexedDbTileStore {
   /**
    * Lists the content-addressed resource hashes stored in `TILE_STORE` (Library
    * snapshots keep `gimpshop-library-tiles` at schema v2 and share identical
-   * rasters across versions). Keys only: no stored pixels are read.
+   * rasters across versions), excluding keys observed corrupt. Keys only: no stored pixels are read.
    */
   async listCasResourceHashes(): Promise<Set<string>> {
     const db = await this.open();
@@ -1899,9 +1588,13 @@ export class IndexedDbTileStore {
         ? IDBKeyRange.bound(CAS_RESOURCE_PREFIX, '__cas__;', false, true)
         : undefined;
       const keys = await idbRequest<IDBValidKey[]>(range ? store.getAllKeys(range) : store.getAllKeys());
+      const { corrupt } = integritySetsForDatabase(this.databaseName);
       const hashes = new Set<string>();
       for (const key of keys) {
-        if (typeof key === 'string' && key.startsWith(CAS_RESOURCE_PREFIX)) hashes.add(key.slice(CAS_RESOURCE_PREFIX.length));
+        if (typeof key === 'string' && key.startsWith(CAS_RESOURCE_PREFIX)) {
+          const hash = key.slice(CAS_RESOURCE_PREFIX.length);
+          if (!corrupt.has(hash)) hashes.add(hash);
+        }
       }
       return hashes;
     } finally {
@@ -1909,7 +1602,7 @@ export class IndexedDbTileStore {
     }
   }
 
-  /** Which of these hashes are stored. Asks for each by key and reads no pixels. */
+  /** Which of these hashes are stored and not observed corrupt. Asks for each by key and reads no pixels. */
   async storedCasHashes(hashes: Iterable<string>): Promise<Set<string>> {
     const wanted = [...new Set(hashes)];
     if (wanted.length === 0) return new Set();
@@ -1917,15 +1610,17 @@ export class IndexedDbTileStore {
     try {
       const store = db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE);
       const keys = await Promise.all(wanted.map((hash) => idbRequest(store.getKey(casResourceKey(hash)))));
-      return new Set(wanted.filter((_, index) => keys[index] !== undefined));
+      const { corrupt } = integritySetsForDatabase(this.databaseName);
+      return new Set(wanted.filter((hash, index) => keys[index] !== undefined && !corrupt.has(hash)));
     } finally {
       this.release(db);
     }
   }
 
-  /** Stored byte lengths of the named resources; a missing or invalid record is left out. */
+  /** Stored byte lengths of the named resources; missing, corrupt, or invalid records are left out. */
   async casResourceByteLengths(hashes: Iterable<string>): Promise<Map<string, number>> {
-    const wanted = [...new Set(hashes)].filter((hash) => typeof hash === 'string' && hash.length > 0);
+    const { corrupt } = integritySetsForDatabase(this.databaseName);
+    const wanted = [...new Set(hashes)].filter((hash) => typeof hash === 'string' && hash.length > 0 && !corrupt.has(hash));
     const sizes = new Map<string, number>();
     if (wanted.length === 0) return sizes;
     const db = await this.open();
@@ -1935,6 +1630,7 @@ export class IndexedDbTileStore {
       values.forEach((value, index) => {
         const hash = wanted[index]!;
         if (isAdmissibleStoredResourceRecord(value, hash)) sizes.set(hash, value.byteLength);
+        else if (value !== undefined) this.markResourceCorrupt(hash);
       });
       return sizes;
     } finally {
@@ -1963,6 +1659,7 @@ export class IndexedDbTileStore {
     }
     if (stored === undefined) return 'missing';
     if (!isAdmissibleStoredResourceRecord(stored, contentHash)) {
+      this.markResourceCorrupt(contentHash);
       return null;
     }
     const compressed = stored.data instanceof Uint8Array
@@ -1970,6 +1667,7 @@ export class IndexedDbTileStore {
       : new Uint8Array(await stored.data.arrayBuffer());
     // Integrity: decode verifies contentHash over the raw bytes (see decodeRecoveryPixelResource).
     if (compressed.byteLength !== stored.byteLength) {
+      this.markResourceCorrupt(contentHash);
       return null;
     }
     return {
@@ -2108,10 +1806,11 @@ export class IndexedDbTileStore {
       tileCheck.onsuccess = admit;
       if (identityCheck) identityCheck.onsuccess = admit;
       if (inventoryCheck) inventoryCheck.onsuccess = admit;
+      const sets = integritySetsForDatabase(this.databaseName);
       for (const hash of missingFromWriteBatch) {
         const check = tiles.getKey(casResourceKey(hash));
         check.onsuccess = () => {
-          if (check.result === undefined) {
+          if (check.result === undefined || sets.corrupt.has(hash)) {
             absentCasHashes.push(hash);
           }
           admit();
@@ -2119,6 +1818,7 @@ export class IndexedDbTileStore {
       }
 
       transaction.oncomplete = () => {
+        for (const hash of writeByHash.keys()) sets.corrupt.delete(hash);
         this.release(db);
         resolve();
       };
@@ -2148,6 +1848,7 @@ export class IndexedDbTileStore {
       const transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE, ...(hasResources ? [RESOURCE_STORE] : [])], 'readwrite');
       const documents = transaction.objectStore(DOCUMENT_STORE);
       const tiles = transaction.objectStore(TILE_STORE);
+      const deletedHashes: string[] = [];
       const resources = hasResources ? transaction.objectStore(RESOURCE_STORE) : null;
       const inventory = documents.getAll();
       const casKeys = tiles.getAllKeys(IDBKeyRange.bound(CAS_RESOURCE_PREFIX, '__cas__;', false, true));
@@ -2163,13 +1864,19 @@ export class IndexedDbTileStore {
         const referenced = collectReferencedResourceHashes(
           (inventory.result as TileDocumentRecord<unknown>[]).filter((doc) => !deleted.has(doc.documentId)), databaseName);
         for (const key of resourceKeys?.result ?? []) {
-          if (typeof key === 'string' && !referenced.has(key)) resources!.delete(key);
+          if (typeof key === 'string' && !referenced.has(key)) { resources!.delete(key); deletedHashes.push(key); }
         }
         for (const key of casKeys.result) {
-          if (!referenced.has((key as string).slice(CAS_RESOURCE_PREFIX.length))) tiles.delete(key);
+          const hash = (key as string).slice(CAS_RESOURCE_PREFIX.length);
+          if (!referenced.has(hash)) { tiles.delete(key); deletedHashes.push(hash); }
         }
       };
       transaction.oncomplete = () => {
+        const sets = integritySetsForDatabase(databaseName);
+        for (const hash of deletedHashes) {
+          sets.corrupt.delete(hash);
+          sets.verified.delete(hash);
+        }
         this.release(db);
         resolve();
       };
@@ -2212,6 +1919,7 @@ export class IndexedDbTileStore {
       const expectedReads = hasResources ? 6 : 5;
       let matched = false;
       let reads = 0;
+      const deletedHashes: string[] = [];
 
       const decide = () => {
         if (++reads !== expectedReads) return;
@@ -2231,6 +1939,7 @@ export class IndexedDbTileStore {
             const hash = key.slice(CAS_RESOURCE_PREFIX.length);
             if (!referenced.has(hash)) {
               tiles.delete(key);
+              deletedHashes.push(hash);
             }
           }
         }
@@ -2238,6 +1947,7 @@ export class IndexedDbTileStore {
           for (const key of resourceKeys.result) {
             if (typeof key === 'string' && !referenced.has(key)) {
               resources.delete(key);
+              deletedHashes.push(key);
             }
           }
         }
@@ -2250,6 +1960,11 @@ export class IndexedDbTileStore {
       casKeys.onsuccess = decide;
       if (resourceKeys) resourceKeys.onsuccess = decide;
       transaction.oncomplete = () => {
+        const sets = integritySetsForDatabase(databaseName);
+        for (const hash of deletedHashes) {
+          sets.corrupt.delete(hash);
+          sets.verified.delete(hash);
+        }
         this.release(db);
         resolve(matched);
       };
@@ -2280,33 +1995,6 @@ function manifestStorageKey(documentId: string, layerId: string): string {
 function tileKeyFromAddress(documentId: string, layerId: string, address: string): string {
   const [column, row] = address.split(':').map(Number);
   return tileStorageKey(documentId, layerId, { column: column ?? 0, row: row ?? 0 });
-}
-
-async function loadManifests(
-  db: IDBDatabase,
-  documentId: string,
-  resourceIds: readonly string[],
-): Promise<Map<string, LayerTileCheckpoint>> {
-  if (resourceIds.length === 0) {
-    return new Map();
-  }
-
-  const transaction = db.transaction(MANIFEST_STORE, 'readonly');
-  const store = transaction.objectStore(MANIFEST_STORE);
-  const values = await Promise.all(resourceIds.map((resourceId) => (
-    idbRequest<LayerTileCheckpoint | undefined>(store.get(manifestStorageKey(documentId, resourceId)))
-  )));
-  const result = new Map<string, LayerTileCheckpoint>();
-
-  resourceIds.forEach((resourceId, index) => {
-    const value = values[index];
-
-    if (value) {
-      result.set(resourceId, value);
-    }
-  });
-
-  return result;
 }
 
 const TILE_DB_OPEN_TIMEOUT_MS = 8000;

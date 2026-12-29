@@ -194,3 +194,25 @@ it('reports nothing delivered when the export is lost, and names a photo that co
   expect([...settled![0]!.problems.keys()]).toEqual(['p1']);
   expect(settled![0]!.problems.get('p1')).not.toContain('secret');
 });
+
+it('carries overCapIds on delivered parts so destinations remember over-limit photos', async () => {
+  useEditorStore.setState({ hubOpen: true });
+  useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id, cullRequest: null, projectAutomationProjectId: null });
+  const hook = renderHook(() => workflow.useProjectBatchExportWorkflow('detail', project.id));
+  vi.spyOn(conversion, 'exportConfiguredProjectPhotoDetailed').mockImplementation(async (ref, name) => ({
+    file: new NodeFile([`${ref.id}|${name}`], name) as unknown as File, width: 10, height: 20,
+    ...(ref.id === 'p1' ? { overFileSizeCap: { bytes: 300_000, capKb: 200 } } : {}),
+  }));
+  const delivered: DeliveredExportPart[] = [];
+  await act(async () => {
+    await runConfiguredBatchExport({
+      project, scope: 'Destinations', refs: photos.slice(0, 2), names: namesOf(photos.slice(0, 2)),
+      settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, maxFileKb: 200 },
+      destination: { kind: 'folder', directory: memoryDirectory().handle },
+      resolveDocumentFile: async () => null,
+      runBatch: (...args) => hook.result.current.run(...args), request: { current: () => true },
+      onPartDelivered: value => delivered.push(value),
+    });
+  });
+  expect(delivered).toMatchObject([{ index: 0, photoIds: ['p0', 'p1'], overCapIds: ['p1'] }]);
+});

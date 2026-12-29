@@ -8,6 +8,7 @@ import type { DocumentTabTransitionOwner } from '@/lib/document/documentTabTrans
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import type { ChosenFile } from '@/ui/canvas/earlyCanvasActions';
 import type { OpenBatchFailure } from './openImportCopy';
 import type { PlacedSet, PlacedSetJoin } from './placedSet';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
@@ -196,6 +197,9 @@ export interface DocumentIOActions {
   readonly openFileList: (files: File[], options?: OpenFileListOptions, handles?: readonly (FileSystemFileHandle | null)[]) => Promise<void>;
   readonly openFolderPicker: () => Promise<void>;
   readonly openFilePicker: () => Promise<void>;
+  /** The second half of the two above, for a choice made before the canvas was there. */
+  readonly openChosenFiles: (choice: Promise<readonly ChosenFile[] | null>) => Promise<void>;
+  readonly openChosenFolder: (choice: Promise<FileSystemDirectoryHandle | null>) => Promise<void>;
   readonly openRecentEntry: (entry: RecentFileEntry) => Promise<void>;
   readonly handleCanvasDrop: (
     files: File[],

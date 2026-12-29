@@ -14,6 +14,7 @@ export const ASK_TAKE_BACK_COPY = Object.freeze({
   withMissing: (line: string, missing: readonly string[]) => (missing.length > 0 ? `${line} There was no ${missing.join(' or ')} to undo.` : line),
   droppedDraft: 'Dropped the draft.',
   dropDraftFailed: 'Couldn’t drop the draft right now.',
+  newestIsYours: (name: string) => `Nothing was undone. The newest step, ${name}, was made by hand after the Keep. Choose Edit > Undo to take it back, or pick a step in History.`,
   undoFailed: 'Couldn’t undo that step right now.',
   nothingToTakeBack: 'Nothing to undo yet. Try “warmer” or “brighter”.',
   loweredStrength: (name: string, percent: number) => `Lowered ${name} to ${percent}%.`,

@@ -36,6 +36,8 @@ const EDITOR_DOCUMENT_SESSION_KEYS = [
   'compareEffectsPeek', 'effectSoloTarget', 'documentStartContext',
 ] as const satisfies readonly (keyof EditorDocumentSession)[];
 
+const seedPalette = (savedColors: string[]) => { localStorage.setItem('gimpshop.savedColors.v1', JSON.stringify(savedColors)); useEditorStore.setState({ savedColors }); };
+
 beforeEach(() => {
   const store = useEditorStore.getState();
   if (store.effectDraft?.phase === 'active') store.cancelEffectParamChange(store.effectDraft.token);
@@ -3300,7 +3302,7 @@ describe('editorStore colors', () => {
   });
 
   it('imports multiple saved palette colors in source order', () => {
-    useEditorStore.setState({ savedColors: ['#112233', '#445566'] });
+    seedPalette(['#112233', '#445566']);
 
     useEditorStore.getState().addSavedColors(['#ABC', '#445566', '#abc', 'not-a-color']);
 
@@ -3318,7 +3320,7 @@ describe('editorStore colors', () => {
   });
 
   it('clears every saved palette color', () => {
-    useEditorStore.setState({ savedColors: ['#112233', '#aabbcc'] });
+    seedPalette(['#112233', '#aabbcc']);
 
     useEditorStore.getState().clearSavedColors();
 
@@ -3326,7 +3328,7 @@ describe('editorStore colors', () => {
   });
 
   it('sorts saved palette colors by hue', () => {
-    useEditorStore.setState({ savedColors: ['#808080', '#0000ff', '#ffffff', '#ff0000', '#00ff00'] });
+    seedPalette(['#808080', '#0000ff', '#ffffff', '#ff0000', '#00ff00']);
 
     useEditorStore.getState().sortSavedColorsByHue();
 

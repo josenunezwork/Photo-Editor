@@ -291,13 +291,6 @@ const libraryDb = /* @__PURE__ */ namingNewerVersion(/* @__PURE__ */ createIndex
         projects.createIndex(PROJECT_STORAGE_REVISION_INDEX, ['id', 'storageRevision']);
       }
 
-      if (!db.objectStoreNames.contains(RECENT_ASSETS_STORE)) {
-        db.createObjectStore(RECENT_ASSETS_STORE, { keyPath: KEY_PATH });
-      }
-
-      if (!db.objectStoreNames.contains(PROVIDER_KEYS_STORE)) {
-        db.createObjectStore(PROVIDER_KEYS_STORE, { keyPath: KEY_PATH });
-      }
       if (!db.objectStoreNames.contains(CREATIVE_EXAMPLES_STORE)) {
         const store = db.createObjectStore(CREATIVE_EXAMPLES_STORE, { keyPath: KEY_PATH });
         store.createIndex('projectId', 'projectId');
@@ -308,10 +301,7 @@ const libraryDb = /* @__PURE__ */ namingNewerVersion(/* @__PURE__ */ createIndex
         store.createIndex('projectId', 'projectId');
         store.createIndex('assignmentId', 'assignmentId');
       }
-      if (!db.objectStoreNames.contains(SHARED_IMAGE_QUOTA_STORE)) {
-        db.createObjectStore(SHARED_IMAGE_QUOTA_STORE, { keyPath: KEY_PATH });
-      }
-      for (const name of IMAGE_COLLECTION_STORE_NAMES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: KEY_PATH });
+      for (const name of [RECENT_ASSETS_STORE, PROVIDER_KEYS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: KEY_PATH });
       if (!db.objectStoreNames.contains(IMAGE_METHODS_STORE)) {
         const store = db.createObjectStore(IMAGE_METHODS_STORE, { keyPath: KEY_PATH });
         store.createIndex('projectId', 'projectId');
@@ -1837,7 +1827,7 @@ export function restoreProjectDocumentVersion(
   expected?: undefined,
   assertMayRestore?: undefined,
   restoredThumbnail?: string | null,
-): Promise<ProjectMutationResult>;
+): Promise<RestoreProjectDocumentVersionResultV1>;
 export function restoreProjectDocumentVersion(
   projectId: string,
   refId: string,
@@ -1862,21 +1852,27 @@ export async function restoreProjectDocumentVersion(
   // review object while the lock is pending must not change what was approved.
   const expectation = expected === undefined ? undefined : { ...expected };
   const mayRestore = assertMayRestore;
-  const thumbnailSnapshot = restoredThumbnail;
-  const { planRestoreProjectDocumentVersionV1 } = await loadLibraryVersionActions();
+  const { planRestoreProjectDocumentVersionV1, verifiedVersionPicture } = await loadLibraryVersionActions();
+  const preflight = await loadProject(projectId).catch(() => null);
+  const isSameProject = preflight !== null && (expectation?.expectedProjectIncarnation === undefined
+    || await readProjectIncarnationV1(projectId) === expectation.expectedProjectIncarnation);
+  const picture = isSameProject
+    ? await verifiedVersionPicture(preflight, refId, versionId, archivedHeadId, savedAt, expectation, restoredThumbnail) : null;
+  if (picture === 'missing') return { status: 'conflict', reason: 'version-picture-missing' };
   let conflict: RestoreProjectDocumentVersionConflictV1 | null = null;
   const result = await mutateProjectTileReferences(projectId, (project) => {
-    const plan = planRestoreProjectDocumentVersionV1(
-      project,
-      refId,
-      versionId,
-      archivedHeadId,
-      savedAt,
-      expectation,
-      mayRestore,
-      thumbnailSnapshot,
-    );
-    conflict = plan.conflict;
+    const plan = planRestoreProjectDocumentVersionV1(project, refId, versionId, archivedHeadId, savedAt, expectation, mayRestore,
+      picture ? picture.thumbnail : restoredThumbnail);
+    if (plan.conflict !== null || !plan.project) {
+      conflict = plan.conflict;
+      return null;
+    }
+    const liveTarget = project.documents.find((document) => document.id === refId)
+      ?.versions?.find((version) => version.id === versionId);
+    if (!liveTarget || liveTarget.tileDocumentId !== picture?.tileDocumentId) {
+      conflict = expectation ? 'version-moved' : 'version-picture-missing';
+      return null;
+    }
     return plan.project;
   }, 'version-eviction', savedAt, undefined, expectation?.expectedProjectIncarnation === undefined ? undefined : {
     expectedIncarnation: expectation.expectedProjectIncarnation, refused: () => { conflict = 'project-incarnation-moved'; },
