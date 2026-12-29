@@ -291,3 +291,31 @@ describe('Library version planner first-use boundary', () => {
     expect(postReplaceTileDocumentIds(refAtV0)).toEqual(new Set(['tile-a-on-v0', 'tile-v0']));
   });
 });
+
+describe('A version shelf after a pinned version was brought back', () => {
+  const next = { tileDocumentId: 'library/new', estimatedBytes: 1 };
+  const shelf = (count: number, from = 1): LibraryProject => {
+    const project = projectFixture();
+    const [target, example] = project.documents;
+    const versions = Array.from({ length: count }, (_, index) => ({
+      id: `v${index}`, tileDocumentId: `library/v${index}`, savedAt: from + index, estimatedBytes: 1, revisionAtSave: 1,
+    }));
+    return { ...project, documents: [{ ...target!, versions }, example!] };
+  };
+
+  it.each([['one more unpinned version than the limit', 4, 1], ['versions saved before the clock was set back', 3, 1000]])(
+    'saves with either offered choice: %s', async (_name, count, from) => {
+      const { findVersionToEvictOnSave, planProjectDocumentVersionV1 } = await import('./libraryVersionActions');
+      const project = shelf(count, from);
+      const offered = findVersionToEvictOnSave(project.documents[0]!, 3)!;
+      const save = (options?: Parameters<typeof planProjectDocumentVersionV1>[6]) =>
+        planProjectDocumentVersionV1(project, 'target', next, 'archived', 30, 3, options)?.documents[0]?.versions?.map(({ id }) => id).sort();
+      const before = project.documents[0]!.versions!.map(({ id }) => id);
+
+      expect(offered.id).toBe('v0');
+      expect(save()).toBeUndefined();
+      expect(save({ allowEvictVersionId: 'v1' })).toBeUndefined();
+      expect(save({ allowEvictVersionId: 'v0' })).toEqual(['archived', ...before.slice(1)]);
+      expect(save({ pinVersionId: 'v0' })).toEqual(['archived', ...before]);
+    });
+});

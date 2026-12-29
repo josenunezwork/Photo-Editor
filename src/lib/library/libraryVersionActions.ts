@@ -146,8 +146,13 @@ export function planProjectDocumentVersionV1(
     ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}),
   };
   const combined = sortVersionsChronological([...priorVersions, archivedHead]);
-  const unpinned = combined.filter((version) => !version.pinned);
-  const evictCount = Math.max(0, unpinned.length - maxVersions);
+  // Restoring or unpinning a pinned version can leave more unpinned ones than `maxVersions`. Such a shelf only may
+  // not grow: asking for its whole surplus would refuse every save, since the person confirms one version at a time.
+  const limit = Math.max(maxVersions, (ref.versions ?? []).filter((version) => !version.pinned).length);
+  // Chosen among the earlier versions, as `findVersionToEvictOnSave` does: after the clock was set back, the head
+  // archived just now would sort as the oldest.
+  const unpinned = sortVersionsChronological(priorVersions).filter((version) => !version.pinned);
+  const evictCount = Math.max(0, unpinned.length + 1 - limit);
   const evictedIds = new Set(unpinned.slice(0, evictCount).map((version) => version.id));
   // A version is only ever removed by name: no confirmed id, no eviction.
   // A named version that would not be the one to go is a stale choice: refuse it too.
