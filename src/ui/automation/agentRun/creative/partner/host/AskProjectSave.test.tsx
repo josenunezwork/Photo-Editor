@@ -810,3 +810,18 @@ it('shows the reason when opening the next photo fails after saving', async () =
   fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
   expect(await screen.findByText(`${COPY.nextNotOpened('Photo 2')} ${reason}`)).toBeTruthy();
 });
+
+it('never opens another file lying under the next photo’s name, and says that it was replaced', async () => {
+  const other = new File(['another photo'], 'photo-2.jpg', { type: 'image/jpeg', lastModified: 2 });
+  const handle = { kind: 'file', name: 'photo-2.jpg', queryPermission: async () => 'granted', getFile: async () => other } as unknown as FileSystemFileHandle;
+  useLibraryStore.setState({ projects: [{ ...project, documents: [
+    { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
+    { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0,
+      source: { kind: 'handle', handle }, linkedFile: { hash: 'a'.repeat(64), size: 999, modified: 1 } },
+  ] }] });
+  const openFileByMode = vi.fn();
+  render(<AskProjectSave actions={{ openFileByMode, switchDocumentTab: vi.fn() } as unknown as CanvasActions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+  expect(await screen.findByText(/Its file was replaced after the photo was added/)).toBeTruthy();
+  expect(openFileByMode).not.toHaveBeenCalled();
+});
