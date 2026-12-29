@@ -12,9 +12,9 @@ import { canvasDraftUndoLabel, noteCanvasDraft, refreshCanvasDraftLabels, regist
 /** Starts one thing on the photo and returns whether it is still there. */
 type Start = () => () => boolean;
 
-const askDraft = (open: { draft: string | null; reading: boolean }): (() => boolean) => {
+const askDraft = (open: { draft: string | null; reading: boolean }, isKeepReturning = false): (() => boolean) => {
   renderHook(() => useAskDraftUndo({
-    photo: 'photo', draft: () => open.draft, isReading: () => open.reading, stop: () => { open.reading = false; },
+    photo: 'photo', draft: () => open.draft, isReading: () => open.reading, isKeepReturning: () => isKeepReturning, stop: () => { open.reading = false; },
     putAway: () => { open.draft = null; return true; }, canReturn: () => true, bringBack: () => true, isReturning: () => false,
   }));
   return () => open.draft !== null || open.reading;
@@ -72,6 +72,13 @@ describe('Undo with something open or running over an older step', () => {
     expect(steps()).toBe(before);
     undo();
     expect(steps()).toBe(before - 1);
+  });
+
+  it('takes the older step while the draft of an undone Keep is still on its way back', () => {
+    const before = steps(), isThere = askDraft({ draft: null, reading: true }, true);
+    undo();
+    expect(steps()).toBe(before - 1);
+    expect(isThere()).toBe(true);
   });
 
   it('keeps a job that is already writing its result, and says so', () => {

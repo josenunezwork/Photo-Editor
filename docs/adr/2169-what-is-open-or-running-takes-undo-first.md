@@ -12,7 +12,8 @@ Two more things are reported to `src/lib/shell/canvasDraftUndo.ts`, which puts e
 - **A running job** (a filter, a fill, Content-Aware Scale, a selection being found). Undo stops it. There is nothing to redo.
   A job that cannot be stopped, or already writes its result, keeps the press and says so in one sentence.
 - **Ask's draft, and Ask while it reads.** Undo discards the draft or stops the request. Redo is Bring Back, for as long as
-  Ask offers that.
+  Ask offers that. The draft that comes back after the Undo of a Keep is a step only once it is there: until then the next
+  Undo takes the older step, because nobody asked for that draft.
 
 This replaces two rules: that the step before a running job went and took the job with it, and that Undo did nothing in Ask's
 box while a draft stood open.

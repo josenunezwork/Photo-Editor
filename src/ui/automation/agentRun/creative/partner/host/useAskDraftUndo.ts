@@ -20,6 +20,8 @@ interface AskDraftUndo {
   readonly draft: () => string | null;
   /** Ask is at work on a request and has no answer yet. */
   readonly isReading: () => boolean;
+  /** The draft of a Keep that was just undone is being made again: nobody asked for it, so it is no step of Undo yet. */
+  readonly isKeepReturning: () => boolean;
   readonly stop: () => void;
   /** Discards the draft; false when it could not, after saying so. */
   readonly putAway: () => boolean;
@@ -36,10 +38,12 @@ export function useAskDraftUndo(input: AskDraftUndo): void {
   latest.current = input;
   const broughtBack = useRef(false);
   const read = useRef((): CanvasDraft | null => {
-    const { photo, draft, isReading, isReturning } = latest.current;
+    const { photo, draft, isReading, isKeepReturning, isReturning } = latest.current;
     if (photo === null) return null;
-    if (isReading()) return { kind: UNDO_OWNER, label: 'Ask Request', mark: 'reading' };
-    const mark = draft() ?? (broughtBack.current && isReturning() ? 'returning' : null);
+    const open = draft();
+    if (open !== null) broughtBack.current = false;
+    if (isReading()) return isKeepReturning() && !broughtBack.current ? null : { kind: UNDO_OWNER, label: 'Ask Request', mark: 'reading' };
+    const mark = open ?? (broughtBack.current && isReturning() ? 'returning' : null);
     return mark === null ? null : { kind: UNDO_OWNER, label: 'Ask Draft', mark };
   }).current;
   const { photo } = input, reading = input.isReading(), draft = input.draft(), returns = input.canReturn(), returning = input.isReturning();

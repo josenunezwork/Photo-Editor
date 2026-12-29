@@ -2320,6 +2320,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     photo: active && !generalImageOpen && !projectScopeId ? currentDocumentId : null,
     draft: () => { const open = sessionRef.current?.client.getView(); return open && hasDraftOnPhoto(open, messages) ? open.currentDraft?.branchId ?? null : null; },
     isReading: () => hand.running !== null || acknowledgedRef.current !== null || isAssignmentStageActiveV1(sessionRef.current?.client.getView().execution ?? 'idle'),
+    isKeepReturning: () => conversation.restoredKeepDraft?.seenLiveDraft === false,
     stop: () => { if (hand.running) hand.running.onStop(); else stopFirstRequest(); },
     putAway: () => { const live = sessionRef.current; if (live && dropOpenDraft(live)) return true; setFailure(ASK_TAKE_BACK_COPY.dropDraftFailed); return false; },
     canReturn: () => discardedDraft.held() !== null, bringBack: () => bringBackDraft() !== null, isReturning: () => restoringRef.current,
