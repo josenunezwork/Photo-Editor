@@ -106,6 +106,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let refusedReplace = new Set<string>();
   /** Files that could not be added before the person last pressed Start or Resume: read once more. */
   let tryAgain = new Set<string>();
+  /** Entries whose kept result could not be saved at the last try. */
+  let unsaved = new Set<string>();
   // Photos whose writes are held while a move that is not a Keep changes them (`holdWhile`).
   const holding = new Map<string, number>();
 
@@ -125,7 +127,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       }
     }
     const unreadable = Object.keys(ledger.unreadable ?? {}).length;
-    return { queued, done, failed, notStarted, removed, waiting, asking: asking.size, ...(unreadable ? { unreadable } : {}) };
+    return { queued, done, failed, notStarted, removed, waiting, asking: asking.size, ...(unreadable ? { unreadable } : {}), ...(unsaved.size ? { unsaved: unsaved.size } : {}) };
   };
   const status = (): HotFolderStatus => {
     if (!started) return { kind: 'off' };
@@ -250,6 +252,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const collectKeptNow = async () => {
     let written: HotFolderWritten[] = [];
     let flushedAt = now();
+    const refused = new Set<string>();
+    const refuse = (key: string) => { refused.add(key); unsaved.add(key); };
     const flush = () => {
       if (written.length === 0) return;
       const items = written;
@@ -281,9 +285,10 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         let file = null as File | null;
         try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
         if (!stillWatching()) return;
-        if (!file) continue;
+        if (!file) { refuse(key); continue; }
         const saved = await writeOutput(key, path, entry.output, file);
         if (saved) {
+          unsaved.delete(key);
           // Saved with each file, also when a pause arrived meanwhile: a written result the saved ledger does not name is
           // somebody else's file to the next start, which would write it again under a second name.
           record(key, { ...entry, state: 'done', ...saved, ...settled });
@@ -291,9 +296,11 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
           await saveLedger();
         }
         if (!running) return;
-        if (!saved) continue;
+        if (!saved) { refuse(key); continue; }
         if (now() - flushedAt >= HOT_FOLDER_WRITTEN_FLUSH_MS) flush();
       }
+      // Every entry was looked at: one no longer waiting for its save (undone, removed) is not counted any more.
+      unsaved = refused;
     } finally {
       flush();
     }

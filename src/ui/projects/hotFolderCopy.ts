@@ -47,13 +47,17 @@ export const HOT_FOLDER_COPY = {
    * `queued` counts every photo without a saved result. Most wait on the person, so it is never called a queue; some may be
    * kept already (while paused, or when a write failed), so it is not called "not kept" either.
    */
-  counts: (queued: number, done: number, failed: number, notStarted: number) => [
+  counts: (queued: number, done: number, failed: number, notStarted: number, unsaved = 0) => [
     `${countText(queued)} not saved yet`, `${countText(done)} kept and saved`,
     ...(failed > 0 ? [`${countText(failed)} could not be added`] : []),
     ...(notStarted > 0 ? [`${countText(notStarted)} added, look did not start`] : []),
+    ...(unsaved > 0 ? [`${countText(unsaved)} could not be saved`] : []),
   ].join(' · '),
   /** Under the photos with a problem: only a Start or Resume tries them again. */
   tryAgain: (paused: boolean) => (paused ? 'Resume tries these again.' : 'Pause, then Resume, tries these again.'),
+  /** Kept results the folder refused. The watch tries them again by itself, so nothing is asked of the person but room. */
+  unsaved: (count: number, output: string, paused: boolean) => `${countNoun(count, 'kept photo')} could not be saved in “${output}”. Make sure the disk has room. ${
+    paused ? 'Resume tries again.' : 'Saving is tried again by itself.'}`,
   /** Changed files the folder leaves alone until the project page's question about them is answered. */
   asking: (count: number) => (count === 1 ? '1 changed file needs your answer on the project page.'
     : `${count.toLocaleString('en-US')} changed files need your answer on the project page.`),

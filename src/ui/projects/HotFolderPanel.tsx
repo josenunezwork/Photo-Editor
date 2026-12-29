@@ -87,6 +87,7 @@ const UI = {
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
   statNotStarted: 'Added, look did not start',
+  statUnsaved: 'Could not save',
   subtitleSetup: (projectName: string) =>
     projectName ? `${projectName} · runs locally` : 'Runs a saved look locally on new photos',
   subtitleActive: (projectName: string, outputSubfolder: string) =>
@@ -298,7 +299,7 @@ async function lookModelReady(definition: GeneralImageMethodDefinition): Promise
 function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'off' || b.kind === 'off') return true;
-  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.notStarted !== b.notStarted || a.removed !== b.removed || a.waiting !== b.waiting || a.asking !== b.asking) return false;
+  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.notStarted !== b.notStarted || a.removed !== b.removed || a.waiting !== b.waiting || a.asking !== b.asking || a.unsaved !== b.unsaved) return false;
   return a.kind === 'paused' && b.kind === 'paused' ? a.reason === b.reason : true;
 }
 
@@ -626,19 +627,21 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ]}
                   />}
                   {/* Their own row: four across would cut the labels off. */}
-                  {status.failed + status.notStarted > 0 ? <>
+                  {status.failed + status.notStarted + (status.unsaved ?? 0) > 0 ? <>
                     <DialogStatRow
                       label={UI.problemsLabel}
                       stats={[
                         ...(status.failed > 0 ? [{ label: UI.statFailed, value: countText(status.failed) }] : []),
                         ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: countText(status.notStarted) }] : []),
+                        ...(status.unsaved ? [{ label: UI.statUnsaved, value: countText(status.unsaved) }] : []),
                       ]}
                     />
-                    <p className="text-[12px] leading-5 text-secondary">{COPY.tryAgain(status.kind === 'paused')}</p>
+                    {status.failed + status.notStarted > 0 ? <p className="text-[12px] leading-5 text-secondary">{COPY.tryAgain(status.kind === 'paused')}</p> : null}
+                    {status.unsaved ? <p className="text-[12px] leading-5 text-secondary">{COPY.unsaved(status.unsaved, active.outputSubfolder, status.kind === 'paused')}</p> : null}
                   </> : null}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
-                  <SpokenProgress phase={`failed-${status.failed.toString()}-${status.notStarted.toString()}`}
-                    text={COPY.counts(status.queued, status.done, status.failed, status.notStarted)} />
+                  <SpokenProgress phase={`failed-${status.failed.toString()}-${status.notStarted.toString()}-${(status.unsaved ?? 0).toString()}`}
+                    text={COPY.counts(status.queued, status.done, status.failed, status.notStarted, status.unsaved)} />
                 </section>}
 
                 {activeAlert ? (

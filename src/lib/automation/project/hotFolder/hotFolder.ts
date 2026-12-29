@@ -46,6 +46,8 @@ export type HotFolderStatus =
     readonly asking: number;
     /** Records in the saved ledger that could not be read: their files are left alone. Absent when there are none. */
     readonly unreadable?: number;
+    /** Kept results the last try could not save in the output subfolder; tried again on each change and check. Absent when there are none. */
+    readonly unsaved?: number;
   };
 
 /** What adding one photo to the project gave. */

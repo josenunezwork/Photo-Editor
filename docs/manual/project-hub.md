@@ -224,7 +224,8 @@ Firefox, need **Back Up Project** from time to time.
 ## In the desktop app
 
 - **Project options ▸ Watch Folder…** adds every photo you put into a folder to the project while the app is open. If you
-  tick it, your look runs on new photos too, as drafts.
+  tick it, your look runs on new photos too, as drafts. Keep a photo again and its file in the results folder is
+  replaced, unless you changed that file yourself: then the new one goes beside it.
 - **Project options ▸ Schedule…** runs a saved look at a time you choose, on photos that do not have it yet.
 
 ## When something is not right
@@ -237,5 +238,6 @@ Firefox, need **Back Up Project** from time to time.
 | *This photo's saved copy is no longer on this device* | The browser's storage was cleared, or the file moved. Add the file again |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |
 | *Could not add* under **Watch Folder** | Make room or repair the file, then press **Pause** and **Resume**: these photos are tried again |
+| *Could not save* under **Watch Folder** | Make room on the disk that holds the folder. The kept photos are then saved by themselves |
 
 A project holds up to 5,000 photos. Cloud backup exists only in the [hosted version](hosted-access.md).

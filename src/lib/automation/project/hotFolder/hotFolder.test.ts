@@ -367,6 +367,26 @@ describe('hot folder', () => {
     expect(new TextDecoder().decode(next.folder.files.get(`${OUT}/a (2).png`)!.bytes)).toBe('result-doc1');
   });
 
+  it('counts a kept result it could not save until it is saved', async () => {
+    const h = harness();
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    const write = h.deps.folders.write;
+    let full = true;
+    vi.spyOn(h.deps.folders, 'write').mockImplementation(async request => (full && request.path.endsWith('.png') ? { ok: false, code: 'failed' } : write(request)));
+    h.heads.set('doc1', 'kept');
+    for (let tries = 0; tries < 2; tries += 1) {
+      await h.hot.collectKept();
+      expect(h.hot.status()).toMatchObject({ kind: 'watching', queued: 1, unsaved: 1 });
+    }
+    full = false;
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ queued: 0, done: 1 });
+    expect(h.hot.status()).not.toHaveProperty('unsaved');
+    expect([...h.folder.files.keys()].filter(path => path.endsWith('.png'))).toEqual([`${OUT}/a.png`]);
+  });
+
   describe('a photo kept again after its file was written', () => {
     const versions: string[] = [];
     const exported = (heads: Map<string, string | null>): Partial<HotFolderDeps> => ({
