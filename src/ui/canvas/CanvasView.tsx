@@ -148,6 +148,7 @@ import {
 } from './engineErrorCopy';
 import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestoreApply';
 import { checkpointAsResumed, copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
+import { createLostCardSessionHolder } from './lostCardSession';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
@@ -1032,18 +1033,7 @@ export function CanvasView() {
   const transientGpuTrimControllerRef = useRef<TransientGpuTrimController | null>(null);
   const contextRestorePendingRef = useRef(false);
   const contextResourceOwnerRef = useRef<ResourceManager | null>(null);
-  const resourceCheckpointRef = useRef<{
-    capturedAt: number;
-    signature: string;
-    pagedSignature: string;
-    snapshot: ResourceManagerSnapshot;
-    /** The tabs the snapshot was captured under, so a stale checkpoint can still be resumed. */
-    tabs: readonly DocumentTabSession[];
-    activeTabId: string;
-    savedSelections: unknown;
-  } | null>(null);
-  /** The checkpoint above while a newer copy lands; back in its place if the copy is refused. */
-  const setAsideCheckpointRef = useRef<typeof resourceCheckpointRef.current>(null);
+  const [resourceCheckpointRef] = useState(createLostCardSessionHolder);
   const contextRestoreNoticeRef = useRef<((message: string, policy?: NotificationPolicy) => void) | null>(null);
   const maskViewOpen = useMaskViewStore((state) => state.mode !== null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
@@ -2796,7 +2786,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, restoreWaitsForPhotoChange, healStrokeRef, cloneRef, convolveRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, smudgeRef, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef]);
+  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, restoreWaitsForPhotoChange, healStrokeRef, cloneRef, convolveRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, smudgeRef, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef, resourceCheckpointRef]);
 
   const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
@@ -4839,18 +4829,8 @@ export function CanvasView() {
     rendererIsWhole: () => !!compositorRef.current && !compositorRef.current.isContextLost() && !renderHaltedRef.current && !contextRestorePendingRef.current,
     viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
     editIsHeld: () => photoEditIsActive(false, true) || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
-    // A session resumed from an older checkpoint would overwrite the copy, or clear it. Without one a reload brings the copy back.
-    beforeLanding: (document) => {
-      const held = resourceCheckpointRef.current;
-      if (!held || held.tabs.some((tab) => tab.session?.document === document)) return;
-      setAsideCheckpointRef.current = held;
-      resourceCheckpointRef.current = null;
-    },
-    // Refused after all (the disk is full): the older session is still the best there is.
-    afterLanding: (landed) => {
-      if (!landed) resourceCheckpointRef.current ??= setAsideCheckpointRef.current;
-      setAsideCheckpointRef.current = null;
-    },
+    beforeLanding: resourceCheckpointRef.beforeLanding,
+    afterLanding: resourceCheckpointRef.afterLanding,
     onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
   });
   photoComesBackRef.current = comesBack;
@@ -4947,7 +4927,7 @@ export function CanvasView() {
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             // The last checkpoint stays restorable until this capture is about to rewrite its pixel arrays.
-            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, () => { resourceCheckpointRef.current = null; setAsideCheckpointRef.current = null; })
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, resourceCheckpointRef.drop)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (captureStillCurrent()) {
@@ -4984,7 +4964,7 @@ export function CanvasView() {
     // only from the context and tab list this run started from.
     if (!captureStillAllowed()) return refused();
     return writeCopies();
-  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef, writeCopies]);
+  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef, writeCopies, resourceCheckpointRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -5114,7 +5094,7 @@ export function CanvasView() {
 
     return () => window.clearTimeout(timer);
   // A photo change ends the autosave it finds running, also one that comes back to this photo: `documentTabsBusy` arms the next.
-  }, [autosaveDeferMs, autosaveRecovery, dirty, document, documentTabsBusy, history]);
+  }, [autosaveDeferMs, autosaveRecovery, dirty, document, documentTabsBusy, history, resourceCheckpointRef]);
 
   const hasInlineTextDraft = useCallback((documentId: string) => inlineTextEditRef.current?.documentId === documentId, []);
   const {
