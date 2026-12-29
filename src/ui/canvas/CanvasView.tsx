@@ -54,7 +54,7 @@ import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWo
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
 import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel } from './contentAwareScaleCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
-import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
+import { cleanUpRestoredCopy, cleanupEntryFor, createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { createRecoveryStorageRetry } from './recoveryStorageRetry';
@@ -155,10 +155,8 @@ import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
-  cleanupRecoveryCheckpoint,
   isTiledRecoverySession,
   recoveryCheckpointIdsForDeparture,
-  recoveryCheckpointWitnessFromOffer,
   recoverySavepointCovers,
   type StoredSession,
 } from '@/lib/platform/lazySessionRecovery';
@@ -4829,7 +4827,7 @@ export function CanvasView() {
   const runDeferredRecoveryCleanup = useCallback((entry: DeferredRecoveryCleanupEntry) => {
     void clearRecoveryCheckpointAfterCompletedAction(
       entry.tabId,
-      cleanupRecoveryCheckpoint,
+      cleanUpRestoredCopy,
       (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
       entry.witness,
     );
@@ -5016,7 +5014,7 @@ export function CanvasView() {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
       const refusal = recoveryRestoreRefusal(session, documentTabsRef.current, activeDocumentTabIdRef.current, useEditorStore.getState().document !== null);
       if (refusal) return refusal;
-      const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
+      const cleanup = cleanupEntryFor(session);
       let keepCheckpoint = false;
       let restoredTabId = null as string | null;
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
@@ -5043,12 +5041,7 @@ export function CanvasView() {
         recoverySuccessObserverRef.current?.(session);
         // The new tab cannot hold a mask that was not read, so the checkpoint is still its only copy.
         // Keep the old checkpoint until the restored tab writes its own (or is explicitly saved or closed).
-        if (cleanupWitness && !keepCheckpoint && restoredTabId) {
-          deferredRecoveryCleanupRef.current.enqueue(restoredTabId, {
-            tabId: session.tabId ?? 'current',
-            witness: cleanupWitness,
-          });
-        }
+        if (cleanup && !keepCheckpoint && restoredTabId) deferredRecoveryCleanupRef.current.enqueue(restoredTabId, cleanup);
       }
       return opened ? 'restored' : 'unconfirmed';
     }, controls);

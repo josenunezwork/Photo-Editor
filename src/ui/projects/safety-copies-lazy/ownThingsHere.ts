@@ -15,7 +15,7 @@ import {
   type BesideProject, type OwnLogo, type OwnThings, type PhotoOfProject, type UnsavedPhoto,
 } from '@/lib/library/safetyCopies/ownThingsFolder';
 import type { SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
-import { readRecoveryInventory, type StoredSession } from '@/lib/platform/lazySessionRecovery';
+import { BROUGHT_TAB_PREFIX, readRecoveryInventory, type StoredSession } from '@/lib/platform/lazySessionRecovery';
 import type { RecoveryProjectLink } from '@/lib/platform/sessionRecovery';
 import { nameSavedColor } from '@/lib/shell/savedColorNames';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -24,8 +24,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { fingerprint, loadPast, partKey, relationOfRow, rememberStates, rowKey, statesOf, unsavedKey } from './ownThingsPast';
 
 const RECIPES_KEY = 'gimpshop:customAutomationRecipes';
-/** A tab that holds a photo brought from another computer; what follows is its id there. */
-const MOVED = 'moved-';
+/** What follows it is the photo's id on the other computer. */
+const MOVED = BROUGHT_TAB_PREFIX;
 
 /** A project of another computer, found again here: for each of its photos the one here, with its file in the folder. */
 export interface FoundProject { readonly projectId: string; readonly photos: ReadonlyMap<string, { readonly id: string; readonly file: string | null }> }
