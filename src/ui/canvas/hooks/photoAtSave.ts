@@ -103,7 +103,17 @@ export async function readPhoto(compositor: Compositor, settled: SettledMasks, f
   const [pixels, layerPixels, maskPixels, deepLayers] = await Promise.all([composite, settle(layers), settle(masks), deep]);
   // The async read answers null where the synchronous one throws: the graphics card would not draw the photo.
   if (!pixels) throw new PhotoNotTakenError('not-drawn');
-  return { settled, composite: pixels, layers: layerPixels, masks: maskPixels, deepLayers };
+  // With 16-bit copies the version opens as it was drawn; without them it opens from 8 bits, and its picture must show that.
+  const composite8 = fidelity === 'editable' && deepLayers.size === 0 ? await drawAsStored(compositor, document, layerPixels, maskPixels) : null;
+  return { settled, composite: composite8 ?? pixels, layers: layerPixels, masks: maskPixels, deepLayers };
+}
+
+/** Null when the copies cannot be drawn: a photo is saved all the same, with the picture of its live layers. */
+async function drawAsStored(compositor: Compositor, document: Document, layers: PhotoPixels['layers'], masks: PhotoPixels['masks']): Promise<PixelBuffer | null> {
+  try {
+    const { drawStoredLayers } = await import('@/ui/canvas/snapshot/storedLayersPicture');
+    return await drawStoredLayers(compositor, document, { layer: (layer) => layers.get(layer.id) ?? null, mask: (layer) => masks.get(layer.id) ?? null });
+  } catch { return null; }
 }
 
 /** What the store is given for a photo that was read. */
