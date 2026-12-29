@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtemp, open, readFile, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, rm, stat, utimes, writeFile, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectionJournalCapacityForMembers, openCollectionJournal, type CollectionJournal, type CollectionJournalEvent } from './collectionJournal';
@@ -188,6 +188,13 @@ describe('durable collection authority journal', () => {
     expect(calls).toBe(2); expect(await readFile(path, 'utf8')).toBe(confirmed);
     await expect(journal.record(attempt(0, 10, 10))).rejects.toThrow(); await journal.close();
     const again = await opened(path); expect(again.events().map(event => event.kind)).toEqual(['admission', 'epoch', 'stop']);
+  });
+  it('takes over a lock whose process number now belongs to a program started later, and never one that may be its owner', async () => {
+    const path = await location(), owner = `${path}.lock/owner`;
+    await mkdir(`${path}.lock`, { mode: 0o700 }); await writeFile(owner, JSON.stringify({ pid: process.pid, token: 'gone' }));
+    await expect(openCollectionJournal(path)).rejects.toThrow(); expect(await readFile(owner, 'utf8')).toContain('gone');
+    const before = new Date(Date.now() - process.uptime() * 1000 - 600_000); await utimes(owner, before, before);
+    const journal = await opened(path); await expect(openCollectionJournal(path)).rejects.toThrow(); await admitted(journal);
   });
   it('rejects canary bypass, undersettled charges, uncertain refunds and reused identities', async () => {
     const journal = await opened(await location()); await admitted(journal);

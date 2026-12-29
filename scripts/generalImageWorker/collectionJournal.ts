@@ -2,6 +2,7 @@
  * The collection journal retains charges and replay tombstones, never execution grants.
  * Every acknowledged record is fsynced; corrupt or uncertain writes close admission.
  */
+import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { mkdir, open, readFile, readdir, lstat, unlink, rmdir, type FileHandle } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -141,8 +142,19 @@ async function syncDirectory(path: string): Promise<void> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try { await handle.sync(); } finally { await handle.close(); }
 }
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch (error) { if (errorCode(error) === 'ESRCH') return false; throw fault(); }
+const PROCESS_START_SLACK_MS = 60_000;
+/**
+ * A process that started after the lock was written cannot have written it: the engine was killed, or the computer
+ * restarted, and its number went to another program. Anything unknown counts as held.
+ */
+async function isHeld(pid: number, ownerPath: string): Promise<boolean> {
+  try { process.kill(pid, 0); } catch (error) { if (errorCode(error) === 'ESRCH') return false; if (errorCode(error) !== 'EPERM') throw fault(); }
+  const { mtimeMs } = await lstat(ownerPath);
+  const text = await new Promise<string>(done => {
+    execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, timeout: 10_000 }, (error, stdout) => done(error ? '' : stdout.trim()));
+  });
+  const started = text ? Date.parse(`${text} UTC`) : NaN;
+  return !(started > mtimeMs + PROCESS_START_SLACK_MS);
 }
 async function readLease(path: string): Promise<Lease> {
   const stat = await lstat(path);
@@ -167,12 +179,12 @@ async function acquireLease(path: string): Promise<() => Promise<void>> {
     } else {
       if (entries.length !== 1 || entries[0] !== 'owner') throw fault();
       const owner = await readLease(ownerPath);
-      if (alive(owner.pid)) throw fault();
+      if (await isHeld(owner.pid, ownerPath)) throw fault();
       const reclaimPath = `${path}/reclaim`;
       const reclaim = await open(reclaimPath, 'wx', 0o600);
       try {
         const current = await readLease(ownerPath);
-        if (current.token !== owner.token || current.pid !== owner.pid || alive(current.pid)) throw fault();
+        if (current.token !== owner.token || current.pid !== owner.pid || await isHeld(current.pid, ownerPath)) throw fault();
         await unlink(ownerPath);
       } catch (error) { await reclaim.close(); await unlink(reclaimPath); throw error; }
       await reclaim.close(); await unlink(reclaimPath); await rmdir(path); await mkdir(path, { mode: 0o700 });
