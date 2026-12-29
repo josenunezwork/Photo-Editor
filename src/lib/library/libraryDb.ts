@@ -276,7 +276,7 @@ export function isLibraryStorageUnavailableError(error: unknown): boolean {
     || error.message.startsWith(`${LIBRARY_DB_UNAVAILABLE_PREFIX};`);
 }
 
-const libraryDb = createIndexedDbEnvelope({
+const libraryEnvelope = createIndexedDbEnvelope({
   databaseName: DB_NAME,
   version: DB_VERSION,
   upgrade: (db, tx) => {
@@ -322,9 +322,21 @@ const libraryDb = createIndexedDbEnvelope({
       }
   },
   messages: LIBRARY_DB_MESSAGES,
-  // Every read and write fails until this window reloads, so its callers must not answer with their plain "Try again".
-  newerVersion: () => new ProjectFromNewerVersionError(`A newer version of ${APP_SHORT_NAME} has opened your projects in this browser.`),
 });
+
+/**
+ * Every read and write fails until this window reloads, so its callers must not answer with their plain "Try again".
+ * Asked here and not in the shared envelope, which every worker with a store carries.
+ */
+function nameNewerVersion(error: unknown): never {
+  throw error instanceof Error && error.name === 'VersionError'
+    ? new ProjectFromNewerVersionError(`A newer version of ${APP_SHORT_NAME} has opened your projects in this browser.`) : error;
+}
+const libraryDb: typeof libraryEnvelope = {
+  ...libraryEnvelope,
+  open: () => libraryEnvelope.open().catch(nameNewerVersion),
+  transact: (...request) => libraryEnvelope.transact(...request).catch(nameNewerVersion),
+};
 
 function openDb(): Promise<IDBDatabase> { return libraryDb.open(); }
 
