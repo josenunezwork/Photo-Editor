@@ -237,6 +237,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: raised from 64 kB; it follows long scratches across a face and cleans the dust beside them (72.44 kB measured on the joined build).
   // 2026-12-28: raised from 74 kB; it mends a fold from both of its sides and scratches that cross (76.53 kB measured on the joined build).
   'worker-lazy/restoreOldPhoto.worker': 79 * KB,
+  'worker-lazy/resourcePageFile.worker': 2 * KB,
   'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   // 2026-12-26: raised from 29 kB; it carries the round rims of plates and cups on as well (31.19 kB measured).

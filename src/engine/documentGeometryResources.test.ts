@@ -633,6 +633,59 @@ async function createDatabase(factory: IDBFactory, name: string): Promise<void> 
   db.close();
 }
 
+it.each(['room', 'full', 'no handle'] as const)('writes a page from the worker, and loses nothing on a full disk or without a handle: %s', async mode => {
+  vi.resetModules();
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  let streamed = 0;
+  let open = 0;
+  const handle = (name: string) => ({
+    getFile: async () => new Blob([files.get(name)!]),
+    createWritable: async () => ({ write: async (data: Uint8Array) => { streamed += 1; files.set(name, new Uint8Array([...files.get(name)!, ...data])); }, close: async () => {}, abort: async () => {} }),
+    createSyncAccessHandle: async () => {
+      if (mode === 'no handle') throw new DOMException('none', 'NotSupportedError');
+      open += 1;
+      return {
+        truncate: () => {}, close: () => { open -= 1; },
+        write: (data: Uint8Array, { at }: { at: number }) => {
+          if (mode === 'full' && at > 0) return 0;
+          const next = new Uint8Array(at + data.byteLength);
+          next.set(files.get(name)!); next.set(data, at); files.set(name, next);
+          return data.byteLength;
+        },
+      };
+    },
+  });
+  const directory = {
+    getFileHandle: async (name: string) => { files.set(name, new Uint8Array()); return handle(name); },
+    removeEntry: async (name: string) => { expect(open).toBe(0); files.delete(name); },
+  };
+  vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } });
+  const scope: { onmessage?: (event: unknown) => void; postMessage?: (message: unknown) => void } = {};
+  vi.stubGlobal('self', scope);
+  await import('./resourcePageFile.worker');
+  vi.stubGlobal('Worker', class {
+    onmessage?: (event: unknown) => void;
+    terminate() {}
+    postMessage(request: { buffer?: ArrayBuffer }, transfer: Transferable[]) {
+      scope.postMessage = data => this.onmessage?.({ data });
+      scope.onmessage!({ data: request.buffer ? { ...request, buffer: structuredClone(request.buffer, { transfer }) } : request });
+    }
+  });
+  const { writeDocumentResourcePage: write } = await import('./documentResourcePage');
+  const source = { width: 4096, height: 1100, storage: 'rgba16f-half' as const };
+  const page = write(source, null, (_kind, rect) => ({
+    ...rect, data: new Uint16Array(rect.width * rect.height * 4).fill(rect.y + 1), role: 'resource-color', storage: source.storage, glY: 0,
+  }));
+  if (mode === 'full') {
+    await expect(page).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    expect([files.size, open]).toEqual([0, 0]);
+    return;
+  }
+  const seen: number[] = [];
+  await (await page).restore((_kind, tile) => { seen.push(tile.height); expect(tile.data[0]).toBe(tile.y + 1); expect(tile.data.at(-1)).toBe(tile.y + 1); });
+  expect([seen, open, streamed]).toEqual([[512, 512, 76], 0, mode === 'room' ? 0 : 3]);
+});
+
 it('sweeps only a crashed window\'s photo pages: a live window (restoring a crash) and older builds keep theirs, recovery is untouched', async () => {
   vi.resetModules();
   const realLocks = navigator.locks;

@@ -1,4 +1,5 @@
 import type { RawTextureTileSnapshot, RawTextureTileStorage } from './gl/rawTextureTileSnapshot';
+import { openResourcePageFileWriter } from './resourcePageFileWriter';
 
 // A single bounded strip amortizes native readback and file-write round trips without retaining a whole photo.
 export const RESOURCE_PAGE_STRIP_BYTES = 16 * 1024 * 1024;
@@ -256,7 +257,7 @@ async function writeLocalFilePage(directory: FileSystemDirectoryHandle, source: 
   const file = await directory.getFileHandle(name, { create: true });
   localFiles.add(name);
   if (!file.createWritable) { await directory.removeEntry(name); localFiles.delete(name); return null; }
-  const writable = await file.createWritable().catch(async error => {
+  const writable = await openResourcePageFileWriter(file) ?? await file.createWritable().catch(async error => {
     await directory.removeEntry(name).catch(() => {});
     localFiles.delete(name);
     throw error;
@@ -265,9 +266,10 @@ async function writeLocalFilePage(directory: FileSystemDirectoryHandle, source: 
   let offset = 0;
   try {
     await capturePageStrips(source, mask, capture, async (kind, { data, ...metadata }) => {
-      await writable.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength));
-      strips.push({ ...metadata, kind, offset, byteLength: data.byteLength });
-      offset += data.byteLength;
+      const { byteLength } = data;
+      await writable.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, byteLength));
+      strips.push({ ...metadata, kind, offset, byteLength });
+      offset += byteLength;
     });
     await writable.close();
   } catch (error) {
