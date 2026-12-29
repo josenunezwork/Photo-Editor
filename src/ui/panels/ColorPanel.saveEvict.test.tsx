@@ -38,6 +38,7 @@ const FULL = Array.from({ length: 24 }, (_, index) => '#' + (index + 1).toString
 const addSavedColor = useEditorStore.getState().addSavedColor;
 
 function seed(savedColors: string[]): void {
+  localStorage.setItem('gimpshop.savedColors.v1', JSON.stringify(savedColors));
   useEditorStore.setState({
     addSavedColor,
     backgroundColor: '#abcdef',

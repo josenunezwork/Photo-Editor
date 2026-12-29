@@ -1,15 +1,10 @@
+import { storedRows } from '@/lib/platform/storedList';
 import { MAX_BRUSH_TIP_EDGE } from '@/tools/paint/brushTip';
 
 export const MAX_CUSTOM_BRUSH_TIPS = 24;
 export const BRUSH_TIP_LIBRARY_STORAGE_KEY = 'gimpshop.brushTips.v1';
 
 export interface StoredBrushTip { id: string; name: string; width: number; height: number; dataUrl: string }
-export interface BrushTipStorage { getItem(key: string): string | null; setItem(key: string, value: string): void }
-
-function browserStorage(): BrushTipStorage | null {
-  return typeof window === 'undefined' ? null : window.localStorage;
-}
-
 function isStoredBrushTip(value: unknown): value is StoredBrushTip {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
@@ -32,28 +27,8 @@ function normalizeStoredBrushTips(values: readonly unknown[]): StoredBrushTip[] 
   return tips;
 }
 
-export function loadBrushTipLibrary(storage: BrushTipStorage | null = browserStorage()): StoredBrushTip[] {
-  if (!storage) return [];
-  try {
-    const raw = storage.getItem(BRUSH_TIP_LIBRARY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? normalizeStoredBrushTips(parsed) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function persistBrushTipLibrary(tips: readonly StoredBrushTip[], storage: BrushTipStorage | null = browserStorage()): boolean {
-  if (!storage) return true;
-  try {
-    // Rows this version cannot read stay stored, and a value that is no list is not written over: a newer version made them.
-    const stored = JSON.parse(storage.getItem(BRUSH_TIP_LIBRARY_STORAGE_KEY) ?? '[]') as unknown;
-    if (!Array.isArray(stored)) return false;
-    storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, JSON.stringify([...normalizeStoredBrushTips(tips), ...stored.filter((row) => !isStoredBrushTip(row))]));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
+/** The person's own brush tips. A refused change is not kept; whoever made it says so. */
+export const brushTipLibrary = storedRows<StoredBrushTip>({
+  key: BRUSH_TIP_LIBRARY_STORAGE_KEY, strict: true, tidy: normalizeStoredBrushTips,
+  row: entry => isStoredBrushTip(entry) ? entry : null,
+});
