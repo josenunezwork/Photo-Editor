@@ -249,7 +249,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     neededTitle: (folder: string, count: number) => `“${folder}” needs ${countNoun(count, 'photo')}`,
     currentTitle: (folder: string) => `“${folder}” is up to date`,
     partTitle: (folder: string) => `“${folder}” does not have every photo`,
-    addMissing: (count: number) => count === 1 ? 'Also export the 1 photo that is not in this folder' : `Also export the ${countText(count)} photos that are not in this folder`,
+    addMissing: (count: number) => `Also export the ${countNoun(count, 'photo')} that ${count === 1 ? 'is' : 'are'} not in this folder`,
     unknownTitle: (folder: string) => `No known export in “${folder}”`,
     unknownMeaning: 'The app does not know what this project wrote there, so it cannot say what changed since. If the folder should hold every photo, export all.',
     meaning: (when: string, changed: number, added: number, unsure: number) => [
