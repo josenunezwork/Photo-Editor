@@ -190,3 +190,28 @@ it('inverts an adjustment layer mask on Cmd+I, says when it has no mask, and kee
     useEditorStore.setState({ addEffectToActiveLayer: prevAdd, setLayerMaskProperties: prevMask, activeEditTarget: null });
   }
 });
+
+it('runs a held command key once, and lets Undo go on', () => {
+  const openMergeDown = vi.fn(), documentUndo = vi.fn();
+  useEditorStore.setState({ undo: documentUndo, hubOpen: false });
+  function Host() {
+    // New callbacks on every render, as after each edit in the app.
+    useGlobalKeymap(null, {
+      openMergeDown, toggleCommandPalette: vi.fn(), openExport: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <button type="button">Canvas</button>;
+  }
+  const { rerender } = render(<Host />);
+  const canvas = screen.getByRole('button', { name: 'Canvas' });
+  const hold = (key: string, code: string) => [false, true, true].map((repeat) => {
+    const taken = !fireEvent.keyDown(canvas, { key, code, metaKey: true, repeat });
+    rerender(<Host />);
+    return taken;
+  });
+  expect(hold('e', 'KeyE')).toEqual([true, true, true]);
+  expect(openMergeDown).toHaveBeenCalledTimes(1);
+  hold('e', 'KeyE');
+  expect(openMergeDown).toHaveBeenCalledTimes(2);
+  hold('z', 'KeyZ');
+  expect(documentUndo).toHaveBeenCalledTimes(3);
+});

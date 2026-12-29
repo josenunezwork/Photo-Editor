@@ -162,6 +162,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
   // On its own: the listeners below are replaced when their callbacks change, which may be in the middle of a drag.
   useEffect(listenForHeldCommandMove, []);
   const draftTookHoldRef = useRef(false);
+  // A ref, as what the first press does replaces the listeners below while the key is still down.
+  const heldCommandRef = useRef<string | null>(null);
 
   // Canvas gateway updates replace the callbacks while a key can still be held.
   // Only leaving the keymap, not refreshing its listeners, ends that hold.
@@ -941,9 +943,16 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
     const stopHeldToolKey = listenForHeldToolKey();
     window.addEventListener('blur', clearBeforeEffectsPeek);
     const onKey = (event: KeyboardEvent) => {
+      const command = event.metaKey || event.ctrlKey;
+      // One press is one edit: held a moment too long, Merge Down took one layer after another. The browser gets no repeat either.
+      if (event.repeat && command && event.code !== '' && heldCommandRef.current === event.code) {
+        event.preventDefault();
+        return;
+      }
       onKeyDown(event);
       // Also where it does nothing here, over a window or a menu: the browser would close all its windows.
       if (isExportAsKey(event)) event.preventDefault();
+      if (!event.repeat) heldCommandRef.current = command && event.defaultPrevented && !goesOnWhileHeld(event) ? event.code : null;
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
@@ -984,6 +993,11 @@ export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): 
   }
 
   return tool;
+}
+
+/** The chords that go on step by step while held: Undo and Redo, zoom, and moving a layer up or down. */
+function goesOnWhileHeld(event: KeyboardEvent): boolean {
+  return documentHistoryShortcut(event) !== null || /^[-_=+]$/.test(event.key) || bracketDirection(event) !== null;
 }
 
 const SELECTION_NUDGE_KEY = 'keymap-selection-nudge';
