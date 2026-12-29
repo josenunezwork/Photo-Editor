@@ -11,7 +11,8 @@ import { projectMethodRunSubmission, startProjectMethodRun } from '@/ui/projects
 import { noteLookApplied, noteRunWithoutObjectModel, objectModelNotNow, setObjectModelNotNow, subscribeObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { savedLookDeleted } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
-import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
+import { orderLookPhotos } from './orderLookPhotos';
+import { methodSize, readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
 import { bindPersonStartedRun } from '@/ui/projects/useRememberedChoices';
 import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
 
@@ -121,7 +122,8 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
     noteLookApplied(project.id);
     scope.onSubmitting?.();
     return startProjectMethodRun(project.id, ids.length, async (progress, signal) => {
-      const { submission, unreadable } = await projectMethodRunSubmission(project, target.version, target.proof, ids, readSource, progress,
+      const ordered = await orderLookPhotos(project.documents, ids, methodSize(target.version));
+      const { submission, unreadable } = await projectMethodRunSubmission(project, target.version, target.proof, ordered, readSource, progress,
         {
           browserOnly,
           offlineOnly,

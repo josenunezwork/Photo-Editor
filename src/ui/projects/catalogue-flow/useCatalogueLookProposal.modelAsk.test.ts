@@ -33,7 +33,7 @@ vi.mock('./useProjectLookApply', () => ({
     applyWithoutModel: vi.fn(), appliesWithoutModel: false }),
 }));
 vi.mock('./useProjectLookAuthoring', () => ({
-  methodSize: vi.fn(), NEW_LOOK_SETTINGS: mocks.newLookSettings,
+  NEW_LOOK_SETTINGS: mocks.newLookSettings,
   readSource: vi.fn(),
   useProjectLookAuthoring: ({ onLookSaved }: { onLookSaved: (saved: object) => void }) => ({
     version: mocks.version, trials: mocks.trials, samples: mocks.samples, previousTrials: [], trialProgress: null, failedSuggestedTrials: [],
