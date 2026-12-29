@@ -112,6 +112,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // Layer ▸ Ask About Files… and Ask's door to it: only in the Mac app, and off unless it was started with `--program-box`.
   'menu-rare-program-box': [
+    'src/lib/automation/askFace/askFace.ts',
     'src/lib/automation/askLive/askLiveEvents.ts',
     'src/lib/automation/askLive/programSteps.ts',
     'src/lib/automation/generalImage/capability/programBoxFacts.ts',
@@ -126,6 +127,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/seenWords.ts',
     'src/lib/export/convertPhotos/cameraData.ts',
     'src/ui/automation/agentRun/creative/partner/AskProgramDoor.tsx',
+    'src/ui/canvas/ask-face-lazy/AskFace.tsx',
+    'src/ui/canvas/ask-face-lazy/AskFaceOnPhoto.tsx',
+    'src/ui/canvas/ask-face-lazy/AskFaceTable.tsx',
+    'src/ui/canvas/ask-face-lazy/AskFaceWindow.tsx',
+    'src/ui/canvas/ask-face-lazy/askFaceCopy.ts',
+    'src/ui/canvas/ask-face-lazy/askRoads.ts',
+    'src/ui/canvas/ask-face-lazy/programRoad.ts',
     'src/ui/canvas/ask-live-lazy/AskLive.tsx',
     'src/ui/canvas/ask-live-lazy/AskLivePictureView.tsx',
     'src/ui/canvas/ask-live-lazy/AskLivePlaces.tsx',
