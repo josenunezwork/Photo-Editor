@@ -40,7 +40,18 @@ function reply(header: unknown, payload?: Uint8Array): void {
   post({ id: turn, ok: true, kind: 'program', usedBytes: 0, fuelRemaining: 0, buffer: frame.buffer }, [frame.buffer]);
 }
 
-const ask = (what: Record<string, unknown>): Promise<Given> => new Promise((resolve) => { answered = resolve; reply({ say: 'want', ...what }); });
+let asking: Promise<unknown> = Promise.resolve();
+let answers = true;
+/** One question at a time: a second one before the first answer would get the first one's pixels. */
+const ask = (what: Record<string, unknown>): Promise<Given> => {
+  const answer = asking.then(() => new Promise<Given>((resolve, refuse) => {
+    if (!answers) { refuse(new Error('The program has ended')); return; }
+    answered = resolve;
+    reply({ say: 'want', ...what });
+  }));
+  asking = answer.catch(() => undefined);
+  return answer;
+};
 
 /** The next piece of the results, or the end. The app asks for each piece, so the box never holds a queue of copies. */
 function sendNext(): void {
@@ -92,7 +103,7 @@ function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFo
 function closeInnerWall(): void {
   for (let at: object | null = globalThis; at && at !== Object.prototype; at = Object.getPrototypeOf(at) as object | null) {
     for (const key of Reflect.ownKeys(at)) {
-      if (typeof key === 'string' && (KEPT.has(key) || key === 'constructor')) continue;
+      if (typeof key === 'string' && KEPT.has(key)) continue;
       if (!Reflect.deleteProperty(at, key)) { try { Object.defineProperty(at, key, { value: undefined, writable: false, configurable: false }); } catch { /* It cannot be changed, and `KEPT` names all that may matter. */ } }
     }
   }
@@ -111,10 +122,16 @@ async function start(header: Record<string, unknown>): Promise<void> {
     else Object.assign(globalThis, { post: (word: string) => (names.answer as (what: unknown) => void)({ say: word }), sendResult: (result: KitResult) => outgoing.push(result) });
     // The engine reads the text as the body of one function, so a program cannot close the function around it.
     await new makeFunction(...Object.keys(names), `"use strict";${String(header.program)}\n`)(...Object.values(names));
+    // Questions nobody waited for still get their answer before the results go; later ones are refused.
+    answers = false;
+    await asking;
     ending = { printed: printed.join('\n'), answer: said() };
     sendNext();
   } catch (error) {
+    answers = false;
     outgoing = [];
+    // An answer out of turn is lost: with a question still open, the person would read "too long" instead of the mistake.
+    await asking;
     reply({ say: 'failed', line: lineOf(error), detail: (error instanceof Error ? `${error.name}: ${error.message}` : 'The program stopped').slice(0, 1000), printed: printed.join('\n') });
   }
 }
