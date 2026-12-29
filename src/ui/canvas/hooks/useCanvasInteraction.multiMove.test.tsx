@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
-import { activeLayerOf, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
@@ -143,6 +143,14 @@ describe('Move tool with several layers selected', () => {
     expect(offsetOf('b')).toEqual({ x: 101, y: 110 });
     expect(offsetOf('c')).toEqual({ x: 200, y: 200 });
     expect(undoLabels()).toEqual(['Nudge layers']);
+  });
+
+  it('nudges the pictures chosen with an adjustment also when the adjustment was chosen last', () => {
+    const tone = createAdjustmentLayer({ effects: [], height: 300, id: 'tone', name: 'tone', width: 300 });
+    open([raster('a', 10, 10), raster('b', 100, 100), tone], ['a', 'tone'], 'tone');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect([offsetOf('a'), offsetOf('b')]).toEqual([{ x: 11, y: 10 }, { x: 100, y: 100 }]);
+    expect(undoLabels()).toHaveLength(1);
   });
 
   it('refuses the whole drag and nudge when a selected layer is locked', () => {

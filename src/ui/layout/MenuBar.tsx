@@ -161,7 +161,7 @@ import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSe
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { closePasteAdjustments, requestPasteAdjustments, useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
-import { copyAdjustmentsOnScreen, giveEditOnScreen, hasAdjustmentsToCopy, useOtherPhotoCount } from './adjustmentClipboardActions';
+import { copyAdjustmentsOnScreen, giveEditOnScreen, hasAdjustmentsToCopy, hasEditToGive, useOtherPhotoCount } from './adjustmentClipboardActions';
 import { ADJUSTMENT_CLIPBOARD_COPY, pasteToOthersLabel } from './adjustmentClipboardCopy';
 import { canShowTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
@@ -426,6 +426,7 @@ export function MenuBar() {
   const pasteAdjustmentsOpen = useAdjustmentClipboardStore((state) => state.request !== null);
   const otherPhotoCount = useOtherPhotoCount(copiedAdjustments);
   const canCopyAdjustments = hasAdjustmentsToCopy(document);
+  const canGiveEdit = hasEditToGive(document);
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
@@ -1773,7 +1774,7 @@ export function MenuBar() {
                 disabledReason: !copiedAdjustments ? ADJUSTMENT_CLIPBOARD_COPY.nothingCopied : ADJUSTMENT_CLIPBOARD_COPY.noOthers,
                 onSelect: () => requestPasteAdjustments({ into: 'others' }) },
               { commandId: 'editor.edit.give-edit', commandTitle: 'Give This Edit to Project Photos', humanOnly: true, label: ADJUSTMENT_CLIPBOARD_COPY.give, opensDialog: true,
-                disabled: !canCopyAdjustments, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingToCopy,
+                disabled: !canGiveEdit, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingToGive,
                 onSelect: () => giveEditOnScreen(actions?.showToast) },
             ],
           },
@@ -1996,7 +1997,7 @@ export function MenuBar() {
       ...(menu.paletteOnly ? { paletteOnly: withMenuMetadata(menu.label, menu.paletteOnly) } : {}),
     }));
   }, [
-    actions, canCopyAdjustments, copiedAdjustments, otherPhotoCount, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
+    actions, canCopyAdjustments, canGiveEdit, copiedAdjustments, otherPhotoCount, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelFocused, legacyRunActive, canAddEffect, hasPhoto,

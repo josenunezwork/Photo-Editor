@@ -117,6 +117,7 @@ It becomes an adjustment like the others.
    them. A window shows each photo before and after; untick what you do not want.
 3. **Edit ▸ Copy & Paste Edits ▸ Give This Edit to…** copies the edit and offers it to the other photos of the project without
    opening them, or to your other open photos when the photo is not in a project. Each keeps its earlier version. In a photo with layers the edit goes on the layer that was chosen last.
+   In a project, words, badges, shapes and placed pictures such as a logo go along: in the same corner and as large on each photo.
 
 Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are measured again on each photo that gets them. Save a mix you like as a [look](presets-and-looks.md) instead when you will need it again.
 

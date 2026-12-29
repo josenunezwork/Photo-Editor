@@ -355,7 +355,8 @@ describe('re-open wiring', async () => {
     const initialize = canvasView.slice(canvasView.indexOf('const initialize = ({ Compositor }'), canvasView.indexOf('initializeRendererRef.current = initialize;'));
     expect(initialize).toContain('const contextReopen = restoringContext && !exactContextRestore ? contextReopenRequestFor(compositor) : null;');
     expect(initialize).toContain('|| settleContextRestore(contextRestoreRefs, exactContextRestore, compositor.isContextLost());');
-    expect(initialize).toContain('} else if (!reopening) {\n        setEngineError(engineDegradedState());');
+    // A restore that waits for a change of photo is not a failure either: it is asked for again when the change is over.
+    expect(initialize).toContain('} else if (!reopening && !restoreWaits) {\n        setEngineError(engineDegradedState());');
     const settle = initialize.slice(initialize.indexOf('const settleReopen'));
     // The one in preparation stands apart from the one that draws, so nothing uses it before it is settled.
     expect(initialize).toContain('const compositor = new Compositor(canvas); pendingCompositor = compositor;');

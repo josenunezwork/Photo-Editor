@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { createFullSelection } from '@/model/Selection';
+import { reselectableSelection, useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
 
 const TRANSACTION = readFileSync(new URL('./manualGeometryTransaction.ts', import.meta.url), 'utf8');
@@ -92,6 +94,24 @@ describe('manual document geometry history', () => {
     const handHeldView = store().viewport;
     store().undo();
     expect(store().viewport).toBe(handHeldView);
+  });
+
+  it('offers no Reselect once a flip or its Undo has moved the picture under the selection let go of', () => {
+    const store = useEditorStore.getState;
+    const letGo = () => { store().setSelectionDirect(createFullSelection(4, 3)); store().selectNone(); };
+    store().setDocument(resourceFreeResizeSource());
+    letGo();
+    const before = store().document!;
+    const plan = planDocumentGeometry(before, { kind: 'flip-horizontal' });
+    if (plan.kind !== 'planned') throw new Error('fixture geometry plan was unexpectedly unavailable');
+    const after = materializeDocumentGeometryPlan(plan, before)!;
+    expect(reselectableSelection(store())).not.toBeNull();
+    publishPointMove(plan, () => store().commitCompletedDocumentResourceCommand('Flip', before, after, vi.fn(), vi.fn(), undefined, 0));
+    expect(reselectableSelection(store())).toBeNull();
+    letGo();
+    for (let step = 0; step < 3; step += 1) store().undo();
+    expect(store().document).toBe(before);
+    expect(reselectableSelection(store())).toBeNull();
   });
 
   it('routes resource-free geometry through completed-resource history', () => {

@@ -4,9 +4,12 @@ import type {
   BatchExportFormat,
   BatchExportLongEdgePreset,
   BatchExportNamingPattern,
+  BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { FolderTemplateError, NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
 import { countNoun, countText, dimensionText, numberText, roundForDisplay } from '@/lib/shell/copyFormat';
+
+type MoreOptionsAdded = Partial<Pick<BatchExportSettings, 'altTextTemplate' | 'customSuffix' | 'fileAuthor' | 'fileCopyright' | 'folderTemplate' | 'format'>>;
 
 interface DimensionBucket {
   readonly width: number;
@@ -136,11 +139,19 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   // whole project being checked while photos outside the scope still were not.
   scopeAppearance: (kept: number, needsCheck: number) => needsCheck === 0 ? `${countNoun(kept, 'photo')} with a look`
     : `${countNoun(kept, 'photo')} with a look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} you`,
-  moreOptionsSummary: (conflict: string | null, list: boolean, audit: boolean) => {
+  /** `added`: the settings behind the closed line. It names each that ends up in the files or their names, so none goes out unseen. */
+  moreOptionsSummary: (conflict: string | null, list: boolean, audit: boolean, added: MoreOptionsAdded = {}) => {
     const on = [list ? 'list (CSV)' : '', audit ? 'audit (CSV)' : ''].filter(Boolean).join(' and ');
     const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : '';
     const clash = conflict ? `If a file is already there: ${conflict.charAt(0).toLowerCase() + conflict.slice(1)}` : '';
-    return [clash, extra].filter(Boolean).join(' · ') || 'Nothing extra';
+    const typed = (label: string, value: string | undefined) => value?.trim() ? `${label} “${value.trim()}”` : '';
+    // WebP files carry neither, which the fields themselves say.
+    const carries = added.format !== 'webp';
+    return [
+      clash, typed('Text after the name', added.customSuffix), typed('Subfolder', added.folderTemplate),
+      carries ? typed('Author', added.fileAuthor) : '', carries ? typed('Copyright', added.fileCopyright) : '',
+      list ? typed('Alt text', added.altTextTemplate) : '', extra,
+    ].filter(Boolean).join(' · ') || 'Nothing extra';
   },
   includeFixedLabel: (count: number) => `Include ${countNoun(count, 'photo')} you fixed`,
   includeFixedHelp: 'Photos you fixed yourself after the run export as you saved them.',

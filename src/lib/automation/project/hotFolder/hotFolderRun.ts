@@ -46,10 +46,10 @@ export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 /**
  * True for a photo the hot folder should consider: an ingestable file outside the output subfolder,
  * not hidden, and not the ledger. The output subfolder exclusion is what stops the hot folder's own
- * writes from feeding back into it.
+ * writes from feeding back into it. `earlierOutputs`: folders that hold a ledger were written to under another name.
  */
-export function isHotFolderCandidate(path: string, outputSubfolder: string, isIngestable: (name: string) => boolean): boolean {
-  if (path === outputSubfolder || path.startsWith(`${outputSubfolder}/`)) return false;
+export function isHotFolderCandidate(path: string, outputSubfolder: string, isIngestable: (name: string) => boolean, earlierOutputs: readonly string[] = []): boolean {
+  if ([outputSubfolder, ...earlierOutputs].some(folder => path === folder || path.startsWith(`${folder}/`))) return false;
   const name = baseName(path);
   if (!name || name.startsWith('.') || name === HOT_FOLDER_LEDGER_FILE) return false;
   return isIngestable(name);
@@ -105,6 +105,10 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let unreadableFolders = 0;
   // Files whose Replace was refused, not tried again until the person answers (`recheck`).
   let refusedReplace = new Set<string>();
+  /** Files that could not be added before the person last pressed Start or Resume: read once more. */
+  let tryAgain = new Set<string>();
+  /** By entry, the changed photo that was not kept yet when it was last looked at. */
+  const unkeptHeads = new Map<string, string>();
   // Photos whose writes are held while a move that is not a Keep changes them (`holdWhile`).
   const holding = new Map<string, number>();
 
@@ -207,9 +211,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return true;
   };
 
-  /** True when another entry for the same watched file (an earlier or newer photo of it) wrote `output`. */
-  const ownedBySibling = (key: string, sourcePath: string, output: string) => Object.entries(ledger.entries)
-    .some(([other, entry]) => other !== key && entry.output === output && hotFolderSourcePath(other, entry) === sourcePath);
+  /** True when `output` is another photo's result, also when both watched files have the same name. */
+  const isAnothersOutput = (key: string, output: string) => Object.entries(ledger.entries)
+    .some(([other, entry]) => other !== key && entry.output === output);
 
   const isOwnOutput = async (path: string): Promise<boolean> => {
     const marks = hotFolderOutputMarks(ledger, path);
@@ -222,9 +226,15 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return rule !== null && rule.mayReplaceFile({ existing, marks, isOriginal: () => deps.isOriginal(path, existing) });
   };
 
+  /** The app stopped after this very result was written and before its record was: it is there already, and no other photo's. */
+  const isWrittenAlready = async (key: string, path: string, sha256: string): Promise<boolean> => {
+    if (isAnothersOutput(key, path)) return false;
+    const read = await folders.read({ grantId, path });
+    return read.ok && await sha256Bytes(read.value as Uint8Array<ArrayBuffer>) === sha256;
+  };
+
   /**
-   * Exclusive by default; replaces only a file this hot folder wrote itself and nobody changed since, and never the
-   * file of another photo made from the same watched file.
+   * Exclusive by default; replaces only the file this very photo wrote before and nobody changed since.
    */
   const writeOutput = async (key: string, sourcePath: string, previous: string | undefined, file: File): Promise<{ output: string; outputSha256: string } | null> => {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -235,7 +245,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       const path = `${sub}/${attempt === 1 ? stem : `${stem} (${attempt})`}.${ext}`;
       if (!isSafeRelativePath(path)) return null;
       if (!stillWatching()) return null;
-      const ours = (path === previous || !ownedBySibling(key, sourcePath, path)) && await isOwnOutput(path);
+      const ours = path === previous && !isAnothersOutput(key, path) && await isOwnOutput(path);
       if (!stillWatching()) return null;
       const written = await folders.write(ours ? { grantId, path, bytes, replace: true } : { grantId, path, bytes });
       if (written.ok) return { output: path, outputSha256 };
@@ -243,6 +253,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (written.code === 'gone' || written.code === 'not-found') await pauseFor(written.code === 'gone' ? 'gone' : 'no-output-folder');
         return null;
       }
+      if (await isWrittenAlready(key, path, outputSha256)) return { output: path, outputSha256 };
     }
     return null;
   };
@@ -250,6 +261,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const collectKeptNow = async () => {
     let written: HotFolderWritten[] = [];
     let flushedAt = now();
+    let lookAgain = false;
+    /** Two watched copies of one file are one photo of the project: its result is written once. */
+    const savedNow = new Map<string, { output: string; outputSha256: string }>();
     const flush = () => {
       if (written.length === 0) return;
       const items = written;
@@ -264,6 +278,12 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       }
     };
     try {
+      const changed = Object.values(ledger.entries).flatMap(({ documentId, head, state, submitted }) => {
+        const current = documentId && submitted && state !== 'done' ? deps.photoHead(documentId) : null;
+        return documentId && current !== null && current !== head ? [documentId] : [];
+      });
+      // A photo also changes when the person crops it by hand while its result still waits: only a Keep lets it out.
+      const kept = changed.length > 0 ? await deps.keptPhotos(changed).catch(() => null) : null;
       for (const [key, entry] of Object.entries(ledger.entries)) {
         if (!stillWatching()) return;
         // A `failed` entry whose Look started is a photo that left the project; one that came back waits for its Keep again.
@@ -272,19 +292,33 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         const head = deps.photoHead(entry.documentId);
         if (head === null) { if (entry.state === 'queued') record(key, { ...entry, state: 'failed' }); continue; }
         if (head === entry.head) { if (entry.state === 'failed') record(key, { ...entry, state: 'queued' }); continue; }
+        if (!kept?.has(entry.documentId)) {
+          // The project changes a moment before a Keep is recorded: looked at once more soon, then with every check.
+          if (unkeptHeads.get(key) !== head) { unkeptHeads.set(key, head); lookAgain = true; }
+          continue;
+        }
+        const twin = savedNow.get(entry.documentId);
+        if (twin) { record(key, { ...entry, state: 'done', ...twin }); await saveLedger(); if (!running) return; continue; }
         let file = null as File | null;
         try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
         if (!stillWatching()) return;
         if (!file) continue;
         const saved = await writeOutput(key, path, entry.output, file);
+        if (saved) {
+          // Saved with each file, also when a pause arrived meanwhile: a written result the saved ledger does not name is
+          // somebody else's file to the next start, which would write it again under a second name.
+          record(key, { ...entry, state: 'done', ...saved });
+          savedNow.set(entry.documentId, saved);
+          written.push({ path, documentId: entry.documentId, output: saved.output, head });
+          await saveLedger();
+        }
         if (!running) return;
         if (!saved) continue;
-        record(key, { ...entry, state: 'done', ...saved });
-        written.push({ path, documentId: entry.documentId, output: saved.output, head });
         if (now() - flushedAt >= HOT_FOLDER_WRITTEN_FLUSH_MS) flush();
       }
     } finally {
       flush();
+      if (lookAgain && !cancelTimer) later(HOT_FOLDER_DEBOUNCE_MS);
     }
   };
 
@@ -304,9 +338,10 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     if (truncated) { await pauseFor('too-many'); return; }
     const hasOutputFolder = entries.some(entry => entry.kind === 'folder' && entry.path === sub);
 
+    const earlierOutputs = entries.flatMap(({ path }) => (path.endsWith(`/${HOT_FOLDER_LEDGER_FILE}`) ? [path.slice(0, -HOT_FOLDER_LEDGER_FILE.length - 1)] : []));
     const candidates = entries.filter(entry => entry.kind === 'file'
-      && isHotFolderCandidate(entry.path, sub, deps.isIngestable)
-      && isNewToHotFolderLedger(ledger, entry.path, entry.size, entry.modified));
+      && isHotFolderCandidate(entry.path, sub, deps.isIngestable, earlierOutputs)
+      && (isNewToHotFolderLedger(ledger, entry.path, entry.size, entry.modified) || tryAgain.has(entry.path)));
     const ready: typeof candidates = [];
     const nextSeen = new Map<string, Pending>();
     for (const entry of candidates) {
@@ -342,6 +377,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (!stillWatching()) break;
       const read = await folders.read({ grantId, path: entry.path });
       if (!stillWatching()) break;
+      tryAgain.delete(entry.path);
       if (!read.ok) {
         if (read.code === 'gone') { await pauseFor('gone'); return; }
         // Moved away or still locked: tried again on a later change.
@@ -403,6 +439,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
 
         // Not allowed to start by itself: the photos wait as they are, with no retry loop.
         else if (result === 'not-turned-on') { /* Tried again on the next change, check, recheck() or Resume. */ }
+        else if (typeof result === 'object') {
+          for (const [path, entry] of waiting) if (result.alreadyRun.includes(entry.documentId!)) record(path, { ...entry, submitted: true });
+        }
         else for (const [path, entry] of waiting) record(path, { ...entry, state: 'failed' });
       }
     }
@@ -489,6 +528,13 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (deps.projectDeleted()) { await pauseFor('project-deleted'); return; }
       if (!await loadLedger()) return;
       if (!running || epoch !== startEpoch) return;
+      // The cause may be gone (a full device, a look that was missing), and only the person's press asks again.
+      tryAgain = new Set();
+      for (const [key, entry] of Object.entries(ledger.entries)) {
+        if (entry.state !== 'failed' || entry.submitted) continue;
+        if (!entry.documentId) tryAgain.add(key);
+        else if (deps.photoHead(entry.documentId) !== null) record(key, { ...entry, state: 'queued' });
+      }
       const watched = await folders.watch({ grantId });
       if (!stillWatching()) {
         if (watched.ok) await folders.unwatch({ grantId }).catch(() => undefined);

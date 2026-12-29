@@ -266,3 +266,43 @@ it('routes menu-backed keys through runCommand so disabled keys report their men
   expect(runCommand).not.toHaveBeenCalled();
   expect(showToast).not.toHaveBeenCalled();
 });
+
+it('runs a held command key once, and lets Undo go on', () => {
+  const openMergeDown = vi.fn(), documentUndo = vi.fn();
+  useEditorStore.setState({ undo: documentUndo, hubOpen: false });
+  function Host() {
+    // New callbacks on every render, as after each edit in the app.
+    useGlobalKeymap(null, {
+      openMergeDown, toggleCommandPalette: vi.fn(), openExport: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <button type="button">Canvas</button>;
+  }
+  const { rerender } = render(<Host />);
+  const canvas = screen.getByRole('button', { name: 'Canvas' });
+  const hold = (key: string, code: string) => [false, true, true].map((repeat) => {
+    const taken = !fireEvent.keyDown(canvas, { key, code, metaKey: true, repeat });
+    rerender(<Host />);
+    return taken;
+  });
+  expect(hold('e', 'KeyE')).toEqual([true, true, true]);
+  expect(openMergeDown).toHaveBeenCalledTimes(1);
+  hold('e', 'KeyE');
+  expect(openMergeDown).toHaveBeenCalledTimes(2);
+  hold('z', 'KeyZ');
+  expect(documentUndo).toHaveBeenCalledTimes(3);
+});
+
+it('leaves Control with Command to the Mac', () => {
+  const openMergeDown = vi.fn();
+  useEditorStore.setState({ hubOpen: false });
+  function Host() {
+    useGlobalKeymap(null, {
+      openMergeDown, toggleCommandPalette: vi.fn(), openExport: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <button type="button">Canvas</button>;
+  }
+  render(<Host />);
+  const canvas = screen.getByRole('button', { name: 'Canvas' });
+  for (const [key, code] of [['e', 'KeyE'], ['f', 'KeyF'], ['m', 'KeyM']]) expect(fireEvent.keyDown(canvas, { key, code, metaKey: true, ctrlKey: true })).toBe(true);
+  expect(openMergeDown).not.toHaveBeenCalled();
+});
