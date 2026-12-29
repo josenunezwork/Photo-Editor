@@ -2,7 +2,7 @@ import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/a
 import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 
 /**
- * What a sentence means that is said about some photos of a live set only ("Say What to Do with These 19…"). Pure.
+ * What a sentence means that is said about some photos of a live set only ("Change These 19…"). Pure.
  * `wish` drafts them again with a wish of their own, `adjust` changes the drafts they have, `skip` leaves them as they
  * are. Null: the words are for the whole set (Keep, Undo, "all", a photo's number) and go the way they always go.
  */
@@ -32,9 +32,14 @@ const these = (count: number) => count === 1 ? 'this photo' : `these ${count}`;
 
 export const AIMED_COPY = {
   doing: (count: number) => `Making ${these(count)} again…`,
-  done: (count: number, toCheck: number) => toCheck === 0 ? `Made ${these(count)} again. ${count === 1 ? 'It is' : 'They are'} ready to keep.`
-    : toCheck === count ? `Made ${these(count)} again. ${count === 1 ? 'It still needs' : 'They still need'} a look.`
-      : `Made ${these(count)} again: ${count - toCheck} ready, ${toCheck} still to check.`,
+  /** `same`: photos the sentence changes nothing on, such as a square one that was to be cropped square. */
+  done: (count: number, toCheck: number, same: number) => {
+    const ready = count - toCheck - same;
+    if (ready === count) return `Made ${these(count)} again. ${count === 1 ? 'It is' : 'They are'} ready to keep.`;
+    if (toCheck === count) return `Made ${these(count)} again. ${count === 1 ? 'It still needs' : 'They still need'} a look.`;
+    if (same === count) return `Nothing to change: ${count === 1 ? 'this photo is' : `these ${count} are`} already like that.`;
+    return `Made ${these(count)} again: ${[ready > 0 ? `${ready} ready` : '', same > 0 ? `${same} already like that` : '', toCheck > 0 ? `${toCheck} still to check` : ''].filter(Boolean).join(', ')}.`;
+  },
   stopped: (done: number, count: number) => `Stopped after ${done} of ${count}.`,
   skipped: (count: number) => `Left ${these(count)} as ${count === 1 ? 'it is' : 'they are'}.`,
   cannot: 'This device can’t do that to these photos. The other drafts are untouched. Try “just crop them square”, “on light gray” or “leave them as they are”.',

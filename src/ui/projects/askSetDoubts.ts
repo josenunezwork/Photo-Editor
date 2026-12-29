@@ -38,13 +38,13 @@ export function askSetDoubtGroups(results: Iterable<Doubted>): readonly AskSetDo
   return out.length ? [...sorted, { kind: 'set-aside', label: NEED_YOU_COPY.setAsideLabel, refIds: out }] : sorted;
 }
 
-/** What the grid shows of a set: everything, all doubtful photos, or those with one reason. */
-export type AskSetShow = 'all' | 'check' | AskSetDoubtKind;
+/** What the grid shows of a set: everything, or the photos with one reason. */
+export type AskSetShow = 'all' | AskSetDoubtKind;
 
 /** A photo ticked while its reason is shown stays in view until another chip is pressed: only its count changes. */
 export function askSetShows(show: AskSetShow, result: Pick<AskSetGridResult, 'doubt' | 'setAside'> | undefined): boolean {
   if (show === 'all') return true;
-  return show === 'check' ? Boolean(result?.doubt) : show === 'set-aside' ? result?.setAside === true : result?.doubt === show;
+  return show === 'set-aside' ? result?.setAside === true : result?.doubt === show;
 }
 
 /** The set's order with only the photos a chip shows. */
@@ -57,16 +57,16 @@ export function askSetOnly<T>(order: ResultGridOrder<T>, idOf: (photo: T) => str
 
 /** The photos the next sentence is about: those of the chip that is shown, or all that are not going to be kept. */
 export function askSetSays(groups: readonly AskSetDoubtGroup[], show: AskSetShow): readonly string[] {
-  return groups.filter(({ kind }) => show === 'all' || (show === 'check' ? kind !== 'set-aside' : kind === show)).flatMap(({ refIds }) => refIds);
+  return groups.filter(({ kind }) => show === 'all' || kind === show).flatMap(({ refIds }) => refIds);
 }
 
 export const ASK_SET_DOUBT_COPY = {
   row: 'Photos to check',
-  all: (count: number) => `All ${countText(count)}`,
-  check: (count: number) => `To check ${countText(count)}`,
+  showOnly: 'Shows only these photos',
+  showAll: 'Shows all photos again',
   reason: (label: string, count: number) => `${label} ${countText(count)}`,
   /** The button that hands the shown doubtful photos to Ask's words. */
-  say: (count: number) => count === 1 ? 'Say What to Do with It…' : `Say What to Do with These ${countText(count)}…`,
+  say: (count: number) => count === 1 ? 'Change This One…' : `Change These ${countText(count)}…`,
   sayMeaning: 'Your next sentence in Ask changes only these photos',
   review: 'One by One',
   reviewMeaning: 'Shows this set in Ask, one photo under the other',

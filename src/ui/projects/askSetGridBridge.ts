@@ -98,9 +98,9 @@ export function askSetGridOrder<T>(photos: readonly T[], idOf: (photo: T) => str
   return { ...order, ready, order: [...order.pinned, ...ready, ...order.rest] };
 }
 
-/** The bar's line: "6 drafts · Warmer", with photos in doubt "281 ready · 19 to check · White", or what was kept once no draft is left. */
+/** The bar's line: "6 drafts · Warmer", with photos in doubt "281 ready · 19 to check", or what was kept once no draft is left. */
 export function askSetBarLine(results: Pick<AskSetGridResults, 'drafts' | 'kept'> & Partial<Pick<AskSetGridResults, 'toCheck' | 'good'>>, label: string, hidden = 0): string {
-  if (results.toCheck) return ASK_SET_GRID_COPY.checkLine(results.good ?? 0, results.toCheck, results.kept, label);
+  if (results.toCheck) return [ASK_SET_GRID_COPY.checkLine(results.good ?? 0, results.toCheck, results.kept), ...(hidden > 0 ? [ASK_SET_GRID_COPY.hiddenDrafts(hidden)] : [])].join(' · ');
   if (results.drafts === 0 && results.kept > 0) return ASK_SET_GRID_COPY.keptLine(results.kept, label);
   return [ASK_SET_GRID_COPY.barLine(results.drafts, label), ...(hidden > 0 ? [ASK_SET_GRID_COPY.hiddenDrafts(hidden)] : [])].join(' · ');
 }

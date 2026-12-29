@@ -15,7 +15,8 @@ import { ASK_SET_KEEP_SETTLE_MS, askSetKeepFocusOwed, oweAskSetKeepFocus, payAsk
 import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, askSetTileWord, hostAskSetGrid, subscribeAskSetGrid,
   askSetHiddenDrafts, publishShownGridPhotos, type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
 import { ASK_SET_GRID_COPY } from './askSetGridCopy';
-import { askSetDoubtGroups, askSetOnly, type AskSetShow } from './askSetDoubts';
+import { askSetOnly } from './askSetDoubts';
+import { useAskSetDoubts } from './useAskSetDoubts';
 import { aimAskSet } from './askSetAim';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
@@ -1255,12 +1256,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // gone (kept or discarded), when it opens again by itself. It used to stay folded for good after a Discard.
   const [lookFoldedFor, setLookFoldedFor] = useState<string | null>(null);
   const askedHere = askSet !== null || askGridBridge.live === project.id;
-  // Which photos of the set the grid shows: all, or those with one reason to look at them. A chip without photos left shows all.
-  const askGroups = useMemo(() => askResults ? askSetDoubtGroups(askResults.byRef.values()) : [], [askResults]);
-  const [askShown, setAskShown] = useState<AskSetShow>('all');
-  useEffect(() => { if (!askedHere) { setAskShown('all'); aimAskSet(null); } }, [askedHere]);
-  useEffect(() => () => aimAskSet(null), [project.id]);
-  const askShow: AskSetShow = askShown === 'check' ? (askGroups.some(group => group.kind !== 'set-aside') ? 'check' : 'all') : askGroups.some(group => group.kind === askShown) ? askShown : 'all';
+  const { groups: askGroups, show: askShow, choose: setAskShown } = useAskSetDoubts(project.id, askResults, askedHere);
   useEffect(() => { setLookFoldedFor(askedHere ? project.id : null); }, [askedHere, project.id]);
   const lookFolded = lookFoldedFor === project.id;
   const resultGrid = useMemo(() => {
@@ -4460,7 +4456,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
       {askSet && askResults ? <><AskSetGridBar set={askSet} results={askResults} shownIds={shownPhotoIds} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
         notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)} />
-        {askGroups.length > 0 ? <Suspense fallback={<div className="mt-1.5 h-7" />}><AskSetDoubtRow groups={askGroups} total={askSet.tiles.length} show={askShow} busy={askSet.preparing || askSet.keepingAll || Boolean(askSet.undoingAll)}
+        {askGroups.length > 0 ? <Suspense fallback={<div className="mt-1.5 h-7" />}><AskSetDoubtRow groups={askGroups} show={askShow} busy={askSet.preparing || askSet.keepingAll || Boolean(askSet.undoingAll)}
           onShow={setAskShown} onReview={askSet.onReview} onSay={refIds => { aimAskSet({ projectId: project.id, refIds }); openHubAskEntry(__AGENT_RUNS__, project.id); }} /></Suspense> : null}</>
         : shopReadyInBand ? null : <ProjectStatusBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
           notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)}
@@ -4569,7 +4565,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div> : null}
 
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
-      {lookProposalShown && lookFolded && !productsOpen ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
+      {lookProposalShown && lookFolded && !productsOpen && askGridBridge.live !== project.id ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
         <p className="min-w-0 flex-1">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
         <button className={SECONDARY}
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>

@@ -1055,7 +1055,8 @@ export function useAskSetController(options: {
   const onGrid = open && !gridHold && !inReview && !sample?.three && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
     && !askSetNeedsPanel({ tiles, inspection, engineRunning: engineRunning || engineRepliesRunning > 0, engineStarted });
   useLayoutEffect(() => { if (gridHold && open) setGridHold(false); }, [gridHold, open]);
-  const gridLabel = intent?.summaryLabel ?? '';
+  // Once some photos have a wish of their own, no one label is true of all of them.
+  const gridLabel = intent?.photoWishes ? '' : intent?.summaryLabel ?? '';
   const { liveBatches, undoAllCount } = useMemo(() => {
     const byId = new Map<string, { count: number; seq: number }>();
     for (const tile of tiles) {
@@ -1102,7 +1103,7 @@ export function useAskSetController(options: {
     onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onUndoAll: () => { void undoAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile, onInspect: id => { void inspectTile100(id); }, onReview: () => setReviewedKey(setKey),
   } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, undoingAll, undoProgress, undoAllCount, toggleChecked, keepAll, undoAll, close, stop, retryTile, inspectTile100, setKey]);
   // The page rests its own suggestions while a set is being tried or drafted: both would cut out the same photos.
-  const liveProjectId = open && scope !== 'tabs' ? projectId : null;
+  const liveProjectId = open && !settled && scope !== 'tabs' ? projectId : null;
   useEffect(() => { publishAskSetLive(liveProjectId); return () => publishAskSetLive(null); }, [liveProjectId]);
   const publishedRef = useRef<AskSetGridPublication | null>(null);
   useLayoutEffect(() => {

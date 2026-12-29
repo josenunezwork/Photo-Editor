@@ -1,5 +1,5 @@
 /**
- * The photos of the live set that Ask's next sentence is about, chosen on the project's grid ("Say What to Do with These
+ * The photos of the live set that Ask's next sentence is about, chosen on the project's grid ("Change These
  * 19…"). Session only. It lives with the project screens so that the grid and the composer both read it without loading
  * the other; the set itself takes it when the sentence is sent (askSetOwnWish).
  */

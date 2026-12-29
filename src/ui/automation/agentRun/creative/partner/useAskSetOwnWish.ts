@@ -101,7 +101,8 @@ export function useAskSetOwnWish(needs: AskSetOwnWishNeeds) {
       if (finished && drafted.length > 0 && words.kind === 'adjust') await adjustOnly(drafted.map(tile => tile.ordinal), words.words, () => undefined);
       const now = tilesRef.current.filter(tile => ids.has(tile.id));
       if (!finished) { reply(COPY.stopped(now.filter(tile => tile.status === 'ready').length, tiles.length), true); return; }
-      reply(COPY.done(tiles.length, now.filter(tile => !isDraft(tile) || tile.subjectReview || tile.matteConfidence === 'low').length), true);
+      const doubtful = now.filter(tile => tile.status === 'error' || tile.subjectReview || tile.matteConfidence === 'low');
+      reply(COPY.done(tiles.length, doubtful.length, now.filter(tile => tile.noChange && !doubtful.includes(tile)).length), true);
     })();
     return true;
   }, [adjustOnly, commitTiles, draftAgain, isTileFrozen, open, projectId, refuseWhileBusy, tilesRef]);

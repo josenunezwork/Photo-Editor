@@ -47,9 +47,9 @@ export const ASK_SET_GRID_COPY = {
     const word = titleWord(label);
     return word ? `${countNoun(drafts, 'draft')} · ${word}` : countNoun(drafts, 'draft');
   },
-  /** With photos in doubt: what is good, what is not, and what was asked. */
-  checkLine: (good: number, toCheck: number, kept: number, label: string) => [kept > 0 ? `${countText(kept)} kept` : null, good > 0 || kept === 0 ? `${countText(good)} ready` : null,
-    `${countText(toCheck)} to check`, titleWord(label) || null].filter(Boolean).join(' · '),
+  /** With photos in doubt: what is good and what is not. What was asked stands in Ask beside it. */
+  checkLine: (good: number, toCheck: number, kept: number) => [kept > 0 ? `${countText(kept)} kept` : null, good > 0 || kept === 0 ? `${countText(good)} ready` : null,
+    `${countText(toCheck)} to check`].filter(Boolean).join(' · '),
   /** Drafts on photos a filter hides. */
   hiddenDrafts: (count: number) => `${count} not shown`,
   keptLine: (kept: number, label: string) => {
@@ -97,6 +97,8 @@ export const ASK_SET_GRID_COPY = {
     const trouble = `${countNoun(failed, 'photo')} couldn’t be drafted. Try Again is on ${failed === 1 ? 'its tile' : 'their tiles'}.`;
     return drafts === 0 && !rest.unchanged?.length ? `No drafts were made. ${trouble}` : `${draftedLine(drafts, total, label, rest)} ${trouble}`;
   },
+  /** The panel's answer where some photos are in doubt; the grid shows them first. */
+  panelCheckLine: (good: number, toCheck: number) => `${good === 0 ? 'None is' : `${countText(good)} ${good === 1 ? 'is' : 'are'}`} ready to keep. ${countText(toCheck)} ${toCheck === 1 ? 'needs' : 'need'} a look and ${toCheck === 1 ? 'stands' : 'stand'} first on the grid, with the reason under ${toCheck === 1 ? 'it' : 'each'}.`,
   /** Ends the panel's line when a part of the request was not drafted, so a set never reads as finished without it. */
   leftOut: (line: string, words: string | null) => words ? `${line} Not done: ${words}.` : line,
   /** The look proposal folded to its title row once a person asks for something. */

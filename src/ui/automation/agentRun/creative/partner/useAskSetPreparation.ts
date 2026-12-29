@@ -41,7 +41,7 @@ import { onlySoManyPhotosHere } from '@/ui/projects/photoNameList';
 import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';
 import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY, wayWithoutEngine } from './askSetReviewCopy';
-import { askSetGridHosted, askSetNeedsPanel } from './askSetGridResults';
+import { askSetGridHosted, askSetGridResults, askSetNeedsPanel } from './askSetGridResults';
 import { FIRST_THREE_COPY, pickFirstThree, type CarriedSetWords, type PhotoToChoose } from './pickFirstThree';
 import type { FirstThreePhoto } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import type {
@@ -1345,7 +1345,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         setSample({ ...sample, saidTotal: sample.refIds.length });
         return;
       }
-      reply?.(withInstructions(onGrid ? ASK_SET_GRID_COPY.leftOut(ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
+      // "Tell me which are doubtful" is always answered: how many are good, how many are not, and where they stand.
+      const { good, toCheck } = askSetGridResults(settledTiles, false);
+      reply?.(withInstructions(onGrid && toCheck > 0 ? ASK_SET_GRID_COPY.leftOut(ASK_SET_GRID_COPY.panelCheckLine(good, toCheck), activeCompiled.engineStepWords) : onGrid ? ASK_SET_GRID_COPY.leftOut(ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
           reference: activeCompiled.referenceLook ? settledTiles.find(tile => tile.isReferenceSource)?.name ?? null : null,
           unchanged: unchanged.map(tile => tile.name),
           unmatched: unchanged.length > 0 && unchanged.every(tile => tile.toneOutcome?.noPeers === true),
