@@ -401,6 +401,8 @@ describe('hot folder', () => {
           addPhoto: async () => { const documentId = `${projectId}-${heads.size + 1}`; heads.set(documentId, 'h0'); return { kind: 'added', documentId, head: 'h0' }; },
           runLook: async (ids) => { runs.push([...ids]); return 'started'; },
           photoHead: id => heads.get(id) ?? null,
+          // The same photo with the same look: both projects make the same bytes.
+          exportPhoto: async id => new File([heads.get(id)!], 'out.png'),
           schedule: (run) => { timers.push(run); return () => { timers.splice(0); }; },
         });
         await hot.start();
@@ -443,13 +445,20 @@ describe('hot folder', () => {
         await first[index]!.hot.pause();
       }
       const written = folder.writes.filter(write => write.path.endsWith('.png')).length;
-      for (const next of [await one.open(), await two.open()]) {
+      const reopened = [await one.open(), await two.open()] as const;
+      for (const next of reopened) {
         await next.hot.collectKept();
         expect(next.hot.status()).toMatchObject({ done: 1, queued: 0, removed: 0 });
       }
       expect([one.heads.size, one.runs.length, two.heads.size, two.runs.length]).toEqual([1, 1, 1, 1]);
       expect(folder.writes.filter(write => write.path.endsWith('.png'))).toHaveLength(written);
-      expect([...folder.files.keys()].filter(path => path.endsWith('.png')).sort()).toEqual([`${OUT}/a (2).png`, `${OUT}/a.png`]);
+      const texts = () => ['a.png', 'a (2).png'].map(name => new TextDecoder().decode(folder.files.get(`${OUT}/${name}`)?.bytes));
+      expect(texts()).toEqual(['kept', 'kept']);
+      // Each has a file of its own: one project's next Keep leaves the other's result as it is.
+      one.heads.set('p1-1', 'kept again');
+      await reopened[0].hot.collectKept();
+      expect(texts()).toEqual(['kept again', 'kept']);
+      expect([...folder.files.keys()].filter(path => path.endsWith('.png'))).toHaveLength(2);
     });
   });
 
@@ -1187,6 +1196,7 @@ describe('hot folder: closing, pausing and trying again', () => {
     await h.hot.start();
     await h.tick();
     expect(h.runs).toEqual([['doc1']]);
+    expect(h.hot.status()).toMatchObject({ queued: 1, done: 0 });
     for (head of ['kept', 'kept again', 'kept a third time']) {
       await h.hot.collectKept();
       expect(results(h.folder)).toEqual([RESULTS[0]]);

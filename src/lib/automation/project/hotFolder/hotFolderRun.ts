@@ -113,7 +113,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let refusedReplace = new Set<string>();
   /** Files that could not be added before the person last pressed Start or Resume: read once more. */
   let tryAgain = new Set<string>();
-  /** Entries whose kept result could not be saved at the last try. */
+  /** Photos whose kept result could not be saved at the last try. */
   let unsaved = new Set<string>();
   /** By entry, the changed photo that was not kept yet when it was last looked at. */
   const unkeptHeads = new Map<string, string>();
@@ -123,7 +123,10 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const isWaiting = (entry: HotFolderLedgerEntry) => entry.state === 'queued' && !entry.submitted && !!entry.documentId;
   const counts = () => {
     let queued = 0; let done = 0; let failed = 0; let notStarted = 0; let removed = 0; let waiting = 0;
+    const counted = new Set<string>();
     for (const entry of Object.values(ledger.entries)) {
+      // Two watched copies of one file are one photo.
+      if (entry.documentId) { if (counted.has(entry.documentId)) continue; counted.add(entry.documentId); }
       if (entry.state === 'done') done += 1;
 
       // `failed` in the ledger covers three ends: never added (no photo), the Look never started, and removed by the person.
@@ -262,11 +265,31 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return rule !== null && rule.mayReplaceFile({ existing, marks, isOriginal: () => deps.isOriginal(path, existing) });
   };
 
-  /** The app stopped after this very result was written and before its record was: it is there already, and no other photo's. */
+  /** False only when every other project's record in the output subfolder was read and none names `output` as its result. */
+  const mayBeAnotherProjects = async (output: string): Promise<boolean> => {
+    const listed = await folders.entries({ grantId, maxDepth: 1, maxFiles: DESKTOP_MAX_FILES });
+    const entries = listed.ok ? (Array.isArray(listed.value) ? listed.value : (listed.value as DesktopFolderEntriesReport).entries) : null;
+    if (!entries || entries.length >= DESKTOP_MAX_FILES) return true;
+    for (const { path } of entries) {
+      if (path === ledgerPath || !path.startsWith(`${sub}/`) || !isHotFolderLedgerFile(baseName(path))) continue;
+      const read = await folders.read({ grantId, path });
+      if (!read.ok) return true;
+      try {
+        if (Object.values(parseHotFolderLedger(read.value).entries).some(entry => entry.output === output)) return true;
+      } catch { return true; }
+    }
+    return false;
+  };
+
+  /**
+   * The app stopped after this very result was written and before its record was: it is there already, and no other
+   * photo's. The same photo with the same look gives two projects the same bytes: shared, one's next Keep would replace
+   * the other's result.
+   */
   const isWrittenAlready = async (key: string, path: string, sha256: string): Promise<boolean> => {
     if (isAnothersOutput(key, path)) return false;
     const read = await folders.read({ grantId, path });
-    return read.ok && await sha256Bytes(read.value as Uint8Array<ArrayBuffer>) === sha256;
+    return read.ok && await sha256Bytes(read.value as Uint8Array<ArrayBuffer>) === sha256 && !await mayBeAnotherProjects(path);
   };
 
   /**
@@ -303,7 +326,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     let written: HotFolderWritten[] = [];
     let flushedAt = now();
     const refused = new Set<string>();
-    const refuse = (key: string) => { refused.add(key); unsaved.add(key); };
+    const refuse = (documentId: string) => { refused.add(documentId); unsaved.add(documentId); };
     let lookAgain = false;
     /** Two watched copies of one file are one photo of the project: its result is written once. */
     const savedNow = new Map<string, { output: string; outputSha256: string }>();
@@ -352,10 +375,10 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         let file = null as File | null;
         try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
         if (!stillWatching()) return;
-        if (!file) { refuse(key); continue; }
+        if (!file) { refuse(entry.documentId); continue; }
         const saved = await writeOutput(key, path, entry.output, file);
         if (saved) {
-          unsaved.delete(key);
+          unsaved.delete(entry.documentId);
           // Saved with each file, also when a pause arrived meanwhile: a written result the saved ledger does not name is
           // somebody else's file to the next start, which would write it again under a second name.
           record(key, { ...entry, state: 'done', ...saved, ...settled });
@@ -364,7 +387,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
           await saveLedger();
         }
         if (!running) return;
-        if (!saved) { refuse(key); continue; }
+        if (!saved) { refuse(entry.documentId); continue; }
         if (now() - flushedAt >= HOT_FOLDER_WRITTEN_FLUSH_MS) flush();
       }
       // Every entry was looked at: one no longer waiting for its save (undone, removed) is not counted any more.

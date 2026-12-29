@@ -19,6 +19,9 @@ none. Two projects at once wrote over each other's record.
 - `done` entries also hold the version their file was written from and the versions before it. A later Keep writes the
   file again, only while nobody changed it. Undo and restored versions write nothing. Entries without these fields take
   the version they find as their start and write nothing until the next Keep.
+- A result found lying there without a record (the app stopped between the two) is taken as done only when no other
+  project's record names it. Two projects never share a file, also when their results are the same: one's next Keep
+  would replace the other's.
 
 ## Consequences
 
