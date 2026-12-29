@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { decodeProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
@@ -134,16 +135,13 @@ export function createProjectMethodGroupDecisions(
         if (reason !== undefined) reasons[reasonId] = saved[reasonId] = reason;
       }
       const writeReasons = (value: Record<string, string>) => {
-        try {
-          local.setItem(reasonsStorageKey, JSON.stringify({ version: 1, reasons: value }));
-        } catch {
-          // Best effort: the entry's own reason still carries it for tabs on this code.
-        }
+        // Best effort: the entry's own reason still carries it for tabs on this code.
+        storeText(reasonsStorageKey, JSON.stringify({ version: 1, reasons: value }), true, local);
       };
       writeReasons(reasons);
-      local.setItem(key, JSON.stringify({
+      if (!storeText(key, JSON.stringify({
         version: 1, lastDecidedAt: envelope.lastDecidedAt, entries: [...envelope.records.values()],
-      }));
+      }), true, local)) return { ok: false, reason: 'storage' };
       writeReasons(saved);
     } catch {
       return { ok: false, reason: 'storage' };

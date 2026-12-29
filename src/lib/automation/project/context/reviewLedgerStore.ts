@@ -6,6 +6,7 @@
  * reader falls back to the candidate for any photo the ledger does not name (older runs, a refused or lost write).
  * Capped: 500 entries per job (oldest dropped) and 5 jobs per project (the job with the oldest entries dropped).
  */
+import { storeText } from '@/lib/platform/storedList';
 import { CONTEXT_HOLD_REASONS, type ContextHoldReason } from './contextTypes';
 
 export const MAX_REVIEW_LEDGER_ENTRIES_PER_JOB = 500;
@@ -125,7 +126,7 @@ export function recordReviewLedgerEntry(projectId: string, jobId: string, entry:
       entries.splice(0, entries.length - MAX_REVIEW_LEDGER_ENTRIES_PER_JOB);
     }
     const next: StoredValue = { v: 1, entries };
-    local.setItem(key, JSON.stringify(next));
+    if (!storeText(key, JSON.stringify(next), true, local)) return false;
     // Evict only after the new value is stored, so a refused write or a closed tab never loses an older job's
     // record; a crash between the two leaves one job over the cap, trimmed by the project's next new-job write.
     if (raw === null) {

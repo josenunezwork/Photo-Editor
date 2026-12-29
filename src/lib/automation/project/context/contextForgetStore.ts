@@ -7,6 +7,7 @@
  * decisions, fixes, the ledger or notes. This is the store's first stored format, so there are no older records to
  * read.
  */
+import { storeText } from '@/lib/platform/storedList';
 
 const KEY_PREFIX = 'gimpshop.projectContextForget.v1:';
 /**
@@ -116,7 +117,7 @@ export function writeContextForget(projectId: string, entry: ContextForgetEntryV
       return false;
     }
     const value: ContextForgetRecordV1 = { v: 1, at: Math.max(entry.at, existing ?? 0) };
-    store.setItem(key, JSON.stringify(value));
+    if (!storeText(key, JSON.stringify(value), true, store)) return false;
     return true;
   } catch {
     return false;

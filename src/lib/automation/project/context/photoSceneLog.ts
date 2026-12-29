@@ -9,6 +9,7 @@
  * rather than treat it as no log) and its job's writes are refused, so deleting stored scene history stays the owner's
  * call. Nothing here throws.
  */
+import { storeText } from '@/lib/platform/storedList';
 import { isPhotoScene, type PhotoSceneV1 } from './contextTypes';
 
 /** Largest stored value for one job, in UTF-16 code units (ASCII here, so bytes). */
@@ -129,8 +130,7 @@ export function recordReleasedScene(projectId: string, lookId: string, jobId: st
     const next: JobRecord = { version: 1, jobId, updatedAt: Math.max(now, current?.updatedAt ?? 0), entries };
     const text = JSON.stringify(next);
     if (text.length > MAX_SCENE_LOG_BYTES) return false;
-    local.setItem(key, text);
-    return true;
+    return storeText(key, text, true, local);
   } catch {
     return false;
   }

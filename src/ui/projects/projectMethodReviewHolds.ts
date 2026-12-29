@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { isRecord } from '@/lib/guards';
 
 interface ProjectIdentity {
@@ -102,9 +103,9 @@ function writeAsides(storage: HoldStorage, project: ProjectIdentity, asides: Asi
   const runs = [...asides].filter(([, ordinals]) => ordinals.size > 0);
   let over = runs.length - MAX_ASIDE_JOBS;
   const kept = runs.filter(([id]) => id === newest || over-- <= 0);
-  storage.setItem(`${ASIDE_KEY_PREFIX}${project.id}:${project.createdAt}`, JSON.stringify({
+  if (!storeText(`${ASIDE_KEY_PREFIX}${project.id}:${project.createdAt}`, JSON.stringify({
     v: 1, jobs: Object.fromEntries(kept.map(([id, ordinals]) => [id, [...ordinals]])),
-  }));
+  }), true, storage)) throw new Error('The set-asides could not be stored.');
   for (const listener of [...listeners]) listener();
 }
 
@@ -147,12 +148,12 @@ function updateHolds(project: ProjectIdentity, jobId: string, storage: HoldStora
       if (jobs.size === MAX_JOBS) jobs.delete(jobs.keys().next().value!);
       jobs.set(jobId, holds);
     }
-    store.setItem(key, JSON.stringify({
+    if (!storeText(key, JSON.stringify({
       v: 1,
       jobs: Object.fromEntries(Array.from(jobs, ([id, records]) => [
         id, Array.from(records, ([ordinal, documentRefId]) => ({ ordinal, documentRefId })),
       ])),
-    }));
+    }), true, store)) return false;
     for (const listener of [...listeners]) listener();
     return true;
   } catch {
@@ -189,10 +190,7 @@ export function setHold(project: ProjectIdentity, jobId: string, ordinal: number
         writeAsides(store, project, asides, jobId);
       } catch {
         if (holdsMutated && beforeHolds !== null) {
-          try {
-            store.setItem(key, beforeHolds);
-            for (const listener of [...listeners]) listener();
-          } catch { /* Best-effort rollback on storage failure. */ }
+          if (storeText(key, beforeHolds, true, store)) for (const listener of [...listeners]) listener();
         }
         return false;
       }
@@ -262,7 +260,7 @@ export function setAsideHold(project: ProjectIdentity, jobId: string, ordinal: n
     writeAsides(store, project, asides, jobId);
     if (setHold(project, jobId, ordinal, documentRefId, true, storage)) return true;
     // Not saved: the list goes back to exactly what it was, so a refused press drops no older run either.
-    store.setItem(key, before ?? '{"v":1,"jobs":{}}');
+    storeText(key, before ?? '{"v":1,"jobs":{}}', true, store);
     return false;
   } catch {
     return false;
