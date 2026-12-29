@@ -1405,6 +1405,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitMerge.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/brandKitForm.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitOvertaken.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },

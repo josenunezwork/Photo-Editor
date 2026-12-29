@@ -654,7 +654,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
   // Pinned below the scrolling body: a long list of kits never pushes the one main action out of view.
   const footer = <>
     {/* In the footer, so an outcome never pushes the rows down under the pointer; mounted while empty, so it is spoken when it lands. */}
-    <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={form ? undefined : message ?? undefined}>{form ? null : message}</p>
+    <p className="mr-auto line-clamp-2 min-w-0 text-[12px] leading-4 text-secondary" role="status" title={form ? undefined : message ?? undefined}>{form ? null : message}</p>
     {form ? <Fragment key="form">
     {/* Keyed: without keys New Brand Kit… would become this form's submit button under the click that opened it, and submit it empty. */}
     {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
