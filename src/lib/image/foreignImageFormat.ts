@@ -12,7 +12,8 @@ import type { PlatformImageSection } from '@/lib/platform/host/platformHost';
 import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
 import { jpegFileWithXmpOrientation } from './jpegXmpOrientation';
 
-export type ForeignImageFormat = 'heic' | 'raw';
+/** `'turned-webp'`: a WebP stored turned by its Exif Orientation, which browsers ignore (`turnedWebp.ts`). */
+export type ForeignImageFormat = 'heic' | 'raw' | 'turned-webp';
 export type ForeignImageSurface = Exclude<ForeignImageDecodeReply, { png: File }>;
 
 /** Brands that say the picture is HEVC-coded (still, sequence and their multi-layer and scalable forms). */
@@ -196,6 +197,10 @@ export async function sniffForeignImageFile(file: Blob): Promise<ForeignImageFor
   const tiff = head.length >= 4 && ((head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a && head[3] === 0)
     || (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0 && head[3] === 0x2a));
   if (tiff && 'name' in file && hasRawImageExtension(file.name as string)) return 'raw';
+  // `VP8X` with its Exif flag: whether the block turns the photo is read from the file.
+  if (head.length > 20 && brandAt(head, 0) === 'RIFF' && brandAt(head, 12) === 'VP8X' && head[20]! & 8) {
+    return await (await import('./turnedWebp')).webpTurn(file) ? 'turned-webp' : null;
+  }
   if (!tiff || file.size <= head.length) return sniffForeignImageFormat(head);
   return sniffForeignImageFormat(new Uint8Array(await file.slice(0, RAW_SNIFF_BYTES).arrayBuffer()));
 }

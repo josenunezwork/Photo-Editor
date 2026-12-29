@@ -151,7 +151,8 @@ function exifOrientationSegment(orientation: number): Uint8Array {
   return Uint8Array.from([0xff, 0xe1, length >> 8, length & 0xff, ...EXIF_HEADER, ...tiff]);
 }
 
-function readExifOrientation(bytes: Uint8Array, tiffBase: number, end: number): number | null {
+/** Orientation 1 to 8 from the Exif block whose TIFF header is at `tiffBase`, or null. */
+export function readExifOrientation(bytes: Uint8Array, tiffBase: number, end: number): number | null {
   if (tiffBase + 8 > end) return null;
   const little = bytes[tiffBase] === 0x49 && bytes[tiffBase + 1] === 0x49;
   const big = bytes[tiffBase] === 0x4d && bytes[tiffBase + 1] === 0x4d;

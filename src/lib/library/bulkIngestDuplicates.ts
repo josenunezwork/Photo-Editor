@@ -8,6 +8,7 @@ import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { parseImageMetadataDimensionsFromPrefix, type ProbedImageDimensions } from '@/lib/image/fastHeaderProbe';
+import { sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
 import { JPEG_XMP_ORIENTATION_HEAD_BYTES, jpegXmpOnlyOrientation } from '@/lib/image/jpegXmpOrientation';
 import { createId, type Layer } from '@/model/Layer';
 
@@ -367,13 +368,15 @@ export interface SidewaysSnapshotHead {
 }
 
 /**
- * The JPEG's own frame size (its SOF, before any orientation) when its only orientation is an XMP
- * tiff:Orientation of 5–8 (a quarter turn); null otherwise. A record stored sideways holds exactly
+ * The file's own frame size (before any orientation) when it is a quarter turn that browsers ignore: a JPEG whose only
+ * orientation is an XMP tiff:Orientation of 5–8, or a WebP with an Exif one; null otherwise. A record stored sideways holds exactly
  * this size, so which copy is sideways is read from the file, never from what a decoder returns.
  */
-async function xmpQuarterTurnFrame(file: File): Promise<ProbedImageDimensions | null> {
+async function ignoredQuarterTurnFrame(file: File): Promise<ProbedImageDimensions | null> {
   const head = new Uint8Array(await file.slice(0, JPEG_XMP_ORIENTATION_HEAD_BYTES).arrayBuffer());
-  const orientation = jpegXmpOnlyOrientation(head);
+  const orientation = await sniffForeignImageFile(file) === 'turned-webp'
+    ? (await (await import('@/lib/image/turnedWebp')).webpTurn(file))?.orientation ?? null
+    : jpegXmpOnlyOrientation(head);
   if (orientation === null || orientation < 5) return null;
   return parseImageMetadataDimensionsFromPrefix(head, file.size);
 }
@@ -387,7 +390,7 @@ async function isStoredSidewaysFrame(
   // A square frame turned a quarter is the same size, so a square record is never the sideways one.
   if (stored.width === stored.height) return false;
   if (decoded.width !== stored.height || decoded.height !== stored.width) return false;
-  const frame = await xmpQuarterTurnFrame(file);
+  const frame = await ignoredQuarterTurnFrame(file);
   return frame !== null && frame.width === stored.width && frame.height === stored.height;
 }
 

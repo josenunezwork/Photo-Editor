@@ -765,7 +765,7 @@ export async function saveIngestFileSnapshot(file: File, hashScope?: ProjectSnap
 /** Reuses each layered format's stored composite for local grid previews, without opening an editor tab. */
 export async function localProjectFilePreview(file: File): Promise<File | null> {
   const pixels = await readLinkedLayeredFileComposite(file);
-  // A single image the browser shows itself (GIF, BMP, AVIF, or a JPEG/PNG/WebP without a MIME type).
+  // A single image the browser shows itself (GIF, BMP, AVIF, WebP, or a JPEG/PNG without a MIME type).
   if (pixels === undefined && classifyFileName(file.name) === 'raster') return file;
   if (!pixels) return null;
   const blob = await encodePixelsToBlob(pixels, { format: 'png' });

@@ -30,7 +30,8 @@ export async function projectPhotoPreviewFile(ref: LibraryDocumentRef): Promise<
   if (isAnyLinkedSource(ref.source)) {
     const file = await readGrantedLinkedFile(ref);
     if (!file) return null;
-    if (/^image\/(jpeg|png|webp)$/u.test(file.type)) return file;
+    // Not a WebP: one that is stored turned would show sideways.
+    if (/^image\/(jpeg|png)$/u.test(file.type)) return file;
     return (await import('./bulkIngest')).localProjectFilePreview(file);
   }
   return ref.source.kind === 'snapshot' ? projectDocumentToFile(ref) : null;
