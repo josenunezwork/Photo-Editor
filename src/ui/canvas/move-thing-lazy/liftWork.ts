@@ -56,7 +56,8 @@ function widened({ h, w, x, y }: PixelBox, room: number, { height, width }: Pick
   return { x: left, y: top, w: Math.min(width, x + w + room) - left, h: Math.min(height, y + h + room) - top };
 }
 
-function boxOf(width: number, height: number, holds: (at: number) => boolean): PixelBox | null {
+/** The box round all that `holds`; null when nothing does. */
+export function boxOf(width: number, height: number, holds: (at: number) => boolean): PixelBox | null {
   let left = width, right = -1, top = height, foot = -1;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (holds(y * width + x)) {
     left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); foot = Math.max(foot, y);
@@ -64,7 +65,8 @@ function boxOf(width: number, height: number, holds: (at: number) => boolean): P
   return right < 0 ? null : { x: left, y: top, w: right - left + 1, h: foot - top + 1 };
 }
 
-function partOf({ data, width }: Pick<PhotoPixels, 'data' | 'width'>, { h, w, x, y }: PixelBox): Uint8Array<ArrayBuffer> {
+/** A copy of the pixels in the box. */
+export function partOf({ data, width }: Pick<PhotoPixels, 'data' | 'width'>, { h, w, x, y }: PixelBox): Uint8Array<ArrayBuffer> {
   const part = new Uint8Array(w * h * 4);
   for (let row = 0; row < h; row += 1) part.set(data.subarray(((y + row) * width + x) * 4, ((y + row) * width + x + w) * 4), row * w * 4);
   return part;
