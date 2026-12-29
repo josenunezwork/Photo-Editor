@@ -78,6 +78,7 @@ import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storage
 import {
   claimTileDeletion,
   completeTileDeletion,
+  releaseRemovedTiles,
   failTileDeletion,
   loadProjects,
   reconcileTileIntegrity,
@@ -88,6 +89,7 @@ import {
   claimFreshTileDeletionV1,
   type TileIntegrityReconcileReport,
 } from './libraryDb';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { collectDocumentTileIds } from './tileIntegrity';
 import { clearGridDerivatives, deleteGridDerivative } from './projectGridDerivativeStore';
 // For the store's delete: an `import()` of that file itself would put all its names into the chunk the thumbnail worker carries.
@@ -610,6 +612,7 @@ export async function assessProjectSnapshotCapacity(
   if (decision !== 'blocked') {
     return { decision, aggregateBytes, availableBytes, requested, flattenedAlternative };
   }
+  if (!requested.recordLimitExceeded && await releaseTakenOutPhotos().catch(() => 0) > 0) return assessProjectSnapshotCapacity(document, fidelity);
   const reclaimable = await inspectReclaimableLibraryBytes();
   const blockedMessage = requested.recordLimitExceeded
     ? PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE
@@ -1121,8 +1124,9 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         const available = (estimate: NonNullable<typeof originEstimate>) => Math.max(0,
           Math.max(0, estimate.quotaBytes - originHeadroomBytes(estimate.quotaBytes)) - estimate.usageBytes);
         let availableBytes = available(originEstimate);
-        // Kept grid previews are a cache: their space goes back to photos before a save is refused.
-        if (incrementalWriteBytes > availableBytes && await clearGridDerivatives() > 0) {
+        for (const free of ROOM_MAKERS) {
+          if (incrementalWriteBytes <= availableBytes) break;
+          if (await free() === 0) continue;
           originEstimate = await estimateBrowserStorage() ?? originEstimate;
           availableBytes = available(originEstimate);
         }
@@ -1136,9 +1140,9 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
           ));
         }
       } else {
-        const aggregate = await aggregateSnapshotBytes(tileDocumentId);
-        const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
-        if (budgetError) {
+        let aggregate = await aggregateSnapshotBytes(tileDocumentId);
+        if (projectSnapshotBudgetError(estimatedBytes, aggregate) && await releaseTakenOutNow() > 0) aggregate = await aggregateSnapshotBytes(tileDocumentId);
+        if (projectSnapshotBudgetError(estimatedBytes, aggregate)) {
           const availableBytes = Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregate);
           const reclaimable = await inspectReclaimableLibraryBytes();
           throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
@@ -1183,8 +1187,11 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         try {
           await save();
         } catch (error) {
-          // The browser refused for space: free the kept grid previews and try once more.
-          if (!isQuotaExceededError(error) || await clearGridDerivatives() === 0) throw error;
+          // The browser refused for space: free what nobody would miss first, and try again.
+          if (!isQuotaExceededError(error)) throw error;
+          let freed = 0;
+          for (const free of ROOM_MAKERS) freed += await free();
+          if (freed === 0) throw error;
           await save();
         }
       } catch (error) {
@@ -1751,6 +1758,32 @@ async function deleteSnapshotAndGridDerivative(tileDocumentId: string): Promise<
   await deleteGridDerivative(tileDocumentId);
 }
 
+/** Inside the snapshot queue only: it does not wait for its turn. */
+const releaseTakenOutNow = (only?: ReadonlySet<string>) => releaseRemovedTiles(deleteSnapshotAndGridDerivative, only);
+/** Before a save is refused: kept grid previews are a cache, then photos taken out by Undo, whose Redo then says it is too late. */
+const ROOM_MAKERS: readonly (() => Promise<number>)[] = [() => clearGridDerivatives(), () => releaseTakenOutNow()];
+
+/** Deletes the pixels of photos that Undo took out, of all or of these. A Redo that comes later says so and changes nothing. */
+export async function releaseTakenOutPhotos(only?: ReadonlySet<string>): Promise<number> {
+  return idbAvailable() ? enqueueSnapshotMutation(() => releaseTakenOutNow(only)) : 0;
+}
+
+/** Tells every window that this one can still bring photos back, until the returned function is called or the window closes. */
+export async function holdRedoPhotos(): Promise<() => void> {
+  const locks = globalThis.navigator?.locks;
+  if (!locks) return () => undefined;
+  return new Promise(granted => {
+    locks.request(scopedResourceName(PROCESS_RESOURCE_NAMES.redoPhotos), { mode: 'shared' },
+      () => new Promise<void>(release => { granted(release); })).catch(() => granted(() => undefined));
+  });
+}
+
+/** Also true when it cannot be known: the pixels then stay for their day. */
+async function isRedoHeldInAnyWindow(): Promise<boolean> {
+  const held = (await globalThis.navigator?.locks?.query?.().catch(() => null))?.held;
+  return held?.some(({ name }) => name === scopedResourceName(PROCESS_RESOURCE_NAMES.redoPhotos)) ?? true;
+}
+
 /** Legacy best-effort wrapper. Integrity maintenance uses the strict variant. */
 export async function deleteProjectDocumentSnapshot(tileDocumentId: string): Promise<void> {
   if (!idbAvailable()) {
@@ -1783,6 +1816,8 @@ export async function reconcileProjectDocumentTileIntegrity(
   await snapshotMutationQueue;
   const records = await snapshotStore.loadDocuments();
   const report = await reconcileTileIntegrity(records.map((record) => record.documentId), now);
+  // The window that took these out was closed or loaded again, and its Redo went with it.
+  if (!await isRedoHeldInAnyWindow()) await releaseTakenOutPhotos();
   const leaseOwner = createId('tile-integrity-worker');
   const deletedTileIds: string[] = [];
   // Bound a pathological/corrupt inventory while still draining ordinary

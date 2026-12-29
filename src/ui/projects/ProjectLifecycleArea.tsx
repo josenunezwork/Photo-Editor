@@ -12,7 +12,7 @@ import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { photosArriving, type PhotosArriving } from '@/lib/library/photosArriving';
+import { isFolderBeingRead, photosArriving, type PhotosArriving } from '@/lib/library/photosArriving';
 import type { NotificationPolicy, ShowNotification } from '@/lib/platform/notifications';
 import { inProjectTurn, newestLibraryChange, projectChangeUndone, useNewestLibraryChange } from '@/state/projectUndoStack';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -68,6 +68,7 @@ function useLibraryUndo(say: (message: string, policy?: NotificationPolicy, fail
       // The import is the last thing the person did, into whichever project: nothing older is passed off for it.
       const arriving = photosArriving();
       if (arriving) { stillAdding(arriving, notify.current, tell.current); return; }
+      if (isFolderBeingRead()) { tell.current(PROJECT_DOCUMENT_SELECTION_COPY.stillAdding); return; }
       const newest = newestLibraryChange();
       if (!newest) { tell.current(COPY.nothingToUndo); return; }
       void takeBackInLibrary(newest).then(message => { if (message) tell.current(message, undoCard(newest)); }, () => tell.current(COPY.failure, UNDO_CARD, true));

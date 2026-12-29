@@ -4,12 +4,12 @@ import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
 import { finishProjectRemovals, journalProjectRemoval, rememberRemovedOriginals, removePhotoPrep } from './projectLeftovers';
 import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
 import { isRecord } from '@/lib/guards';
-import type { LibraryProject } from './types';
+import type { LibraryDocumentRef, LibraryProject } from './types';
 import type { ProjectBatchRemovalResult, ProjectDocumentRemovalGuard, ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
 import type { SeriesDraftCleanupV1 as SeriesCleanup } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { DeferredSeriesDraftCleanupV1 as DeferredCleanup } from '@/lib/automation/project/jobs/database';
-import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectProjectTileIds, collectProjectsTileIds,
-  createTileMaintenanceRecord, tileMaintenanceId, tileRetryDelayMs, type TileMaintenanceRecord, type TileMaintenanceReason } from './tileIntegrity';
+import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectDocumentTileIds, collectProjectTileIds, collectProjectsTileIds,
+  createTileMaintenanceRecord, isRemovedByPerson, tileMaintenanceId, tileRetryDelayMs, type TileMaintenanceRecord, type TileMaintenanceReason } from './tileIntegrity';
 
 interface MaintenanceRows {
   values: readonly unknown[];
@@ -815,6 +815,52 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     }
   }
 
+  /** Frees what a person took away before its time: all of it, or only these tiles. Returns how many it took on. */
+  async function releaseRemovedTiles(
+    deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
+    only?: ReadonlySet<string>,
+  ): Promise<number> {
+    const now = Date.now();
+    const claims = await port.transact((rows, store) => claimDroppedProjectTiles(
+      store,
+      rows,
+      new Set([...rows.maintenance.values()].filter(isRemovedByPerson).map(record => record.tileDocumentId).filter(id => !only || only.has(id))),
+      collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds),
+      `taken-out:${crypto.randomUUID()}`,
+      now,
+      'document-remove',
+    ));
+    await drainProjectTileDeletions(claims, deleteSnapshotNow);
+    return claims.length;
+  }
+
+  /**
+   * Redo of added photos: all of them or none. Null when a picture is gone or going. The waiting row proves that it is
+   * still stored, and is read in the transaction that takes it back, so no other window can free it in between.
+   */
+  async function putBackTakenOutDocuments(
+    projectId: string,
+    refs: readonly LibraryDocumentRef[],
+    now: number,
+  ): Promise<ProjectMutationResult | null> {
+    return port.transact((rows, store) => {
+      const project = port.projectForWrite(rows, projectId);
+      if (!project) return { status: 'missing' } as const;
+      if (project.deletedAt !== undefined) return { status: 'no-op', project } as const;
+      const back = collectDocumentTileIds(refs);
+      const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);
+      for (const id of back) {
+        const row = rows.maintenance.get(id);
+        if (!referenced.has(id) && (!row || row.phase === 'deleting')) return null;
+      }
+      const next = { ...project, updatedAt: Math.max(now, project.updatedAt + 1), documents: [...project.documents, ...refs] };
+      port.assertProjectStorable(next);
+      store.put(next);
+      port.cancelMaintenanceForReferences(store, back);
+      return { status: 'changed', project: next } as const;
+    });
+  }
+
   async function reconcileTileIntegrity(
     physicalTileIds: readonly string[],
     now = Date.now(),
@@ -870,6 +916,8 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     claimTileDeletion,
     completeTileDeletion,
     failTileDeletion,
+    releaseRemovedTiles,
+    putBackTakenOutDocuments,
     reconcileTileIntegrity,
   };
 }

@@ -821,14 +821,14 @@ function singleMarkReceipt(
 
 /**
  * Deleting is how a person makes room, so a full store may not refuse it while the app still holds
- * grid previews it can render again: they go, and the delete is tried once more.
+ * grid previews it can render again, or photos Undo took out: they go, and the delete is tried once more.
  */
 async function deleteWithPreviewRoom<T>(remove: () => Promise<T>): Promise<T> {
   try { return await remove(); }
   catch (error) {
     if (!isQuotaExceededError(error)) throw error;
-    const { clearGridDerivatives } = await import('@/lib/library/projectDocuments');
-    if (await clearGridDerivatives() === 0) throw error;
+    const { clearGridDerivatives, releaseTakenOutPhotos } = await import('@/lib/library/projectDocuments');
+    if (await clearGridDerivatives() + await releaseTakenOutPhotos() === 0) throw error;
     return remove();
   }
 }
@@ -1242,6 +1242,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       deleted = error.project;
     }
     if (deleted === null) return;
+    // Photos taken out of it by Undo are in no project's list; another window's Redo for them then says it is too late.
+    await loadProjectDocuments().then(({ releaseTakenOutPhotos }) => releaseTakenOutPhotos()).catch(() => undefined);
     // Only here, the person's own permanent delete: never at the soft delete, which can be restored.
     removeProjectDeviceLeftovers(deleted);
     clearProjectChanges(id);

@@ -20,6 +20,8 @@ const LONGEST_TURN_MS = 5_000;
 const useOrder = create<readonly ProjectChange[]>(() => []);
 /** Changes taken back whole, the last one first, until the project's next new change. */
 const useTakenBack = create<readonly ProjectChange[]>(() => []);
+// The one place where Redo ends, whatever ends it: photos taken out keep their pixels exactly that long.
+useTakenBack.subscribe((order, before) => { for (const entry of before) if (!order.includes(entry)) entry.takenOut?.letGo(); });
 /** Where each change stands in the order: a higher seat is newer. */
 const seats = new WeakMap<ProjectChange, number>();
 let lastSeat = 0;
@@ -177,7 +179,7 @@ export function retireProjectChange(change: ProjectChange): void {
 export function takeBackProjectChange(change: ProjectChange, again = change): void {
   const held = useOrder.getState().includes(change);
   retireProjectChange(change);
-  if (held) useTakenBack.setState(order => [again, ...order], true);
+  if (held) useTakenBack.setState(order => [again, ...order], true); else again.takenOut?.letGo();
 }
 
 /** Forgets a taken-back change. With `again`, the change Redo made from it becomes the newest one; the rest of Redo stays. */
