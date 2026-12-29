@@ -123,6 +123,8 @@ describe('files section: opened files', () => {
     const s = setup({ tellRefused: (names) => { told.push(...names); } });
     s.send(Array.from({ length: 80 }, (_, i) => put(`a${String(i)}.png`, 2)));
     s.send(Array.from({ length: 40 }, (_, i) => put(`b${String(i)}.png`, 2)));
+    // The first 80 are announced; the second word comes with 100 queued and 20 to go.
+    await vi.waitFor(() => expect(s.emitted).toHaveLength(2));
     let taken = 0;
     await vi.waitFor(() => { taken += s.take().files.length; expect(taken).toBe(120); });
     expect(told).toEqual([]);
