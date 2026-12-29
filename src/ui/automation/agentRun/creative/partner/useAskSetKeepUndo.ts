@@ -65,7 +65,7 @@ import {
 } from './askSetKeepAllBatch';
 import { beginAskSetKeepStep, wordsKept, type AskSetKeptPhoto } from './askSetKeepStep';
 import { askProjectConversationKey, readAskProjectConversation, writeAskProjectConversation } from './host/askProjectConversations';
-import type { AskSetReplyHandler } from './askSetReplies';
+import { retainAskSetActionReply, type AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
 import { ASK_SET_COPY } from './askSetCopy';
 import { askSetInstructionsBlockKeep } from './askSetInstructions';
@@ -267,8 +267,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
     removeAskSetKeepBatch(batch.actionId);
     if (alreadyChanged.length > 0) {
       const replyText = UNDO_ALL_COPY.replyUndoneSome(0, alreadyChanged.map(item => ({ name: item.name, reason: 'changed' as const })));
-      const currentMessages = readAskProjectConversation(convKey);
-      writeAskProjectConversation(convKey, [...currentMessages, { id: createId('ask-set'), role: 'assistant', text: replyText }]);
+      writeAskProjectConversation(convKey, retainAskSetActionReply(readAskProjectConversation(convKey), createId('ask-set'), replyText));
     }
     return { undone: 0, stopped: false, storageFull: false, leftAlone: alreadyChanged.map(({ name }) => ({ name, reason: 'changed' })) };
   }
@@ -439,8 +438,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
         ? UNDO_ALL_COPY.replyUndoneSome(undoneCount, leftAlone)
         : UNDO_ALL_COPY.replyUndoneAll(undoneCount);
     }
-    const currentMessages = readAskProjectConversation(convKey);
-    writeAskProjectConversation(convKey, [...currentMessages, { id: createId('ask-set'), role: 'assistant', text: replyText }]);
+    writeAskProjectConversation(convKey, retainAskSetActionReply(readAskProjectConversation(convKey), createId('ask-set'), replyText));
     return { undone: undoneCount, stopped: controller.signal.aborted, storageFull: stoppedByStorage, leftAlone };
   } finally {
     endHubKeep?.();

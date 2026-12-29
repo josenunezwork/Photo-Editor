@@ -8,6 +8,8 @@ export const ASK_FIX_TURN = 'ask-fix';
 export const ASK_WORK_TURN = 'ask-work';
 /** Stands under such a turn while its Undo runs. */
 export const ASK_WORK_UNDOING = 'Undoing…';
+/** What a stored thread says of an Undo that never ended, because the app was closed under it. */
+export const ASK_WORK_UNDO_UNFINISHED = 'Undo did not finish. The project shows what stands now.';
 
 export type AskSetReplyHandler = (reply: string, drafted: boolean, actionId?: string, savedPhotos?: readonly StoredAskSavedPhoto[],
   /** The set closed: what was drafted is kept or gone, so the request holds no open draft. */ closed?: boolean) => void;

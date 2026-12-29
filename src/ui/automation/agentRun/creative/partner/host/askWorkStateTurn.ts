@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { getProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import { readProjectWorkState, type ProjectWorkState, type ProjectWorkStep } from '@/ui/projects/projectWorkState';
-import { ASK_WORK_UNDOING } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
+import { ASK_WORK_UNDO_UNFINISHED, ASK_WORK_UNDOING } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { askKeepReceipt } from './askDocumentConversations';
 import { placeOfNamedStep, projectChangesOf, type AskWorkWords } from './askWorkState';
 
@@ -32,7 +32,7 @@ const COPY = {
   noExport: 'No export of this project is on record on this device.',
   whoOpened: 'That cannot be known here. Once files leave this device, nothing reports back who opened them.',
   atShop: 'Whether they are in the shop cannot be seen from here.',
-  dated: 'Steps are kept without dates and only while the project is open, so an earlier day cannot be looked up or repeated. A look you saved can be used again under Looks….',
+  dated: 'What was asked for is kept without dates and only while the project is open, so the changes of an earlier day cannot be picked out and repeated. A look you saved can be used again under Looks….',
   lookBefore: 'To see it without changing anything, open the photo and choose View > Show Before and After.',
   selectFirst: 'Nothing was undone. Select the photos you mean, then say it again.',
   notInStep: 'Nothing was undone: that step did not change these photos.',
@@ -41,11 +41,11 @@ const COPY = {
   under: (step: string, above: string, count: number) => `Nothing was undone. ${step} is under ${above}, which Undo takes back first. Say “undo the last ${count}” to take back ${count === 2 ? 'both' : 'all of them'}.`,
   mixed: (count: number) => `Nothing was undone. Steps of your own are in between and would go too. Say “undo the last ${count}” to take them all back.`,
   onlySoMany: (count: number) => `Only ${countNoun(count, 'step')} ${count === 1 ? 'was' : 'were'} there.`,
+  notReached: (count: number) => `${countNoun(count, 'older step')} ${count === 1 ? 'was' : 'were'} not undone.`,
   nothingToUndo: 'Nothing to undo: no step is on record since you opened this project.',
   nothingToRedo: 'Nothing to redo.',
   less: (step: string) => `${step} is kept already, and Undo takes it back whole. Say “undo that”, then ask for a little less.`,
   notHere: 'Nothing was undone. Close what is open in front of the project, then say it again.',
-  failed: 'Undo did not finish. The project shows what stands now.',
 } as const;
 
 const SHOWN = 6;
@@ -142,8 +142,9 @@ export function answerWorkQuestion(question: WorkQuestion, state: ProjectWorkSta
     }
     case 'held': {
       const { heldIds, readyToKeep } = state;
-      const needs = [drafts ? COPY.drafts(drafts) : '', heldIds.length ? `Held for a check: ${withNames(state, heldIds)}.` : '', readyToKeep ? `${COPY.ready(readyToKeep)}.` : '', state.unsavedIds.length ? `Not saved: ${titlesOf(state, state.unsavedIds)}.` : ''];
-      return sentence(needs) || (readyToKeep === null ? 'Whether results of a look wait could not be read. No photo is held.' : 'None. No photo is held, and nothing waits for Keep.');
+      const needs = [drafts ? COPY.drafts(drafts) : '', heldIds.length ? `Held for a check: ${withNames(state, heldIds)}.` : '', readyToKeep ? `${COPY.ready(readyToKeep)}.` : '', state.unsavedIds.length ? `Not saved: ${titlesOf(state, state.unsavedIds)}.` : ''].filter(Boolean);
+      if (needs.length) return sentence([...needs, heldIds.length ? '' : 'No photo is held for a check.']);
+      return readyToKeep === null ? 'Whether results of a look wait could not be read. No photo is held.' : 'None. No photo is held, and nothing waits for Keep.';
     }
     case 'before': {
       const earlier = newest && steps.slice(1).filter(step => step.photoIds.some(id => newest.photoIds.includes(id)));
@@ -170,7 +171,7 @@ function answerPhotoQuestion(question: WorkQuestion): string {
     case 'undoable': return steps.length ? `Undo can take back, newest first: ${list(all)}.` : none;
     case 'before': return sentence([steps.length ? `Before the last step, ${all[0]!}, ${all[1] ? `the newest step was ${all[1]}` : 'the photo was as you opened it'}.` : none, 'To see it without changing anything, choose View > Show Before and After.']);
     case 'opened': return COPY.whoOpened;
-    default: return 'Steps are kept without dates and only while the photo is open, so an earlier day cannot be looked up or repeated.';
+    default: return 'What was asked for is kept without dates and only while the photo is open, so the changes of an earlier day cannot be picked out and repeated.';
   }
 }
 
@@ -218,15 +219,16 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState, progres
   const said: string[] = [];
   progress(ASK_WORK_UNDOING);
   for (let taken = 0; taken < count;) {
-    const before = projectChangesOf(state.projectId)[0];
+    const order = projectChangesOf(state.projectId), before = order[0];
     heard.length = 0;
     await menu.undo({ answer, ...(only && !before?.cannot ? { only } : {}) });
-    const stands = projectChangesOf(state.projectId)[0] === before;
-    if (!before?.cannot) { said.push(saidOf(can[taken]!, heard.join(' ') || COPY.failed)); taken += 1; }
+    // A step stands, whole or for the photos that could not go back: the order is no shorter.
+    const stands = projectChangesOf(state.projectId).length >= order.length;
+    if (!before?.cannot) { said.push(saidOf(can[taken]!, heard.join(' ') || ASK_WORK_UNDO_UNFINISHED)); taken += 1; }
     // A step that stands, or an answer that never came, ends it: the next press would take back something nobody named.
     if (stands || !heard.length) break;
   }
-  return sentence([...said, only ? `${only.size === 1 ? 'Photo' : 'Photos'}: ${titlesOf(state, [...only])}.` : '', typeof wish.steps === 'number' && wish.steps > can.length ? COPY.onlySoMany(can.length) : '']);
+  return sentence([...said, only ? `${only.size === 1 ? 'Photo' : 'Photos'}: ${titlesOf(state, [...only])}.` : '', said.length < count ? COPY.notReached(count - said.length) : typeof wish.steps === 'number' && wish.steps > can.length ? COPY.onlySoMany(can.length) : '']);
 }
 
 /** Ask's answer to words that `readAskWorkWords` took. It sends nothing and asks no model. */
