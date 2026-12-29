@@ -25,6 +25,8 @@ export interface IndexedDbEnvelopeConfig {
   readonly syncOpenFailureFallback?: string;
   readonly upgrade: (db: IDBDatabase, tx: IDBTransaction | null) => void;
   readonly messages: IndexedDbMessages;
+  /** The error for a database a newer version of the app has already raised; without it callers get the browser's `VersionError`. */
+  readonly newerVersion?: () => Error;
 }
 
 export interface IndexedDbEnvelope {
@@ -95,7 +97,8 @@ export function createIndexedDbEnvelope(config: IndexedDbEnvelopeConfig): Indexe
     request.onerror = () => {
       if (settled) return;
       finish();
-      reject(request.error ?? new Error(config.messages.openFailed));
+      reject(request.error?.name === 'VersionError' && config.newerVersion ? config.newerVersion()
+        : request.error ?? new Error(config.messages.openFailed));
     };
     request.onblocked = () => {
       if (settled) return;
