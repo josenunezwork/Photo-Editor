@@ -72,6 +72,8 @@ export interface CatalogueLookProposalHost {
   readonly onLookUsed?: (lookMethodId: string) => void;
   /** The card is hidden behind the Looks dialog, which may ask and run for itself: an answered question starts nothing here. */
   readonly suspended?: boolean;
+  /** Ask is working on this project's photos: the suggestion tries nothing meanwhile, and a try that had not ended begins again after. */
+  readonly resting?: boolean;
 }
 
 /** How long the line that names a replaced sample stays. */
@@ -159,7 +161,7 @@ function requestedTypedSize(words: string, fallback: Size): Size {
  * click, accepts the samples, saves the look and starts it on every photo through the dialog's own Apply.
  * Unmounting cancels whatever is still being tried; nothing is saved or run before the click.
  */
-export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, modelReady = true, suspended = false }: CatalogueLookProposalHost) {
+export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, modelReady = true, suspended = false, resting = false }: CatalogueLookProposalHost) {
   const [savedAvailability, setSavedAvailability] = useState<Availability>('checking');
   const [view, setView] = useState<ProposalView>('samples');
   const [message, setMessage] = useState<string | null>(null);
@@ -287,6 +289,15 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     authoringRef.current.cancelPendingTrial?.();
     setAwaiting(null);
   }, [allPhotosEdited]);
+  // Ask's photos come first: a suggestion still being tried stops, and begins again once Ask's set is gone.
+  const tryRunning = useRef(false);
+  tryRunning.current = trialProgress !== null || awaiting !== null;
+  useEffect(() => {
+    if (!resting || !tryRunning.current || chips.adjusted || committing) return;
+    authoringRef.current.cancelPendingTrial?.();
+    setAwaiting(null);
+    setTried(false);
+  }, [resting, chips.adjusted, committing]);
   // If an unadjusted suggestion had already picked samples and Make Shop-Ready edited one of them (or Undo All
   // restored previously skipped photos), reset authoring state and re-pick fresh samples instead of keeping stale pixels.
   const editedKey = useMemo(() => [...editedIds].sort().join('\n'), [editedIds]);
@@ -328,7 +339,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   const samplesNeedModel = !trying && passedCount < 3 && authoring.trialNeed.photos > 0;
   const prepCompeting = trying || setupBusy;
   useEffect(() => { hostCallbacks.current.onTrying?.(prepCompeting); }, [prepCompeting]);
-  const step: ProposalStep = availability !== 'available' ? { kind: 'wait' } : nextProposalStep({
+  const step: ProposalStep = availability !== 'available' || resting ? { kind: 'wait' } : nextProposalStep({
     view,
     choosingSizeGroup: authoring.choosingSizeGroup,
     canTry,

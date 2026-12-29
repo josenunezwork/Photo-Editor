@@ -4574,7 +4574,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onGone={forgetStart} onTry={(startLook, opener) => { rememberDialogOpener(opener); setMethodsOpen({ reviewJobId: null, startLook }); }} project={project} /> : null}
       <ProjectQualityChoiceLazy project={project} />
       {/* The look stays where it is while photos are selected, or the grid would move under the pointer at the first one. The selection bar then holds the one filled button. */}
-      {lookProposalShown ? <div {...(keepingDrafts || shopReadyRunning ? { inert: '' } : {})} hidden={lookFolded || productsOpen}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null || productsOpen || shopReadyRunning || askGridBridge.live === project.id} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {lookProposalShown ? <div {...(keepingDrafts || shopReadyRunning ? { inert: '' } : {})} hidden={lookFolded || productsOpen}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null || productsOpen || shopReadyRunning || askGridBridge.live === project.id} resting={askGridBridge.live === project.id} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready} quiet={selection.ids.size > 0}
         modelQuestion={modelAsking ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} quiet={selection.ids.size > 0} /></Suspense> : null}
         onAvailability={available => {
