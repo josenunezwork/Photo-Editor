@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   clickContactSeeds,
@@ -462,5 +464,15 @@ describe('mask finishing', () => {
     const fragAndFull = decodeOf([[10, 10, 90, 90], [0, 0, 256, 218], null], [0.55, 0.94, 0.2]);
     const fullSurface = resolveSurfaceMask({ ...fragAndFull, point: { x: 150, y: 120 } }, 800, 600)!;
     expect(fullSurface.coverage).toBeGreaterThan(0.80);
+  });
+});
+
+describe('worker safety', () => {
+  it('imports only from the segmentation model files', () => {
+    for (const file of ['sam2MaskSelection.ts', 'sam2PromptEncode.ts', 'promptObjectModel.ts']) {
+      const source = readFileSync(resolve(import.meta.dirname, file), 'utf8');
+      for (const [, from] of source.matchAll(/^\s*import[^'"]*['"]([^'"]+)['"]/gm)) expect(from, file).toMatch(/^\.\/(promptObjectModel|sam2PromptEncode)$/);
+      expect(source, file).not.toMatch(/\b(document|window)\./);
+    }
   });
 });
