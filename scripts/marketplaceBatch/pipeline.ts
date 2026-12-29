@@ -803,7 +803,9 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   // every photo of a real set on the drift rule. The written file is decoded and must match that picture.
   const judgePixels = !input.deps.nested || Boolean(input.args.maskDir);
   if (judgePixels) assertEncodedFaithfully(pixels, checked.rgba, checked.width);
-  const damage = input.cutOut && !input.deps.nested ? findPhotoDamage({ source: { ...input.sourceSize, rgba: input.sourceRgba }, result: checked, transform, drawnShadow: footprint, cutOut: true }) : [];
+  // Judged as it would be written without a shadow: a drawn shadow lies over scraps beside the product and leaves them out of the check.
+  const cutOutAlone = () => footprint ? redecode(encodeOutput(composite.rgba, canvas.width, canvas.height, profile.exportFormat.kind, profile.exportFormat.quality)) : checked;
+  const damage = input.cutOut && !input.deps.nested ? findPhotoDamage({ source: { ...input.sourceSize, rgba: input.sourceRgba }, result: cutOutAlone(), transform, cutOut: true }) : [];
   const relativePath = join(damage.length ? 'held' : 'images', profile.id, input.stem + (exported.format === 'png' ? '.png' : '.jpg'));
   await input.publish(relativePath, exported.bytes);
   step('export', t0);
