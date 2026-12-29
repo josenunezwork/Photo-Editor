@@ -18,6 +18,7 @@ import { catalogueKeepAllProgress } from '@/ui/projects/catalogue-flow/catalogue
 import type { CatalogueKeepAllOutcome } from '@/ui/projects/catalogue-flow/catalogueKeepAllReady';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { ProjectDetail } from '@/ui/projects/ProjectDetail';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { KEEP_JOIN_COPY } from './keepJoinCopy';
 
 // Red until mount note B: the band's Keep N counts and keeps only the results that may join, from one list, and says
@@ -148,5 +149,21 @@ describe('ProjectDetail band Keep N after the keep-join mount', () => {
     expect([...mocks.keepCalls[0]!.onlyOrdinals!].sort((a, b) => a - b)).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 17, 18, 19]);
     // The band's Keep reads the record again at the press, as every other bulk keep does.
     expect(mocks.keepCalls[0]!.lookedAtRule).toBe(true);
+  });
+
+  it('Undo on the page after a look’s Keep says where its Undo is, and says nothing when no photo is kept', async () => {
+    const line = PROJECT_DOCUMENT_SELECTION_COPY.undoKeepInReview;
+    const undo = () => fireEvent.keyDown(document.querySelector('[data-project-photo-target]')!, { key: 'z', ctrlKey: true });
+    const page = mount();
+    await waitFor(() => expect(bandButton(/^Keep \d+$/)).toBeTruthy());
+    undo();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(document.body.textContent).not.toContain(line);
+    page.unmount();
+    mocks.states = new Map(photoIds.map(id => [id, 'kept']));
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-project-photo-target]')).not.toBeNull());
+    undo();
+    await waitFor(() => expect(document.body.textContent).toContain(line));
   });
 });

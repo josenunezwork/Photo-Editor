@@ -40,6 +40,7 @@ export function createWalkKeepPorts({ jobId, latest, onNotKept, onStillKept }: {
       const [{ undoProjectMethodResult }, { projectMethodKeepPorts }, { useAutomationJobsStore }] = await Promise.all([
         import('@/lib/automation/project/jobs/projectMethodKeep'), import('@/ui/projects/project-methods-lazy/projectMethodKeepHost'), import('@/state/automationJobsStore')]);
       const outcome = await undoProjectMethodResult(jobId, ordinal, projectMethodKeepPorts(latest().actions));
+      void import('@/ui/projects/catalogue-flow/keepUndoStep').then(({ retireUndoneKeeps }) => retireUndoneKeeps(jobId)).catch(() => undefined);
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
       return outcome === 'undone';
     },

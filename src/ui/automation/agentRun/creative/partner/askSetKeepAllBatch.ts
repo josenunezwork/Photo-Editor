@@ -29,6 +29,14 @@ export interface UndoAllLeftAlone {
   readonly reason: Exclude<UndoAllRefusalReason, 'storage-full'>;
 }
 
+/** What an Undo of kept photos did; null in its place when it never started. */
+export interface AskSetUndoOutcome {
+  readonly undone: number;
+  readonly stopped: boolean;
+  readonly storageFull: boolean;
+  readonly leftAlone: readonly UndoAllLeftAlone[];
+}
+
 /** Whether a refused Undo means the kept version is permanently no longer undoable from this batch. */
 export function isPermanentUndoRefusal(reason: UndoAllRefusalReason): boolean {
   return reason === 'changed';
@@ -136,6 +144,11 @@ export interface LiveAskSetKeepAllHandle {
   readonly undoingActionId: string | null;
   readonly progress: { readonly done: number; readonly total: number } | null;
   readonly undoAll: (actionId: string) => void;
+  /** Whether this set can still take back any of these kept versions (`keptTileDocumentId`), and Undo of those. */
+  readonly holdsKept: (kept: ReadonlySet<string>) => boolean;
+  readonly undoKept: (kept: ReadonlySet<string>) => Promise<AskSetUndoOutcome | null>;
+  /** Drafts not kept yet: retiring the set would lose them. */
+  readonly hasDrafts: boolean;
   readonly stop: () => void;
   readonly retire: () => void;
 }
@@ -285,7 +298,16 @@ export function readAskSetKeepBatch(actionId: string): StoredAskSetKeepBatch | n
   return readBatchesFromStorage().find(item => item.actionId === actionId) ?? null;
 }
 
+const settledListeners = new Set<(projectId: string, refId: string, keptTileDocumentId?: string) => void>();
+
+/** Hears of each kept photo that was taken back, or can no longer be, also when its batch was too old to be stored. */
+export function subscribeAskSetKeepSettled(listener: (projectId: string, refId: string, keptTileDocumentId?: string) => void): () => void {
+  settledListeners.add(listener);
+  return () => { settledListeners.delete(listener); };
+}
+
 export function removeAskSetKeepBatchEntry(projectId: string, refId: string, keptTileDocumentId?: string): void {
+  for (const listener of [...settledListeners]) listener(projectId, refId, keptTileDocumentId);
   const current = readBatchesFromStorage();
   let changed = false;
   const next = current.map(batch => {

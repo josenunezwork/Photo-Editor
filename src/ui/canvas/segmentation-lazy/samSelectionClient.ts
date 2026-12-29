@@ -25,6 +25,17 @@ function pairing(value: string): Readonly<{ origin: string; token: string }> | n
   } catch { return null; }
 }
 
+/**
+ * The engine passes on all its SAM runner says: which encoder it used, and what its text detections make together. The check of
+ * a saved look's reply admits no field it does not know and is pinned to every saved look, so these are taken off here. Left on,
+ * the answer is refused and the photo is judged as if SAM were missing.
+ */
+function withoutRunnerFields(reply: unknown): unknown {
+  if (typeof reply !== 'object' || reply === null) return reply;
+  const { encoder: _encoder, acceptedUnion: _union, acceptedBoxes: _boxes, ...answer } = reply as Record<string, unknown>;
+  return answer;
+}
+
 /** The pairing is held only by this dialog instance and never persisted with a project. */
 export function createSamSelectionClient(pairingUri: string): SamSelectionClient {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('SAM 3.1 requires the agentic build.');
@@ -72,7 +83,7 @@ export function createSamSelectionClient(pairingUri: string): SamSelectionClient
       // Only saved methods use the subject protocol. Ordinary selection can warm without it.
       const { METHOD_SAM_MAX_RESPONSE_BYTES, parseMethodSamResponse } = await import('@/lib/automation/generalImage/methodSamProtocol');
       signal.throwIfAborted();
-      const value = parseMethodSamResponse(await request('subject', input, METHOD_SAM_MAX_RESPONSE_BYTES, signal), input);
+      const value = parseMethodSamResponse(withoutRunnerFields(await request('subject', input, METHOD_SAM_MAX_RESPONSE_BYTES, signal)), input);
       if (!value) throw new Error('The local SAM worker returned an invalid subject mask.');
       return value;
     },
