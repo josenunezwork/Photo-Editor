@@ -380,6 +380,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
 
         // Not allowed to start by itself: the photos wait as they are, with no retry loop.
         else if (result === 'not-turned-on') { /* Tried again on the next change, check, recheck() or Resume. */ }
+        else if (typeof result === 'object') {
+          for (const [path, entry] of waiting) if (result.alreadyRun.includes(entry.documentId!)) record(path, { ...entry, submitted: true });
+        }
         else for (const [path, entry] of waiting) record(path, { ...entry, state: 'failed' });
       }
     }

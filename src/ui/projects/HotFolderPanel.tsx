@@ -201,7 +201,12 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
         project: projectKey(project), startedBy: 'watch-folder', identity,
         targets: candidates, newTargets: newIds, modelOnDevice: await lookModelReady(entry.version.definition),
       });
-      if (!gate.ok) return gate.why === 'nothing-new' ? 'started' : 'not-turned-on';
+      if (!gate.ok) {
+        if (gate.why === 'nothing-new') return 'started';
+        // One photo without the look must not hold back the kept results of the others.
+        const alreadyRun = candidates.filter(id => !newIds.has(id));
+        return alreadyRun.length > 0 ? { alreadyRun } : 'not-turned-on';
+      }
       const ids = gate.targets;
       if (!watching()) return 'not-turned-on';
       // Reading the photos can take minutes: a pause or an untick meanwhile stops it, and no run starts.
