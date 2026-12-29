@@ -93,7 +93,7 @@ describe('catalogue release handoff and report', () => {
     undefined, [{ source: 'e.webp', reason: 'unsupported-format', photo: true }]);
     expect(releaseSummaryText(report, '/r/report.json').split('\n')).toEqual([
       'Release complete: 1 of 4 photos released, 3 held, 1 not read.', '  held 2: y', '  held 1: x',
-      '  not read: e.webp (unsupported-format)', 'Report: /r/report.json (exit 2)']);
+      '  not read: e.webp (unsupported-format)', '  See the photos that need you: npm run catalogue:review -- --release /r', 'Report: /r/report.json (exit 2)']);
   });
   it('reports clamped baselines for both Prepare and Method releases and aggregates them across recursive trees', () => {
     const prepClamped = { ...prepared('a.jpg', 'prepared'), exceptions: [{ reason: 'baseline-clamped', blocking: false }] };
@@ -860,7 +860,7 @@ describe('release.smaller', () => {
       expect(report.rows[0]).not.toHaveProperty('smaller');
       expect(releaseSummaryText(report, '/r/report.json').split('\n')).toEqual([
         'Release complete: 3 of 4 photos released (2 released smaller), 1 held.',
-        '  held 1: source-too-small', 'Report: /r/report.json (exit 2)']);
+        '  held 1: source-too-small', '  See the photos that need you: npm run catalogue:review -- --release /r', 'Report: /r/report.json (exit 2)']);
       const tree = combineReleaseTree([{ folder: '', report }, { folder: 'x', report }], []);
       expect(tree.releasedSmaller).toBe(4);
       expect(releaseTreeSummaryText(tree, '/r/t.json').split('\n')[0])

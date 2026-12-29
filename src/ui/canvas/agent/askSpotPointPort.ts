@@ -8,8 +8,15 @@ export interface AskClickCanvasPort extends AskSpotCanvasPort {
   readonly redraw: () => void;
 }
 
+type Point = Readonly<{ x: number; y: number }>;
+/** A drag over the photo while Ask waits, in the photo's own pixels: `draw` shows it as it goes, on the canvas's own box; `end` takes it over, or null where it was broken off. */
+export interface AskSpotStroke {
+  readonly draw: (host: Element, points: readonly Point[]) => void;
+  readonly end: (points: readonly Point[] | null, port: AskClickCanvasPort | null) => void;
+}
+
 type MarkPoint = (point: Readonly<{ x: number; y: number }>, port: AskClickCanvasPort | null) => void;
-let current: MarkPoint | null = null;
+let current: MarkPoint | null = null, stroke: AskSpotStroke | null = null;
 
 export function askSpotPointActive(): boolean {
   return current !== null;
@@ -22,12 +29,17 @@ export function markAskSpot(point: Readonly<{ x: number; y: number }>, port: Ask
   return true;
 }
 
-export function bindAskSpotPoint(mark: MarkPoint): (() => boolean) | null {
+/** What takes a drag now; null where only clicks are waited for. */
+export const askSpotStroke = (): AskSpotStroke | null => stroke;
+
+export function bindAskSpotPoint(mark: MarkPoint, drag: AskSpotStroke | null = null): (() => boolean) | null {
   if (current) return null;
   current = mark;
+  stroke = drag;
   return () => {
     if (current !== mark) return false;
     current = null;
+    stroke = null;
     return true;
   };
 }

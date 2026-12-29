@@ -88,7 +88,7 @@ place behind it is filled, and you drag it where you want it.
 Where the place behind may still show, a message says so. Go over it with the Healing Brush.
 
 **A place where nothing fits.** Use Clone: ⌥-click where to copy from, then paint. With **Same spot** every stroke starts
-again from that place; with **Aligned** the source walks along with your brush.
+again from that place; with **Aligned** the source walks along with your brush. A crop or a turn takes the source along.
 
 On a new layer, set both tools to **All layers**, or they find nothing to copy.
 
@@ -143,6 +143,7 @@ change only that one. Choose all of them again when you are done.
 | What happens | Why |
 | --- | --- |
 | Nothing at all | The layer is locked, or it is a group, a text or an adjustment. The bottom row says what to choose |
+| Content-Aware Fill asks for the photo’s layer | A text, a shape or a Smart Object is chosen. Click the photo in **Layers**, or press **Rasterize** |
 | It paints only here and there | Something is selected. ⌘D lets it go |
 | The photo gets holes, or parts come back | You are on the mask. Click the small picture of the layer |
 | It paints a red veil | Quick Mask is on. Press `⇧Q` |

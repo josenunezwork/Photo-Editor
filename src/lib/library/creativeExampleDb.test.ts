@@ -400,6 +400,23 @@ describe('creative example deletion and migration', () => {
     expect(await clearCreativeExampleDataV1()).toBe(true);
   });
 
+  it('keeps a project usable beside another project\'s unreadable row, which stays stored and counted', async () => {
+    await saveCreativeExampleV1(example(), preview, event());
+    const before = await loadCreativeExamplesV1('project');
+    const foreign = { id: JSON.stringify(['example', 'other', 'newer']), kind: 'example', projectId: 'other', assignmentId: null,
+      revision: 1, shape: 2, blob: preview };
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _values, store) => { store.put(foreign); });
+    const beside = await loadCreativeExamplesV1('project');
+    if (before.code !== 'ready' || beside.code !== 'ready') throw new Error('Expected both reads to succeed');
+    expect(beside.examples).toEqual(before.examples);
+    expect(beside.totals.totalImageBytes).toBe(before.totals.totalImageBytes + preview.size);
+    expect(beside.totals.totalMetadataBytes).toBeGreaterThan(before.totals.totalMetadataBytes);
+    expect(await saveCreativeExampleV1(example('later'), preview)).toMatchObject({ code: 'saved' });
+    expect(await loadCreativeExamplesV1('other')).toEqual({ code: 'refused', reason: 'corrupt-store' });
+    expect(await runCreativeExampleTransactionV1('readonly', (_projects, values) =>
+      values.some(value => (value as { id: string }).id === foreign.id))).toBe(true);
+  });
+
   it('upgrades v3 additively and rollback can disable readers without downgrading or deleting old data', async () => {
     vi.stubGlobal('indexedDB', new IDBFactory());
     await new Promise<void>((resolve, reject) => {

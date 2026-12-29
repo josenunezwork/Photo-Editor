@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,8 +8,9 @@ import { parseBatchArgs } from '../marketplaceBatch/args';
 import { marketplacePhotoWorker, runMarketplaceBatch, type MarketplaceWork } from '../marketplaceBatch/pipeline';
 import { runStatus } from '../run/live';
 import { main as runRead, runText } from '../run/readCli';
-import { BatchRun } from './batchContinue';
-import { batchLock } from './batchJournal';
+import { replaceOutput } from '../run/replaced';
+import { BatchRun, withContinuedBatch } from './batchContinue';
+import { batchArtifact, batchLock } from './batchJournal';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import { emptyTally, repeatMayHelp, tallyFinished } from './batchTally';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
@@ -203,4 +205,59 @@ it('moves the picture of a photo that left the folder aside, and leaves those of
   await run();
   expect(await images(join(out, 'images/shopify'))).toEqual([pictures[0], pictures[2]]);
   expect(await images(join(out, '.replaced-outputs/images/shopify'))).toEqual([pictures[1]]);
+});
+
+/** A run whose pictures are copies of their photos, named by `pictureOf`. Returns the pictures it answered with, which must be there. */
+async function copyRun(out: string, pictureOf: (key: string) => string, answered: (key: string) => Promise<void> = async () => {}): Promise<string[]> {
+  const pictures = await withContinuedBatch<null, string[]>(out, { stage: 'copy', input }, {}, { log: () => {} }, async (journal, run) => {
+    await mkdir(join(out, 'images'), { recursive: true });
+    const named: string[] = [];
+    for (const key of (await readdir(input, { recursive: true })).filter(name => name.endsWith('.png')).sort()) {
+      const bytes = await readFile(join(input, key));
+      let reused = true;
+      const row = await journal.run(key, createHash('sha256').update(bytes).digest('hex'), pictureOf(key), 'copy', async () => {
+        reused = false;
+        await replaceOutput(out, pictureOf(key), bytes, () => key);
+        return { outputs: [await batchArtifact(out, pictureOf(key))], status: 'completed', reason: null, result: null };
+      });
+      if (row.reason) throw new Error(row.reason);
+      run.record(key, { reused, retries: 0, failed: null });
+      named.push(row.outputs[0]!.path);
+      await answered(key);
+    }
+    return named;
+  });
+  for (const picture of pictures) expect((await stat(join(out, picture))).isFile(), picture).toBe(true);
+  return pictures;
+}
+
+it.each([['Blue Mug.png', 'blue_mug.png'], ['Straße.png', 'STRASSE .png']])('keeps the picture of %s, renamed to %s, whose new name is the same file on the disk', async (before, after) => {
+  const out = join(await realpath(root), 'out'), pictureOf = (key: string) => `images/${key.replace(' .', '.').replace(' ', '_')}`;
+  await rename(join(input, 'a.png'), join(input, before));
+  await copyRun(out, pictureOf);
+  await rename(join(input, before), join(input, after));
+  expect(await copyRun(out, pictureOf)).toContain(pictureOf(after));
+});
+
+it('keeps the picture of a photo that leaves the folder after this run answered with it, made or used again, until the next run', async () => {
+  const out = join(await realpath(root), 'out'), pictureOf = (key: string) => `images/${key}`;
+  const leaves = (gone: string) => async (key: string) => { if (key === gone) await rm(join(input, gone)); };
+  expect(await copyRun(out, pictureOf, leaves('a.png'))).toHaveLength(3);
+  expect(await copyRun(out, pictureOf, leaves('b.png'))).toHaveLength(2);
+  expect(await readdir(join(out, '.replaced-outputs/images'))).toEqual(['a.png']);
+  await copyRun(out, pictureOf);
+  expect(await readdir(join(out, '.replaced-outputs/images'))).toEqual(['a.png', 'b.png']);
+});
+
+it('moves the earlier picture aside when only the capitals of the photo changed, or a file took the place of its folder', async () => {
+  const out = join(await realpath(root), 'out'), numbers = new Map<string, string>();
+  const pictureOf = (key: string) => numbers.get(key) ?? numbers.set(key, `images/${numbers.size}.png`).get(key)!;
+  await mkdir(join(input, 'mugs'));
+  await rename(join(input, 'c.png'), join(input, 'mugs/c.png'));
+  await copyRun(out, pictureOf);
+  await rename(join(input, 'a.png'), join(input, 'A.png'));
+  await rm(join(input, 'mugs'), { recursive: true });
+  await writeFile(join(input, 'mugs'), 'no folder');
+  expect(await copyRun(out, pictureOf)).toEqual(['images/3.png', 'images/1.png']);
+  expect(await readdir(join(out, 'images'))).toEqual(['1.png', '3.png']);
 });

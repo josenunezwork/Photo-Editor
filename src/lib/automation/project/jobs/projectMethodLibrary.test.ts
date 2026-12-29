@@ -1167,6 +1167,29 @@ it.each(['hidden RGB', 'visible RGB', 'alpha'] as const)('checks a reopened tran
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
 });
 
+it.each([
+  ['open and painted on: a save would store the kept picture', 'stored', 'none', 'kept'],
+  ['stored one level off, and nothing changed since', 'one off', 'one off', 'kept'],
+  ['really edited by one level', 'one off', 'stored', 'not-kept'],
+  ['stored two levels off', 'two off', 'two off', 'not-kept'],
+  ['stored with another transparency', 'alpha off', 'alpha off', 'not-kept'],
+] as const)('checks a photo against its stored layers: %s', async (_name, photo, version, outcome) => {
+  const s = await setup();
+  const source = s.sources[0]!, size = { width: source.width, height: source.height };
+  const visible = source.rgba.findIndex((alpha, i) => i % 4 === 3 && alpha > 1) - 3;
+  const picture = (kind: 'stored' | 'one off' | 'two off' | 'alpha off') => {
+    const data = source.rgba.slice(), at = visible + (kind === 'alpha off' ? 3 : 0), by = kind === 'stored' ? 0 : kind === 'two off' ? 2 : 1;
+    data[at] = data[at]! >= by ? data[at]! - by : data[at]! + by;
+    return { ...size, data };
+  };
+  s.readCompositePixelsSrgb.mockReturnValueOnce(picture('one off'));
+  const readStoredPicture = vi.fn(async (_document: unknown, tileDocumentId?: string) =>
+    tileDocumentId === undefined ? picture(photo) : version === 'none' ? null : picture(version));
+  Object.assign(s.renderer, { readStoredPicture });
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([outcome]);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(outcome === 'kept' ? 1 : 0);
+});
+
 it.each([true, false])('keeps on a photo saved before small layers were averaged only if its earlier drawing matches (%s)', async matches => {
   const s = await setup();
   const source = s.sources[0]!, size = { width: source.width, height: source.height };

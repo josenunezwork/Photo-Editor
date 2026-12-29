@@ -27,7 +27,8 @@ const noStraightLine: NonNullable<CanvasInteractionPorts['straightPaintGesture']
   prepare: () => null, move: vi.fn(), publishing: vi.fn(), settle: vi.fn(), retire: () => false, leave: vi.fn(), shift: vi.fn(),
 };
 
-function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, geometry = vi.fn(), guides = false, initialInteraction = null, openImage = async () => undefined, openFiles, rulers = guides, snap = false, showToast = vi.fn() }: {
+function Canvas({ askStroke, beginInlineTextPlacement, compositor = null, cropCompletion, geometry = vi.fn(), guides = false, initialInteraction = null, openImage = async () => undefined, openFiles, rulers = guides, snap = false, showToast = vi.fn() }: {
+  readonly askStroke?: Pick<CanvasInteractionPorts, 'askSpotPointActive' | 'askTakesStroke' | 'drawAskStroke' | 'endAskStroke'>;
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
   readonly cropCompletion?: CanvasInteractionPorts['cropPreviewCompletionRef'];
@@ -47,6 +48,7 @@ function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, g
   const editor = useEditorStore();
   const containerRef = useRef<HTMLElement | null>(null);
   const ports: CanvasInteractionPorts = {
+    ...askStroke,
     state, containerRef,
     compositorRef: useRef(compositor), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
@@ -1209,5 +1211,59 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
     expect(event.defaultPrevented).toBe(false);
     expect(canvas.dataset.vertices).toBe('2');
     expect(guides()).toBe(1);
+  });
+});
+
+describe('Ask take-out stroke cancellation', () => {
+  function openAskCanvas() {
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Ask stroke'));
+    useEditorStore.setState({ activeTool: 'heal', hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 } });
+    const drawAskStroke = vi.fn(), endAskStroke = vi.fn();
+    render(<>
+      <input aria-label="Ask" />
+      <Canvas askStroke={{ askSpotPointActive: () => true, askTakesStroke: () => true, drawAskStroke, endAskStroke }} />
+    </>);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    canvas.setPointerCapture = vi.fn();
+    canvas.hasPointerCapture = () => true;
+    canvas.releasePointerCapture = vi.fn();
+    return { canvas, drawAskStroke, endAskStroke };
+  }
+  const send = (canvas: HTMLElement, type: 'pointerdown' | 'pointermove' | 'pointerup', [clientX, clientY]: Position, extra: Partial<PointerEventInit> = {}) => {
+    fireEvent(canvas, Object.assign(new MouseEvent(type, {
+      bubbles: true, cancelable: true, clientX, clientY, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+    }), { pointerId: 1, pointerType: 'mouse', isPrimary: true, ...extra }));
+  };
+
+  it('Escape mid-stroke cancels it even while focus is in Ask, and releasing sends nothing', () => {
+    const { canvas, drawAskStroke, endAskStroke } = openAskCanvas();
+    send(canvas, 'pointerdown', [20, 20]);
+    send(canvas, 'pointermove', [50, 20]);
+    expect(drawAskStroke).toHaveBeenCalledTimes(1);
+
+    const escape = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' });
+    act(() => { screen.getByLabelText('Ask').dispatchEvent(escape); });
+    expect(escape.defaultPrevented).toBe(true);
+    expect(endAskStroke).toHaveBeenCalledExactlyOnceWith(null);
+
+    send(canvas, 'pointermove', [70, 20]);
+    send(canvas, 'pointerup', [70, 20]);
+    expect(drawAskStroke).toHaveBeenCalledTimes(1);
+    expect(endAskStroke).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it('a second finger landing mid-stroke cancels it before pinching', () => {
+    const { canvas, drawAskStroke, endAskStroke } = openAskCanvas();
+    send(canvas, 'pointerdown', [20, 20], { pointerId: 11, pointerType: 'touch', isPrimary: true });
+    send(canvas, 'pointermove', [50, 20], { pointerId: 11, pointerType: 'touch', isPrimary: true });
+    expect(drawAskStroke).toHaveBeenCalledTimes(1);
+
+    send(canvas, 'pointerdown', [60, 60], { pointerId: 12, pointerType: 'touch', isPrimary: false });
+    expect(endAskStroke).toHaveBeenCalledExactlyOnceWith(null);
+
+    send(canvas, 'pointermove', [55, 25], { pointerId: 11, pointerType: 'touch', isPrimary: true });
+    send(canvas, 'pointerup', [55, 25], { pointerId: 11, pointerType: 'touch', isPrimary: true });
+    expect(drawAskStroke).toHaveBeenCalledTimes(1);
+    expect(endAskStroke).toHaveBeenCalledExactlyOnceWith(null);
   });
 });

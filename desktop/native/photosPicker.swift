@@ -3,10 +3,12 @@
 // Usage: photosPicker --out <empty private folder> --max <1-100>
 //
 // Shows PHPickerViewController (macOS 13+), which needs no Photos library permission: the person picks, and
-// only the picked items reach this process. Each pick is copied as stored (HEIC, JPEG, PNG or TIFF; anything
-// else is asked for as JPEG) into the folder the caller made, under a name this helper builds
+// only the picked items reach this process. Each pick is copied as stored (`storedTypes`; anything else, such as
+// a camera raw the editor does not read, is asked for as JPEG) into the folder the caller made, under a name this helper builds
 // (`photo-<n>.<ext>`). It prints exactly one JSON line on stdout and exits 0:
-//   {"status":"ok","files":["photo-1.heic", ...]}   {"status":"cancelled"}
+//   {"status":"ok","files":["photo-1.heic", ...],"names":{"photo-1.heic":"IMG_0001.heic", ...},"left":["IMG_0002.cr2", ...]}
+//   {"status":"cancelled"}
+// `names` is what Photos calls each file, `left` names every pick that could not be copied.
 //   {"status":"denied"}   {"status":"failed"}   {"status":"unavailable"}
 // It never edits, deletes or creates assets or albums, and imports no PhotoKit write API.
 
@@ -34,8 +36,13 @@ func parseArguments() -> (out: URL, max: Int)? {
   return (URL(fileURLWithPath: path, isDirectory: true), max)
 }
 
-/// Types kept as stored, in preference order, with the extension written. Anything else is asked for as JPEG.
-let storedTypes: [(UTType, String)] = [(.heic, "heic"), (.jpeg, "jpg"), (.png, "png"), (.tiff, "tiff")]
+/// Types kept as stored, in preference order, with the extension written: the pictures the editor opens.
+/// Anything else is asked for as JPEG.
+let storedTypes: [(UTType, String)] = [
+  ("public.heic", "heic"), ("public.jpeg", "jpg"), ("public.png", "png"), ("public.tiff", "tiff"), ("public.heif", "heif"),
+  ("org.webmproject.webp", "webp"), ("com.compuserve.gif", "gif"), ("public.avif", "avif"), ("com.microsoft.bmp", "bmp"),
+  ("com.adobe.photoshop-image", "psd"), ("com.adobe.raw-image", "dng"), ("com.nikon.raw-image", "nef"), ("com.sony.arw-raw-image", "arw"),
+].compactMap { identifier, ext in UTType(identifier).map { ($0, ext) } }
 
 func representation(for provider: NSItemProvider) -> (String, String) {
   for (type, ext) in storedTypes where provider.hasItemConformingToTypeIdentifier(type.identifier) {
@@ -45,6 +52,15 @@ func representation(for provider: NSItemProvider) -> (String, String) {
     }
   }
   return (UTType.jpeg.identifier, "jpg")
+}
+
+/// What Photos calls a pick, with the ending of what is stored there.
+func photosName(for provider: NSItemProvider, at index: Int) -> String {
+  let name = provider.suggestedName ?? "Photo \(index + 1)"
+  let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+  let stored = types.first { $0.conforms(to: .image) } ?? types.first { $0.conforms(to: .movie) }
+  guard let ext = stored?.preferredFilenameExtension, (name as NSString).pathExtension.isEmpty else { return name }
+  return "\(name).\(ext)"
 }
 
 final class PickerController: NSObject, PHPickerViewControllerDelegate, NSWindowDelegate {
@@ -77,12 +93,16 @@ final class PickerController: NSObject, PHPickerViewControllerDelegate, NSWindow
         do {
           try FileManager.default.copyItem(at: url, to: target)
           lock.lock(); written[index] = name; lock.unlock()
-        } catch { /* Skipped: the caller sees fewer files. */ }
+        } catch { /* Named in `left`. */ }
       }
     }
     group.notify(queue: .main) {
-      let files = written.keys.sorted().compactMap { written[$0] }
-      reply(files.isEmpty ? ["status": "failed"] : ["status": "ok", "files": files])
+      var files = [String](), names = [String: String](), left = [String]()
+      for (index, result) in results.enumerated() {
+        let shown = photosName(for: result.itemProvider, at: index)
+        if let name = written[index] { files.append(name); names[name] = shown } else { left.append(shown) }
+      }
+      reply(["status": "ok", "files": files, "names": names, "left": left])
     }
   }
 }

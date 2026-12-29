@@ -125,6 +125,7 @@ export function interruptedExportRequest(
 export function catalogueDeliveryStageInput(
   delivery: CatalogueDelivery | null,
   untouched: number,
+  unsaved: number,
   when: string,
   summary: string,
 ): CatalogueStageInputs['delivery'] {
@@ -136,6 +137,7 @@ export function catalogueDeliveryStageInput(
     ...(delivery.interruptedRemaining?.length ? { interrupted: true } : {}),
     originalsToSend: delivery.originalsToSend,
     ...(untouched ? { untouched } : {}),
+    unsaved,
   };
 }
 export function useCatalogueDelivery(
@@ -627,7 +629,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
   const exportsRemaining = primary?.kind === 'export' && primary.retryRemaining === true && handlers.onRetryExport !== undefined;
   const quickAgain = model.stage === 'delivered';
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
-    : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
+    : quickAgain ? COPY.exportAgainNow(quick.count) : COPY.exportNow(quick.count);
 
   // An Export that sends more than results says so beside the button, in its hint and in its name.
   const quickSplit = quick?.split ?? null;

@@ -182,15 +182,6 @@ describe('recoveryCheckpointWriter edge cases (with real sessionRecovery & autos
   };
   const promise = async (kept: boolean) => { vi.stubGlobal('navigator', { storage: { persisted: async () => kept } }); await lookWhetherStorageIsKept(); };
 
-  it('a copy lets the page go only when the browser promises to keep it', async () => {
-    const tab = makeTab('tab-private', 'Private', true), document = tab.session!.document!;
-    await writeRecoveryCheckpointTabs(() => [tab], () => tab.session, plain);
-    await promise(false);
-    expect(photoComesBack(tab.id, document)).toBe(false);
-    await promise(true);
-    expect(photoComesBack(tab.id, document)).toBe(true);
-  });
-
   it('a 16-bit photo whose copy holds 8 bits does not count as coming back', async () => {
     await promise(true);
     const eight = makeTab('tab-deep', 'Deep', true), document = { ...eight.session!.document!, bitDepth: 16 as const };

@@ -97,3 +97,13 @@ export function missingFontSubstitute(list: string): string | null {
     return null;
   }
 }
+
+/**
+ * Whether drawing these words again gives the letters they were made with. Without their font the browser draws others
+ * and says nothing, so what only changes the size of a text stretches its pixels instead. True where nothing can tell.
+ */
+export function textFontsAreThere(text: { readonly fontFamily: string; readonly runs?: ReadonlyArray<{ readonly style: { readonly fontFamily?: string } }> }): boolean {
+  if (typeof document === 'undefined' || !document.fonts) return true;
+  const lists = new Set([text.fontFamily, ...(text.runs ?? []).map(run => run.style.fontFamily ?? text.fontFamily)]);
+  try { return [...lists].every(list => fontFamilyListIsThere(list, pageFontFamilyIsThere)); } catch { return true; }
+}

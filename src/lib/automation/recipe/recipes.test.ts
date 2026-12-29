@@ -511,6 +511,21 @@ describe('automation recipes', () => {
     expect(binding.recipe.steps[3]).toMatchObject({ note: 'Review Summer sale before delivery.' });
   });
 
+  it('refuses a misspelt word name, and binds a filled-in recipe again with its own words', () => {
+    const recipe: AutomationRecipe = {
+      id: 'sale', name: 'Sale', description: 'Words on a photo.', loop: 'social-variants', tags: ['sale'],
+      parameters: [{ id: 'headline', label: 'Headline', defaultValue: 'Sale ends Friday' }],
+      steps: [{ type: 'add-text-layer', text: { content: '{{headline}} {{price}}' } }],
+    };
+
+    expect(() => bindAutomationRecipeParameters(recipe, { headlin: 'New year sale', price: '9' })).toThrow('This recipe has no word called headlin. It has: headline, price.');
+
+    // `price` is used but never declared. A project run binds twice.
+    const once = bindAutomationRecipeParameters(recipe, { price: '9' });
+
+    expect(bindAutomationRecipeParameters(once.recipe, once.variables).recipe.steps).toEqual([{ type: 'add-text-layer', text: { content: 'Sale ends Friday 9' } }]);
+  });
+
   it('rejects missing or invalid resolved template values before runtime execution', () => {
     const recipe: AutomationRecipe = {
       id: 'templated-color',

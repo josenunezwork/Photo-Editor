@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-rcapture",
+  "files": [
+    "src/lib/library/captureMetadata.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Looks use only parseCaptureMetadata. Old and new version gave the same answer for 1,467,905 inputs (75 made JPEG and TIFF files and damaged variants of them, 608,339 with a readable answer). What changed is readCaptureMetadata, which only the library and the calendar call."
+}

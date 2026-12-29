@@ -825,7 +825,7 @@ describe('asking for a change on many photos beside the project page', () => {
     }
 
     // Even after a genuine engine-only set opens, "make them all look the same" runs on this device instead of the engine.
-    await askApp.send('remove the price sticker');
+    await askApp.send('put a red ribbon on all of them');
     await waitFor(() => expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine(P.documents.length))).toBeTruthy());
     await askApp.send('make them all look the same');
     await waitFor(() => expect(screen.queryByText(ASK_SET_REVIEW_COPY.replyNeedsEngine(P.documents.length))).toBeNull());

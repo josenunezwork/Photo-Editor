@@ -123,6 +123,8 @@ const SIXTY: ReadonlyArray<readonly [query: string, first: string]> = [
   ['my looks', 'Looks > Browse Looks'],
   ['proof', 'File > Print'],
   ['draw line', 'Tool Options > Draw Line'],
+  ['line', 'Tool Options > Draw Line'],
+  ['straight line', 'Tool Options > Draw Line'],
   ['replace photo', 'File > Replace Contents'],
   ['swap photo', 'File > Replace Contents'],
   ['add layer', 'Layer > New Layer'],

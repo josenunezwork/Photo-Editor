@@ -1,5 +1,7 @@
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
+import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import type { ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
@@ -15,6 +17,7 @@ export interface PaintRefusal {
 export const paintRefusalCopy = {
   liveContentNewLayer: (name: string, kind: 'text' | 'shape') => `“${name}” is a ${kind} layer. Paint on a new layer above it, or rasterize it.`,
   liveContentRasterize: (name: string, kind: 'text' | 'shape') => `“${name}” is a ${kind} layer. Rasterize it to use this tool.`,
+  redrawnLayer: (name: string, kind: 'text layer' | 'shape layer' | 'Smart Object') => `“${name}” is a ${kind}, so pixels changed on it are lost at its next edit. Choose the photo’s layer, or rasterize this one.`,
   newLayer: 'New Layer',
   rasterize: 'Rasterize',
   maskSelected: 'This tool works on the layer’s pixels, and its mask is selected.',
@@ -53,6 +56,21 @@ export function liveContentRefusal(document: Document, layer: Layer, tool: ToolI
       run: onLiveLayer(document.id, layer.id, (live) => (layer.text ? live.rasterizeTextLayer(layer.id) : live.rasterizeVectorLayer(layer.id))),
     },
   };
+}
+
+/**
+ * Refuses a command that writes pixels where the layer would draw them anew from its words, shape or contents, and says so.
+ * Null where the pixels stay.
+ */
+export function refuseRedrawnLayer(notify: ShowNotification, document: Document, layer: Layer): string | null {
+  if (!bakedFilterSourceRefusal(layer)) return null;
+  const message = paintRefusalCopy.redrawnLayer(layer.name, layer.text ? 'text layer' : layer.vector ? 'shape layer' : 'Smart Object');
+  notify(message, 'refused', {
+    label: paintRefusalCopy.rasterize,
+    run: onLiveLayer(document.id, layer.id, (live) => (layer.text ? live.rasterizeTextLayer(layer.id)
+      : layer.vector ? live.rasterizeVectorLayer(layer.id) : live.rasterizeSmartObject(layer.id))),
+  });
+  return message;
 }
 
 export function maskSelectedRefusal(document: Document, layer: Layer): PaintRefusal {

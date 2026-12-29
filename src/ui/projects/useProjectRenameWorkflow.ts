@@ -3,6 +3,7 @@ import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { MAX_PROJECT_NAME_CHARS } from '@/lib/library/projectNames';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 
 type RenamePhase = 'draft' | 'pending' | 'saved' | 'unconfirmed' | 'checking' | 'matched' | 'different' | 'missing' | 'unreadable';
 
@@ -13,6 +14,8 @@ export interface ProjectRenameView {
   readonly phase: RenamePhase;
   readonly requestedName: string | null;
   readonly storedName: string | null;
+  /** Why the store certainly kept the old name, when it said so. */
+  readonly reason?: string | undefined;
 }
 
 interface RenameOwner {
@@ -194,8 +197,12 @@ export function useProjectRenameWorkflow(destination: Destination, projectId?: s
       let receipt: Awaited<ReturnType<typeof renameReceipt>>;
       try {
         receipt = await renameReceipt(request.view.projectId, name);
-      } catch {
-        publish(request, { ...request.view, phase: 'unconfirmed', name, edited: true, requestedName: name, storedName: null });
+      } catch (error) {
+        const reason = refusedChangeWords(error, '');
+        // A refusal with a reason wrote nothing, so the name is known without a check.
+        publish(request, reason
+          ? { ...request.view, phase: 'different', name, edited: true, requestedName: name, storedName: canonicalNameFor(request), reason }
+          : { ...request.view, phase: 'unconfirmed', name, edited: true, requestedName: name, storedName: null });
         return;
       }
       if (!current(request)) return;
@@ -291,7 +298,7 @@ export function useProjectRenameWorkflow(destination: Destination, projectId?: s
     const name = request.view.requestedName;
     reservation.current = true;
     setBusy(true);
-    publish(request, { ...request.view, phase: 'pending', name, storedName: null });
+    publish(request, { ...request.view, phase: 'pending', name, storedName: null, reason: undefined });
     void runRename(request, name);
   };
 
