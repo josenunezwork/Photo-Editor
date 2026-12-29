@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { projectPhotoSelection, rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -9,6 +9,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { showsThreeFirst } from './askSetProjectScope';
+import { renderHookStrict } from './testing/renderStrict';
 import { useAskSetController } from './useAskSetController';
 import { useDeferredAskSet } from './useDeferredAskSet';
 
@@ -39,7 +40,7 @@ describe('a wish over ten photos or more', () => {
   it('drafts three, and the rest only on Go On, without the one left out', async () => {
     open(12);
     const say = vi.fn();
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(read('make them brighter'), undefined, say));
     expect(result.current.view.tiles).toHaveLength(3);
     expect(result.current.view.sample?.three?.rest).toBe(9);
@@ -55,7 +56,7 @@ describe('a wish over ten photos or more', () => {
   it('changes nothing after Stop, and asks nothing under ten photos', async () => {
     open(12);
     const say = vi.fn();
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(read('make them brighter'), undefined, say));
     await act(async () => { result.current.stopFirstThree(); });
     expect(result.current.view.tiles).toHaveLength(0);
@@ -73,7 +74,7 @@ describe('a wish over ten photos or more', () => {
 });
 
 describe('a wish that names some of the photos', () => {
-  const mount = () => renderHook(() => useDeferredAskSet({ actions: null, visible: true, onReply: vi.fn(), engineCost: null as never }));
+  const mount = () => renderHookStrict(() => useDeferredAskSet({ actions: null, visible: true, onReply: vi.fn(), engineCost: null as never }));
   it.each(['all the mugs on a white background', 'only the mugs on white', 'make the mugs brighter', 'every mug a bit darker'])('starts nothing before the answer: %s', words => {
     open(12);
     const say = vi.fn(), { result } = mount();
