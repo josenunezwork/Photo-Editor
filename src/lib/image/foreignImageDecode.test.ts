@@ -3,9 +3,10 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { extractColorProfileFromBytes } from './colorProfile';
-import { decodeForeignImageToPngFile, decodeHeic } from './foreignImageDecode';
+import { decodeForeignImageForOpen, decodeForeignImageToPngFile, decodeHeic, ForeignImageDecodeError } from './foreignImageDecode';
 import { hasForeignImageExtension, sniffForeignImageFormat, toBrowserDecodableImageFile } from './foreignImageFormat';
 import { isSupportedImageFile } from './imageFileSupport';
+import { readBoxHeader } from './isobmffColorProfile';
 import { isTiffSignature } from './openableImageFile';
 import { canDecodePngWithoutColorConversion } from './pngDecoder';
 import { declaresNoColorTransform } from './srgbSource';
@@ -270,3 +271,128 @@ async function pngOf(name: string): Promise<Uint8Array> {
   expect(file.type).toBe('image/png');
   return new Uint8Array(await file.arrayBuffer());
 }
+
+/** Wraps a 4-byte box type and payload into an ISO-BMFF box. */
+function isoBox(type: string, ...parts: readonly Uint8Array[]): Uint8Array {
+  const payload = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const out = new Uint8Array(8 + payload);
+  new DataView(out.buffer).setUint32(0, out.byteLength, false);
+  for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);
+  let at = 8;
+  for (const part of parts) { out.set(part, at); at += part.byteLength; }
+  return out;
+}
+
+/** Builds a valid 2×1 tiled (`grid`, 128×48) HEIC from the single-tile 64×48 corpus HEIC. */
+function buildTiledHeic(single: Uint8Array): { bytes: Uint8Array; mdatOffset: number } {
+  const view = new DataView(single.buffer, single.byteOffset, single.byteLength);
+  let hvcc: Uint8Array | null = null;
+  let mdatData: Uint8Array | null = null;
+  for (let offset = 0; offset + 8 <= single.byteLength;) {
+    const box = readBoxHeader(single, view, offset, single.byteLength);
+    if (!box) break;
+    if (box.type === 'mdat') mdatData = single.subarray(box.contentStart, box.end);
+    if (box.type === 'meta') {
+      for (let m = box.contentStart + 4; m + 8 <= box.end;) {
+        const sub = readBoxHeader(single, view, m, box.end);
+        if (!sub) break;
+        if (sub.type === 'iprp') {
+          for (let p = sub.contentStart; p + 8 <= sub.end;) {
+            const pbox = readBoxHeader(single, view, p, sub.end);
+            if (!pbox) break;
+            if (pbox.type === 'ipco') {
+              for (let c = pbox.contentStart; c + 8 <= pbox.end;) {
+                const prop = readBoxHeader(single, view, c, pbox.end);
+                if (!prop) break;
+                if (prop.type === 'hvcC') hvcc = single.subarray(c, prop.end);
+                c = prop.end;
+              }
+            }
+            p = pbox.end;
+          }
+        }
+        m = sub.end;
+      }
+    }
+    offset = box.end;
+  }
+  if (!hvcc || !mdatData) throw new Error('Could not extract hvcC and mdat from heic.heic');
+
+  const ascii = (text: string) => Uint8Array.from(text, ch => ch.charCodeAt(0));
+  const u16 = (v: number) => Uint8Array.of((v >>> 8) & 0xff, v & 0xff);
+  const u32 = (v: number) => Uint8Array.of((v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff);
+  const full = (version: number, flags = 0) => Uint8Array.of(version, (flags >>> 16) & 0xff, (flags >>> 8) & 0xff, flags & 0xff);
+  const ispe = (w: number, h: number) => isoBox('ispe', full(0), u32(w), u32(h));
+  const infe = (id: number, type: string) => isoBox('infe', full(2), u16(id), u16(0), ascii(type), Uint8Array.of(0));
+
+  const ftypBox = isoBox('ftyp', ascii('heic'), u32(0), ascii('mif1'), ascii('heic'));
+  const hdlr = isoBox('hdlr', full(0), u32(0), ascii('pict'), new Uint8Array(12), Uint8Array.of(0));
+  const pitm = isoBox('pitm', full(0), u16(1));
+  const iinf = isoBox('iinf', full(0), u16(3), infe(1, 'grid'), infe(2, 'hvc1'), infe(3, 'hvc1'));
+  const iref = isoBox('iref', full(0), isoBox('dimg', u16(1), u16(2), u16(2), u16(3)));
+  const ipco = isoBox('ipco', ispe(128, 48), ispe(64, 48), hvcc);
+  // item 1 (grid) -> prop 1 (ispe 128x48); items 2 & 3 (tiles) -> prop 2 (ispe 64x48) + prop 3 (hvcC, essential)
+  const ipma = isoBox('ipma', full(0), u32(3),
+    u16(1), Uint8Array.of(1, 1),
+    u16(2), Uint8Array.of(2, 2, 0x80 | 3),
+    u16(3), Uint8Array.of(2, 2, 0x80 | 3));
+  const iprp = isoBox('iprp', ipco, ipma);
+  // ImageGrid: version=0, flags=0 (16-bit dims), rows-1=0, cols-1=1, width=128, height=48
+  const idat = isoBox('idat', Uint8Array.of(0, 0, 0, 1, 0, 128, 0, 48));
+  const makeIloc = (tile1Offset: number, tile2Offset: number) => isoBox('iloc',
+    full(1), Uint8Array.of(0x44, 0x00), u16(3),
+    // item 1: construction_method=1 (idat), data_ref=0, extent_count=1, offset=0, length=8
+    u16(1), u16(1), u16(0), u16(1), u32(0), u32(8),
+    // item 2: tile 1 in mdat
+    u16(2), u16(0), u16(0), u16(1), u32(tile1Offset), u32(mdatData.byteLength),
+    // item 3: tile 2 in mdat
+    u16(3), u16(0), u16(0), u16(1), u32(tile2Offset), u32(mdatData.byteLength),
+  );
+  const metaSize = isoBox('meta', full(0), hdlr, pitm, iinf, iref, iprp, idat, makeIloc(0, 0)).byteLength;
+  const mdatOffset = ftypBox.byteLength + metaSize;
+  const tile1Offset = mdatOffset + 8;
+  const tile2Offset = tile1Offset + mdatData.byteLength;
+  const meta = isoBox('meta', full(0), hdlr, pitm, iinf, iref, iprp, idat, makeIloc(tile1Offset, tile2Offset));
+  const mdat = isoBox('mdat', mdatData, mdatData);
+  const out = new Uint8Array(ftypBox.byteLength + meta.byteLength + mdat.byteLength);
+  out.set(ftypBox, 0);
+  out.set(meta, ftypBox.byteLength);
+  out.set(mdat, mdatOffset);
+  return { bytes: out, mdatOffset };
+}
+
+describe('truncated HEIC refusal', () => {
+  it('refuses a tiled HEIC cut in half, while opening it whole and with 999 trailing bytes', async () => {
+    const { bytes: whole, mdatOffset } = buildTiledHeic(fixture('heic.heic'));
+    const decoded = await decodeHeic(whole);
+    expect([decoded.width, decoded.height]).toEqual([128, 48]);
+
+    // Trailing bytes after the final box must still open.
+    const withTail = new Uint8Array(whole.byteLength + 999);
+    withTail.set(whole);
+    withTail.fill(0xab, whole.byteLength);
+    const decodedWithTail = await decodeHeic(withTail);
+    expect([decodedWithTail.width, decodedWithTail.height]).toEqual([128, 48]);
+
+    // Cut in half (inside the second tile in mdat): caught by box length check.
+    const half = whole.slice(0, mdatOffset + Math.floor((whole.byteLength - mdatOffset) / 2));
+    await expect(decodeHeic(half)).rejects.toBeInstanceOf(ForeignImageDecodeError);
+
+    // Same cut when mdat declares size 0 (to EOF): still caught by libheif decoding warnings.
+    const halfZeroMdat = half.slice();
+    new DataView(halfZeroMdat.buffer).setUint32(mdatOffset, 0, false);
+    await expect(decodeHeic(halfZeroMdat)).rejects.toBeInstanceOf(ForeignImageDecodeError);
+
+    // On Safari's native path, the box-length check runs ahead of createImageBitmap.
+    const createImageBitmapSpy = vi.fn();
+    vi.stubGlobal('createImageBitmap', createImageBitmapSpy);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    try {
+      const halfFile = new File([half as Uint8Array<ArrayBuffer>], 'half.heic', { type: 'image/heic' });
+      await expect(decodeForeignImageForOpen({ foreign: 'surface', file: halfFile })).rejects.toBeInstanceOf(ForeignImageDecodeError);
+      expect(createImageBitmapSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

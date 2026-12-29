@@ -124,6 +124,57 @@ export function readPackedComposite(bytes: Uint8Array, maxDecodedBytes: number):
   }
 }
 
+/**
+ * Whether the flattened Image Data section at the end of a PSD/PSB runs past `bytes.byteLength`.
+ * Sums the section lengths and declared raw/RLE byte counts; trailing bytes after a complete
+ * composite are allowed, and unsupported compressions return false so the reader reports them.
+ */
+export function isPsdCompositeTruncated(
+  bytes: Uint8Array,
+  header: { bitsPerChannel: number; channels: number; height: number; version: number; width: number },
+): boolean {
+  const large = header.version === 2;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 26;
+  // Color mode data (4 B), image resources (4 B), layer and mask information (4 B in PSD, 8 B in PSB).
+  for (const wide of [false, false, large]) {
+    const size = wide ? 8 : 4;
+    if (offset + size > bytes.byteLength) return true;
+    const length = wide
+      ? view.getUint32(offset, false) * 0x1_0000_0000 + view.getUint32(offset + 4, false)
+      : view.getUint32(offset, false);
+    if (!Number.isSafeInteger(length) || offset + size + length > bytes.byteLength) return true;
+    offset += size + length;
+  }
+  if (offset + 2 > bytes.byteLength) return true;
+  const compression = view.getUint16(offset, false);
+  offset += 2;
+
+  if (compression === 0) {
+    const rowBytes = header.bitsPerChannel === 1
+      ? Math.ceil(header.width / 8)
+      : header.width * (header.bitsPerChannel / 8);
+    const totalBytes = header.channels * header.height * rowBytes;
+    return !Number.isSafeInteger(totalBytes) || offset + totalBytes > bytes.byteLength;
+  }
+
+  if (compression === 1) {
+    const scanlines = header.channels * header.height;
+    const countSize = large ? 4 : 2;
+    const tableBytes = scanlines * countSize;
+    if (!Number.isSafeInteger(tableBytes) || offset + tableBytes > bytes.byteLength) return true;
+    let dataBytes = 0;
+    for (let index = 0; index < scanlines; index += 1) {
+      const at = offset + index * countSize;
+      dataBytes += large ? view.getUint32(at, false) : view.getUint16(at, false);
+      if (offset + tableBytes + dataBytes > bytes.byteLength) return true;
+    }
+    return false;
+  }
+
+  return false;
+}
+
 // Each of these stands alone on purpose: a closure written beside unpacked pixels would keep them in memory.
 export const valueReader = <T>(value: T) => () => value;
 export const clearReader = (width: number, height: number) => () => ({ data: new Uint8ClampedArray(width * height * 4), height, width });
