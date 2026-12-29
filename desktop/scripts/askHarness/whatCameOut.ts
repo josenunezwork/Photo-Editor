@@ -21,7 +21,7 @@ function sourceOf(result: string, given: readonly string[]): string | null {
 }
 
 /** Light squares where a picture is clear, as everywhere in the app. */
-function onSquares(picture: Picture): Picture {
+export function onSquares(picture: Picture): Picture {
   const out = blankPicture(picture.width, picture.height);
   for (let at = 0; at < out.data.length; at += 4) {
     const x = at / 4 % picture.width, y = Math.floor(at / 4 / picture.width), ground = (Math.floor(x / 10) + Math.floor(y / 10)) % 2 ? 214 : 240, a = picture.data[at + 3]! / 255;
@@ -39,8 +39,8 @@ function clearShare({ data }: Picture): string {
   return share > 0.6 ? `, ${Math.floor(share * 100).toString()} % of it is clear and empty` : '';
 }
 
-interface Difference { readonly words: string; /** Where, when it is a small part of the picture. */ readonly part: Box | null }
-function difference(before: Picture, after: Picture): Difference {
+export interface Difference { readonly words: string; /** Where, when it is a small part of the picture. */ readonly part: Box | null }
+export function difference(before: Picture, after: Picture): Difference {
   const { height, width } = after, size = `${width.toString()}x${height.toString()}`;
   if (before.width !== width || before.height !== height) return { words: `${size}, before ${before.width.toString()}x${before.height.toString()}`, part: null };
   let left = width, top = height, right = 0, bottom = 0, count = 0, most = 0;

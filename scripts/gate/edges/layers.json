@@ -9,7 +9,7 @@
     "project-data": ["src/lib/library/", "src/lib/automation/project/", "src/state/library", "src/state/project", "src/state/automation"],
     "method": ["src/lib/marketplace/", "src/lib/automation/recorded/", "src/lib/automation/generalImage/method", "src/lib/automation/generalImage/capability"],
     "ai-core": ["src/lib/automation/agent/", "src/lib/automation/provider/", "src/lib/automation/recipe/", "src/lib/automation/studio/", "src/lib/automation/procedure/", "src/lib/automation/spatial/", "src/lib/referenceImages/"],
-    "image-engine": ["src/lib/automation/generalImage/", "src/automationRuntime/"],
+    "image-engine": ["src/lib/automation/generalImage/", "src/lib/automation/askChain/", "src/automationRuntime/"],
     "runs": ["src/lib/automation/project/jobs/"],
     "ui-kit": ["src/ui/primitives/", "src/ui/icons/", "src/ui/hooks/"],
     "editor-ui": ["src/ui/canvas/", "src/ui/panels/", "src/ui/dialogs/", "src/ui/badges/", "src/ui/designs/", "src/ui/layout/"],

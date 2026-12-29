@@ -12,7 +12,7 @@ import type { Doc } from '../../src/codeBox/kit/kit';
 import { blankPicture, resize, type Picture } from '../../src/codeBox/kit/pictures';
 import { isScene, numbered, things, thingsInWords } from '../../src/codeBox/kit/things';
 
-const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
+export const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 const list = (folder: string, under = ''): string[] => readdirSync(join(folder, under), { withFileTypes: true }).filter(({ name }) => !name.startsWith('.'))
   .flatMap((entry) => (entry.isDirectory() ? list(folder, join(under, entry.name)) : [join(under, entry.name)])).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 
