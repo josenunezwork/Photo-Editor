@@ -32,7 +32,7 @@ export function jsonIn(answer: string): unknown {
 }
 
 /** Which of the pictures a place was read in: the one it names, else the first that shows all of `of`. */
-export type FindView = (on: number | null, of: string, from?: number | null) => View | string;
+export type FindView = (on: number | null, of: string, from?: number | null, /** The number of another picture is let pass, and the place is one of the whole of `of`. */ isLoose?: boolean) => View | string;
 /** The number of a picture, as a number or in words; undefined when something else was said, null when nothing was. */
 function numberIn(value: unknown): number | null | undefined {
   if (value === undefined || value === null || value === '') return null;
@@ -61,10 +61,12 @@ function outlinesIn(raw: Record<string, unknown>, of: string, find: FindView, gi
 }
 
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}$/u, KINDS = ['gone', 'there', 'unchanged', 'text', 'size', 'look'] as const;
+/** Signs that no name has are left out of it; whoever gave it reads the name in the list of states. */
+const nameFrom = (said: string): string => said.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/gu, ' ').replace(/^[ ._-]+/u, '').slice(0, 40).trim();
 function stepFrom(raw: unknown, find: FindView, programs: string[]): Step | string {
   if (!isRecord(raw)) return 'A step is a JSON object with "do".';
   // Without a name it is called what it is.
-  const kind = text(raw.do), of = text(raw.of), as = text(raw.as) || text(raw.thing).slice(0, 40) || kind;
+  const kind = text(raw.do), of = text(raw.of), as = nameFrom(text(raw.as) || text(raw.thing) || kind);
   if (kind === 'program') {
     const program = text(raw.program) || (programs.shift() ?? '');
     if (!NAME.test(as)) return '"program" needs "as": a new name of letters and digits.';
@@ -77,9 +79,11 @@ function stepFrom(raw: unknown, find: FindView, programs: string[]): Step | stri
   if (kind !== 'cutout' && kind !== 'mask' && kind !== 'fill' && kind !== 'paint') return `There is no step "${kind}". There are only those on the page, and the ends finish, ask, stop.`;
   if (!of) return `"${kind}" needs "of": the name of a picture.`;
   if (!NAME.test(as)) return `"${kind}" needs "as": a new name of letters and digits.`;
-  if (kind === 'cutout') { const box = placedBox(raw, of, find); return typeof box === 'string' ? box : { do: kind, of, box, thing: text(raw.thing) || as, as }; }
+  // Somebody looks at a mask before it is used, so a number that belongs to another picture may be let pass: places in the list of states have none.
+  const near: FindView = (on, one, from) => find(on, one, from, true);
+  if (kind === 'cutout') { const box = placedBox(raw, of, near); return typeof box === 'string' ? box : { do: kind, of, box, thing: text(raw.thing) || as, as }; }
   if (kind === 'mask') {
-    const outlines = outlinesIn(raw, of, find), plus = names(raw.plus);
+    const outlines = outlinesIn(raw, of, near), plus = names(raw.plus);
     if (typeof outlines === 'string') return outlines;
     return outlines.length || plus.length ? { do: kind, of, thing: text(raw.thing) || as, as, outlines, plus, minus: names(raw.minus) } : '"mask" needs "outline", a list of at least three points [x, y], or "plus", names of masks.';
   }
@@ -101,7 +105,7 @@ export function readReply(answer: string, find: FindView): Crossed<Reply> {
   const programs = [...answer.matchAll(/```(?:js|javascript)[^\S\n]*\n([\s\S]*?)```/gu)].map(([, body]) => body!.trim()), raw = unwrapped(jsonIn(answer.replace(/```(?:js|javascript)[^\S\n]*\n[\s\S]*?(?:```|$)/gu, ''))), back = (say: string): Crossed<never> => refused('model to step', say);
   if (!isRecord(raw)) return back('Answer with one JSON object, as the page says.');
   /** A picture that a step before this one will make lies as the one it is made of. */
-  const from0 = new Map<string, string>(), said = /\d+/u.exec(text(raw.from) || String(typeof raw.from === 'number' ? raw.from : ''))?.[0], from = said === undefined ? null : Number(said), findNow: FindView = (on, of) => find(on, from0.get(of) ?? of, from);
+  const from0 = new Map<string, string>(), said = /\d+/u.exec(text(raw.from) || String(typeof raw.from === 'number' ? raw.from : ''))?.[0], from = said === undefined ? null : Number(said), findNow: FindView = (on, of, _, isLoose) => find(on, from0.get(of) ?? of, from, isLoose);
   const lines = Array.isArray(raw.doneWhen) ? raw.doneWhen.flatMap((one: unknown): GoalLine[] => {
     const words = isRecord(one) ? text(one.words) : text(one), kind = isRecord(one) ? KINDS.find((known) => known === text(one.kind)) : undefined;
     return words ? [{ kind: kind ?? 'look', words }] : [];
@@ -110,7 +114,7 @@ export function readReply(answer: string, find: FindView): Crossed<Reply> {
   if (!isRecord(last)) return back('"several" needs "steps", a list of steps.');
   const show = (Array.isArray(raw.show) ? raw.show as unknown[] : []);
   // It only wants to see something closer: that is an answer, too.
-  const isLook = parts.length === 1 && !text(last.do) && show.length > 0;
+  const isLook = parts.length === 1 && (text(last.do) === 'look' || (!text(last.do) && show.length > 0));
   const kind = text(last.do), isEnd = kind === 'finish' || kind === 'ask' || kind === 'stop';
   for (const one of isEnd ? parts.slice(0, -1) : isLook ? [] : parts) {
     const step = stepFrom(one, findNow, programs);
@@ -148,11 +152,13 @@ function complaintIn(raw: unknown): Seen | null | undefined {
   return see ? { see, at: seenAt(raw) } : own !== undefined || !Object.values(raw).some((one) => typeof one === 'string' && complaint(one)) ? null : undefined;
 }
 /** Of each changed place: whether it was wanted. Null when not all were answered. */
-export function readChanges(answer: string, asked: number): { readonly see: string; readonly isWanted: boolean }[] | null {
+/** `but`: places in the pair, in its pixels, that should have stayed though the change around them is wanted. */
+export interface ChangeLook { readonly see: string; readonly isWanted: boolean; readonly but: readonly { readonly what: string; readonly box: Box }[] }
+export function readChanges(answer: string, asked: number): ChangeLook[] | null {
   const raw = jsonIn(answer);
   if (!isRecord(raw) || !Array.isArray(raw.places) || raw.places.length < asked) return null;
-  const all = (raw.places as unknown[]).slice(0, asked).map((one) => (isRecord(one) && isYes(one.wanted) !== null ? { see: text(one.see).slice(0, 160), isWanted: isYes(one.wanted)! } : null));
-  return all.includes(null) ? null : all as { see: string; isWanted: boolean }[];
+  const all = (raw.places as unknown[]).slice(0, asked).map((one) => (isRecord(one) && isYes(one.wanted) !== null ? { see: text(one.see).slice(0, 160), isWanted: isYes(one.wanted)!, but: (Array.isArray(one.but) ? one.but as unknown[] : []).flatMap((part) => { const box = boxFrom(isRecord(part) ? part.box : part); return box ? [{ what: isRecord(part) ? text(part.what ?? part.thing).slice(0, 60) : '', box }] : []; }).slice(0, 6) } : null));
+  return all.includes(null) ? null : all as ChangeLook[];
 }
 /** The faults of a hunt; an empty list when it found none, null when it did not answer that. */
 export function readHunt(answer: string): Seen[] | null {

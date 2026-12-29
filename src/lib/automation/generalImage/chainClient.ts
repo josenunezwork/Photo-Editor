@@ -16,12 +16,14 @@ const MOST_UNKNOWN = 3;
 const NOT_RUNNING = 'The engine is not running, so no model can be asked. Start it and try again.';
 
 /** The name of a picture question, here and in the engine's journal (`keyOf` in chainPaint.ts, byte for byte). Without `keep`: the model never sees that. */
-export function paintKey({ attempt, hole, part, shape, words }: PaintAsk): Promise<string> {
-  const head = new TextEncoder().encode(JSON.stringify(['chain-paint-1', part.width, part.height, words, shape, attempt]));
-  const all = new Uint8Array(head.length + part.data.length + hole.length);
+export function paintKey({ attempt, hole, others = [], part, shape, whole, words }: PaintAsk): Promise<string> {
+  const head = new TextEncoder().encode(JSON.stringify(['chain-paint-1', part.width, part.height, words, shape, attempt, ...(whole ? ['whole', others.map(({ height, width }) => [width, height])] : [])]));
+  const all = new Uint8Array(others.reduce((sum, { data }) => sum + data.length, head.length + part.data.length + hole.length));
   all.set(head);
   all.set(part.data, head.length);
   all.set(hole.map((is) => (is ? 1 : 0)), head.length + part.data.length);
+  let at = head.length + part.data.length + hole.length;
+  for (const { data } of others) { all.set(data, at); at += data.length; }
   return sha256Bytes(all);
 }
 /** One bit per pixel, the lowest first. */
@@ -99,8 +101,8 @@ async function painted(got: Readonly<Record<string, unknown>>, { part }: PaintAs
 export const enginePaint: NonNullable<ChainPorts['paint']> = async (ask, signal) => {
   signal.throwIfAborted();
   const request = await gateway(), [{ encodeRgba8PngFastBytes }, { bytesToBase64 }] = await Promise.all([import('@/lib/export/pngWriter'), import('./pixels')]);
-  const { attempt, hole, keep, part, shape, words } = ask, key = await paintKey(ask);
-  const body = { part: bytesToBase64(encodeRgba8PngFastBytes({ width: part.width, height: part.height, data: viewOf(part) })), hole: bytesToBase64(packedHole(hole)), ...(keep ? { keep: bytesToBase64(packedHole(keep)) } : {}), words, shape, attempt };
+  const { attempt, hole, keep, others = [], part, shape, whole, words } = ask, key = await paintKey(ask), png = (one: PaintAsk['part']): string => bytesToBase64(encodeRgba8PngFastBytes({ width: one.width, height: one.height, data: viewOf(one) }));
+  const body = { part: png(part), ...(whole ? { whole, others: others.map(png) } : {}), hole: bytesToBase64(packedHole(hole)), ...(keep ? { keep: bytesToBase64(packedHole(keep)) } : {}), words, shape, attempt };
   signal.throwIfAborted();
   let isIn = true, heard = Date.now(), unknown = 0;
   try { await request('chain/paint', body, signal, SEND_MS); } catch (error) {

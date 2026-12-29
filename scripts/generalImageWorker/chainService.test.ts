@@ -150,6 +150,18 @@ it('lays the same paid reply over anew when something else is to stay', async ()
   expect(post).toHaveBeenCalledTimes(1);
 }, 30_000);
 
+it('sends a whole photo with the others beside it, books it as that, and refuses too many of them', async () => {
+  const lamp = { ...scene(false), width: W, height: H }, all = { ...asked, hole: new Uint8Array(W * H).fill(1), whole: true, others: [lamp] }, body = { hole: Buffer.from(packedHole(all.hole)).toString('base64'), whole: true };
+  const { google, post } = door(() => Promise.resolve(reply())), key = await paintKey(all);
+  await start({ google });
+  await call('paint', paintBody({ ...body, others: [png(lamp)] }));
+  expect((await finished(key)).status).toBe(200);
+  const sent = JSON.parse(String((post.mock.calls[0] as unknown as [string, { body: string }])[1].body)) as { input: { type: string }[] };
+  expect(sent.input.map(({ type }) => type)).toEqual(['image', 'image', 'text']);
+  for (const wrong of [{ ...body, others: Array.from({ length: 5 }, () => png(lamp)) }, { others: [png(lamp)] }, { ...body, others: ['AAAA'] }]) expect((await said(call('paint', paintBody(wrong)))).status).toBe(400);
+  expect(post).toHaveBeenCalledTimes(1);
+}, 30_000);
+
 it('counts a question whose reply was lost as paid, and never sends it again', async () => {
   const { google, post } = door(() => Promise.reject(new Error(`reset ${secret}`))), key = await paintKey(asked);
   await start({ google });

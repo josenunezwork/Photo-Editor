@@ -61,8 +61,21 @@ it('tells the places apart, small ones with their neighbor, and reads no answer 
   expect([readChanges(JSON.stringify(said(true)), 2), readChanges('{"places": [{"see": "x", "wanted": "maybe"}]}', 1)]).toEqual([null, null]);
 });
 
-it('takes the largest part that has one of the shapes, and makes small what was made large', () => {
+it('takes all of a photo in the nearest shape, and makes small what was made large', () => {
   expect(wholePart({ width: 1600, height: 1066 })).toMatchObject({ shape: '3:2', by: 1 });
-  expect(wholePart({ width: 4000, height: 3000 })).toEqual({ shape: '4:3', by: 0.512, box: { left: 0, top: 0, right: 4000, bottom: 3000 } });
+  expect(wholePart({ width: 4000, height: 3000 })).toEqual({ shape: '4:3', by: 0.512, size: { width: 2048, height: 1536 } });
+  // A banner is squeezed a little, so that its sides are in it; a ribbon is refused.
+  expect([wholePart({ width: 1200, height: 450 }), wholePart({ width: 4000, height: 400 })]).toEqual([{ shape: '21:9', by: 1, size: { width: 1200, height: 514 } }, null]);
   expect(Math.max(...apart(scaled(enlarged(photo(), { width: 600, height: 400 }), 300), photo()))).toBeLessThan(60);
+});
+
+it('gives back what should have stayed inside of a place that is wanted', async () => {
+  // Spoon and mug go as one place; the mug is named as what stays.
+  const wide = ({ part }: PaintAsk): Painted => { const patch = blank(part.width, part.height), by = part.width / W; for (let p = 0; p < part.width * part.height; p += 1) { const x = p % part.width / by, y = Math.floor(p / part.width) / by; if (x >= 50 && x < 250 && y >= 50 && y < 140) patch.data.set([10, 200, 10, 255], p * 4); } return { ...answer({ part } as PaintAsk), patch }; };
+  const cutout = (part: Pixels): Promise<Uint8Array> => Promise.resolve(new Uint8Array(part.width * part.height).map((_, p) => (part.data[p * 4 + 1] === 90 ? 255 : 0)));
+  const read = readChanges(JSON.stringify({ places: [{ see: 'spoon', wanted: true, but: [{ what: 'the mug', box: [1, 2, 30, 40] }, [5, 5, 9, 9]] }] }), 1)!;
+  expect(read[0]!.but.map(({ what }) => what)).toEqual(['the mug', '']);
+  // The pair is 300x190 of the photo, shown 420 wide.
+  const { end } = await run([DRAW, FINISH], [{ places: [{ see: 'the spoon is gone', wanted: true, but: [{ what: 'the mug', box: [262, 100, 330, 185] }] }] }], { paint: (ask) => Promise.resolve(wide(ask)), cutout }), now = flat(end.picture!), at = (x: number, y: number): number[] => [...now.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3)];
+  expect([at(220, 100), at(75, 75), at(180, 60)]).toEqual([[30, 90, 60], [10, 200, 10], [10, 200, 10]]);
 });

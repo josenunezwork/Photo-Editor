@@ -15,14 +15,14 @@ import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { blendZoneEdgeMembrane } from './composePaidCarrierResult';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
-import { changesOf, fadeOf, reachOf } from './chainReach';
+import { changesOf, easedOf, fadeOf, reachOf } from './chainReach';
 import { createGeminiFrameMapping, GEMINI_FRAME_LIMITS, GEMINI_REGISTRATION_LIMITS, geminiPasteWeights, mapGeminiFullFrame, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiCarrierRegistrationResult } from './geminiFrameMapping';
 import { decodeGeminiJpeg, readGeminiJpegGeometry } from './geminiJpegDecode';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 import { isBlankReply } from './paidCarrierFrameCheck';
 
 /** Sends one picture question and gives back the reply as it came. An error with `notSent: true` says for sure that nothing left. */
-export type SendPicture = (ask: { readonly png: Uint8Array; readonly width: number; readonly height: number; readonly words: string; readonly shape: string; readonly key: string; /** Other photos it must see, as PNG. */ readonly others: readonly Uint8Array[] }, signal: AbortSignal) => Promise<{ readonly raw: Uint8Array; readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null; readonly usd: number }>;
+export type SendPicture = (ask: { readonly png: Uint8Array; readonly width: number; readonly height: number; readonly words: string; readonly shape: string; readonly key: string; /** Other photos it must see, as PNG. */ readonly others: readonly Uint8Array[]; /** All of a photo, and not a place in it. */ readonly whole: boolean }, signal: AbortSignal) => Promise<{ readonly raw: Uint8Array; readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null; readonly usd: number }>;
 
 const MOST_EDGE = 2048;
 /** Width to height of the reply against the part: past this the model drew another picture. */
@@ -123,7 +123,7 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
   wanted();
   let reply: Reply;
   // Never the signal of who asks: what has left is paid, so its reply is waited for and kept.
-  try { reply = await send({ png, width, height, words, shape: ask.shape, key, others: (ask.others ?? []).map((one) => encodeRgba8PngFastBytes({ width: one.width, height: one.height, data: bytesOf(one) })) }, new AbortController().signal); } catch (error) {
+  try { reply = await send({ png, width, height, words, shape: ask.shape, key, whole: ask.whole === true, others: (ask.others ?? []).map((one) => encodeRgba8PngFastBytes({ width: one.width, height: one.height, data: bytesOf(one) })) }, new AbortController().signal); } catch (error) {
     const say = error instanceof Error ? error.message : String(error);
     if (!isRecord(error) || error.notSent !== true) throw new NoAnswer(`The picture question may have reached the model, but no reply came: ${say} It counts as paid; only a new attempt is sent.`, { cause: error });
     await rm(join(folder, `${key}.json`), { force: true });
@@ -240,7 +240,7 @@ async function laidOver({ hole: given, keep, part, whole: isWhole }: PaintAsk, i
   const isMatched = code === DRIFT_SKIP_CODE.applied || code === DRIFT_SKIP_CODE.localShift || code === DRIFT_SKIP_CODE.noGain && off <= GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE;
   const colors = isMatched || isWhole ? tone.pixels : blendZoneEdgeMembrane(source, tone.pixels, hole, width, height, Math.max(12, Math.round(Math.max(width, height) / 32))).pixels;
   const soft = geminiPasteWeights(mask, width, height, Math.max(2, Math.min(6, Math.round(Math.max(width, height) / 256)))), data = new Uint8ClampedArray(source.length);
-  if (isWhole) fadeOf(colors, reference, hole, width, height).forEach((weight, p) => { if (weight > soft[p]! && !keep?.[p]) soft[p] = weight; });
+  if (isWhole) for (const beside of [fadeOf, easedOf]) beside(colors, reference, hole, width, height).forEach((weight, p) => { if (weight > soft[p]! && !keep?.[p]) soft[p] = weight; });
   soft.forEach((weight, p) => { if (weight > 0) { data.set(colors.subarray(p * 4, p * 4 + 3), p * 4); data[p * 4 + 3] = Math.round(weight * 255); } });
   return { patch: { width, height, data }, placed: isPlaced ? 'known' : 'unknown', shift: isPlaced ? shift : 0 };
 }

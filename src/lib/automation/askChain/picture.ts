@@ -61,7 +61,11 @@ export function pieceOf(from: Pixels, cover: Uint8Array, of: Omit<Piece, 'pixels
 
 /** As a model sees it: made smaller by the mean of what each pixel covers, or larger, at most `most` times. */
 export function scaled(from: Pixels, edge: number, most = 1): Pixels {
-  const by = Math.min(most, edge / Math.max(from.width, from.height)), out = blank(Math.max(1, Math.round(from.width * by)), Math.max(1, Math.round(from.height * by)));
+  const by = Math.min(most, edge / Math.max(from.width, from.height));
+  return meanOf(from, { width: Math.max(1, Math.round(from.width * by)), height: Math.max(1, Math.round(from.height * by)) });
+}
+function meanOf(from: Pixels, to: Size): Pixels {
+  const out = blank(to.width, to.height);
   const kx = from.width / out.width, ky = from.height / out.height;
   for (let y = 0; y < out.height; y += 1) for (let x = 0; x < out.width; x += 1) {
     const x0 = Math.floor(x * kx), x1 = Math.max(x0 + 1, Math.min(from.width, Math.floor((x + 1) * kx))), y0 = Math.floor(y * ky), y1 = Math.max(y0 + 1, Math.min(from.height, Math.floor((y + 1) * ky)));
@@ -99,3 +103,5 @@ export function enlarged(from: Pixels, { height, width }: Size): Pixels {
   }
   return out;
 }
+/** In just this size, whatever its shape was. */
+export const sized = (from: Pixels, to: Size): Pixels => (from.width === to.width && from.height === to.height ? from : to.width * 1.5 < from.width || to.height * 1.5 < from.height ? meanOf(from, to) : enlarged(from, to));

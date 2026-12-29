@@ -5,7 +5,9 @@ import type { ProgramBoxPort } from '@/lib/automation/generalImage/capability/pr
 import { CHAIN_LIMITS, runChain, type ChainEnd } from './conductor';
 import { layersOf } from './layers';
 import { blank, flat } from './picture';
+import { sizeSaid } from './measured';
 import { PRELUDE } from './programKit';
+import { trimmed } from './trim';
 import { lifted, programPort, unmixed } from './programPort';
 import { readReply } from './reply';
 import { steerPage } from './words';
@@ -106,7 +108,7 @@ it('lets a name be used again for the newer thing, never for what was given, and
   expect([twice.end.did, twice.saved.length, twice.end.picture!.stack[1]!.name, twice.saved[1]!.pictures.get('made')!.stack[1]!.name]).toEqual(['done', 3, 'B', 'A']);
   const given = await run([on('photo', 'photo')], []);
   expect(news(given, 1)).toContain('“photo” was given');
-  const other = await run([on('', 'large'), { ...CUT, on: 1 }], [() => made(300, 200, [layer('Ground', even(300, 200, [240, 240, 240])), layer('A', even(20, 20, [1, 1, 1]), 30, 30)])]);
+  const other = await run([on('', 'large'), { do: 'fill', of: 'photo', outline: [[5, 5], [15, 5], [15, 15]], on: 1, as: 'x' }], [() => made(300, 200, [layer('Ground', even(300, 200, [240, 240, 240])), layer('A', even(20, 20, [1, 1, 1]), 30, 30)])]);
   expect([news(other, 2).includes('Picture 1 shows large, not photo'), news(other, 2).includes('Picture 2: photo, whole')]).toEqual([true, true]);
 });
 
@@ -116,3 +118,34 @@ it('has everything at hand that was made on another way, and knows a thing by th
 });
 
 it('has a kit that is a program itself', () => { expect(() => new Function(`return async () => {${PRELUDE}{}}`)).not.toThrow(); });
+
+it('lets a program lay what is to stay over itself, and nothing else', async () => {
+  const thing = (color: readonly number[]): ProgramLayer => layer('Thing', even(30, 30, color), 60, 40), keep = { do: 'fill', of: 'photo', outline: [[5, 5], [15, 5], [15, 15]], keep: ['thing'], as: 'filled' }, even0 = { fill: (from: Pixels, roles: Uint8Array) => Promise.resolve({ ...from, data: from.data.map((value, at) => (at % 4 < 3 && roles[at >> 2] === 1 ? value - 40 : value)) }) };
+  const go = (color: readonly number[]): Promise<Run> => run([CUT, keep, on('filled'), FINISH], [({ pictures }) => made(W, H, [layer('Photo', pictures.get('filled')!()), thing(color)], ['filled'])], even0);
+  const [same, other] = await Promise.all([go([30, 30, 40]), go([200, 30, 40])]);
+  expect([same.end.refusals, other.end.refusals['program to state']]).toEqual([{}, 1]);
+});
+
+it('takes a program that lays nothing over the picture for a look, and shows places without any step', async () => {
+  const { end, asked } = await run([CUT, on('photo', 'check'), { do: 'look', show: [{ picture: 'photo', box: [40, 20, 110, 90] }] }, on('photo').replace('const a', 'const c'), FINISH], [({ pictures }) => made(W, H, [layer('Check', pictures.get('photo')!())]), ({ pictures }) => made(W, H, [layer('Photo', pictures.get('photo')!()), layer('Dot', even(8, 8, [255, 0, 0]), 5, 5)])]);
+  expect([end.refusals, news({ asked } as Run, 2).includes('laid nothing over it'), asked.filter((one) => one.for === 'steer')[3]!.pictures.length]).toEqual([{}, true, 2]);
+});
+
+it('lays a shadow where its thing stands, whatever place it was given', () => {
+  const saved: unknown[] = [], program = `${PRELUDE}{ const bag = {...blank__(20, 40, 100, 50)}; bag.data.fill(255); const s = shadow(bag); done({width: 300, height: 200, layers: [{...s, left: 0, top: 0}, {...bag, left: 200, top: 100}]}); return [s.left, s.top]; }`;
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the kit is a program of ours, run here as the box runs it
+  const go = new Function('readText', 'savePicture', 'saveFile', 'answer', `return (async () => {${program}})()`) as (...given: unknown[]) => Promise<[number, number]>;
+  return go(() => Promise.resolve('{}'), () => undefined, (text: string) => { saved.push(JSON.parse(text)); }, () => undefined).then(([left, top]) => { expect((saved[0] as { layers: unknown[] }).layers[0]).toMatchObject({ left: left + 100, top: top + 50 }); });
+});
+
+it('measures a size and asks nobody for it', () => {
+  const lines = [{ kind: 'size' as const, words: 'The banner is 2400 by 900 pixels' }, { kind: 'there' as const, words: 'The bag stands there' }];
+  expect(sizeSaid(lines, { width: 2400, height: 900 })).toEqual({ lines: [lines[1]], wrong: [] });
+  expect(sizeSaid(lines, { width: 1200, height: 900 }).wrong[0]).toContain('is 1200x900');
+  expect(sizeSaid([lines[0]!], { width: 2400, height: 900 }).lines).toHaveLength(1);
+});
+
+it('takes the ground out of an outline drawn by hand, and leaves a thing alone that looks like its ground', () => {
+  const cover = new Uint8Array(W * H).map((_, p) => (p % W >= 57 && p % W < 93 && p >= 37 * W && p < 73 * W ? 255 : 0)), out = trimmed(photo(), cover)!;
+  expect([out.every((value, p) => (value > 0) === inThing(p % W, Math.floor(p / W))), trimmed(even(W, H, [200, 180, 150]), cover)]).toEqual([true, null]);
+});

@@ -35,9 +35,13 @@ export function partFor(hole: Box, { height, width }: Size): { readonly box: Box
   return null;
 }
 
-/** The largest part of all of it in one of the shapes, in the middle; `by`: how much smaller it is sent when it is larger than what the model draws. */
-export function wholePart({ height, width }: Size): { readonly box: Box; readonly shape: PartShape; readonly by: number } {
-  const [first] = PART_SHAPES.map((shape) => { const ratio = ratioOf(shape), wide = Math.min(width, Math.round(height * ratio)), high = Math.min(height, Math.round(wide / ratio)), left = Math.floor((width - wide) / 2), top = Math.floor((height - high) / 2); return { shape, box: { left, top, right: left + wide, bottom: top + high }, area: wide * high }; }).sort((one, other) => other.area - one.area);
-  const { box, shape } = first!;
-  return { box, shape, by: Math.min(1, MOST_PART / Math.max(box.right - box.left, box.bottom - box.top)) };
+/** Past this, squeezing a photo into a shape changes how things look too much. */
+const MOST_SQUEEZED = 1.4;
+/** All of a photo in the shape nearest to its own, a little squeezed where none is just like it, so that nothing of it is left out; `by`: how sharp it still is when it is larger than what the model draws. Null when it is far too long for any shape. */
+export function wholePart({ height, width }: Size): { readonly size: Size; readonly shape: PartShape; readonly by: number } | null {
+  const off = (shape: PartShape): number => Math.abs(Math.log(ratioOf(shape) * height / width)), [shape] = [...PART_SHAPES].sort((one, other) => off(one) - off(other)) as [PartShape], ratio = ratioOf(shape);
+  if (off(shape) > Math.log(MOST_SQUEEZED)) return null;
+  const wide = Math.max(width, height * ratio), high = Math.max(height, width / ratio), by = Math.min(1, MOST_PART / Math.max(wide, high)), size = { width: Math.round(wide * by), height: Math.round(high * by) };
+  // A pixel or two is no reason to draw all of it again.
+  return by === 1 && size.width - width <= 2 && size.height - height <= 2 ? { size: { width, height }, shape, by } : { size, shape, by };
 }

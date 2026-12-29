@@ -25,7 +25,8 @@ export function belowPatches(picture: Picture, hole: Uint8Array): Below {
   while (isMore) {
     isMore = false;
     stack = stack.map((piece): Piece => {
-      if (piece.origin !== 'filled' && piece.origin !== 'painted') return piece;
+      // What a program laid is a thing and no patch, even when an image model once drew it.
+      if ((piece.origin !== 'filled' && piece.origin !== 'painted') || !piece.gone) return piece;
       const { left, pixels, top } = piece, cover = new Uint8Array(width * height);
       for (let y = Math.max(0, -top); y < Math.min(pixels.height, height - top); y += 1) for (let x = Math.max(0, -left); x < Math.min(pixels.width, width - left); x += 1) cover[(y + top) * width + x + left] = pixels.data[(y * pixels.width + x) * 4 + 3]! ? 255 : 0;
       const { at, count } = patches(cover, width), size = new Uint32Array(count + 1), over = new Uint32Array(count + 1);
@@ -41,4 +42,21 @@ export function belowPatches(picture: Picture, hole: Uint8Array): Below {
     });
   }
   return { picture: { ...picture, stack: stack.filter((piece) => piece.origin === 'photo' || piece.pixels.data.some((value, at) => (at & 3) === 3 && value > 0)) }, hole: all, gone };
+}
+
+const MOST_GOING = 0.7;
+/** The things and the lettering a program laid over the picture, each as marks in its size: they lie exactly there, and stay. Without shadows and grounds, and without those of which most lies in `hole`. */
+export function laidOver({ height, stack, width }: Picture, hole?: Uint8Array): Uint8Array[] {
+  return stack.flatMap(({ gone, left, name, pixels, source, top }) => {
+    if (gone || source || /shadow/iu.test(name) || (pixels.width >= width && pixels.height >= height)) return [];
+    const cover = new Uint8Array(width * height);
+    let all = 0, going = 0;
+    for (let y = Math.max(0, -top); y < Math.min(pixels.height, height - top); y += 1) for (let x = Math.max(0, -left); x < Math.min(pixels.width, width - left); x += 1) {
+      if (pixels.data[(y * pixels.width + x) * 4 + 3]! < 40) continue;
+      const p = (y + top) * width + x + left;
+      cover[p] = 1; all += 1;
+      if (hole?.[p]) going += 1;
+    }
+    return all && going <= all * MOST_GOING ? [cover] : [];
+  });
 }

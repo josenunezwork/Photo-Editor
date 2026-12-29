@@ -1,13 +1,13 @@
 /** What a program in a job in steps finds beside the box's own kit: things cut out before, and what one does with them. */
 
 /** For the page of whoever steers. */
-export const PROGRAM_PAGE = `- {"do": "program", "of": picture, "as": "…"} and after the JSON object the program in a \`\`\`js block: for everything that is arranging, measuring, turning, coloring or lettering. It cannot invent what is not there. "of": the picture it goes on from; leave it out when it makes a new one. The body of an async function; these are there, places in REAL pixels, not in those of the pictures you see (real sizes stand in the list of states; what you take with \`thing\` has its real place already):
+export const PROGRAM_PAGE = `- {"do": "program", "of": picture, "as": "…"} and after the JSON object the program in a \`\`\`js block: for everything that is arranging, measuring, turning, coloring to a value you know (#rrggbb) or lettering. It cannot invent what is not there. "of": the picture it goes on from; leave it out when it makes a new one. The body of an async function; these are there, places in REAL pixels, not in those of the pictures you see (real sizes stand in the list of states; what you take with \`thing\` has its real place already):
   \`await photo('table')\` a picture of the state · \`await thing('jar')\` what lies under a mask, cut out clean, at its place in its picture · \`await readText('prices.csv')\`
-  A picture is {width, height, left, top, data}. \`fill(width, height, '#rrggbb')\` an even ground · \`words('Text', {size, color, bold})\` lettering, size in pixels · \`resize(p, {width} or {height})\` · \`cut(p, {left, top, right, bottom})\` · \`tilt(p, degrees)\` clockwise, about its middle · \`recolor(p, '#rrggbb')\` another color, light and shade stay; to lay it over the very picture it was cut from, \`await recolored('table', 'jar', '#rrggbb')\`, which leaves no old color at the edge · \`change(p, (r, g, b, a, x, y) => [r, g, b, a])\` · \`measure(p).color\` its average color (to give one thing the color of another, cut out both and measure the other: \`measure(await thing('green mug')).color\`)
+  A picture is {width, height, left, top, data}. \`fill(width, height, '#rrggbb')\` an even ground · \`words('Text', {size, color, bold})\` lettering, size in pixels · \`resize(p, {width} or {height})\` · \`cut(p, {left, top, right, bottom})\` · \`tilt(p, degrees)\` clockwise, about its middle · \`recolor(p, '#rrggbb')\` another color, light and shade stay; to lay it over the very picture it was cut from, \`await recolored('table', 'jar', '#rrggbb')\`, which leaves no old color at the edge · \`colorOf(p)\` the color one would call a thing by, as '#rrggbb'; a mean of all pixels is always too gray · \`change(p, (r, g, b, a, x, y) => [r, g, b, a])\` · \`measure(p).color\` its average color (to give one thing the color of another, cut out both and measure the other: \`measure(await thing('green mug')).color\`)
   \`stand(p, {height or width, centerX, foot})\` as large as you say, its lowest point at y = foot; refuses to enlarge more than 1.3 times · \`shadow(p, {strength: 0.5, toRight: 0.3})\` a soft shadow on the ground for a thing that stands there, to be laid below it
   \`done({width, height, layers: [ … ]})\` once, at the end: the layers from the bottom up, each \`{...picture, name: 'Jar'}\` with its left and top. Each thing, each shadow, each line of text is a layer of its own. When it goes on from "of", the first layer is \`await photo(…)\` unchanged.
   \`console.log(…)\` without \`done\`: you read what it printed. Reckon sizes and places from what the things measure, and leave air: nothing cut off, nothing touching that should not.
-  To make a picture wider: a larger frame, over an even ground in the color of the floor the photo at its place; then "paint" one empty side after the other ("the floor goes on").
+  To make a picture wider: a larger frame, over an even ground in the color of the floor the photo at its place; then "draw" with that frame: "the empty sides become the same floor, going on without a seam"; lay the things and the lettering on it afterwards. A program only for looking is not needed: "look" does that.
 `;
 
 /** Runs in the box in front of the program, with the kit's own names in scope. */
@@ -51,7 +51,7 @@ const shadow = (p, {strength = 0.5, toRight = 0.3} = {}) => {
     if (back < p.height * 0.05) near[y * w + x] = al;
   }
   blur__(wide, w, h, soft); blur__(near, w, h, Math.max(1, Math.round(soft / 3)));
-  const out = blank__(w, h, (p.left || 0) - ox, (p.top || 0) + f - up);
+  const out = {...blank__(w, h, (p.left || 0) - ox, (p.top || 0) + f - up), below__: p.data, by__: [-ox, f - up]};
   for (let i = 0; i < w * h; i += 1) out.data[i * 4 + 3] = Math.round(255 * Math.min(0.85, strength * wide[i] + strength * 0.9 * near[i]));
   return {...out, name: 'Shadow of ' + (p.name || 'it')};
 };
@@ -64,11 +64,21 @@ const recolor = (p, color) => {
   const [l, a, b] = mean.map((v) => v / Math.max(1, all));
   return {...change(p, (r, g, bl, al) => { const [x, y, z] = lab__(r, g, bl), light = x < l ? x * L / l : L + (x - l) * (1 - L) / (1 - l), full = Math.min(1.25, Math.max(0.25, x > l ? 1 - (x - l) / (1 - l) * 0.8 : light / L)); return [...rgb__(light, A * full + (y - a) * 0.25, B * full + (z - b) * 0.25), al]; }), left: p.left, top: p.top, name: p.name};
 };
+const colorOf = (p) => {
+  const all = [];
+  for (let i = 0; i < p.data.length; i += 16) if (p.data[i + 3] >= 250) all.push(lab__(p.data[i], p.data[i + 1], p.data[i + 2]));
+  if (!all.length) throw new Error('There is nothing in “' + (p.name || 'it') + '” to take a color from.');
+  all.sort((one, other) => one[0] - other[0]);
+  const some = all.slice(Math.floor(all.length * 0.3), Math.ceil(all.length * 0.92)), strong = some.map((one) => Math.hypot(one[1], one[2])).sort((one, other) => one - other)[Math.floor(some.length * 0.6)], own = some.filter((one) => Math.hypot(one[1], one[2]) >= strong), mean = [0, 1, 2].map((k) => own.reduce((sum, one) => sum + one[k], 0) / own.length);
+  return '#' + rgb__(some[Math.floor(some.length * 0.6)][0], mean[1], mean[2]).map((v) => Math.min(255, Math.max(0, Math.round(v))).toString(16).padStart(2, '0')).join('');
+};
 let isDone__ = false;
 const done = ({width, height, layers}) => {
   if (isDone__) throw new Error('done() comes once, at the end.');
   if (!(width > 0) || !(height > 0) || !Array.isArray(layers) || !layers.length) throw new Error('done() needs width, height and layers from the bottom up.');
   layers.forEach((one, n) => { if (!one || !one.data || one.data.length !== one.width * one.height * 4) throw new Error('Layer ' + (n + 1) + ' is no picture. Did you forget await?'); });
+  // A shadow lies where its thing lies, whatever place it was given.
+  layers = layers.map((one) => { const thing = one.below__ && layers.find((other) => other.data === one.below__); return thing ? {...one, left: (thing.left || 0) + one.by__[0], top: (thing.top || 0) + one.by__[1]} : one; });
   layers.forEach((one, n) => savePicture({width: one.width, height: one.height, left: 0, top: 0, data: one.data}, 'layer-' + n + '.png'));
   saveFile(JSON.stringify({width: Math.round(width), height: Math.round(height), layers: layers.map((one, n) => ({name: String(one.name || 'Layer ' + (n + 1)), left: Math.round(one.left || 0), top: Math.round(one.top || 0)}))}), 'layers.json');
   isDone__ = true;

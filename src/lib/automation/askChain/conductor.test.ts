@@ -103,7 +103,7 @@ it('keeps the last good state when it is stopped in the middle, and takes nothin
 
 it('ends at the second same refusal in a row, and in any case after its answers', async () => {
   const same = await run(Array.from({ length: 40 }, () => ({ ...CUT, of: 'nowhere' }))), turns = await run(Array.from({ length: 40 }, (_, n) => ({ ...CUT, of: n % 2 ? 'nowhere' : 'elsewhere' })));
-  expect([same.end.did, same.asked.length, turns.end.did, turns.asked.length]).toEqual(['limit', 2, 'limit', 14]);
+  expect([same.end.did, same.asked.length, turns.end.did, turns.asked.length]).toEqual(['limit', 2, 'limit', CHAIN_LIMITS.answers]);
 });
 
 it('makes a box larger by itself when the thing runs out of it, and takes the photo’s edge for an end', async () => {
@@ -131,8 +131,8 @@ it('takes a row of steps with its end in one answer, and “None” for no compl
 });
 
 it('looks at what was made last when the answers run out, and never offers the photo as it was', async () => {
-  const last = await run([...Array.from({ length: 12 }, (_, n) => ({ ...CUT, of: n % 2 ? 'nowhere' : 'elsewhere' })), CUT, FILL]);
-  expect([last.end.did, last.asked.length]).toEqual(['done', 17]);
+  const last = await run([...Array.from({ length: CHAIN_LIMITS.answers - 2 }, (_, n) => ({ ...CUT, of: n % 2 ? 'nowhere' : 'elsewhere' })), CUT, FILL]);
+  expect([last.end.did, last.asked.length]).toEqual(['done', CHAIN_LIMITS.answers + 3]);
   const none = await run([{ ...FINISH, from: 's0', doneWhen: CUT.doneWhen, picture: 'photo' }, { do: 'stop', say: 'No.' }]);
   expect([none.end.did, none.end.picture]).toEqual(['stop', null]);
 });
@@ -205,12 +205,12 @@ it('fills bits by their outline without a mask or a look', async () => {
 const painted = (more: Partial<Painted> = {}) => (one: PaintAsk): Promise<Painted> => Promise.resolve({ patch: { ...one.part, data: one.part.data.map((_, at) => (one.hole[at >> 2] ? [200, 180, 150, 255][at & 3]! : 0)) }, placed: 'known', shift: 1.5, usd: 0.06, isNew: true, ...more });
 const PAINT = { do: 'paint', of: 'photo', masks: ['thing'], words: 'Remove the thing.', as: 'without' };
 
-it('paints what a fill cannot: a part goes out, the piece says who made it, the price is counted, and three are all', async () => {
+it('paints what a fill cannot: a part goes out, the piece says who made it, the price is counted, and five are all', async () => {
   const asks: PaintAsk[] = [], paint = (one: PaintAsk): Promise<Painted> => { asks.push(one); return painted()(one); };
   const done = await run([CUT, PAINT, FINISH], { ports: { paint } }), last = done.end.picture!.stack.at(-1)!;
   expect([done.end.did, last.origin, last.name, done.end.usd > 0.06, asks.length, asks[0]!.hole.length === asks[0]!.part.width * asks[0]!.part.height]).toEqual(['done', 'painted', 'Without the thing', true, 1, true]);
-  const outline = (n: number): unknown => ({ do: 'paint', of: 'photo', outline: [[60 + n, 40], [90, 40], [90, 70], [60, 70]], words: 'Remove it.', as: `try ${n.toString()}` }), many = await run([{ ...CUT }, outline(0), outline(3), outline(6), outline(9)], { ports: { paint: painted() } });
-  expect([many.end.refusals, many.saved.length]).toEqual([{ 'state to image model': 1 }, 5]);
+  const outline = (n: number): unknown => ({ do: 'paint', of: 'photo', outline: [[60 + n, 40], [90, 40], [90, 70], [60, 70]], words: 'Remove it.', as: `try ${n.toString()}` }), many = await run([{ ...CUT }, ...[0, 3, 6, 9, 12, 15].map(outline)], { ports: { paint: painted() } });
+  expect([many.end.refusals, many.saved.length]).toEqual([{ 'state to image model': 1 }, 7]);
 });
 
 const paintedWrong: readonly [string, (one: PaintAsk) => Promise<Painted>, string][] = [

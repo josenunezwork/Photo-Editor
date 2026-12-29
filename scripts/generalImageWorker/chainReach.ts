@@ -75,6 +75,17 @@ export function fadeOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, width
   return meant((p) => (hole[p] ? (fine[p]! < SMOOTH ? 1 : 0) : fade[p]!), width, height, by);
 }
 
+/** From here on a step in light is seen; so much another thing is no light any more; and over how much of the long edge a step is spread. */
+const STEP = 2, OTHER = 22, SPREAD = 28;
+/** Where the light around the hole is another one than before, the hole would end in a step, also on a ground with a grain and close to an edge that went. The new light is carried on past it and falls off slowly; where nothing changed around the hole, nothing is laid on. */
+export function easedOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, width: number, height: number): Float32Array {
+  const far = Math.max(12, Math.round(Math.max(width, height) / SPREAD)), by = Math.max(4, Math.round(far / 4)), steps = stepsTo((p) => hole[p] !== 0, width, height, far + 1), out = new Float32Array(hole.length), near = changeOf(now, was, width, height, 1), there = meant((p) => (hole[p] || near[p]! > OTHER ? 0 : 1), width, height, by);
+  const change = new Float32Array(hole.length);
+  for (let c = 0; c < 3; c += 1) meant((p) => (hole[p] || near[p]! > OTHER ? 0 : now[p * 4 + c]! - was[p * 4 + c]!), width, height, by).forEach((sum, p) => { if (there[p]!) change[p] = Math.max(change[p]!, Math.abs(sum / there[p]!)); });
+  for (let p = 0; p < out.length; p += 1) if (hole[p] ? there[p]! > 0 : steps[p]! <= far && near[p]! <= OTHER) out[p] = Math.min(1, Math.max(0, (change[p]! - STEP / 2) / STEP)) * (0.5 + 0.5 * Math.cos(Math.PI * steps[p]! / (far + 1)));
+  return meant((p) => out[p]!, width, height, 2);
+}
+
 /** The hole with what was changed on from it, never into `keep`. The hole as it was when the change has no end. */
 export function reachOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, keep: Uint8Array | undefined, width: number, height: number, isWhole = false): Reached {
   const by = Math.max(2, Math.round(Math.max(width, height) / 350)), all = Uint8Array.from(hole, (is) => (is ? 1 : 0)), asked = all.reduce((sum, is) => sum + is, 0), isKept = (p: number): boolean => keep?.[p] === 1;

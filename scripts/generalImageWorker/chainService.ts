@@ -9,7 +9,8 @@ import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PART_SHAPES } from '@/lib/automation/askChain/part';
-import { NoAnswer, type PaintAsk } from '@/lib/automation/askChain/types';
+import { NoAnswer, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
 import { paintKey, unpackedHole } from '@/lib/automation/generalImage/chainClient';
 import type { GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { isExactDataRecord } from '@/lib/automation/guards';
@@ -59,7 +60,7 @@ interface Job { /** What is to stay is no part of the key: the paid reply is the
 
 const MODELS: Readonly<Record<string, string>> = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' };
 const PAINTER = 'gemini-nano-banana-3';
-const MOST_PICTURES = 12, MOST_EDGE = 1000, MOST_PART_EDGE = 2048, LARGE_PART_EDGE = 1100, MOST_PAGE = 120_000, MOST_WORDS = 60_000, MOST_PAINT_WORDS = 8000, MOST_BODY = 24 * 1024 * 1024;
+const MOST_PICTURES = 12, MOST_EDGE = 1000, MOST_PART_EDGE = 2048, LARGE_PART_EDGE = 1100, MOST_PAGE = 120_000, MOST_WORDS = 60_000, MOST_PAINT_WORDS = 8000, MOST_BODY = 40 * 1024 * 1024;
 const ASK_MS = 240_000, REPLY_MS = 240_000, CHECK_MS = 30_000, MOST_ASKS = 4, MOST_PAINTS = 4, MOST_KEPT = 6, MOST_SAID = 4 * 1024 * 1024;
 /** After a refused sign-in or a used-up plan `can` says no for so long; a question that is answered ends it at once. */
 const TROUBLE_MS = 60_000;
@@ -143,20 +144,31 @@ function answerIn(out: Buffer): { readonly text: string; readonly usd: number } 
 
 // ── A question to the image model ──
 /** The question, or what is wrong with it. Its size is read before it is unpacked. */
-async function paintIn(value: unknown): Promise<PaintAsk | string> {
-  if (!isExactDataRecord(value)) return 'This is no picture question.';
-  const { attempt, hole: packed, keep: stays, part: png, shape, words } = value;
-  if (typeof png !== 'string' || typeof packed !== 'string' || !isText(words, MOST_PAINT_WORDS) || typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt < 0) return 'This is no picture question.';
-  if (typeof shape !== 'string' || !(PART_SHAPES as readonly string[]).includes(shape)) return 'The image model has no such shape.';
+/** Other photos that go with a whole one, and how large they may be: the model only has to see what is meant. */
+const MOST_BESIDE = GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS.maxCount, MOST_BESIDE_EDGE = 1000, /** What reading one more of them costs at most, in millionths of a dollar. */ BESIDE_MICROS = 3100;
+/** Its size is read before it is opened. */
+async function pictureFrom(png: string, most: number): Promise<Pixels | string> {
   const bytes = Buffer.from(png, 'base64');
   if (bytes.length < 33 || bytes.toString('latin1', 12, 16) !== 'IHDR') return 'The part cannot be read.';
   const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
-  if (width < 1 || height < 1 || Math.max(width, height) > MOST_PART_EDGE) return `A part of ${width.toString()}x${height.toString()} is too large: at most ${MOST_PART_EDGE.toString()} on the long edge.`;
+  if (width < 1 || height < 1 || Math.max(width, height) > most) return `A part of ${width.toString()}x${height.toString()} is too large: at most ${most.toString()} on the long edge.`;
+  try { return { width, height, data: new Uint8ClampedArray((await decodePngPixels(bytes)).data) }; } catch { return 'The part cannot be read.'; }
+}
+async function paintIn(value: unknown): Promise<PaintAsk | string> {
+  if (!isExactDataRecord(value)) return 'This is no picture question.';
+  const { attempt, hole: packed, keep: stays, others: beside = [], part: png, shape, whole = false, words } = value;
+  if (typeof png !== 'string' || typeof packed !== 'string' || !isText(words, MOST_PAINT_WORDS) || typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt < 0) return 'This is no picture question.';
+  if (typeof shape !== 'string' || !(PART_SHAPES as readonly string[]).includes(shape)) return 'The image model has no such shape.';
+  if (typeof whole !== 'boolean' || !Array.isArray(beside) || beside.length > (whole ? MOST_BESIDE : 0) || !beside.every((one) => typeof one === 'string')) return 'This is no picture question.';
+  const part = await pictureFrom(png, MOST_PART_EDGE), others: Pixels[] = [];
+  if (typeof part === 'string') return part;
+  for (const one of beside as string[]) { const read = await pictureFrom(one, MOST_BESIDE_EDGE); if (typeof read === 'string') return read; others.push(read); }
+  const { height, width } = part;
   const hole = unpackedHole(Buffer.from(packed, 'base64'), width * height);
   if (!hole?.some(Boolean)) return 'The hole is empty or of another size than the part.';
   const keep = typeof stays === 'string' ? unpackedHole(Buffer.from(stays, 'base64'), width * height) : null;
   if (stays !== undefined && !keep) return 'What is to stay is of another size than the part.';
-  try { return { part: { width, height, data: new Uint8ClampedArray((await decodePngPixels(bytes)).data) }, hole, ...(keep ? { keep } : {}), words, shape, attempt }; } catch { return 'The part cannot be read.'; }
+  return { part, hole, ...(keep ? { keep } : {}), ...(whole ? { whole, others } : {}), words, shape, attempt };
 }
 
 /** The last picture anywhere in the steps of a reply: one before it may be a thought. */
@@ -264,13 +276,13 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
   }
 
   /** Hold, disclose, post, settle, by the engine's own books. The reply goes to the painter first and is settled once that has it on disk. */
-  async function spend({ height, key, png, shape, width, words }: Parameters<SendPicture>[0], isKept: Promise<void>): Promise<Awaited<ReturnType<SendPicture>>> {
+  async function spend({ height, key, others, png, shape, whole, width, words }: Parameters<SendPicture>[0], isKept: Promise<void>): Promise<Awaited<ReturnType<SendPicture>>> {
     const missing = await noPaint(NEVER_STOPS);
     if (missing !== null || typeof google === 'string') throw unsent(missing ?? NO_ROOM);
-    const size: Size = Math.max(width, height) > LARGE_PART_EDGE ? '2K' : '1K', quote = geminiDirectPictureCostBound(PAINTER, width, height, Buffer.byteLength(words));
+    const size: Size = Math.max(width, height) > LARGE_PART_EDGE ? '2K' : '1K', bound = geminiDirectPictureCostBound(PAINTER, width, height, Buffer.byteLength(words)), quote = bound === null ? null : bound + others.length * BESIDE_MICROS;
     if (quote === null || quote > (means?.maxCostMicros ?? 0)) throw unsent('One picture could cost more than the engine may spend on one.');
     const body = JSON.stringify({
-      model: PAINTER, input: [{ type: 'image', mime_type: 'image/png', data: Buffer.from(png).toString('base64') }, { type: 'text', text: words }],
+      model: PAINTER, input: [...[png, ...others].map((one) => ({ type: 'image' as const, mime_type: 'image/png' as const, data: Buffer.from(one).toString('base64') })), { type: 'text', text: words }],
       store: false, tools: [], generation_config: { tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: shape, image_size: size },
     });
     // Its own account: what an earlier sending of the same question cost must not block this one.
@@ -284,7 +296,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
         const dispatch = async (late: AbortSignal): Promise<GeneralImageServiceResult> => {
           const isWritten = await ledger().recordImageEscalation({
             recipient: IMAGE_ESCALATION_RECIPIENTS.gemini, model: PAINTER, executionRevision: 'chain-paint-1', requestBytes: Buffer.byteLength(body), crop: { x: 0, y: 0, width, height }, quotedMicros: quote, reservationId,
-            consent: { intentEpoch: 0, editArea: 'engine-mask', originalReference: false, approvedReferences: 0 },
+            consent: { intentEpoch: 0, editArea: whole ? 'whole-photo' : 'engine-mask', originalReference: false, approvedReferences: others.length },
           }, late);
           if (!isWritten || late.aborted) throw new ImageServiceFailure('billing', 'notSent', 'The engine could not write down what it was about to send.');
           isPosted = true;
