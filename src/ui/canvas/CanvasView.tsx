@@ -4753,6 +4753,7 @@ export function CanvasView() {
     documentTabsRef,
     fileInputRef,
     filePickerModeRef,
+    displayAwayRef: contextRestorePendingRef,
     finishEditsToLeavePhoto,
     inlineTextEditRef,
     interactionRef,
