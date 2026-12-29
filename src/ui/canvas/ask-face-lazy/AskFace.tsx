@@ -105,7 +105,7 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
     {hasTable ? <AskFaceTable bottom={height} doubts={isDone ? open : []} left={left} onAnswer={(index, isFine) => { const one = open[index]; if (!one) return; setAnswered(all => new Set([...all, one.at])); if (!isFine && one.name !== undefined) setLeft(all => new Set([...all, one.name!])); }} sources={sources} tiles={live.tiles} />
       : phase === 'say' || isDone || phase === 'ended' ? null : <AskFaceLights documentId={about} named={phase === 'plans'} onLeave={phase === 'plans' && places.length > 1 ? name => still(COPY.stays(name)) : undefined} places={places} />}
     {isDone && !hasTable && !open[0] ? <AskLivePlaces documentId={about} isOver places={live.places} /> : null}
-    {isDone && !hasTable && open[0] ? <>
+    {isDone && !closes && !hasTable && open[0] ? <>
       {open[0].box ? <AskFaceLights documentId={about} named={false} places={[{ box: open[0].box, name: '' }]} /> : null}
       <AskFaceLens bottom={height} documentId={about} doubt={open[0]} onFine={() => setAnswered(all => new Set([...all, open[0]!.at]))} onMend={() => still(`${COPY.mend}: ${open[0]!.why}`)} />
     </> : null}
