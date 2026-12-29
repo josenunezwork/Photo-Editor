@@ -235,6 +235,13 @@ describe('projectNextStep', () => {
     expect(overviewOf({ documents: [photo(0, undone)] }).ids.edited.size).toBe(0);
   });
 
+  it('counts a photo changed before its first save, and neither one saved as it was opened nor an imported file', () => {
+    const documents = [photo(0, { revisionAtAdd: 4 }), photo(1, { revisionAtAdd: 1 }), photo(2, { revisionAtAdd: 4, sourceByteHash: 'a'.repeat(64) })];
+    const overview = overviewOf({ documents });
+    expect([...overview.ids.edited]).toEqual(['p0']);
+    expect([...overview.ids.todo]).toEqual(['p1', 'p2']);
+  });
+
   it('drafts are past sorting and past "no look yet", though they are not edits', () => {
     const documents = photos(6, index => index === 0 ? { flag: 'reject' } : {});
     const overview = overviewOf({ documents, states: { p1: 'ready' }, resolved: { p1: 'held' } });

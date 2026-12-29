@@ -9,7 +9,7 @@ import { photoStanding } from '@/lib/library/deliverables/photoStanding';
 import { withoutSameContent } from '@/lib/library/exportRecord/exportChanged';
 import { diffProjectDeliveryState, isAsDelivered, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { projectExportReceiptStatus, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
-import { photoHasOwnEdit } from '@/lib/library/projectPhotoHead';
+import { photoHasOwnEdit, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectDeliverableDocuments, projectDeliveryDiffDocuments, wasWholeExport, withoutCulledRejects } from '@/ui/projects/projectDeliverableDocuments';
 import { finishedPhotos } from '@/ui/projects/projectExportPlan';
@@ -78,7 +78,11 @@ export function partitionChangedDelivery<T extends { readonly id: string }>(
  * of a photo linked to a file shelves none: that file stays its original.
  */
 export function hasOwnEdit(ref: LibraryDocumentRef): boolean {
-  return photoHasOwnEdit(ref);
+  if (photoHasOwnEdit(ref)) return true;
+  // A photo opened by itself and then saved has no link and no version, only the revision it was saved at: 1 as opened,
+  // more once changed. An imported file, or an original put back, carries its file's hash and may have any revision.
+  return ref.source.kind === 'snapshot' && !ref.importedSnapshot && ref.sourceByteHash === undefined
+    && photoReplacementEpoch(ref) === 0 && (ref.revisionAtAdd ?? 1) > 1;
 }
 
 export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
