@@ -35,7 +35,7 @@ import { fileAccessSmoke } from './fileAccessSmoke';
 import { applyMemoryFlags } from './memoryFlags';
 import { hasOpenableExtension } from './openableFiles';
 import { realUseChecks } from './smokeRealUse';
-import { aliveReason, closeAction, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
+import { aliveReason, closeAction, CRASHED_PAGE_SHEET, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
 import { attachWindowChrome, attachWindowTitle, isWindowLook, keepWindowKeys, TRAFFIC_LIGHTS, WINDOW_LOOK_CHANNEL, windowBackground } from './windowChrome';
 import { MIN_SIZE, placeWindow, readWindowState, rememberWindow } from './windowState';
 import {
@@ -635,8 +635,23 @@ async function run(): Promise<void> {
     },
     windowClose: () => unloadGuard.windowClose(),
   }));
-  window.webContents.on('did-navigate', () => appMenu.clear());
-  window.webContents.on('render-process-gone', () => appMenu.clear());
+  const pageGone = () => {
+    appMenu.clear();
+    for (const section of sections.sections.values()) section.pageGone?.();
+  };
+  window.webContents.on('did-navigate', pageGone);
+  window.webContents.on('render-process-gone', (_event, { reason }) => {
+    pageGone();
+    if (isSmoke || reason === 'clean-exit') return;
+    const target = window;
+    if (target === null || target.isDestroyed()) return;
+    showHiddenWindow(target);
+    // Asked, not done at once: a page that crashes each time it opens must not go round for ever.
+    void dialog.showMessageBox(target, { type: 'warning', ...CRASHED_PAGE_SHEET }).then(({ response }) => {
+      if (target.isDestroyed()) return;
+      if (response === 0) target.webContents.reload(); else app.quit();
+    }).catch(() => undefined);
+  });
   window.webContents.on('will-prevent-unload', event => unloadGuard.willPreventUnload(event));
   if (isSmoke) {
     const win = window;
