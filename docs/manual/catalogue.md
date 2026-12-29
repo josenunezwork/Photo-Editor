@@ -37,7 +37,7 @@ npm run catalogue:package -- --release release --file shop.zip      # collects t
 To put the pictures into your shop's product list, add `--products shop.csv --shop-list new.csv` to the last command. `shop.csv` is
 the list you exported from Shopify; `new.csv` is a copy in which only the picture columns change, the same one that
 [Shop List](project-hub.md) saves in the app. A photo finds its product by handle, product code or old picture name, and `mug-2.jpg` is
-the second picture of `mug`. Shopify takes pictures only from web addresses, so upload the files there first and add
+the second picture of `mug`. A name from `--sku-map` counts first, with a number too: `MUG-001-2`. Shopify takes pictures only from web addresses, so upload the files there first and add
 `--picture-address` with the address of one of them; without it the list names each file, and you fill in the address. Nothing is sent, and
 an existing file is never replaced.
 

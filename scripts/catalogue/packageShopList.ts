@@ -67,12 +67,22 @@ export async function planPackageShopList(
   if (typeof table === 'string') throw new Error('--products: ' + PROBLEMS[table]);
 
   const listOptions = { addressStart: address?.start ?? null, titleAsAltText: options.titleAsAltText === true };
-  const photos = pictures.map((picture): ShopListPhoto => (
-    { title: posix.basename(picture.source), file: posix.basename(picture.name), ...(picture.sku ? { sku: picture.sku } : {}) }));
-  // A name from --sku-map such as MUG-001-2 is a code with a number, which the list reads only from a photo's name. It
-  // stands in only where the photo's own name finds nothing, because that name also finds the picture to replace.
-  const lost = new Set(shopListFromTable(table, photos, listOptions).unplaced.map(entry => entry.photo));
-  const named = photos.map(photo => (photo.sku && lost.has(photo) ? { ...photo, title: photo.sku } : photo));
+  const photos = pictures.map((picture): ShopListPhoto => ({ title: posix.basename(picture.source), file: posix.basename(picture.name) }));
+  const placed = (tried: readonly ShopListPhoto[]) => {
+    const out = new Set(shopListFromTable(table, tried, listOptions).unplaced.map(entry => entry.photo));
+    return tried.map(photo => !out.has(photo));
+  };
+  // A name from --sku-map is a handle or a code, or one with a number after it (MUG-001-2), and decides the product
+  // before the photo's own name does. The own name stays where it means something to the list, because it also finds the
+  // picture to replace; elsewhere the number in the given name sets the order, and a name without one comes first.
+  const byWholeName = placed(photos.map((photo, index) => ({ title: '', file: photo.file, handle: pictures[index]!.sku, sku: pictures[index]!.sku })));
+  const byOwnName = placed(photos);
+  const named = photos.map((photo, index): ShopListPhoto => {
+    const sku = pictures[index]!.sku;
+    if (!sku) return photo;
+    const code = byWholeName[index] ? sku : /^(.*[^_-])[_-]+\d{1,3}$/u.exec(sku)?.[1] ?? sku;
+    return { title: byOwnName[index] ? photo.title : code === sku ? sku + '-0' : sku, file: photo.file, handle: code, sku: code };
+  });
   const made = shopListFromTable(table, named, listOptions);
   const unplaced = new Set(made.unplaced.map(entry => entry.photo));
   if (made.replaced + made.added === 0) {
