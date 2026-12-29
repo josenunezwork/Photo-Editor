@@ -25,6 +25,8 @@ export interface ProjectChange {
   readonly field: ProjectChangeField;
   readonly changes: readonly { readonly id: string; readonly before: ProjectChangeValue; readonly after: ProjectChangeValue }[];
   readonly cannot?: ProjectStepWithoutUndo;
+  /** On photos that Undo took out: what Redo needs to bring them back, held as long as Redo offers it. */
+  readonly takenOut?: { readonly refs: readonly LibraryDocumentRef[]; readonly until: number };
   /** How a change stored outside the project row takes itself back and repeats itself. */
   readonly kept?: {
     /** The action's name for Edit, when the field alone does not say it. */
@@ -52,8 +54,8 @@ export function stepWithoutUndo({ id, createdAt }: Pick<LibraryProject, 'id' | '
 }
 
 /** A photo as it was added: its import, then everything a person can change. Undo leaves a photo alone that no longer matches. */
-export function addedPhotoMark({ addedAt, source, versions, rating, flag, title, product, productFamily }: LibraryDocumentRef): string {
-  return `${addedAt}|${JSON.stringify([source.kind === 'snapshot' ? source.tileDocumentId : source.kind, versions?.length ?? 0, rating, flag, title, product, productFamily])}`;
+export function addedPhotoMark({ addedAt, source, versions, rating, flag, title, shot, product, productFamily }: LibraryDocumentRef): string {
+  return `${addedAt}|${JSON.stringify([source.kind === 'snapshot' ? source.tileDocumentId : source.kind, versions?.length ?? 0, rating, flag, title, shot, product, productFamily])}`;
 }
 
 /** The same change backwards: undoing it is Redo. */
@@ -73,6 +75,8 @@ export interface ProjectChangeUndo {
   readonly said?: string;
   /** Part of the step is left for the next Undo, so it stays the newest. */
   readonly staysNewest?: true;
+  /** The step as Redo (after an Undo) or Undo (after a Redo) must know it, when that is not the one asked for. */
+  readonly step?: ProjectChange;
 }
 
 export function sameChangeValue(a: ProjectChangeValue | undefined, b: ProjectChangeValue | undefined): boolean {

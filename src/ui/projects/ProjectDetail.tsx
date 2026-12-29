@@ -1329,6 +1329,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     busy: () => documentWorkRef.current,
     families: familyUndoPort,
     noticeCard: () => noStatusRow.current ? actions?.showToast ?? null : null,
+    notify: actions?.showToast,
   });
   const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {
     reserveWork: selection.reserveWork,
@@ -2698,9 +2699,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           kind: 'returned', summary, sources,
           ...(preSkipped.length > 0 ? { preSkippedCount: preSkipped.length } : {}),
           scanLimitReached: owner.scanLimitReached,
-          ...(written.length > 0 ? { written } : {}),
+          ...(written.length > 0 && summary.added > 0 ? { written } : {}),
         });
-        const ids = written.map(entry => entry.id);
+        const ids = summary.added > 0 ? written.map(entry => entry.id) : [];
         const lands = ids.length > 0 && newPhotosRef.current.ready();
         if (lands) newPhotosRef.current.show(ids, false);
         const cleanImport = summary.added > 0 && !summary.stopped && summary.skipped.length === 0

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { uint8ArrayToArrayBuffer, type PixelBuffer } from '@/lib/export/exportFormats';
 import { float32BitsToHalfBits } from '@/engine/gl/rawTextureSnapshot';
@@ -47,6 +47,10 @@ import {
   type IngestSource,
   type IngestSummary,
 } from './bulkIngest';
+
+import { photosArriving } from './photosArriving';
+import { appendProjectDocuments, mutateProject, saveProject } from './libraryDb';
+import { IDBFactory } from 'fake-indexeddb';
 
 const openImageFileMock = vi.mocked(openImageFile);
 const parsePhotoshopFileMock = vi.mocked(parsePhotoshopFile);
@@ -2208,5 +2212,39 @@ describe('pooled snapshot reads', () => {
       return float32BitsToHalfBits(u32[0]!);
     });
     expect(Array.from(new Uint16Array(packed!.data.buffer, packed!.data.byteOffset, 8))).toEqual(expected);
+  });
+});
+
+describe('an import a person watches', () => {
+  const sources = ['a.png', 'b.png', 'c.png'].map((name) => ({ file: makeFile(name), handle: fakeHandle }));
+  const deps: IngestDeps = { readConcurrency: 1, addDocumentToProject: async (id, ref) => { await appendProjectDocuments(id, [ref], Date.now(), 'not-the-person'); } };
+  const leave = (keep: number) => mutateProject('p1', (project) => ({ ...project, documents: project.documents.slice(0, keep) }), 'not-the-person');
+  beforeEach(async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    openImageFileMock.mockResolvedValue({ width: 10, height: 10, originalWidth: 10, originalHeight: 10 } as never);
+    await saveProject({ id: 'p1', name: 'Shelf', createdAt: 1, updatedAt: 1, documents: [] });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('stands as running until it ends, and counts only the photos the project still holds', async () => {
+    const seen: (string | undefined)[] = [];
+    let removed: Promise<unknown> | undefined;
+    const summary = await ingestFilesToProject(sources, 'p1', { ...deps, addDocumentToProject: async (id, ref) => {
+      await deps.addDocumentToProject(id, ref);
+      removed ??= leave(0);
+      await removed;
+    } }, { onProgress: () => { seen.push(photosArriving('p1')?.projectId); } });
+    expect(seen).toEqual(['p1', 'p1', 'p1']);
+    expect(photosArriving()).toBeUndefined();
+    expect(summary).toMatchObject({ added: 2, total: 3 });
+  });
+
+  it('stopped with Take Out hands over what arrived before it counts', async () => {
+    const takeOut = vi.fn(async () => { await leave(0); });
+    const summary = await ingestFilesToProject(sources, 'p1', deps, {
+      onProgress: (done) => { if (done === 2) photosArriving('p1')!.stop(takeOut); },
+    });
+    expect(takeOut).toHaveBeenCalledWith([expect.anything(), expect.anything()]);
+    expect(summary).toMatchObject({ added: 0, total: 3, stopped: true });
   });
 });

@@ -1,7 +1,8 @@
 // Random mixes of every kind of project change, each taken back one step at a time against real storage.
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import { loadProjectStrict, loadTileMaintenanceRecords, mutateProject, saveProject } from '@/lib/library/libraryDb';
+import { projectPhotoLockKey, syncOpenProjectPhotoLocks } from '@/lib/library/projectPhotoOpenLock';
 import { saveProjectProductListMatches } from '@/lib/library/organization-lazy/productListMatch';
 import { renameProjectPhotos } from '@/lib/library/projectPhotoNames';
 import { undoneProject, type ProjectChange } from '@/lib/library/projectChangeUndo';
@@ -9,11 +10,12 @@ import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearProjectChanges, newestLibraryChange, newestProjectChange, newestTakenBackChange, recordedWrite } from '@/state/projectUndoStack';
+import { clearProjectChanges, newestLibraryChange, newestProjectChange, newestTakenBackChange, recordedWrite, recordNewest } from '@/state/projectUndoStack';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { clearSelectedProductDetails } from './organization-lazy/ProjectProductListDialog';
 import { captureProjectDocumentTargets } from './projectDocumentBatch';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+import { takeBackInLibrary } from './ProjectLifecycleArea';
 import { photosBackToOriginal } from './photosBackToOriginal';
 import { projectUndoMessage, redoProjectGridChange, undoProjectGridChange } from './projectGridUndo';
 import { flagProjectTriage } from './projectTriageActions';
@@ -241,5 +243,87 @@ describe('whatever is done after a rating, Undo takes it back or says why, and n
     await store().addDocumentToProject(back.id, { ...added('z'), addedAt: 99 });
     expect(await undoProjectGridChange(newestLibraryChange()!, true)).toBe(COPY.cannotUndo.created);
     expect((await now(back.id)).documents).toHaveLength(2);
+  });
+});
+
+describe('photos added to a project', () => {
+  const store = () => useLibraryStore.getState();
+  const added = (id: string, addedAt: number): LibraryDocumentRef => ({ ...photo(id), addedAt });
+  const start = async (id: string, documents = [photo('a')]) => {
+    const project = await saveProject({ id, name: id, createdAt: 5, updatedAt: 5, documents });
+    useLibraryStore.setState({ hydrated: true, projects: [...store().projects.filter(entry => entry.id !== id), project] });
+    clearProjectChanges();
+  };
+  const ids = async (id: string) => (await loadProjectStrict(id))!.documents.map(ref => ref.id).join();
+  const undo = (id: string) => undoProjectGridChange(newestProjectChange(id, 5)!);
+  const redo = (id: string) => redoProjectGridChange(newestTakenBackChange(id, 5)!);
+
+  it('come back in their order after several Undos, hours later, and also when there are very many', async () => {
+    await start('redo');
+    await store().addDocumentsToProject('redo', Array.from({ length: 501 }, (_, index) => added(`m${index}`, 10)));
+    await store().addDocumentsToProject('redo', [added('late', 20)]);
+    const whole = await ids('redo');
+    await undo('redo');
+    await undo('redo');
+    expect(await ids('redo')).toBe('a');
+    const tiles = (await loadTileMaintenanceRecords()).map(record => record.notBefore);
+    expect(tiles).toHaveLength(502);
+    expect(Math.min(...tiles)).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 3_600_000);
+    await redo('redo');
+    await redo('redo');
+    now.mockRestore();
+    expect(await ids('redo')).toBe(whole);
+    await undo('redo');
+    expect(await ids('redo')).not.toContain('late');
+  });
+
+  it('are one step where the import began, and Redo brings back the part Undo took out', async () => {
+    await start('parts');
+    await store().addDocumentsToProject('parts', [added('x', 10), added('y', 10)]);
+    await store().setDocumentRating('parts', 'x', 4);
+    await store().addDocumentsToProject('parts', [added('z', 10)]);
+    expect(newestProjectChange('parts', 5)?.field).toBe('rating');
+    clearProjectChanges();
+    await store().addDocumentsToProject('parts', [added('w', 20), added('shot', 20)]);
+    await mutateProject('parts', project => ({ ...project, documents: project.documents.map(ref => ref.id === 'shot' ? { ...ref, shot: 'front' } : ref) }), 'not-the-person');
+    await undo('parts');
+    expect(await ids('parts')).toBe('a,x,y,z,shot');
+    await redo('parts');
+    expect(await ids('parts')).toBe('a,x,y,z,shot,w');
+  });
+
+  it('stay while one of them is open in the editor, whose work may not be saved', async () => {
+    await start('open');
+    await store().addDocumentsToProject('open', [added('x', 10), added('y', 10)]);
+    syncOpenProjectPhotoLocks(new Set([projectPhotoLockKey('open', 'x')]));
+    expect(await undo('open')).toContain('open in the editor');
+    expect(await ids('open')).toBe('a,x,y');
+    syncOpenProjectPhotoLocks(new Set());
+    await undo('open');
+    expect(await ids('open')).toBe('a');
+  });
+
+  it('are nobody’s step when they came by themselves', async () => {
+    await start('watched');
+    await store().setDocumentRating('watched', 'a', 5);
+    await store().addDocumentToProject('watched', added('new', 10), 'not-the-person');
+    await undo('watched');
+    expect(await ids('watched')).toBe('a,new');
+    expect((await loadProjectStrict('watched'))!.documents[0]!.rating).toBeUndefined();
+  });
+
+  it('a set archived together still goes back when one of its projects was brought back by hand', async () => {
+    const at: Record<string, number> = {};
+    for (const id of ['q1', 'q2']) { await start(id); at[id] = (await store().archiveProject(id, true) as { project: { archivedAt: number } }).project.archivedAt; }
+    clearProjectChanges();
+    const step = (id: string): ProjectChange => ({ projectId: id, createdAt: 5, field: 'archivedAt', changes: [{ id, before: null, after: at[id]! }] });
+    const set = recordNewest({ ...step('q1'), kept: { redo: () => null, undo: async () => {
+      const back = (await Promise.all(['q1', 'q2'].map(id => store().undoProjectChange(step(id))))).reduce((sum, { restored }) => sum + restored, 0);
+      return { status: 'done', restored: back, changedSince: 2 - back, missing: 0 };
+    } } });
+    await store().archiveProject('q1', false);
+    expect(await takeBackInLibrary(set)).not.toBeNull();
+    expect((await loadProjectStrict('q2'))!.archivedAt).toBeUndefined();
   });
 });

@@ -883,7 +883,7 @@ export function ProjectsSection() {
           kind: 'returned', summary, sources,
           ...(preSkipped.length > 0 ? { preSkippedCount: preSkipped.length } : {}),
           scanLimitReached: request.scanLimitReached,
-          ...(written.length > 0 ? { written } : {}),
+          ...(written.length > 0 && summary.added > 0 ? { written } : {}),
         });
         if (!published) {
           projectImportFeedback(() => actions?.showToast(
@@ -1037,7 +1037,7 @@ export function ProjectsSection() {
     if (staged.length === 0) {
       await abandon();
       landingFailed();
-      if (controller.signal.aborted && !summary.storageFull) {
+      if ((controller.signal.aborted || summary.stopped) && !summary.storageFull) {
         projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectStoppedEmpty, 'info', toastAction));
       } else {
         projectImportFeedback(() => actions?.showToast(withNotes(dropProjectNothingReadNotice(summary)), 'error', toastAction));
