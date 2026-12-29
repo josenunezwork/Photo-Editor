@@ -21,6 +21,9 @@ it('saves many files one after the other, and says when one did not arrive', asy
   await saveResults(Array.from({ length: 30 }, (_, at) => file(`${String(at)}.psd`)), given, () => undefined);
   expect(downloads).toMatchObject({ most: 1, names: { length: 30 } });
   await expect(saveResults([file('lost.psd'), file('after.psd')], given, () => undefined)).rejects.toThrow('not there');
+  // What a program sorted into folders stays sorted, and two files of one name stay two.
+  await saveResults([file('upright/a.psd'), file('wide/a.psd')], given, () => undefined);
+  expect(downloads.names.slice(-2)).toEqual(['upright - a.psd', 'wide - a.psd']);
 });
 
 it('runs again without the files nobody can read, and gives up when none is left', async () => {

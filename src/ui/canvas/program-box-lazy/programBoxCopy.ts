@@ -12,7 +12,7 @@ export const PROGRAM_BOX_COPY = {
   three: (all: number) => `These are the first three of ${String(all)}. Do they look right?`, doAll: (all: number) => `Do All ${String(all)}`,
   answer: 'Your answer', sendAnswer: 'Send Answer and Try', buttons: 'Your Buttons', keepButton: 'Save as a Button', buttonName: 'Name of the button', saveButton: 'Save', buttonKept: (name: string) => `“${name}” is one of your buttons now. It runs without asking a model.`,
   buttonFull: 'There is no room for one more button. Remove one first.', removeButton: (name: string) => `Remove “${name}”`, buttonGone: (name: string) => `“${name}” is removed.`, undo: 'Undo', before: 'Before', after: 'After',
-  saved: 'Saved in Downloads.', notSaved: 'This could not be saved. Try again.', saving: (at: number, of: number) => `Saving ${String(at + 1)} of ${String(of)}`,
+  saved: 'Saved in Downloads.', savedInFront: 'Saved in Downloads. The name of its folder stands at the front of each file name.', notSaved: 'This could not be saved. Try again.', saving: (at: number, of: number) => `Saving ${String(at + 1)} of ${String(of)}`,
   changed: 'The photo has changed. Run the program again.', runAgain: 'Run Again', failed: 'The new layers could not be shown. They may be too large.',
   occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.', unreadable: (count: number) => (count === 1 ? 'This file cannot be read here. It may be damaged.' : 'None of these files can be read here. They may be damaged.'), notMended: 'It did not work, and mending it did not help. Nothing has changed. Say it in other words, then try again.',
 } as const;

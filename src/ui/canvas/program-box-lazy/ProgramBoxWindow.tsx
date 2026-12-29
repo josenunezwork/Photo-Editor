@@ -22,7 +22,7 @@ import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClas
 
 import { failureWords, PROGRAM_BOX_COPY as COPY, writerTrouble } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { leavingOutUnread, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults } from './programBoxResults';
+import { inFolder, leavingOutUnread, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults } from './programBoxResults';
 import { changeProgramButtons, programButtons, type ProgramButton } from './programButtons';
 import { glanceAtFiles, glanceAtOpen, glanceAtOutcome } from './programGlance';
 import { ResultPictures } from './ResultPictures';
@@ -163,7 +163,7 @@ function ProgramBoxSheet() {
     if (saving !== null) return;
     const given = new Map((ended?.over ?? []).map(file => [file.name, file]));
     setSaved(null);
-    try { await saveResults(wanted, name => given.get(name), at => setSaving(COPY.saving(at, wanted.length))); setSaved(COPY.saved); }
+    try { await saveResults(wanted, name => given.get(name), at => setSaving(COPY.saving(at, wanted.length))); setSaved(wanted.some(inFolder) ? COPY.savedInFront : COPY.saved); }
     catch (error) { setSaved(error instanceof Error ? error.message : COPY.notSaved); }
     finally { setSaving(null); }
   };

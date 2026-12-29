@@ -18,13 +18,14 @@ export async function readForProgram(file: File): Promise<ProgramBoxGiven | null
 
 const FORMATS: Readonly<Record<string, ExportFormat>> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', webp: 'webp', tif: 'tiff', tiff: 'tiff' };
 
-/**
- * Settles when the file lies in Downloads; throws words for the person when it does not. Under the last part of its name: a
- * press saves one file, so a folder the program named is not made. `given` finds the file behind a new name.
- */
+/** A press saves files, not folders: the folder a program named stands at the front, so that what it sorted stays together. */
+export const inFolder = ({ name }: ProgramBoxResult): boolean => name.includes('/');
+const nameInDownloads = ({ name }: ProgramBoxResult): string => name.split('/').join(' - ');
+
+/** Settles when the file lies in Downloads; throws words for the person when it does not. `given` finds the file behind a new name. */
 async function saveResult(result: ProgramBoxResult, given: (name: string) => File | undefined): Promise<void> {
   if (result.kind === 'layer') return;
-  const name = result.name.split('/').at(-1)!, format = FORMATS[/[^.]*$/u.exec(name)![0].toLowerCase()];
+  const name = nameInDownloads(result), format = FORMATS[/[^.]*$/u.exec(name)![0].toLowerCase()];
   if (result.kind === 'move') { const file = given(result.from); if (file) await saveToDownloads(file, name); }
   else if (result.kind === 'picture') await saveToDownloads(await encodeInWorker({ width: result.width, height: result.height, data: result.bytes }, { format: format ?? 'png', quality: (result.quality ?? 92) / 100 }), name);
   else await saveToDownloads(new Blob([result.bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }), name);
