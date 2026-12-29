@@ -37,6 +37,8 @@ it('ticks the file a picture was made of, and none that only shares a number wit
   expect(made(['1.jpg', '2.jpg'], 'new-1.jpg', 'new-2.jpg')).toEqual(['made', 'made']);
   expect(made(['mug.psd', 'mug red.jpg'], 'web/mug-red.png', 'mug.png')).toEqual(['made', 'made']);
   expect(made(['art.jpg', 'cart.jpg'], 'cart-new.jpg')).toEqual(['waiting', 'made']);
+  expect(made(['photo.jpg', 'photo (2).jpg'], 'photo (2)-small.jpg')).toEqual(['waiting', 'made']);
+  expect(made(['photo.jpg', 'photo (2).jpg'], 'photo-small.jpg')).toEqual(['made', 'waiting']);
 });
 
 it('lights no layer in a hidden group', () => {

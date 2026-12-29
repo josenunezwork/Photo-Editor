@@ -133,6 +133,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/program-box-lazy/ProgramBoxWindow.tsx',
     'src/ui/canvas/program-box-lazy/ResultPictures.tsx',
     'src/ui/canvas/program-box-lazy/WishCard.tsx',
+    'src/ui/canvas/program-box-lazy/packedPictures.ts',
     'src/ui/canvas/program-box-lazy/programBoxCopy.ts',
     'src/ui/canvas/program-box-lazy/programBoxDraft.ts',
     'src/ui/canvas/program-box-lazy/programBoxResults.ts',

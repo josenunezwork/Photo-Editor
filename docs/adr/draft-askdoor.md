@@ -7,7 +7,8 @@ on the owner's order that Ask should reach for code where it has no command.
 - Ask goes this way with a wish: a command it knows; what its own records can answer; a thing it can find on the photo; then a
   program; then a question. Where Ask did nothing, or leaves the work to a tool by hand, one button offers a program.
 - The button opens Layer ▸ Ask About Files… with the words in it. It sends nothing. The window names the model and what it gets:
-  the words, the names of the layers or files, the words inside Photoshop layers, the first 60 lines of a list, and one small
+  the words, the names of the layers or files, the words inside Photoshop layers, the first 60 lines of a list and cells further
+  down that are unlike the others, the places and colors of the things on a photo that is the only picture, and one small
   picture (640 pixels, or a sheet of at most forty small ones, Photoshop files too), which can be left out. "Show All That Is
   Sent" shows the whole text, letter for letter.
 - Send and Try is the consent: for this wish, this photo or these files, this model, and at most four answers (six where the

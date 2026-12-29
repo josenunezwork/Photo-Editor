@@ -603,18 +603,22 @@ export class Doc {
   /** Nothing of the open picture itself changes: the new layers laid on top of it must look like this doc does. Whatever else was done to it would be lost without a word. */
   private checkLaidOn(under: readonly Drawable[], given: readonly Drawable[]): void {
     const now = this.inside.map((layer) => layer.drawable()), laid = [...under, ...given], records = new Set(this.inside.flatMap((layer) => recordsOf(layer)));
-    let differ = 0, painted = 0;
+    let differ = 0, painted = 0, solid = 0;
     const isSameSize = this.width === this.original.width && this.height === this.original.height, canDraw = isSameSize && whatCannotBeDrawn([...now, ...laid]).length === 0;
     if (canDraw) {
-      const wanted = this.draw().data, gets = drawLayers(blankPicture(this.width, this.height), laid).data;
-      for (let at = 0; at < wanted.length; at += 4) {
-        const a = wanted[at + 3]!, b = gets[at + 3]!;
-        if (Math.abs(a - b) > 12 || [0, 1, 2].some((channel) => Math.abs(wanted[at + channel]! * a - gets[at + channel]! * b) > 12 * 255)) differ += 1;
+      const wanted = this.draw().data, gets = drawLayers(blankPicture(this.width, this.height), laid).data, rows = new Uint8Array(this.width);
+      for (let at = 0, x = 0, run = 0; at < wanted.length; at += 4, x = (x + 1) % this.width) {
+        const a = wanted[at + 3]!, b = gets[at + 3]!, isOther = Math.abs(a - b) > 12 || [0, 1, 2].some((channel) => Math.abs(wanted[at + channel]! * a - gets[at + channel]! * b) > 12 * 255);
+        if (isOther) differ += 1;
+        run = isOther ? (x === 0 ? 1 : run + 1) : 0;
+        // Three by three pixels that all differ: wider than any soft edge.
+        rows[x] = run >= 3 ? Math.min(3, rows[x]! + 1) : 0;
+        if (rows[x] === 3) solid += 1;
       }
       for (const { pixels } of given) { const { data } = pixels()!; for (let at = 3; at < data.length; at += 4) if (data[at]! >= 8) painted += 1; }
     }
-    // The soft edge of a layer that got another color shows a little of the old one: that is no other picture.
-    if (canDraw ? differ > Math.max(16, painted * 0.05) : !isSameSize || this.original.records.some((record) => !records.has(record))) throw new Error('Nothing was handed back: on the open picture new layers can only be laid on top, and what is there stays as it is. So it would not look like doc.draw(): something there was moved, hidden, taken away or made clearer, the size is another, or a new layer lies below what is there. Paint what should be seen into one new layer that covers it, for example a part cut out of doc.draw(), or save doc.draw() as a new file with savePicture. If neither is what the person wants, answer with did: \'refuse\' and say what they can do by hand.');
+    // The soft edge of a layer that got another color shows a little of the old one, a pixel or two wide: that is no other picture.
+    if (canDraw ? solid > 16 || differ > Math.max(16, painted * 0.05) : !isSameSize || this.original.records.some((record) => !records.has(record))) throw new Error('Nothing was handed back: on the open picture new layers can only be laid on top, and what is there stays as it is. So it would not look like doc.draw(): something there was moved, hidden, taken away or made clearer, the size is another, or a new layer lies below what is there. Paint what should be seen into one new layer that covers it, for example a part cut out of doc.draw(), or save doc.draw() as a new file with savePicture. If neither is what the person wants, answer with did: \'refuse\' and say what they can do by hand.');
   }
   /** The flattened picture and the small preview, which other programs show. */
   private finished(parts: PsdParts, notes: string[]): Partial<PsdParts> {
