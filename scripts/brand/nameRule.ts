@@ -17,6 +17,8 @@ export const NAME_KEPT: Readonly<Record<string, number>> = {
   'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts': 1,
   // Written by `npm run brand`: this file imports nothing.
   'src/lib/platform/host/desktopBridgeContract.ts': 1,
+  // The writer named in the Photoshop files people saved.
+  'src/lib/project/photoshopMixing.ts': 1,
 };
 
 /** The same for `desktop/src`: the keychain item and the data folders. */

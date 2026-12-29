@@ -100,6 +100,7 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
     folders: folder.section,
     isIngestable,
     projectDeleted: () => false,
+    isOriginal: async () => false,
     addPhoto: async (file) => {
       if (opts.add) return opts.add(file);
       added.push(file.name);
@@ -335,6 +336,34 @@ describe('hot folder', () => {
     await h.hot.collectKept();
     expect(h.folder.writes.filter(w => w.path === `${OUT}/a.png`)).toEqual([{ path: `${OUT}/a.png`, replace: false }, { path: `${OUT}/a.png`, replace: true }]);
     expect(new TextDecoder().decode(h.folder.files.get(`${OUT}/a.png`)!.bytes)).toBe('result-doc2');
+  });
+
+  it.each([
+    ['the person changed it', {}, (folder: FakeFolder) => { folder.put(`${OUT}/a.png`, 'my own work'); }],
+    ['a project uses it as its original', { isOriginal: async () => true }, () => {}],
+    ['a version before this one wrote it', {}, (folder: FakeFolder) => {
+      const saved = folder.files.get(LEDGER)!;
+      folder.files.set(LEDGER, { ...saved, bytes: new TextEncoder().encode(new TextDecoder().decode(saved.bytes).replace(/,"outputSha256":"[0-9a-f]+"/u, '')) });
+    }],
+  ] as const)('leaves its earlier output alone when %s, and writes beside it', async (_why, extra, change) => {
+    const first = harness();
+    first.folder.put('a.jpg', 'aaa');
+    await first.hot.start();
+    await first.tick();
+    first.heads.set('doc1', 'kept');
+    await first.hot.collectKept();
+    await first.hot.pause();
+    change(first.folder);
+    const before = first.folder.files.get(`${OUT}/a.png`)!.bytes;
+    first.folder.put('a.jpg', 'bbbb', 7);
+    const next = harness(first.folder, { extra });
+    await next.hot.start();
+    await next.tick();
+    await next.tick();
+    next.heads.set('doc1', 'kept again');
+    await next.hot.collectKept();
+    expect(next.folder.files.get(`${OUT}/a.png`)!.bytes).toEqual(before);
+    expect(new TextDecoder().decode(next.folder.files.get(`${OUT}/a (2).png`)!.bytes)).toBe('result-doc1');
   });
 
   it('pause stops watching and keeps the ledger; resume carries on', async () => {
@@ -1142,6 +1171,7 @@ describe('hotFolder.races', () => {
         folders: fake.asSection(),
         isIngestable: (name) => name.endsWith('.jpg'),
         projectDeleted: () => false,
+        isOriginal: async () => false,
         addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
         runLook: async () => 'started',
         photoHead: () => 'h1',
@@ -1182,6 +1212,7 @@ describe('hotFolder.races', () => {
         folders: fake.asSection(),
         isIngestable: (name) => name.endsWith('.jpg'),
         projectDeleted: () => false,
+        isOriginal: async () => false,
         addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
         runLook: async (ids) => {
           runLookCalls.push([...ids]);
@@ -1238,6 +1269,7 @@ describe('hotFolder.races', () => {
         folders: fake.asSection(),
         isIngestable: name => name.endsWith('.jpg'),
         projectDeleted: () => false,
+        isOriginal: async () => false,
         addPhoto: async (file) => { added.push(file.name); return { kind: 'added', documentId: `doc-${file.name}`, head: 'h1' }; },
         runLook: async () => 'not-turned-on',
         photoHead: () => 'h1',

@@ -11,7 +11,7 @@
 // closed, or the Mac slept through it) starts only if the person ticked "run when the app next opens"; otherwise
 // it is shown as missed. However many times one look was missed in one project, it catches up once. Scheduling approves nothing: the run uses the same device-only policy as a watched folder.
 
-import { listJsonKeepingUnreadable, unreadableRowTexts } from '@/lib/library/unreadableStoredRows';
+import { listJsonKeepingUnreadable, unreadableRowTexts } from '@/lib/platform/storedList';
 
 export const RUN_SCHEDULE_STORAGE_KEY = 'gimpshop.runSchedule.v1';
 /** A run this late (or less) still starts on time; later is "missed" unless the person asked to catch up. */

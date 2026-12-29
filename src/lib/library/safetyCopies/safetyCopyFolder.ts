@@ -183,18 +183,24 @@ export async function openSafetyCopyFolder(
 const writeMark = (root: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<void> =>
   writeWhole(root, MARK_FILE, new TextEncoder().encode(MARK), signal);
 
+/** A stop at the very first write leaves nothing but the beginning of our mark. That folder is used, not left beside a second one. */
+async function wasOnlyStarted(directory: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<boolean> {
+  const inside = [...await fileNamesIn(directory, signal)].filter(name => !name.endsWith('.crswap'));
+  return inside.length === 1 && inside[0] === MARK_FILE && await readMark(directory, signal) === 'cut';
+}
+
 async function makeOurFolder(picked: FileSystemDirectoryHandle, readMe: string, signal?: AbortSignal): Promise<FileSystemDirectoryHandle> {
   for (let count = 1; ; count += 1) {
     const name = count === 1 ? SAFETY_COPIES_FOLDER : `${SAFETY_COPIES_FOLDER} ${count.toString()}`;
     // Asked by name, not looked up in a list: on most disks `project copies` is the same folder.
-    const free = await subfolder(picked, name, signal).then(() => false, (error: unknown) => {
+    const free = await subfolder(picked, name, signal).then(there => wasOnlyStarted(there, signal), (error: unknown) => {
       if (isNotFound(error)) return true;
       if (isOtherKind(error)) return false;
       throw error;
     });
     if (!free) continue;
     const root = await subfolder(picked, name, signal, true);
-    if ((await fileNamesIn(root, signal)).size > 0) continue;
+    if ((await fileNamesIn(root, signal)).size > 0 && !await wasOnlyStarted(root, signal)) continue;
     await writeMark(root, signal);
     await writeWhole(root, 'Read Me.txt', new TextEncoder().encode(readMe), signal);
     return root;

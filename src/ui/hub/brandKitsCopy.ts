@@ -32,6 +32,7 @@ export const BRAND_KITS_COPY = Object.freeze({
   keepCurrentLook: (name: string) => `Current look: “${name}”`,
   noLook: 'No look',
   lookOption: (look: string, project: string) => `${look} — ${project}`,
+  lookLightingLeftOut: 'The brand kit keeps the look without the lighting match, because the photo to match stays in its project.',
   looksLoading: 'Loading saved looks…',
   looksFailed: 'The editor couldn’t read saved looks from your projects.',
   looksRetry: 'Try Again',

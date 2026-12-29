@@ -191,3 +191,16 @@ it('leaves a folder of somebody else exactly as it was', async () => {
   expect(await readdir(out)).toEqual(['report.json']);
   expect(await readFile(join(out, 'report.json'), 'utf8')).toBe('my own');
 });
+
+it('moves the picture of a photo that left the folder aside, and leaves those of photos this run was not asked for', async () => {
+  const out = join(root, 'shop'), run = (...more: string[]) => runMarketplaceBatch(parseBatchArgs(['--in', input, '--out', out, '--profile', 'shopify', '--resume', ...more]));
+  await run();
+  const pictures = await images(join(out, 'images/shopify'));
+  expect(pictures).toHaveLength(3);
+  await run('--limit', '1');
+  expect(await images(join(out, 'images/shopify'))).toEqual(pictures);
+  await rm(join(input, 'b.png'));
+  await run();
+  expect(await images(join(out, 'images/shopify'))).toEqual([pictures[0], pictures[2]]);
+  expect(await images(join(out, '.replaced-outputs/images/shopify'))).toEqual([pictures[1]]);
+});

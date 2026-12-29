@@ -2,6 +2,7 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { listProjectMethods, saveProjectRecipeMethod } from '@/lib/automation/generalImage/methodLibrary';
+import { handBuiltMethodVersion } from './project-methods-lazy/projectMethodHandBuilt';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -150,6 +151,18 @@ async function repacked(archive: Blob, edit: (manifest: LooseManifest) => void):
 const looksHere = async (projectId: string) => (await listProjectMethods(projectId));
 
 describe('a project backup brings the project back', () => {
+  it('names a look whose lighting match cannot come along', async () => {
+    const source = await richProject();
+    const version = await handBuiltMethodVersion({ name: 'Matched', request: 'White', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 45, height: 45 },
+      referenceTone: { profileDigest: 'a'.repeat(64), tone: { mode: 'reference', evidence: 'project-photo', photoId: 'photo', luminance: 0.12, linearRgb: null } } });
+    const { context, proof } = await sampleTestProof(version);
+    const ready = await looksHere('source');
+    if (ready.status !== 'ready') throw new Error('Expected an empty look list.');
+    expect(await saveProjectRecipeMethod('source', ready.fence, context, proof, () => true)).toEqual({ status: 'saved' });
+    const { extras } = await backUp(source);
+    expect(extras).toMatchObject({ looksLeftOut: [], lightingLeftOut: ['Matched'] });
+  });
+
   it('restores every part it holds on an empty device, with photo ids mapped, and nothing it must leave out', async () => {
     const source = await richProject();
     const version = await sampleTestVersion();

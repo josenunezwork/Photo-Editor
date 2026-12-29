@@ -1,7 +1,8 @@
-import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, scaleLayerStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
-import { OP_PRESETS, getPreset, loadCustomPresets, persistCustomPresets, type OpPreset, type OpPresetNode } from '@/engine/ops/presets';
-import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
+import { CUSTOM_LAYER_STYLE_PRESET_LIST, getLayerStylePreset, scaleLayerStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
+import { CUSTOM_PRESET_LIST, OP_PRESETS, getPreset, type OpPreset, type OpPresetNode } from '@/engine/ops/presets';
+import { CUSTOM_TEXT_STYLE_PRESET_LIST, getTextStylePreset, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { captureLayerStylePreset, detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
+import { changeStoredList, followStoredList, readStoredList, type StoredList, type StoredListChangeResult, type StoredRowChange } from '@/lib/platform/storedList';
 import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import { captureTextStylePreset, detachTextStylePreset } from '@/lib/text/textStylePresetCapture';
 import type { Document } from '@/model/Document';
@@ -15,6 +16,16 @@ export interface PresetSliceState {
   customPresets: OpPreset[];
   customLayerStylePresets: LayerStylePreset[];
   customTextStylePresets: TextStylePreset[];
+}
+
+/**
+ * Changes one row in storage, then shows the list as it is stored now, with what other windows saved meanwhile.
+ * Callers find the row they change in `readStoredList`, not in the store: the store may not have heard of a change yet.
+ */
+function changeSharedList<Row extends { readonly id: string }>(list: StoredList<Row>, change: StoredRowChange<Row>, show: (rows: Row[]) => void): StoredListChangeResult<Row> {
+  const result = changeStoredList(list, change);
+  if (result.code === 'stored') { try { show(result.rows); } catch { /* A subscriber threw; the row is stored and the list is set. */ } }
+  return result;
 }
 
 export interface PresetMutationOptions { isolationToken?: unknown }
@@ -90,28 +101,24 @@ export interface TextStylePresetSlice {
 
 export function createOperationPresetSlice<State extends PresetSliceState>(ports: OperationPresetPorts<State>): OperationPresetSlice {
   const { set, get, createId, customPresetLabel, applyPreset } = ports;
+  const show = (customPresets: OpPreset[]) => set({ customPresets });
+  followStoredList(CUSTOM_PRESET_LIST, show);
   const saveLookPreset = (candidate: OpPreset): LookPresetSaveResult => {
     const input = detachPortableLookPreset(candidate);
     if (!input || !input.id || !input.label.trim() || !input.nodes.length) {
       return { code: 'refused', preset: input ?? { id: candidate.id, label: candidate.label, nodes: [] }, reason: 'invalid-candidate' };
     }
-    const current = get().customPresets;
-    const existing = current.find(preset => preset.id === input.id);
+    const stored = readStoredList(CUSTOM_PRESET_LIST);
+    const existing = stored.find(preset => preset.id === input.id);
     if (existing && !sameLookPreset(existing, input)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
-    const preset = existing ?? { ...input, label: customPresetLabel(input.label, [...OP_PRESETS, ...current]) };
+    const preset = existing ?? { ...input, label: customPresetLabel(input.label, [...OP_PRESETS, ...stored]) };
     const receipt = detachPortableLookPreset(preset);
     if (!receipt) return { code: 'refused', preset: input, reason: 'invalid-candidate' };
-    const next = existing ? current : [...current, preset];
-    const storage = persistCustomPresets(next);
-    if (storage.code === 'refused') return { code: 'refused', preset: receipt, reason: storage.reason };
-    // A reentrant writer owns its newer list; a successful storage call cannot authorize rollback.
-    if (get().customPresets !== current) return { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
-    try { set({ customPresets: next }); } catch { /* The exact attempted list proves publication after notification failure. */ }
-    return get().customPresets === next && sameLookPreset(preset, receipt) ? { code: 'stored', preset: receipt }
-      : { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
+    const result = changeSharedList(CUSTOM_PRESET_LIST, { put: preset }, show);
+    return result.code === 'stored' ? { code: 'stored', preset: receipt } : { ...result, preset: receipt };
   };
   return {
-    customPresets: loadCustomPresets(),
+    customPresets: readStoredList(CUSTOM_PRESET_LIST),
     applyPreset: (presetId, options) => {
       const preset = getPreset(presetId) ?? get().customPresets.find((entry) => entry.id === presetId);
       if (preset?.nodes.length) applyPreset(preset, options);
@@ -128,45 +135,30 @@ export function createOperationPresetSlice<State extends PresetSliceState>(ports
     saveLookPreset,
     updateCustomPreset: (presetId, nodes, options) => {
       if (getPreset(presetId)) return { code: 'refused', reason: 'identity-conflict' };
-      const current = get().customPresets;
-      const target = current.find(preset => preset.id === presetId);
+      const stored = readStoredList(CUSTOM_PRESET_LIST);
+      const target = stored.find(preset => preset.id === presetId);
       if (!target) return { code: 'refused', reason: 'publication-changed' };
       const updated = detachPortableLookPreset({ id: target.id, label: target.label, nodes: [...nodes] });
       const previous = detachPortableLookPreset(target);
       if (!updated || (!options?.allowEmpty && !updated.nodes.length) || !previous) return { code: 'refused', reason: 'invalid-candidate' };
       const receipt = detachPortableLookPreset(updated);
       if (!receipt) return { code: 'refused', reason: 'invalid-candidate' };
-      const customPresets = current.map(preset => preset === target ? updated : preset);
-      const storage = persistCustomPresets(customPresets);
-      if (storage.code === 'refused') return storage;
-      if (get().customPresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
-      try { set({ customPresets }); } catch { /* Read the attempted list instead of assuming a failed write. */ }
-      return get().customPresets === customPresets && sameLookPreset(updated, receipt)
-        ? { code: 'updated', preset: receipt, previous }
-        : { code: 'uncertain', reason: 'publication-changed' };
+      const result = changeSharedList(CUSTOM_PRESET_LIST, { put: updated }, show);
+      return result.code === 'stored' ? { code: 'updated', preset: receipt, previous } : result;
     },
     renameCustomPreset: (presetId, label) => {
-      const current = get().customPresets;
-      const target = current.find(preset => preset.id === presetId);
+      const stored = readStoredList(CUSTOM_PRESET_LIST);
+      const target = stored.find(preset => preset.id === presetId);
       if (!target) return { code: 'refused', reason: 'publication-changed' };
       if (!label.trim()) return { code: 'refused', reason: 'invalid-candidate' };
-      const others = current.filter(preset => preset !== target);
+      const others = stored.filter(preset => preset !== target);
       const renamed = { ...target, label: customPresetLabel(label, [...OP_PRESETS, ...others]) };
-      const customPresets = current.map(preset => preset === target ? renamed : preset);
-      const storage = persistCustomPresets(customPresets);
-      if (storage.code === 'refused') return storage;
-      if (get().customPresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
-      try { set({ customPresets }); } catch { /* Read the attempted list instead of assuming a failed write. */ }
-      return get().customPresets === customPresets ? { code: 'renamed', label: renamed.label } : { code: 'uncertain', reason: 'publication-changed' };
+      const result = changeSharedList(CUSTOM_PRESET_LIST, { put: renamed }, show);
+      return result.code === 'stored' ? { code: 'renamed', label: renamed.label } : result;
     },
     deleteCustomPreset: (presetId) => {
-      const current = get().customPresets;
-      const customPresets = current.filter((preset) => preset.id !== presetId);
-      const storage = persistCustomPresets(customPresets);
-      if (storage.code === 'refused') return storage;
-      if (get().customPresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
-      try { set({ customPresets }); } catch { /* Read the attempted list instead of assuming a failed write. */ }
-      return get().customPresets === customPresets ? { code: 'deleted' } : { code: 'uncertain', reason: 'publication-changed' };
+      const result = changeSharedList(CUSTOM_PRESET_LIST, { remove: presetId }, show);
+      return result.code === 'stored' ? { code: 'deleted' } : result;
     },
   };
 }
@@ -180,35 +172,38 @@ export type TextStylePresetSaveResult = StylePresetSaveResult<TextStylePreset>;
 export type StylePresetDeleteResult = Readonly<{ code: 'deleted' }>
   | Readonly<{ code: 'refused' | 'uncertain'; reason: StylePresetWriteReason }>;
 
-function sameStylePreset<Preset extends { id: string; label: string }>(left: Preset, right: Preset): boolean {
-  try { return JSON.stringify(left) === JSON.stringify(right); } catch { return false; }
+/** Compared as storage reads them back: `parse` may put the fields in another order. */
+function sameStylePreset<Preset extends { id: string }>(list: StoredList<Preset>, left: Preset, right: Preset): boolean {
+  try { return JSON.stringify(list.parse(left)) === JSON.stringify(list.parse(right)); } catch { return false; }
+}
+
+function saveStylePreset<Preset extends { id: string }>(
+  list: StoredList<Preset>, input: Preset, detach: (preset: Preset) => Preset | null, show: (rows: Preset[]) => void,
+): StylePresetSaveResult<Preset> {
+  const existing = readStoredList(list).find(preset => preset.id === input.id);
+  if (existing && !sameStylePreset(list, existing, input)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
+  const preset = existing ?? input;
+  const receipt = detach(preset);
+  if (!receipt) return { code: 'refused', preset: input, reason: 'invalid-candidate' };
+  const result = changeSharedList(list, { put: preset }, show);
+  return result.code === 'stored' ? { code: 'stored', preset: receipt } : { ...result, preset: receipt };
 }
 
 export function createLayerStylePresetSlice<State extends PresetSliceState>(ports: LayerStylePresetPorts<State>): LayerStylePresetSlice {
   const { set, get, createId, customPresetLabel, applyLayerStylePreset } = ports;
   const presetById = (presetId: string) => getLayerStylePreset(presetId) ?? get().customLayerStylePresets.find((entry) => entry.id === presetId);
+  const show = (customLayerStylePresets: LayerStylePreset[]) => set({ customLayerStylePresets });
+  followStoredList(CUSTOM_LAYER_STYLE_PRESET_LIST, show);
   const saveLayerStylePreset = (candidate: LayerStylePreset): LayerStylePresetSaveResult => {
     const input = detachLayerStylePreset(candidate);
     if (!input || !input.id || !input.label.trim() || input.label !== input.label.trim().replace(/\s+/g, ' ') || !input.styles.length) {
       return { code: 'refused', preset: input, reason: 'invalid-candidate' };
     }
     if (getLayerStylePreset(input.id)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
-    const current = get().customLayerStylePresets;
-    const existing = current.find(preset => preset.id === input.id);
-    if (existing && !sameStylePreset(existing, input)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
-    const preset = existing ?? input;
-    const receipt = detachLayerStylePreset(preset);
-    if (!receipt) return { code: 'refused', preset: input, reason: 'invalid-candidate' };
-    const next = existing ? current : [...current, preset];
-    const storage = persistCustomLayerStylePresets(next);
-    if (storage.code === 'refused') return { code: 'refused', preset: receipt, reason: storage.reason };
-    if (get().customLayerStylePresets !== current) return { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
-    try { set({ customLayerStylePresets: next }); } catch { /* Exact list and content determine publication after notification failure. */ }
-    return get().customLayerStylePresets === next && sameStylePreset(preset, receipt)
-      ? { code: 'stored', preset: receipt } : { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
+    return saveStylePreset(CUSTOM_LAYER_STYLE_PRESET_LIST, input, detachLayerStylePreset, show);
   };
   return {
-    customLayerStylePresets: loadCustomLayerStylePresets(),
+    customLayerStylePresets: readStoredList(CUSTOM_LAYER_STYLE_PRESET_LIST),
     applyLayerStylePreset: (presetId, options, scale = 1) => {
       const preset = presetById(presetId);
       if (preset?.styles.length) applyLayerStylePreset(scaleLayerStylePreset(preset, scale), options);
@@ -227,42 +222,27 @@ export function createLayerStylePresetSlice<State extends PresetSliceState>(port
     },
     saveLayerStylePreset,
     deleteCustomLayerStylePreset: presetId => {
-      const current = get().customLayerStylePresets;
-      if (!current.some(preset => preset.id === presetId)) return { code: 'refused', reason: 'unavailable' };
-      const next = current.filter(preset => preset.id !== presetId);
-      const storage = persistCustomLayerStylePresets(next);
-      if (storage.code === 'refused') return storage;
-      if (get().customLayerStylePresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
-      try { set({ customLayerStylePresets: next }); } catch { /* Preserve a newer publication; never roll it back. */ }
-      return get().customLayerStylePresets === next && !next.some(preset => preset.id === presetId) ? { code: 'deleted' } : { code: 'uncertain', reason: 'publication-changed' };
+      if (!get().customLayerStylePresets.some(preset => preset.id === presetId)) return { code: 'refused', reason: 'unavailable' };
+      const result = changeSharedList(CUSTOM_LAYER_STYLE_PRESET_LIST, { remove: presetId }, show);
+      return result.code === 'stored' ? { code: 'deleted' } : result;
     },
   };
 }
 
 export function createTextStylePresetSlice<State extends PresetSliceState>(ports: TextStylePresetPorts<State>): TextStylePresetSlice {
   const { set, get, createId, customPresetLabel, applyTextStylePreset } = ports;
+  const show = (customTextStylePresets: TextStylePreset[]) => set({ customTextStylePresets });
+  followStoredList(CUSTOM_TEXT_STYLE_PRESET_LIST, show);
   const saveTextStylePreset = (candidate: TextStylePreset): TextStylePresetSaveResult => {
     const input = detachTextStylePreset(candidate);
     if (!input || !input.id || !input.label.trim() || input.label !== input.label.trim().replace(/\s+/g, ' ')) {
       return { code: 'refused', preset: input, reason: 'invalid-candidate' };
     }
     if (getTextStylePreset(input.id)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
-    const current = get().customTextStylePresets;
-    const existing = current.find(preset => preset.id === input.id);
-    if (existing && !sameStylePreset(existing, input)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
-    const preset = existing ?? input;
-    const receipt = detachTextStylePreset(preset);
-    if (!receipt) return { code: 'refused', preset: input, reason: 'invalid-candidate' };
-    const next = existing ? current : [...current, preset];
-    const storage = persistCustomTextStylePresets(next);
-    if (storage.code === 'refused') return { code: 'refused', preset: receipt, reason: storage.reason };
-    if (get().customTextStylePresets !== current) return { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
-    try { set({ customTextStylePresets: next }); } catch { /* Exact list and content determine publication after notification failure. */ }
-    return get().customTextStylePresets === next && sameStylePreset(preset, receipt)
-      ? { code: 'stored', preset: receipt } : { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
+    return saveStylePreset(CUSTOM_TEXT_STYLE_PRESET_LIST, input, detachTextStylePreset, show);
   };
   return {
-    customTextStylePresets: loadCustomTextStylePresets(),
+    customTextStylePresets: readStoredList(CUSTOM_TEXT_STYLE_PRESET_LIST),
     applyTextStylePreset: (presetId, options, photo) => {
       const preset = getTextStylePreset(presetId) ?? get().customTextStylePresets.find((entry) => entry.id === presetId);
       if (preset) applyTextStylePreset(preset, options, photo);
@@ -277,14 +257,9 @@ export function createTextStylePresetSlice<State extends PresetSliceState>(ports
     },
     saveTextStylePreset,
     deleteCustomTextStylePreset: presetId => {
-      const current = get().customTextStylePresets;
-      if (!current.some(preset => preset.id === presetId)) return { code: 'refused', reason: 'unavailable' };
-      const next = current.filter(preset => preset.id !== presetId);
-      const storage = persistCustomTextStylePresets(next);
-      if (storage.code === 'refused') return storage;
-      if (get().customTextStylePresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
-      try { set({ customTextStylePresets: next }); } catch { /* Preserve a newer publication; never roll it back. */ }
-      return get().customTextStylePresets === next && !next.some(preset => preset.id === presetId) ? { code: 'deleted' } : { code: 'uncertain', reason: 'publication-changed' };
+      if (!get().customTextStylePresets.some(preset => preset.id === presetId)) return { code: 'refused', reason: 'unavailable' };
+      const result = changeSharedList(CUSTOM_TEXT_STYLE_PRESET_LIST, { remove: presetId }, show);
+      return result.code === 'stored' ? { code: 'deleted' } : result;
     },
   };
 }

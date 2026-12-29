@@ -1,5 +1,5 @@
 import { localStorageOrNull } from './localRecordList';
-import { listJsonKeepingUnreadable, unreadableRowTexts } from './unreadableStoredRows';
+import { listJsonKeepingUnreadable, unreadableRowTexts } from '@/lib/platform/storedList';
 import { normalizeBatchExportSettings, type BatchExportSettings } from './batchExportSettings';
 
 /** Additive key: the remembered-settings key and its format are untouched. */

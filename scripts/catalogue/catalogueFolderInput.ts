@@ -22,6 +22,8 @@ export const isCatalogueSourceFileName = (name: string): boolean => isBatchCliIm
 
 /** Extensions a person would call a photo; any of them a folder run cannot read is reported, never dropped silently. */
 const PHOTO_LIKE = /\.(jpe|webp|gif|bmp|avif|tiff?|heic|heif|hif|dng|raw|cr2|cr3|crw|nef|nrw|arw|srf|sr2|orf|rw2|raf|pef|srw|3fr|iiq|erf|kdc|mrw|x3f|psd)$/iu;
+/** A photo in a format that a command may not read; the person expects it among the results. */
+export const isPhotoLikeFileName = (name: string): boolean => PHOTO_LIKE.test(name);
 const FIXTURE_BANK = 'Stage explicitly named fixture files outside the fixture bank first.';
 
 export interface ReleaseSkipped { source: string; reason: 'unsupported-format' | 'subfolder-not-read' | 'not-an-image'; photo: boolean }
