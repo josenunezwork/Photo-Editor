@@ -4,6 +4,10 @@ export const photoshopExportCopy = {
   smartObjectRasterized: 'The layer’s raster preview is exported. Smart Object structure is omitted from the PSD, and the embedded source is unavailable.',
 } as const;
 
+export const photoshopImportCopy = {
+  fillPainted: 'This color fill came in as a painted layer. To change its color, fill it again.',
+} as const;
+
 export const photoshopSupportCopy = {
   unavailable: 'Photoshop support needs one online visit. Connect to the internet and try again.',
   retry: 'Retry',
