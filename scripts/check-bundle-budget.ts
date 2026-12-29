@@ -117,7 +117,7 @@ export const ENTRY_HARD_CEILING_GZIP_BYTES = 450 * KB;
 // Measured basis: target cold usable Project Hub <= 950 ms (FCP <= 850 ms) on
 // Profile (b) (4x CPU, 20 Mbps / 40 ms RTT). Standalone boots at 765.3 ms Hub /
 // 672.0 ms FCP for 653.15 kB gzip with a marginal slope of 50.71 ms / 100 kB gzip
-// (40.00 ms wire + 10.71 ms V8 eval); 960 kB bounds cold usable Hub to ~921-930 ms. Raised from 950 kB on 2026-12-28 (ADR 2173).
+// (40.00 ms wire + 10.71 ms V8 eval); 960 kB bounds cold usable Hub to ~921-930 ms. Raised from 950 kB on 2026-12-28 (docs/adr/draft-joinkk.md).
 export const BOOT_HARD_CEILING_GZIP_BYTES = 960 * KB;
 
 // ADR 0162: hard ceiling for install-precached (`assets/`) JavaScript.
@@ -127,7 +127,7 @@ export const BOOT_HARD_CEILING_GZIP_BYTES = 960 * KB;
 // desktop, 5.46 s slow) at ~460 ms / MB gzip (400 ms wire + ~60 ms Cache Storage);
 // Measured again on 2026-12-23, that slope no longer holds: 2,497 kB misses the slow target and very likely the other.
 // 2,720 kB is a decision, not a pass: the slower install is still unexplained (ADR 0162, amendment 2026-12-23, and
-// ADR 2103). 2026-12-28: raised from 2,650 kB to 2,680 kB (ADR 2160), then to this (ADR 2173, 2,680.70 kB measured).
+// ADR 2103). 2026-12-28: raised from 2,650 kB to 2,680 kB (ADR 2160), then to this (docs/adr/draft-joinkk.md, 2,680.70 kB measured).
 export const PRECACHE_JS_HARD_CEILING_GZIP_BYTES = 2_720 * KB;
 
 // ADR 0162: hard storage ceiling across all URLs listed in `precache-manifest.json`

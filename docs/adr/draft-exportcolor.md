@@ -1,4 +1,4 @@
-# ADR 2170 — CMYK TIFFs through their profile, and WebP by its Exif orientation
+# ADR draft — CMYK TIFFs through their profile, and WebP by its Exif orientation
 
 Status: accepted (decided by the lane `mb-u5-exportcolor`, 28 December 2026, on the owner's order)
 

@@ -1,4 +1,4 @@
-# ADR 2172 — A see-through photo opens the Export window on PNG
+# ADR draft — A see-through photo opens the Export window on PNG
 
 Decided 2026-12-28 by the coordinating session, under the owner's delegation; the rules under it by the builder.
 

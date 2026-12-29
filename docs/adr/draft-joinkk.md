@@ -1,4 +1,4 @@
-# ADR 2173 — The start may take 960 kB and the install 2,720 kB
+# ADR draft — The start may take 960 kB and the install 2,720 kB
 
 Decided 2026-12-28 by the session coordinating the fifth interface round, under the owner's delegation: a size ceiling may
 rise by a small step when it stalls the work, with old and new reported. Replaces the install number of ADR 2160.
