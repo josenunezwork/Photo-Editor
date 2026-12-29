@@ -1,17 +1,3 @@
-/**
- * Offline replay ($0) of the add-a-graphic gates over the saved nb3 probe replies (probe 3, graphic/).
- *
- * For each product: the substrate gate (`assetInkColours` + `sameColourSurface`) on the clean photo and the
- * placement box, then the local projection (the app's `paintBrandMark` surface placement of the logo,
- * centred and as large as fits in the box, which is what the probe prompt asked the model to do) and
- * `measureGraphicFidelity` against each saved reply. A second, diagnostic arm widens the alignment search
- * (translation 6%, scale 0.8-1.25, rotation 6°): the probe sent the whole box rather than the tight mask slice B2
- * will send, so the model chose its own size; the wide arm shows which rejections are size alone.
- *
- * Writes <out>/replay.json and <out>/sheet.png (rows: case; columns: clean photo, local projection, paid).
- *
- *   npx vite-node scripts/engine-eval/nb3/graphicGateReplay.ts -- <probe-root>/graphic <out-dir>
- */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
@@ -34,7 +20,6 @@ function writePng(path: string, image: RgbaImage): void {
   writeFileSync(path, PNG.sync.write(png));
 }
 
-/** The probe's logo is opaque on white: unmix each pixel as white plus the nearest of the two inks. */
 function logoWithAlpha(logo: RgbaImage, inks: readonly number[][]): RgbaImage {
   const data = new Uint8Array(logo.data.length);
   for (let i = 0; i < logo.width * logo.height; i++) {
@@ -142,7 +127,6 @@ function main(): void {
     }
   }
   writeFileSync(join(out, 'replay.json'), JSON.stringify({ inks, rows }, null, 1));
-  // Contact sheet: one row per case, three tiles scaled to a common height.
   const tileH = 220;
   const scaled = tiles.map(row => row.map(t => scaleTo(t, tileH)));
   const sheetW = Math.max(...scaled.map(row => row.reduce((s, t) => s + t.width + 8, 8)));

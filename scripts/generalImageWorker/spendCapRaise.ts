@@ -7,7 +7,6 @@ import {
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 
 export const SPEND_CAP_CONFIRMATION_MS = 120_000;
-/** A looping caller must not grow the ledger without end; `appendSpendCapRaise` drops confirmed raises last. */
 export const MAX_SPEND_CAP_RAISES = 512;
 const RAISE_EVENTS = ['requested', 'confirmed', 'refused', 'expired'] as const;
 
@@ -64,7 +63,6 @@ export function createSpendCapGate() {
       const presented = issued?.confirmation === confirmation;
       if (presented) open = null;
       if (presented && expired) return { code: 'confirmation-expired' };
-      // Checked even when `to` is no longer a raise: the person confirmed a change from amounts that are gone.
       const confirmed = presented && sameCaps(issued.from, from) && sameCaps(issued.to, to);
       appendSpendCapRaise(raises, { at, event: confirmed ? 'confirmed' : 'refused', from, to });
       return confirmed ? null : { code: 'confirmation-refused' };

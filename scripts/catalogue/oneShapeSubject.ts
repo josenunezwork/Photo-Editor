@@ -1,31 +1,20 @@
-// Where the product is on a photo with a plain backdrop, for `catalogue:one-shape`. The backdrop is what can be reached from
-// the photo's edge without crossing a sharp change, so a slow fade, a colored wall and a soft shadow all belong to it. What is
-// left is the product, its firm shadow and any lettering; only the product decides the middle and the size.
 export interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface Pixels { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
 
 export interface ShapeSubject {
-  /** The product by itself: what is centered and sized. */
   readonly box: Box;
-  /** The product with its firm shadow and any lettering: all of it stays in the picture. */
   readonly whole: Box;
-  /** The product and the lettering, without any shadow. */
   readonly objects: Box;
-  /** 1 for every pixel of the product and the lettering; a shadow is backdrop to whoever continues it. */
   readonly mask: Uint8Array;
   readonly lettering: boolean;
-  /** Share of the box that the clearly visible part spans, and how far that part sits from the middle, as shares of its longer side. */
   readonly visible: { readonly share: number; readonly offset: number };
   readonly touches: boolean;
-  /** How far the backdrop departs from one smooth fade over the whole photo, in sRGB steps. */
   readonly unevenness: number;
   readonly noise: number;
 }
 
-/** Below this share of the edge or the photo the backdrop is a scene, or the product runs out of the photo. */
 const EDGE_SHARE_MIN = 0.94, AREA_SHARE_MIN = 0.12;
 const UNEVEN_MAX = 20;
-/** A shadow is evenly darker in every color, never black, smooth inside, and its rim is softer than any product's. */
 const SHADOW_SPREAD = 0.075, SHADOW_DARKEST = 0.3, SHADOW_STEP = 18, SHADOW_RIM = 0.72, SHADOW_REACH = 9, SHADOW_DEPTH = 12;
 
 const CHANNELS = [0, 1, 2] as const;
@@ -44,7 +33,6 @@ function calmed({ width, height, rgba }: Pixels): Uint8Array {
   return out;
 }
 
-/** The largest change over four pixels, across or down, in any color. */
 function steps(calm: Uint8Array, width: number, height: number): Uint8Array {
   const out = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) {
@@ -66,7 +54,6 @@ function ringOf(width: number, height: number): number[] {
   return ring;
 }
 
-/** Marks everything `open` that is connected to a seed. */
 function flood(open: (i: number) => boolean, seeds: Iterable<number>, width: number, n: number): { reached: Uint8Array; count: number } {
   const reached = new Uint8Array(n), queue = new Int32Array(n);
   let head = 0, tail = 0;
@@ -87,7 +74,6 @@ function fadeThrough(calm: Uint8Array, backdrop: Uint8Array, width: number, heig
   const at: number[] = [], stride = Math.max(1, Math.floor(Math.sqrt(width * height / 6000)));
   for (let y = stride >> 1; y < height; y += stride) for (let x = stride >> 1; x < width; x += stride) if (backdrop[y * width + x]) at.push(y * width + x);
   const terms = (i: number) => { const u = (i % width) / width * 2 - 1, v = Math.floor(i / width) / height * 2 - 1; return [1, u, v, u * u, u * v, v * v]; };
-  // The rim of the photo is surely backdrop; farther in, a product with a faint outline may have been reached.
   const rim = 0.08 * Math.min(width, height), outer = at.map(i => Math.min(i % width, width - 1 - i % width, Math.floor(i / width), height - 1 - Math.floor(i / width)) <= rim);
   const rows = at.map(terms), base = outer.map(value => value ? 4 : 1), weight = Float64Array.from(base);
   let fade: number[][] = [];
@@ -146,7 +132,6 @@ const around = (parts: readonly Part[]): Box | null => {
   return { x: left, y: top, width: Math.max(...parts.map(part => part.right)) - left + 1, height: Math.max(...parts.map(part => part.bottom)) - top + 1 };
 };
 
-/** Parts of the mask that are only a cast shadow. */
 function shadowOf(mask: Uint8Array, calm: Uint8Array, step: Uint8Array, level: Uint8Array, width: number, height: number): Uint8Array {
   const n = width * height, even = new Uint8Array(n), core = new Uint8Array(n), shadow = new Uint8Array(n);
   const depth = (i: number) => level[i * 3 + 1]! - calm[i * 3 + 1]!;
@@ -160,7 +145,6 @@ function shadowOf(mask: Uint8Array, calm: Uint8Array, step: Uint8Array, level: U
   }
   for (const part of partsOf(core, width, height)) {
     if (part.pixels.length < 60) continue;
-    // A faint outline of a pale product is thin; a shadow has some breadth.
     let broad = 0;
     for (const i of part.pixels) {
       const x = i % width, y = (i - x) / width;
@@ -175,7 +159,6 @@ function shadowOf(mask: Uint8Array, calm: Uint8Array, step: Uint8Array, level: U
       let hardest = Math.max(step[i]!, step[i - go] ?? 0, step[i - 2 * go] ?? 0);
       for (let k = 1, j = i + go; k <= SHADOW_REACH && j >= 0 && j < n; k++, j += go) {
         if (!mask[j]) { rim++; if (Math.max(hardest, step[j]!, step[j + go] ?? 0) <= SHADOW_RIM * deep) soft++; break; }
-        // A rim towards the product says nothing.
         if (!even[j] || depth(j) > deep + 15) break;
         hardest = Math.max(hardest, step[j]!);
       }
@@ -195,7 +178,6 @@ function shadowOf(mask: Uint8Array, calm: Uint8Array, step: Uint8Array, level: U
   return shadow;
 }
 
-/** Captions, watermarks and prices: low, apart from the product, one flat color, and many strokes to a row. */
 function isLettering(parts: readonly Part[], calm: Uint8Array, level: Uint8Array, width: number, height: number): boolean {
   const box = around(parts)!;
   if (box.height > 0.12 * height || box.height < 5) return false;
@@ -234,13 +216,11 @@ function letteringIn(parts: readonly Part[], calm: Uint8Array, level: Uint8Array
   return found;
 }
 
-/** The largest difference from the fade, in any color. */
 function contrastAt(calm: Uint8Array, level: Uint8Array, i: number): number {
   const p = i * 3;
   return Math.max(Math.abs(calm[p]! - level[p]!), Math.abs(calm[p + 1]! - level[p + 1]!), Math.abs(calm[p + 2]! - level[p + 2]!));
 }
 
-/** A faint mark or a pale rest of shadow can widen the box; weighed by contrast, it hardly counts. */
 function visiblePart(product: readonly Part[], box: Box, calm: Uint8Array, level: Uint8Array, width: number) {
   const columns = new Float64Array(box.width), rows = new Float64Array(box.height);
   let total = 0;
@@ -257,7 +237,6 @@ function visiblePart(product: readonly Part[], box: Box, calm: Uint8Array, level
   return { share: Math.max(across.length, down.length) / longer, offset: Math.max(Math.abs(across.middle - box.width / 2), Math.abs(down.middle - box.height / 2)) / longer };
 }
 
-/** `null`: the backdrop is a scene, or nothing stands out from it. */
 export function findSubject(photo: Pixels): ShapeSubject | null {
   const { width, height } = photo, n = width * height;
   if (width < 8 || height < 8) return null;
@@ -269,9 +248,7 @@ export function findSubject(photo: Pixels): ShapeSubject | null {
   if (first.count < AREA_SHARE_MIN * n) return null;
   const { level, unevenness } = fadeThrough(calm, first.reached, width, height);
   if (unevenness > UNEVEN_MAX) return null;
-  // Through a faint stretch of outline the search can run into the product: what is no longer near the fade is not backdrop.
   const allowed = 14 + 1.5 * unevenness;
-  // A gray part that runs out of the photo looks like shadow inside: it may be entered over a soft rim, never from the photo's edge.
   const { reached } = flood(i => {
     if (step[i]! > limit) return false;
     const p = i * 3, r = level[p]! - calm[p]!, g = level[p + 1]! - calm[p + 1]!, b = level[p + 2]! - calm[p + 2]!;
@@ -279,7 +256,6 @@ export function findSubject(photo: Pixels): ShapeSubject | null {
     return Math.max(most, -least) <= allowed || (least > 0 && most <= 0.4 * level[i * 3 + 1]! && most - least <= 0.06 * level[i * 3 + 1]! + 2);
   }, ring.filter(i => contrastAt(calm, level, i) <= allowed), width, n);
 
-  // The change over four pixels also marks three pixels of backdrop around every object: give those back.
   const near = Math.max(4, Math.min(9, noise + 4));
   const local = calm.slice();
   const beside = (i: number, go: number) => { const j = i + go; return j >= 0 && j < n && (go !== 1 || j % width !== 0) && (go !== -1 || i % width !== 0) ? j : -1; };
@@ -317,7 +293,6 @@ export function findSubject(photo: Pixels): ShapeSubject | null {
     biggest = Math.max(0, ...solid.map(part => part.pixels.length));
     cast = partsOf(shadow, width, height);
     const upright = around(solid.filter(part => part.pixels.length >= Math.max(speck, biggest * 2e-3)));
-    // A shadow falls to the ground: gray that rises above everything else, or ends high up, is a pale part of the product.
     const own = cast.filter(part => !upright || part.top < upright.y || part.bottom < upright.y + 0.7 * upright.height);
     if (!own.length) break;
     for (const part of own) for (const i of part.pixels) shadow[i] = 0;
@@ -325,7 +300,6 @@ export function findSubject(photo: Pixels): ShapeSubject | null {
   const letters = letteringIn(solid, calm, level, width, height);
   const product = solid.filter(part => !letters.has(part) && part.pixels.length >= Math.max(speck, biggest * 2e-3));
   const atEdge = (part: Part) => part.left <= 0 || part.top <= 0 || part.right >= width - 1 || part.bottom >= height - 1;
-  // Dust and a fold at the rim are left to the check of the backdrop there; a loose crumb or a small mark is kept in the picture.
   const objects = solid.filter(part => letters.has(part) || part.pixels.length >= (atEdge(part) ? n * 1e-3 : Math.max(speck, n * 5e-5)));
   const box = around(product.filter(part => objects.includes(part)));
   if (!box) return null;

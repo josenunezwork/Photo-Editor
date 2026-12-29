@@ -26,37 +26,24 @@ import { atomic, directory } from './storage';
 
 export interface PaidOutlinePhoto {
   readonly source: string;
-  /**
-   * `outcome-unknown`: a call was made and no clear answer came back, so the photo may have been paid for. `kept-here`: it
-   * could have been afforded, and stayed for another reason, such as a person who may be in it.
-   */
   readonly status: 'admitted' | 'refused' | 'failed' | 'not-sent' | 'kept-here' | 'outcome-unknown';
   readonly reason?: string;
   readonly cached?: true;
-  /** The unanswered call was made by an earlier run; this run sent nothing for the photo. */
   readonly earlier?: true;
-  /** A copy of the photo left this computer in this run, whatever came back. */
   readonly left?: true;
-  /** The answer came in this run and its cost could not be read, so the full hold counts. */
   readonly costUnread?: true;
 }
 export interface PaidOutlineSummary {
   readonly model: string;
   readonly revision: string;
   readonly eligible: number;
-  /** Photos that left this computer in this run. */
   readonly sent: number;
   readonly admitted: number;
   readonly refused: number;
-  /** Photos this run got no usable answer for, calls with an unknown outcome included. */
   readonly failed: number;
-  /** Answers reused from an earlier run of this output folder; nothing was sent for them. */
   readonly cached: number;
-  /** Eligible photos left unsent: the next call could have passed the cap, an earlier call stopped the run, or an earlier run's call for the photo has no known outcome. */
   readonly notSent: number;
-  /** Photos that were not allowed to leave. Left out when there are none. */
   readonly keptHere?: number;
-  /** Photos whose call has no known outcome, from this run or an earlier one. Left out when there are none. */
   readonly unknown?: number;
   readonly spend: { readonly capMicros: number; readonly reservePerPhotoMicros: number; readonly thisRunMicros: number; readonly ledgerMicros: number };
   readonly photos: readonly PaidOutlinePhoto[];
@@ -75,7 +62,6 @@ const subjectRoute = (row: MethodRunRow): string | null => {
   return isRecord(subject) && typeof subject.route === 'string' ? subject.route : null;
 };
 
-/** The held photos a paid outline may answer, in a stable order. Lifestyle holds and unread files are never sent. */
 export function paidOutlineCandidates(rows: readonly MethodRunRow[]): MethodRunRow[] {
   return rows.filter(row => row.status === 'needs-check' && row.holdReason === undefined && row.sourceSha256 !== null
     && row.outputs.length === 0 && paidOutlineEligible(row.failures, subjectRoute(row)))
@@ -85,7 +71,6 @@ export function paidOutlineCandidates(rows: readonly MethodRunRow[]): MethodRunR
 const usd = (micros: number) => '$' + (micros / 1_000_000).toFixed(2);
 
 function mattePng(alpha: Uint8Array, width: number, height: number): Buffer {
-  // An opaque grey PNG: `--mattes` reads the first channel when the file has no transparency.
   const png = new PNG({ width, height });
   for (let i = 0, o = 0; i < alpha.length; i++, o += 4) {
     png.data[o] = png.data[o + 1] = png.data[o + 2] = alpha[i]!;
@@ -95,28 +80,20 @@ function mattePng(alpha: Uint8Array, width: number, height: number): Buffer {
 }
 
 export interface PaidOutlineRun {
-  /** The folder of originals and the release output folder. */
   readonly input: string; readonly out: string;
   readonly rows: readonly MethodRunRow[];
-  /** Absent: nothing is sent, and only the answers earlier runs of this folder paid for are read. */
   readonly capMicros?: number;
   readonly pricing: PaidOutlinePricing;
-  /** Decides for each photo whether it may leave, holds the money and sends it. Needed only with a cap. */
   readonly door?: PaidDoor;
   /** Photos that need no paid outline, because this computer made a picture of them already: nothing new is sent for them. */
   readonly finished?: ReadonlySet<string>;
-  /** Photos another stage saw a person in, or could not clear: nothing new is sent for them, and the report says so. */
   readonly people?: ReadonlySet<string>;
-  /** Which photos left this computer before, from any output folder, and where their answers are. */
   readonly photos?: SentPhotos;
   readonly model?: string;
-  /** The most photos to send in this run, whatever the cap would still allow. */
   readonly maxPhotos?: number;
-  /** The person's explicit word to send again the photos whose earlier call has no known outcome. They may be charged twice. */
   readonly retryUnknown?: boolean;
   readonly concurrency?: number;
   readonly log?: (line: string) => void;
-  /** Told of each photo as it is finished with. */
   readonly done?: (photo: PaidOutlinePhoto) => void;
 }
 
@@ -129,7 +106,6 @@ export async function runPaidOutline(input: PaidOutlineRun): Promise<PaidOutline
   const root = join(input.out, 'outline'), mattes = join(root, 'mattes'), receipts = join(root, 'receipts');
   for (const path of [root, mattes, receipts]) await directory(path);
   const ledger = await openPaidOutlineLedger(join(root, 'spend-ledger.jsonl'), input.capMicros ?? 1);
-  // Everything after the opening is in here, so also a run that fails while it reads earlier answers closes its record.
   try { return await outlineWith(input, ledger, { model, reserveMicros, root, mattes, receipts }); } finally { await ledger.close(); }
 }
 
@@ -144,7 +120,6 @@ async function outlineWith(input: PaidOutlineRun, ledger: PaidOutlineLedger, { m
     if (input.capMicros !== undefined) await input.photos?.bring(row.sourceSha256!, root);
     const saved = await readFile(join(receipts, row.sourceSha256 + '.json'), 'utf8').then(text => JSON.parse(text) as Receipt, () => null);
     const answered = saved !== null && saved.status !== 'outcome-unknown', earlier = ledger.earlierCall(row.sourceSha256!);
-    // A saved answer for this photo, request revision and model is final, admitted or not: asking again costs money.
     if (answered && saved.sourceSha256 === row.sourceSha256 && saved.revision === GEMINI_OUTLINE_REVISION && saved.model === model) {
       const matte = saved.status === 'admitted' && await readFile(join(mattes, row.sourceSha256 + '.png')).then(() => true, () => false);
       photos.set(row.source, saved.status === 'admitted' && !matte ? { source: row.source, status: 'refused', reason: 'saved-matte-missing', cached: true }
@@ -178,7 +153,6 @@ async function outlineWith(input: PaidOutlineRun, ledger: PaidOutlineLedger, { m
     const plan = planGeminiOutlineCanvas(source.width, source.height);
     const carrier = renderGeminiOutlineCarrier(source, plan);
     const body = buildGeminiOutlineBody({ carrier, plan, model });
-    // Re-checked after the awaits above: another photo's call may have stopped the run meanwhile.
     if (stopped) return done({ status: 'not-sent', reason: stopped });
     if (input.maxPhotos !== undefined && sent >= input.maxPhotos) return done({ status: 'not-sent', reason: 'photo-limit' });
     // Counted before the reservation's await, so photos in flight together cannot pass the limit.
@@ -193,7 +167,6 @@ async function outlineWith(input: PaidOutlineRun, ledger: PaidOutlineLedger, { m
     }
     const wire = answer.reply;
     if (!wire || !Number.isSafeInteger(wire.httpStatus) || wire.httpStatus >= 500) {
-      // The provider may have billed a call whose reply was lost: charge the whole reservation and send nothing more.
       await ledger.settle(sha, reserveMicros, 'upper-bound');
       stopped = 'earlier-call-unknown';
       const reason = wire ? 'provider-http-' + wire.httpStatus : 'transport-unknown';
@@ -215,7 +188,6 @@ async function outlineWith(input: PaidOutlineRun, ledger: PaidOutlineLedger, { m
     const charged = actual ?? reserveMicros, costStatus: PaidOutlineSettlement = actual === null ? 'upper-bound' : 'actual';
     await ledger.settle(sha, charged, costStatus, usage);
     if (charged > reserveMicros) stopped = 'call-cost-more-than-reserved';
-    // The hold stands in for a cost nobody could read, so it may be too low: the picture is kept and nothing more is sent.
     if (actual === null) stopped = 'charge-unconfirmed';
     const reply = parseGeminiOutlineReply(wire.body);
     const pixelDigest = await sha256Bytes(source.rgba);

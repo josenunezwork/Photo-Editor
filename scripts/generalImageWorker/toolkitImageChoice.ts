@@ -1,21 +1,11 @@
-/**
- * Which sandbox image `npm run engine` runs (docs/adr/0223-draft-npm-run-engine-prefers-the-newest-installed-lama.md).
- *
- * An image named on the command line is always used as given. Otherwise a saved or default image without local LaMa
- * inpainting is replaced by the newest installed image of our own repository whose inpaint label names the supported
- * helper exactly; nothing is pulled, and no other repository is ever picked on the engine's own initiative. When
- * nothing names an image and the default one is not installed, the newest installed image of our repository is used.
- */
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_INPAINT_IMAGE_LABEL, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
 import { parseToolkitInspect, TOOLKIT_INSPECT_FORMAT } from './toolkitInspect';
 
 export const GENERAL_IMAGE_TOOLKIT_REPOSITORY = 'gimpshop/general-image-worker';
-/** What `npm run engine:setup-fill` (setupFill.ts) downloads for the fill model; Dockerfile.lama pins the file and its hash. */
 export const FILL_MODEL_DOWNLOAD = Object.freeze({ size: 'about 204 MB', source: 'huggingface.co (michaelgold/big-lama)' });
 const SETUP_FILL_SENTENCE = `To add it, run: npm run engine:setup-fill (it downloads ${FILL_MODEL_DOWNLOAD.size}).`;
 
-/** One local image: `repository:tag`, its creation time as Docker reports it, its id, and its inpaint label if any. */
 export interface LocalToolkitImage { readonly reference: string; readonly created: string; readonly imageId?: string; readonly inpaintLabel?: string }
 
 export interface ToolkitImageChoice {
@@ -23,9 +13,7 @@ export interface ToolkitImageChoice {
   readonly from: 'command line' | 'saved settings' | 'default' | 'newest local LaMa image' | 'newest local image';
   readonly lama: boolean;
   readonly autoSelected: boolean;
-  /** Why the engine picked a different image than the configured one; null when it did not. */
   readonly note: string | null;
-  /** Set when the image that will run has no local LaMa inpainting. */
   readonly warning: string | null;
 }
 
@@ -38,7 +26,6 @@ function repositoryOf(reference: string): { repository: string; tag: string } | 
 const hasLama = (image: LocalToolkitImage | undefined): boolean => image?.inpaintLabel === GENERAL_IMAGE_INPAINT_HELPER_REVISION;
 const createdMs = (image: LocalToolkitImage): number => { const ms = Date.parse(image.created); return Number.isFinite(ms) ? ms : -Infinity; };
 
-/** The newest image of our repository: exact repository and a real tag. */
 function newestToolkitImage(localImages: readonly LocalToolkitImage[]): LocalToolkitImage | null {
   const candidates = localImages.filter(image => {
     const parsed = repositoryOf(image.reference);
@@ -48,18 +35,12 @@ function newestToolkitImage(localImages: readonly LocalToolkitImage[]): LocalToo
   return candidates[0] ?? null;
 }
 
-/** The newest qualified image of our repository: as above, with the exact inpaint label. */
 export function newestLamaToolkitImage(localImages: readonly LocalToolkitImage[]): LocalToolkitImage | null {
   return newestToolkitImage(localImages.filter(hasLama));
 }
 
 const LAMA_LABEL = `${GENERAL_IMAGE_INPAINT_IMAGE_LABEL}=${GENERAL_IMAGE_INPAINT_HELPER_REVISION}`;
 
-/**
- * Pure choice. `configuredImage` is the docker-image after saved settings were merged (null: none), and
- * `commandLineImage` is the one the command line itself gave (null: none). `localImages` must include the configured
- * image when it is installed, so its label is known.
- */
 export function chooseToolkitImage(input: Readonly<{ commandLineImage: string | null; configuredImage: string | null; localImages: readonly LocalToolkitImage[] }>): ToolkitImageChoice {
   const configured = input.commandLineImage ?? input.configuredImage ?? GENERAL_IMAGE_DOCKER_IMAGE;
   const from = input.commandLineImage !== null ? 'command line' : input.configuredImage !== null ? 'saved settings' : 'default';
@@ -84,17 +65,11 @@ export function chooseToolkitImage(input: Readonly<{ commandLineImage: string | 
 
 type Command = (file: string, args: readonly string[]) => Promise<string>;
 
-/** What the named helpers import: the packages of requirements.lock, and our own modules beside bootstrap.py. */
 const HELPER_MODULES = ['numpy', 'scipy', 'PIL', 'pymatting', 'numba', 'matting', 'compositing', 'perspective', 'appearance'] as const;
 const HELPER_PROBE = `import importlib.util as u
 missing = [n for n in ${JSON.stringify(HELPER_MODULES)} if u.find_spec(n) is None]
 print("missing: " + ", ".join(missing) if missing else "${GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION}")`;
 
-/**
- * Whether a local image holds everything the named helpers import. An image built before those packages were added
- * still runs the planner's own programs, so its tag alone proves nothing. Looks inside one short container that has no
- * network, no host files and no write access; it never pulls. Any failure means no.
- */
 export async function imageHoldsHelpers(socket: string, image: LocalToolkitImage, command: Command): Promise<boolean> {
   if (!image.imageId) return false;
   const out = await command('docker', ['--host', `unix://${socket}`, 'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
@@ -104,10 +79,6 @@ export async function imageHoldsHelpers(socket: string, image: LocalToolkitImage
 }
 const LIST_INSPECT_FORMAT = `{{.Created}} ${TOOLKIT_INSPECT_FORMAT}`;
 
-/**
- * Reads every tagged image of our repository plus the configured image (whatever its repository), each with its
- * creation time and inpaint label. A runtime that does not answer yields what could be read, possibly nothing.
- */
 export async function localToolkitImages(socket: string, configuredImage: string | null, command: Command): Promise<LocalToolkitImage[]> {
   const host = ['--host', `unix://${socket}`];
   const listed = await command('docker', [...host, 'image', 'ls', GENERAL_IMAGE_TOOLKIT_REPOSITORY, '--format', '{{.Repository}}:{{.Tag}}'])

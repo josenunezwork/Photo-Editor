@@ -37,7 +37,6 @@ it('kills a hung image worker, quarantines a crash, and starts another worker fo
 it('takes EPERM from killing a worker that has just exited as gone, not as a failed photo', async () => {
   await mkdir('.tmp', { recursive: true });
   const root = await mkdtemp(resolve('.tmp/batch-worker-kill-'));
-  // Answers, then drops its channel and stays alive, so the next photo has to kill it first.
   await writeFile(join(root, 'worker.mjs'), `
     process.on('message', ({ work }) => {
       if (work === 'first') setInterval(() => {}, 1000);
@@ -77,12 +76,10 @@ it('shuts a worker down on exit, not on a close event Node never sends after dis
   await writeFile(join(root, 'prompt.mjs'), script(50));
   await writeFile(join(root, 'slow.mjs'), script(60_000));
   try {
-    // One still busy at the deadline is killed, and close() settles once it has exited (it used to wait forever).
     const slow = new PersistentPhotoWorker<string, { pid: number }>('test-photo', 5000, join(root, 'slow.mjs'));
     const { pid } = await slow.request('first');
     await slow.close();
     expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);
-    // A worker that exits promptly is done as soon as it exits, not after the 5 s shutdown deadline.
     const prompt = new PersistentPhotoWorker<string, { pid: number }>('test-photo', 5000, join(root, 'prompt.mjs'));
     await prompt.request('first');
     const started = performance.now();
@@ -94,8 +91,6 @@ it('shuts a worker down on exit, not on a close event Node never sends after dis
 }, 180_000);
 
 describe('batchSupervisor.disconnect', () => {
-// Synthetic workers only. 'hang' drops its IPC channel mid-photo and stays alive (a timer keeps it running), so neither
-// 'exit' nor 'close' comes on its own; 'send-then-disconnect' answers, then drops the channel and stays alive.
 const WORKER = `
   process.on('message', ({ work }) => {
     if (work.kind === 'ok') { process.send({ result: { photo: work.photo, pid: process.pid } }); return; }
@@ -124,7 +119,7 @@ function alive(pid: number): boolean {
 }
 
 async function hangRound(worker: PersistentPhotoWorker<Work, Result>, round: number) {
-  const { pid } = await worker.request({ kind: 'ok', photo: 'warm' + round }); // time the disconnect, not start-up
+  const { pid } = await worker.request({ kind: 'ok', photo: 'warm' + round });
   const started = performance.now();
   const error = await worker.request({ kind: 'hang', photo: 'h' + round }).then(() => undefined, (e: unknown) => e);
   const elapsed = performance.now() - started;
@@ -142,7 +137,6 @@ it('10 disconnect-and-stay-alive rounds: 0 hangs', async () => {
   } finally { await worker.close(); }
 }, 180_000);
 
-/** Logs every photo it is sent, then: 'poison*' ends the worker, 'flaky*' loses its channel once, anything else answers. */
 const LOSSY_WORKER = `
   import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
   const root = import.meta.dirname;
@@ -163,7 +157,6 @@ it('retries a lost photo on a fresh worker, sets a poison photo aside, and stops
     await expect(worker.request('flaky-1', 'flaky-1')).resolves.toBe('flaky-1');
     expect(worker.retryCount).toBe(1);
     await expect(worker.request('poison-1', 'poison-1')).rejects.toMatchObject({ name: 'WorkerLostError', kind: 'out of memory' });
-    // An answered photo in between restarts the count, so one bad photo here and there never stops a batch.
     await expect(worker.request('ok-1', 'ok-1')).resolves.toBe('ok-1');
     await expect(worker.request('poison-2', 'poison-2')).rejects.toMatchObject({ name: 'WorkerLostError' });
     await expect(worker.request('poison-3', 'poison-3')).rejects.toThrow('2 photos in a row ended their worker on every try (poison-2, poison-3)');
@@ -195,7 +188,6 @@ const WORKER = `
   process.on('disconnect', () => process.exit(0));
 `;
 
-/** Stands in for Chromium: its own process group, so killing the worker's group misses it. */
 const BROWSER_WORKER = `
   import { spawn } from 'node:child_process';
   import { writeFileSync } from 'node:fs';
@@ -223,7 +215,7 @@ afterAll(async () => {
 
 async function orphanRound(worker: PersistentPhotoWorker<Work, { photo: string; pid: number }>, round: number) {
   const pidFile = join(root, 'grandchild-' + round + '.pid');
-  await worker.request({ kind: 'ok', photo: 'warm' + round }); // time the death, not the worker's start-up
+  await worker.request({ kind: 'ok', photo: 'warm' + round });
   const started = performance.now();
   const error = await worker.request({ kind: 'orphan', photo: 'p' + round, pidFile }).then(() => undefined, (e: unknown) => e);
   const elapsed = performance.now() - started;
@@ -249,14 +241,12 @@ it('settles a normal close() once and keeps a result sent just before the worker
   try {
     for (let round = 0; round < 10; round++) {
       await expect(worker.request({ kind: 'send-then-exit', photo: 's' + round })).resolves.toMatchObject({ photo: 's' + round });
-      // A request that comes before the exit is seen replaces the worker without counting a death.
       await expect.poll(() => worker.deathCount, { timeout: 5000 }).toBe(round + 1);
     }
     expect(worker.deathCount).toBe(10);
     await worker.request({ kind: 'ok', photo: 'last' });
     await worker.close();
     await new Promise(resolve => setTimeout(resolve, 100));
-    // exit and close both fired for every worker; each death counted once.
     expect(worker.deathCount).toBe(11);
   } finally { await worker.close(); }
 }, 180_000);

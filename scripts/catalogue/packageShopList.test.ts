@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-/** The command and the app's Shop List window must write the same list for the same photos. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -38,13 +37,11 @@ it('writes byte for byte the list that the app saves for the same photos', async
   await writeFile(join(root, 'release', 'report.json'), JSON.stringify({ schema: 'catalogue-release-v1', complete: true, skippedPhotos: 0,
     rows: SOURCES.map((source, index) => ({ source, status: 'released', route: 'method', reasons: [], sourceSha256: 'a'.repeat(64), outputs: outputs[index] })) }));
   await writeFile(join(root, 'shop.csv'), LIST);
-  // A process of its own: what is loaded into a jsdom test is prepared for a browser, and the command is not made for one.
   const code = await new Promise(done => {
     execFile(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cataloguePackageCli.ts', '--release', join(root, 'release'),
       '--dir', join(root, 'package'), '--products', join(root, 'shop.csv'), '--shop-list', join(root, 'new.csv'), '--picture-address', ADDRESS, '--title-as-alt'],
     error => { done(error?.code ?? 0); });
   });
-  // 2: one photo is on no product.
   expect(code).toBe(2);
 
   render(createElement(ShopListDialog, { projectName: 'Set', onClose: () => undefined, documents: SOURCES.map(title => ({ id: title, title }) as LibraryDocumentRef),

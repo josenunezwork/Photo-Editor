@@ -32,7 +32,6 @@ import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComp
 const SCHEMA = 'catalogue-consistency-v1';
 const KEEP_TONE_CONFLICT = '--keep-tone cannot be combined with --tone-anchors=hardware or --tone-scope=whole-set';
 const HARDWARE_CLIPPING_ERROR = 'Hardware tone introduced clipping';
-/** The most workers `--concurrency` takes. */
 const MAX_WORKERS = 16;
 async function automaticWorkers(input: string, rows: readonly { path: string }[]): Promise<number> {
   const largest = await largestPhotoPixels(rows.map(({ path }) => join(input, path)));
@@ -40,7 +39,6 @@ async function automaticWorkers(input: string, rows: readonly { path: string }[]
   console.error(`Photos at a time: ${count}, sized from this machine. --concurrency N sets it.`);
   return count;
 }
-// Keep run-dependent timings and process memory in the journal and performance sidecar.
 const localTriage = { providerRequests: 0, providerSpend: 0, omitHostPeakRss: true };
 export const COVERAGE = [
   'catalogue:prepare already conducts marketplace separation, exact sizes, optional marks, source hashes, resume, exceptions and candidate set geometry/background summaries.',
@@ -189,7 +187,6 @@ async function journalWork(journal: BatchJournal<WorkResult>, run: BatchRun, wor
   const config = batchDigest({
     ...work, markSet: undefined, source: undefined, out: undefined, expectedHash: undefined,
     photoRules: CONSISTENCY_PHOTO_RULES,
-    // Pre-ceiling candidates need a new size grade when Fix resumes.
     ...(work.target && !work.anchorAdjustment ? { sizeGradeEnlargementMax: CONSISTENCY_ENLARGEMENT_MAX, damageCheck: DAMAGE_CHECK_REVISION } : {}),
   });
   const retriesBefore = worker.retryCount;
@@ -197,7 +194,6 @@ async function journalWork(journal: BatchJournal<WorkResult>, run: BatchRun, wor
   const row: BatchRow<WorkResult> = await journal.run(key, work.expectedHash ?? null, config, stage, async () => {
     reused = false;
     const { result, files } = await worker.request(work, key).catch((error: unknown) => {
-      // The worker sends error text over IPC. Restore the fatal classification before journaling.
       if (work.anchorAdjustment && error instanceof Error && error.message === HARDWARE_CLIPPING_ERROR) {
         throw new CatalogueUsageError(HARDWARE_CLIPPING_ERROR);
       }
@@ -205,7 +201,6 @@ async function journalWork(journal: BatchJournal<WorkResult>, run: BatchRun, wor
     });
     const outputs = [];
     for (const { path, bytes } of files) {
-      // The previews are part of the report; only a picture is the person's to keep.
       await (path.startsWith('images/') ? replaceOutput(work.out, path, bytes, (file, digest) => journal.maker(file, digest) ?? key) : batchWrite(work.out, path, bytes));
       outputs.push({ path, sha256: hash(bytes) });
     }
@@ -215,7 +210,6 @@ async function journalWork(journal: BatchJournal<WorkResult>, run: BatchRun, wor
   return row;
 }
 
-// The original CLI prefixes a child error and wraps it in an Error in the host.
 function legacyWorkerError(reason: string | null) { return 'Error: Error: ' + (reason ?? 'Image worker failed'); }
 
 function photoNumbers(journal: BatchJournal<WorkResult>, paths: string[]): Map<string, string> {
@@ -255,7 +249,6 @@ function rowNeedsReview(row: SourceRow, result: WorkResult, afterFlags: readonly
     || result.withheld.some(needsPerson) || afterFlags.some(needsPerson);
 }
 
-/** Measurements that only say light or color could not be compared come after those that found something. */
 const decidingFirst = (flags: readonly Finding[]): readonly Finding[] => [...flags.filter(needsPerson), ...flags.filter(flag => !needsPerson(flag))];
 
 function contactSheet(report: Report, results?: Map<string, WorkResult>, answers?: readonly ReturnType<typeof fixVerdict>[], failures = new Map<string, string>()): string {
@@ -650,7 +643,6 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   const available = new Map((await sources(input, report.toneScope, report.inputFormats ?? 'png-jpeg')).map(file => [file.path, file.product]));
   if (new Set(report.rows.map(row => row.path)).size !== report.rows.length) throw new Error('Duplicate report source');
   const stale = new Set<string>();
-  // Keep the report bound to its measured bytes, dropping stale approvals before deriving new cohort targets.
   for (const row of report.rows) {
     const path = join(input, row.path);
     const resolved = await batchInput(path).catch(error => { if (!row.comparableViewApproval) throw error; return null; });
@@ -679,7 +671,6 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
     }
     if (report.backdropTarget) report.backdropTarget = consistencyBackdropTarget(distinctToneCaptures(measured).map(row => row.measurement));
   }
-  // Asked for at either step: a report made with the switch keeps it, and an older report can be fixed with it.
   const keepTone = askedToKeepTone || report.keepTone === true;
   if (keepTone && (report.toneAnchors || report.toneScope === 'whole-set')) throw new Error(KEEP_TONE_CONFLICT);
   const plan = report.toneAnchors ? anchorPlan(report.rows) : null;
@@ -689,7 +680,6 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   let newClippedPixels = 0;
   const out = await batchOutputRoot(outPath, input);
   if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
-  // A report measured again after photos were added is the same run: each photo's own digest covers the targets it moved.
   const settings = {
     'the report\'s width': report.policy.width, 'the report\'s height': report.policy.height, 'the report\'s margin': report.policy.margin,
     'the report\'s tone scope': report.toneScope ?? null, 'the report\'s hardware tone anchors': plan !== null, '--keep-tone': keepTone,
@@ -801,10 +791,8 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         const result = results.get(row.path), { verdict, reason } = answers[index]!, error = failures.get(row.path), { deciding, leftAlone } = said.get(row.path)!;
         const moved = result?.operations?.transform;
         await recorder.photo({ key: row.path, sha256: row.sha256 || null, ms: receipts[index]?.receipt.durationMs,
-          // Without a transform the picture kept the frame of the original: only light and color were changed.
           outputs: result?.output ? [{ path: result.output, sha256: result.outputSha256!, placed: moved ? { scale: moved.scale, x: moved.translateX, y: moved.translateY } : { scale: 1, x: 0, y: 0 } }] : [],
           answer: fixAnswer(verdict, error === undefined ? deciding : [error], reason ?? (leftAlone.join('; ') || null), error !== undefined, { size: result?.measurement,
-            // At its own size a corner mark no longer sits where the rest of the photo went.
             cleared: moved && result?.marks?.filter(mark => mark.applied).map(mark => ({ box: mark.paddedBox, what: 'logo', how: 'moved' })) }) });
       }
       const corrections = [...results.values()];

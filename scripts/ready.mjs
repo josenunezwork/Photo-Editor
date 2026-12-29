@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // @ts-check
-// Says in seconds what bookkeeping would stop this branch from landing, one line per problem with its fix.
-//   node scripts/ready.mjs [--fix] [base]     base defaults to origin/main
-// Exit 0: nothing here stops the landing. It does not run the type check, lint, the build or any test.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -86,13 +83,11 @@ export function mergeState(root, base, fix) {
 async function editorSourceList(root) {
   const found = nothing();
   if (!existsSync(join(root, 'scripts/featureProjects/workingSet/editor-source.json'))) return found;
-  // Loads TypeScript.
   const { checkEditorSourceList } = await import('./refresh-pins.mjs');
   found.stops.push(...checkEditorSourceList(root));
   return found;
 }
 
-/** Adds an entry beside its neighbour in the alphabet, so two lanes that both add one seldom touch the same lines. */
 function withNonScanner(/** @type {string} */ text, /** @type {string} */ test, /** @type {string} */ reason) {
   const head = /"nonScanners": \[\n?/.exec(text);
   if (!head) throw new Error(`${LINKS}: no "nonScanners" list`);
@@ -114,7 +109,6 @@ export async function folderListingTests(root, fix) {
   const { links, nonScanners } = loadContractLinks(path);
   const missing = findUnregisteredTreeWalkingTests({ root, links, nonScanners });
   for (const test of missing) {
-    // Loads TypeScript, so only when there is something to judge.
     const { listsOnlyOwnTemporaryFolders } = await import('./ready/ownTemporaryFolders.mjs');
     if (!listsOnlyOwnTemporaryFolders(read(root, test))) {
       found.stops.push(`${test}: lists files and is not in ${LINKS}. Fix: if it reads the repository, add it under "links" with the paths it reads; if it lists only folders its own cases make, add it under "nonScanners" and say so`);
@@ -160,7 +154,6 @@ export function savedLookDeclaration(root, { status, output }, fix) {
   }
   const branch = tryGit(root, 'rev-parse', '--abbrev-ref', 'HEAD').output.trim();
   const name = branch.split('/').at(-1)?.toLowerCase().replace(/[^a-z0-9._-]/g, '-').replace(/^[^a-z0-9]+/, '') || 'lane';
-  // An existing declaration keeps its files: adding one there would claim its kind for code nobody ruled on.
   let lane = name;
   for (let more = 2; existsSync(join(root, DECLARE, `${lane}.json`)); more += 1) lane = `${name}-${more}`;
   mkdirSync(join(root, DECLARE), { recursive: true });
@@ -180,7 +173,6 @@ export async function changedText(root, changed) {
     }
     if (!/\.test\.[cm]?[jt]sx?$/.test(file)) continue;
     if (/\bopen\w*Ledger\(/.test(text)) {
-      // Loads TypeScript, so only when there is something to judge.
       const { unclosedLedgers } = await import('./ready/openLedgers.mjs');
       for (const { name, line } of unclosedLedgers(text)) found.stops.push(`${file}:${line}: opens the ledger ${name} and never closes it. Node fails the run when garbage collection closes its file. Fix: await ${name}.close() at the end of the test`);
     }
@@ -213,7 +205,6 @@ export function staticCheck(name, { status, output }) {
   const problems = [];
   for (const line of thrown < 0 ? said : said.slice(thrown)) {
     const text = line.trim(), indent = line.length - line.trimStart().length, last = problems.at(-1);
-    // Notices docs:check and ui:contract:check also print on a clean tree, headings that only count, and the stack.
     if (!text || /^Package-script allowance .*delete it once landed|^Documentation completeness deferred|^(?:Ask|Control) contrast: |\d+ violation\(s\)$|failed:$|^at |^Node\.js v/.test(text)) continue;
     if (last && indent > last.indent) last.text += ` ${text}`;
     else problems.push({ indent, text: text.replace(/^\w*Error: /, '') });

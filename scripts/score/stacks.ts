@@ -1,17 +1,3 @@
-/**
- * How well the app combines several shots of one scene: exposure brackets, focus steps, and dark night bursts.
- * Drives the exact app preflight gate (`multiLayerMerge.ts`, memory limit) and the shared aligned
- * merge pipeline (`runPhotographicMerge` in `src/lib/pixelOps/multiShotStacks.ts`, the same entry
- * point invoked by `multiLayerMerge.worker.ts` and `layerMergeRun.ts`, with `filters2.wasm`).
- * Offline, free, deterministic.
- *
- *   npx vite-node scripts/score/stacks.ts                  all 42 cases, table + one line of JSON
- *   … --half work | count                                  one half only (inspect pictures of `work` only)
- *   … --only <regex>                                       filter cases by key
- *   … --out <folder>                                       save `cases.json` and inspection strips (`work` only unless --all-pics)
- *   … --read <folder>                                      re-score an earlier run's `cases.json`
- *   … --parts 4                                            parallel worker processes (default 4)
- */
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -47,7 +33,6 @@ const KIND_TO_MERGE: Readonly<Record<StackKind, MultiLayerMergeKind>> = {
 
 const EMPTY_IMAGE: RgbaImage = { width: 0, height: 0, data: new Uint8ClampedArray(0) };
 
-/** Drives the exact shared merge pipeline (`runPhotographicMerge`) used by `multiLayerMerge.worker.ts` and `layerMergeRun.ts`. */
 function runMergePipeline(
   kind: MultiLayerMergeKind,
   work: RgbaImage[],
@@ -66,7 +51,6 @@ function runMergePipeline(
   }
 }
 
-/** Runs the exact app command gate (`useLayerMergeActions.ts` + `multiLayerMerge.ts`) before dispatching the merge. */
 function checkAppPreflight(kind: MultiLayerMergeKind, width: number, height: number, count: number): string | null {
   const layers = Array.from({ length: count }, (_, i) => createRasterLayer({ id: `shot-${i}`, name: `Shot ${i + 1}`, width, height }));
   const doc = createDocument({ name: 'Stack', width, height, layers, activeLayerId: layers[0]!.id });
@@ -116,7 +100,6 @@ async function runOne(one: StackCase, outDir: string | null, savePics: boolean):
   const before = measureStack(built.truth, refFrame, measureOpts);
   const workFrames = [...built.frames];
   const shotCount = workFrames.length;
-  // Drop `built.frames` so `releaseInput` frees unaligned 24 MP buffers right after each warp.
   (built as { frames: readonly RgbaImage[] }).frames = [];
 
   const t0 = performance.now();
@@ -204,7 +187,6 @@ async function main(): Promise<void> {
   if (outDir) mkdirSync(outDir, { recursive: true });
 
   if (partArg !== undefined || parts === 1) {
-    // Load filters2.wasm before buildStack/measureStack so 24 MP Gaussian blurs run in WASM from case 0.
     await loadFilters2Wasm().catch(() => false);
     const myPart = partArg !== undefined ? Number(partArg) : 0;
     const loads = Array.from({ length: parts }, () => 0);

@@ -20,22 +20,17 @@ export interface AnsweredPhoto {
   readonly source: string;
   readonly sourceSha256: string;
   readonly answer: ReviewAnswer;
-  /** The picked candidate's delivered files, relative to the photo's folder in the run. */
   readonly files?: readonly ReviewFile[];
-  /** SHA-256 of every delivered picture the reviewer had in front of them for this photo. */
   readonly seen: readonly string[];
 }
 export interface CheckScore {
   readonly faulty: number;
   readonly faultyAccepted: number;
-  /** Of the faulty ones, those with something left over from the photo. */
   readonly leftover: number;
   readonly leftoverAccepted: number;
   readonly clean: number;
   readonly cleanAccepted: number;
-  /** Checks whose pack pictures were gone or changed when the answers came. With one of them nobody can pass. */
   readonly damaged?: number;
-  /** Null when the checks say nothing: too few, or some were damaged. */
   readonly passed: boolean | null;
 }
 export interface ReviewRound {
@@ -43,19 +38,15 @@ export interface ReviewRound {
   readonly answersSha256: string;
   readonly at: string;
   readonly reviewer: Reviewer;
-  /** The owner's words the agent said it was given. A statement, not a proof. */
   readonly ownerSaid?: string;
   readonly check: CheckScore;
-  /** Fixed when recorded: a later change of the rules never turns a suggestion into an accept. */
   readonly effect: 'accepted' | 'suggested' | 'check-failed';
   readonly photos: readonly AnsweredPhoto[];
-  /** Answers that count for nothing, and why. */
   readonly void: readonly { readonly item: string; readonly why: string }[];
 }
 
 export interface Standing { readonly state: 'accepted' | 'suggested'; readonly by: Reviewer; readonly at: string; readonly files: readonly ReviewFile[] }
 
-/** Reads the record. A damaged one is an error, never "nobody answered". */
 export async function readRounds(root: string): Promise<readonly ReviewRound[]> {
   const path = join(root, ACCEPTED_BY);
   const bytes = await batchRead(path, MAX_BYTES).catch(error => { if (missing(error)) return null; throw error; });
@@ -74,40 +65,27 @@ export async function readRounds(root: string): Promise<readonly ReviewRound[]> 
 }
 export const roundsRecord = (rounds: readonly ReviewRound[]) => ({ schema: SCHEMA, rounds });
 
-/**
- * Two spellings of one name are one reviewer, and one folder of the package. A name with letters that a slug drops keeps a
- * mark of its own, or all names in another script would be one reviewer.
- */
 export function reviewerId(name: string): string {
   const plain = name.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/gu, '');
   return slug(plain) + (/^[a-z0-9 .-]*$/u.test(plain) ? '' : '-' + hash(plain).slice(0, 8));
 }
 export const acceptedFolder = (name: string): string => 'accepted-by-' + reviewerId(name);
 
-/** By their bytes: a later run may keep the same files in another of its folders. */
 const sameFiles = (a: readonly ReviewFile[], b: readonly ReviewFile[]) => a.length === b.length && a.every((file, index) => file.sha256 === b[index]!.sha256);
 const entriesAbout = (photo: ReviewPhoto, rounds: readonly ReviewRound[]) => rounds.flatMap(round => round.photos
   .filter(entry => entry.source === photo.source && entry.sourceSha256 === photo.sourceSha256).map(entry => ({ round, entry })));
 
-/** How often anyone answered about this original, and the pictures of it an agent has already seen. */
 export function looksAt(photo: ReviewPhoto, rounds: readonly ReviewRound[]): { looks: number; seenByAgent: ReadonlySet<string> } {
   const about = entriesAbout(photo, rounds);
   return { looks: about.length, seenByAgent: new Set(about.flatMap(({ round, entry }) => round.reviewer.kind === 'agent' ? entry.seen : [])) };
 }
 
-/** One look by an agent and one by a person. */
 export const MOST_LOOKS = 2;
-/** Whether an agent's answer about these pictures of a photo could not count any more. */
 export function agentIsDone(photo: ReviewPhoto, pictures: readonly string[], rounds: readonly ReviewRound[]): boolean {
   const { looks, seenByAgent } = looksAt(photo, rounds);
   return looks >= MOST_LOOKS || pictures.every(picture => seenByAgent.has(picture));
 }
 
-/**
- * The answer that stands for a stuck photo, by the records alone. A person beats an agent, whichever came first, and the
- * review page beats both. Once an agent failed the checks no agent has picks in the run: two names may be one agent. A pick counts only while it is
- * still one of the photo's candidates.
- */
 export function standingFor(photo: ReviewPhoto, rounds: readonly ReviewRound[]): Standing | null {
   if (photo.state !== 'stuck' || photo.answeredOnPage) return null;
   const failed = rounds.some(round => round.effect === 'check-failed');
@@ -125,7 +103,6 @@ export function standingFor(photo: ReviewPhoto, rounds: readonly ReviewRound[]):
   return person === 'refused' ? null : person ?? agent;
 }
 
-/** What stands for each stuck photo of a run whose files are still byte for byte the ones the reviewer saw. */
 export async function standingAnswers(run: ReviewRun, rounds: readonly ReviewRound[]): Promise<ReadonlyMap<string, Standing>> {
   const standing = new Map<string, Standing>();
   for (const photo of rounds.length ? run.photos : []) {
@@ -143,9 +120,7 @@ export interface ReviewCounts {
   readonly ready: number;
   readonly accepted: { readonly count: number; readonly byName: Readonly<Record<string, number>> };
   readonly suggested: { readonly count: number; readonly byName: Readonly<Record<string, number>> };
-  /** Answered on the review page, which takes no name. */
   readonly onPage: { readonly accepted: number; readonly rejected: number };
-  /** Neither Ready nor answered; the suggested ones are among them. */
   readonly left: number;
 }
 export function reviewCounts(run: Pick<ReviewRun, 'photos'>, standing: ReadonlyMap<string, Standing>): ReviewCounts {
@@ -159,7 +134,6 @@ export function reviewCounts(run: Pick<ReviewRun, 'photos'>, standing: ReadonlyM
   const accepted = of('accepted'), onPage = { accepted: page('accept'), rejected: page('reject') };
   return { ready, accepted, suggested: of('suggested'), onPage, left: run.photos.length - ready - accepted.count - onPage.accepted - onPage.rejected };
 }
-/** Separate numbers that are never added up: proven by the device, accepted by a name, and left for a person. */
 export function countsText({ ready, accepted, suggested, onPage, left }: ReviewCounts): string {
   const names = (byName: Readonly<Record<string, number>>, line: (count: number, name: string) => string) =>
     Object.entries(byName).sort(([a], [b]) => a < b ? -1 : 1).map(([name, count]) => line(count, name));

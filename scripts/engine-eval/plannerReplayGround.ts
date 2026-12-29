@@ -1,22 +1,3 @@
-/**
- * Planner replay grounding: does the planner's run-to-run noise in query nouns reach the pixels?
- *
- *   npx vite-node scripts/engine-eval/plannerReplayGround.ts -- --replay <plannerReplay out dir> --bank <capture bank> \
- *     --cache <private SAM text cache dir> [--only cap-a,cap-b] [--arm A]
- *
- * For every admitted reply in `<replay>/private-replies.jsonl`, the capture's source pixels are read from the bank and
- * every query of the reply is grounded through the engine's own path: `groundLayerProgramQueries` with
- * `createSceneModelQueryResolver` (which calls `SceneModel.groundPartQuery` and so `groundFindQuery` with its existing
- * fallbacks), on a fresh tier-0 scene model per repeat whose SAM tools are the worker's (`createWorkerSceneModelTools`)
- * over the native SAM 3.1 runner behind `SamTextDiskCache`. Each layer's `where` and `protect` are then resolved with
- * `resolveMatte` on the working grid.
- *
- * Layers are matched across repeats by section, op kind and order (the k-th `pre` `patch:inpaint` of repeat 1 pairs with
- * the k-th of repeat 2). For each matched layer role and each pair of repeats the tool records whether the role's find
- * nouns agree and the mask IoU. Defaulted (not banked): no person selection, no native mark read, native = working.
- *
- * Output: `<replay>/ground.json` (private: holds nouns) and a count-only summary on stdout.
- */
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -40,7 +21,6 @@ import { SamTextDiskCache, type DiskCachedSegmenter } from './samTextDiskCache';
 
 const SAFE_ID = /^[a-zA-Z0-9._-]+$/u;
 
-/** Mask IoU over alpha >= threshold. Both empty is 1 (they agree on nothing); one empty is 0. */
 export function maskIoU(a: Uint8Array, b: Uint8Array, threshold = 128): number {
   if (a.length !== b.length) throw new Error('maskIoU needs masks of one size.');
   let inter = 0;
@@ -62,7 +42,6 @@ export const countOn = (mask: Uint8Array, threshold = 128): number => {
 
 export type PairClass = 'same' | 'between' | 'different' | 'both-empty';
 
-/** same: IoU >= 0.9 with pixels on both sides; different: IoU < 0.5; both-empty kept apart from "same". */
 export function classifyPair(iou: number, onA: number, onB: number): PairClass {
   if (onA === 0 && onB === 0) return 'both-empty';
   if (iou >= 0.9) return 'same';
@@ -88,7 +67,6 @@ export interface PairRecord {
   readonly class: PairClass;
 }
 
-/** Pairs every two repeats that both have a role with the same key. */
 export function pairRepeats(repeats: ReadonlyMap<number, readonly RoleMask[]>): PairRecord[] {
   const out: PairRecord[] = [];
   const ids = [...repeats.keys()].sort((a, b) => a - b);
@@ -114,7 +92,6 @@ export function pairRepeats(repeats: ReadonlyMap<number, readonly RoleMask[]>): 
 
 const normalNoun = (noun: string) => noun.trim().toLowerCase().replace(/\s+/gu, ' ');
 
-/** Role keys `section#k:opKind:role` with the sorted find nouns each role references. */
 export function layerRoles(program: Pick<LayerProgram, 'queries' | 'pre' | 'post'>, opKinds: readonly string[]): {
   key: string; role: 'where' | 'protect'; expr: MatteExpr; nouns: string; finds: number;
 }[] {
@@ -178,7 +155,6 @@ export interface CaptureGround {
   readonly pairs: readonly PairRecord[];
 }
 
-/** Grounds one reply on a fresh scene model; returns its find queries and layer-role masks. */
 export async function groundReply(
   input: { readonly pixels: NonNullable<ReturnType<typeof encodeGeneralImagePixels>>; readonly sha256: string; readonly goal: string; readonly revision: string },
   reply: unknown,

@@ -1,11 +1,3 @@
-// Hand-run frame-stage timing: `npx vite-node scripts/bench/frameRender/measure.ts [--label <name>] [--size 12MP|2MP]`.
-// Times the Method frame render (`frameSubjectOnBackground` with the stroke filter and the enclosed-backdrop search on,
-// as `methodLocalRunner` calls it), the same render with the search off, and with the stroke filter off too (as Ask and
-// the catalogue call it), on a synthetic studio scene: a mug with an
-// open handle loop over a lit sweep with floor shade (`--pale` makes it white on white; `--working-sweep` fits the sweep
-// on the 768 px working copy, as the Method path does, instead of on the full frame). Median of 3 runs after 1
-// warm-up. Synthetic pixels only; numbers go to stdout and .tmp/bench/frameRender/<label>.json, with the largest RSS
-// seen while timing.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
@@ -21,7 +13,6 @@ function argValue(name: string): string | null {
   return at >= 0 ? process.argv[at + 1] ?? null : null;
 }
 
-/** A pale mug body with a handle loop that shows the sweep through it, plus a floor shade under the foot. */
 function syntheticMug(width: number, height: number, pale: boolean) {
   const rgba = new Uint8Array(width * height * 4), subjectAlpha = new Uint8Array(width * height);
   const cx = width * 0.45, cy = height * 0.5, rx = width * 0.2, ry = height * 0.3;
@@ -44,7 +35,6 @@ function syntheticMug(width: number, height: number, pale: boolean) {
       rgba[p + 1] = Math.round(a * fg + (1 - a) * bg);
       rgba[p + 2] = Math.round(a * fb + (1 - a) * bg);
       rgba[p + 3] = 255;
-      // The outline closed over the handle loop: the matte is solid through the hole.
       const closed = hr < hOuter && x > hx - rx * 0.1;
       subjectAlpha[i] = closed ? 255 : Math.round(a * 255);
     }

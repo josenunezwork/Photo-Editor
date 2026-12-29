@@ -1,53 +1,38 @@
-/**
- * Builds the before (Scene A) and truth-after (Scene B) photos for `move.ts`, inside the browser page.
- * Each thing is cut cleanly from its plain studio photo (with open handle/strap holes) or drawn as a framed wall piece,
- * then composited in linear light over the same real ground photo at Place A and Place B with physically consistent shade.
- */
 import { LINEAR, toByteFast } from '@/lib/hand/patch';
 
 import type { MoveCase, MoveThingKind } from './moveCases';
 import { makeSignCutout, ramp, randomFrom, SCENE_THINGS, type SceneThingSpec } from './sceneThings';
 
 const LARGE_PIXELS = 24_000_000;
-/** How far a long shade reaches from the middle of the thing's base, in widths of the thing. */
 const LONG_REACH = 2.4;
 
 export interface Box { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 export interface Cutout {
   readonly width: number;
   readonly height: number;
-  /** Premultiplied linear RGB + alpha (4 floats per pixel). */
   readonly data: Float32Array;
   readonly solid: number;
-  /** Horizontal span of the base in shares of width, for standing contact shadows. */
   readonly base: readonly [number, number];
 }
 
 export interface BuiltMoveScene {
   readonly width: number;
   readonly height: number;
-  /** Scene A JPEG bytes to open in the app. */
   readonly sceneAJpeg: Uint8Array;
-  /** Union region covering both Place A and Place B plus surround margin. */
   readonly union: Box;
-  /** Pixels inside `union` (row-major RGBA8). */
   readonly ground: Uint8ClampedArray;
   readonly sceneA: Uint8ClampedArray;
   readonly truthB: Uint8ClampedArray;
-  /** Coverage of the thing (0..1) and its shadow darkening (0..1) inside `union`. */
   readonly thingA: Float32Array;
   readonly shadowA: Float32Array;
   readonly thingB: Float32Array;
   readonly shadowB: Float32Array;
-  /** Bounding boxes (in full-photo coordinates) of A and B (including shadow). */
   readonly boxA: Box;
   readonly boxB: Box;
-  /** Thing center and size in full-photo coordinates at A and B. */
   readonly centerA: readonly [number, number];
   readonly centerB: readonly [number, number];
   readonly sizeA: readonly [number, number];
   readonly scaleRatio: number;
-  /** Guaranteed solid interior point on the thing at Place A, in shares of photo width/height. */
   readonly clickA: readonly [number, number];
 }
 
@@ -169,11 +154,9 @@ function makeFrame(): Cutout {
       const u = (x - 74) / (width - 148), v = (y - 74) / (height - 148);
       const ridge = 0.54 + 0.10 * Math.sin(u * 5.2 + 0.6) + 0.04 * Math.cos(u * 13);
       if (v < ridge) {
-        // Warm sky + sun disc
         const sun = Math.hypot(u - 0.72, v - 0.28) < 0.11;
         rgb = sun ? [0.85, 0.56, 0.32] : [0.58 - 0.18 * v, 0.62 - 0.14 * v, 0.68 - 0.1 * v];
       } else {
-        // Terracotta and sage hills
         const hill2 = 0.72 + 0.07 * Math.cos(u * 6.5 - 1);
         rgb = v < hill2 ? [0.34, 0.20, 0.14] : [0.14, 0.21, 0.16];
       }
@@ -307,7 +290,6 @@ async function loadGround(folder: string, photo: string, large: boolean): Promis
   bitmap.close();
   const data = ctx.getImageData(0, 0, width, height).data;
   if (large) {
-    // Realistic sensor grain at 24 MP: inline PRNG matches `randomFrom(7)` without 72M closure calls.
     let state = 7;
     const nextRand = () => {
       state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
@@ -355,7 +337,6 @@ function placementOf(cutout: Cutout, width: number, height: number, cx: number, 
   return { cx, cy, by, w, h, left, top, box };
 }
 
-/** Precomputes a soft blurred drop shadow field for hanging objects on a compact grid covering `place.box`. */
 function hangingShadow(cutout: Cutout, place: Placement, one: MoveCase): { readonly scale: number; readonly gw: number; readonly gh: number; readonly data: Float32Array } {
   const { box, left, top, w, h, by } = place;
   const bw = box.x1 - box.x0, bh = box.y1 - box.y0;
@@ -387,7 +368,6 @@ function hangingShadow(cutout: Cutout, place: Placement, one: MoveCase): { reado
   return { scale, gw, gh, data: out };
 }
 
-/** Paints `cutout` + its shadow at `place` onto `target` (which covers `targetOrigin`, size `targetW x targetH`). */
 function paintPlacement(
   ground: { width: number; height: number; data: Uint8ClampedArray },
   cutout: Cutout,
@@ -417,7 +397,6 @@ function paintPlacement(
         const v2 = (y - foot) / Math.max(3, h * 0.028);
         const contact = 0.58 * ramp(1 - Math.hypot(u2, v2));
         if (one.long) {
-          // Along the shade 0 at the base and 1 at its end: it climbs a little, widens and grows weaker.
           const s1 = ((x - baseMid) * one.lightDir) / (w * LONG_REACH), out = Math.max(0, s1);
           const v1 = (y - (foot - h * 0.12 * out)) / (h * (0.055 + 0.15 * out) + w * 0.03);
           dark = Math.max(contact, 0.46 * ramp((s1 + 0.16) / 0.16) * ramp(1 - out) * ramp(1.15 - Math.abs(v1)));
@@ -470,7 +449,6 @@ function cropRgba(ground: { width: number; data: Uint8ClampedArray }, box: Box):
   return out;
 }
 
-/** Finds a guaranteed solid interior point on `thingA` (never inside a mug handle hole), in shares of full photo size. */
 function solidClickPoint(thingA: Float32Array, union: Box, width: number, height: number): readonly [number, number] {
   const uw = union.x1 - union.x0, uh = union.y1 - union.y0;
   let sx = 0, sy = 0, count = 0;
@@ -479,7 +457,6 @@ function solidClickPoint(thingA: Float32Array, union: Box, width: number, height
   }
   if (!count) return [(union.x0 + uw / 2) / width, (union.y0 + uh / 2) / height];
   const mx = Math.round(sx / count), my = Math.round(sy / count);
-  // Confirm a 7x7 patch around the click is solid so a slight viewport rounding still lands inside.
   const isDeep = (x: number, y: number): boolean => {
     for (let dy = -3; dy <= 3; dy += 3) for (let dx = -3; dx <= 3; dx += 3) {
       const u = x + dx, v = y + dy;
@@ -513,7 +490,6 @@ export async function buildMoveScene(folder: string, one: MoveCase): Promise<Bui
   const cyB = typeof one.to === 'string' ? cyA : Math.round(one.to[1] * height);
   const placeB = placementOf(cutout, width, height, cxB, cyB, byA * scaleRatio, one);
 
-  // Match the thing's brightness to the ground at Place A (and keep the same reflectance at Place B).
   let lightSum = 0, seen = 0;
   for (let y = Math.max(0, Math.floor(placeA.top)); y < Math.min(height, placeA.top + placeA.h); y += 7) {
     for (let x = Math.max(0, Math.floor(placeA.left)); x < Math.min(width, placeA.left + placeA.w); x += 7) {
@@ -539,7 +515,6 @@ export async function buildMoveScene(folder: string, one: MoveCase): Promise<Bui
   paintPlacement(ground, cutout, placeA, one, gain, sceneARegion, union, thingA, shadowA);
   paintPlacement(ground, cutout, placeB, one, gain, truthBRegion, union, thingB, shadowB);
 
-  // Build full Scene A JPEG by compositing the compact Place A patch onto the full ground canvas.
   const canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d')!;
   ctx.putImageData(new ImageData(ground.data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
   ctx.putImageData(new ImageData(sceneARegion as Uint8ClampedArray<ArrayBuffer>, uw, uh), union.x0, union.y0);

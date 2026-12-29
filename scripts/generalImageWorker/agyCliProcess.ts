@@ -1,4 +1,3 @@
-/** Owns one pinned Antigravity CLI (`agy acp --stdio`) process group and removes its read-only workspace before returning. */
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { chmod, mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -44,7 +43,6 @@ export interface AgyCliExecutableProfile {
   readonly sha256: string;
 }
 
-/** Pinned installed `agy` build (1.5.15); another build requires an explicit `--planner-executable-profile`. */
 export const AGY_CLI_PROFILE: AgyCliExecutableProfile = Object.freeze({
   version: '1.5.15',
   versionLine: '1.5.15',
@@ -60,7 +58,6 @@ const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,80}$/;
 const MAX_STDOUT = 4 * 1024 * 1024;
 const MAX_STDERR = 256 * 1024;
 
-/** Resolves as soon as `promise` settles or `deadline` (performance.now() clock) arrives, clearing its timer immediately. */
 function waitUntilOrSettled(promise: Promise<unknown>, deadline: number): Promise<void> {
   const remaining = deadline - performance.now();
   if (remaining <= 0) return Promise.resolve();
@@ -77,10 +74,6 @@ function waitUntilOrSettled(promise: Promise<unknown>, deadline: number): Promis
   });
 }
 
-/**
- * Waits event-driven for the child's `close` event up to `deadline`, then confirms the detached process group is absent.
- * Only when an orphan grandchild outlives the direct child does it check `groupAbsent` with a short bounded backoff.
- */
 async function waitForChildCollection(
   isClosed: () => boolean,
   closePromise: Promise<void>,
@@ -208,7 +201,6 @@ export async function verifyAgyExecutable(
 
 const AGY_ACP_ARGUMENTS = Object.freeze(['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry']);
 
-/** Fixed argument vector: ACP stdio server with OS sandbox enabled, default customizations and telemetry off, and never --dangerously-skip-permissions. */
 export function agyCliArguments(input: Readonly<{ model: string; effort: AgyCliEffort }>): string[] {
   if (!MODEL_PATTERN.test(input.model) || !AGY_CLI_EFFORTS.includes(input.effort)) {
     throw new Error('Invalid planner process configuration.');
@@ -228,7 +220,6 @@ export interface AgyProcessReceipt {
   readonly retainedWorkspace: string | null;
   readonly permissionDenials: number;
   readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'aborted' | 'deadline' | 'inactivity' | 'protocol-error' | 'cleanup-uncertain' | 'executable-changed' | null;
-  /** Sanitized diagnostic reason recorded only when `failure !== null` so protocol and transport errors carry their cause. */
   readonly errorDetail?: string;
 }
 
@@ -236,21 +227,12 @@ export interface AgyProcessResult {
   readonly stdout: Uint8Array;
   readonly receipt: AgyProcessReceipt;
   readonly expectedIds?: AgyAcpExpectedIds;
-  /** ACP sessionId that served this turn (set by the warm runner once a session is opened or reused). */
   readonly sessionId?: string;
-  /** True when this turn reused an already-open warm ACP session rather than opening a fresh session/new. */
   readonly sessionReused?: boolean;
   readonly notSignedIn?: true;
   readonly usageLimited?: true;
-  /** A used-up quota that waiting a moment will not cure; always set alongside `usageLimited`. */
   readonly quotaExhausted?: true;
-  /**
-   * This turn's OWN session/prompt was answered with an error before the turn received any reply, thought, tool or
-   * permission frame: agy refused the prompt and no model turn ran. Never set from shared server diagnostics, so a
-   * sibling failed by another turn's error never carries it.
-   */
   readonly ownPromptRefused?: true;
-  /** With `ownPromptRefused`: that turn's own prompt error (JSON, at most 512 chars), the only text its cause is read from. */
   readonly ownPromptError?: string;
   /**
    * Set only by a runner that knows this turn's session/prompt was never written to agy, so nothing of it left this
@@ -259,23 +241,14 @@ export interface AgyProcessResult {
   readonly promptNeverSent?: true;
 }
 
-/** Session updates that are session bookkeeping, not the start of a model reply. */
 const NON_REPLY_SESSION_UPDATES: ReadonlySet<unknown> = new Set(['config_option_update', 'available_commands_update', 'current_mode_update']);
 
 export interface AgyAcpRunner {
   runTurn(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult>;
-  /**
-   * Starts the shared server and opens and closes one empty session, so the first turn finds both ready. Sends no prompt,
-   * system text or image. Rejects on any failure; the next turn then starts its own server as if this never ran.
-   */
   warmup?(executable: VerifiedClaudeExecutable, signal: AbortSignal, deadline: number): Promise<void>;
-  /** Closes and evicts an idle warm ACP session for `key`, if one is open. */
   closeSession?(key: string): Promise<void>;
-  /** Refuses every start until `resume`: a cleanup could not be proved, here or in the caller's own check of the program. */
   halt?(): void;
-  /** Ends a halt, unless a process whose cleanup was not proved is still there; then it stays halted and returns false. */
   resume?(): boolean;
-  /** Collects the server. Rejects while any process or workspace is not proved gone, however long ago that happened. */
   close(): Promise<void>;
 }
 
@@ -285,15 +258,10 @@ export interface AgyProcessInput {
   readonly effort: AgyCliEffort;
   readonly systemAppend: string;
   readonly promptBlocks: readonly AgyPromptBlock[];
-  /** Optional warm-session scope key; turns sharing an idle key reuse one ACP session so prompt caching hits. */
   readonly sessionKey?: string;
-  /** Session ID that `continuationPromptBlocks` was prepared against; mismatch falls back automatically to full `promptBlocks`. */
   readonly expectedSessionId?: string;
-  /** Compact delta prompt blocks sent ONLY when reusing the live session matching `expectedSessionId`. */
   readonly continuationPromptBlocks?: readonly AgyPromptBlock[];
-  /** performance.now() clock; work stops 4 s early so TERM/KILL collection and workspace removal fit inside it. */
   readonly deadline: number;
-  /** Maximum silence on the ACP output stream before treating the turn as hung (default AGY_CLI_INACTIVITY_TIMEOUT_MS). */
   readonly inactivityTimeoutMs?: number;
   readonly onStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
@@ -369,7 +337,6 @@ function sanitizeErrorDetail(raw: string): string | undefined {
 }
 
 // ── 3. Single-Turn ACP Runner ───────────────────────────────────────────────
-/** Runs one closed ACP turn against an empty read-only workspace, denying any tool permission request immediately. */
 export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult> {
   active(signal, input.deadline);
   const inactivityTimeoutMs = input.inactivityTimeoutMs ?? AGY_CLI_INACTIVITY_TIMEOUT_MS;
@@ -438,7 +405,6 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
   const workEnd = input.deadline - 4000;
 
   try {
-    // Empty workspace made read-only before launch so neither the agent nor any sandboxed helper can write into cwd.
     await chmod(workspace, 0o500);
     await recheckClaudeExecutable(input.executable, signal, workEnd);
     input.beforeDispatch?.();
@@ -526,9 +492,6 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       }
 
       if (msg.id === AGY_ACP_ID_INITIALIZE && isRecord(msg.result)) {
-        // Pinned agy 1.5.13 parses _meta.disableBuiltInTools as a bool but logs that the default agent does not support
-        // disabling built-in tools yet and keeps them; read-only isolation remains enforced by --sandbox, 0o500 cwd,
-        // mcpServers: [], immediate permission denial, and stream admission rejecting any tool_call.
         sendJson({
           jsonrpc: '2.0',
           id: AGY_ACP_ID_SESSION_NEW,
@@ -566,8 +529,6 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       }
 
       if (msg.id === AGY_ACP_ID_SET_MODEL) {
-        // Do not switch into mode='plan': agy's /plan prompt tells the model to explore the workspace and ask questions,
-        // directly conflicting with our JSON-only, zero-tool contract.
         advanceAfterModel();
         return;
       }
@@ -623,7 +584,6 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       await waitUntilOrSettled(workPromise, workEnd);
     }
     if ((promptDone || protocolErrored) && !closed && failure === null) {
-      // Allow the stdio ACP server a brief window to exit cleanly on stdin EOF before group teardown.
       const graceEnd = Math.min(performance.now() + 500, workEnd);
       await waitUntilOrSettled(closePromise, graceEnd);
     }
@@ -653,8 +613,6 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     else if (protocolErrored && failure === null) failure = 'protocol-error';
   }
 
-  // An ACP stdio server normally stays resident until stdin EOF or SIGTERM; once the prompt response arrived cleanly,
-  // a signal-terminated shutdown (exitCode === null) is expected after group collection succeeds.
   const succeeded = failure === null && promptDone && (exitCode === 0 || exitCode === null);
   const combinedDiag = !succeeded
     ? `${errorText} ${Buffer.concat(stderrChunks).subarray(0, 16_384).toString('utf8')}`
@@ -705,13 +663,9 @@ interface WarmTurnState {
   promptDone: boolean;
   failure: AgyProcessReceipt['failure'];
   errorText: string;
-  /** Any reply, thought, tool or permission frame arrived for this turn's session. */
   replyStarted: boolean;
-  /** This turn's own session/prompt response was an error. */
   promptErrored: boolean;
-  /** This turn's own session/prompt error (JSON, at most 512 chars). */
   promptErrorText: string;
-  /** What agy wrote to stderr since this turn took the server, and since its start when this turn started it. */
   errorOutput: string;
   onActivity?: () => void;
   failTurn?: (reason: NonNullable<AgyProcessReceipt['failure']>) => void;
@@ -749,9 +703,7 @@ interface WarmAcpServer {
   readonly sessions: Map<string, WarmTurnState>;
   readonly warmSessions: Map<string, WarmAcpSession>;
   readonly turns: Set<WarmTurnState>;
-  /** Turns still collecting `errorOutput`. A turn stays here until its result is built, after `turns` has let it go: a dying agy's last line comes late. */
   readonly listening: Set<WarmTurnState>;
-  /** Settles once, when the lifecycle owner has collected this server. */
   readonly collected: Promise<ServerCollection>;
   readonly resolveCollected: (value: ServerCollection) => void;
 }
@@ -760,22 +712,12 @@ type ServerCollection = Readonly<{ groupAbsent: boolean; workspaceRemoved: boole
 
 const WARM_SESSION_CLOSE_TIMEOUT_MS = 3500;
 const MAX_STDERR_TAIL_CHARS = 16_384;
-/** Maximum idle warm ACP sessions kept open concurrently per warm server before LRU eviction. */
 const MAX_WARM_SESSIONS = 4;
 
-/**
- * Keeps one warm `agy acp --stdio` server process per worker.
- * - Without `sessionKey`: runs an isolated ephemeral session (`session/new` -> `session/set_model` -> optional `thought_level` -> `session/prompt` -> `session/close`).
- * - With `sessionKey`: reuses one warm ACP session across sequential turns sharing that key so `agy`'s per-session KV prompt cache hits, while still isolating concurrent calls, evicting on any error/abort/tool attempt, and verifying every turn transcript through `admitAgyStream`.
- */
 export function createAgyAcpWarmRunner(): AgyAcpRunner {
   let currentServer: WarmAcpServer | null = null;
-  // One owner for start, replace, clean up and close: each runs alone, in order, inside `exclusive`. Only code running
-  // there may start a process, collect one, or set `currentServer`, so none of them can miss what another is doing.
   let lifecycle: Promise<unknown> = Promise.resolve();
-  /** No process starts while this is set. */
   let halted = false;
-  /** Servers whose process or workspace was not proved gone. */
   let unproved: WarmAcpServer[] = [];
   let runnerClosed = false;
   const runnerAbort = new AbortController();
@@ -815,7 +757,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     return run;
   };
 
-  /** Only inside `exclusive`. Stops a server and proves it gone; when it cannot, nothing starts after it. */
   const collectServer = async (server: WarmAcpServer, deadline: number): Promise<void> => {
     server.broken = true;
     if (currentServer === server) currentServer = null;
@@ -850,7 +791,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     if (!proved) throw new AgyCliCleanupUncertainError();
   };
 
-  /** Has the owner collect a server in its turn. A replacement may collect it first; every caller sees the one outcome. */
   const retireServer = (server: WarmAcpServer, budgetMs: number, deadline = 0): Promise<ServerCollection> => {
     void exclusive(async () => {
       if (currentServer === server) await collectServer(server, Math.max(deadline, performance.now() + budgetMs));
@@ -980,7 +920,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       }
 
       if (msg.method === 'session/request_permission' && msg.id !== undefined) {
-        // Deny every permission request immediately, regardless of session state.
         sendRaw(server, rejectPermissionResponse(msg.id, msg.params));
         const sid = isRecord(msg.params) && typeof msg.params.sessionId === 'string' ? msg.params.sessionId : null;
         const turn = sid ? server.sessions.get(sid) : undefined;
@@ -1002,7 +941,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       if (msg.method === 'session/update') {
         const params = isRecord(msg.params) ? msg.params : null;
         const sid = params && typeof params.sessionId === 'string' ? params.sessionId : null;
-        // Strict session routing: updates are delivered only to the turn owning `params.sessionId`.
         const turn = sid ? server.sessions.get(sid) : undefined;
         if (!turn || turn.promptDone) return;
         if (!params || !isRecord(params.update) || !NON_REPLY_SESSION_UPDATES.has(params.update.sessionUpdate)) turn.replyStarted = true;
@@ -1078,8 +1016,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     });
 
     try {
-      // The file may have been swapped between the check above and the start. Unchanged now means the approved file is what
-      // was started; anything else is stopped before it is sent a frame.
       await recheckClaudeExecutable(executable, signal, deadline);
       const initTimeout = Math.max(500, deadline - performance.now() - 4000);
       const initSignal = AbortSignal.any([signal, runnerAbort.signal]);
@@ -1096,7 +1032,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         failServer(server, 'protocol-error');
         throw new Error(`initialize:${errText}`);
       }
-      // A script is read by its interpreter only after the start, so look once more before any request reaches it.
       await recheckClaudeExecutable(executable, signal, deadline);
       server.initFrameLine = rawLine;
       return server;
@@ -1131,8 +1066,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       if (signal.aborted) throw new Error('aborted');
       if (runnerClosed) throw new Error('ACP runner is closed.');
       if (halted) throw new AgyCliCleanupUncertainError();
-      // A reinstall of the same build keeps the running process and its open turns: `executable` passed the full check as
-      // that build, and the process was started from a file that passed the same check.
       const sameBuild = (running: VerifiedClaudeExecutable) =>
         running.identity === executable.identity || (executable.build !== undefined && running.build === executable.build);
       let server = currentServer;
@@ -1171,7 +1104,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         failServer(server, 'protocol-error', `session/close error: ${JSON.stringify(closeRes.msg.error).slice(0, 180)}`);
       }
     } catch (error) {
-      // A warm server that hangs or fails on session/close is torn down and respawned on the next turn.
       failServer(server, fallbackFailure, `session/close failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
@@ -1318,7 +1250,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         let activePromptBlocks: readonly AgyPromptBlock[] = input.promptBlocks;
 
         if (existingWarm && !existingWarm.inFlight) {
-          // Reuse the warm ACP session so Gemini's per-session KV prompt cache hits across turns of the same task/review.
           reusedSession = existingWarm;
           sessionReused = true;
           existingWarm.inFlight = true;
@@ -1334,12 +1265,10 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           if (existingWarm.setEffortFrameLine !== null && !recordFrame(existingWarm.setEffortFrameLine)) {
             throw new Error('output-limit');
           }
-          // Send compact continuation blocks ONLY when the reused sessionId matches the state they were built against.
           if (input.continuationPromptBlocks !== undefined && input.expectedSessionId === existingWarm.sessionId) {
             activePromptBlocks = input.continuationPromptBlocks;
           }
         } else {
-          // Cold session creation (either unkeyed, first turn for sessionKey, or concurrent collision on a busy key).
           const canKeepWarm = sessionKey !== undefined && existingWarm === undefined;
           if (canKeepWarm) {
             await evictIdleWarmSessionsIfNeeded(server, input.deadline);
@@ -1353,7 +1282,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           let setModelFrameLine = '';
           let setEffortFrameLine: string | null = null;
 
-          // 1. session/new with 0o500 read-only workspace cwd and isolated session state.
           const newRpc = sendRpc(
             server,
             'session/new',
@@ -1390,7 +1318,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
             throw new Error('session/new failed');
           }
 
-          // 2. session/set_model
           const setModelRpc = sendRpc(
             server,
             'session/set_model',
@@ -1414,7 +1341,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
             throw new Error('session/set_model failed');
           }
 
-          // 3. Optional thought_level config option (skipped when already matching).
           const thoughtOpt = findConfigOption(turn.latestConfigOptions, 'thought_level');
           const targetEffort = thoughtOpt ? selectThoughtLevel(thoughtOpt.values, input.effort) : null;
           if (thoughtOpt && targetEffort !== null && thoughtOpt.currentValue !== targetEffort) {
@@ -1458,7 +1384,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           }
         }
 
-        // 4. session/prompt. Marked before the write: a write that fails half way may still have reached agy.
         promptWritten = true;
         const promptRpc = sendRpc(
           server,
@@ -1507,7 +1432,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
 
         if (server) {
           const activeServer = server;
-          // If the turn failed before receiving a sessionId or flooded stdout, tear down the warm server rather than leaking an orphaned session.
           if (turn.failure !== null && (turn.sessionId === null || turn.failure === 'output-limit')) {
             failServer(activeServer, turn.failure);
           }
@@ -1534,7 +1458,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
             activeServer.warmSessions.set(newWarmSessionCandidate.key, newWarmSessionCandidate);
           }
 
-          // Close ephemeral sessions immediately and close any warm session that failed, aborted, or triggered a permission denial.
           if (!keepSessionWarm && turn.sessionId !== null && !activeServer.broken && !activeServer.closed) {
             const closeBudget = Math.min(WARM_SESSION_CLOSE_TIMEOUT_MS, Math.max(200, input.deadline - performance.now() - 500));
             await closeRemoteSession(activeServer, turn.sessionId, closeBudget, turn.failure ?? 'protocol-error');
@@ -1609,7 +1532,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         const closed = await sendRpc(server, 'session/close', { sessionId }, { signal, timeoutMs: Math.min(WARM_SESSION_CLOSE_TIMEOUT_MS, left()) }).promise;
         if (closed.msg.error !== undefined) throw new Error('The planner warm-up session was not closed.');
       } catch (error) {
-        // A turn already using this server keeps it; otherwise the next turn starts clean.
         await exclusive(async () => {
           if (currentServer === server && server.turns.size === 0) await collectServer(server, performance.now() + 4000);
         });

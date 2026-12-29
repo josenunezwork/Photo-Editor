@@ -1,8 +1,3 @@
-// Hand-run (in no gate): npx vite-node scripts/bench/draftBytes/measure.ts [label]
-// Measures compressed staged-candidate storage bytes (via encodeStoredCandidate) at 2, 4 and 12 MP
-// for both a smooth synthetic scene (typical) and the noisy synthetic photo from methodOutputs/measure.ts (worst case),
-// and computes how many drafts fit in MAX_CANDIDATE_STORAGE_BYTES (4 GiB).
-// Uses only pictures generated in code; writes numbers only to .tmp/bench/draftBytes/<label>.json.
 import { existsSync, linkSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { localMethodCatalog, localMethodIdentity } from '@/lib/automation/generalImage/methodLocalCatalog';
@@ -20,9 +15,9 @@ import { encodeStoredCandidate } from '@/lib/automation/project/jobs/projectMeth
 import type { ProjectMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { drawScene, REFUSED } from '../../laneCheck/photoScenes.mjs';
 
-const MAX_CANDIDATE_STORAGE_BYTES = 4 * 1024 ** 3; // matches MAX_CANDIDATE_STORAGE_BYTES in projectMethodStorage.ts
+const MAX_CANDIDATE_STORAGE_BYTES = 4 * 1024 ** 3;
 const PASS_BAR_4MP_MIN_COUNT = 1500;
-const PASS_BAR_4MP_MAX_BYTES = Math.floor(MAX_CANDIDATE_STORAGE_BYTES / PASS_BAR_4MP_MIN_COUNT); // 2,863,311 bytes
+const PASS_BAR_4MP_MAX_BYTES = Math.floor(MAX_CANDIDATE_STORAGE_BYTES / PASS_BAR_4MP_MIN_COUNT);
 
 const ACCOUNTING_SENTENCE =
   'Confirmed from projectMethodStorage.ts (lines 179, 345-355, 398-405) and projectMethodCandidateCodec.ts (lines 126-166): '
@@ -38,7 +33,6 @@ const SIZES: ReadonlyArray<readonly [string, number, number]> = [
   ['12MP', 4000, 3000],
 ];
 
-/** Exact noisy synthetic photo generator from scripts/bench/methodOutputs/measure.ts. */
 function noisyPhoto(width: number, height: number, seed: number): Uint8Array {
   const data = new Uint8Array(width * height * 4);
   let s = seed;
@@ -56,7 +50,6 @@ function noisyPhoto(width: number, height: number, seed: number): Uint8Array {
   return data;
 }
 
-/** Exact circular feathered mask from scripts/bench/methodOutputs/measure.ts. */
 function noisyMask(width: number, height: number): Uint8Array {
   const mask = new Uint8Array(width * height);
   const cx = width / 2;
@@ -71,7 +64,6 @@ function noisyMask(width: number, height: number): Uint8Array {
   return mask;
 }
 
-/** Places a smooth drawScene render of height `h` centered on a w x h studio white frame with matching subtle grain. */
 function buildSmoothSceneCanvas(width: number, height: number): Uint8Array {
   const scale = height / 512;
   const drawn = drawScene('handle gap', 'white', scale);
@@ -107,7 +99,6 @@ function buildSmoothSceneCanvas(width: number, height: number): Uint8Array {
   return out;
 }
 
-/** Same smooth scene without per-pixel synthetic sensor grain, to show how much sensor noise drives deflate size. */
 function buildNoiseFreeSmoothCanvas(width: number, height: number): Uint8Array {
   const out = new Uint8Array(width * height * 4);
   const cx = width * 0.5;
@@ -285,7 +276,6 @@ async function main(): Promise<void> {
   const noiseFreeComparison: Array<Record<string, unknown>> = [];
 
   for (const [sizeLabel, w, h] of SIZES) {
-    // 1. Typical: smooth drawScene staged through the real runLocalMethod('review') -> createMethodCandidateRecord -> encodeStoredCandidate pipeline.
     const smoothRgba = buildSmoothSceneCanvas(w, h);
     const look = await buildLookForSize(w, h);
     const source: LocalMethodSource = {
@@ -306,12 +296,10 @@ async function main(): Promise<void> {
     const smoothStats = await measureRecord(smoothRecord);
     rows.push({ size: sizeLabel, width: w, height: h, kind: 'typical-smooth-scene', stagedAs: draft.status, ...smoothStats });
 
-    // 2. Worst case: noisy photo from methodOutputs/measure.ts packaged in the exact review-draft layout.
     const noisyRecord = buildNoisyReviewDraftRecord(w, h);
     const noisyStats = await measureRecord(noisyRecord);
     rows.push({ size: sizeLabel, width: w, height: h, kind: 'worst-case-noisy', stagedAs: 'review-draft-layout', ...noisyStats });
 
-    // 3. Diagnostic: noise-free smooth scene (to separate sensor-grain entropy from flat studio pixels).
     const cleanRgba = buildNoiseFreeSmoothCanvas(w, h);
     const cleanDraft = await runLocalMethod(look, { ...source, rgba: cleanRgba, identity: `clean-${sizeLabel}` }, {}, undefined, undefined, 'review');
     if (cleanDraft.status === 'review-draft') {

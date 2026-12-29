@@ -1,4 +1,3 @@
-/** Owns private Codex app-server processes and one-turn ephemeral forks. */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -89,19 +88,14 @@ export interface CodexAppServerResult {
   readonly receipt: CodexAppServerReceipt;
   readonly restartAfter?: CodexAppServerReceipt;
   readonly usageLimited?: true;
-  /** Set only for a used-up quota or billing stop; a transient rate limit sets usageLimited alone. */
   readonly quotaExhausted?: true;
-  /** When the limit that stopped this turn comes back (epoch milliseconds), if this turn's own notices said so. */
   readonly quotaResetsAtMs?: number;
 }
 
-/** The plan's own limit. A notice without an id is about it, and it is the one limit Codex's stop sentence never names. */
 const PLAN_LIMIT = 'codex';
 
-/** One limit in one of Codex's notices. `name` is null when Codex gave none; `resetsAtMs` when it is not used up or has no time. */
 type CodexLimitNotice = Readonly<{ id: string; name: string | null; usedUp: boolean; resetsAtMs: number | null }>;
 
-/** Reads one `account/rateLimits/updated` notice (`resetsAt` is epoch seconds). A limit is back only when all its used-up windows are. */
 export function codexLimitNotice(params: unknown): CodexLimitNotice {
   const limits = isRecord(params) && isRecord(params.rateLimits) ? params.rateLimits : {};
   const times = [limits.primary, limits.secondary].flatMap(window => isRecord(window) && typeof window.usedPercent === 'number' && window.usedPercent >= 100
@@ -124,7 +118,6 @@ export function codexAppServerRefusalCause(result: CodexAppServerResult): Genera
   const { serverError, httpStatus } = detail;
   if (serverError === 'unauthorized' || httpStatus === 401) return 'provider-auth';
   const retryable = serverError !== undefined && isRetryableServerError(serverError);
-  // An explicit reconnect notice distinguishes a temporary handshake 403 from an authorization refusal.
   if (httpStatus === 403 && retryable && (detail.serverWillRetry === true || receipt.upstreamRetries[serverError] !== undefined)) return 'provider-unavailable';
   return codexProviderStatusCause(httpStatus)
     ?? (retryable || detail.category === 'process-close' ? 'provider-unavailable' : null);
@@ -169,7 +162,6 @@ export function codexAppServerCanFallBack(result: CodexAppServerResult): boolean
     && (receipt.failure === 'deadline' || receipt.failure === 'inactivity'));
 }
 
-/** Resolve the native file-store path using metadata only. The CLI owns auth loading and refresh. */
 export async function codexAppServerAuthFile(): Promise<string | null> {
   const file = resolve(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json');
   try { return (await stat(file)).isFile() ? file : null; }
@@ -262,7 +254,6 @@ class AppServer {
   usageLimited = false;
   quotaExhausted = false;
   quotaResetsAtMs = null as number | null;
-  /** This turn's newest notice of each limit, by id. Codex reports limits this turn never met too, used up or not. */
   private readonly limitNotices = new Map<string, CodexLimitNotice>();
   upstreamRetries: RetryNotices = {};
 
@@ -300,7 +291,6 @@ class AppServer {
 
   get failedReason(): Failure | null { return this.damaged?.reason ?? null; }
 
-  /** A warm server's next turn starts from nothing: a limit an earlier turn was told about did not stop this one. */
   beginTurn(): void {
     this.stdoutBytes = 0;
     this.stderrBytes = 0;
@@ -347,7 +337,6 @@ class AppServer {
       if (event.method === 'error') {
         const { serverError } = serverErrorDetails(params.error);
         this.checkUsageLimit(params.error);
-        // A WebSocket handshake rejection can be recoverable within the same Codex turn.
         if (params.willRetry === true && this.running && !this.usageLimited
           && (serverError === undefined || isRetryableServerError(serverError))) {
           this.running.stream.receive('error', params);
@@ -369,14 +358,9 @@ class AppServer {
     }
   }
 
-  /**
-   * When the limit that stopped this turn comes back, or null when Codex's words and notices do not settle which one it
-   * was. Its sentence names every limit but the plan's own ("… your usage limit for GPT-6.2-Mini. Switch to another model …").
-   */
   private stoppedLimitResetsAtMs(message: string): number | null {
     const notices = [...this.limitNotices.values()], named = /hit your usage limit for (.+?)(?:\.\s|\.?$)/im.exec(message)?.[1].trim().toLowerCase();
     if (named !== undefined) return notices.find(({ id, name }) => id.toLowerCase() === named || name?.toLowerCase() === named)?.resetsAtMs ?? null;
-    // Without a name it is the plan's own, unless another used-up limit had no name to give or the error has no words.
     if (notices.some(({ id, name, usedUp }) => usedUp && id !== PLAN_LIMIT && (name === null || message === ''))) return null;
     return this.limitNotices.get(PLAN_LIMIT)?.resetsAtMs ?? null;
   }
@@ -385,7 +369,6 @@ class AppServer {
     const { serverError, httpStatus } = serverErrorDetails(value);
     const message = isRecord(value) && typeof value.message === 'string' ? value.message : '';
     const limit = serverError === 'usageLimitExceeded' || /hit your usage limit/i.test(message);
-    // A billing or session-budget stop is a used-up quota too, but no limit's reset brings it back.
     const quota = limit || serverError === 'sessionBudgetExceeded' || httpStatus === 402;
     if (limit) this.quotaResetsAtMs = this.stoppedLimitResetsAtMs(message);
     if (quota) this.quotaExhausted = true;
@@ -424,7 +407,6 @@ class AppServer {
     const settings = { model: input.model, modelProvider: 'openai', serviceTier: tier, cwd: this.workspace, approvalPolicy: 'never', sandbox: 'read-only' };
     let parent = this.parents.get(input.role);
     if (!parent) {
-      // Codex forks reuse the parent's cache affinity. These anchors contain no turn, photo or reply.
       const started = await this.rpc('thread/start', {
         ...settings, baseInstructions: 'GIMPshop image engine cache anchor.', ephemeral: false, environments: [],
       });
@@ -447,7 +429,6 @@ class AppServer {
       images.push({ type: 'localImage', path });
     }
     const stream = new CodexAppServerTurn(threadId), done = deferred<void>();
-    // The server can refuse the turn before acknowledging turn/start.
     void done.promise.catch(() => undefined);
     this.running = { stream, done };
     try { input.beforeDispatch?.(); }
@@ -569,7 +550,6 @@ export class CodexAppServerRunner {
     const now = performance.now(), remaining = input.deadline - now;
     if (input.restartAllowed === false || !recoverableProtocolFailure(first) || !this.available || signal.aborted
       || remaining <= CODEX_CLI_MIN_RETRY_WINDOW_MS) return first;
-    // The failed process is collected. Leave part of the same turn deadline for the one-shot transport.
     const deadline = now + Math.max(CODEX_CLI_MIN_RETRY_WINDOW_MS, remaining / 2);
     const restarted = await this.runInSlot(slot, { ...input, deadline }, signal);
     return { ...restarted, restartAfter: first.receipt };

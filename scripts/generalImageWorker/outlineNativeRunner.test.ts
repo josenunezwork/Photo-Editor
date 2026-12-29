@@ -11,12 +11,10 @@ let root = '', weights = '';
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'outline-native-'));
   weights = join(root, 'model.onnx');
-  // The right size without its bytes: only the child reads them.
   const file = await open(weights, 'w'); await file.truncate(OUTLINE_NATIVE_WEIGHTS_BYTES); await file.close();
 });
 afterAll(() => rm(root, { recursive: true, force: true }));
 
-/** Speaks the line protocol of outlineNative.py: the answer is the photo's red channel. `crash` dies on the first photo. */
 const child = (first: object, mode: 'answer' | 'crash' | 'short' = 'answer') => () => spawn(process.execPath, ['-e', `
   console.log(${JSON.stringify(JSON.stringify(first))});
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {

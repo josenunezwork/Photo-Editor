@@ -1,12 +1,6 @@
-/**
- * Forty more cases for `light.ts` (`--half tints`), sealed before the reading of tints was changed: plain tints, tints with haze or
- * missing light, "still too bright" on real white, and good photos whose warm, cool or strong colors are meant. Other photos and
- * other words than in the cases before; only three of the six on white have been used, with another fault: there are no more.
- */
 import type { Case, Damage, Kind } from './lightCases';
 
 const lit = (red: number, blue: number, light = 1, green = 1): Damage => ({ gain: [red * light, green * light, blue * light] });
-/** Haze in the light of the same lamp: what it adds has the color too. */
 const haze = (left: number, veil: number, red: number, blue: number, green = 1): Damage => ({ gain: [left * red, left * green, left * blue], veil: [veil * red, veil * green, veil * blue] });
 const bright = (light: number): Damage => ({ gain: [light, light, light] });
 

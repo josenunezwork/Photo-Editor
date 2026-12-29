@@ -1,10 +1,3 @@
-// Hand-run timing for Review's "Most Different First": `npx vite-node scripts/bench/resultDifference/measure.ts`.
-// The idle pass measures one row per task on the main thread: `measureResult` = `scaleForMeasure` (area average to
-// ~512 px) + `measureCatalogueSetRow`. The candidate preview it reads is the rendered output frame, so rows are timed at
-// output sizes (long edge 640, 1000, 1600, 2048, 3000; square and 4:3), then one ranking of all rows at 640 px.
-// Prints p50/p95/max ms per row for the scale, the set measure and the whole row. Synthetic pixels only (plain
-// backdrop, product rectangle, soft contact shadow); reads and writes no files.
-// Optional: `--rows N` (default 300 at 640 px, 60 at the larger sizes; each row is generated outside the timer).
 import { performance } from 'node:perf_hooks';
 import { measureCatalogueSetRow } from '@/lib/automation/generalImage/catalogueSetSummary';
 import { measureResult, rankResults, scaleForMeasure, type ResultPixels } from '@/ui/projects/project-methods-lazy/projectMethodResultDifference';
@@ -19,7 +12,6 @@ const WARMUP = 5;
 const toLinear = (c: number) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
 const toSrgb = (v: number) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
 
-/** White sweep, a red product box near the centre, a soft contact shadow under it that fades over ~6% of the height. */
 function result(i: number, width: number, height: number): ResultPixels {
   const rgba = new Uint8Array(width * height * 4).fill(255);
   const s = Math.min(width, height) / 640;
@@ -55,7 +47,6 @@ for (const [width, height] of SIZES) {
     const t1 = performance.now();
     measureCatalogueSetRow({ photoId: `r${i}`, raster });
     const t2 = performance.now();
-    // The whole row exactly as the idle pass runs it (scale, border check, set measure).
     const metrics = measureResult(`r${i}`, pixels);
     const t3 = performance.now();
     if (i < 0) continue;

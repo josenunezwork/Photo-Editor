@@ -47,8 +47,6 @@ it('keeps tracked and untracked secret-scan candidates outside synthetic photo f
   }
 });
 
-// Built from parts so the literal never matches the repository secret scanner
-// that runs over this tracked test file during `npm run hosted:check`.
 function secretLike(prefix: string, body: string): string {
   return `${prefix}${body}`;
 }
@@ -197,15 +195,12 @@ describe('repository secret scanning', () => {
 
   it('ignores ordinary configuration and short prefixes that are not full tokens', () => {
     expect(containsRepositorySecret('VITE_SUPABASE_URL=https://abcde12345fghij67890.supabase.co')).toBe(false);
-    // A bare prefix without the required 20+ token body is not a live credential.
     expect(containsRepositorySecret(secretLike('sbp_', 'short'))).toBe(false);
     expect(containsRepositorySecret(legacyJwt('anon'))).toBe(false);
   });
 });
 
 describe('browser-build environment secret scanning', () => {
-  // Assembled at runtime so this tracked test file is not itself a fixture the
-  // repository secret scanner would flag.
   const openAiKey = `sk-${'A1b2C3d4E5f6G7h8J9k0L1m2'}`;
   const googleKey = `AIza${'Sy'}${'B'.repeat(33)}`;
 

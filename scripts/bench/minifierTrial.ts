@@ -18,14 +18,9 @@ export const TRIAL_VARIANTS = ['terser', 'esbuild', 'none'] as const;
 export type TrialVariant = (typeof TRIAL_VARIANTS)[number];
 export const TRIAL_BASELINE_VARIANT = 'terser' satisfies TrialVariant;
 export const DEFAULT_TRIAL_RUNS = 3;
-/**
- * The Vite the release build uses (`npm run build` runs this file). Not `node_modules/.bin/vite`: in this repo that
- * symlink can point at rolldown-vite, which is not the release bundler.
- */
 export const VITE_BIN = 'node_modules/vite/bin/vite.js';
 const BUILD_TIMEOUT_MS = 15 * 60_000;
 const OXC_TIMEOUT_MS = 4 * 60_000;
-/** Scratch root for the trial's out dirs. `.tmp/` is the only git-ignored scratch folder. */
 export const TRIAL_ROOT = '.tmp/minifier-trial';
 
 export interface TrialArgs {
@@ -58,7 +53,6 @@ export function parseTrialArgs(argv: readonly string[]): TrialArgs {
   return { runs, variants, keep, oxc };
 }
 
-/** The `vite build` arguments that pick a minifier for one variant. Terser is the config's own default: no flag. */
 export function minifyFlagFor(variant: TrialVariant): readonly string[] {
   if (variant === 'terser') return [];
   return ['--minify', variant === 'none' ? 'false' : variant];
@@ -87,7 +81,6 @@ export interface VariantRun {
   readonly buildSeconds: number;
   readonly exitCode: number;
   readonly boot: BootMetrics | null;
-  /** Exit code and first failure line of `check-bundle-budget.ts` on this dist, or null when it did not run. */
   readonly budget: { exitCode: number; firstFailure: string | null } | null;
 }
 
@@ -95,7 +88,6 @@ export interface VariantSummary {
   readonly variant: TrialVariant;
   readonly runs: number;
   readonly totalSeconds: number;
-  /** Median total minus the median `none` total; null for `none` itself or when `none` was not run. */
   readonly minifySeconds: number | null;
   readonly bootRaw: number | null;
   readonly bootGzip: number | null;
@@ -132,7 +124,6 @@ const signed = (value: number | null, base: number | null, digits = 2): string =
   return `${delta >= 0 ? '+' : ''}${delta.toFixed(digits)} kB (${(((value - base) / base) * 100).toFixed(2)}%)`;
 };
 
-/** The printed table: one row per variant, medians over its runs, boot bytes against the terser control and the ceiling. */
 export function formatTrialTable(summaries: readonly VariantSummary[], bootCeilingGzip: number): string {
   const control = summaries.find((s) => s.variant === TRIAL_BASELINE_VARIANT) ?? null;
   const header = ['variant', 'runs', 'total s', 'minify s', 'boot raw', 'boot gzip', 'gzip vs terser', 'vs 950 kB cap', 'budget'];
@@ -158,14 +149,11 @@ export function refuseHeldOutPath(path: string): string {
   return path;
 }
 
-// ── world: builds, measurements, budget check ───────────────────────────────────────────────────────────────
-
 function lastLines(text: string, count: number): string {
   return text.trim().split('\n').slice(-count).join('\n');
 }
 
 async function measureBoot(repoRoot: string, outDir: string): Promise<BootMetrics> {
-  // check-bundle-budget.ts runs its CLI on import unless VITEST is set; set it only for this import.
   const had = process.env.VITEST;
   process.env.VITEST = '1';
   const budget = await import('../check-bundle-budget');
@@ -205,7 +193,6 @@ function build(repoRoot: string, variant: TrialVariant, outDir: string): { secon
   return { seconds: (performance.now() - start) / 1000, exitCode: result.status ?? 1, tail: lastLines(`${result.stdout ?? ''}\n${result.stderr ?? ''}`, 6) };
 }
 
-/** One record-only rolldown-vite attempt; prints the exit code and the last output lines. */
 function oxcAttempt(repoRoot: string): void {
   const entry = 'node_modules/rolldown-vite/bin/vite.js';
   if (!existsSync(resolve(repoRoot, entry))) {
@@ -233,7 +220,6 @@ async function main(): Promise<void> {
   const repoRoot = resolve(import.meta.dirname, '..', '..');
   mkdirSync(resolve(repoRoot, TRIAL_ROOT), { recursive: true });
   const results: VariantRun[] = [];
-  // Interleave the variants per round so machine drift hits every variant alike.
   for (let run = 1; run <= args.runs; run += 1) {
     for (const variant of args.variants) {
       const outDir = outDirFor(variant, run);

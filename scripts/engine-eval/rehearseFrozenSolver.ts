@@ -1,7 +1,3 @@
-/**
- * Replay captured LayerProgram receipts through the production worker layer-program executor
- * and native Keep at $0 with no planner, critic, judge, or paid image calls.
- */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
@@ -63,15 +59,6 @@ export function askTierDockerMemoryLimit(): string {
   return `${mib}m`;
 }
 
-/**
- * How a recorded removal layer picks its source.
- * - source: replays the source the program names; no competition runs unless that source refuses.
- * - captured: applies the captured rank pick, else competes.
- * - off: proposes candidates and runs the competition with no ranker and previews unshared, so it stops at the physical leader.
- * - compete: the same proposal and competition, ranked the way the flow ranks without a model: previews shared and
- *   ranking deferred, so a contested removal pair is settled by the draft-signal finalist choice before the physical leader.
- *   The program then replays the winner's own ranked pixels, as the flow does.
- */
 export const FROZEN_SOLVER_RANKING_MODES = ['source', 'captured', 'off', 'compete'] as const;
 export type FrozenSolverRankingMode = typeof FROZEN_SOLVER_RANKING_MODES[number];
 
@@ -181,9 +168,7 @@ export interface FrozenReplayReport extends FrozenReplayCounters {
 }
 
 export interface FrozenSolverReplayHooks {
-  /** Override ring width in pixels (default DEFAULT_MATTE_BAND_PX) for solver perturbation tests. */
   readonly ringWidthPx?: number;
-  /** Optional custom RunSourceFn factory for offline unit tests without Docker. */
   readonly createRunSource?: (input: {
     readonly worker: GeneralImageWorkerPort;
     readonly working: Raster;
@@ -399,7 +384,6 @@ function resolveCapturedMatte(
   let roiAlpha: Uint8Array;
   if (png.width === workingWidth && png.height === workingHeight) {
     fullWorkingAlpha = decoded;
-    // Recorded ROIs already contain the context used by the live execution.
     roi = meta?.roi ? clampRect(meta.roi, workingWidth, workingHeight)
       : padRect(boundingBoxOfAlpha(fullWorkingAlpha, workingWidth, workingHeight), ringWidthPx, workingWidth, workingHeight);
     roiAlpha = roi.width > 0 && roi.height > 0
@@ -523,9 +507,6 @@ export async function loadCapturedCase(
     const authoredFile = join(captureDir, meta?.authoredFile ?? `runs/${runKey}/mattes/${layer.id}.authored.png`);
     const authoredPath = !meta?.authoredFile && executionFiles.has(resolve(authoredFile).toLowerCase())
       ? null : await regularDevFile(authoredFile, true);
-    // The production resolver records a working matte's box tight to its coverage, with the ring outside it. A loaded
-    // matte is cropped to its box, so the box is widened by the ring here; without that the ring is empty and a
-    // surround-matched fill is refused. The executed matte's box (`meta.roi`) already holds that context.
     const authoredResolved = authoredPath ? resolveCapturedMatte(await readImageRgba(authoredPath),
       workingWidth, workingHeight, meta ? { ...meta,
         roi: meta.authoredRoi ? padRect(meta.authoredRoi, ringWidthPx, workingWidth, workingHeight) : meta.roi } : undefined,
@@ -593,8 +574,6 @@ function buildFrozenAtlasAndResolver(
       for (const child of expr.union) registerLeafMasks(child, alpha);
     }
   };
-  // The receipt already combines authored protection with the target. Reapplying an
-  // unavailable protection mask would zero the edit before either solver sees it.
   const capturedScopeCoverage = new Map<string, Uint8Array>();
   const registerCapturedScopeCoverage = (expr: MatteExpr, alpha: Uint8Array, exclude: boolean) => {
     const key = JSON.stringify([expr, exclude]);
@@ -623,7 +602,6 @@ function buildFrozenAtlasAndResolver(
         const id = 'part' in ref ? ref.part : metaByPick.get(ref.pick)?.id;
         return id !== undefined && atlasMeta?.partMasks.has(id);
       });
-      // A partial atlas cannot reconstruct unknown protection; retain the recorded execution allowance.
       if (layer.protect && !protectionCaptured) registerCapturedScopeCoverage(layer.protect, entry.fullWorkingAlpha, true);
     }
   }
@@ -888,8 +866,6 @@ export async function replayFrozenCase(input: {
     const { winner } = competition;
     forcedRankPicks[layer.id] = winner.proposal.sourceKind;
     const competed: Layer = { ...layer, source: winner.proposal.source, detail: winner.proposal.detail };
-    // As the flow does (layerProgramFlow cacheCandidate), the program keeps the exact pixels that were ranked: a
-    // synthesized winner (guided-patch, component-local, bounded fill) is not reproducible from its source alone.
     if (ranking === 'compete') {
       pendingWinners.set(layer.id, { layer: competed, entry: { raster: winner.raster, patch: winner.crop, patchAlpha: winner.alpha,
         nativeReplay: winner.nativeReplay, nativeRoi: winner.nativeRoi, preserveCoverage: winner.preserveCoverage } });
@@ -899,12 +875,6 @@ export async function replayFrozenCase(input: {
   const protectedLayers = new Set<string>();
   const protectedPartIds = new Set([...(loaded.atlasMeta?.edgeProtectedParts ?? []),
     ...(loaded.atlasMeta?.parts.filter(part => part.kind === 'product' || part.kind === 'product-subpart').map(part => part.id) ?? [])]);
-  /**
-   * Stores each pending competition winner under the key executeLayerProgram itself computes for that layer (write
-   * scope, structural lines, goal and all): a probe run of the program replays the cached prefix and is stopped at the
-   * cache lookup whose layer hash names the competed layer. If the probe never reaches that lookup, the layer renders
-   * from its source, as before.
-   */
   const bindPendingWinners = async (current: LayerProgram) => {
     for (const [layerId, pending] of [...pendingWinners]) {
       pendingWinners.delete(layerId);
@@ -961,7 +931,6 @@ export async function replayFrozenCase(input: {
         if (!captured) throw error;
         capturedWinners.delete(error.layerId);
         delete forcedRankPicks[error.layerId];
-        // Retry against the actual preceding raster after the selected source refuses.
         const fallback = await resolveLayer(captured.layer, captured.baseRaster, captured.sourceKind);
         if (forcedRankPicks[error.layerId] === undefined) throw error;
         const replace = (layer: Layer) => layer.id === error.layerId ? fallback : layer;
@@ -971,7 +940,6 @@ export async function replayFrozenCase(input: {
   };
   let replayedProgram: LayerProgram = { ...program, pre: [], reframe: null, post: [] };
   let currentBase: Raster = workingSource;
-  // Cached prefix renders give every competition the same base its layer will edit.
   for (const section of ['pre', 'post'] as const) {
     if (section === 'post') {
       replayedProgram = { ...replayedProgram, reframe: program.reframe };
@@ -993,7 +961,6 @@ export async function replayFrozenCase(input: {
 
   const nativeResult = await applyNativeKeepFromExecution(nativeSource, execution);
   const atlasMetaMaskReads = getAtlasMetaMaskReads();
-  // Count real non-target metadata mask consultations between the executor's layer boundaries.
   const protectedScopeEvaluatedLayers = protectedLayers.size;
   const sha256 = rehearsalRasterDigest(nativeResult);
   const capturedResultSha256 = loaded.capturedResult ? rehearsalRasterDigest(loaded.capturedResult) : null;
@@ -1013,7 +980,6 @@ export async function replayFrozenCase(input: {
       })()
     : null;
 
-  // Build native-grid ROI, ring, and outside-box masks for deterministic reporting.
   const nativeCount = nativeSource.width * nativeSource.height;
   const roiUnionNative = new Uint8Array(nativeCount);
   const roiBoxesNative: EvalBox[] = [];

@@ -1,5 +1,3 @@
-// The step runner: plays a validated scenario against a `DrivePage`. The page is an interface so the
-// runner does not depend on a browser; `browser.ts` provides the Playwright one.
 import { join } from 'node:path';
 
 import { EgressLog, type BlockedDetail } from './egress';
@@ -11,7 +9,6 @@ import { pickFrames, stripSheet, type SheetHtml, type TimedFrame } from './sheet
 
 export const NO_DRIVER_MESSAGE = 'this build has no driver: use --serve dev or a VITE_GIMPSHOP_DRIVER=true build';
 export const RUN_SCHEMA = 'drive-run-v1';
-/** What a `views` step looks at: the two desktop sizes every screen is judged at, in both themes. */
 export const DRIVE_VIEWS = [
   { name: '1440-dark', width: 1440, height: 900, scheme: 'dark' },
   { name: '1440-light', width: 1440, height: 900, scheme: 'light' },
@@ -22,9 +19,7 @@ const VIEW_SETTLE_MS = 400;
 const DEFAULT_WAIT_MS = 30_000;
 const TARGET_WAIT_MS = 10_000;
 const POLL_MS = 100;
-/** How long a click, hover or key is filmed when the strip does not say. */
 const STRIP_MS = 400;
-/** Long enough to find a part that is on screen already, short enough not to wait for one the movement brings. */
 const PART_BEFORE_MS = 150;
 
 export interface Box {
@@ -34,10 +29,8 @@ export interface Box {
   readonly height: number;
 }
 
-/** An element by test id, or by accessible role and name (exact unless `exact` is false). */
 export type ElementName = Pick<DriveTarget, 'testId' | 'role' | 'name' | 'exact'>;
 
-/** The window a picture was taken in, as the page itself reports it. */
 export interface WindowFacts {
   readonly width: number;
   readonly height: number;
@@ -45,14 +38,12 @@ export interface WindowFacts {
   readonly theme: string | null;
 }
 
-/** One saved picture; `size` is what it covers in CSS pixels. */
 export interface DrivePicture {
   readonly file: string;
   readonly size: { readonly width: number; readonly height: number };
   readonly window: WindowFacts;
 }
 
-/** A seed file as the driver takes it: base64 bytes, never a path. */
 export interface SeedFile {
   readonly name: string;
   readonly type: 'image/png' | 'image/jpeg' | 'image/webp';
@@ -64,7 +55,6 @@ export interface DriverInfo {
   readonly build: unknown;
 }
 
-/** The fixed driver calls the runner makes. Each is one method of `window.__gimpshopDriver`; none runs caller code. */
 export interface DriverCalls {
   present(): Promise<DriverInfo | null>;
   ready(timeoutMs: number): Promise<unknown>;
@@ -83,7 +73,6 @@ export interface DriverCalls {
 
 export interface FrameMark {
   readonly label: string;
-  /** Seconds, same clock as the screencast's frame timestamps (wall clock). */
   readonly t: number;
 }
 
@@ -92,48 +81,34 @@ export interface DrivePage {
   readonly driver: DriverCalls;
   typeChar(char: string): Promise<void>;
   press(key: string): Promise<void>;
-  /** The first visible (and, unless `enabled` is false, enabled) element of this name, scrolled into view; null after `timeoutMs`. */
   elementBox(element: ElementName, timeoutMs: number, enabled?: boolean): Promise<Box | null>;
-  /** A slider's track, where the value stands in its range (0 to 1), and the pixels from one end of the range to the other. */
   sliderTrack(element: ElementName): Promise<{ box: Box; value: number; travel: number }>;
-  /** Scrolls the anchor's element into view inside its scroll container, as a person would before clicking it. */
   revealAnchor(anchor: string): Promise<void>;
-  /** Stores one automation run in the page (scripts/drive/page/storedRuns.ts); needs a dev server. */
   seedStoredRun(request: StoredRunRequest, projectId: string | null): Promise<StoredRunResult>;
-  /** The next folder or file picker answers with these files. */
   answerPickers(folder: string, files: readonly SeedFile[]): Promise<void>;
   setFault(fault: DriveFault, on: boolean): Promise<void>;
-  /** Loads the page again and waits for its driver. */
   reload(timeoutMs: number): Promise<void>;
   probe(): Promise<ProbeReport>;
-  /** Changes the window size and color scheme under the open page; null puts both back as the run started. */
   setView(view: { readonly width: number; readonly height: number; readonly scheme: 'dark' | 'light' } | null): Promise<void>;
-  /** True once this text is on screen (or gone); false after `timeoutMs`. */
   waitForText(text: string, present: boolean, timeoutMs: number): Promise<boolean>;
   viewport(): { width: number; height: number };
   windowFacts(): Promise<WindowFacts>;
   screenshot(file: string, clip: Box | null, scale?: 'device' | 'css'): Promise<void>;
-  /** Films the window from now on; the returned function stops and gives the frames, oldest first. */
   filmFrames(): Promise<() => Promise<TimedFrame[]>>;
-  /** Photographs HTML in a page of its own. It takes the focus from the app, so only after the last step. */
   photographSheet(file: string, sheet: SheetHtml): Promise<DrivePicture['size']>;
-  /** What draws WebGL2 here, as the browser names it; null without WebGL2. */
   gpu(): Promise<string | null>;
   startScreencast(dir: string): Promise<void>;
   stopScreencast(marks: readonly FrameMark[]): Promise<{ frames: number }>;
 }
 
-/** What the browser layer saw while the scenario ran. Filled by listeners; read once at the end. */
 export interface RunEvents {
   readonly pageErrors: string[];
   readonly consoleErrors: string[];
-  /** What tried to leave this machine, and the hosts this run may reach. */
   readonly egress: EgressLog;
   /** Native pickers, file choosers and dialogs this script refused or dismissed so the take could not hang. */
   readonly nativeDialogs: string[];
 }
 
-/** Fresh events for one run. With no `allowHosts`, nothing may leave this machine. */
 export function emptyRunEvents(allowHosts: readonly string[] = []): RunEvents {
   return { pageErrors: [], consoleErrors: [], egress: new EgressLog(allowHosts), nativeDialogs: [] };
 }
@@ -158,10 +133,8 @@ export interface RunRecord {
   readonly steps: readonly StepRecord[];
   readonly idleWaits: readonly { readonly index: number; readonly waitedMs: number }[];
   readonly shots: readonly string[];
-  /** The same pictures (all but `failed.png`) with their size and the window they were taken in. */
   readonly pictures: readonly DrivePicture[];
   readonly gpu: string | null;
-  /** What each `probe` step read: the messages on screen, where focus was, and what was announced since the last one. */
   readonly probes: readonly (ProbeReport & { readonly name: string })[];
   readonly marks: readonly FrameMark[];
   readonly frames: number;
@@ -169,9 +142,7 @@ export interface RunRecord {
   readonly pageErrors: readonly string[];
   readonly consoleErrors: readonly string[];
   readonly driverErrors: readonly unknown[];
-  /** Host + path of each blocked address, never a query string. Any entry fails the run. */
   readonly blockedRequests: readonly string[];
-  /** The same addresses with the kind of request and who made it (host + path, or an origin). */
   readonly blockedDetails: readonly BlockedDetail[];
   readonly allowedRequests: readonly string[];
   /** Addresses Chrome itself tried and was refused; these do not fail the run. */
@@ -183,11 +154,8 @@ export interface RunContext {
   readonly page: DrivePage;
   readonly events: RunEvents;
   readonly outDir: string;
-  /** Runs after the last step and before blocked addresses are judged; `DriveBrowser.close` completes the log here. */
   readonly settle?: (pictures: readonly DrivePicture[]) => Promise<void>;
-  /** Plays after the scenario's own steps: an agent's script, whose `play` runs one step as a scenario would. */
   readonly script?: (play: (step: DriveStep) => Promise<void>) => Promise<void>;
-  /** Reads a committed sample (`samples/<name>`) as base64. */
   readSample(file: string): Promise<SeedFile>;
   readonly clock?: DriveClock;
   readonly log?: (line: string) => void;
@@ -289,13 +257,10 @@ class Run {
     if (step.by) return [from, { x: from.x + step.by[0], y: from.y + step.by[1] }];
     const { box, value, travel } = await this.ctx.page.sliderTrack(step);
     const own = await this.elementBox(step, TARGET_WAIT_MS);
-    // A bar slider is taken at its value, a thumb at its middle. The way to go is counted from there and not from the
-    // track's edge: a thumb keeps its distance to the pointer, and near an end it is not drawn over its own value.
     const start = own.width === box.width ? { x: box.x + box.width * value, y: from.y } : from;
     return [start, { x: start.x + (step.slide! - value) * travel, y: start.y }];
   }
 
-  /** The part of the window a picture is cut to, with its margin and inside the window; null for the whole window. */
   async cutBox(cut: DriveCut, timeoutMs = TARGET_WAIT_MS): Promise<Box | null> {
     if (!cut.of) return null;
     const [x, y, width, height] = cut.of.box ?? [];
@@ -312,10 +277,6 @@ class Run {
     return { x: left, y: top, width, height };
   }
 
-  /**
-   * Plays one movement and, with a strip, films it. The part is measured before and after, and the strip covers both:
-   * a menu is not there before its click, and a dragged panel edge changes its panel.
-   */
   async filmed(strip: DriveStrip | undefined, move: () => Promise<{ from: number; to: number }>): Promise<void> {
     if (!strip) {
       await move();
@@ -422,7 +383,6 @@ class Run {
       case 'drag': {
         const points = await this.dragPoints(step);
         if (step.strip) {
-          // At rest on the control before the film starts, so the first frame is not one of the way there.
           await this.pointer.to(points[0]!.x, points[0]!.y);
           await this.clock.sleep(150);
         }
@@ -518,11 +478,6 @@ class Run {
   }
 }
 
-/**
- * Plays `scenario`. Never throws for a step failure: the record says what failed and the exit code is
- * 2 when the app has no driver, 1 when a step failed, the page threw, or the app tried to reach a
- * host outside this machine that the run does not allow, else 0.
- */
 export async function runScenario(scenario: DriveScenario, ctx: RunContext): Promise<RunRecord> {
   const run = new Run(ctx);
   const log = ctx.log ?? (() => undefined);
@@ -592,7 +547,6 @@ export async function runScenario(scenario: DriveScenario, ctx: RunContext): Pro
     failure = `the page threw ${events.pageErrors.length.toString()} error(s): ${events.pageErrors[0]!}`;
     exitCode = 1;
   }
-  // Copied first: closing the page can add errors that are not the take's.
   const seen = { pageErrors: [...events.pageErrors], consoleErrors: [...events.consoleErrors], nativeDialogs: [...events.nativeDialogs] };
   try {
     await run.photographStrips();

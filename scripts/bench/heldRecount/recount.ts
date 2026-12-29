@@ -1,15 +1,3 @@
-// Hand-run, in no gate. Recounts why a catalogue release held photos, against a manifest that states each file's
-// expected outcome, and compares two runs of the same folder ("then" and "now"). Tallies only text receipts
-// (`report.json`); never opens an image.
-//
-//   npx vite-node scripts/bench/heldRecount/recount.ts -- --manifest <manifest.json> --then <run-dir> --now <run-dir>
-//     [--run <input-dir>] [--jobs <n>] [--json <out.json>]
-//
-// `--run <input-dir>` first runs `npm run -s catalogue:release -- --in <input-dir> --out <now> [--jobs n]` (no
-// `--paid-outline`, so the release sends nothing anywhere). Hold reasons are keyed exactly as the 2026-12-08 batch
-// analysis keyed them: the first Method reason, else the first Prepare reason, cut at '(' and to 60 characters.
-// A hold is "wrong" when the manifest says the file should release and "right" when it says it should hold
-// (room scenes, sources too small, unreadable files); other expectations count as "either".
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -21,7 +9,6 @@ export interface ReleaseRow {
 }
 export type Expected = 'release' | 'hold' | 'either';
 
-/** Owner minutes per held photo: a wrong hold is a manual edit, a right hold is reading the stated reason. */
 export const OWNER_MINUTES = { wrongHold: 2, rightHold: 0.5, eitherHold: 1 } as const;
 
 export function refuseUnsafePath(path: string): string {
@@ -29,13 +16,11 @@ export function refuseUnsafePath(path: string): string {
   return path;
 }
 
-/** The 12-08 analyse.py key: first Method reason, else first Prepare reason, cut at '(' and to 60 chars. */
 export function holdReasonKey(row: ReleaseRow): string {
   const reasons = row.methodReasons?.length ? row.methodReasons : row.prepareReasons?.length ? row.prepareReasons : ['?'];
   return reasons[0]!.split('(')[0]!.slice(0, 60);
 }
 
-/** Groups the analyse.py keys the way the brief reports them (every not-separated variant together). */
 export function holdReasonGroup(key: string): string {
   return key.startsWith('not-separated') ? 'not-separated (all variants)' : key;
 }
@@ -55,12 +40,10 @@ export function expectedOutcome(entry: ManifestEntry, byFile: ReadonlyMap<string
 export interface ClassTally { held: number; wrong: number; right: number; either: number; ownerMinutes: number }
 export interface RunTally {
   count: number; released: number; held: number;
-  /** Released while the manifest says hold (silent-wrong by expectation). */
   wrongReleases: string[];
   byKey: Record<string, ClassTally>;
   byGroup: Record<string, ClassTally>;
   totals: ClassTally;
-  /** Sources of wrong holds, by group, for reading receipts. */
   wrongSources: Record<string, string[]>;
 }
 
@@ -99,7 +82,6 @@ export function tallyRun(rows: readonly ReleaseRow[], manifest: readonly Manifes
 
 export interface Comparison { group: string; then: ClassTally; now: ClassTally }
 
-/** One line per hold group, sorted by wrong holds now (the class costing most comes first). */
 export function compareRuns(then: RunTally, now: RunTally): Comparison[] {
   const groups = new Set([...Object.keys(then.byGroup), ...Object.keys(now.byGroup)]);
   return [...groups].map((group) => ({ group, then: then.byGroup[group] ?? empty(), now: now.byGroup[group] ?? empty() }))
@@ -142,7 +124,6 @@ export function main(args: readonly string[]): number {
     const jobs = argValue(args, '--jobs');
     const cmd = ['run', '-s', 'catalogue:release', '--', '--in', refuseUnsafePath(input), '--out', resolve(nowDir), ...(jobs ? ['--jobs', jobs] : [])];
     const result = spawnSync('npm', cmd, { stdio: ['ignore', 'ignore', 'inherit'] });
-    // A release that held photos exits 2; anything else but 0 is a failed run.
     if (result.status !== 0 && result.status !== 2) return result.status ?? 1;
   }
   const manifest = JSON.parse(readFileSync(refuseUnsafePath(manifestPath), 'utf8')) as ManifestEntry[];
@@ -153,5 +134,4 @@ export function main(args: readonly string[]): number {
   return 0;
 }
 
-// Run from the command line only; the test imports the functions (vite-node puts itself in argv[1]).
 if (!process.env.VITEST) process.exitCode = main(process.argv.slice(2));

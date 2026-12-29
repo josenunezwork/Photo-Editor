@@ -4,16 +4,10 @@ import { resolve } from 'node:path';
 
 import { chromium } from '@playwright/test';
 
-/** Number of cold browser loads per timing run (ADR 0162). */
 export const STARTUP_TIMING_RUNS = 5;
 
-/** Default private loopback port for `vite preview` during timing checks. */
 export const STARTUP_TIMING_DEFAULT_PORT = 5394;
 
-/**
- * Mid-range laptop Profile (b) from ADR 0162 (`4x CPU`, `20 Mbps` down /
- * `5 Mbps` up / `40 ms` RTT, `1440x900` viewport).
- */
 export const STARTUP_TIMING_PROFILE = {
   viewport: { width: 1440, height: 900 },
   cpuRate: 4,

@@ -1,7 +1,3 @@
-/**
- * Where a result lies on the straight photo: found by laying one picture over the other, so it needs no word from the
- * app about what it did. Places are measured from the middle of a picture, in long edges of it.
- */
 export interface Picture { readonly width: number; readonly height: number; readonly data: Uint8Array }
 export type Place = readonly [number, number];
 export type Way = (x: number, y: number) => Place;
@@ -15,7 +11,6 @@ function planeOf({ width, height, data }: Picture, edge: number): Plane {
     sums[at] += data[i]! * 0.3 + data[i + 1]! * 0.59 + data[i + 2]! * 0.11; counts[at] += 1;
   }
   const small = Float32Array.from(sums, (sum, i) => sum / counts[i]!);
-  // Each place against its surroundings: a window that evens out the light does not move anything.
   const wide = Math.max(3, Math.round(edge / 12)), across = blur(small, w, h, wide), values = new Float32Array(w * h), spread = new Float32Array(w * h);
   for (let i = 0; i < values.length; i += 1) { values[i] = small[i]! - across[i]!; spread[i] = values[i]! ** 2; }
   const power = blur(spread, w, h, wide);
@@ -39,7 +34,6 @@ function blur(source: Float32Array, width: number, height: number, reach: number
   return run(run(source, width, height), height, width);
 }
 
-/** Eight numbers of a perspective, then one for the bend of a lens. */
 export type Fit = readonly number[];
 export const wayOf = (fit: Fit): Way => (x0, y0) => {
   const bend = 1 + fit[8]! * (x0 * x0 + y0 * y0), x = x0 * bend, y = y0 * bend, w = fit[6]! * x + fit[7]! * y + 1;
@@ -62,7 +56,6 @@ function solve(a: Float64Array[], b: Float64Array): number[] | null {
   return Array.from(b, (value, i) => value / a[i]![i]!);
 }
 
-/** The fit through some pairs of places, for a start. */
 export function fitThrough(way: Way, shape: Place): Fit | null {
   const a = Array.from({ length: 8 }, () => new Float64Array(8)), b = new Float64Array(8);
   for (const sx of [-0.45, 0, 0.45]) for (const sy of [-0.45, 0, 0.45]) {
@@ -75,7 +68,6 @@ export function fitThrough(way: Way, shape: Place): Fit | null {
   return found && [...found, 0];
 }
 
-/** What may move: only place, turn and size; or a perspective too; or the bend of a lens as well. */
 type Freedom = 'turn' | 'tip' | 'bend';
 function improve(result: Plane, truth: Plane, start: Fit, rounds: number, freedom: Freedom): { readonly fit: Fit; readonly alike: number } {
   const longR = Math.max(result.width, result.height), longT = Math.max(truth.width, truth.height), size = freedom === 'bend' ? 9 : freedom === 'tip' ? 8 : 4;
@@ -120,17 +112,12 @@ function improve(result: Plane, truth: Plane, start: Fit, rounds: number, freedo
   return best;
 }
 
-/**
- * Lays the result over the straight photo from every start given, and keeps the closest. The plainest explanation wins: on
- * an even wall a perspective can be had for nothing, so it counts only where a turn explains the picture clearly worse.
- */
 export function layOver(result: Picture, truth: Picture, starts: readonly Fit[]): { readonly fit: Fit; readonly alike: number } {
   const sizes = [96, 224, 640].map(edge => [planeOf(result, edge), planeOf(truth, edge)] as const);
   let best: { readonly fit: Fit; readonly alike: number } | null = null;
   for (const freedom of ['turn', 'tip', 'bend'] as const) {
     let found: { readonly fit: Fit; readonly alike: number }[] = [...(best ? [best.fit] : []), ...starts.filter(start => freedom !== 'turn' || isTurn(start))].map(fit => ({ fit, alike: -1 }));
     sizes.forEach(([small, other], i) => {
-      // Most starts are far off, which one look tells.
       if (i === 0) found = found.map(({ fit }) => improve(small, other, fit, 0, freedom)).sort((a, b) => b.alike - a.alike).slice(0, 8);
       found = found.map(({ fit }) => improve(small, other, fit, 14, i === 0 && freedom === 'bend' ? 'tip' : freedom)).sort((a, b) => b.alike - a.alike).slice(0, 3 - i);
     });
@@ -142,20 +129,16 @@ export function layOver(result: Picture, truth: Picture, starts: readonly Fit[])
 const isTurn = (fit: Fit): boolean => Math.abs(fit[0]! - fit[4]!) + Math.abs(fit[1]! + fit[3]!) + Math.abs(fit[6]!) + Math.abs(fit[7]!) + Math.abs(fit[8]!) < 1e-6;
 
 export interface Stand {
-  /** The most the upright and the level lines are off anywhere, in degrees, and the turn of the whole. */
   readonly upright: number; readonly level: number; readonly turn: number;
-  /** Width against height, 1 is as it was; and how far a straight line bows, in shares of the long edge. */
   readonly shape: number; readonly bow: number;
 }
 
-/** How a picture of this shape stands on the straight photo, which itself leans by `own` degrees: both that and nothing pass for straight. */
 export function standOf(fit: Fit, shape: Place, own: number): Stand {
   const way = wayOf(fit), small = 1e-3, degrees = 180 / Math.PI;
   const off = (angle: number) => (angle >= Math.min(0, -own) && angle <= Math.max(0, -own) ? 0 : Math.min(Math.abs(angle), Math.abs(angle + own)));
   let upright = 0, level = 0, turn = 0, wide = 0, n = 0;
   for (const sx of [-0.42, 0, 0.42]) for (const sy of [-0.42, 0, 0.42]) {
     const x = sx * shape[0], y = sy * shape[1], a = way(x - small, y), b = way(x + small, y), c = way(x, y - small), d = way(x, y + small);
-    // The lines of the photo as the result shows them: the way back turns each direction the other way.
     const jx = [(b[0] - a[0]), (b[1] - a[1])] as const, jy = [(d[0] - c[0]), (d[1] - c[1])] as const;
     const down = Math.atan2(jy[0], jx[0]) * degrees, across = Math.atan2(-jx[1], jy[1]) * degrees;
     upright = Math.max(upright, off(down)); level = Math.max(level, off(across));

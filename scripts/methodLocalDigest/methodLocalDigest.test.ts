@@ -9,7 +9,6 @@ import type * as Compatibility from '@/lib/automation/generalImage/methodLocalCo
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { baselineManifest, fingerprintText, FINGERPRINTS_FILE, settleImplementationDigest } from './methodLocalDigest';
 
-/** The single digest every saved Look, proof and prepared photo carried before the split. */
 const BEFORE_SPLIT = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d8e96340a84e7ad7';
 const CUTOUT = 'src/lib/marketplace/plainBackgroundCutout.ts';
 const TONE = 'src/lib/automation/agent/creativePartner/treatmentMapping.ts';
@@ -31,16 +30,13 @@ async function put(root: string, file: string, text: string) {
 const declare = (root: string, kind: string, files: readonly string[], lane = 'lane') =>
   put(root, `scripts/methodLocalDigest/entries/declare/${lane}.json`, JSON.stringify({ lane, files, kind, reason: 'test' }));
 
-/** A tree at the split: covered files with stand-in contents, and the editor's own catalog code. */
 async function tree() {
-  // Inside the repository, so the test runner can load the copied editor code.
   await mkdir('.tmp', { recursive: true });
   const root = await mkdtemp(resolve('.tmp/look-fingerprints-'));
   roots.push(root);
   for (const file of FILES) await put(root, file, `${file} v1`);
   await put(root, FINGERPRINTS_FILE, fingerprintText(await baselineManifest(root, FILES, BEFORE_SPLIT)));
   for (const name of ['methodLocalCatalog.ts', 'methodLocalCompatibility.ts']) {
-    // The real digests may have moved since the split; this tree starts at it. Imports of unchanged modules stay the real ones.
     const source = (await readFile(join(GENERAL_IMAGE, name), 'utf8'))
       .replace(/(const LOCAL_METHOD_\w+_DIGEST: string = ')[0-9a-f]{64}/g, `$1${BEFORE_SPLIT}`)
       .replace(/from '\.\/(?!methodLocalCatalog')/g, `from '@/lib/automation/generalImage/`);
@@ -55,7 +51,6 @@ async function land(root: string) {
   return result;
 }
 
-/** Edits a covered file, declares the change and lands it. */
 async function edit(root: string, file: string, text: string, kind = 'identity-change') {
   await put(root, file, text);
   await declare(root, kind, [file]);
@@ -63,9 +58,7 @@ async function edit(root: string, file: string, text: string, kind = 'identity-c
 }
 
 let copies = 0;
-/** The editor built from this tree: whether it still accepts a Look, and the digest a proof of that Look must carry. */
 async function editor(root: string) {
-  // A module is loaded once per path, so each build of the tree gets its own.
   const build = join(root, `build-${copies++}`);
   await cp(join(root, GENERAL_IMAGE), build, { recursive: true });
   const compatibility = await import(/* @vite-ignore */ join(build, 'methodLocalCompatibility.ts')) as typeof Compatibility;
@@ -82,7 +75,6 @@ async function editor(root: string) {
 }
 const json = (value: unknown) => canonicalStableJson(value, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET);
 
-/** A Look as the editor stored it before the split, and the catalog digest its proof recorded then. */
 async function storedLook(implementationDigest = BEFORE_SPLIT) {
   const { definition } = await sampleTestVersion();
   if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a v6 look');
@@ -116,7 +108,6 @@ it('keeps a Look saved before the split, and its proof, valid through edits to c
   const after = await editor(root);
   expect(after.accepts(look)).toBe(true);
   expect(await after.proofDigest(look)).toBe(proofDigest);
-  // The Look with a reference-tone step does run the edited tone code.
   expect(after.accepts(toneLook)).toBe(false);
   expect(await after.proofDigest(toneLook)).toBeNull();
 });
@@ -124,7 +115,6 @@ it('keeps a Look saved before the split, and its proof, valid through edits to c
 it('stales a Look when photo reading or its command-line host changes, and accepts it again after a revert', async () => {
   const root = await tree();
   const { look } = await storedLook();
-  // A Look file does not say which photo formats or host it is for, so a change to any of them must reach it.
   for (const file of [RAW, RENDERER, COMMAND_LINE]) {
     await edit(root, file, 'v2');
     expect((await editor(root)).accepts(look), file).toBe(false);
@@ -148,7 +138,6 @@ it('stales a Look when code it runs changes, and an exact revert accepts it agai
   expect(reverted.accepts(look)).toBe(true);
   expect(await reverted.proofDigest(look)).toBe(proofDigest);
 
-  // The same content again is the same code: a Look proven on it is accepted too.
   await put(root, CUTOUT, 'cutout v2');
   await land(root);
   expect((await (await editor(root)).catalog.localMethodIdentity('frame-subject')).digest)
@@ -185,11 +174,9 @@ it('refuses a covered change nobody declared, and a manifest that landing did no
   const root = await tree();
   const base = await readFile(join(root, FINGERPRINTS_FILE), 'utf8');
   await put(root, CUTOUT, 'cutout v2');
-  // maingate reads this line to declare the files of an automatic revert.
   expect(await settleImplementationDigest(root, FILES, { write: false })).toMatchObject({
     status: 'refused', reason: expect.stringContaining(`covered files changed without a declaration in scripts/methodLocalDigest/entries/declare/: ${CUTOUT} (edited)`),
   });
-  // A lane that writes its own bytes in as known content.
   const forged = await baselineManifest(root, FILES, BEFORE_SPLIT);
   await put(root, FINGERPRINTS_FILE, fingerprintText(forged));
   expect(await settleImplementationDigest(root, FILES, { write: false, bases: [base] })).toMatchObject({ status: 'refused', reason: expect.stringContaining('merge-base') });

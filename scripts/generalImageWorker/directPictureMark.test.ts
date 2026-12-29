@@ -3,7 +3,6 @@ import { markedPartOfPhoto, markInPart } from '@/lib/automation/generalImage/dir
 import { laidInMark, readDirectPictureMark } from './directPictureMark';
 
 const size = 100;
-/** A mark on a 100 x 100 photo, from the pixels it covers. */
 const drawn = (covers: (x: number, y: number) => boolean): Uint8Array =>
   Uint8Array.from({ length: size * size * 4 }, (_, i) => i % 4 === 3 && covers((i >> 2) % size, Math.floor((i >> 2) / size)) ? 255 : 0);
 

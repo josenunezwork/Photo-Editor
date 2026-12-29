@@ -210,7 +210,6 @@ describe('shared assignment model spend', () => {
   }
  });
 
- /** One photo's call through a real CLI provider on a shared allowance, then a sibling's call on the same allowance. */
  async function photoThenSibling(provider: 'agy-cli' | 'claude-cli', end: 'not-installed' | 'refused-before-prompt' | 'no-process' | 'refused-after-prompt' | 'timed-out' | 'no-usage') {
   const executable = { path: '/fixture/cli', requestedPath: '/fixture/cli', identity: 'fixture' };
   const receipt = { pid: 7, exitCode: null, seconds: 1, stdoutBytes: 0, stderrBytes: 0, signalFailures: 0, groupAbsent: true, workspaceRemoved: true, retainedWorkspace: null, permissionDenials: 0 } as const;
@@ -317,7 +316,6 @@ describe('shared assignment model spend', () => {
    gates[2]!.release();
    const responses = await Promise.all(requests);
    expect(responses.map(response => response.status).sort()).toEqual([200, 200, 409, 502]);
-   // Two different stops: money that is not settled, and a call that cost more than its hold.
    expect(await responses.find(response => response.status === 409)!.json())
     .toEqual({ code: failure === 'overage' ? 'model-budget-exhausted' : 'model-allowance-unconfirmed' });
    expect(dispatched).toBe(3);

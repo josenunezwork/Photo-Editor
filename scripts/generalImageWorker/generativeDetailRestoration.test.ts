@@ -28,13 +28,11 @@ const size = 256;
 const at = (x: number, y: number) => (y * size + x) * 4;
 const shade = (value: number) => [value, Math.round(value * 0.9 + 10), Math.round(value * 0.8 + 20)] as const;
 const flat = shade(120);
-/** Fine 8px product-like texture with a little chroma, opaque everywhere. */
 function texture(): Uint8Array {
   const bytes = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { bytes.set(shade(((x >> 3) ^ (y >> 3)) & 1 ? 170 : 70), at(x, y)); bytes[at(x, y) + 3] = 255; }
   return bytes;
 }
-/** Binomial softening stands in for the codec and model re-render; alpha is untouched. */
 function soften(bytes: Uint8Array): Uint8Array {
   const output = new Uint8Array(bytes), clamp = (value: number) => Math.max(0, Math.min(size - 1, value));
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) for (let channel = 0; channel < 3; channel++) {
@@ -216,7 +214,6 @@ it('uses explicit local mask support even when the intended edit dominates that 
 });
 
 it('matches source-ring camera grain only where generated pixels replaced source detail', () => {
-  // Deterministic noisy painted-metal source (~ISO grain sigma ~ 3 L* units).
   let s = 1337;
   const rand = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s / 4294967295) * 2 - 1; };
   const noisySource = new Uint8Array(size * size * 4);
@@ -225,8 +222,6 @@ it('matches source-ring camera grain only where generated pixels replaced source
     const v = Math.max(0, Math.min(255, 130 + n));
     noisySource.set([v, Math.max(0, Math.min(255, 135 + n)), Math.max(0, Math.min(255, 140 + n)), 255], at(x, y));
   }
-  // Editable mask covers x 32..224, y 32..224; only inner x 96..160, y 96..160 is a smooth AI-erased patch,
-  // while the outer band inside the mask merely softened mildly and has source detail restored.
   const mask = new Uint8Array(noisySource.length);
   for (let y = 32; y < 224; y++) for (let x = 32; x < 224; x++) mask[at(x, y) + 3] = 255;
   const blurred = soften(noisySource);
@@ -261,16 +256,13 @@ it('matches source-ring camera grain only where generated pixels replaced source
   const sigmaPatchAfter = measureHpSigma(first.pixels, 108, 148, 108, 148);
   expect(sigmaRing).toBeGreaterThan(1.5);
   expect(sigmaPatchBefore).toBeLessThan(0.05);
-  // Ratio lands near 0.85 within the [0.65, 1.15] target band.
   expect(sigmaPatchAfter / sigmaRing).toBeGreaterThan(0.65);
   expect(sigmaPatchAfter / sigmaRing).toBeLessThan(1.15);
 
-  // Pixels outside mask stay verbatim source, and alpha is untouched everywhere.
   for (let offset = 0; offset < noisySource.length; offset += 4) {
     expect(first.pixels[offset + 3]).toBe(noisySource[offset + 3]);
     if (mask[offset + 3] === 0) expect(sameRgb(first.pixels, noisySource, offset)).toBe(true);
   }
-  // Restored-detail band inside mask (far from the smooth generated patch) keeps source pixels without double-graining.
   const restoredBand = region((x, y) => x >= 36 && x < 56 && y >= 64 && y < 192);
   expect(exactShare(first.pixels, noisySource, restoredBand)).toBeGreaterThan(0.95);
 });
@@ -279,7 +271,6 @@ describe('intent-class and removed-target protection', () => {
   it('never reintroduces source structure inside the target mask for removal, uniform-fill, and recolor intents while preserving outside texture', () => {
     const clean = texture();
     const source = new Uint8Array(clean);
-    // Paint a subtle translucent red promotional letter bar across the textured surface inside x=64..192, y=96..144.
     const mask = new Uint8Array(source.length);
     for (let y = 72; y < 184; y++) for (let x = 48; x < 208; x++) mask[at(x, y) + 3] = 255;
     for (let y = 104; y < 140; y++) for (let x = 72; x < 184; x++) {
@@ -288,7 +279,6 @@ describe('intent-class and removed-target protection', () => {
       source[o + 1] = Math.max(0, source[o + 1]! - 8);
       source[o + 2] = Math.max(0, source[o + 2]! - 8);
     }
-    // Candidate removes the red tint cleanly (with slight model softening) inside the mask + drifts outside the mask.
     const candidate = soften(clean);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const o = at(x, y);
@@ -303,11 +293,9 @@ describe('intent-class and removed-target protection', () => {
       const result = restoreGenerativeDetail(source, candidate, mask, size, size, generativePreservationMode(prompt), { prompt });
       expect(result.measurements.detailSourceFraction).toBe(0);
       expect(result.measurements.detailCandidateFraction).toBe(1);
-      // Every pixel inside the target mask keeps the clean candidate with zero red source ghosting.
       for (const offset of region((x, y) => x >= 72 && x < 184 && y >= 104 && y < 140)) {
         expect(sameRgb(result.pixels, candidate, offset)).toBe(true);
       }
-      // Every pixel outside the target mask keeps exact source texture.
       expect(exactShare(result.pixels, source, far)).toBe(1);
     }
   });
@@ -320,13 +308,11 @@ describe('intent-class and removed-target protection', () => {
     const mask = new Uint8Array(source.length);
     for (let y = 40; y < 216; y++) for (let x = 40; x < 216; x++) mask[at(x, y) + 3] = 255;
     const candidate = new Uint8Array(source);
-    // Crisp dark contact shadow band along y=140..158 inside the mask.
     for (let y = 140; y < 158; y++) for (let x = 56; x < 200; x++) {
       const o = at(x, y);
       candidate.set([Math.round(source[o]! * 0.35), Math.round(source[o + 1]! * 0.35), Math.round(source[o + 2]! * 0.35), 255], o);
     }
     const result = restoreGenerativeDetail(source, candidate, mask, size, size, generativePreservationMode(t2Prompt), { prompt: t2Prompt });
-    // Model pixels in the contact shadow must be kept, not discarded 100% by transferTone.
     expect(result.measurements.detailCandidateFraction).toBeGreaterThan(0);
     expect(result.measurements.detailSourceFraction).toBeLessThan(1);
     expect(sameRgb(result.pixels, candidate, at(128, 149))).toBe(true);
@@ -339,7 +325,6 @@ describe('intent-class and removed-target protection', () => {
       source.set([68 + seam, 52 + seam, 42 + seam, 255], at(x, y));
     }
     const cleanBronze = new Uint8Array(source);
-    // Overlay subtle translucent red letter stroke on dark bronze (small OKLab L delta, clear chroma shift).
     for (let y = 96; y < 160; y++) for (let x = 88; x < 168; x++) {
       const o = at(x, y);
       source[o] = Math.min(255, source[o]! + 44);
@@ -359,7 +344,6 @@ describe('intent-class and removed-target protection', () => {
     const source = texture();
     const mask = new Uint8Array(source.length);
     for (let y = 48; y < 208; y++) for (let x = 48; x < 208; x++) mask[at(x, y) + 3] = 255;
-    // Candidate darkens and softens the recessed interior behind glass while keeping outside-mask drift to verify lock.
     const candidate = soften(source);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const o = at(x, y);
@@ -389,7 +373,6 @@ describe('intent-class and removed-target protection', () => {
       expect(exactShare(result.pixels, source, far)).toBe(1);
     }
 
-    // Preservation clauses or unrelated structural edits must NOT be misclassified as relighting.
     expect(classifyDetailRestorationIntent('Sharpen the wooden table. Do not change the lighting or glass behind it.')).toBe('structural');
     expect(classifyDetailRestorationIntent('Sharpen the fabric without changing the lighting.')).toBe('structural');
     expect(classifyDetailRestorationIntent('STRUCTURAL EDIT: Replace the background with a sunlit kitchen.')).toBe('structural');
@@ -515,7 +498,6 @@ it('restores spectral grain on small (<1024 px) masked repair patches with Photo
     return [v, v, v, 255];
   });
   const candidate = source.slice();
-  // 78 x 12 = 936 px (< MIN_ACTIVE_PIXELS=1024) matching wiped-grain-and-rim-halo dimensions.
   const patchPixels = region((x, y) => x >= 88 && x < 166 && y >= 117 && y < 129);
   expect(patchPixels.length).toBeLessThan(1024);
   for (const o of patchPixels) {
@@ -530,7 +512,6 @@ it('restores spectral grain on small (<1024 px) masked repair patches with Photo
   expect(result.measurements.detailSourceFraction).toBe(0);
   expect(result.grain?.method).toBe('spectral');
   expect(result.grain?.changedPixels).toBeGreaterThan(500);
-  // Zero red source ghosting inside mask and zero change outside mask.
   let outsideChecked = 0;
   for (let o = 0; o < source.length; o += 4) {
     if (mask[o + 3] === 0) {
@@ -546,9 +527,6 @@ it('restores spectral grain on small (<1024 px) masked repair patches with Photo
 });
 
 describe('applyGenerativeRingGrain', () => {
-  // A flat written fill on a dark surface whose exterior ring is either camera noise (about sigmaFlat) or surface
-  // texture several times stronger (live check w6: a widened removal zone left only textured wood in the ring, and
-  // the "grain" synthesized from it speckled the dark dresser).
   const side = 128, inside = (x: number, y: number) => x >= 32 && x < 96 && y >= 32 && y < 96;
   const gauss = (seed: number) => { let s = seed; return () => { s = (s * 1103515245 + 12345) % 2147483648; const u = s / 2147483648; s = (s * 1103515245 + 12345) % 2147483648; const v = s / 2147483648; return Math.sqrt(-2 * Math.log(u + 1e-12)) * Math.cos(2 * Math.PI * v); }; };
   function scene(ringSigmaLevels: number) {
@@ -590,7 +568,6 @@ describe('generativeDriftCorrection', () => {
   const source = image((x, y) => [40 + x % 50 * 3 + (y >> 2), 60 + y % 70 * 2, 90 + (x + y) % 40 * 3, 255]);
   const mask = image((x, y) => [0, 0, 0, insideMask(x, y) ? 255 : 0]);
   const drifted = (bytes: Uint8Array) => bytes.map((value, index) => index % 4 === 3 ? value : drift(value, index % 4));
-  // CIE76 through linear light, as the module measures it.
   function deltaE(a: ArrayLike<number>, at: number, b: ArrayLike<number>, bt: number): number {
     const lab = (bytes: ArrayLike<number>, offset: number) => {
       const [r, g, bl] = [0, 1, 2].map(channel => toLinear(bytes[offset + channel]! / 255)) as [number, number, number];
@@ -681,7 +658,6 @@ describe('generativeDriftCorrection', () => {
       const softened = blur(textured), plain = correctGenerativeDrift(textured, softened, mask, size, size);
       expect(plain.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.noGain);
       expect(Buffer.from(plain.pixels).equals(Buffer.from(softened))).toBe(true);
-      // A real drift under the same blur is removed without stretching the inside low band.
       const candidate = blur(drifted(textured)), { pixels, measurements } = correctGenerativeDrift(textured, candidate, mask, size, size);
       expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
       const spread = (bytes: Uint8Array) => {
@@ -707,7 +683,6 @@ describe('generativeDriftCorrection', () => {
         const o = (y * size + x) * 4;
         return [0, 1, 2].map(c => toByte(mildGains[c]! * toLinear(source[o + c]! / 255))).concat(255);
       });
-      // Person mask overlaps the left half of the editable area (x 60..100, y 60..140).
       const personMask = new Uint8Array(size * size);
       for (let y = lo; y < hi; y++) for (let x = lo; x < 100; x++) personMask[y * size + x] = 1;
       const { pixels, measurements } = correctGenerativeDrift(source, mildDrifted, mask, size, size, {
@@ -730,7 +705,6 @@ describe('generativeDriftCorrection', () => {
     });
 
     it('does not undo an intended recolor edit inside the area under ring-referenced drift limits', () => {
-      // Repaint a locker area to royal blue against a varied-tone scene; test both clean ring and mild warm JPEG shift.
       const targetBlue = [35, 95, 205];
       const recolored = image((x, y) => insideMask(x, y) ? [...targetBlue, 255] : Array.from(source.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)));
       const ringOpts = { apply: true, ringOnly: true, maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL, maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma, maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE };
@@ -752,7 +726,6 @@ describe('generativeDriftCorrection', () => {
     });
 
     it('skips drift correction when the boundary ring shift exceeds the low-frequency Lab exposure/WB envelope', () => {
-      // Brightness lift of +18 sRGB (~7.5 L*, below STRUCTURE_DELTA_E = 12 so ring pixels calibrate, yet > maxDeltaL = 4).
       const bright = image((x, y) => {
         const o = (y * size + x) * 4;
         return [0, 1, 2].map(c => Math.min(255, source[o + c]! + 18)).concat(255);
@@ -768,7 +741,6 @@ describe('generativeDriftCorrection', () => {
     });
 
     it('falls back to a bounded local colour shift on a uniform white background when ring drift exceeds the global envelope (T6 off-white rectangle)', () => {
-      // Pure white studio backdrop [255, 255, 255] with a badge inside the mask; carrier returns warm off-white [244, 245, 238] (ΔE ~5.2, |Δb*| > 3.0).
       const whiteBg = image((x, y) => insideMask(x, y) ? [40, 80, 140, 255] : [255, 255, 255, 255]);
       const warmOffWhite = image(() => [244, 245, 238, 255]);
       const out = correctGenerativeDrift(whiteBg, warmOffWhite, mask, size, size, {
@@ -788,7 +760,6 @@ describe('generativeDriftCorrection', () => {
 
     it('refuses an unreconciled colour mismatch on a uniform background instead of pasting an uncorrected rectangle', () => {
       const whiteBg = image((x, y) => insideMask(x, y) ? [40, 80, 140, 255] : [255, 255, 255, 255]);
-      // Case A: severe uniform shift (> 12 ΔE) that exceeds the bounded local colour shift envelope.
       const severeGray = image(() => [200, 200, 195, 255]);
       const severe = correctGenerativeDrift(whiteBg, severeGray, mask, size, size, {
         apply: true,
@@ -799,7 +770,6 @@ describe('generativeDriftCorrection', () => {
       });
       expect(severe.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.uniformBoundaryRefused);
 
-      // Case B: patchy non-uniform gradient on the ring that cannot be matched within maxAfterDeltaE.
       const patchy = image((x) => x < size / 2 ? [255, 255, 255, 255] : [235, 232, 224, 255]);
       const patchyOut = correctGenerativeDrift(whiteBg, patchy, mask, size, size, {
         apply: true,
@@ -880,9 +850,7 @@ describe('overlay plate restore trigger', () => {
     expect(localRemovalProvesOpaque(recordLocalRemovalEvidence(undefined, { removalMethod: 0 }))).toBe(false);
     const translucent = recordLocalRemovalEvidence(undefined, { removalMethod: 2, overlayAlpha: 0.4 });
     expect(localRemovalProvesOpaque(translucent)).toBe(false);
-    // One opaque and one translucent mark in the same task: the probe still runs.
     expect(localRemovalProvesOpaque(recordLocalRemovalEvidence(translucent, { removalMethod: 3 }))).toBe(false);
-    // Translucent ink that failed unmix (flag set, fell back to LaMa) is still translucent evidence.
     expect(localRemovalProvesOpaque(recordLocalRemovalEvidence(undefined, { removalMethod: 3, translucentInkEvidence: 1 }))).toBe(false);
     const { runner, programs } = stubRunner(1);
     const outcome = await runPostEditOverlayPlateRestore({
@@ -953,11 +921,6 @@ describe('substrate evidence program in the real sandbox toolkit', () => {
 });
 
 describe('paidSoftZone.pipeline', () => {
-  // Synthetic only: a studio surface (low noise) with a dark mark in the core and a smooth cast-shadow tail that fades
-  // from 32 levels at the core to 0 well inside the soft zone. The paid return is the clean surface. The whole path is
-  // run: the generative source asks the port, the port composes like the worker (composePaidCarrierResult), and the
-  // source returns the crop. The soft zone must fade the tail from generated to source without a step, write nothing
-  // outside the zone and nothing on protected pixels.
   const width = 224, height = 224;
   const C0 = 96, C1 = 128, Z0 = 48, Z1 = 176, TAIL = 34;
   const hash = (x: number, y: number, seed: number) => {
@@ -981,7 +944,6 @@ describe('paidSoftZone.pipeline', () => {
     return data;
   }
   const source = raster((x, y) => inCore(x, y) ? 40 : tone(x, y) + noise(x, y, 1) - shadow(x, y));
-  // The carrier also changes the protected print by +40: only the zone (which excludes it) may be written.
   const carrier = (amplitude: number) => raster((x, y) => tone(x, y) + noise(x, y, 2, amplitude) + (isProtected(x, y) ? 40 : 0));
   const plane = (test: (x: number, y: number) => boolean) => {
     const out = new Uint8Array(width * height);
@@ -1018,7 +980,6 @@ describe('paidSoftZone.pipeline', () => {
     return { crop, measurements, request: sent! };
   }
 
-  /** Mean remaining shadow (tone minus output) on each ring at core distance d: noise averages out over the ring. */
   function tailProfile(output: Uint8Array): number[] {
     const sum = new Array<number>(TAIL + 8).fill(0), count = new Array<number>(TAIL + 8).fill(0);
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -1030,15 +991,12 @@ describe('paidSoftZone.pipeline', () => {
     return sum.map((value, d) => value / Math.max(1, count[d]!));
   }
 
-  // Carrier noise 3 is a quiet studio return; 16 is a noisy JPEG carrier, where a per-pixel 3-sigma rule left the tail in.
   describe.each([3, 16])('carrier noise amplitude %i', amplitude => it('a paid soft-zone shadow tail fades into the source without a step; outside and protected pixels stay byte-identical', async () => {
     const { crop, measurements, request } = await runPipeline(carrier(amplitude));
     const profile = tailProfile(crop.data);
     let maxJump = 0;
     for (let d = 2; d < profile.length; d++) maxJump = Math.max(maxJump, Math.abs(profile[d]! - profile[d - 1]!));
-    // The tail itself falls about 0.94 levels per ring; a jump well beyond that is a cut stamped by the weighting.
     expect(maxJump, JSON.stringify(profile.map(v => Math.round(v * 10) / 10))).toBeLessThan(2);
-    // And the tail is removed, not left in: at most a level or two remains on any ring.
     expect(Math.max(...profile.map(Math.abs))).toBeLessThan(2);
     let outsideWrites = 0, protectedWrites = 0;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -1049,7 +1007,6 @@ describe('paidSoftZone.pipeline', () => {
     }
     expect(outsideWrites).toBe(0);
     expect(protectedWrites).toBe(0);
-    // The worker measured carrier ring noise before its pixel lock, so the noise estimate is real.
     expect(request.softZone).toBeDefined();
     expect(measurements.softZoneRingSamples).toBeGreaterThanOrEqual(64);
   }));

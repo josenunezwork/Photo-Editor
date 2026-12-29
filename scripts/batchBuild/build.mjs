@@ -74,7 +74,6 @@ async function takeWorkers(root, folder) {
       const { path, exists } = toFilePath(id, root);
       if (exists) return { id, path };
       const found = await node.resolveId(id, importer);
-      // Left out, so the worker asks again and fails, or finds it, as from source.
       if (!found || found.meta?.['vite:alias']?.noResolved) return null;
       (resolved[normalizeModuleId(importer)] ??= {})[id] = found.id;
       const target = normalizeRequestId(found.id, server.config.base);
@@ -109,7 +108,6 @@ async function takeWorkers(root, folder) {
       await Promise.all(importsOf(text).map(async name => { const next = await address(name, path); if (next) await take(next); }));
     };
     for (const id of ['/@vite/env', ...WORKERS.map(worker => `/@fs${join(root, worker)}`)]) await take({ id, path: id });
-    // Data a plugin read to make a module's code.
     for (const path of server.environments.ssr.pluginContainer.watchFiles) if (isAbsolute(path)) inputs.add(path);
     writeFileSync(join(folder, CODE_FILE), Buffer.concat(code.bytes));
     writeFileSync(join(folder, MAPS_FILE), Buffer.concat(maps.bytes));
@@ -138,7 +136,6 @@ async function buildEditorPage(root, folder) {
       return here;
     },
     moduleParsed(module) { read.add(module.id); },
-    // `new URL('x.wasm', import.meta.url)` copies a file that is never a module.
     generateBundle(_options, files) {
       for (const file of Object.values(files)) if (file.type === 'asset') for (const name of file.originalFileNames) read.add(resolve(root, name));
     },

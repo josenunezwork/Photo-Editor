@@ -1,12 +1,3 @@
-// Hand-run bench (in no gate): one shared IS-Net per worker group against one per worker, on a forked Method run.
-// Usage: npx vite-node scripts/bench/isnetShare/measure.ts [--jobs 4,8] [--runs 3] [--photos 8] [--width 4000 --height 3000]
-//   [--out .tmp/w-isnetshare]
-// Writes seeded synthetic scenes (no photographs; the w-memsharespike generator), makes a `--shadow add` Look, and
-// runs `method run --catalogue-release --allow-smaller --brand-marks off --jobs N` with GIMPSHOP_SHARED_OBJECT_MODEL
-// off (a session per worker) and on (the default), alternating, `--runs` times each. A `ps -A` snapshot every 250 ms
-// gives each descendant's RSS by class (parent, worker, shared IS-Net child, SAM 3.1, other); `footprint` peaks are
-// polled for the parent, workers, the shared child and SAM 3.1, and summed per process. Every output PNG and every receipt (timings removed) is hashed, and the
-// two modes must agree file for file. Only numbers are kept: <out>/isnetShare.json; outputs are deleted.
 import { createHash } from 'node:crypto';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -17,8 +8,6 @@ const MB = 1e6;
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-// Copied from scripts/bench/modelShare/measure.ts (w-memsharespike), whose module runs its own bench on import.
-/** Throws on any path naming held-out data; every path this bench reads or writes goes through it. */
 export function refuseHeldOutPath(path: string): string {
   if (/hold-?out|held-?out/i.test(path)) throw new Error(`Refusing a held-out path: ${path}`);
   return path;
@@ -26,7 +15,6 @@ export function refuseHeldOutPath(path: string): string {
 
 export interface PsSample { readonly t: number; readonly pid: number; readonly ppid: number; readonly rssKb: number; readonly command: string }
 
-/** The descendants of `rootPid` (itself included) in one `ps -A -o pid=,ppid=,rss=,command=` listing. */
 export function descendantsOf(listing: string, rootPid: number, t: number): PsSample[] {
   const rows = listing.split('\n').map(line => line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/)).filter(m => m !== null)
     .map(m => ({ t, pid: Number(m[1]), ppid: Number(m[2]), rssKb: Number(m[3]), command: m[4]! }));
@@ -41,14 +29,12 @@ export function median(values: readonly number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** Free plus inactive memory from vm_stat, in GB (inactive pages are reclaimable without swapping). */
 export function availableGbFromVmStat(text: string): number {
   const page = Number(text.match(/page size of (\d+) bytes/)?.[1] ?? 16384);
   const count = (label: string) => Number(text.match(new RegExp(`Pages ${label}:\\s+(\\d+)`))?.[1] ?? 0);
   return round1((count('free') + count('inactive') + count('speculative')) * page / 1e9);
 }
 
-/** Seeded synthetic product scene (the native-speed bench generator): a lit disc on a graded noisy backdrop. */
 export function syntheticScene(n: number, width: number, height: number): Uint8Array {
   const data = new Uint8Array(width * height * 4);
   let s = 7 + n * 7919;
@@ -80,7 +66,6 @@ export function classifyRole(pid: number, rootPid: number, command: string): Rol
   return 'other';
 }
 
-/** Peak RSS per process of each class, and the largest per-snapshot sums (all descendants; workers + shared IS-Net). */
 export function attribute(samples: readonly PsSample[], rootPid: number) {
   const peak = new Map<number, { role: Role; kb: number }>();
   const at = new Map<number, { total: number; models: number }>();
@@ -99,7 +84,6 @@ export function attribute(samples: readonly PsSample[], rootPid: number) {
     workersPlusIsnetPeakMb: round1(Math.max(0, ...sums.map(s => s.models)) * 1024 / MB) };
 }
 
-/** Receipts with their timing fields removed, so two runs of the same work compare equal. */
 export function stripTimings(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripTimings);
   if (value && typeof value === 'object') {
@@ -145,7 +129,6 @@ async function oneRun(out: string, look: string, input: string, mode: Mode, jobs
   const rootPid = child.pid!;
   const samples: PsSample[] = [];
   const footprint = { worker: 0, isnet: 0 };
-  // Each process's lifetime footprint peak (phys_footprint_peak, compressed pages included, which RSS misses).
   const peaks = new Map<number, { role: Role; mb: number }>();
   let tick = 0, polling = false;
   const sampler = setInterval(() => {
@@ -174,7 +157,6 @@ async function oneRun(out: string, look: string, input: string, mode: Mode, jobs
   const wallS = round1((performance.now() - started) / 1000);
   if (exit !== 0) process.stderr.write(`run ${mode} j${jobs}#${run} exit ${exit}: ${stderr.slice(-800)}\n`);
   const digests = existsSync(output) ? digestOutputs(output) : {};
-  // Every route a receipt names (the attempts included): enough to see the photos reached the object model.
   const routes: Record<string, number> = {};
   const receipts = Object.keys(digests).filter(name => name.endsWith('.json')).map(name => readFileSync(join(output, name), 'utf8')).join('\n');
   for (const match of receipts.matchAll(/"route"\s*:\s*"([^"]+)"/g)) routes[match[1]!] = (routes[match[1]!] ?? 0) + 1;
@@ -184,7 +166,6 @@ async function oneRun(out: string, look: string, input: string, mode: Mode, jobs
   return { mode, jobs, run, wallS, load1, exit, attribution: attribute(samples, rootPid), footprintPeakMb: footprint, footprintSumMb, digests, routes };
 }
 
-/** Exit 0, or 2 (some photos need a check): either way every photo ran and its outputs are comparable. */
 const finished = (m: RunMeasure) => m.exit === 0 || m.exit === 2;
 
 async function main(): Promise<void> {
@@ -213,7 +194,6 @@ async function main(): Promise<void> {
     const free = availableGbFromVmStat(execFileSync('vm_stat', { encoding: 'utf8' }));
     if (jobs > 4 && free < 16) { process.stderr.write(`only ${free} GB free+inactive: skipping --jobs ${jobs}\n`); result[`skippedJobs${jobs}`] = free; continue; }
     for (let run = 1; run <= runs; run++) {
-      // Alternate which mode goes first, so machine drift lands on both.
       for (const mode of (run % 2 ? ['per-worker', 'shared'] : ['shared', 'per-worker']) as Mode[]) {
         const m = await oneRun(out, look, input, mode, jobs, run);
         process.stderr.write(`${mode} j${jobs}#${run}: wall ${m.wallS}s load ${m.load1} exit ${m.exit} total ${m.attribution.totalPeakMb} MB workers+isnet ${m.attribution.workersPlusIsnetPeakMb} MB workers ${JSON.stringify(m.attribution.workersMb)} isnet ${JSON.stringify(m.attribution.isnetMb)} fp ${JSON.stringify(m.footprintPeakMb)} fpSum ${JSON.stringify(m.footprintSumMb)} routes ${JSON.stringify(m.routes)}\n`);

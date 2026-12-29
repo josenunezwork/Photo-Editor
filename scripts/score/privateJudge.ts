@@ -115,7 +115,6 @@ function dotProduct(a: Float32Array, b: Float32Array): number {
   return s;
 }
 
-/** 3x3 unsharp mask on a grayscale grid: simulates enlarging + sharpening a covered region to try reading it. */
 function sharpenGrid(grid: Float32Array, w: number, h: number, amount = 1.6): Float32Array {
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y += 1) {
@@ -140,7 +139,6 @@ function sharpenGrid(grid: Float32Array, w: number, h: number, amount = 1.6): Fl
   return out;
 }
 
-/** Bilinearly samples a sub-rect `(rx, ry, rw, rh)` of grayscale buffer `src (sw x sh)` into `(outW x outH)`. */
 function resampleGrayRect(
   src: Uint8Array,
   sw: number,
@@ -222,10 +220,6 @@ function pointInReceiptRects(x: number, y: number, rects: readonly ReceiptRegion
   return false;
 }
 
-/**
- * Extracts the unrotated redacted grayscale strip for one target by compositing `cover` over `origStrip`
- * in the target's exact rotated coordinate frame (or using actual document pixels where uncovered).
- */
 function buildRedactedStrip(target: GroundTruthTarget, cover: CoverBuffer | null): Uint8Array {
   const { stripW, stripH, cx, cy, angleRad, origStrip } = target;
   const out = origStrip ? new Uint8Array(origStrip) : new Uint8Array(stripW * stripH);
@@ -256,7 +250,6 @@ function buildRedactedStrip(target: GroundTruthTarget, cover: CoverBuffer | null
   return out;
 }
 
-/** Measures sharpen + enlarge + alphabet template readability attack on a covered text/plate target. */
 export function measureTextReadability(
   target: GroundTruthTarget,
   redactedStrip: Uint8Array,
@@ -309,7 +302,6 @@ export function measureTextReadability(
   };
 }
 
-/** Removes coarse low-frequency lighting/silhouette gradients so face comparison tests eyes/nose/mouth features. */
 function highPassGrid(grid: Float32Array, w: number, h: number, radius: number): Float32Array {
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y += 1) {
@@ -333,7 +325,6 @@ function highPassGrid(grid: Float32Array, w: number, h: number, radius: number):
   return out;
 }
 
-/** Measures whether facial features (eyes, nose, mouth) remain recognizable after sharpening & enlarging. */
 function measureFaceReadability(target: GroundTruthTarget, redactedStrip: Uint8Array): number {
   if (!target.origStrip) return 0;
   // Crop the inner 76% of the face box (eyes/nose/mouth) so hair/frame borders don't dominate.
@@ -369,7 +360,6 @@ function pointInOrientedMargins(x: number, y: number, margins: readonly Oriented
   return false;
 }
 
-/** Judges one case from the real editor's committed cover layer, erased base layer, and command receipt. */
 export function judgePrivateCase(input: {
   readonly docWidth: number;
   readonly docHeight: number;
@@ -385,7 +375,6 @@ export function judgePrivateCase(input: {
   const unsureRegions = stillVisibleRegions.filter((r) => r.why === 'unsure');
   const allFlagged = [...hiddenRegions, ...unsureRegions];
 
-  // 1. Verify underlying layer erasure invariant & compute extra coverage outside all targets' oriented margins.
   let underlyingLeaks = 0;
   let extraCoveredPixels = 0;
   const margins: OrientedMargin[] = targets.map((t) => ({
@@ -430,7 +419,6 @@ export function judgePrivateCase(input: {
   const restArea = Math.max(1, docWidth * docHeight - Math.min(docWidth * docHeight * 0.85, marginArea));
   const extraCoverShare = extraCoveredPixels / restArea;
 
-  // 2. Evaluate each private target individually.
   const targetJudgments: TargetJudgment[] = [];
   for (const target of targets) {
     let totalMask = 0;
@@ -465,7 +453,6 @@ export function judgePrivateCase(input: {
     const coverFrac = totalMask > 0 ? coveredMask / totalMask : 1;
     const unsureFrac = totalMask > 0 ? unsureMask / totalMask : 1;
 
-    // Per-character coverage check for text/plates.
     let minCharCover = coverFrac;
     if (target.chars && target.chars.length > 0) {
       const cosA = Math.cos(target.angleRad);
@@ -503,7 +490,6 @@ export function judgePrivateCase(input: {
     const reqChar = target.kind === 'face' ? bar.minFaceCover : bar.minCharCover;
     const wholeCovered = coverFrac >= reqCover && minCharCover >= reqChar;
 
-    // Readability attack on the full-resolution redacted strip.
     const redactedStrip = buildRedactedStrip(target, cover);
     let origCorr = 0;
     let top1Share = 0;
@@ -553,7 +539,6 @@ export function judgePrivateCase(input: {
   const maxOrigCorr = targetJudgments.length > 0 ? Math.max(...targetJudgments.map((t) => t.origCorr)) : 0;
   const maxTop1Share = targetJudgments.length > 0 ? Math.max(...targetJudgments.map((t) => t.top1Share)) : 0;
 
-  // 3. Final verdict.
   if (underlyingLeaks > 0) {
     return {
       mark: 'wrong', why: `underlying pixels kept (${underlyingLeaks})`,

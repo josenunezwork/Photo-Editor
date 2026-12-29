@@ -23,7 +23,6 @@ export const STALE_REFERENCE_BACKLOG_PATH = 'scripts/docs-check/stale-reference-
 export const PRIVACY_BACKLOG_PATH = 'scripts/docs-check/privacy-backlog.json';
 export const PACKAGE_SCRIPT_ALLOWANCES_PATH = 'scripts/docs-check/package-script-allowances.json';
 export const DEPENDENCY_POLICY_PATH = 'scripts/dependency-policy.json';
-/** Checked for repo paths only: the spec index is large and historical in places. */
 export const PATHS_ONLY_FILES = ['.codex/README.md'] as const;
 
 const HELD_OUT_PATH = /heldout|holdout|(?:^|\/)tests\/fixtures\/photos(?:\/|$)/iu;
@@ -40,8 +39,6 @@ export function trackedFiles(root: string): string[] {
     ['ls-files', '-z', '--cached', '--', '.', ':(exclude)tests/fixtures/photos/**'],
     { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
   );
-  // A tracked file renamed or deleted in the working tree (the lander renumbers draft ADRs
-  // before the gate runs) is still in the index; read only what exists on disk.
   return output.split('\0').filter((path) => path && existsSync(resolve(root, path)));
 }
 
@@ -53,11 +50,9 @@ function readText(root: string, path: string): string {
 export interface InstructionDocInputs {
   root: string;
   tracked: readonly string[];
-  /** Markdown checked for anchors, paths and npm scripts. */
   referenceFiles: readonly string[];
 }
 
-/** The checked Markdown set: the link checker's files plus `.claude/agents/*.md`. */
 export function referenceCheckedFiles(markdownFiles: readonly string[], tracked: readonly string[]): string[] {
   const agents = tracked.filter((path) => /^\.claude\/agents\/[^/]+\.md$/u.test(path));
   return [...new Set([...markdownFiles, ...agents])].filter((path) => !HELD_OUT_PATH.test(path)).sort();
@@ -78,7 +73,6 @@ export function collectReferenceViolations({ root, tracked, referenceFiles }: In
       .map((file) => ({ file, markdown: readText(root, file), pathsOnly: true })),
   ];
   const checkedFiles = inputs.map(({ file }) => file);
-  // A file added in the working tree but not yet committed counts: stat that one named path, never list a folder.
   const pathExists = {
     has: (path: string): boolean => trackedSet.has(path) || (() => {
       // Held-out and photo paths are never opened or judged.
@@ -98,10 +92,8 @@ export function collectReferenceViolations({ root, tracked, referenceFiles }: In
   return { violations, checkedFiles };
 }
 
-/** Text the privacy scan reads: documents, data, code and configuration (the repository is public). */
 export const PRIVACY_TEXT_EXTENSIONS = /\.(?:md|markdown|mdx|txt|json|jsonc|jsonl|ndjson|ts|tsx|mts|cts|js|jsx|mjs|cjs|py|ya?ml|toml|ini|sh|bash|zsh|html?|css|csv|tsv|svg|xml|sql|glsl|frag|vert|wgsl|env|example|lock|log|snap)$/iu;
 
-/** Every tracked text file plus all generated agent-kit text. */
 export function privacyCheckedFiles(tracked: readonly string[]): string[] {
   return tracked.filter((path) =>
     (PRIVACY_TEXT_EXTENSIONS.test(path) || path.startsWith('automation-agent-kit/')) && !HELD_OUT_PATH.test(path));
@@ -110,7 +102,6 @@ export function privacyCheckedFiles(tracked: readonly string[]): string[] {
 export function collectPrivacyHits(root: string, tracked: readonly string[]): Map<string, string[]> {
   const hits = new Map<string, string[]>();
   for (const file of privacyCheckedFiles(tracked)) {
-    // A tracked symlink or a file deleted in the working tree has no text of its own to leak.
     let regular = false;
     try { regular = lstatSync(resolve(root, file)).isFile(); } catch { regular = false; }
     if (!regular) continue;
@@ -130,7 +121,6 @@ export interface InstructionDocSummary {
   notices: string[];
 }
 
-/** Runs items 7, 4 and 11; throws one error listing every failure. */
 export function runInstructionDocChecks(root: string, markdownFiles: readonly string[]): InstructionDocSummary {
   const tracked = trackedFiles(root);
   const referenceFiles = referenceCheckedFiles(markdownFiles, tracked);

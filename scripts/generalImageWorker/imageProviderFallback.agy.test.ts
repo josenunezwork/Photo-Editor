@@ -32,7 +32,6 @@ describe('agy before Gemini', () => {
     expect(imageProviderDispatchRefusal(refusal)).toEqual({ provider: 'agy', reason: 'quota' });
     expect(await service.status(signal)).toEqual(descriptors.gemini);
     expect(shown('gemini')).toEqual({ provider: 'agy', reason: 'quota' });
-    // The consent given for agy never carries over to the billed service.
     await expect(service.imageEdit(request('agy'), signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     expect(gemini).not.toHaveBeenCalled();
     await service.imageEdit(request('gemini'), signal);
@@ -51,7 +50,6 @@ describe('agy before Gemini', () => {
     expect(imageProviderDispatchRefusal(full)).toEqual(dispatch === 'sent' ? { provider: 'agy', reason: 'no-room' } : undefined);
     expect(shown('gemini')).toEqual({ provider: 'agy', reason: 'no-room' });
     expect(await service.status(signal)).toEqual(descriptors.gemini);
-    // Neither the yes given for agy nor that yes with a larger ceiling reaches the billed service.
     for (const maxCostMicros of [1, descriptors.gemini.maxCostMicrosPerCall]) {
       await expect(service.imageEdit({ ...request('agy'), maxCostMicros }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     }
@@ -68,23 +66,19 @@ describe('agy before Gemini', () => {
     const gemini = vi.fn(async () => ({ pixels: source, summary: 'gemini', measurements: {} }) as never);
     const { service } = createImageProviderFallback(['agy', 'gemini'], provider => provider === 'agy' ? { status: async () => descriptors.agy, imageEdit: agyEdit }
       : { status: async () => { if (!geminiUp) throw new Error('down'); return descriptors.gemini; }, imageEdit: gemini }, () => time);
-    // agy is available: only a task already approved for Gemini is told Gemini.
     for (const none of [undefined, null]) expect(await service.status(signal, none)).toEqual(descriptors.agy);
     expect(await service.status(signal, descriptors.gemini)).toEqual(descriptors.gemini);
-    // Another price, model or revision is not what was approved.
     for (const other of [{ maxCostMicrosPerCall: 1 }, { model: 'other' }, { executionRevision: 'gemini-r0' }]) {
       const changed = { ...descriptors.gemini, ...other };
       expect(await service.status(signal, changed)).toEqual(descriptors.agy);
       await expect(service.imageEdit({ ...request('gemini'), imageService: changed, maxCostMicros: changed.maxCostMicrosPerCall }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     }
-    // An edit that names no service, or one that is down, goes nowhere.
     await expect(service.imageEdit({ ...request('gemini'), imageService: undefined }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     geminiUp = false;
     expect(await service.status(signal, descriptors.gemini)).toEqual(descriptors.agy);
     await expect(service.imageEdit(request('gemini'), signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     expect([agyEdit.mock.calls.length, gemini.mock.calls.length]).toEqual([0, 0]);
     geminiUp = true;
-    // While agy rests, a task approved for agy is not told agy, and its yes does not reach Gemini.
     await expect(service.imageEdit(request('agy'), signal)).rejects.toBe(refusal);
     expect(await service.status(signal, descriptors.agy)).toEqual(descriptors.gemini);
     await expect(service.imageEdit(request('agy'), signal)).rejects.toMatchObject({ dispatch: 'notSent' });
@@ -109,7 +103,6 @@ describe('agy before Gemini', () => {
     await expect(edit(first)).rejects.toMatchObject({ dispatch: 'notSent' });
     await edit(second);
     expect(calls()).toEqual([1, 1]);
-    // The rest is over: the first service is current again for everyone, and only its own yes is sent.
     time = IMAGE_PROVIDER_COOLDOWN_MS;
     const asked = services[second]!.status.mock.calls.length;
     for (const approved of [undefined, billed(first), billed(second)]) expect(await service.status(signal, approved)).toEqual(billed(first));
@@ -140,7 +133,6 @@ describe('agy before Gemini', () => {
   it('moves on when agy is not installed or signed out, and stays with agy after an unusable picture', async () => {
     const missing = setup({ status: async () => { throw new ImageServiceFailure('auth', 'notSent'); } });
     expect(await missing.service.status(signal)).toEqual(descriptors.gemini);
-    // Out of its limit before a picture left: nothing was sent, and the next service is offered all the same.
     const early = new ImageServiceFailure('rate', 'notSent');
     markImageQuotaRefusal(early);
     const used = setup({ imageEdit: async () => { throw early; } });

@@ -17,21 +17,17 @@ import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REV
 import type { GeneralImageComputeRunner } from './service';
 import type { NativeLamaInpainter } from './lamaNativeRunner';
 
-/** Optional local runners a worker Source may use instead of the sandbox; absent means the sandbox runs everything. */
 export interface WorkerLayerSourceOptions {
-  /** Big LaMa on MPS for inpaint:lama tiles; any tile it cannot serve runs in the sandbox as before. */
   readonly nativeLama?: NativeLamaInpainter;
 }
 
 const DONOR_INPAINT_PY = packedDonorInpaintSource();
 
-/** measuredMarkRemoval.py removalMethod for exemplar patch synthesis (no LaMa). */
 export const PATCH_SYNTHESIS_REMOVAL_METHOD = 4;
 
 const THIN_STROKE_MAX_PX = 20;
 const THIN_MIN_ELONGATION = 4;
 
-/** Mean stroke width (2·area / edge length) and elongation (length / width) of the nonzero matte. */
 export function measureMatteStroke(alpha: Uint8Array, width: number, height: number): { area: number; strokeWidth: number; elongation: number } {
   let area = 0, edge = 0;
   for (let y = 0; y < height; y++) {
@@ -53,10 +49,6 @@ function boxSum(integral: Float64Array, width: number, x0: number, y0: number, x
   return integral[y1 * w + x1]! - integral[y0 * w + x1]! - integral[y1 * w + x0]! + integral[y0 * w + x0]!;
 }
 
-/**
- * The cast shadow attached to one side of a removal matte, when it is clearly darker than the local surround there.
- * Returns a 0/1 plane, or null when no side carries a convincing shadow.
- */
 export function attachedCastShadow(rgba: Uint8Array, matte: Uint8Array, width: number, height: number): Uint8Array | null {
   const pixels = width * height;
   if (rgba.length !== pixels * 4 || matte.length !== pixels) return null;
@@ -65,7 +57,6 @@ export function attachedCastShadow(rgba: Uint8Array, matte: Uint8Array, width: n
   const outer = dilateSquare(matte, width, height, 22);
   const lum = new Float32Array(pixels);
   for (let i = 0; i < pixels; i++) lum[i] = 0.299 * rgba[i * 4]! + 0.587 * rgba[i * 4 + 1]! + 0.114 * rgba[i * 4 + 2]!;
-  // Integral images of the surround (10..22 px out, opaque) so each ring pixel compares with its own neighbourhood.
   const w1 = width + 1;
   const sumL = new Float64Array(w1 * (height + 1)), sumN = new Float64Array(w1 * (height + 1));
   for (let y = 0; y < height; y++) {
@@ -79,7 +70,6 @@ export function attachedCastShadow(rgba: Uint8Array, matte: Uint8Array, width: n
   }
   const R = 18;
   const dark = new Uint8Array(pixels);
-  // Side tallies: 0 right of the matte, 1 left, 2 below, 3 above.
   const ringBySide = [0, 0, 0, 0], darkBySide = [0, 0, 0, 0];
   const sides = new Uint8Array(pixels);
   for (let y = 0; y < height; y++) {
@@ -126,12 +116,10 @@ export function attachedCastShadow(rgba: Uint8Array, matte: Uint8Array, width: n
 }
 
 export interface ThinRemovalMatte {
-  /** 0/255 plane: the original matte (every soft pixel at full strength), its growth and any attached cast shadow. */
   readonly alpha: Uint8Array;
   readonly strokeWidth: number;
   readonly grownPx: number;
   readonly shadowPixels: number;
-  /** 0/1 plane of the attached cast shadow folded into `alpha`, or null when none was found. */
   readonly shadow: Uint8Array | null;
 }
 
@@ -160,14 +148,12 @@ function thinMatteMeasurements(thin: ThinRemovalMatte | null): Record<string, nu
   return thin ? { thinMatteStrokePx: thin.strokeWidth, thinMatteGrowPx: thin.grownPx, thinMatteShadowPixels: thin.shadowPixels } : {};
 }
 
-/** The pixels a thin removal solved beyond the requested matte, so the client can publish them inside its write zone. */
 function grownCoverageField(thin: ThinRemovalMatte | null, requested: Uint8Array): { grownCoverage8Base64?: string } {
   if (!thin || thin.alpha.length !== requested.length) return {};
   const grown = Uint8Array.from(thin.alpha, (value, i) => (value && !requested[i] ? 255 : 0));
   return grown.some(Boolean) ? { grownCoverage8Base64: Buffer.from(grown).toString('base64') } : {};
 }
 
-/** Single source of truth for which LayerProgram worker Sources the runner can execute. */
 export function availableWorkerLayerSources(
   runner: Pick<GeneralImageComputeRunner, 'qualifiedPythonTools'>,
 ): readonly GeneralImageWorkerLayerSourceKind[] {
@@ -302,7 +288,6 @@ const LAMA_SINGLE_CROP_SIDE = 448;
 const LAMA_TILE_CORE = LAMA_SINGLE_CROP_SIDE - 2 * LAMA_CONTEXT;
 const LAMA_MIN_CONTEXT_PIXELS = 32;
 
-/** inpaint_region's ValueError when the crop has no visible context (lama_region.py). */
 const LAMA_NO_CONTEXT_ERROR = 'LaMa requires visible context outside the region';
 
 async function executeTiledLama(
@@ -315,11 +300,9 @@ async function executeTiledLama(
   const source = decodeGeneralImagePixels(request.crop);
   const decodedMask = decodeGeneralImageBytes(request.alpha8Base64, width * height);
   if (!source || !decodedMask) return refused('lama', 'Invalid LaMa source or inpaint mask.');
-  // A thin structure's soft rim must sit inside the hole, or LaMa rebuilds a ghost of it from that context.
   const thin = growThinRemovalMatte(source, decodedMask, width, height);
   const pending = thin ? thin.alpha.slice() : decodedMask;
   const working = source.slice();
-  // The attached shadow is a shade over intact surface: divide it out and keep it out of the hole when the lift accepts.
   let shadowLifted = 0;
   if (thin?.shadow) {
     const shadow = thin.shadow;
@@ -362,8 +345,6 @@ async function executeTiledLama(
     return { x, y, width: Math.min(width, core.x + core.width + LAMA_CONTEXT) - x,
       height: Math.min(height, core.y + core.height + LAMA_CONTEXT) - y };
   };
-  // Start with a window that has real context. A solid interior tile can use earlier reconstructions
-  // as context later. The overlap is read for inference and never writes outside the tile's core.
   while (tiles.length > 0) {
     signal.throwIfAborted();
     const next = tiles.findIndex(core => {
@@ -447,7 +428,6 @@ async function executeTiledLama(
     measurements: {
       inpaintPixels: written, lamaTiles: completed, ...thinMatteMeasurements(thin),
       ...(shadowLifted > 0 ? { thinMatteShadowLifted: shadowLifted } : {}),
-      // Which runner made the tiles, for the receipt; absent when the sandbox ran every tile.
       ...(nativeTiles > 0 ? { lamaNativeTiles: nativeTiles } : {}), ...(nativeFallbacks > 0 ? { lamaNativeFallbacks: nativeFallbacks } : {}),
     },
     ...grownCoverageField(thin, decodedMask),
@@ -473,13 +453,11 @@ function buildGroundCompositeProgram(req: Extract<GeneralImageLayerSourceRequest
     '    if not (coverage >= 0.5).any() or not floor.any():',
     '        return {"pixels": source.copy(), "summary": "A subject and floor outside the subject are required.", "measurements": {"groundApplied": 0}}',
     `    harmonized = harmonize_subject_to_scene(source, coverage, strength=${req.harmonize}, edit_mask=subject, fill_holes=False)`,
-    // Only enclosed exclusions can serve as room references. The rest of the crop can include walls or unrelated objects.
     '    protected = ~(subject | floor)',
     '    references = _shd_ndi.binary_fill_holes(subject | floor) & protected',
     `    light = _shd_room_light(source, floor, ~floor, references) if ${req.contact} > 0 and references.any() else None`,
     `    shadow = add_contact_shadow(source, coverage, ground_mask=floor, edit_mask=floor, protect_mask=protected, contact_strength=${req.contact}, cast_strength=0 if light is None else ${req.contact}, light_dir_deg=light)`,
     '    merged = composite_floor_shadow(harmonized["pixels"], shadow["pixels"], floor_coverage, source_rgba=source, subject_mask=subject, edit_mask=floor, feather_px=0)',
-    // A surrounding floor or thin subject can leave no edge the defringe solver can safely sample.
     '    rim = None',
     '    try:',
     '        rim = defringe_subject_edges(merged["pixels"], coverage, edit_mask=subject, attached_mask=floor, alpha_source="mask", outer_px=0, smooth_outline=0.0, speckle_px=0, hole_px=0)',
@@ -487,7 +465,6 @@ function buildGroundCompositeProgram(req: Extract<GeneralImageLayerSourceRequest
     '        if str(error) not in ("attached_mask covers every edge pixel", "band leaves no clean subject or scene samples; lower band_px"):',
     '            raise',
     '    rim_metrics = rim["measurements"] if rim is not None else {}',
-    // Colour-line unmixing accepts each pixel against its coverage-conditioned mixture even when luma has no overshoot.
     '    line_hits = rim["colorLineCounters"].get("colorLineUnmixed", 0) if rim is not None else 0',
     '    halo_before, halo_after = rim_metrics.get("haloEnergyBefore", 0), rim_metrics.get("haloEnergyAfter", 0)',
     '    line_helps = rim is not None and (line_hits > 0 or rim["residualAfter"] < rim["residualBefore"])',
@@ -501,7 +478,6 @@ function buildGroundCompositeProgram(req: Extract<GeneralImageLayerSourceRequest
   ].join('\n');
 }
 
-/** Refusal for a donor or remove-mark request that would need host tiles; the wire caps make it unreachable today. */
 export const TILED_MEASURED_SOURCE_REFUSAL = 'This source is checked on one whole solve and does not run in tiles.';
 
 /** Exported for the tiled-measurement guard test only. */
@@ -513,10 +489,6 @@ export async function executeTiledExperiment(
 ): ReturnType<GeneralImageComputeRunner['experiment']> {
   const [source, ...masks] = request.assets;
   if (!source || !layerSourceNeedsTiles(source, request.assets.length)) return runner.experiment(request, signal);
-  // Donor and remove-mark send one source and one same-size mask, and every wire asset is capped at maxPixels, so
-  // neither needs tiles (2 x maxPixels == maxTotalPixels). Their admission reads per-solve measurements
-  // (removalMethod, donorApplied, donorVerified, donorPhaseChecked) that an assembly of tiles does not report, so a
-  // future path that does reach here is refused rather than judged on missing fields.
   if (kind === 'donor' || kind === 'remove-mark') throw new Error(TILED_MEASURED_SOURCE_REFUSAL);
   const sourceData = decodeGeneralImagePixels(source);
   if (!sourceData) throw new Error('Invalid tile source.');
@@ -559,11 +531,6 @@ export async function executeTiledExperiment(
   } };
 }
 
-/**
- * Executes a stateless LayerProgram worker Source inside the confined Python compute runner.
- * Returns a typed `{ kind: 'refused' }` outcome whenever the solver is unavailable or declines
- * the region so the controller records a monotonic refused Attempt and routes around it.
- */
 export async function executeWorkerLayerSource(
   request: GeneralImageLayerSourceRequest,
   runner: GeneralImageComputeRunner,
@@ -608,8 +575,6 @@ export async function executeWorkerLayerSource(
     const maskAsset = alphaAssetFromBase64('mask', 'Mark area', width, height, Buffer.from(mark).toString('base64'));
     if (!maskAsset) return refused(request.kind, 'Invalid mark-removal mask.');
     const bounds = alphaBoundingBox(mark, request.crop);
-    // The embedded one-call helper cannot tile. The separate LaMa source can handle this refusal. When the same
-    // competition already runs inpaint:lama, a second LaMa solve here would only repeat it.
     const canInpaint = request.inpaintQualified && request.lamaCompetes !== true && advertised.includes('lama') && bounds !== null
       && bounds.width <= LAMA_SINGLE_CROP_SIDE && bounds.height <= LAMA_SINGLE_CROP_SIDE;
     experimentReq = {
@@ -677,8 +642,6 @@ export async function executeWorkerLayerSource(
   if (request.kind === 'remove-mark' && measurements.removalMethod === 0) {
     return refused(request.kind, summary);
   }
-  // Patch synthesis looks blocky beside a real inpainter. inpaintQualified is set by the competition exactly when it
-  // also runs a LaMa candidate on this region (compete.ts pushMeasuredRemoval), so a method-4 result is not offered there.
   if (request.kind === 'remove-mark' && measurements.removalMethod === PATCH_SYNTHESIS_REMOVAL_METHOD
     && request.inpaintQualified && advertised.includes('lama')) {
     return refused(request.kind, 'Patch synthesis is not offered when LaMa can inpaint the region.');

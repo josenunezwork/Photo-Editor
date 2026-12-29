@@ -1,5 +1,3 @@
-// Landing step for the saved-Look fingerprints: `vite-node scripts/methodLocalDigest/cli.ts --settle` on the merged tree.
-// `--check` reports without writing. Exit 1 means the landing must stop (see settleImplementationDigest).
 import { LOCAL_METHOD_IMPLEMENTATION_FILES } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { readBaseFingerprintTexts, settleImplementationDigest } from './methodLocalDigest';
 

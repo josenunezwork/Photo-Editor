@@ -1,39 +1,21 @@
-/**
- * Measures every visible failure mode of multi-shot merges against exact ground truth:
- * light rims/halos along strong edges, flat/gray look, doubled edges & moving ghosts,
- * soft patches where one shot was sharp, remaining grain/color blotches, and color drift.
- */
 import type { Homography } from '@/lib/homography';
 import { warpRgbaHomography } from '@/lib/align/photoAlign';
 import { gaussianBlurPlane } from '@/lib/pixelOps/imagePyramid';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 
 export interface StackReading {
-  /** 98th-percentile overshoot past local truth `[min, max]` near strong edges (steps of 255). */
   readonly halo: number;
-  /** 98th-percentile wide halo (`4..16 px` beside strong/depth edges) after removing smooth global drift (steps of 255). */
   readonly rimWide: number;
-  /** Contrast ratio `(p95 - p5)_now / (p95 - p5)_truth` (1.0 = identical; < 0.75 = gray, flat look). */
   readonly contrast: number;
-  /** False edge energy in calm pixels right beside strong edges (catches doubled edges / misalignment). */
   readonly doubleEdge: number;
-  /** 95th-percentile residual where a moving object stood in non-reference shots (0 when no mover). */
   readonly ghostMove: number;
-  /** Share of true strong-edge sharpness kept (1.0 = exact). */
   readonly edges: number;
-  /** Worst 5th-percentile sharpness share across detailed tiles (catches any soft patch). */
   readonly worstPatch: number;
-  /** Grain left in flat areas beyond truth's own (steps of 255). */
   readonly grain: number;
-  /** Chroma blotches left in flat areas (steps of 255). */
   readonly blotches: number;
-  /** Chroma (opponent color) drift over larger areas (steps of 255). */
   readonly chroma: number;
-  /** Saturation ratio `meanChroma(now) / meanChroma(truth)` (1.0 = exact). */
   readonly satRatio: number;
-  /** Wide luminance drift (steps of 255). */
   readonly light: number;
-  /** Overall gradient-magnitude dissimilarity (`detailMeasure.ts` Xue et al. 2014): 0 is identical. */
   readonly apart: number;
   /** Which shot's pose matched best (0-based), so reference-frame selection never looks like misalignment. */
   readonly matchedPose: number;
@@ -41,7 +23,6 @@ export interface StackReading {
 
 const FLAT = 1, TEXTURE = 2, EDGE = 3, BESIDE = 4;
 
-/** Box-averages the full interior (inside `margin`) down to `maxLong` so whole-frame halos, flat skies, depth edges, and movers are measured at a consistent visual scale even at 24 MP. */
 function viewInteriorScaled(img: RgbaImage, margin: number, maxLong = 1400): {
   readonly view: RgbaImage; readonly x0: number; readonly y0: number; readonly srcW: number; readonly srcH: number;
 } {
@@ -98,7 +79,6 @@ function scaleMask(mask: Uint8Array | null, fullW: number, x0: number, y0: numbe
   return out;
 }
 
-/** 1:1 native-resolution center window (up to 1024×1024) for measuring true pixel-level grain and chroma blotches at 24 MP. */
 function cropNativeWindow(img: RgbaImage, margin: number, maxSide = 1024): RgbaImage {
   const availW = Math.max(32, img.width - 2 * margin);
   const availH = Math.max(32, img.height - 2 * margin);
@@ -148,7 +128,6 @@ function quantile(arr: number[], q: number): number {
   return arr[Math.min(arr.length - 1, Math.max(0, Math.floor(arr.length * q)))]!;
 }
 
-/** Finds which shot pose `(0..N-1)` best aligns `now` to `truth` (by subsampled L1 difference), avoiding false failures when the app picks a different sharp reference shot. */
 function bestPoseIndex(truth: RgbaImage, now: RgbaImage, poses: readonly Homography[], margin: number): number {
   if (poses.length <= 1) return 0;
   const { width, height } = truth;
@@ -187,10 +166,8 @@ export function measureStack(
   const matchedPose = bestPoseIndex(truthFull, nowFull, opts.poses, opts.margin);
   const pose = opts.poses[matchedPose]!;
   const isId = Math.abs(pose[0] - 1) < 1e-4 && Math.abs(pose[4] - 1) < 1e-4 && Math.abs(pose[1]) < 1e-4 && Math.abs(pose[2]) < 0.05 && Math.abs(pose[5]) < 0.05;
-  // Pull `now` back to truth's exact grid via the chosen shot's known forward pose (since `pose` maps truth -> frame k).
   const alignedNow = isId ? nowFull : warpRgbaHomography(nowFull, truthFull.width, truthFull.height, pose);
 
-  // Whole shared interior at ~1400 px long edge catches halos, flat skies, depth rims, and moving ghosts anywhere in the frame.
   const { view: truth, x0, y0, srcW, srcH } = viewInteriorScaled(truthFull, opts.margin, 1400);
   const { view: now } = viewInteriorScaled(alignedNow, opts.margin, 1400);
   const move = scaleMask(opts.moveMask, truthFull.width, x0, y0, srcW, srcH, truth.width, truth.height);
@@ -215,7 +192,6 @@ export function measureStack(
 
   const tSteep = steepness(tTone, width, height);
   const nSteep = steepness(nTone, width, height);
-  // Adapt edge threshold slightly for dark night scenes so strong night edges still classify as EDGE.
   const tSamples: number[] = [];
   const nSamples: number[] = [];
   for (let i = 0; i < n; i += 11) { tSamples.push(tTone[i]!); nSamples.push(nTone[i]!); }
@@ -238,7 +214,6 @@ export function measureStack(
     }
   }
 
-  // Edge/texture sharpness share and flat grain.
   let eCross = 0, eOwn = 0, eN = 0;
   let fCross = 0, fOwn = 0, fNow = 0, fN = 0;
   let besideExtraSq = 0, besideN = 0;
@@ -254,7 +229,6 @@ export function measureStack(
       fNow += nFine[i]! * nFine[i]!;
       fN += 1;
     } else if (p === BESIDE) {
-      // Doubled edge puts a false steep gradient in the calm strip beside a true edge.
       const excess = Math.max(0, nSteep[i]! - Math.max(tSteep[i]! * 1.25, 6));
       besideExtraSq += excess * excess;
       besideN += 1;
@@ -264,7 +238,6 @@ export function measureStack(
   let grain = fN > 300 ? Math.sqrt(Math.max(0, fNow - 2 * fCross + fOwn) / fN) : 0;
   const doubleEdge = besideN > 200 ? Math.sqrt(besideExtraSq / besideN) : 0;
 
-  // Worst detailed patch (catches any local soft patch where one shot was sharp).
   const tile = Math.max(48, Math.min(96, Math.round(Math.min(width, height) * 0.06)));
   const stride = tile >> 1;
   const patchShares: number[] = [];
@@ -286,7 +259,6 @@ export function measureStack(
   }
   const worstPatch = patchShares.length >= 6 ? quantile(patchShares, 0.05) : edges;
 
-  // Color drift, chroma blotches, saturation ratio, wide luminance drift, and wide halo beside edges.
   const dTone = new Float32Array(n), dWarm = new Float32Array(n), dGreen = new Float32Array(n);
   for (let i = 0; i < n; i += 1) { dTone[i] = nTone[i]! - tTone[i]!; dWarm[i] = nWarm[i]! - tWarm[i]!; dGreen[i] = nGreen[i]! - tGreen[i]!; }
   const wTone = soft(dTone, width, height, 12);
@@ -318,7 +290,6 @@ export function measureStack(
   const light = driftN > 0 ? lightSum / driftN : 0;
   const satRatio = tSatSum > 1e-3 ? nSatSum / tSatSum : 1;
 
-  // At 24 MP, box downsampling averages away native pixel grain; measure grain & blotches at true 1:1 native pixels too.
   if (Math.max(srcW, srcH) > 1600) {
     const nt = cropNativeWindow(truthFull, opts.margin, 1024);
     const nn = cropNativeWindow(alignedNow, opts.margin, 1024);
@@ -349,7 +320,6 @@ export function measureStack(
     }
   }
 
-  // Narrow halo (overshoot past local truth [min, max]) + wide halo beside strong or depth edges.
   const rim = soft(nTone, width, height, 1);
   const overshoots: number[] = [];
   const wideRims: number[] = [];
@@ -377,7 +347,6 @@ export function measureStack(
     depthRims.length > 200 ? quantile(depthRims, 0.98) : 0,
   );
 
-  // Moving-object ghost residual (only where a moving object stood in non-reference shots).
   let ghostMove = 0;
   if (move) {
     const diffs: number[] = [];
@@ -392,7 +361,6 @@ export function measureStack(
     if (diffs.length > 50) ghostMove = quantile(diffs, 0.95);
   }
 
-  // Overall gradient-magnitude similarity (Xue et al. 2014 GMSD, same formula as detailMeasure.ts).
   const calm = 170;
   let gmSum = 0, gmSq = 0;
   for (let i = 0; i < n; i += 1) {
@@ -407,7 +375,6 @@ export function measureStack(
   return { halo, rimWide, contrast, doubleEdge, ghostMove, edges, worstPatch, grain, blotches, chroma, satRatio, light, apart, matchedPose };
 }
 
-/** Builds a side-by-side contact strip `(truth | ref single shot | result | 4x amplified error)` centered on the liveliest 480×480 region (or moving/depth region). */
 export function buildInspectionStrip(
   truthFull: RgbaImage,
   refFull: RgbaImage,
@@ -429,7 +396,6 @@ export function buildInspectionStrip(
   let bestX = opts.margin + ((width - 2 * opts.margin - edge) >> 1);
   let bestY = opts.margin + ((height - 2 * opts.margin - edge) >> 1);
 
-  // Pick a crop that highlights moving object or depth boundary if present, else highest-contrast area.
   const interest = opts.moveMask ?? opts.depthEdgeMask;
   if (interest) {
     let bestScore = -1;
@@ -456,7 +422,6 @@ export function buildInspectionStrip(
     }
   }
 
-  // Row 1: full frame thumbnails (truth, ref, now); Row 2: 1:1 native crops (truth, ref, now, 3x diff).
   const panels = 4;
   const gap = 6;
   const outW = panels * edge + (panels - 1) * gap;
@@ -466,7 +431,6 @@ export function buildInspectionStrip(
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
 
   const imgs = [truthFull, refFull, alignedNow] as const;
-  // Top row: full-frame thumbnails.
   for (let k = 0; k < 3; k += 1) {
     const src = imgs[k]!;
     const ox = k * (edge + gap);
@@ -479,7 +443,6 @@ export function buildInspectionStrip(
       }
     }
   }
-  // Bottom row: 1:1 native crops of truth, ref, now, and 3x error map.
   const yOff = thumbH + gap;
   for (let k = 0; k < 3; k += 1) {
     const src = imgs[k]!;

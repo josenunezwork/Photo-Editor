@@ -29,7 +29,6 @@ const RULES = `(version 1)(allow default)
 function run(command: string): Promise<string> {
   const env = Object.fromEntries(['HOME', 'USER', 'LOGNAME', 'PATH', 'SHELL', 'TMPDIR', 'LANG'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])));
   return new Promise((resolve) => {
-    // A group of its own, so that everything it started ends with it.
     const child = spawn('/usr/bin/sandbox-exec', ['-p', RULES, '/bin/zsh', '-c', command], { cwd: tree, env: { ...env, GIMPSHOP_ENGINE_KEYS: 'ambient' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let said = '';
     const hear = (part: Buffer) => { said += part.toString(); };

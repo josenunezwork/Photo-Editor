@@ -95,7 +95,6 @@ it.each(['gemini', 'openai'] as const)('keeps a local first plan and dispatches 
       rgbCrop: { width: roi.width, height: roi.height, roi, data: new Uint8Array(alpha.length * 4) }, alpha };
     const admitted = 13;
     for (let call = 0; call < admitted; call++) {
-      // Isolate task allowance from the independent one-paid-image policy for each authorized turn.
       ledger.startTurn(1);
       await expect(dispatchGenerativeSource({ ...request, cropOnly: true }, null)).resolves.toMatchObject({ roi });
       expect(imageEdit.mock.lastCall?.[0].maxCostMicros).toBe(hold);
@@ -176,7 +175,6 @@ const receiptPhotos = resolve(process.env.GIMPSHOP_DEV_PHOTOS ?? resolve(dirname
 
 describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through the worker', () => {
   it.each(groundingReceiptReplays)('$taskId reaches a draft and shows the unconfirmed target in ordinary review', async replay => {
-    // Run receipts preserve Source parameters and layer IDs but omit the queries and matte algebra.
     const photo = await resolveSafeDevPhotoPath(resolve(receiptPhotos, replay.photo));
     const bytes = await execFileAsync(resolveIsolatedPython(), ['-I', '-c', [
       'import struct, sys',
@@ -214,7 +212,6 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
       async experiment(req, signal) {
         invoked.push(req.program);
         if (!req.program.includes('inpaint_local_region')) return real.experiment(req, signal);
-        // Exercise the worker's closed LaMa Source without requiring GPU weights in Vitest.
         return real.experiment({
           ...req,
           program: [
@@ -504,7 +501,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
     const orig = decodeGeneralImagePixels(asset)!;
 
-    // Outside-matte must be byte-exact 0 delta; inside-matte must match the clean periodic stripes closely!
     let maxOutside = 0;
     let insideErrSum = 0;
     let insideCount = 0;
@@ -520,7 +516,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
       }
     }
     expect(maxOutside).toBe(0);
-    // Flat fillMatchRing on stripes would have MAE > 25; real full-photo donorInpaint.py recovers the stripes to MAE < 6!
     expect(insideErrSum / (insideCount * 3)).toBeLessThan(6);
     controller.dispose();
   });

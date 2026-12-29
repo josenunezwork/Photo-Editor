@@ -18,9 +18,7 @@ import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 const names = ['a.png', 'b.png', 'c.png'];
 let root = '', input = '';
 let asked: string[] = [];
-/** The run dies, as on a full disk, when it reaches this photo: nothing after it is written, no report included. */
 let dieAt: string | null = null;
-/** Ctrl+C is pressed while this photo is being made. */
 let stopAt: string | null = null;
 
 beforeEach(async () => {
@@ -76,7 +74,6 @@ it('catalogue:consistency and catalogue:fix continue without a flag and refuse a
   await expect(fix(fixed, join(root, 'other'))).rejects.toThrow("the report's margin was 0.1, now 0.2");
 }, 120_000);
 
-/** What `run:read --json` says about a folder, without the photos. */
 async function told(out: string, ...more: string[]) {
   const lines: string[] = [], said = vi.spyOn(process.stdout, 'write').mockImplementation(line => { lines.push(String(line)); return true; });
   try { return { code: await runRead([out, '--json', ...more]), ...JSON.parse(lines.join('')) as Record<string, unknown> }; }
@@ -101,7 +98,6 @@ it('finishes the photo in hand at Ctrl+C, says how far it got, gives the folder 
   expect(await told(out)).toMatchObject({ code: 0, state: 'finished', done: 3, total: 3 });
   expect(await readFile(join(out, 'report.json'))).toEqual(await readFile(join(root, 'clean/report.json')));
 
-  // Ctrl+C as the finished run is started once more, with a photo added: the three are not left to do, although this run saw none of them.
   await writeFile(join(input, 'd.png'), await readFile(join(input, 'a.png')));
   const said: string[] = [];
   asked = [];
@@ -125,7 +121,6 @@ it('never says to leave out --fresh while the folder holds photos that it was to
   stopAt = 'b.png';
   await expect(measure(true)).rejects.toThrow('Run the same command again to make every photo again.');
   expect(await told(out)).toMatchObject({ state: 'stopped-by-you', goOn: 'Run the same command again to make every photo again.' });
-  // Without the option the photo that was not made again passes for one that was.
   stopAt = null; asked = [];
   await measure(false);
   expect(asked).toEqual([]);
@@ -136,7 +131,6 @@ it('tells a live run from one that was killed, and waits only for the live one',
   dieAt = 'c.png';
   await expect(reportCatalogue(input, out, { width: 200, height: 200, margin: 0.1 }, 'product-groups', false, false, undefined, undefined, 1)).rejects.toThrow('disk full');
   expect(await told(out)).toMatchObject({ code: 0, state: 'did-not-finish', problem: 'disk full' });
-  // What a run leaves when it is killed: a record that says running, how far it was, and its claim on the folder.
   const run = JSON.parse(await readFile(join(out, 'run-v1/run.json'), 'utf8')) as Record<string, unknown>;
   await writeFile(join(out, 'run-v1/run.json'), JSON.stringify({ ...run, state: 'running', problem: undefined, finishedAt: null, exit: null }));
   const now = { startedAt: new Date().toISOString(), done: 2, doneEarlier: 0, left: 1, total: 3, stopAsked: false, problem: null };
@@ -149,10 +143,8 @@ it('tells a live run from one that was killed, and waits only for the live one',
   await claimed(process.pid);
   expect(await told(out)).toMatchObject({ code: 0, state: 'running', process: process.pid, done: 2, total: 3 });
   expect(await told(out, '--wait', '--timeout', '0')).toMatchObject({ code: 124, state: 'running' });
-  // No process has a number this high.
   await claimed(99_999_999);
   expect(await told(out, '--wait')).toMatchObject({ code: 0, state: 'died', process: null, done: 2, total: 3 });
-  // `catalogue:release` takes a folder and does not say how far it is: neither what an earlier run left nor a zero is the answer.
   await writeFile(join(locks, `${process.pid}-00000000-0000-4000-8000-000000000000`), '');
   expect(await told(out)).toMatchObject({ state: 'running', process: process.pid, done: null, doneEarlier: null, left: null, total: null });
   await rm(join(out, 'run-v1'), { recursive: true });
@@ -166,7 +158,6 @@ it('counts a held photo as held, not as one to look at, and offers a repeat only
   run.judge([{ ...photo('a.png'), status: 'review' }, { ...photo('b.png'), status: 'review' }, { ...photo('c.png'), status: 'abstained' }]);
   expect(run.tally(new Map([['a.png', 'look'], ['b.png', 'held'], ['c.png', 'held']])))
     .toMatchObject({ done: 2, needReview: 1, held: 1, alreadyDone: 1, alreadyDoneNeedReview: 0, alreadyDoneHeld: 1 });
-  // `catalogue:prepare` saves its count and does not count held photos apart: a zero there would be read as "none held".
   const saved = emptyTally();
   tallyFinished(saved, 'a.png', 0, true);
   expect(JSON.parse(JSON.stringify(saved))).toEqual({ done: 1, needReview: 1, retriedAndDone: [], failed: [], alreadyDone: 0, alreadyDoneNeedReview: 0 });
@@ -207,7 +198,6 @@ it('moves the picture of a photo that left the folder aside, and leaves those of
   expect(await images(join(out, '.replaced-outputs/images/shopify'))).toEqual([pictures[1]]);
 });
 
-/** A run whose pictures are copies of their photos, named by `pictureOf`. Returns the pictures it answered with, which must be there. */
 async function copyRun(out: string, pictureOf: (key: string) => string, answered: (key: string) => Promise<void> = async () => {}): Promise<string[]> {
   const pictures = await withContinuedBatch<null, string[]>(out, { stage: 'copy', input }, {}, { log: () => {} }, async (journal, run) => {
     await mkdir(join(out, 'images'), { recursive: true });

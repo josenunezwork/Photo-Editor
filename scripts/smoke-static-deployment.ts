@@ -1,14 +1,7 @@
-// Post-publish check of the LIVE offline build: would a browser that visits it now be able to install its worker?
-//
-// The upload succeeding does not answer that. Hosts can add scripts to the page on its way out (one-click analytics),
-// minify scripts, serve an older page from an edge cache, or fail to serve the worker at all, and nobody visiting would
-// be told. Everything the worker stores when it installs is compared; files fetched on first use are not.
-// Usage: npx vite-node scripts/smoke-static-deployment.ts https://example.pages.dev [another address]
 import { integrityOf, isPageOfBuild, readStampedBuildFiles } from './sw-build';
 
 type Fetch = (url: URL, init: RequestInit) => Promise<Response>;
 
-// Some hosts edit the page only for requests that look like a person's browser.
 const BROWSER_HEADERS = {
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   'Accept-Language': 'en-US,en;q=0.9',
@@ -20,7 +13,6 @@ const BROWSER_HEADERS = {
 
 const FILES_AT_ONCE = 8;
 
-/** Null when the live page and installed files are exactly those the live worker was built with; otherwise what is wrong. */
 export async function checkStaticDeployment(site: URL, fetchImplementation: Fetch = fetch): Promise<string | null> {
   const get = (url: URL, headers: Record<string, string>) =>
     fetchImplementation(url, { headers, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(15_000) });
@@ -56,7 +48,6 @@ export async function checkStaticDeployment(site: URL, fetchImplementation: Fetc
     : 'The host changes the page on its way out (an analytics or "optimise HTML" feature?). Offline use still works, but people receive a page nobody reviewed. Turn the feature off.';
 }
 
-/** Edges take a moment to agree after a publish, so only the last answer counts. */
 export async function smokeStaticDeployment(
   sites: readonly string[],
   { fetchImplementation = fetch as Fetch, attempts = 6, pauseMs = 10_000 } = {},

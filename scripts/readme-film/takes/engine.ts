@@ -11,7 +11,6 @@ import type { Clip, Still, Take } from './types';
 const RESULT_MS = 420_000;
 const off = process.env.GIMPSHOP_FILM_SEND === '1' ? undefined : 'it sends a photo to a paid service, which only GIMPSHOP_FILM_SEND=1 allows';
 
-/** Opens the app through the engine's own link. The token in it is never printed, not even in an error. */
 async function connectEngine(s: Stage): Promise<void> {
   const file = process.env.GIMPSHOP_FILM_ENGINE_LOG;
   const token = file === undefined ? undefined : /worker paired at \S+#([0-9a-f]{64})/.exec(await readFile(file, 'utf8'))?.[1];
@@ -22,7 +21,6 @@ async function connectEngine(s: Stage): Promise<void> {
   await s.page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 }));
 }
 
-/** Opens the photo with Ask beside it, and marks and clears once so the model has read the photo before the camera starts. */
 async function ready(s: Stage, photo: string, at: readonly [number, number]): Promise<void> {
   await connectEngine(s);
   await s.openPhoto(photo, { ask: 'open' });
@@ -34,7 +32,6 @@ async function ready(s: Stage, photo: string, at: readonly [number, number]): Pr
   await s.tidy();
 }
 
-/** `paid` allows one try of the paid image service; without it the service stays off for this request. */
 async function sendAndWait(s: Stage, paid: boolean): Promise<void> {
   const send = s.role('button', 'Send with photo');
   await send.waitFor({ timeout: 90_000 });
@@ -54,7 +51,6 @@ async function sendAndWait(s: Stage, paid: boolean): Promise<void> {
   await s.role('button', 'Keep').or(s.role('button', 'Use Current Photo')).first().waitFor({ timeout: RESULT_MS });
   if (!await s.role('button', 'Keep').isVisible()) throw new Error('The engine did not take the request.');
   await s.mark('draft');
-  // The engine checks its own draft and may better it: the result is what stands when it has stopped.
   for (let quiet = 0, waited = 0; quiet < 6; waited += 500) {
     if (waited > RESULT_MS) throw new Error('The engine did not finish.');
     quiet = await s.role('button', 'Keep').isVisible() && !/still improving|Comparing it with|Drafting|Checking the/i.test(await s.page.locator('body').innerText()) ? quiet + 1 : 0;
@@ -68,18 +64,14 @@ async function keep(s: Stage): Promise<void> {
   await s.click(s.role('button', 'Keep'), 1000);
   await s.mark('kept');
   await s.pause(900);
-  // The mark outlives what it marked.
   await s.click(s.role('button', 'Clear area'), 700);
-  // Off the photo, or Ask outlines what the pointer rests on.
   await s.hover({ x: s.options.width * 0.62, y: s.options.height * 0.9 }, 500);
   await s.mark('clear');
   await s.pause(2500);
 }
 
-/** `new-sneaker` is `sneaker` at 1650 px: with a logo attached, the box in the full photo is over the engine's size limit. */
 const LID = [0.68, 0.25] as const;
 
-/** One stroke over the spoon, from its handle to the bowl, and on over the shadow the bowl casts. */
 const SPOON = [[0.537, 0.89], [0.63, 0.815], [0.722, 0.738], [0.788, 0.648], [0.772, 0.705], [0.812, 0.742], [0.862, 0.745]] as const;
 
 export const takes: Record<string, Take> = {
@@ -92,7 +84,6 @@ export const takes: Record<string, Take> = {
       await s.pause(300);
       await s.click(s.role('button', /^Mark an area in Ask: Brush/), 800);
       await s.hover(await s.photo(...SPOON[0]), 900);
-      // Wide enough to clear the rim: what lies right at the edge of a mark can leave a faint line.
       await s.key(']');
       await s.pause(300);
       await s.drag(await Promise.all(SPOON.map(([x, y]) => s.photo(x, y))), 2200);
@@ -137,8 +128,6 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-// Every view stays below the app's top bar: these two were filmed before the app had its name, and are not filmed again.
-/** The photo and Ask, from under Ask's title to the bottom. */
 const WORK = { x: 147, y: 124, width: 1081 };
 const PHOTO = { x: 100, y: 205, width: 752 };
 const COMPOSER = { x: 820, y: 512, width: 460 };

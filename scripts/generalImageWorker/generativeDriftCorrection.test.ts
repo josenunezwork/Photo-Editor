@@ -4,8 +4,6 @@ import { detectPaidPatchKind, PAID_PATCH_KINDS, type PaidPatchKind } from '@/lib
 import { composePaidCarrierResult } from './composePaidCarrierResult';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 
-// Drawn scenes only. An object is added in the middle of a backdrop, and the reply drifts as exposure and white balance
-// do: one linear-light gain per channel over everything, the new object included.
 type Rgb = readonly [number, number, number];
 type Paint = (x: number, y: number) => Rgb;
 const WIDTH = 600, HEIGHT = 450, TYPICAL: Rgb = [0.985, 0.985, 0.965], STRONGER: Rgb = [0.95, 0.96, 0.92];
@@ -19,7 +17,6 @@ function hash(x: number, y: number, salt: number): number {
   return ((n ^ n >>> 16) >>> 0) / 4294967296;
 }
 const grain = (x: number, y: number, amount: number) => amount * (hash(x, y, 0) + hash(x, y, 2) - 1);
-/** About normal with deviation 1: twelve uniform draws. */
 function bell(x: number, y: number, channel: number): number {
   let sum = -6;
   for (let draw = 0; draw < 12; draw++) sum += hash(x, y, 10 + channel * 12 + draw);
@@ -32,10 +29,8 @@ const inCore = (x: number, y: number) => Math.abs(x - 300) <= 35 && Math.abs(y -
 const white: Paint = () => [255, 255, 255];
 const graded: Paint = (x, y) => { const v = 236 - 40 * y / HEIGHT + grain(x, y, 3); return [v, v, v]; };
 const dark: Paint = (x, y) => { const v = 44 + grain(x, y, 4); return [v, v, v + 2]; };
-// Integer ramps, so the pinned digests do not depend on Math.sin.
 const wave = (value: number, period: number) => Math.abs(value % (2 * period) - period) / period;
 const busy: Paint = (x, y) => { const v = 40 + 160 * wave(x, 40) * wave(y, 50) + grain(x, y, 5); return [v + 10, v, v - 10]; };
-// A flat dark product covering about 3% of the ring: the ring itself shows how dark tones drifted.
 const besideDark: Paint = (x, y) => { const v = x >= 120 && x < 150 && y >= 175 && y < 275 ? 50 : 255; return [v, v, v]; };
 
 interface Scene { readonly source: Uint8Array; readonly wanted: Uint8Array; readonly reply: Uint8Array; readonly mask: Uint8Array }
@@ -58,7 +53,6 @@ const compose = (s: Scene, prompt: string, patchKind?: PaidPatchKind) => compose
   target: { source: s.source, mask: s.mask, width: WIDTH, height: HEIGHT },
   focus: null, fullFrame: true, gateMode: 'off', targetRects: null, prompt, ...(patchKind ? { patchKind } : {}),
 }).pixels;
-/** Mean signed error per channel over the middle of the object, in levels of 255. */
 function shift(pixels: Uint8Array, wanted: Uint8Array): number[] {
   const sum = [0, 0, 0];
   let count = 0;
@@ -96,7 +90,6 @@ describe('a colour the plain ring never showed', () => {
   });
 
   it('never reverses two tones or steps where the ring runs out', () => {
-    // The masked area of the reply holds every byte value once per row of the ramp.
     const s = scene(graded, null);
     for (let y = 151; y < 300; y++) for (let x = 215; x < 385; x++) s.reply.fill(((y - 151) * 170 + x - 215) % 256, (y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3);
     const { pixels, measurements } = drift(s), curve = new Map<number, number>();
@@ -112,7 +105,6 @@ describe('a colour the plain ring never showed', () => {
   });
 });
 
-// Digests recorded from the code before this rule: these scenes must not move by one byte.
 describe('what stays exactly as it was', () => {
   it.each([
     ['black on a busy surface', busy, BLACK, 'add', '6a5dd210e74ebfaa 494f7830d0321c6c'],
@@ -140,7 +132,6 @@ describe('what stays exactly as it was', () => {
   });
 });
 
-// The curve is for new content only. Everything else, and any request without a kind, is the code before this rule.
 describe('requests that paint nothing new', () => {
   it.each([
     ['remove', '0e441bc3ead85365'],
@@ -170,7 +161,6 @@ describe('requests that paint nothing new', () => {
   });
 });
 
-// ADR 0228: a removal keeps a fill that already matched, judged on the full correction. Dark wood in a plain bright wall.
 describe('a removal on dark wood in a plain bright wall', () => {
   const box: Rgb = [200, 30, 30];
   const inWood = (x: number, y: number) => Math.abs(x - 300) <= 70 && Math.abs(y - 225) <= 60;

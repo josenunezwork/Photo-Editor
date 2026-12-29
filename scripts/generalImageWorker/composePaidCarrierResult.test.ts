@@ -125,7 +125,6 @@ function measureLaplacianRms(pixels: Uint8Array, x0: number, y0: number, x1: num
 it.each([undefined, 'paste-harmonize'] as const)('integrates contour-colour seams and restores spectral grain with 0 outside delta (%s)', patchKind => {
   let seed = 613;
   const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 0x100000000 - 0.5; };
-  // Real-like camera-grained panel (outside ~152, sigma ~ 1.0 sRGB) with an 18-level shifted smooth patch inside the mask.
   const truth = raster(() => {
     const v = Math.round(152 + (rand() + rand() + rand()) * 2.0);
     return [v, v, v, 255];
@@ -157,7 +156,6 @@ it.each([undefined, 'paste-harmonize'] as const)('integrates contour-colour seam
   expect(result.measurements.grainAppliedSigma).toBeGreaterThan(0);
   expect(result.measurements.outsideFeatherMaxDelta).toBe(0);
 
-  // Clean-sham counterfactual: identical continuous surface stays byte-identical.
   const sham = composePaidCarrierResult({
     source: truth.slice(), frame: truth.slice(), mask, width, height,
     target: { source: truth.slice(), mask, width, height },
@@ -187,13 +185,10 @@ it.each([undefined, 'paste-harmonize'] as const)('integrates contour-colour seam
 
 it('uses edge-stopped standard Poisson on removal without dark hardware halo bleed or thin-stroke ink re-blending', () => {
   const source = raster((x, y) => {
-    // Dark hardware strip immediately outside the left edge of the mask (x=95, y=108..148).
     if (x === 95 && y >= 108 && y < 148) return [24, 24, 24, 255];
-    // Thin red mark right up to the right mask edge inside the mask.
     if (x >= 156 && x < 160 && y >= 100 && y < 156) return [218, 38, 38, 255];
     return [160, 160, 160, 255];
   });
-  // Paid removal return erased the red mark cleanly but carries a -16 sRGB interior tone offset.
   const frame = source.slice();
   for (let y = 96; y < 160; y++) for (let x = 96; x < 160; x++) {
     frame.set([144, 144, 144, 255], (y * width + x) * 4);
@@ -205,12 +200,10 @@ it('uses edge-stopped standard Poisson on removal without dark hardware halo ble
     prompt: 'Remove the red mark inside the mask.',
   });
 
-  // Standard Poisson (not contour-colour) runs on removal.
   expect(result.measurements.seamBlendDrivenSamples).toBeGreaterThan(0);
   expect(result.measurements.seamBlendContourApplied).toBeUndefined();
   expect(result.measurements.outsideFeatherMaxDelta).toBe(0);
 
-  // Hardware-adjacent interior halo stays <= 6.5 sRGB and never pulls toward dark 24.
   const halo: number[] = [];
   for (let y = 110; y < 146; y++) for (let x = 96; x <= 99; x++) {
     const val = result.pixels[(y * width + x) * 4]!;
@@ -221,7 +214,6 @@ it('uses edge-stopped standard Poisson on removal without dark hardware halo ble
   const haloP95 = halo[Math.ceil(0.95 * halo.length) - 1]!;
   expect(haloP95).toBeLessThanOrEqual(6.5);
 
-  // Smooth top/bottom seam improves cleanly, and dark hardware pixel outside mask is byte-exact.
   expect(result.pixels[(96 * width + 128) * 4]!).toBeGreaterThan(154);
   expect(result.pixels[(120 * width + 95) * 4]!).toBe(24);
   console.info('composePaidCarrierResult hardware edge-stop', {
@@ -259,7 +251,6 @@ it('keeps the 2 px inward feather for composite-relight and keeps Ask spill verd
   });
 
   expect(relight.measurements.outsideFeatherMaxDelta).toBe(0);
-  // Distance 1 px and 2 px inside the mask match the 2 px linear-light inward feather; distance 3 px is full candidate.
   const d1 = (128 * width + 96) * 4;
   const d2 = (128 * width + 97) * 4;
   const d3 = (128 * width + 98) * 4;
@@ -269,7 +260,6 @@ it('keeps the 2 px inward feather for composite-relight and keeps Ask spill verd
   expect(relight.pixels[d2]!).toBeLessThan(bg - 15);
   expect(relight.pixels[d3]).toBe(bg);
 
-  // Boundary spill rejection still fires when regionalPatch is set on clean-plate / remove.
   const plate = raster(() => [245, 245, 245, 255]);
   const spill = raster((x, y) => x >= 86 && x < 126 && y >= 108 && y < 148 ? [0, 0, 0, 255] : [245, 245, 245, 255]);
   for (const patchKind of ['clean-plate', 'remove'] as const) {
@@ -297,7 +287,6 @@ it('keeps refusing a regional removal whose carrier erased a neighbour, shifted 
   // (`scene(false, 3)` warps, `scene(false, 0, 24)` recolours the exterior.)
   const wood = (x: number, y: number) => 110 + Math.round(40 * Math.sin(x / 2.5 + y / 23) + 6 * Math.cos(y / 4));
   const bowl = (x: number, y: number) => x >= 176 && x < 240 && y >= 8 && y < 56;
-  // `dx` shifts only the upper half (a warp registration cannot undo; a pure translation is re-registered by design).
   const scene = (erase: boolean, dx = 0, cast = 0) => raster((x, y) => {
     const sx = Math.min(width - 1, Math.max(0, x - (y < height / 2 ? dx : 0)));
     if (bowl(sx, y) && !erase) return [236, 234, 230, 255];
@@ -336,14 +325,12 @@ describe('paid removals never invent or delete product hardware', () => {
     }
   };
   const row = [28, 68, 108, 148, 188, 228];
-  // Brushed-metal grain (+-8): too faint to read as hardware, but enough that the surround is not a flat panel.
   const grain = (x: number, y: number) => ((x * 7 + y * 13) % 17) - 8;
   const withLocks = (xs: readonly number[]) => {
     const data = raster((x, y) => [panel[0] + grain(x, y), panel[1] + grain(x, y), panel[2] + grain(x, y), 255]);
     for (const x of xs) lock(data, x, 128);
     return data;
   };
-  // An opaque sticker between the two locks inside the 96..160 mask; the paid model is asked to remove it.
   const truth = withLocks(row);
   const source = truth.slice();
   for (let y = 104; y < 152; y++) for (let x = 118; x < 138; x++) source.set([224, 36, 23, 255], (y * width + x) * 4);
@@ -360,8 +347,7 @@ describe('paid removals never invent or delete product hardware', () => {
   it('refuses a return that invents a lock where the sticker was', () => {
     const invented = truth.slice();
     lock(invented, 128, 112);
-    // The edge-island check already refuses this one in the full composition; the hardware check refuses it on its own.
-    expect(() => compose(source, invented.slice())).toThrow(); // the composition zeroes its frame
+    expect(() => compose(source, invented.slice())).toThrow();
     const full = { frame: invented, frameWidth: width, frameHeight: height, focus: null, core: null };
     expect(() => refuseChangedHardware(source, invented, mask, width, height, full)).toThrow(/check hardware-inventory: .*invented=/);
     expect(refuseChangedHardware(source, truth, mask, width, height, { ...full, frame: truth }).hardwareInventoryChecked).toBe(1);
@@ -380,7 +366,6 @@ describe('paid removals never invent or delete product hardware', () => {
 
 describe('a paid removal over a knob that shows beside the mark', () => {
   type Extra = (x: number, y: number) => number | null;
-  /** The reply, or the photo itself: a knob of radius `r` at (92, 128), with whatever `extra` draws beside it. */
   const scene = (r: number, extra: Extra = () => null) => raster((x, y) => {
     const d = Math.hypot(x - 92, y - 128) / r, n = ((x * 7 + y * 13) % 7) - 3;
     const tone = d > 1 ? extra(x, y) ?? 184 + n : d > 0.82 ? 34 : 78;
@@ -406,19 +391,11 @@ describe('a paid removal over a knob that shows beside the mark', () => {
 });
 
 describe('composePaidCarrierResult.collateralDraft', () => {
-// The composer's object-level collateral check (removalCollateralDraft.ts) on synthetic scenes: the round-1 and round-2
-// reviewer scenes of lane q5-collateral, written as ordinary passing tests. A removal zone (x 100..399, y 180..339 unless
-// stated) holds a cable bar (the soft-zone core); a neighbour the zone cuts must keep its own colour.
-
-// Long synchronous pixel loops: give the worker's event loop a turn between tests, or the runner's task updates time
-// out on a loaded machine and the run exits non-zero with every test green.
 afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
 
 const W = 512, H = 512, P = W * H;
 const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
 
-// Precompute the shared 512x512 procedural ground buffers once at module load so scenes clone via Uint8Array.from
-// instead of recomputing trig/grain and allocating ~100M short-lived RGB arrays per run.
 const GRAIN = new Float64Array(P);
 const WOOD_BASE = new Uint8Array(P * 4);
 const LIGHT_WOOD_BASE = new Uint8Array(P * 4);
@@ -471,11 +448,8 @@ const standardZone = (x: number, y: number) => x >= 100 && x < 400 && y >= 180 &
 type PixelWriter = (buf: Uint8Array, at: number, x: number, y: number, i: number) => void;
 
 interface Scene {
-  /** Optional precomputed 512x512 RGBA base cloned into source before `source` writes overrides. */
   base?: Uint8Array;
-  /** Writes the colour of the source at (x, y) into `buf` at byte offset `at`. */
   source: PixelWriter;
-  /** Writes the colour of the reply inside the zone at (x, y); outside the zone the reply equals the source. */
   reply: PixelWriter;
   inZone?(x: number, y: number): boolean;
   inBar(x: number, y: number): boolean;
@@ -516,7 +490,6 @@ function compose(scene: Scene) {
 const bar = (x: number, y: number) => x >= 150 && x < 330 && y >= 240 && y < 260;
 const cupAt = (cx: number, radius: number) => (x: number, y: number) => Math.hypot(x - cx, y - 260) < radius;
 
-/** Wood with a pale cable bar, its cast shadow below, and a pale cup the zone's right edge cuts. */
 function cupScene(reply: 'clean' | 'erased-flat' | 'erased-grain' | 'half' | 'no-cup'): Scene {
   const inCup = reply === 'no-cup' ? () => false : cupAt(430, 70);
   const inShadow = (x: number, y: number) => x >= 150 && x < 330 && y >= 260 && y < 285;
@@ -625,7 +598,6 @@ describe('q5-collateral review round 1 scenes', () => {
     expect(checkTrace.rejectedCheck).toBe('collateral-object-erased');
   });
 
-  // Fable round 1: the cable's soft shadow on a smooth pale placemat the zone edge cuts, lifted in the reply.
   for (const [depth, centreX] of [[0.3, 375], [0.45, 375], [0.45, 395]] as const) {
     it(`fable: accepts the soft shadow (depth ${depth}, centre x ${centreX}) lifted off a kept pale placemat`, () => {
       const mat = (x: number, y: number) => x >= 350 && y >= 150 && y < 400;
@@ -698,8 +670,6 @@ describe('q5-collateral review round 2 scenes', () => {
     expect(checkTrace.rejectedCheck).toBe('collateral-object-erased');
   });
 
-  // Fable round 2: dark mat on pale linen (and pale mat on wood); the shadow lifted, the mat kept. The six dark-mat shapes
-  // the round-2 code refused, and the corners of the 48-shape grid for both polarities (the full grid was run by hand).
   const shapes: (readonly [boolean, number, number, number])[] = [[false, 0.3, 395, 40], [false, 0.4, 400, 40], [false, 0.5, 410, 40],
     [false, 0.4, 395, 20], [false, 0.5, 395, 30], [false, 0.5, 400, 30]];
   for (const pale of [false, true]) for (const depth of [0.3, 0.6]) for (const centreX of [385, 410]) for (const sx of [20, 40]) shapes.push([pale, depth, centreX, sx]);
@@ -722,8 +692,6 @@ describe('q5-collateral review round 2 scenes', () => {
   }
 });
 
-// Review (sonnet) round 1, finding 1: a clean removal on a periodic pattern, regenerated out of phase, with no neighbour.
-// The class: vertical and horizontal stripes of several periods and phase shifts, and a checkerboard of tiles.
 describe('periodic patterns regenerated out of phase are not an erased neighbour', () => {
   const putRedBeige = (buf: Uint8Array, at: number, isRed: boolean) => {
     if (isRed) putRgb(buf, at, 200, 60, 60);
@@ -738,9 +706,6 @@ describe('periodic patterns regenerated out of phase are not an erased neighbour
     cases.push([`tiles ${tile} shift ${shift}`, (x, y, s) => (Math.floor((x + s) / tile) + Math.floor((y + s) / tile)) % 2 !== 0, shift]);
   }
 
-  // Known limits: a band along the zone's top or bottom edge whose colour the composed reply mostly keeps but does not
-  // put anywhere new (horizontal period 24, shift 8: held 0.47, moved 0.17, like the erased saved bowl's 0.60 / 0.19),
-  // and wide bands (period 64) in exact inversion, read as erased bands. A false refusal costs one paid reply.
   for (const [period, shift] of [[24, 8], [64, 32]] as const) {
     it(`known limit: horizontal bands period ${period} shift ${shift} read as an erased band`, () => {
       const { checkTrace } = compose({ inBar: bar,
@@ -754,9 +719,6 @@ describe('periodic patterns regenerated out of phase are not an erased neighbour
   }
 });
 
-// Review (fable) round 2: an erased neighbour must be refused whatever else the reply recoloured: a cup on a striped or
-// checked cloth regenerated out of phase, several objects erased at once, an erased cup beside erased crumbs. Each piece
-// is judged on its own (the zone-wide piece count no longer exempts anything).
 describe('an erased neighbour is refused beside a regenerated pattern or other erasures', () => {
   const refusedBy = (scene: Scene) => compose(scene).checkTrace.rejectedCheck;
 
@@ -778,9 +740,6 @@ describe('an erased neighbour is refused beside a regenerated pattern or other e
 });
 
 describe('composePaidCarrierResult.driftGuard', () => {
-// A carrier that recoloured the whole surround leaves no ring pixel agreeing with the source, so drift calibration
-// fails. The drift it reports is then the pooled ring drift (it used to be 0, from an empty sample), and a regional
-// patch whose pooled drift is over the composer's limit (6) is refused by the existing `drift` check.
 const width = 384, height = 384;
 const inMask = (x: number, y: number) => x >= 160 && x < 224 && y >= 160 && y < 224;
 const mask = new Uint8Array(width * height * 4);
@@ -794,7 +753,6 @@ function raster(pixel: (x: number, y: number) => readonly number[]): Uint8Array 
 }
 const wood = (x: number, y: number) => 120 + 30 * Math.sin(x / 2.5 + y / 23) + 6 * Math.cos(y / 4);
 const texture = (x: number, y: number) => [wood(x, y) + 30, wood(x, y), wood(x, y) - 30, 255] as const;
-/** Textured surround with a white mark; the carrier fills the mark with the texture and shifts the surround. */
 const source = raster((x, y) => inMask(x, y) ? [250, 250, 250, 255] : texture(x, y));
 const carrier = (shift: (t: readonly number[]) => readonly number[]) => raster((x, y) => inMask(x, y) ? texture(x, y) : shift(texture(x, y)));
 const blueCast = (amount: number) => carrier(t => [t[0]!, t[1]!, t[2]! + amount, 255]);
@@ -805,7 +763,6 @@ const ringOptions = { apply: true, ringOnly: true, ...GENERATIVE_DRIFT_RING_LIMI
 function compose(frame: Uint8Array) {
   const checkTrace: Record<string, number | string> = {};
   try {
-    // The composer zeroes its input frame: pass a copy.
     composePaidCarrierResult({ source, frame: frame.slice(), mask, width, height, target: { source, mask, width, height }, focus: null,
       fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true, prompt: 'Remove the mark.', checkTrace });
     return { refused: false, checkTrace };
@@ -829,7 +786,6 @@ describe('drift calibration failure reports the pooled ring drift', () => {
   });
 
   it('leaves every measurement unchanged when calibration succeeds, and the uniform refusal as it was', () => {
-    // Values recorded on main (c78d42f33) for the same inputs.
     const cases: readonly (readonly [Uint8Array, Uint8Array, Record<string, number>])[] = [
       [source, blueCast(4), { driftDeltaEOutsideBefore: 2.26, driftDeltaEOutsideAfter: 0.01, driftCalibrationPixels: 55297, driftSkipCode: 0 }],
       [source, blueCast(15), { driftDeltaEOutsideBefore: 8.5, driftDeltaEOutsideAfter: 8.5, driftCalibrationPixels: 55297, driftSkipCode: 5 }],
@@ -859,7 +815,6 @@ describe('a regional patch that recoloured the whole surround', () => {
 
 describe('a calibration pool under the calibration minimum (review round 1)', () => {
   it('keeps main\'s measurement for tiny masks and short pools (no pooled report below the uniform-refusal preconditions)', () => {
-    // 2x2 frame, one masked pixel, uniformly recoloured surround: pool 3 < 5000 and mask 1 < 64.
     const tinySource = new Uint8Array([200, 200, 200, 255, 10, 10, 10, 255, 200, 200, 200, 255, 200, 200, 200, 255]);
     const tinyCarrier = new Uint8Array([20, 20, 20, 255, 20, 20, 20, 255, 20, 20, 20, 255, 20, 20, 20, 255]);
     const tinyMask = new Uint8Array(16); tinyMask[7] = 255;
@@ -868,8 +823,6 @@ describe('a calibration pool under the calibration minimum (review round 1)', ()
   });
 
   it('accepts a zero-mean-exterior-drift surgical repair whose unprotected collar is under 5000 pixels', () => {
-    // The 9x9 local means of a 2 px collar reach into the edited mask interior; reporting them as exterior drift
-    // refused an already-billed patch whose exterior did not drift on average.
     const src = new Uint8Array(width * height * 4), frm = new Uint8Array(width * height * 4);
     const core = new Uint8Array(width * height), protectedPixels = new Uint8Array(width * height);
     const inCollar = (x: number, y: number) => !inMask(x, y) && x >= 158 && x < 226 && y >= 158 && y < 226;
@@ -888,15 +841,12 @@ describe('a calibration pool under the calibration minimum (review round 1)', ()
   });
 });
 
-// Cut reply g-reviewerpath/short-5: the ring around the zone was mostly a bright wall, the zone was dark wood the reply
-// had kept. The shift fitted on the wall lifted the wood into a grey ghost (ADR 0228).
 describe('a tone correction fitted on another surface than the zone', () => {
   const zone = (x: number, y: number) => x >= 130 && x < 254 && y >= 130 && y < 254;
   const core = Uint8Array.from({ length: width * height }, (_, i) => inMask(i % width, Math.floor(i / width)) ? 255 : 0);
   const zoneMask = raster((x, y) => zone(x, y) ? [255, 255, 255, 255] : [0, 0, 0, 0]);
   const dark = (t: readonly number[]) => [t[0]! - 70, t[1]! - 70, t[2]! - 50, 255];
   const photo = raster((x, y) => inMask(x, y) ? [250, 250, 250, 255] : zone(x, y) ? dark(texture(x, y)) : texture(x, y));
-  /** The reply empties the mark, darkens the wall by `wall` and the zone by `wood`. */
   const answer = (wall: number, wood: number) => raster((x, y) => {
     const by = zone(x, y) ? wood : wall;
     return (zone(x, y) ? dark(texture(x, y)) : texture(x, y)).map((v, c) => c < 3 ? v - by : v);
@@ -926,9 +876,6 @@ describe('a tone correction fitted on another surface than the zone', () => {
 });
 
 describe('composePaidCarrierResult.softZone', () => {
-  // Synthetic textured surface: a dark mark in the tight core, a cast-shadow halo ring around it inside the soft zone,
-  // and a protected print the generated carrier also changes. softZone is a new input: before it existed the protected
-  // print sat inside the paste mask by construction of this fixture, so its old output is not a defect on main. Pixels are generated here; no photograph is involved.
   const width = 192, height = 192;
   const inBox = (x: number, y: number, x0: number, x1: number) => x >= x0 && x < x1 && y >= x0 && y < x1;
   const isZone = (x: number, y: number) => inBox(x, y, 56, 136);
@@ -953,7 +900,6 @@ describe('composePaidCarrierResult.softZone', () => {
     const base = tone(x, y) + noise(x, y, 1);
     return grey(isHalo(x, y) ? base - 30 : base);
   });
-  // The generated carrier is the clean surface with independent noise, plus a +40 change on the protected print.
   const clean = raster((x, y) => grey(tone(x, y) + noise(x, y, 2) + (isProtected(x, y) ? 40 : 0)));
   const plane = (test: (x: number, y: number) => boolean) => {
     const out = new Uint8Array(width * height);
@@ -971,7 +917,6 @@ describe('composePaidCarrierResult.softZone', () => {
       const same = [0, 1, 2, 3].every(c => output[p + c] === source[p + c]);
       if (!isZone(x, y)) outsideWrites += Number(!same);
       if (isProtected(x, y)) protectedWrites += Number(!same);
-      // Soft-zone band with no halo, two pixels clear of the halo: generated differs only by noise, so source is kept.
       if (isZone(x, y) && !inBox(x, y, 68, 124) && !isProtected(x, y)) { keptSoft++; softUnchanged += Number(same); }
       if (isHalo(x, y) && !inBox(x, y, 72, 120)) { haloError += Math.abs(output[p]! - tone(x, y)); haloSamples++; }
     }
@@ -1002,7 +947,6 @@ describe('composePaidCarrierResult.softZone', () => {
     expect(report.protectedWrites).toBe(0);
     expect(report.haloMae).toBeLessThan(6);
     expect(result.measurements.driftApplied).toBe(1);
-    // The core interior lands on the clean tone, not the +3 carrier.
     let error = 0, samples = 0;
     for (let y = 88; y < 104; y++) for (let x = 88; x < 104; x++) { error += result.pixels[(y * width + x) * 4]! - tone(x, y); samples++; }
     expect(Math.abs(error / samples)).toBeLessThan(1.5);
@@ -1018,9 +962,6 @@ describe('composePaidCarrierResult.softZone', () => {
   });
 
   it('soft-zone weighting fades a cast-shadow tail into the source with no step at the cut (before any seam blend)', () => {
-    // A smooth shadow tail falling from 32 levels at the core to 0 inside the zone, on a quiet surface; the carrier is
-    // the clean surface with its own noise. The weight ramps from source to generated, so the composite before the seam
-    // blend has no ring-to-ring jump beyond the tail's own slope and nothing outside the zone is in the write scope.
     const w = 224, h = 224, c0 = 96, c1 = 128, z0 = 48, z1 = 176, tail = 34;
     const dist = (x: number, y: number) => Math.max(c0 - x, x - (c1 - 1), c0 - y, y - (c1 - 1), 0);
     const flat = (x: number, y: number) => 140 + Math.round(6 * Math.sin(x / 9) + 5 * Math.cos(y / 7));
@@ -1054,13 +995,10 @@ describe('composePaidCarrierResult.softZone', () => {
     let maxJump = 0;
     for (let d = 2; d < profile.length; d++) maxJump = Math.max(maxJump, Math.abs(profile[d]! - profile[d - 1]!));
     expect(outside).toBe(0);
-    // The tail itself falls about 0.94 levels per ring.
     expect(maxJump, JSON.stringify(profile.map(v => Math.round(v * 10) / 10))).toBeLessThan(2);
   });
 
   it('carries the generated surface across the core rim, so a faint dark outline beside the core leaves no ring', () => {
-    // A round sticker core with a 2 px contact-shadow rim just outside it, 5 levels dark: below the 2-sigma soft-zone ramp,
-    // so before the rim weight the source rim survived and stepped exactly on the sticker's outline (live sneaker, check 10).
     const cx = 96, cy = 96, r = 24;
     const dist = (x: number, y: number) => Math.hypot(x - cx, y - cy);
     const roundCore = plane((x, y) => dist(x, y) <= r);
@@ -1076,7 +1014,6 @@ describe('composePaidCarrierResult.softZone', () => {
       focus: null, fullFrame: true, gateMode: 'off', targetRects: null, patchKind: 'remove', prompt: 'Remove the sticker.',
       softZone: { core: roundCore, protectedPixels: null },
     });
-    // Residual against the clean tone, averaged per band: just inside the core edge, on the rim, and beyond it.
     const band = (lo: number, hi: number) => {
       let sum = 0, count = 0;
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -1091,8 +1028,6 @@ describe('composePaidCarrierResult.softZone', () => {
   });
 
   it('reads ring-grain statistics outside the whole soft zone and grains only where the scope wrote', () => {
-    // Live check 10 (cable photo): with the write scope as the grain mask, its "exterior" was kept source inside the zone
-    // (shadow edges); the grain went to quilt mode and stamped dark stipple over the fill.
     const n = 16, lock = new Uint8Array(n * 4), zoneRgba = new Uint8Array(n * 4);
     for (let i = 0; i < n; i++) { if (i >= 4 && i < 8) lock[i * 4 + 3] = 255; if (i >= 2 && i < 12) zoneRgba[i * 4 + 3] = 255; }
     const restoration = Float32Array.from({ length: n }, () => 0.95);
@@ -1106,17 +1041,14 @@ describe('composePaidCarrierResult.softZone', () => {
   });
 
   it('reads the local carrier offset only where carrier and source agree: a shadow leaving the zone does not darken the fill', () => {
-    // Live check 10 (cable photo): the plug's shadow ran out of the zone; the source shadow on the ring differs from the
-    // carrier by design, and averaging it in stamped a dark block on the zone corner.
     const zoneBox = (x: number, y: number) => inBox(x, y, 40, 152);
     const coreBox = (x: number, y: number) => x >= 70 && x < 110 && y >= 132 && y < 146;
-    const shadowOut = (x: number, y: number) => x >= 60 && x < 100 && y >= 140 && y < 170; // crosses the zone's bottom side
+    const shadowOut = (x: number, y: number) => x >= 60 && x < 100 && y >= 140 && y < 170;
     const surface = (x: number, y: number) => tone(x, y) + noise(x, y, 1);
     const src = raster((x, y) => coreBox(x, y) ? [30, 25, 20, 255] : grey(surface(x, y) - (shadowOut(x, y) ? 50 : 0)));
     const carrier = raster((x, y) => grey(tone(x, y) + noise(x, y, 2)));
     const zonePlane = plane(zoneBox);
     const result = weightGenerativeSoftZone(src, carrier, zonePlane, { core: plane(coreBox), protectedPixels: null }, width, height);
-    // Written core pixels nearest the shadow keep the carrier's level (no dark pull).
     let pull = 0, n = 0;
     for (let y = 138; y < 146; y++) for (let x = 70; x < 100; x++) { pull += result.generated[(y * width + x) * 4]! - carrier[(y * width + x) * 4]!; n++; }
     expect(Math.abs(pull / n)).toBeLessThan(1.5);
@@ -1130,12 +1062,9 @@ it('keeps which mask was sent on a receipt that is full', () => {
   expect(kept.hardMaskTight).toBe(1);
 });
 
-// The other provider, the larger photos and the other zone forms: composePaidCarrierResult.heavy.test.ts.
 it('sends the same bytes and holds and charges the same with a paste-back area wider than the sent mask', async () => {
-  // Smaller than 1024 x 768 the crop is enlarged for sending, and this fixture's grain fails the alignment check.
   const { softZone, pasteZone, send, changed } = scene(1024, 768), picture = { softZone: softZone(null) };
   const past = (x: number, y: number) => inside(MARK, x, y) && !inside(SENT, x, y);
-  // With the soft-zone picture a request is built from that alone (with none: geminiImageService.hardMask.test.ts).
   const before = await send('gemini', picture), after = await send('gemini', { ...picture, pasteZone: pasteZone((x, y) => inside(WIDE, x, y) && !inside(HELD, x, y)) });
   expect(before.sent.length).toBeGreaterThan(1000);
   expect(after.sent === before.sent, 'the same bytes are sent').toBe(true);

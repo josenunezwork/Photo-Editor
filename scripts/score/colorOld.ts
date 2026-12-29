@@ -1,15 +1,3 @@
-/**
- * How well does Color an Old Photo color aged prints? Good color photos are turned gray, brown, faded, and scratched by
- * program (`oldDamage.ts`), opened in the running app, and colored the way a person does in the window: open Color an Old
- * Photo, click the thing, choose the nearest offered color, and Keep. No model judges, nothing leaves this computer.
- *
- *   npx vite-node scripts/score/colorOld.ts -- --url http://127.0.0.1:8276/    every case, table + one line of JSON
- *   … --half work | count      one half; look at the pictures of the work half only
- *   … --only <regex>           cases whose key matches this pattern
- *   … --out <folder>           writes pictures (4-panel strip: original, damaged, colored, mask overlay) + `--read` data
- *   … --read <folder>          re-judges an earlier run without a browser
- *   … --pages 2                windows side by side
- */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -52,7 +40,6 @@ function truthOf(outlineKey: string): TruthMask {
   };
 }
 
-/** Picks the offered swatch in `ALLOWED_MATERIALS[kind]` whose rendered color on the thing is nearest to `(L, a, b)`. */
 function nearestOfferedSwatch(kind: ColorOldCase['kind'], targetLab: readonly [number, number, number]): { readonly material: HandNatural; readonly hex: string; readonly name: string } {
   const allowed = new Set(ALLOWED_MATERIALS[kind]);
   const [objL, objA, objB] = targetLab;
@@ -64,8 +51,6 @@ function nearestOfferedSwatch(kind: ColorOldCase['kind'], targetLab: readonly [n
     const lWeight = entry.id === 'skin' || entry.id === 'hair' ? 0.30 : 0.12;
     for (const sw of entry.swatches) {
       const [sL, sa, sb] = hexToOklab(sw.hex);
-      // Match the actual rendered chromaticity produced by `renderNaturalTintPatch` at the object's lightness,
-      // plus lightness affinity so skin/hair swatches pick the right tone step (Porcelain vs Rich brown).
       const cScale = Math.min(hiScale, Math.max(0.6, objL / Math.max(0.05, sL)));
       const ra = sa * cScale, rb = sb * cScale;
       const d = (ra - objA) ** 2 + (rb - objB) ** 2 + ((sL - objL) * lWeight) ** 2;
@@ -94,7 +79,6 @@ type ColorOldWindow = typeof window & {
   colorOldOpened: OpenedInPage;
 };
 
-/** Runs in the page: creates the aged print at full size, computes the true object Lab inside `truthRle`, and opens it. */
 async function openAgedPrint({
   bytes, one, oldCase, gtW, gtH, truthRle,
 }: {
@@ -121,7 +105,6 @@ async function openAgedPrint({
   };
   const wasSmall = toSmall(good.data);
 
-  // Median true Oklab inside the ground-truth object on the undamaged original photo.
   const truth = decodeRle(truthRle, gtW * gtH);
   const Ls: number[] = [], As: number[] = [], Bs: number[] = [];
   for (let i = 0; i < truth.length; i += 1) {
@@ -133,10 +116,8 @@ async function openAgedPrint({
   const med = (arr: number[]) => { arr.sort((x, y) => x - y); return arr[arr.length >> 1] ?? 0; };
   const trueLab: readonly [number, number, number] = [med(Ls), med(As), med(Bs)];
 
-  // Programmatic aging (`oldDamage.ts`, monochrome + optional sepia brown cast).
   const done = damagePrint({ width, height, data: new Uint8ClampedArray(good.data) }, oldCase);
   if (one.damage === 'brown') {
-    // Clean sepia/brown photographic print tone (full contrast, warm brown paper cast in linear light).
     const LIN = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
     const enc = (v: number): number => { const c = Math.min(1, Math.max(0, v)); return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055)); };
     const gains = [1.08, 0.94, 0.68] as const;
@@ -148,7 +129,6 @@ async function openAgedPrint({
     }
   }
   const damagedSmall = toSmall(done.photo.data);
-  // Neutral Rec.709 copy of the damaged print (what light & shade must remain after coloring).
   const LIN = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
   const neutralData = new Uint8Array(damagedSmall.length);
   for (let i = 0; i < damagedSmall.length; i += 4) {
@@ -173,7 +153,6 @@ async function openAgedPrint({
   return { trueLab };
 }
 
-/** Runs in the page: reads the composited photo + the kept colored-thing layer's alpha, judges, and optionally packs `--out`. */
 async function judgeKeptInPage({
   one, outline, chosenHex, isKept,
 }: {
@@ -183,7 +162,6 @@ async function judgeKeptInPage({
   const driver = window.__gimpshopDriver!;
   const { gtW, gtH, was, damaged, neutralBefore } = opened;
 
-  // 1. Read composited photo as shown on screen and resize cleanly to `(gtW, gtH)`.
   const read = driver.photoPixels!(Math.max(gtW, gtH))!;
   const rawNow = Uint8ClampedArray.from(atob(read.rgba), (ch) => ch.charCodeAt(0));
   const nowCanvas = new OffscreenCanvas(read.width, read.height);
@@ -193,7 +171,6 @@ async function judgeKeptInPage({
   rPen.drawImage(nowCanvas, 0, 0, gtW, gtH);
   const now: Plane = { width: gtW, height: gtH, data: new Uint8Array(rPen.getImageData(0, 0, gtW, gtH).data) };
 
-  // 2. Read the committed colored-thing layer's exact alpha plane at `(gtW, gtH)`.
   const { useEditorStore } = (window as ColorOldWindow).editorStore;
   const { document: doc, resourceBridge } = useEditorStore.getState();
   const group = [...doc!.layers].reverse().find((l) => l.type === 'group' && l.name.startsWith('Color an Old Photo'));
@@ -210,7 +187,6 @@ async function judgeKeptInPage({
       const ox = thingLayer.offset.x, oy = thingLayer.offset.y;
       const lw = thingLayer.size.w, lh = thingLayer.size.h;
       layerInfo = `${thingLayer.name} ${sw}x${sh} @${ox},${oy} ${lw}x${lh} ${storage}`;
-      // `RAW_TEXTURE_SNAPSHOT_ORIGIN === 'webgl-lower-left'`: WebGL readPixels row 0 is the bottom of the texture.
       for (let gy = 0; gy < gtH; gy += 1) {
         const docY = ((gy + 0.5) * docH) / gtH;
         const ly = (docY - oy) * sh / Math.max(1, lh);
@@ -244,7 +220,6 @@ async function judgeKeptInPage({
   const why = colorOldComplaint(one.kind, judged);
   if (!isKept) return { judged, why, layerInfo, kept: null };
 
-  // Build 4-panel visual strip (Original | Damaged | Colored | Mask: green=hit, red=missing, blue=spill)
   const stripW = gtW * 4 + 12, stripH = gtH;
   const strip = new OffscreenCanvas(stripW, stripH), spen = strip.getContext('2d')!;
   spen.fillStyle = '#141414'; spen.fillRect(0, 0, stripW, stripH);
@@ -256,7 +231,6 @@ async function judgeKeptInPage({
   putPanel(was.data, 0);
   putPanel(damaged.data, 1);
   putPanel(now.data, 2);
-  // Panel 3: mask diagnostic overlay on grayscale photo
   const overlay = new Uint8Array(neutralBefore.data);
   for (let i = 0; i < n; i += 1) {
     const t = mask.truth[i] === 1, c = thingAlpha[i]! >= 90, p = i * 4;
@@ -332,7 +306,6 @@ async function runCase(page: Page, one: ColorOldCase): Promise<Result> {
     layerInfo: '', judged: null, seconds: (Date.now() - started) / 1000,
   });
 
-  // 1. Open Color an Old Photo via the real editor command (retrying briefly if a 24 MP upload is still settling).
   for (let attempt = 0; attempt < 15; attempt += 1) {
     const err = await page.evaluate(async () => {
       try {
@@ -356,13 +329,11 @@ async function runCase(page: Page, one: ColorOldCase): Promise<Result> {
   if (!await canvasOverlay.waitFor({ timeout: 20_000 }).then(() => true, () => false)) return stopped('canvas overlay missing');
   await idle(page, 120);
 
-  // 2. Click the thing on the open photo.
   const pt = await page.evaluate(([fx, fy]) => window.__gimpshopDriver!.photoPoint!(fx!, fy!), [...one.at] as [number, number]);
   if (!pt) return stopped('photo point missing');
   await page.mouse.move(pt.x - 2, pt.y - 2);
   await page.mouse.click(pt.x, pt.y);
 
-  // 3. Wait for the picker to appear (or detect "nothing found" / download ask).
   const picker = page.locator('[data-color-old-photo-picker]');
   let picked = false;
   for (const t0 = Date.now(); Date.now() - t0 < 60_000; await page.waitForTimeout(100)) {
@@ -386,11 +357,9 @@ async function runCase(page: Page, one: ColorOldCase): Promise<Result> {
     return stopped('timed out waiting for click result');
   }
 
-  // Record what material the app guessed first.
   const guessedMaterial = await page.locator('[data-color-old-photo-materials] button[aria-pressed="true"]')
     .first().getAttribute('data-material').catch(() => null) ?? '';
 
-  // 4. Switch to the matching material if needed and click the nearest offered swatch.
   if (guessedMaterial !== chosen.material) {
     const matBtn = page.locator(`[data-color-old-photo-materials] button[data-material="${chosen.material}"]`);
     if (!await matBtn.isVisible().catch(() => false)) {
@@ -410,7 +379,6 @@ async function runCase(page: Page, one: ColorOldCase): Promise<Result> {
   }
   await swatchBtn.click();
 
-  // 5. Wait for Keep button to become enabled, then click Keep and wait for the dialog to close.
   const keepBtn = page.getByRole('button', { name: 'Keep', exact: true });
   await page.waitForFunction(() => {
     const buttons = [...document.querySelectorAll('button')];
@@ -488,7 +456,6 @@ function report(results: readonly Result[]): void {
 const MODEL_CACHE = 'gimpshop-local-models-v1';
 const FINDER_YES = 'gimpshop.objectFinderAllowed.v1';
 
-/** Copies the three local SAM2 files already on this device into browser Cache Storage so runs stay offline (without `fetch` or `research` imports). */
 async function seedSamModels(page: Page, origin: string): Promise<void> {
   const dir = process.env.GIMPSHOP_FILM_MODELS ?? join(homedir(), '.gimpshop-tools/models/sam2-tiny');
   const { encoder, decoder, promptConst } = PROMPT_OBJECT_MODEL.files;
@@ -561,7 +528,6 @@ async function main(): Promise<void> {
     const origin = new URL(url).origin;
     await context.route((address) => address.protocol.startsWith('http') && address.origin !== origin, (route) => route.abort());
 
-    // Seed local SAM2 into CacheStorage once for the whole browser context before opening the app.
     const seeder = await context.newPage();
     await seedSamModels(seeder, origin);
     await seeder.close();

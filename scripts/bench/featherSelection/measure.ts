@@ -1,5 +1,3 @@
-// Hand-run bench (not in any gate): exact featherSelection vs featherSelectionFast on a synthetic selection.
-// Usage: npx vite-node scripts/bench/featherSelection/measure.ts [--mp 12,24] [--radii 5,10,25,50,100]
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { createSelectionFromMask, featherSelection } from '@/model/Selection';
 
@@ -21,7 +19,6 @@ for (const mp of mps) {
   const width = Math.round(Math.sqrt(mp * 1e6 * 1.5));
   const height = Math.round((mp * 1e6) / width);
   const data = new Float32Array(width * height);
-  // A large soft-edged ellipse covering most of the frame: the worst case for window size.
   const cx = width / 2;
   const cy = height / 2;
   for (let y = 0; y < height; y += 1) {

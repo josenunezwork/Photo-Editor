@@ -7,7 +7,6 @@ import { pathToFileURL } from 'node:url';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const FOLDER = join(ROOT, 'node_modules/.cache/hand');
-/** Decide how the source is read without being part of it. */
 const ALWAYS = ['package.json', 'package-lock.json', 'tsconfig.json', 'scripts/hand/builtFile.mjs'];
 
 /** @param {string} path */
@@ -32,7 +31,6 @@ export async function builtFile(entry) {
     format: 'esm', platform: 'node', target: 'node22', packages: 'external', sourcemap: 'inline', sourcesContent: false,
     define: { 'import.meta.env': '{"DEV":true,"PROD":false,"SSR":true,"MODE":"development","BASE_URL":"/"}' },
     plugins: [{
-      // A file finds its neighbors (models, wasm) from where it lies in the source, not from where the built file lies.
       name: 'own-address',
       setup: (one) => one.onLoad({ filter: /\.[cm]?tsx?$/ }, ({ path }) => {
         const text = readFileSync(path, 'utf8');
@@ -43,7 +41,6 @@ export async function builtFile(entry) {
     }],
   });
   const files = [...new Set([...ALWAYS, ...Object.keys(metafile.inputs).filter((path) => !path.startsWith('<'))])];
-  // A file saved while this was being built counts as newer.
   const stamps = Object.fromEntries(files.map((path) => [path, statSync(join(ROOT, path)).mtimeMs > started ? 'changed' : stamp(path)]));
   /** Several commands may start at once: each writes its own and puts it in place in one step. @param {string} path @param {string | Uint8Array} text */
   const put = (path, text) => { writeFileSync(`${path}.${process.pid}`, text); renameSync(`${path}.${process.pid}`, path); };

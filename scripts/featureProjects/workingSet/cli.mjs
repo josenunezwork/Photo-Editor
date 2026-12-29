@@ -3,7 +3,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { entryEnvironment } from './entry.mjs';
 
-// Isolate terminal signals from library handlers that can exit before the worker's finally blocks.
 try {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
   const entry = await entryEnvironment(root);

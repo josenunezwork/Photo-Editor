@@ -1,5 +1,3 @@
-// Builds the app at a commit (or as it stands in this folder) and serves it on a loopback port.
-// Builds are cached per set of source files, outside the repo, so every worktree shares one base build.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync } from 'node:fs';
@@ -7,14 +5,8 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 
-/** Resolved: Vite names files wrongly when its root is reached through a link, as macOS's temp folder is. */
 const CACHE = join(realpathSync(tmpdir()), 'gimpshop-lane-check');
 const KEEP_BUILDS = 12;
-/**
- * Top-level entries that never feed the browser app build. `tests` is excluded at the git level so photo fixtures
- * are never read, listed, or unpacked. Every other folder in git — `src`, `native`, `public`, `scripts`, root
- * configs, and any new top-level folder added later — is tracked automatically by both hashing and unpacking.
- */
 const EXCLUDED_TOP = new Set([
   'tests', 'docs', '.artifacts', '.tmp', '.codex', '.claude', '.github', '.vscode',
   'desktop', 'supabase', 'automation-agent-kit', 'experiments', 'lanes', 'out',
@@ -35,7 +27,6 @@ const git = (root, ...args) => execFileSync('git', ['-C', root, '-c', 'core.quot
 /** Tests and these checkers are not in the app, so editing them never causes a build. */
 const inApp = (line) => line !== '' && !/\.test\.|scripts\/laneCheck\//u.test(line);
 
-/** Describes the app source set at `ref` (`null` = working tree including uncommitted edits) and computes its cache key. */
 export function describeApp(root, ref = null) {
   const commit = git(root, 'rev-parse', '--verify', `${ref ?? 'HEAD'}^{commit}`).trim();
   // `git ls-tree` rejects `:(exclude)` pathspecs, so read top-level names from the tree object first (never touching `tests/`).
@@ -60,7 +51,6 @@ function run(command, args, options) {
   });
 }
 
-/** Unpacks the tracked app sources at `about.commit` into `work` and overlays any uncommitted edits from `root`. */
 export async function unpackSource(root, about, work) {
   mkdirSync(work, { recursive: true });
   await new Promise((resolve, reject) => {
@@ -94,7 +84,6 @@ export async function unpackSource(root, about, work) {
   }
 }
 
-/** Returns `{ name, dir, cached }`; the same source files are only ever built once. */
 export async function buildApp(root, ref, log) {
   const about = describeApp(root, ref);
   if (!running.has(about.key)) running.set(about.key, build(root, about, log));
@@ -111,7 +100,6 @@ async function build(root, about, log) {
   log(`building ${about.name} (about a minute; cached afterwards)`);
   const work = join(CACHE, `work-${about.key}-${process.pid}`);
   try {
-    // A copy, never the folder itself: the build writes `dist`, and someone may be editing here.
     await unpackSource(root, about, work);
     symlinkSync(join(root, 'node_modules'), join(work, 'node_modules'));
     await run('nice', [process.execPath, join(work, 'node_modules/vite/bin/vite.js'), 'build', '--config', CONFIG], {
@@ -126,7 +114,6 @@ async function build(root, about, log) {
   return { dir, cached: false };
 }
 
-/** A plain file server; the app needs nothing else. */
 export function serve(dir) {
   const server = createServer((request, response) => {
     const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname));

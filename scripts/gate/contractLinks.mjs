@@ -1,7 +1,4 @@
 // @ts-check
-// Declarative registry mapping repository tree-walking contract/boundary tests to the changed paths they scan.
-// Both `scripts/gate/testFast.mjs` and `scripts/gate.mjs` read this module so edits to scanned files—including
-// `.test.tsx` files when a scanner reads tests—trigger the matching contract tests without relying on static imports.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -11,10 +8,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '../..');
 const DEFAULT_DATA_PATH = resolve(HERE, 'contractLinks.json');
 
-/**
- * Matches test sources that enumerate repository files outside ordinary imports
- * (directory walks, glob walks, or `git ls-files` / `git grep` invocations).
- */
 export const TREE_WALK_SOURCE_PATTERN = /\b(?:readdirSync|globSync|opendirSync|readdir|glob)\s*\(|\bgit\b[^;\n]*(?:ls-files|grep)|\[[^\]]*['"](?:ls-files|grep)['"]/;
 
 /** Normalize separators to POSIX `/` and strip leading `./`. @param {string} value */

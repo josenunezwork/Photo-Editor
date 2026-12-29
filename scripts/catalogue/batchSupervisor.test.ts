@@ -18,8 +18,6 @@ it('keeps concurrent work bounded and retains input order after a photo failure'
 });
 
 describe('batchSupervisor.disconnect', () => {
-// Synthetic workers only. 'hang' drops its IPC channel mid-photo and stays alive (a timer keeps it running), so neither
-// 'exit' nor 'close' comes on its own; 'send-then-disconnect' answers, then drops the channel and stays alive.
 const WORKER = `
   process.on('message', ({ work }) => {
     if (work.kind === 'ok') { process.send({ result: { photo: work.photo, pid: process.pid } }); return; }
@@ -48,7 +46,7 @@ function alive(pid: number): boolean {
 }
 
 async function hangRound(worker: PersistentPhotoWorker<Work, Result>, round: number) {
-  const { pid } = await worker.request({ kind: 'ok', photo: 'warm' + round }); // time the disconnect, not start-up
+  const { pid } = await worker.request({ kind: 'ok', photo: 'warm' + round });
   const started = performance.now();
   const error = await worker.request({ kind: 'hang', photo: 'h' + round }).then(() => undefined, (e: unknown) => e);
   const elapsed = performance.now() - started;
@@ -72,8 +70,6 @@ it('keeps a result sent just before the worker disconnects, then replaces that w
   try {
     const first = await worker.request({ kind: 'send-then-disconnect', photo: 'kept' });
     expect(first.photo).toBe('kept');
-    // The result can arrive before the news that the channel closed. The replacement under test starts from that news;
-    // a photo sent in the gap is a different case, lost mid-photo.
     const { child } = worker as unknown as { child: { connected: boolean } | undefined };
     await vi.waitFor(() => expect(child?.connected ?? false).toBe(false), { timeout: 10_000 });
     const next = await worker.request({ kind: 'ok', photo: 'after' });
@@ -129,7 +125,7 @@ afterAll(async () => {
 
 async function orphanRound(worker: PersistentPhotoWorker<Work, { photo: string; pid: number }>, round: number) {
   const pidFile = join(root, 'grandchild-' + round + '.pid');
-  await worker.request({ kind: 'ok', photo: 'warm' + round }); // time the death, not the worker's start-up
+  await worker.request({ kind: 'ok', photo: 'warm' + round });
   const started = performance.now();
   const error = await worker.request({ kind: 'orphan', photo: 'p' + round, pidFile }).then(() => undefined, (e: unknown) => e);
   const elapsed = performance.now() - started;
@@ -144,7 +140,6 @@ it('rejects the pending photo within 1 s, naming the signal, when a disconnected
   try {
     await orphanRound(worker, 0);
     expect(worker.deathCount).toBe(1);
-    // The next photo gets a fresh worker; the dead one's late 'close' cannot touch it.
     await expect(worker.request({ kind: 'ok', photo: 'next' })).resolves.toMatchObject({ photo: 'next' });
   } finally { await worker.close(); }
 }, 20_000);

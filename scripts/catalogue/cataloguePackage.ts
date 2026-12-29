@@ -24,50 +24,31 @@ const MAX_SKU_MAP_BYTES = 8 * 1024 ** 2;
 export type CataloguePackageRoute = 'prepare' | 'method' | 'outline' | 'second-outline' | 'first-outline';
 
 export interface CataloguePackageOptions {
-  /** Finished flat or `--recursive` catalogue release directory. */
   readonly release: string;
-  /** Destination directory for verified copies (mutually exclusive with `file`). */
   readonly dir?: string;
-  /** Destination `.zip` archive path (mutually exclusive with `dir`). */
   readonly file?: string;
-  /** Optional JSON object mapping release-relative source paths to portable SKUs. */
   readonly skuMap?: string;
-  /** Include Method's editable files (`.gates`, older ones `.gimpshop`) alongside packaged images (default false). */
   readonly includeGimpshop?: boolean;
-  /** Also write the product list a shop imports, with the package's pictures in it. */
   readonly shopList?: PackageShopListOptions;
 }
 
 export interface PackagedFileEntry {
-  /** Release-relative original source path (POSIX `/`, e.g. `mug.jpg` or `lockers/mug.jpg`). */
   readonly source: string;
-  /** Packaged relative path inside `--dir` or `--file` (POSIX `/`). */
   readonly name: string;
-  /** Which release stage produced this output. */
   readonly route: CataloguePackageRoute;
-  /** Release-relative output path that was verified and packaged. */
   readonly releasePath: string;
-  /** Output file role: rendered image or optional editable file. */
   readonly kind: 'image' | 'gimpshop';
-  /** Lowercase file extension without leading dot (for example `jpg`, `png`, `gates`). */
   readonly format: string;
-  /** Verified SHA-256 digest of the packaged bytes. */
   readonly sha256: string;
-  /** Byte size of the packaged file. */
   readonly bytes: number;
-  /** Assigned SKU when `--sku-map` was given. */
   readonly sku?: string;
-  /** When the person accepted this exact picture; without that answer it would have been left out. */
   readonly acceptedAt?: string;
-  /** The named reviewer who accepted this exact picture. It is in that name's folder and the device never proved it. */
   readonly acceptedBy?: string;
 }
 
 export interface PackageLeftOut {
   readonly source: string;
-  /** `picture-changed`: the person answered about an earlier picture of this photo, so the present one needs a new answer. */
   readonly why: 'held' | 'needs-review' | 'rejected' | 'picture-changed';
-  /** The hold or review reasons in the release report. */
   readonly reasons: readonly string[];
 }
 
@@ -80,36 +61,23 @@ export interface CataloguePackageResult {
   readonly release: string;
   readonly destination: string;
   readonly folders: readonly string[];
-  /** Total originals across the release report(s). */
   readonly count: number;
-  /** Released originals across the release report(s). */
   readonly released: number;
-  /** Held originals across the release report(s). */
   readonly held: number;
-  /** Skipped unreadable photos recorded by the release report(s). */
   readonly skippedPhotos: number;
-  /** Photos whose picture is in the package. */
   readonly packagedPhotos: number;
   /** Of those, the ones that are in only because the person accepted them. */
   readonly accepted: number;
   /** Photos in only because a named reviewer accepted them, by name; never in `byRoute`. Absent when there are none. */
   readonly acceptedBy?: Readonly<Record<string, number>>;
-  /** Every photo in the report(s) that is not in the package, and why. */
   readonly leftOut: readonly PackageLeftOut[];
-  /** Number of files written to the package (images, plus sidecars when `includeGimpshop` is true). */
   readonly packagedFiles: number;
-  /** Packaged image counts by release route. */
   readonly byRoute: Readonly<Record<Exclude<CataloguePackageRoute, 'second-outline' | 'first-outline'>, number> & { 'second-outline'?: number; 'first-outline'?: number }>;
-  /** Packaged image counts by lowercase format extension (for example `{ jpg: 4, png: 2 }`). */
   readonly byFormat: Readonly<Record<string, number>>;
   readonly includeGimpshop: boolean;
-  /** Total bytes of the packaged files (`mode: 'dir'`) or of the verified archive (`mode: 'zip'`). */
   readonly bytes: number;
-  /** Verified SHA-256 of the written `.zip` archive (`mode: 'zip'` only). */
   readonly sha256?: string;
-  /** The list written for `shopList`. Pictures accepted by a named reviewer are not in it. */
   readonly shopList?: PackageShopList;
-  /** 0 when every photo is in the package (and in the shop list, if one was asked for); 2 when any was left out or skipped. */
   readonly exitCode: 0 | 2;
   readonly files: readonly PackagedFileEntry[];
 }
@@ -209,7 +177,6 @@ function parseReleaseReport(value: unknown, pathLabel: string): {
       reasons: Array.isArray(item.reasons) ? item.reasons.filter(reason => typeof reason === 'string') : [],
       sourceSha256: typeof item.sourceSha256 === 'string' ? item.sourceSha256 : null,
       ...(draft ? { draft: { stage: draft.stage as CataloguePackageRoute, outputs: parseOutputs(draft.outputs as unknown[]) } } : {}),
-      // A mark of any shape counts: one this version cannot read must not pass as finished.
       ...(item.advisory ? { advisory: String(item.advisory) } : {}),
       ...(smaller ? { smaller: { note: isRecord(smaller) ? String(smaller.note) : 'smaller', review: !isRecord(smaller) || Boolean(smaller.review) } } : {}),
       ...(overEnlarged ? { overEnlarged: { note: isRecord(overEnlarged) ? String(overEnlarged.note) : 'enlarged' } } : {}),
@@ -303,11 +270,6 @@ async function readVerifiedOutput(item: PlannedOutput): Promise<Buffer> {
   return bytes;
 }
 
-/**
- * Packages the verified released outputs of a completed flat or `--recursive` catalogue release into a clean
- * directory (`--dir`) or verified ZIP archive (`--file`), under original relative names or `--sku-map` SKUs.
- * Local only; skips the editable files unless `includeGimpshop` is true; never overwrites existing files.
- */
 export async function packageCatalogueRelease(options: CataloguePackageOptions): Promise<CataloguePackageResult> {
   if (Boolean(options.dir) === Boolean(options.file)) {
     throw new Error('Choose exactly one of --dir or --file.');
@@ -324,7 +286,6 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   const releaseRoot = await batchInput(releaseRequested);
   const includeGimpshop = options.includeGimpshop === true;
 
-  // One folder of a recursive release can be packaged too; its answers and its state are the whole release's.
   const whole = await rootOf(releaseRoot), within = relative(whole, releaseRoot).split(sep).join('/');
   const finished = async () => [await refuseWorkingRelease(whole), await refuseWorkingRelease(releaseRoot)].join();
   const before = await finished();
@@ -404,7 +365,6 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     }
   }
 
-  // A run that started while the reports were read could have left some of them old and some new.
   if (await finished() !== before) throw new Error('The release was run again while it was being packaged. Nothing was packaged; run catalogue:package again.');
 
   if (!releasedRows.length) {
@@ -415,7 +375,6 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   const skus = options.skuMap ? await readSkuMap(options.skuMap, allSources, releasedSources) : null;
   const resolvedSkuMapPath = options.skuMap ? await batchInput(refuseHeldOutPath(resolve(options.skuMap))) : null;
 
-  // Plan every destination path and reject case-insensitive collisions before reading image bytes or writing anything.
   const planned: PlannedOutput[] = [];
   const targetOwners = new Map<string, string>();
   const claimTarget = (name: string, source: string) => {
@@ -478,7 +437,6 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
 
   const forbidden = [releaseRoot, ...inputs, ...(resolvedSkuMapPath ? [resolvedSkuMapPath] : [])];
   const skippedPhotos = treeSkippedPhotos ?? flatSkippedPhotos;
-  // One picture for each photo, as an export of the app has it. The shop gets nothing that only a named reviewer accepted.
   const seen = new Set<string>();
   const listed = planned.filter(item => item.kind === 'image' && !item.acceptedBy && !seen.has(item.source) && seen.add(item.source));
   const shopListPlan = options.shopList
@@ -576,12 +534,10 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   const destRoot = refuseHeldOutPath(await outputPath(rawDir));
   assertSeparate(destRoot, forbidden);
 
-  // Pass 1: verify every planned output before creating the destination directory or writing any bytes.
   for (const item of planned) {
     await readVerifiedOutput(item);
   }
 
-  // Pass 2: create the destination and write each verified file exclusively (re-verifying bytes on read).
   if (!dirInfo) await directory(destRoot);
   let totalBytes = 0;
   for (const item of planned) {
@@ -591,7 +547,6 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     if (!inside(destRoot, targetPath) || targetPath === destRoot) {
       throw new Error(`Unsafe package target path: ${item.name}`);
     }
-    // Exclusive temp + hard link + readback: publishes complete bytes and refuses any existing file.
     await writeVerifiedMethodArchive(targetPath, new Blob([Uint8Array.from(bytes)]));
     totalBytes += bytes.byteLength;
     if (item.kind === 'image') {
@@ -640,7 +595,6 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   };
 }
 
-/** Counts the pictures accepted by name apart and takes them out of the counts of what the release itself finished. */
 function countsByName(rows: readonly { readonly named?: NamedAccept }[], byRoute: { [route in CataloguePackageRoute]?: number }, files: readonly PackagedFileEntry[]): Pick<CataloguePackageResult, 'acceptedBy'> {
   const acceptedBy: Record<string, number> = {};
   for (const { named } of rows) if (named) acceptedBy[named.by.name] = (acceptedBy[named.by.name] ?? 0) + 1;
@@ -671,7 +625,6 @@ function shopListText({ shopList }: CataloguePackageResult): string[] {
     ...(otherName ? [`"${otherName}" in --picture-address is not a file of this package. If the shop changed the names, the addresses in the list will not work.`] : [])];
 }
 
-/** Plain-English terminal summary for stderr; stdout carries the structured JSON receipt. */
 export function formatCataloguePackageSummary(result: CataloguePackageResult): string {
   const routes = (['prepare', 'method', 'outline', 'second-outline', 'first-outline'] as const)
     .filter(route => (result.byRoute[route] ?? 0) > 0)

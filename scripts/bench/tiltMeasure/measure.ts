@@ -1,12 +1,3 @@
-// Hand-run measurement of measureProductTilt (src/lib/marketplace/productTilt.ts); not in any gate.
-// 1. Synthetic: rectangles, boxes with door lines and round/organic products on a white sweep, with a soft shadow,
-//    sensor noise and a real JPEG round trip, rotated by planted angles. Reports recovered-angle error per angle,
-//    over-0.7-degree hits on level images, the null rate on round products, and what the engine's
-//    measurePerspectiveCorrection finds on the same images.
-// 2. Development photos: the named mailbox and locker lists (tests/runner/smb-development-photo-files.ts) by exact path only,
-//    at the source check's 320-px working size. Reports counts and a histogram only (no names, no images), and
-//    ms per photo for measureCataloguePhoto and measureProductTilt.
-// Usage: npx vite-node scripts/bench/tiltMeasure/measure.ts [--smb <smb root>]. Numbers go to .tmp/w-tiltfinding/.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -33,7 +24,6 @@ function random(seed: number) {
   return () => { state ^= state << 13; state ^= state >>> 17; state ^= state << 5; return (state >>> 0) / 4294967296; };
 }
 
-/** RGBA of a product on a white sweep, the whole scene turned clockwise by `degrees` about the frame centre. */
 export function renderScene({ shape, degrees, seed, width, height, jpegQuality }: Scene): { width: number; height: number; data: Uint8Array } {
   const rand = random(seed + 17);
   const base = Math.min(width, height);
@@ -92,7 +82,6 @@ export function renderScene({ shape, degrees, seed, width, height, jpegQuality }
   return { width, height, data: new Uint8Array(decoded.data) };
 }
 
-/** Area-average downsample to the check's working size, as the browser canvas does. */
 function toWorkingSize(source: { width: number; height: number; data: Uint8Array }) {
   const scale = Math.min(1, ANALYSIS_EDGE / Math.max(source.width, source.height));
   const width = Math.max(1, Math.round(source.width * scale)), height = Math.max(1, Math.round(source.height * scale));
@@ -172,7 +161,6 @@ function refuseHeldOut(path: string): string {
   return path;
 }
 
-/** Exact named paths only; a name that is not present is counted as missing, never searched for. */
 function photos(list: string, paths: readonly string[]) {
   const tilts: (number | null)[] = [];
   const catalogueMs: number[] = [], tiltMs: number[] = [];

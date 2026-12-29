@@ -1,4 +1,3 @@
-/** Replay tone harmonisation on frozen development drafts and clean photographic truth. */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -92,7 +91,6 @@ function plant(photo: Raster, variant: number) {
   const scale = Math.max(1, Math.round(Math.max(clean.width, clean.height) / 1000));
   const width = 96 * scale, height = 24 * scale;
   let x0 = 0, y0 = 0, best = -Infinity;
-  // Locate a product panel using the clean photo before any tone bias is applied.
   for (let y = Math.round(clean.height * 0.16); y + height < clean.height * 0.85; y += 17 * scale) {
     for (let x = Math.round(clean.width * 0.16); x + width < clean.width * 0.87; x += 17 * scale) {
       let smooth = 0, backdrop = 0;
@@ -111,7 +109,6 @@ function plant(photo: Raster, variant: number) {
     }
   }
   if (!x0) return null;
-  // A fixed dark trim contacts the fill from outside, independently of which hardware the photo already has.
   const trimX = x0 + width * 3 / 4;
   for (let y = y0 - 4 * scale; y < y0; y++) for (let x = trimX; x < trimX + 12 * scale; x++) {
     const i = 4 * (y * clean.width + x);

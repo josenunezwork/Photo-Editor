@@ -16,10 +16,8 @@ import { decodeSourceSrgbOrRaw } from './rawSource';
 import { directory, environmentError, message } from './storage';
 import { withdrawPictures } from './withdrawPictures';
 
-/** Raise when a change to the picture or the verdict makes earlier results stale. */
 const ONE_SHAPE_VERSION = 'one-shape-v2';
 const JPEG_QUALITY = 95;
-/** What a "pass" stands for: other commands hold some of these photos for things this one does not look at. */
 const CHECKED = 'Where the product is, its size and the backdrop. The margin is kept on the side the product fills first, so a wide product is not as high as a tall one. '
   + 'Not looked at: light, color, sharpness, logos or people.';
 
@@ -32,7 +30,6 @@ export interface OneShapeOptions {
 export interface OneShapeWork { source: string; expectedHash: string; policy: ConsistencyPolicy; format: 'png' | 'jpeg' }
 type Row = Omit<OneShapeResult, 'image'> & { readonly id: string; readonly output: string | null };
 
-/** A photo keeps its number when others are added to the folder, so no finished picture is made again or overwritten. */
 function photoIds(journal: BatchJournal<Row>, paths: readonly string[]): Map<string, string> {
   const ids = new Map([...journal.rows()].flatMap(row => row.result ? [[row.key, row.result.id] as const] : []));
   const used = new Set(ids.values());

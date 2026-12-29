@@ -54,7 +54,6 @@ export interface PipelineProbes {
   readonly statPath: (path: string) => PathStat | null;
 }
 
-/** Other arguments stay ignored, as before `--pipelines` existed, so existing invocations keep their exit codes. */
 export function parsePreflightArgs(argv: readonly string[]): PreflightArgs {
   return { pipelines: argv.includes('--pipelines') };
 }

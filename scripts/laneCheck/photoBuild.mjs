@@ -1,5 +1,3 @@
-// Builds the code a photo check runs, from one commit or from the working tree, into three bundles: product
-// preparation, Ask's background outline, and Ask's fill shader for the browser.
 import { build } from 'esbuild';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,7 +8,6 @@ export const REPO = path.resolve(import.meta.dirname, '../..');
 export const WORK = path.join(REPO, '.tmp/laneCheck');
 export const git = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).trim();
 
-/** The source folder for a ref: the working tree for '.', otherwise an exported copy of that commit. */
 async function treeFor(ref) {
   if (ref === '.') return { root: REPO, label: `working tree on ${git('rev-parse', '--short=10', 'HEAD')}` };
   const commit = git('rev-parse', '--short=10', `${ref}^{commit}`), root = path.join(WORK, 'trees', commit);
@@ -106,7 +103,6 @@ export function draw(w: number, h: number, photo64: string, mask64: string, colo
 }`,
 };
 
-/** Product tests' look builder imports vitest, the outline imports a browser worker, and Keep hands refinement to another worker. */
 const plugin = root => ({ name: 'photo-check', setup(b) {
   b.onResolve({ filter: /^@\// }, a => b.resolve(`./src/${a.path.slice(2)}`, { resolveDir: root, kind: a.kind }));
   b.onResolve({ filter: /^vitest$/ }, () => ({ path: 'vitest', namespace: 'stub' }));
@@ -118,7 +114,6 @@ const plugin = root => ({ name: 'photo-check', setup(b) {
     export const refineFullSubjectCutout = async (width: any, height: any, rgba: any, seed: any, grid: any) => refineSubjectCutout({ width, height, rgba }, seed, grid);` }));
 } });
 
-/** Bundles both parts of a ref. `key` names what the part's code is, so two commits with the same code share results. */
 export async function buildSide(ref) {
   const { root, label } = await treeFor(ref), text = {};
   for (const [name, contents] of Object.entries(ENTRY)) {
@@ -128,7 +123,7 @@ export async function buildSide(ref) {
       define: { 'import.meta.env': '{"DEV":false,"PROD":true,"MODE":"test"}', ...(browser ? {} : { 'import.meta.url': '__photoCheckUrl' }) },
       ...(browser ? { format: 'iife', globalName: '__shader', platform: 'browser' } : { format: 'esm', platform: 'node', external: ['onnxruntime-node', 'vite'],
         banner: { js: "import{createRequire as __cr}from'node:module';const __photoCheckUrl=globalThis.__photoCheckUrl;const require=__cr(__photoCheckUrl);" } }) });
-    text[name] = made.outputFiles[0].text.replace(/"(?:\.\.\/)+node_modules\//g, '"node_modules/'); // a label only; it would give the same code two names
+    text[name] = made.outputFiles[0].text.replace(/"(?:\.\.\/)+node_modules\//g, '"node_modules/');
   }
   const key = { product: hash(text.product), ask: hash(text.ask, text.shader) }, file = {};
   fs.mkdirSync(path.join(WORK, 'bundles'), { recursive: true });

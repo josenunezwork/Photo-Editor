@@ -274,7 +274,6 @@ describe('section map source inventory', () => {
 
 describe('section map checker CLI boundary', () => {
   beforeEach(() => {
-    // Undefined arguments use the helper's environment default: model a bare launcher explicitly.
     vi.stubEnv('npm_lifecycle_event', undefined);
   });
   afterEach(() => vi.unstubAllEnvs());

@@ -1,16 +1,3 @@
-// Hand-run memory attribution for a forked Method run (in no gate), and the cost side of one shared IS-Net.
-// Usage: npx vite-node scripts/bench/modelShare/measure.ts [--jobs 1,4] [--runs 3] [--photos 8] [--width 4000 --height 3000]
-//   [--out .tmp/w-memsharespike] [--skip-run] [--keep-outputs]
-// 1. Writes seeded synthetic scenes (no photographs) as JPEGs, makes a `--shadow add` Look, and runs `method run
-//    --catalogue-release --allow-smaller --brand-marks off --jobs N` `--runs` times per job count. One `ps -A` snapshot
-//    every 250 ms gives each descendant's RSS; processes are classed by command line (parent, Method worker, SAM 3.1
-//    child, other). `footprint` (phys_footprint and its peak) is polled for each worker every 2 s beside RSS.
-// 2. A child process loads the command-line object model (IS-Net) alone and reports its resident size: RSS after one
-//    inference minus RSS before the load, after a full collection.
-// 3. The IPC cost of a shared model: one IS-Net input (1x3x1024x1024 Float32) out and its 1024x1024 Float32 output back,
-//    over a worker_threads MessagePort (copy and transfer) and over a forked child's IPC channel (advanced
-//    serialization, as Method workers use). Median ms per photo of 20 round trips.
-// Only numbers are kept: <out>/modelShare.json. Photo outputs are deleted unless --keep-outputs.
 import { execFile, execFileSync, fork, spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -33,7 +20,6 @@ export interface ModelShareArgs {
   readonly child: 'isnet' | 'ipc-echo' | null;
 }
 
-/** Throws on any path naming held-out data; every path this bench reads or writes goes through it. */
 export function refuseHeldOutPath(path: string): string {
   if (/hold-?out|held-?out/i.test(path)) throw new Error(`Refusing a held-out path: ${path}`);
   return path;
@@ -61,7 +47,6 @@ export function parseModelShareArgs(argv: readonly string[]): ModelShareArgs {
 
 export type ProcessRole = 'parent' | 'worker' | 'sam' | 'other';
 
-/** The role of one descendant of the run, by its command line. */
 export function classifyProcess(pid: number, rootPid: number, command: string): ProcessRole {
   if (pid === rootPid) return 'parent';
   if (/--method-worker\b/.test(command)) return 'worker';
@@ -72,22 +57,16 @@ export function classifyProcess(pid: number, rootPid: number, command: string): 
 export interface PsSample { readonly t: number; readonly pid: number; readonly ppid: number; readonly rssKb: number; readonly command: string }
 
 export interface Attribution {
-  /** Peak RSS of the parent process. */
   readonly parentPeakMb: number;
-  /** Peak RSS of each worker process, largest first. */
   readonly workerPeaksMb: readonly number[];
-  /** Peak RSS of each SAM child, largest first. */
   readonly samPeaksMb: readonly number[];
   readonly otherPeakMb: number;
-  /** Largest sum over one snapshot of every descendant (shared pages counted in each process). */
   readonly totalPeakMb: number;
-  /** Largest sum over one snapshot of the workers only. */
   readonly workersTotalPeakMb: number;
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Per-role peaks from a table of snapshots; samples are attributed to the root and its descendants only. */
 export function attributeSamples(samples: readonly PsSample[], rootPid: number): Attribution {
   const peak = new Map<number, { role: ProcessRole; kb: number }>();
   const byTime = new Map<number, { total: number; workers: number }>();
@@ -108,7 +87,6 @@ export function attributeSamples(samples: readonly PsSample[], rootPid: number):
   };
 }
 
-/** The descendants of `rootPid` (itself included) in one `ps -A -o pid=,ppid=,rss=,command=` listing. */
 export function descendantsOf(listing: string, rootPid: number, t: number): PsSample[] {
   const rows = listing.split('\n').map(line => line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/)).filter(m => m !== null)
     .map(m => ({ t, pid: Number(m[1]), ppid: Number(m[2]), rssKb: Number(m[3]), command: m[4]! }));
@@ -123,24 +101,20 @@ export function median(values: readonly number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** One shared IS-Net in place of one per worker saves every worker's session but one. */
 export function sharedModelSavingMb(modelResidentMb: number, jobs: number): number { return round1(Math.max(0, jobs - 1) * modelResidentMb); }
 
-/** The owner's stop rule: a saving under 10% of the worker peak or under 50 MB is not worth a build. */
 export function stopRule(savingMb: number, workerPeakMb: number): { readonly build: boolean; readonly reason: string } {
   if (savingMb < 50) return { build: false, reason: `saves ${savingMb} MB, under 50 MB` };
   if (savingMb < 0.1 * workerPeakMb) return { build: false, reason: `saves ${savingMb} MB, under 10% of the ${workerPeakMb} MB worker peak` };
   return { build: true, reason: `saves ${savingMb} MB (${Math.round(savingMb / workerPeakMb * 100)}% of the ${workerPeakMb} MB worker peak)` };
 }
 
-/** Free plus inactive memory from vm_stat, in GB (inactive pages are reclaimable without swapping). */
 export function availableGbFromVmStat(text: string): number {
   const page = Number(text.match(/page size of (\d+) bytes/)?.[1] ?? 16384);
   const count = (label: string) => Number(text.match(new RegExp(`Pages ${label}:\\s+(\\d+)`))?.[1] ?? 0);
   return round1((count('free') + count('inactive') + count('speculative')) * page / 1e9);
 }
 
-/** Seeded synthetic product scene (the native-speed bench generator): a lit disc on a graded noisy backdrop. */
 export function syntheticScene(n: number, width: number, height: number): Uint8Array {
   const data = new Uint8Array(width * height * 4);
   let s = 7 + n * 7919;
@@ -155,9 +129,6 @@ export function syntheticScene(n: number, width: number, height: number): Uint8A
   }
   return data;
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Child modes
 
 async function isnetChild(): Promise<void> {
   const gc = (globalThis as { gc?: () => void }).gc ?? (() => undefined);
@@ -196,9 +167,6 @@ function ipcEchoChild(): void {
   process.on('disconnect', () => process.exit(0));
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Parent
-
 export function parseFootprint(text: string): { footprintMb: number | null; peakMb: number | null } {
   const read = (label: string) => { const m = text.match(new RegExp(`${label}:\\s+(\\d+)`)); return m ? round1(Number(m[1]) / MB) : null; };
   return { footprintMb: read('phys_footprint'), peakMb: read('phys_footprint_peak') };
@@ -236,7 +204,6 @@ parentPort.on('message', ({ input, transfer }) => { const output = new Float32Ar
   const portCopy = await time(viaPort(false));
   const portTransfer = await time(viaPort(true));
   await worker.terminate();
-  // argv[1] is the vite-node binary: the forked child loads this TypeScript file the way Method workers load theirs.
   const viaVite = fork(process.argv[1]!, [fileURLToPath(import.meta.url), '--child', 'ipc-echo'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], cwd: repoRoot });
   await new Promise(done => setTimeout(done, 1500));
   const childIpc = await time(() => new Promise<void>(done => { viaVite.once('message', () => done()); viaVite.send({ input: input() }); }));

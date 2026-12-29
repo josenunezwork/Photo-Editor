@@ -1,17 +1,3 @@
-/**
- * Before a live development check, run:
- *   npx vite-node --script scripts/engine-eval/runInterleavedAb.ts --arm A=main --arm B=<candidate> \
- *     --passes 1 --dry-run --verify-workers --only <id> --out .tmp/ab-check \
- *     --saved A1=/path/to/archive#r1 --saved B1=/path/to/archive#r1
- * Use --removal-dev <fixture directory> for R01–R12 and --arm C=<revision> for a third arm.
- * Live replaces --dry-run, --verify-workers and --saved with --live, one --image A=<local tag|id|build>
- * per arm, and --sam-python, --sam-checkpoint and --sam-code-root. Live sends DEV drafts, sources,
- * and masks to the configured model routes. Image edits require an explicit --budget-micros cap
- * and the shared benchmark scheduler. Use --require-ties for a same-revision smoke.
- * --judge-workers 1..4 (default 3) judges pairs in parallel; --judge-during-engine also starts judging each
- * finished pass while later passes run (at most two at once, refused with an agy-cli planner).
- * See interleavedAb.md for inputs, evidence and the pre-live procedure.
- */
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -37,7 +23,6 @@ const ARM_NAMES = ['A', 'B', 'C'] as const;
 const PAIRWISE_SCORING = 'order-balanced-continuous-v1';
 const DEFAULT_JUDGE_WORKERS = 3;
 const MAX_JUDGE_WORKERS = 4;
-// While engine passes still run, judging shares the machine and the judge account with them.
 const MAX_OVERLAP_JUDGE_WORKERS = 2;
 type RubricEvidence = 'preservation-only' | 'target-and-preservation-crops';
 
@@ -117,7 +102,6 @@ export function parseAbOptions(args: readonly string[]) {
   }
   const planner = resolveAbPlanner(values['planner-provider'], values['planner-model']);
   const judgeDuringEngine = !!values['judge-during-engine'];
-  // The planner and critic share one provider; an agy-cli engine would compete with the agy-cli judge for its quota.
   if (judgeDuringEngine && planner.provider === 'agy-cli') {
     throw new Error('--judge-during-engine cannot be used when the planner or critic uses agy-cli.');
   }
@@ -657,7 +641,6 @@ export interface AbJudgeJob {
   readonly right: AbRun;
 }
 
-/** Lists pair jobs in report order: arm pair, then pass, then request. */
 export function buildAbJudgeJobs(
   names: readonly ArmName[], passList: readonly number[], passRuns: ReadonlyMap<string, ReadonlyMap<string, AbRun>>,
 ): AbJudgeJob[] {
@@ -725,7 +708,6 @@ export function createAbJudgePool(input: AbJudgeContext & { readonly limit: numb
     while (active.size) await Promise.allSettled([...active]);
   };
   return {
-    /** Queues jobs not queued before. */
     enqueue(jobs: readonly AbJudgeJob[]) {
       for (const job of jobs) {
         if (seen.has(job.id)) continue;
@@ -737,7 +719,6 @@ export function createAbJudgePool(input: AbJudgeContext & { readonly limit: numb
     throwIfFailed() {
       if (failed) throw failure;
     },
-    /** Raises the bound to `finalLimit`, waits for every queued job and returns rows keyed by job id. */
     async finish(finalLimit = limit) {
       assertJudgeWorkers(finalLimit);
       limit = finalLimit;
@@ -747,7 +728,6 @@ export function createAbJudgePool(input: AbJudgeContext & { readonly limit: numb
       input.signal.throwIfAborted();
       return results as ReadonlyMap<string, AbReportRow>;
     },
-    /** Cancels queued and running jobs and resolves once every running job has settled. */
     async abortAndSettle(reason: unknown) {
       pending.length = 0;
       stop.abort(reason);

@@ -1,17 +1,3 @@
-/**
- * Deterministic check of an image-service result on the worker, run before the result leaves it and before any paid review.
- *
- * It measures the defects image models commonly add — padding or letterbox bands, a painted transparency checkerboard,
- * transparent holes, a blank frame, changes, colour cast and lost detail outside the allowed region. It changes pixels in
- * one case only: a padded frame whose content is the whole photo drawn smaller is cropped and scaled back into place, and
- * only when the request is known not to have asked for any framing (a requested border, mat, letterbox or zoom-out looks
- * exactly like padding). Pixels outside the allowed region are restored by the caller's own mask rule. The verdict is
- * `broken` only for a painted checkerboard or an accidental blank; a clean verdict never stands in for a review of the goal.
- *
- * Measurements run on a point-sampled copy of at most about one megapixel, so a full-size draft costs a fraction of a
- * second; the crop itself, when it happens, runs at full resolution. The source's analysis is cached, since every result
- * of a task is checked against the same source.
- */
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageFlatFillIntent } from '@/lib/automation/generalImage/flatFillIntent';
 import {
@@ -24,53 +10,32 @@ import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
 type Pixels = Pick<GeneralImagePixels, 'width' | 'height' | 'rgbaBase64'>;
 
-/**
- * Whether the request asked for framing. `unknown` (an older page, or a path that does not say) is treated like
- * `intended`: a frame is reported, never cropped.
- */
 export type GeneralImageFrameIntent = 'not-intended' | 'intended' | 'unknown';
 
-/** Words that ask for a frame, border, letterbox, a squarer or wider canvas, or room around the subject. Over-matching only costs a crop. */
 const FRAMING_WORDS = /\b(?:re)?fram(?:e|ed|es|ing)\b|\bborders?\b|\bbordered\b|\bmat(?:s|te|ted)?\b|\bletter-?box(?:ed|ing)?\b|\bpillar-?box(?:ed|ing)?\b|\bbars?\b|\bpad(?:s|ded|ding)?\b|\bsquare\b|\bzoom(?:ed|ing|s)?\s+out\b|\broom\b|\bmargins?\b|\bcanvas\b|\bextend(?:s|ed|ing)?\b|\bextension\b|\bexpand(?:s|ed|ing)?\b|\bout-?paint(?:s|ed|ing)?\b|\bwiden(?:s|ed|ing)?\b|\bwider\b|\bwhitespace\b|\bwhite space\b/i;
 
-/** Conservative English check of an image prompt: true when it may have asked for framing. */
 export function generalImageFramingRequested(prompt: string): boolean {
   return FRAMING_WORDS.test(prompt);
 }
 
-/**
- * The frame intent of a prompt. The word check only reads English, so a prompt
- * written with letters outside ASCII is `unknown` (report, never crop) rather
- * than `not-intended`.
- */
 export function generalImageFrameIntentOf(prompt: string): GeneralImageFrameIntent {
   if (generalImageFramingRequested(prompt)) return 'intended';
   return /[^\p{ASCII}]/u.test(prompt) && /\p{L}/u.test(prompt.replace(/\p{ASCII}/gu, '')) ? 'unknown' : 'not-intended';
 }
 
-/** Per-channel difference above which a pixel counts as changed; JPEG-grade noise from a provider stays below it. */
 const CHANGED_DELTA = 12;
-/** Measurements run on a point-sampled copy of at most this many pixels. */
 const ANALYSIS_PIXELS = 1_048_576;
-/** A frame line must be this uniform: share of its pixels within the band tolerance. */
 const BAND_LINE_SHARE = 0.97;
 const BAND_TOLERANCE = 10;
-/** A band thinner than this is ordinary edge content, not padding. */
 const BAND_MIN_FRACTION = 0.004;
 const BAND_MAX_FRACTION = 0.45;
-/** The cropped-back frame must line up with the photo far better than the same rectangle does in place. */
 const FRAME_ALIGNMENT_GAIN = 0.6;
 const FRAME_ALIGNMENT_MIN_DROP = 3;
 const ALIGNMENT_GRID = 32;
-/**
- * A painted checkerboard is square cells alternating along both rows and columns between the grey pairs editors use to
- * show transparency (white/#CCC, #CCC/#999, #999/#666, white/#E6E6E6). A real stripe, fence or tiled floor fails one of these.
- */
 const PAINTED_PAIRS: readonly (readonly [number, number])[] = [[255, 204], [204, 153], [153, 102], [255, 230]];
 const PAIR_TOLERANCE = 8;
 const CHECKER_MIN_RUN = 3;
 const CHECKER_MAX_RUN = 64;
-/** Refusal needs a large painted area, most of what changed; a smaller one is reported as uncertain. */
 const CHECKER_BROKEN_FRACTION = 0.05;
 const CHECKER_BROKEN_CHANGED_SHARE = 0.25;
 const CHECKER_REPORTED_FRACTION = 0.01;
@@ -82,17 +47,11 @@ const BLANK_SOURCE_STDDEV = 10;
 const SOURCE_CACHE_ENTRIES = 4;
 
 export interface GeneralImageLocalCriticInput {
-  /** The pixels the edit started from, at result size. */
   readonly source: Pixels;
-  /** The provider's result before any repair. */
   readonly result: Pixels;
-  /** The region the edit may change, restored outside by `restore`; null when the whole image may change. */
   readonly mask: Pixels | null;
-  /** The caller's own outside-region rule, applied after any frame repair. */
   readonly restore?: (pixels: GeneralImagePixels) => GeneralImagePixels | null;
-  /** Defaults to `unknown`, which never crops. */
   readonly frameIntent?: GeneralImageFrameIntent;
-  /** Defaults to `unknown`, which reports a flat result for review. */
   readonly flatFillIntent?: GeneralImageFlatFillIntent;
 }
 
@@ -109,7 +68,6 @@ const round = (value: number, places = 4): number => { const scale = 10 ** place
 const percent = (value: number): string => `${(100 * value).toFixed(1)}%`;
 const factorFor = (width: number, height: number): number => Math.max(1, Math.ceil(Math.sqrt(width * height / ANALYSIS_PIXELS)));
 
-/** Every `factor`-th pixel along both axes; point sampling keeps painted cell edges and band edges sharp. */
 function sample(bytes: Uint8Array, width: number, height: number, factor: number): Sampled {
   if (factor === 1) return { bytes, width, height };
   const sampledWidth = Math.ceil(width / factor), sampledHeight = Math.ceil(height / factor), out = new Uint8Array(sampledWidth * sampledHeight * 4);
@@ -122,10 +80,6 @@ const paintedPair = (a: number, b: number): boolean => {
   return PAINTED_PAIRS.some(([pairHigh, pairLow]) => Math.abs(high - pairHigh) <= PAIR_TOLERANCE && Math.abs(low - pairLow) <= PAIR_TOLERANCE);
 };
 
-/**
- * Run lengths of painted-checker runs along one axis (0 where none): neutral runs alternating with a neighbour run of a
- * painted partner grey and matching length.
- */
 function checkerRuns(bytes: Uint8Array, width: number, height: number, alongRows: boolean): Uint8Array {
   const runs = new Uint8Array(width * height);
   const lines = alongRows ? height : width, length = alongRows ? width : height;
@@ -154,15 +108,12 @@ function checkerRuns(bytes: Uint8Array, width: number, height: number, alongRows
         if (other < 0 || other >= starts.length || levels[other]! < 0) return false;
         return paintedPair(level, levels[other]!) && Math.abs(lengths[other]! - runLength) <= Math.max(1, 0.2 * runLength);
       };
-      // One alternating neighbour is enough: cells cut short at the pattern's edge still count, and the column test, the
-      // painted greys and the square cells keep stripes and real patterns out.
       if (alternates(run - 1) || alternates(run + 1)) for (let offset = 0; offset < runLength; offset++) runs[pixelAt(line, starts[run]! + offset)] = runLength;
     }
   }
   return runs;
 }
 
-/** Pixels in a painted checkerboard: alternating along rows and along columns, with square cells. */
 export function generalImageCheckerMask(bytes: Uint8Array, width: number, height: number): Uint8Array {
   const rows = checkerRuns(bytes, width, height, true), columns = checkerRuns(bytes, width, height, false), marks = new Uint8Array(width * height);
   for (let pixel = 0; pixel < marks.length; pixel++) {
@@ -172,7 +123,6 @@ export function generalImageCheckerMask(bytes: Uint8Array, width: number, height
   return marks;
 }
 
-/** True when a row or column of the result is padding: one flat colour or transparent, and unlike the source. */
 function padLine(result: Uint8Array, source: Uint8Array, offsets: (index: number) => number, count: number): boolean {
   let r = 0, g = 0, b = 0, transparent = 0, difference = 0;
   for (let index = 0; index < count; index++) {
@@ -192,7 +142,6 @@ function padLine(result: Uint8Array, source: Uint8Array, offsets: (index: number
   return flat >= BAND_LINE_SHARE * count;
 }
 
-/** Thickness of the padding band on each side, zero where it is thinner than ordinary edge content or wider than a band. */
 export function measureGeneralImageFrameBands(result: Uint8Array, source: Uint8Array, width: number, height: number): Bands {
   const row = (y: number) => padLine(result, source, x => y * width + x, width);
   const column = (x: number) => padLine(result, source, y => y * width + x, height);
@@ -208,7 +157,6 @@ export function measureGeneralImageFrameBands(result: Uint8Array, source: Uint8A
   };
 }
 
-/** Bilinear resample of a rectangle of `bytes` to a full `width` x `height` frame. */
 function resampleRect(bytes: Uint8Array, width: number, height: number, left: number, top: number, rectWidth: number, rectHeight: number): Uint8Array {
   const out = new Uint8Array(width * height * 4);
   const scaleX = rectWidth / width, scaleY = rectHeight / height;
@@ -229,7 +177,6 @@ function resampleRect(bytes: Uint8Array, width: number, height: number, left: nu
   return out;
 }
 
-/** Mean luminance on a coarse grid over a rectangle; how well two views line up is the mean absolute difference of their grids. */
 function luminanceGrid(bytes: Uint8Array, width: number, left: number, top: number, rectWidth: number, rectHeight: number): Float64Array {
   const grid = new Float64Array(ALIGNMENT_GRID * ALIGNMENT_GRID), counts = new Float64Array(grid.length);
   for (let y = 0; y < rectHeight; y++) {
@@ -254,7 +201,6 @@ const luminanceStdDev = (bytes: Uint8Array): number => {
 interface SourceAnalysis { readonly width: number; readonly height: number; readonly sampled: Sampled; readonly grid: Float64Array; readonly deviation: number; checker: Uint8Array | null }
 /** Keyed by the source's encoded pixels themselves, so a lookup never copies them; size is checked on the entry. */
 const sourceCache = new Map<string, SourceAnalysis>();
-/** One task checks every result against the same source; the cache keeps its sampled copy, and its checker mask once needed. */
 function analyseSource(source: Pixels, factor: number): SourceAnalysis | null {
   const cached = sourceCache.get(source.rgbaBase64);
   if (cached && cached.width === source.width && cached.height === source.height) { sourceCache.delete(source.rgbaBase64); sourceCache.set(source.rgbaBase64, cached); return cached; }
@@ -270,7 +216,6 @@ const sourceChecker = (source: SourceAnalysis): Uint8Array => source.checker ??=
 
 interface OutsideMeasurement { readonly changedFraction: number; readonly cast: readonly [number, number, number]; readonly detailRatio: number | null }
 
-/** Change, mean signed colour shift and gradient energy ratio of `result` against `source` outside the allowed region. */
 function measureOutside(result: Uint8Array, source: Uint8Array, support: Uint8Array, width: number, height: number): OutsideMeasurement | null {
   let outside = 0, changed = 0, red = 0, green = 0, blue = 0, resultEnergy = 0, sourceEnergy = 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -290,7 +235,6 @@ function measureOutside(result: Uint8Array, source: Uint8Array, support: Uint8Ar
   return { changedFraction: changed / outside, cast: [red / outside, green / outside, blue / outside], detailRatio: sourceEnergy > outside ? resultEnergy / sourceEnergy : null };
 }
 
-/** Changed pixels, the changed ones that are opaque neutral grey (the only ones a painted checker can be), and lost alpha. */
 function countChanged(result: Uint8Array, source: Uint8Array): Readonly<{ changed: Uint8Array; count: number; neutral: number; alphaLost: number }> {
   const changed = new Uint8Array(result.length / 4);
   let count = 0, neutral = 0, alphaLost = 0;
@@ -304,7 +248,6 @@ function countChanged(result: Uint8Array, source: Uint8Array): Readonly<{ change
   return { changed, count, neutral, alphaLost };
 }
 
-/** Full-resolution band thickness near a sampled estimate; the estimate scaled up when the full-size edge reads differently. */
 function refineBands(estimate: Bands, factor: number, raw: Uint8Array, source: Uint8Array, width: number, height: number): Bands {
   if (factor === 1) return estimate;
   const full = measureGeneralImageFrameBands(raw, source, width, height);
@@ -312,10 +255,6 @@ function refineBands(estimate: Bands, factor: number, raw: Uint8Array, source: U
   return { top: pick(estimate.top, full.top, height), bottom: pick(estimate.bottom, full.bottom, height), left: pick(estimate.left, full.left, width), right: pick(estimate.right, full.right, width) };
 }
 
-/**
- * Checks one result and returns the (possibly repaired) pixels with the report; null when the result, source or mask cannot
- * be read at the same size, in which case the caller keeps its own path unchanged.
- */
 export function runGeneralImageLocalCritic(input: GeneralImageLocalCriticInput): GeneralImageLocalCriticOutcome | null {
   const { width, height } = input.source;
   if (input.result.width !== width || input.result.height !== height || input.mask && (input.mask.width !== width || input.mask.height !== height)) return null;
@@ -378,13 +317,11 @@ export function runGeneralImageLocalCritic(input: GeneralImageLocalCriticInput):
       defects.add('outside-change');
       if (input.restore) { repairs.push('outside-restored'); notes.push(`${percent(outside.changedFraction)} of the pixels outside the region had changed and were restored.`); }
     }
-    // Restoring the outside cannot remove a cast the model also laid over the region, so a cast stays open after the repair.
     if (cast >= CAST_DRIFT_LEVELS) { defects.add('cast-drift'); notes.push(`The model shifted colour outside the region by up to ${cast.toFixed(1)} levels; the edited region may carry the same cast.`); }
     if (outside.detailRatio !== null && outside.detailRatio < DETAIL_LOSS_RATIO) { defects.add('softness'); notes.push(`Detail outside the region fell to ${percent(outside.detailRatio)} of the photo's before it was restored; the edited region may be as soft.`); }
   }
 
   const counts = countChanged(finalSampled, source.sampled.bytes);
-  // The two-axis checker scan runs only when enough changed pixels are neutral grey to reach the reporting threshold.
   let checkered = 0;
   if (counts.neutral >= CHECKER_REPORTED_FRACTION * sampledTotal) {
     const finalChecker = generalImageCheckerMask(finalSampled, sw, sh), before = sourceChecker(source);

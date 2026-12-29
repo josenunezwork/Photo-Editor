@@ -1,4 +1,3 @@
-/** Replay the engine competition against registered, widened and exact native support. */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

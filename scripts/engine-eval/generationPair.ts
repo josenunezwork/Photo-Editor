@@ -72,14 +72,12 @@ export async function copyImageOffTrial(
     await cp(join(sourceRoot, 'runs', key), join(outRoot, 'runs', key), { recursive: true, errorOnExist: true, force: false });
   }
   if (await trialEvidenceDigest(outRoot, record) !== evidence) throw new Error('Copied image-off evidence differs from its archive.');
-  // Keep the original verdict with the exact archived source, result and optional follow-up pixels.
   await writeEvalTrialReceipt(join(outRoot, 'runs', `${key}.json`), record, protocolDigest);
 }
 
 function countLabels(values: readonly (string | null | undefined)[]) {
   const counts = new Map<string, number>();
   for (const value of values) {
-    // Structured codes only. Receipt summaries, model prose, filenames and candidate IDs stay private.
     const label = value == null ? 'unrecorded' : /^[a-z][a-z0-9:-]{0,48}$/.test(value) ? value : 'other';
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }

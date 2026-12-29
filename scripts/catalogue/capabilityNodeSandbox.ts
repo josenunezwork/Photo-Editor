@@ -61,14 +61,8 @@ export interface CapabilityNodeSandboxReceipt {
 
 export interface CapabilityNodeSandboxOptions {
   readonly freshWorkerPerRun?: boolean;
-  /** Optional explicit Node binary path (for testing Node 24.20 vs active `process.execPath`). */
   readonly nodeExecPath?: string;
-  /** Optional callback receiving plain-English host capability notices (such as Node 24 native network limits). */
   readonly onNotice?: (message: string) => void;
-  /**
-   * Optional pre-existing empty real directory (not a symlink) to pin as the child process's
-   * working directory. When supplied, the sandbox creates and deletes no temporary directories.
-   */
   readonly workDir?: string;
 }
 
@@ -91,10 +85,6 @@ export interface CapabilityNodeSession {
 const networkSupportCache = new Map<string, CapabilityNodeNetworkSupport>();
 const loggedUnsupportedNetworkNodes = new Set<string>();
 
-/**
- * Detects whether the target Node binary enforces the network permission natively under
- * `--permission` (Node 26+ supports `--allow-net` / `--no-allow-net`; Node 24.20 does not).
- */
 export function detectNodeNetworkPermissionSupport(
   nodeExecPath: string = process.execPath,
 ): CapabilityNodeNetworkSupport {
@@ -149,7 +139,7 @@ export const MAX_CAPABILITY_FRAME_PAYLOAD_BYTES =
 export const MAX_CAPABILITY_PARENT_READ_BUFFER_BYTES =
   8 + MAX_CAPABILITY_HEADER_BYTES + MAX_CAPABILITY_FRAME_PAYLOAD_BYTES;
 
-const RANDOM_ID_MAX = 281_474_976_710_655; // 2^48 - 1 (Node crypto.randomInt ceiling)
+const RANDOM_ID_MAX = 281_474_976_710_655;
 
 export function nextRandomCapabilityRunId(): number {
   return randomInt(1, RANDOM_ID_MAX);
@@ -162,13 +152,6 @@ export interface ParentStdoutFrameReader {
   isAwaitingReply(): boolean;
 }
 
-/**
- * Strict single-frame binary stdout reader for the Node capability child process.
- *
- * Caps buffered bytes to the active request's maximum frame size and treats any byte
- * outside the single expected reply frame (idle bytes, oversized buffers, malformed lengths,
- * or trailing/forged bytes after a complete frame) as fatal for that child process.
- */
 export function createParentStdoutFrameReader(handlers: {
   readonly onFrame: (headerRaw: string, payload: Buffer) => void;
   readonly onFatal: (reason: string) => void;
@@ -240,7 +223,6 @@ export function createParentStdoutFrameReader(handlers: {
       const total = 8 + hLen + pLen;
       if (outBuffered < total) return;
       if (outBuffered > total) {
-        // Any extra byte beyond the active frame (including a pre-emitted forged reply for the next run) is fatal.
         fail('capability-stray-stdout');
         return;
       }
@@ -704,10 +686,6 @@ function assertValidSetRastersInput(def: CapabilityDefinition, rasters: Capabili
 
 type PipedChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
-/**
- * How much of a child's stderr is kept to classify its failure. V8's "Last few GCs" preamble alone can reach
- * 536 bytes on Node 24 before the FATAL ERROR line that says the heap ran out, so 512 was too short.
- */
 const CHILD_STDERR_HEAD_CHARS = 4_096;
 
 interface ActiveChildState {
@@ -872,7 +850,6 @@ function createNodeCapabilitySandboxSession(
           if (state.onCrash) {
             state.onCrash(code, reason);
           } else {
-            // Stray output while idle between runs is immediately fatal for this child.
             void hardKillChild();
           }
         },
@@ -886,7 +863,6 @@ function createNodeCapabilitySandboxSession(
         stderrTail = (stderrTail + chunk.toString('utf8')).slice(0, CHILD_STDERR_HEAD_CHARS);
       }
       if (!state.reader.isAwaitingReply()) {
-        // Any stray stderr outside an active run invalidates the reused child immediately.
         void hardKillChild();
       }
     });
@@ -919,7 +895,6 @@ function createNodeCapabilitySandboxSession(
 
     activeChild = state;
 
-    // Frame #0: initialize and pre-compile the VM script once in the child process using a random frame id.
     const initId = nextRandomCapabilityRunId();
     await new Promise<void>((resolveInit, rejectInit) => {
       let settled = false;
@@ -1203,11 +1178,6 @@ export function openNodeCapabilitySandbox(
   return createNodeCapabilitySandboxSession(validated, vmScriptSource, options);
 }
 
-/**
- * Internal test-only seam that injects a prebuilt VM source into the exact production session
- * lifecycle (`spawn`, framing, kill, respawn, and reply validation). Guarded by
- * `capabilityCompiler.policy.test.ts` so no non-test module may import or reference it.
- */
 export function openNodeCapabilitySandboxWithVmSourceForTestOnly(
   def: CapabilityDefinition,
   vmScriptSource: string,

@@ -16,7 +16,6 @@ import { digestImageVariantSelectionRequest } from './imageVariantSelectionModel
 import { cropAndRestore, createGeneralImageProviderBackend, generalImagePromptCacheField, generalImagePromptCacheKey, GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED } from './provider';
 import { createRoutingPolicy } from './providerRouting';
 import { GENERAL_IMAGE_TURN_GUIDANCE_HEADER, prepareGeneralImageModelContract } from './modelContract';
-// Pixel transport tests supply a synthetic input bound; provider.spending.test.ts covers the real pricing refusal.
 vi.mock('./imagePrices', async original => ({ ...await original<typeof import('./imagePrices')>(), openAIImageInputTokenBound: () => 100 }));
 const policy = createRoutingPolicy('gpt-6-luna', 'gpt-6.1-sol');
 
@@ -28,7 +27,6 @@ const request: GeneralImageModelRequest = {
 };
 const signal = new AbortController().signal;
 
-/** Routine runs on the configured model and every other route on the newest Sol, so canned answers name whichever model was asked. */
 async function answeredByRequestedModel(response: Response, url: string | URL | Request, init?: RequestInit): Promise<Response> {
   if (!String(url).endsWith('/v1/responses') || typeof init?.body !== 'string' || !response.headers.get('Content-Type')?.includes('application/json')) return response;
   const value = JSON.parse(await response.clone().text()) as unknown;
@@ -60,14 +58,12 @@ function outbound(fetcher: ReturnType<typeof vi.fn<typeof fetch>>) {
   return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { instructions: string; store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: SchemaNode & { properties: { proposal: SchemaNode & { anyOf: SchemaNode[] } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
 }
 
-/** Everything the request metadata tells the model: the task-stable first part merged with the per-turn part after the previews. */
 function metadata(fetcher: ReturnType<typeof vi.fn<typeof fetch>>): Record<string, unknown> {
   const content = outbound(fetcher).input[0]?.content ?? [];
   const turn = content[content.map(part => part.type).lastIndexOf('input_image') + 1 || 1]?.text;
   return { ...JSON.parse(content[0]?.text ?? '{}') as Record<string, unknown>, ...JSON.parse(turn ?? '{}') as Record<string, unknown> };
 }
 
-/** Everything the request tells the model as guidance: the role-static instructions plus the per-turn guidance part, when present. */
 function told(fetcher: ReturnType<typeof vi.fn<typeof fetch>>): string {
   const body = outbound(fetcher), last = body.input[0]?.content.at(-1)?.text;
   return last?.startsWith(GENERAL_IMAGE_TURN_GUIDANCE_HEADER) ? `${body.instructions} ${last}` : body.instructions;
@@ -93,7 +89,6 @@ describe('general image provider backend', () => {
     const body = outbound(fetcher);
     expect(body.instructions).toBe(contract.instructions);
     expect(body.text.format.schema).toEqual(contract.schema);
-    // Cache-prefix order: task-stable metadata, previews, per-turn metadata, then the per-turn guidance last.
     expect(contract.turnGuidance.startsWith(GENERAL_IMAGE_TURN_GUIDANCE_HEADER)).toBe(true);
     expect(body.input[0]?.content).toEqual([
       { type: 'input_text', text: contract.metadata },
@@ -336,7 +331,6 @@ describe('general image provider backend', () => {
     expect(told(fetcher)).toContain('inspect its admitted overlay alongside the source at matching coordinates');
     expect(told(fetcher)).toContain('Avoid repeating substantially identical unchanged-source crops unless answering a new measurement question');
     const inspect = outbound(fetcher).text.format.schema.properties.proposal.anyOf.find(choice => choice.properties?.kind?.enum?.includes('inspect'));
-    // The admitted set changes per turn, so text.format names only the id grammar (cache-stable); metadata lists it and admission refuses others.
     const viewChoices = inspect?.properties?.views?.items?.anyOf as Array<{ properties?: Record<string, unknown> }> | undefined;
     expect(viewChoices).toHaveLength(2);
     for (const viewChoice of viewChoices ?? []) {
@@ -398,7 +392,6 @@ describe('general image provider backend', () => {
     await provider(fetcher).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, remainingMethodCreations: 0 }, signal);
     expect(metadata(fetcher).remainingMethodCreations).toBe(0);
     expect(JSON.stringify(outbound(fetcher).text.format.schema)).not.toContain('method-create');
-    // A one-off task with no creation left, no catalog and no method obligation gets no method-authoring text.
     expect(told(fetcher)).not.toContain('When it is zero do not create another version');
     const obligated = vi.fn<typeof fetch>(async (_url, init) => new Response(JSON.stringify({ model: JSON.parse(String(init?.body)).model, status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }) })));
     await provider(obligated).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, remainingMethodCreations: 0, requirements: [...request.requirements, { id: 'proof-1', text: 'Reuse a method.', proof: { kind: 'method-reused', visualRequirementIds: ['req-1'] } }] }, signal);
@@ -477,7 +470,6 @@ describe('general image provider backend', () => {
     expect(prompt?.properties?.foreground?.maxItems).toBe(SAM31_MAX_PROMPTS);
     expect(prompt?.properties?.background?.maxItems).toBe(SAM31_MAX_PROMPTS);
     expect(JSON.stringify(prompt)).toContain(`combined at most ${SAM31_MAX_PROMPTS}`);
-    // Two shapes, not a branch per point count: the labelled one for a segment box, the unlabelled one for refine and fallback.
     expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(2);
     expect(region?.properties?.operation?.anyOf?.[1]?.properties?.prompt?.$ref).toBe('#/$defs/geometricUnlabelledRegionPrompt');
     expect(schema.$defs?.geometricUnlabelledRegionPrompt?.properties?.label).toEqual({ type: 'null' });
@@ -645,7 +637,6 @@ describe('general image provider backend', () => {
     const serverError = vi.fn<typeof fetch>(async () => new Response('{}', { status: 503 }));
     await expect(provider(serverError).propose(request, signal)).rejects.toMatchObject({ reason: 'provider-refused' });
     expect(serverError).toHaveBeenCalledTimes(1);
-    // Too little of the call's time left for the stated wait: no resend.
     const late = vi.fn<typeof fetch>(async () => new Response('{}', { status: 429, headers: { 'retry-after': '5' } }));
     await expect(provider(late).propose(request, signal, Date.now() + 30_000)).rejects.toMatchObject({ reason: 'provider-refused' });
     expect(late).toHaveBeenCalledTimes(1);
@@ -849,14 +840,12 @@ describe('general image provider backend', () => {
     expect(edited.measurements.frameMappingVersion).toBe(2);
     expect(edited.measurements.sourceToCarrierScaleX).toBeGreaterThan(3.5);
     const out = decodeGeneralImagePixels(edited.pixels)!;
-    // Pixels outside the mask stay verbatim source; inside center moves to [150, 160, 170]; alpha preserved everywhere.
     for (let y = 0; y < h; y += 7) for (let x = 0; x < w; x += 7) {
       const o = (y * w + x) * 4;
       expect(out[o + 3]).toBe(photoBytes[o + 3]);
       if (maskBytes[o + 3] === 0) expect(Array.from(out.subarray(o, o + 4))).toEqual(Array.from(photoBytes.subarray(o, o + 4)));
     }
     const center = (175 * w + 675) * 4;
-    // Screened-Poisson seam blending attenuates the 50-level removal boundary jump by ~1 sRGB at the 55 px center.
     expect(edited.measurements.seamBlendDrivenSamples).toBeGreaterThan(0);
     for (const [channel, target] of [150, 160, 170].entries()) {
       expect(Math.abs(out[center + channel]! - target)).toBeLessThanOrEqual(2);

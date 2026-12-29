@@ -29,7 +29,6 @@ function offlineBackend(): GeneralImageWorkerBackend {
     async imageEdit() { throw new ImageServiceFailure('input', 'notSent', 'Paid image editing is disabled in dry-run.'); },
     async propose(request, signal) {
       await runWorkerRaster(signal, () => prepareGeneralImageModelContract(request));
-      // The same simulated upstream wait applies in both benchmark modes.
       await delay(300, undefined, { signal });
       const requirements = request.requirements.map(item => item.id);
       const proposal = request.layerProgram
@@ -134,6 +133,5 @@ export async function runOfflineEvalWorker(args: readonly string[]): Promise<voi
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  // Returning lets vite-node close its transform server before worker shutdown signals can arrive.
   process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
 }

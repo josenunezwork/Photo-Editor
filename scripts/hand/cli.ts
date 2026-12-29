@@ -101,7 +101,6 @@ function parseArgs(args: readonly string[]): ParsedArgs {
         if (!inlineVal.length) stop(`Missing value after ${name}=.`);
         flags.set(name, inlineVal);
       } else if (next !== undefined && IMAGE_NAME.test(next) && name === '--sheet' && positional.length > 0) {
-        // Most programs write `--sheet FILE`, with a space: a picture's name behind it can only be meant for it.
         flags.set(name, next); i += 1;
       } else {
         flags.set(name, true);
@@ -210,7 +209,6 @@ function readSidecar(photoPath: string, options: { readonly required?: boolean; 
   return state;
 }
 
-/** Returns the sidecar that proves `outPath` was written by `hand`, or null if `outPath` is missing or foreign. */
 function readOwnedOutSidecar(outPath: string): SidecarState | null {
   if (!existsSync(outPath) || !statSync(outPath).isFile()) return null;
   const sidecarPath = defaultSidecarPath(outPath);
@@ -266,7 +264,6 @@ function resolveOptionalPaths(outPath: string, flags: Map<string, string | true>
   return { sheetPath, ...(paintPath ? { paintPath } : {}) };
 }
 
-/** A stroke that gives up names what the app has for it. Here the way on is another stroke, or the app itself. */
 const sayHere = (say: string): string => APP_INSTEAD.reduce((said, instead) => said.replace(instead,
   'Here "clone" can lay clean ground from beside it over the place, or outline it wider with "area": true. Content-Aware Fill is in the app only.'), say);
 
@@ -369,7 +366,6 @@ async function saveResult(
   if (strokes[0]?.tool === 'select') {
     assertSelectOutputFormat(true, outPath);
     const chosen = { ...photo, data: new Uint8ClampedArray(photo.data.length) };
-    // Copy `photo` instead of mutating `now` (which aliases `photo` on `select`) so `--sheet` keeps `before` untouched.
     const preview = { ...photo, data: new Uint8ClampedArray(photo.data) };
     for (let i = 0; i < works.length; i += 1) {
       const patch = works[i]?.patch;
@@ -430,12 +426,10 @@ async function runLook(
     sourceFile = sidecar.source;
     draftFile = photoPath;
   } else if (find) {
-    // Numbers count in the untouched photo, so that they stay the same after a stroke.
     sourceFile = readSidecar(photoPath, { verifySize: false })?.source ?? photoPath;
   }
 
   const named = defaultLookPath(photoPath, draftFile && compare ? 'compare' : 'look', box), folder = flags.get('--out-dir');
-  // A second close-up of the same place gets a name of its own.
   let target = outPath ?? (typeof folder === 'string' ? join(folder, basename(named)) : named);
   for (let n = 2; !outPath && existsSync(target); n += 1) target = target.replace(/(?:~\d+)?\.jpg$/u, `~${n}.jpg`);
   if (target !== '-') {
@@ -492,7 +486,6 @@ async function runLook(
   log(JSON.stringify({ ...(target !== '-' ? { look: target } : {}), photo: [before.width, before.height], view: draft ? 'draft' : 'photo', seen, ...(meter ? { meter } : {}) }));
 }
 
-/** Turns every stroke that picks a numbered place into the one for that place, found again in the untouched photo. */
 async function withPicks(plan: unknown, photo: HandPhoto, log: (line: string) => void): Promise<unknown> {
   const { strokes } = (plan ?? {}) as { readonly strokes?: unknown };
   if (!Array.isArray(strokes)) return plan;
@@ -507,7 +500,6 @@ async function withPicks(plan: unknown, photo: HandPhoto, log: (line: string) =>
   return { ...plan as object, strokes: done };
 }
 
-/** Puts what lies at "like" into every stroke that has it, so that the plan and its sidecar hold plain numbers. */
 function withLikes(plan: unknown, photoNow: () => HandPhoto, log: (line: string) => void): unknown {
   const { strokes, seen } = (plan ?? {}) as { readonly strokes?: unknown; readonly seen?: unknown };
   if (!Array.isArray(strokes) || !strokes.some((one: unknown) => one && typeof one === 'object' && 'like' in one)) return plan;
@@ -569,7 +561,6 @@ async function runPlay(positional: readonly string[], flags: Map<string, string 
   const onlyNew = priorCount > 0 ? newEntries.map((_, idx) => priorCount + idx) : undefined;
   const writtenOutputs = await writeOptionalOutputs(photo, after, strokes, works, strengths, optionalPaths, log, onlyNew);
   if (Object.keys(writtenOutputs).length) writeSidecar({ ...baseOutputs, ...writtenOutputs });
-  // "ok" speaks of this plan: with nothing done the file is only a copy, and a program must not go on as if it were mended.
   const undone = works.slice(priorCount).flatMap(({ report }, i) => report.done ? [] : [priorCount + i + 1]), ok = undone.length < newEntries.length;
   log(JSON.stringify({ ok, ...(ok ? {} : { unchanged: 'No stroke of this plan changed anything: the result is a copy.' }), ...(undone.length ? { undone } : {}),
     out: outPath, sidecar: sidecarPath, strokes: entries.length, replayedFromOriginal: Boolean(chained) }));
@@ -622,7 +613,6 @@ async function runAdjust(positional: readonly string[], flags: Map<string, strin
     stop('Give --strength 0..1, --off, --on, or --redo PART.json.');
   }
   const { photo, meta } = loadHandImage(state.source);
-  // A picked place is a whole stroke: nothing of the one before goes along.
   if (parsedReplace && 'pick' in parsedReplace) parsedReplace = (await withPicks({ strokes: [parsedReplace] }, photo, log) as { readonly strokes: readonly Record<string, unknown>[] }).strokes[0];
   const adjusted = applyHandStrokeAdjustment(state.entries[index]!, {
     ...(flags.has('--off') ? { off: true } : flags.has('--on') ? { off: false } : {}),

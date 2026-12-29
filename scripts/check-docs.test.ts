@@ -112,9 +112,6 @@ describe('AGENTS.md source-directory contract', () => {
 });
 
 describe('user-guide operation counts', () => {
-  // Shaped like the real registry: one Color operation (3d-lut) is reached by
-  // its own control instead of a menu, which is what makes the guides state
-  // several different, all-correct totals.
   const categories = [
     { category: 'Tone', ops: [{ type: 'levels' }, { type: 'curves' }] },
     { category: 'Color', ops: [{ type: '3d-lut' }, { type: 'tritone' }] },
@@ -127,7 +124,6 @@ describe('user-guide operation counts', () => {
     expect(groupings.get(5)).toBe('the whole catalog');
     expect(groupings.get(4)).toBe('the menu-reachable set (catalog minus its own-control operations)');
     expect(groupings.get(3)).toBe("the Image menu's Tone/Color block");
-    // A total no grouping produces is what a stale guide states.
     expect(groupings.has(6)).toBe(false);
   });
 

@@ -7,17 +7,6 @@ import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 
 const fixtures: string[] = [];
 
-/*
- * The reviewed membership of the segmentation boundary, exactly as the
- * evaluator's own `LOCAL_SEGMENTATION_SOURCES` and the `match: 'exact'` pins in
- * `vite.config.ts` require it. The object model files join the worker-safe chunk
- * that the shared LiteRT launcher and segmentation entry both use.
- *
- * ONE LIST, SHARED BY EVERY CASE. The happy path proves the evaluator is
- * satisfied by a complete chunk, and each negative case adds its single
- * intended violation to this same list — so a fixture can never fall behind the
- * reviewed set and drown one case's real finding in "is missing" noise.
- */
 const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
   '../../src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts',

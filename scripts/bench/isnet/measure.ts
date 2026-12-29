@@ -1,10 +1,3 @@
-// Hand-run IS-Net timing (in no gate): `npx vite-node scripts/bench/isnet/measure.ts [--label NAME] [--source DIR]`.
-// Each configuration runs in its own child process (LiteRT is one runtime per process): the single-thread build
-// ("off") and the threaded build at 1, 2, 4 and 8 threads. A child opens the command-line object model, runs it on a
-// seeded synthetic 2000x2000 RGBA once to warm up and five more times, and reports the median, the output SHA-256,
-// and the resident set size before the first load and after the runs. `--source DIR` measures another checkout's
-// `scripts/marketplaceBatch` (for example main's, to record the baseline). Only numbers are written, under
-// .tmp/bench/isnet/. No photograph is read.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -16,7 +9,6 @@ const SIZE = 2000, RUNS = 5;
 
 function flag(name: string): string | undefined { const index = process.argv.indexOf(name); return index >= 0 ? process.argv[index + 1] : undefined; }
 
-/** Seeded uniform noise with a brighter centred square, so the model has a subject-like region to find. */
 export function syntheticRgba(seed: number, width = SIZE, height = SIZE): Uint8Array {
   const rgba = new Uint8Array(width * height * 4);
   let state = seed >>> 0 || 1;
@@ -50,7 +42,6 @@ async function child(config: string, source: string): Promise<void> {
     digest = createHash('sha256').update(JSON.stringify(output, (_key, value: unknown) => ArrayBuffer.isView(value) ? Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('base64') : value)).digest('hex');
   }
   times.sort((a, b) => a - b);
-  // Collect the JS garbage (model bytes, preprocessed inputs) so the number is the runtime's, not the GC's timing.
   (globalThis as { gc?: () => void }).gc?.();
   const rssAfter = process.memoryUsage().rss;
   model.close();

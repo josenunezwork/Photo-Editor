@@ -1,16 +1,3 @@
-/**
- * Compatibility bench: does each corpus file open and export correctly through the editor's real
- * project folder-import path? Starts a Vite dev server of this checkout on a free port
- * (strictPort), drives the editor modules in headless Chromium, decodes the exports again with
- * independent decoders (pngjs, jpeg-js), and scores against `tests/fixtures/compat/manifest.json`.
- *
- *   npx vite-node scripts/bench/compat/run.ts [-- --baseline] [-- --only <file>]
- *
- * Prints a per-file table, ranked failure classes and `SCORE <passed>/<total> (<pct>%)` for the
- * headline surface (Chromium folder pick, `handle`) and the no-handle surface (`snapshot`).
- * Receipt: `.tmp/bench/compat/receipt-<stamp>.json`; `--baseline` also writes
- * `docs/bench/compat/baseline.json`.
- */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
@@ -51,7 +38,6 @@ function decodeExport(format: 'png' | 'jpeg', bytes: Buffer): Pixels {
     const png = PNG.sync.read(bytes);
     return { width: png.width, height: png.height, data: new Uint8Array(png.data) };
   }
-  // The corpus has one 96-megapixel file; raise jpeg-js's default memory cap for it.
   const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 200, maxMemoryUsageInMB: 2048 });
   return { width: img.width, height: img.height, data: img.data };
 }
@@ -104,7 +90,6 @@ async function main(): Promise<void> {
   const started = Date.now();
   try {
     server = await createServer({
-      // The app's own config: its codec plugins (the JPEG export encoder, shared codec workers) are part of the real path.
       configFile: join(ROOT, 'vite.config.ts'),
       root: ROOT,
       cacheDir: join(OUT, 'vite-cache'),
@@ -126,8 +111,6 @@ async function main(): Promise<void> {
     });
     await server.listen();
     const origin = `http://127.0.0.1:${port.toString()}`;
-    // Only the Vite origin is reachable (blob:/data: never touch the network); everything else goes to a proxy that
-    // drops it, with no request interception pausing each module load over CDP (scripts/cli/loopbackEgress.ts).
     egressSink = await startEgressSink();
     browser = await chromium.launch({
       ...headlessLaunchOptions({
@@ -140,7 +123,6 @@ async function main(): Promise<void> {
     const page = await context.newPage();
     await page.addInitScript(() => { (globalThis as { __name?: unknown }).__name = (f: unknown) => f; });
     await page.goto(origin + '/compat-bench.html');
-    // The first imports may make Vite optimise dependencies and reload the page; retry until stable.
     for (let attempt = 0; ; attempt += 1) {
       try {
         await page.evaluate(harnessWarm, [...HARNESS_MODULES]);

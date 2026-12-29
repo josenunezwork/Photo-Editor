@@ -34,8 +34,6 @@ describe('documentation indexes', () => {
   });
 
   it('does not accept a bare substring as a listing', () => {
-    // `imp15-a-run-rollback.md` must not satisfy `imp15-a.md`, and a prose mention
-    // without backticks or a link is not a row.
     expect(unindexedEntries('see imp15-a.md and `imp15-a-run-rollback.md`', ['imp15-a.md'])).toEqual([
       'imp15-a.md',
     ]);

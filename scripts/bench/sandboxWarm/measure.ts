@@ -1,9 +1,3 @@
-// Hand-run measurement for trusted layer-source sandbox frames (not in any gate). Runs the real
-// executeWorkerLayerSource through GeneralImageDockerRunner on the named source photos with synthetic masks, per CPU arm:
-// a cold frame (new task, new container) then a warm frame (same task, parked container). Arms interleave per repeat.
-// Prints medians of each cell and whether every arm returned byte-identical output; writes JSON to .tmp/bench/sandboxWarm/.
-// Usage: npx vite-node scripts/bench/sandboxWarm/measure.ts -- --socket <docker.sock> --image <toolkit tag>
-//          --source <png> [--source <png> ...] [--cpus 1,4] [--runs 3]
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -50,7 +44,6 @@ function alpha(width: number, height: number, inside: (x: number, y: number) => 
 }
 
 type Case = Readonly<{ name: string; request: (taskId: string) => GeneralImageLayerSourceRequest }>;
-// Saturated red/orange pixels (promotional text) grown by 2 px; a centred box when a photo has none.
 function markMask(image: Rgba, x0: number, y0: number, width: number, height: number): (x: number, y: number) => boolean {
   const red = (x: number, y: number) => {
     const at = ((y0 + y) * image.width + x0 + x) * 4;

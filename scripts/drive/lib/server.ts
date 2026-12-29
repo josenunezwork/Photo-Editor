@@ -6,7 +6,6 @@ import { createServer } from 'node:net';
 const START_TIMEOUT_MS = 120_000;
 const STOP_GRACE_MS = 5_000;
 
-/** A port the OS says is free on 127.0.0.1 right now. The server still passes --strictPort. */
 export function freeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
@@ -20,7 +19,6 @@ export function freeLoopbackPort(): Promise<number> {
   });
 }
 
-/** The command line for the dev server. `npx vite` so a machine's own vite shim (if any) applies. */
 export function devServerCommand(port: number): { command: string; args: string[] } {
   return { command: 'npx', args: ['vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--clearScreen', 'false'] };
 }
@@ -35,7 +33,6 @@ function alive(child: ChildProcess): boolean {
   return child.exitCode === null && child.signalCode === null;
 }
 
-/** Signals the child's whole process group (it was spawned detached, so the group is its own). */
 function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) return;
   try {

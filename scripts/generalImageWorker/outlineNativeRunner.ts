@@ -2,16 +2,10 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import { access, stat } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 
-/**
- * BiRefNet V2 lite in a local child: a second opinion on a product outline (scripts/catalogue/secondOutline.ts). Opt-in
- * with `outline-python` and `outline-weights`; docs/OUTLINE_LOCAL_SETUP.md. The model file is never downloaded or shipped.
- */
 export const OUTLINE_NATIVE_VERSION = 'outline-native-v1';
 export const OUTLINE_NATIVE_MODEL_ID = 'birefnet-v2-lite';
 export const OUTLINE_NATIVE_WEIGHTS_BYTES = 72_118_460;
-/** The child refuses any other file before loading it. */
 export const OUTLINE_NATIVE_WEIGHTS_SHA256 = 'e43369393a48ff4fd4d3ece9bc5fb42fab89a94777a2115787edae3b87891a31';
-/** The model sees every photo at this size, squeezed to a square, as it was trained. */
 export const OUTLINE_NATIVE_SIZE = 1024;
 const SCRIPT = resolve(import.meta.dirname, 'outlineNative.py');
 const STARTUP_TIMEOUT_MS = 120_000;
@@ -20,7 +14,6 @@ const MAX_LINE_BYTES = 8 * 1024 * 1024;
 
 export interface OutlineNativeConfiguration { readonly python: string; readonly weights: string }
 
-/** Null when neither setting is there. Throws the one thing to fix when they cannot be right. */
 export function outlineNativeConfiguration(python: string | undefined, weights: string | undefined): OutlineNativeConfiguration | null {
   if (python === undefined && weights === undefined) return null;
   if (python === undefined || weights === undefined) throw new Error('outline-python and outline-weights must be set together');
@@ -32,15 +25,12 @@ export function outlineNativeConfiguration(python: string | undefined, weights: 
 
 export interface NativeOutline { readonly alpha: Uint8Array; readonly elapsedMs: number; readonly peakRssBytes: number }
 export interface NativeOutlineChild {
-  /** `onnxruntime <version>`: the same photo may get slightly different edges from another one. */
   readonly runtime: string;
-  /** One photo at a time. Any failure ends the child; open another to go on. */
   outline(rgb: Uint8Array): Promise<NativeOutline>;
   close(): Promise<void>;
 }
 export type OutlineNativeSpawn = (command: string, args: readonly string[]) => ChildProcessWithoutNullStreams;
 
-/** Starts the child and returns once the model is loaded. */
 export async function openNativeOutline(configuration: OutlineNativeConfiguration, ports: { readonly spawn?: OutlineNativeSpawn } = {}): Promise<NativeOutlineChild> {
   await access(configuration.python).catch(() => { throw new Error('outline-python was not found'); });
   const file = await stat(configuration.weights).catch(() => null);
@@ -111,10 +101,6 @@ export async function openNativeOutline(configuration: OutlineNativeConfiguratio
   }
 }
 
-/**
- * Resizes interleaved 8-bit channels with a tent filter that widens when shrinking, so nothing aliases: the resize the
- * model's outlines were graded with (Pillow's BILINEAR), horizontally first, rounded to 8 bits between the two passes.
- */
 export function resizeTent(source: Uint8Array, width: number, height: number, channels: number, toWidth: number, toHeight: number): Uint8Array {
   const weights = (from: number, to: number) => Array.from({ length: to }, (_, i) => {
     const scale = from / to, reach = Math.max(scale, 1), centre = (i + 0.5) * scale;
@@ -143,7 +129,6 @@ export function resizeTent(source: Uint8Array, width: number, height: number, ch
   return out;
 }
 
-/** The whole photo as the model wants it: transparency over white, squeezed to the model's square. */
 export function outlineModelInput(photo: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }): Uint8Array {
   const rgb = new Uint8Array(photo.width * photo.height * 3);
   for (let i = 0, from = 0; i < rgb.length; i += 3, from += 4) {

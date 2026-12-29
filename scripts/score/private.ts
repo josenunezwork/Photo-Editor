@@ -118,7 +118,6 @@ async function ensurePrivatePage(page: Page): Promise<{ count: number }> {
   return tracker;
 }
 
-/** Runs inside the page: opens the synthesized scene, runs Hide Private Details, judges it at native resolution. */
 async function executeAndJudgeCase(
   page: Page,
   one: PrivateCase,
@@ -134,7 +133,6 @@ async function executeAndJudgeCase(
   readonly judgment: CaseJudgment;
   readonly pictureBase64: string | null;
 }> {
-  // 1. Build scene and open in editor, waiting for any progressive 24 MP full-res upload to settle.
   const dims = await page.evaluate(async (payload) => {
     const api = (window as PrivateWindow).privateScore!;
     const scene = await api.buildPrivateScene(payload);
@@ -151,7 +149,6 @@ async function executeAndJudgeCase(
 
   await idle(page, 120);
 
-  // 2. Run the real Hide Private Details command (safe default: blocks, clearBelow=true, unsure=false).
   const started = Date.now();
   const cmd = await page.evaluate(async () => {
     const res = await window.gimpshopAutomation!.runEditorCommand({
@@ -163,7 +160,6 @@ async function executeAndJudgeCase(
   const seconds = (Date.now() - started) / 1000;
   await idle(page, 100);
 
-  // 3. Judge at native resolution inside the browser page and optionally render a diagnostic before/after JPEG.
   const judged = await page.evaluate(async ({ receipt, makePicture }) => {
     const api = (window as PrivateWindow).privateScore!;
     const scene = api.activeScene!;
@@ -205,7 +201,6 @@ async function executeAndJudgeCase(
       ctx.fillStyle = '#18181b';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Left: before with ground-truth boxes in green.
       const beforeImg = new ImageData(new Uint8ClampedArray(scene.thumbRgba), tw, th);
       const bCan = new OffscreenCanvas(tw, th);
       bCan.getContext('2d')!.putImageData(beforeImg, 0, 0);
@@ -218,7 +213,6 @@ async function executeAndJudgeCase(
         ctx.strokeRect(t.bbox.x * sx, t.bbox.y * sy, Math.max(4, t.bbox.w * sx), Math.max(4, t.bbox.h * sy));
       }
 
-      // Right: actual editor output + dashed cyan for unsure, solid coral for hidden.
       if (afterSample) {
         const raw = Uint8Array.from(atob(afterSample.rgba), (c) => c.charCodeAt(0));
         const aCan = new OffscreenCanvas(afterSample.width, afterSample.height);
@@ -272,7 +266,6 @@ async function openHidePrivateDialog(page: Page) {
   return dialog;
 }
 
-/** Verifies the Hide Private Details window opens in its safe state, sends nothing, keeps nothing, and restores on 1 Undo. */
 async function verifyDialogSafety(page: Page, one: PrivateCase, bgBase64: string, portraitsBase64: Record<string, string>): Promise<void> {
   const tracker = await ensurePrivatePage(page);
   const extBefore = tracker.count;
@@ -288,7 +281,6 @@ async function verifyDialogSafety(page: Page, one: PrivateCase, bgBase64: string
 
   const beforeRgba = await page.evaluate(() => window.__gimpshopDriver!.photoPixels!(512)!.rgba);
 
-  // 1. Open dialog via menu and check safe defaults: Keep Underneath OFF, Blocks selected.
   const dialog = await openHidePrivateDialog(page);
   const keepBelowChecked = await dialog.locator('[data-hide-private-keep-below=""] input[type="checkbox"], input[data-hide-private-keep-below=""]').first().isChecked().catch(async () => (
     dialog.getByRole('switch', { name: /Keep the Photo Underneath/iu }).isChecked()
@@ -302,7 +294,6 @@ async function verifyDialogSafety(page: Page, one: PrivateCase, bgBase64: string
     throw new Error(`SAFE STATE VIOLATION: expected Blocks style selected by default (data-state=${String(blocksState)}, aria-checked=${String(blocksChecked)})`);
   }
 
-  // 2. Find inside dialog and verify safety warning.
   await dialog.locator('[data-hide-private-find=""]').click();
   await dialog.locator('[data-hide-private-find-summary=""]').waitFor({ timeout: 45_000 });
   const summaryText = await dialog.locator('[data-hide-private-find-summary=""]').innerText();
@@ -310,7 +301,6 @@ async function verifyDialogSafety(page: Page, one: PrivateCase, bgBase64: string
     throw new Error(`Expected safety warning in find summary, got: ${summaryText}`);
   }
 
-  // 3. Cancel: 0 Undo steps and 0 retained text in storage.
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await dialog.waitFor({ state: 'hidden', timeout: 10_000 });
   const retained = await page.evaluate((secrets) => {
@@ -331,7 +321,6 @@ async function verifyDialogSafety(page: Page, one: PrivateCase, bgBase64: string
   if (retained.leaked.length > 0) throw new Error(`PRIVACY VIOLATION: retained text in storage: ${retained.leaked.join(', ')}`);
   if (retained.undoLen !== 0) throw new Error(`SAFE STATE VIOLATION: Cancel left ${retained.undoLen} undo step(s)`);
 
-  // 4. Re-open, Find -> Hide All -> Keep: verify 1 Undo step, hidden layer committed, underlying pixels erased, then 1 Undo restores cleanly.
   const dialog2 = await openHidePrivateDialog(page);
   await dialog2.locator('[data-hide-private-find=""]').click();
   await dialog2.locator('[data-hide-private-hide-all=""]').waitFor({ timeout: 45_000 });
@@ -404,7 +393,6 @@ async function verifyDialogSafety(page: Page, one: PrivateCase, bgBase64: string
   console.error('Dialog safety verified: Keep-Below=OFF, Blocks=default, warning shown, 0 retained secrets, 0 external requests, 0 undo on Cancel, Keep=1 Undo with erased base, Undo restores pixels identically.');
 }
 
-/** Generates a 20-step bad-to-good contact sheet on a work-half case so the bar can be verified by eye before measuring. */
 async function runCalibration(page: Page, folder: string, sample: PrivateCase): Promise<void> {
   assertSafePath(folder);
   mkdirSync(folder, { recursive: true });

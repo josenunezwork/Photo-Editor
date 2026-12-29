@@ -1,4 +1,3 @@
-/** Offline oracle and adversarial controls measuring { reached, triggered, adversarialRejected } across the core-flow guards and detectors. */
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { readComparativeSteeringV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
@@ -168,7 +167,6 @@ function measureOverlayAndNeutralGrounding(): {
 } {
   const width = 64, height = 48;
   const img = makeRaster(width, height, () => [155, 155, 155, 255]);
-  // Two red stroke segments separated by a 2 px red-tinted gap at x=24..25, plus a dark hardware bridge at y=28 that must be rejected.
   paintRect(img, 16, 16, 8, 4, [220, 32, 32]);
   paintRect(img, 24, 16, 2, 4, [198, 62, 62]);
   paintRect(img, 26, 16, 8, 4, [220, 32, 32]);
@@ -184,7 +182,6 @@ function measureOverlayAndNeutralGrounding(): {
   }
   const completed = completeOverlayStrokes(img.data, seed, width, height, { colour: 'red' });
 
-  // Neutral semi-transparent grey caption strokes inside permitted box vs unpermitted neighbour stroke.
   const neutralImg = makeRaster(96, 64, (x, y) => {
     const v = 152 + (((x * 3 + y * 5) % 3) - 1);
     return [v, v, v, 255];
@@ -329,12 +326,10 @@ async function measureMarkReplaceAndCatalogue(): Promise<{
     blockedEmpty = error instanceof SourceUnavailableError;
   }
 
-  // Marketplace DCT 8x8 block product spill check.
   const ink = makeRaster(8, 8, () => [200, 20, 20, 255]);
   const safePlacement = markInkOverlapsProduct(ink, { x: 8, y: 8, width: 8, height: 8 }, { width: 128, height: 128 }, x => x >= 40, 2, JPEG_MARK_DCT_BLOCK_PX);
   const spillPlacement = markInkOverlapsProduct(ink, { x: 33, y: 8, width: 8, height: 8 }, { width: 128, height: 128 }, x => x >= 40, 2, JPEG_MARK_DCT_BLOCK_PX);
 
-  // Catalogue ink ghost + shadow cloud suppression with protected neighbour rejection.
   const catSrc = makeRaster(64, 64, () => [160, 160, 160, 255]);
   paintRect(catSrc, 20, 20, 16, 10, [220, 28, 28]);
   paintRect(catSrc, 44, 20, 6, 10, [220, 28, 28]);
@@ -357,7 +352,6 @@ async function measureMarkReplaceAndCatalogue(): Promise<{
   const ghostRes = suppressCatalogueInkGhosts(catSrc, catDraft, catPerm, { rgb: [220, 28, 28], opacity: 0.75 }, catProt, { cover: shadowCover });
   const protPreserved = ghostRes.raster.data[(24 * 64 + 46) * 4] === 220;
 
-  // Shop-ready 7-gate interior approval rubric.
   const cleanScope = catalogueWriteScope({ source: catSrc, draft: catSrc, permission: catPerm });
   const baseEvidence = {
     ringSamples: 64, cleanRingP99: 4, inkExcess: 2, glyphClusters: 0, interiorSamples: 120,
@@ -404,7 +398,6 @@ function measureBlendAndQuality(): {
   const falseFieldSpec = parseBlendSpec({ matteDecontaminate: false });
   const unknownSpec = parseBlendSpec({ unknownField: true });
 
-  // Screened Poisson seam integration with dark interior obstacle edge-stopping.
   const pSrc = makeRaster(64, 64, () => [140, 140, 140, 255]);
   const pDraft = makeRaster(64, 64, (x, y) => {
     if (x >= 28 && x < 34 && y >= 28 && y < 34) return [24, 24, 24, 255];
@@ -420,7 +413,6 @@ function measureBlendAndQuality(): {
   );
   const outsideUntouched = poissonRes.raster.data[0] === 140 && blendedLayer.data[0] === 140;
 
-  // Matte rim colour-line decontamination with permission guard.
   const rimCropData = new Uint8Array(40 * 40 * 4);
   const subAlpha = new Uint8Array(40 * 40);
   const rimPerm = new Uint8Array(40 * 40).fill(255);
@@ -441,7 +433,6 @@ function measureBlendAndQuality(): {
     { permission: rimPerm },
   );
 
-  // Exterior ring grain synthesis + generative detail restoration on removal patch.
   const gSrc = makeRaster(80, 80, (x, y) => {
     const g = (((x * 17 + y * 31) ^ (x * 13)) % 19) - 9;
     const v = Math.max(20, Math.min(235, 132 + g));
@@ -460,7 +451,6 @@ function measureBlendAndQuality(): {
     excludedAt: (x, y) => (x >= 24 && x < 56 && y >= 24 && y < 56) || (x < 10 && y < 10),
     weightAt: (x, y) => (x >= 24 && x < 56 && y >= 24 && y < 56 ? 1 : 0),
   });
-  // High-contrast mismatch window at top-left so collectRingWindows also records rejectedWindows > 0.
   const gSrcMismatch = { width: 80, height: 80, data: gSrc.data.slice() };
   paintRect(gSrcMismatch, 12, 24, 10, 32, [25, 25, 25]);
   const gOut2 = gSrcMismatch.data.slice();
@@ -478,7 +468,6 @@ function measureBlendAndQuality(): {
   const smoothCand = makeRaster(80, 80, (x, y) => (x >= 24 && x < 56 && y >= 24 && y < 56 ? [132, 132, 132, 255] : [gSrc.data[(y * 80 + x) * 4]!, gSrc.data[(y * 80 + x) * 4 + 1]!, gSrc.data[(y * 80 + x) * 4 + 2]!, 255]));
   const genRestored = restoreGenerativeDetail(gSrc.data, smoothCand.data, genMask, 80, 80, 'local', { intent: 'removal' });
 
-  // Composite quality inspection: clean shadow vs hard pure-black sharp cutout shadow.
   const cqSrc = makeRaster(96, 96, () => [232, 232, 232, 255]);
   const cqClean = { width: 96, height: 96, data: cqSrc.data.slice() };
   paintRect(cqClean, 32, 24, 32, 40, [90, 110, 140]);
@@ -549,7 +538,6 @@ async function measureCompetitionAndBrackets(): Promise<{
     }
     return { ...crop, data };
   };
-  // Order-flipping judge always picks slot 'B'; competition must reject the flip and retain physical leader.
   const flipComp = await runLayerCompetition({
     layer, intent: 'Remove the mark.', baseRaster, matte, proposals, sharePreviews: true,
     runSource: (source, crop) => runCrop(crop, 'op' in source),
@@ -617,7 +605,6 @@ function measureDamageAndSurgical(): Readonly<Record<
   const byKind = {} as Record<DamageKind, GuardCounterTriple>;
   for (const kind of DAMAGE_KINDS) {
     const pos = makeDamageFixture(kind);
-    // Plant an unauthorized out-of-scope write at pixel 0 to verify adversarial scope rejection on every detector.
     paintRect(pos.draft, 0, 0, 1, 1, [222, 34, 24]);
     pos.authorizedWriteMask[0] = 0;
     const posReport = detectDamage(pos);
@@ -632,7 +619,6 @@ function measureDamageAndSurgical(): Readonly<Record<
     };
   }
 
-  // Surgical repair: positive deterministic repair + worsening rollback + paid repair out-of-scope rejection.
   const repairable = makeDamageFixture('smooth-seam-step');
   const repaired = repairSurgicalDamage(repairable);
   const worsening = repairSurgicalDamage(makeDamageFixture('smooth-seam-step'), {
@@ -711,11 +697,6 @@ export interface AskMarkReplaceReachabilityResult {
   readonly substrateSource: string | null;
 }
 
-/**
- * Reachability control that routes through the exported Ask worker-sources builder
- * (`createGeneralImageProgramWorkerSources` -> `buildAskMarkReplaceContext` -> `runSourceWithContext`)
- * so detaching the `markReplace` spread immediately reports `reached = 0`.
- */
 export async function measureAskMarkReplaceReachability(): Promise<AskMarkReplaceReachabilityResult> {
   const width = 64;
   const height = 64;

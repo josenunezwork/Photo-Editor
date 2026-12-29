@@ -11,38 +11,25 @@ import { canonical, hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { atomic, directory, message } from './storage';
 
-/**
- * A second try at photos whose own outline failed and that have no picture: another on-device model draws the outline, and
- * Method runs again with it into a folder of its own. Nothing Method made is touched, and a photo whose second try does not
- * pass Method's checks keeps what it had.
- *
- * What comes out is only ever a draft of a held photo. The checks measure an outline, not whether the whole product is in
- * it: on 72 photos from other shops they passed a cut-out with holes in the product. Do not release or count one as finished.
- */
 export const SECOND_OUTLINE_FOLDER = 'second-outline';
 export const SECOND_OUTLINE_NOTE = 'The usual outline failed here, so a second on-device model cut out what it took for the product. That can be a person or a prop, or miss part of the product. Nothing has checked it, so compare it with the original.';
-/** Method's only reason to hold a photo that passed its checks with a second outline: read alone, that run releases nothing either. */
 export const SECOND_OUTLINE_HOLD = `second-outline: ${SECOND_OUTLINE_NOTE}`;
 
 type Photo = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
 interface OutlineMaker {
   readonly runtime: string;
-  /** The outline at the photo's own size, or why there is none. A throw means the model itself failed. */
   outline(photo: Photo): Promise<{ readonly alpha: Uint8Array; readonly peakRssBytes?: number } | { readonly refused: string }>;
   close(): Promise<void>;
 }
 export interface SecondOutlineModel {
   readonly name: string;
-  /** Changes with anything that can change an outline: saved outlines and a finished release count only for the same one. */
   readonly identity: string;
   asks(row: MethodRunRow): boolean;
-  /** Throws, in words for the person, when the model cannot run. */
   open(): Promise<OutlineMaker>;
 }
 
 const OUTLINE_FAILURES: ReadonlySet<string> = new Set(['not-separated', 'no-subject', 'low-contrast', 'model-unsure', 'edge-disagreement',
   'implausible-subject-size', 'contradicts-classical-mask', 'split-subject', 'subject-prompt-not-found', 'person-or-animal']);
-/** Text and logos in the way, and a photo that carries its own outline: another outline answers neither. */
 const OTHER_ROUTES: ReadonlySet<string> = new Set(['mark-evidence', 'source-alpha']);
 
 const bySource = (a: { readonly source: string }, b: { readonly source: string }) => a.source < b.source ? -1 : a.source > b.source ? 1 : 0;
@@ -52,11 +39,9 @@ function routeOf(row: MethodRunRow): string | null {
   return isRecord(admission) && typeof admission.route === 'string' ? admission.route : null;
 }
 
-/** Method could not outline the product, has no picture, and has no other reason to hold the photo. */
 export function outlineFailed(row: MethodRunRow): boolean {
   const route = routeOf(row), failures = failuresOf(row);
   if (row.status !== 'needs-check' || row.outputs.length || row.sourceSha256 === null || !failures.length || route === null || OTHER_ROUTES.has(route)) return false;
-  // On a plain backdrop the outline itself was found and only its pieces are in question.
   return failures.every(token => OUTLINE_FAILURES.has(token) || token.startsWith('mask covers') || (token === 'more-than-one-product' && route !== 'plain-background'));
 }
 
@@ -76,27 +61,22 @@ function nativeModel(settings: Awaited<ReturnType<typeof readEngineSettings>>): 
   }];
 }
 
-/** The models this machine has for a second try, best first; none unless a person set one up. */
 export async function secondOutlineModels(env: NodeJS.ProcessEnv = process.env): Promise<readonly SecondOutlineModel[]> {
-  // Method reads the same file and says what is wrong with it.
   const settings = await readEngineSettings(engineSettingsPath(env)).catch(() => null);
   return settings ? nativeModel(settings) : [];
 }
 
 export interface SecondOutlinePhoto {
   readonly source: string; readonly model: string;
-  /** `not-used`: Method's checks refused the picture. `no-outline`: the model gave none. `failed`: it could not answer, so another run tries again. `kept`: a person accepted its picture in an earlier run. */
   readonly status: 'kept' | 'shown' | 'not-used' | 'no-outline' | 'failed'; readonly reason?: string;
 }
 export interface SecondOutlineSummary {
   readonly asked: number; readonly shown: number; readonly kept?: number;
-  /** `failed` counts the photos the model could not answer, also when another model did. */
   readonly models: readonly { readonly name: string; readonly identity: string; readonly asked: number; readonly shown: number; readonly failed?: number; readonly runtime?: string; readonly unavailable?: string }[];
   readonly photos: readonly SecondOutlinePhoto[];
 }
 export interface SecondOutlineOutcome {
   readonly summary: SecondOutlineSummary;
-  /** Method's row for each photo with a picture to show, and the folder, relative to `out`, that holds it. */
   readonly shown: ReadonlyMap<string, { readonly row: MethodRunRow; readonly folder: string; readonly model: string }>;
 }
 
@@ -105,12 +85,10 @@ interface Receipt {
   readonly outlineSha256?: string; readonly refused?: string; readonly milliseconds: number; readonly peakRssBytes?: number;
 }
 
-/** An opaque grey PNG, which `--mattes` reads as the outline. Hardly compressed: a 24 MP one takes seconds otherwise. */
 const outlinePng = (alpha: Uint8Array, width: number, height: number): Buffer =>
   PNG.sync.write(Object.assign(new PNG({ width: 1, height: 1 }), { width, height, data: Buffer.from(alpha.buffer, alpha.byteOffset, alpha.byteLength) }),
     { colorType: 0, inputColorType: 0, inputHasAlpha: false, bitDepth: 8, deflateLevel: 1, filterType: 0 });
 
-/** Outlines the photos, reusing saved answers. After two failures in a row the model is taken to be broken. */
 async function outlinePhotos(model: SecondOutlineModel, input: string, folder: string, rows: readonly MethodRunRow[], log: (line: string) => void) {
   const mattes = join(folder, 'outlines'), receipts = join(folder, 'receipts');
   for (const path of [folder, mattes, receipts]) await directory(path);
@@ -159,10 +137,6 @@ async function outlinePhotos(model: SecondOutlineModel, input: string, folder: s
 /** Finished, passed every check, and held only because its run makes nothing but drafts (`draftsOnly`). */
 export const isDraftHeldFor = (row: MethodRunRow, hold: string) => row.failures.length === 1 && row.failures[0] === hold && row.outputs.length > 0;
 
-/**
- * The pictures of earlier second tries (or, with another `top` and `hold`, first outlines) that a person accepted, found by their bytes: they stay when the models of this
- * machine change or are gone. A photo is known by its bytes, since its name may have changed since.
- */
 export async function acceptedSecondOutlines<Held extends { readonly source: string; readonly sourceSha256: string | null }>(
   out: string, held: readonly Held[], accepted: (photo: Held, outputs: MethodRunRow['outputs']) => boolean, top = SECOND_OUTLINE_FOLDER, hold = SECOND_OUTLINE_HOLD): Promise<SecondOutlineOutcome['shown']> {
   const kept = new Map<string, { row: MethodRunRow; folder: string; model: string }>();
@@ -180,7 +154,6 @@ export async function acceptedSecondOutlines<Held extends { readonly source: str
   return kept;
 }
 
-/** Adds the accepted pictures of earlier runs to what this run made, which never asked about those photos. */
 export function withAcceptedOutlines(outcome: SecondOutlineOutcome | null, kept: SecondOutlineOutcome['shown']): SecondOutlineOutcome | null {
   if (!kept.size) return outcome;
   const { shown, summary } = outcome ?? { shown: new Map(), summary: { asked: 0, shown: 0, models: [], photos: [] } };
@@ -188,13 +161,8 @@ export function withAcceptedOutlines(outcome: SecondOutlineOutcome | null, kept:
   return { shown: new Map([...shown, ...kept]), summary: { ...summary, kept: kept.size, photos: photos.sort(bySource) } };
 }
 
-/**
- * Tries each model in turn on the photos that still have no picture. Null when there is nothing to try. Never throws: a
- * second try that goes wrong is told in the summary, and every photo keeps what it had.
- */
 export async function runSecondOutline(options: {
   readonly input: string; readonly out: string; readonly rows: readonly MethodRunRow[]; readonly models: readonly SecondOutlineModel[];
-  /** Everything else that decides a picture (the Look, the whole folder, the options): another one never continues this run's folder. */
   readonly binding: unknown;
   readonly method: (part: { readonly out: string; readonly sources: string[]; readonly mattes: string; readonly draftsOnly: string }) => Promise<readonly MethodRunRow[]>;
   readonly log?: (line: string) => void;
@@ -245,7 +213,6 @@ interface SecondOutlineTotals {
   readonly models: readonly { readonly name: string; readonly unavailable?: string }[];
 }
 
-/** Over the folders of a recursive release: the counts, and each model that could not finish once per reason. */
 export function secondOutlineTotals(summaries: readonly SecondOutlineSummary[]): SecondOutlineTotals | undefined {
   if (!summaries.length) return undefined;
   const sum = (pick: (summary: SecondOutlineSummary) => number) => summaries.reduce((total, summary) => total + pick(summary), 0);
@@ -254,6 +221,5 @@ export function secondOutlineTotals(summaries: readonly SecondOutlineSummary[]):
   return { asked: sum(summary => summary.asked), shown: sum(summary => summary.shown), ...(kept ? { kept } : {}), models: [...models.values()] };
 }
 
-/** For a report: null and "nothing set up" read the same. */
 export const secondOutlineLine = ({ asked, shown, kept, models }: SecondOutlineTotals): string =>
   `second outline: ${asked} photo(s) tried, ${shown} with a picture to look at` + (kept ? `, ${kept} you accepted earlier kept` : '') + models.filter(model => model.unavailable).map(model => `; ${model.name} could not finish (${model.unavailable})`).join('');

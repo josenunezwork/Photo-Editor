@@ -94,7 +94,6 @@ function makeSharpEdges(size: number): RgbaImage {
       let r = diag ? 236 : 36;
       let g = diag ? 238 : 42;
       let b = diag ? 242 : 52;
-      // High-contrast crisp bars and a rotated square
       const cx = x - size * 0.5;
       const cy = y - size * 0.5;
       const diamond = Math.abs(cx) + Math.abs(cy) < size * 0.24;
@@ -104,7 +103,6 @@ function makeSharpEdges(size: number): RgbaImage {
       if (Math.abs(Math.abs(cx) + Math.abs(cy) - size * 0.24) < 2) {
         r = 20; g = 24; b = 28;
       }
-      // Thin vertical & horizontal calibration lines
       if ((x > size * 0.12 && x < size * 0.36 && y % 16 < 3) || (y > size * 0.64 && y < size * 0.88 && x % 16 < 3)) {
         r = 18; g = 28; b = 44;
       }
@@ -117,7 +115,6 @@ function makeSharpEdges(size: number): RgbaImage {
 function makeTextStrokes(size: number): RgbaImage {
   const data = new Uint8Array(size * size * 4);
   fillRect(data, size, size, 0, 0, size, size, 245, 244, 240);
-  // Crisp synthetic glyph-like strokes (H, E, L, O, N, A) at two scales
   const drawGlyphRow = (top: number, cell: number, stroke: number, color: [number, number, number]) => {
     const gap = Math.max(4, Math.round(cell * 0.28));
     const count = Math.floor((size - gap * 2) / (cell + gap));
@@ -127,28 +124,23 @@ function makeTextStrokes(size: number): RgbaImage {
       const kind = i % 5;
       const [r, g, b] = color;
       if (kind === 0) {
-        // H
         fillRect(data, size, size, gx, top, stroke, cell, r, g, b);
         fillRect(data, size, size, gx + cell - stroke, top, stroke, cell, r, g, b);
         fillRect(data, size, size, gx, top + cell * 0.45, cell, stroke, r, g, b);
       } else if (kind === 1) {
-        // E
         fillRect(data, size, size, gx, top, stroke, cell, r, g, b);
         fillRect(data, size, size, gx, top, cell, stroke, r, g, b);
         fillRect(data, size, size, gx, top + cell * 0.45, cell * 0.8, stroke, r, g, b);
         fillRect(data, size, size, gx, top + cell - stroke, cell, stroke, r, g, b);
       } else if (kind === 2) {
-        // O
         fillRect(data, size, size, gx, top, cell, stroke, r, g, b);
         fillRect(data, size, size, gx, top + cell - stroke, cell, stroke, r, g, b);
         fillRect(data, size, size, gx, top, stroke, cell, r, g, b);
         fillRect(data, size, size, gx + cell - stroke, top, stroke, cell, r, g, b);
       } else if (kind === 3) {
-        // L
         fillRect(data, size, size, gx, top, stroke, cell, r, g, b);
         fillRect(data, size, size, gx, top + cell - stroke, cell, stroke, r, g, b);
       } else {
-        // Z (with crisp diagonal)
         fillRect(data, size, size, gx, top, cell, stroke, r, g, b);
         fillRect(data, size, size, gx, top + cell - stroke, cell, stroke, r, g, b);
         for (let t = 0; t < cell; t += 1) {
@@ -198,33 +190,27 @@ function makeSmoothGradient(size: number): RgbaImage {
 
 function makePrintedLogoBackdrop(size: number): { readonly hr: RgbaImage; readonly logoRect: PixelRect } {
   const data = new Uint8Array(size * size * 4);
-  // Flat neutral studio backdrop
   fillRect(data, size, size, 0, 0, size, size, 240, 240, 238);
-  // Subtle product panel in center
   const panelX = Math.round(size * 0.25);
   const panelY = Math.round(size * 0.25);
   const panelW = Math.round(size * 0.5);
   const panelH = Math.round(size * 0.5);
   fillRect(data, size, size, panelX, panelY, panelW, panelH, 224, 226, 230);
-  // Panel border
   const border = Math.max(2, Math.round(size * 0.008));
   fillRect(data, size, size, panelX, panelY, panelW, border, 110, 116, 124);
   fillRect(data, size, size, panelX, panelY + panelH - border, panelW, border, 110, 116, 124);
   fillRect(data, size, size, panelX, panelY, border, panelH, 110, 116, 124);
   fillRect(data, size, size, panelX + panelW - border, panelY, border, panelH, 110, 116, 124);
 
-  // Crisp printed-logo-like pattern inside the panel (badge emblem + crisp geometric stripes)
   const logoX = Math.round(size * 0.34);
   const logoY = Math.round(size * 0.36);
   const logoW = Math.round(size * 0.32);
   const logoH = Math.round(size * 0.28);
   const bar = Math.max(4, Math.round(size * 0.016));
-  // Outer emblem frame
   fillRect(data, size, size, logoX, logoY, logoW, bar, 24, 52, 92);
   fillRect(data, size, size, logoX, logoY + logoH - bar, logoW, bar, 24, 52, 92);
   fillRect(data, size, size, logoX, logoY, bar, logoH, 24, 52, 92);
   fillRect(data, size, size, logoX + logoW - bar, logoY, bar, logoH, 24, 52, 92);
-  // Inner crisp logo bars (high contrast printed mark)
   const innerTop = logoY + Math.round(logoH * 0.28);
   const innerH = Math.round(logoH * 0.44);
   const innerStart = logoX + Math.round(logoW * 0.16);
@@ -265,14 +251,13 @@ export function generateSyntheticUpscaleSuite(hrSize = 512): readonly SyntheticU
 }
 
 function cubicWeight(t: number): number {
-  const a = -0.5; // Catmull-Rom bicubic
+  const a = -0.5;
   const x = Math.abs(t);
   if (x <= 1) return ((a + 2) * x - (a + 3)) * x * x + 1;
   if (x < 2) return ((a * x - 5 * a) * x + 8 * a) * x - 4 * a;
   return 0;
 }
 
-/** Deterministic Catmull-Rom bicubic baseline upscaler. */
 export function bicubicUpscaleRgba(source: RgbaImage, target: Size): RgbaImage {
   const { width, height, data } = source;
   const out = new Uint8Array(target.width * target.height * 4);
@@ -339,7 +324,6 @@ function lumaPlane(image: RgbaImage): Float32Array {
   return out;
 }
 
-/** Windowed 8x8 luminance SSIM (Wang et al. 2004). */
 export function computeSsim(reference: RgbaImage, candidate: RgbaImage): number {
   if (reference.width !== candidate.width || reference.height !== candidate.height) {
     throw new Error('SSIM requires matching dimensions.');
@@ -386,7 +370,6 @@ export function computeSsim(reference: RgbaImage, candidate: RgbaImage): number 
   return count > 0 ? sum / count : 1;
 }
 
-/** Mean 4-neighbour |Laplacian| on luminance (matches photoPhysicsProfile.ts & cloneFromBox.ts). */
 export function computeLaplacianSharpness(image: RgbaImage): number {
   const luma = lumaPlane(image);
   const { width, height } = image;
@@ -404,7 +387,6 @@ export function computeLaplacianSharpness(image: RgbaImage): number {
   return count > 0 ? sum / count : 0;
 }
 
-/** Mean Sobel gradient magnitude (|gx| + |gy|) / 4 (matches throughInkPrint.ts & compositeQuality.ts). */
 export function computeSobelSharpness(image: RgbaImage): number {
   const luma = lumaPlane(image);
   const { width, height } = image;
@@ -437,18 +419,11 @@ export interface PrintGuardEvalResult {
   readonly guardsGateHallucination: boolean;
 }
 
-/**
- * Verifies that the engine's existing print/hallucination guards (`measureGeneralImageUpscale`
- * source-fidelity threshold MAD <= 12 and `measureGenerativeHallucination`) accept clean upscales
- * of a flat-backdrop printed-logo scene while gating hallucinated texture on backdrop/print.
- */
 export function evaluatePrintGuards(scene: SyntheticUpscaleScene, cleanCandidate: RgbaImage): PrintGuardEvalResult {
   const { width, height } = cleanCandidate;
   const lrPixels = encodeGeneralImagePixels(scene.lr.width, scene.lr.height, scene.lr.data)!;
   const cleanPixels = encodeGeneralImagePixels(width, height, cleanCandidate.data)!;
   const cleanFidelity = measureGeneralImageUpscale(lrPixels, cleanPixels);
-  // Mask the flat upper studio backdrop band (leaving an unmasked flat surround so simpleSurround calibrates cleanly),
-  // while checking the printed logo via the landmark gradient-correlation guard.
   const backdropMask = new Uint8Array(width * height);
   const pad = Math.max(8, Math.round(width * 0.04));
   const bandBottom = Math.round(height * 0.22);
@@ -460,7 +435,6 @@ export function evaluatePrintGuards(scene: SyntheticUpscaleScene, cleanCandidate
   const landmarks = scene.logoRect ? [scene.logoRect] : [];
   const cleanHalluc = measureGenerativeHallucination(scene.hr, cleanCandidate, backdropMask, landmarks);
 
-  // Inject hallucinated texture inside the flat backdrop band + flatten the printed logo landmark
   const hallucData = cleanCandidate.data.slice();
   const blockSize = Math.max(8, Math.round(width * 0.03));
   for (let i = 0; i < 4; i += 1) {
@@ -475,7 +449,6 @@ export function evaluatePrintGuards(scene: SyntheticUpscaleScene, cleanCandidate
       setPixel(hallucData, width, x, y, v, v, v);
     }
   }
-  // Corrupt printed logo landmark gradient by flattening it
   if (scene.logoRect) {
     fillRect(hallucData, width, height, scene.logoRect.x, scene.logoRect.y, scene.logoRect.width, scene.logoRect.height, 224, 226, 230);
   }
@@ -573,7 +546,6 @@ async function evaluateMethod(
     }
   }
 
-  // Dedicated timing pass on timingInput (normalized to 1.0 MP of LR input)
   const timingTarget = { width: timingInput.width * 4, height: timingInput.height * 4 };
   const tStart = performance.now();
   await run(timingInput, timingTarget);
@@ -623,12 +595,10 @@ export async function runUpscaleModelEval(options: UpscaleModelEvalOptions = {})
   const timingInput = generateSyntheticUpscaleSuite(timingEdge * 4)[0]!.lr;
   const reports: ModelEvalReport[] = [];
 
-  // 1. Bicubic baseline
   reports.push(
     await evaluateMethod('bicubic', 0, 0, scenes, timingInput, async (lr, target) => bicubicUpscaleRgba(lr, target)),
   );
 
-  // 2. Shipped FSRCNN x4 (LiteRT WASM)
   const fsrcnnUrl = new URL('../../src/assets/models/fsrcnn-x4-160.tflite', import.meta.url);
   const fsrcnnBytes = new Uint8Array(readFileSync(fsrcnnUrl));
   const litert = await loadLiteRtInNode({ threads });
@@ -650,7 +620,6 @@ export async function runUpscaleModelEval(options: UpscaleModelEvalOptions = {})
       fsrcnn.release();
     }
 
-    // 3. Optional converted SRVGGNetCompact x4 RGB .tflite model
     if (options.modelPath) {
       const modelBytes = new Uint8Array(readFileSync(options.modelPath));
       const compiled = await litert.loadAndCompile(modelBytes, { accelerator: 'wasm', cpuOptions: { numThreads: threads } });

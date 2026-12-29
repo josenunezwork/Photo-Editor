@@ -23,19 +23,16 @@ it.each(['clean-plate', 'remove'] as const)(
     const stroke = 30;
     const contrast = bg - stroke;
     const strokeMask = new Uint8Array(width * height * 4);
-    // 4 px wide mask right around a 4 px dark stroke: every in-mask pixel is within 2 px of the edge.
     for (let y = 72; y < 184; y++) {
       for (let x = 124; x < 128; x++) {
         strokeMask[(y * width + x) * 4 + 3] = 255;
       }
     }
     const source = raster((x, y) => {
-      // Adversarial dark hardware neighbour touching the left mask edge at x = 123.
       if (x === 123 && y >= 100 && y < 156) return [24, 24, 24, 255];
       if (strokeMask[(y * width + x) * 4 + 3]! > 0) return [stroke, stroke, stroke, 255];
       return [bg, bg, bg, 255];
     });
-    // Exact grey clean-plate candidate matching the surround: Poisson does not need to run.
     const cleanCandidate = raster((x, y) => {
       if (x === 123 && y >= 100 && y < 156) return [24, 24, 24, 255];
       return [bg, bg, bg, 255];
@@ -73,7 +70,6 @@ it.each(['clean-plate', 'remove'] as const)(
         }
       }
       expect(maxRetainedContrast).toBeLessThanOrEqual(contrast * 0.1);
-      // Every outside pixel, including the dark neighbour touching x = 123, stays byte-identical.
       for (let i = 0; i < width * height; i++) {
         if (strokeMask[i * 4 + 3]! > 0) continue;
         for (let c = 0; c < 4; c++) {
@@ -82,7 +78,6 @@ it.each(['clean-plate', 'remove'] as const)(
       }
     }
 
-    // Also verify when Poisson runs: a wider mask with a 4 px edge stroke and a slight interior tone offset.
     const wideSource = raster((x, y) => {
       if (x >= 96 && x < 100 && y >= 100 && y < 156) return [stroke, stroke, stroke, 255];
       return [bg, bg, bg, 255];
@@ -119,19 +114,11 @@ it.each(['clean-plate', 'remove'] as const)(
 );
 
 describe('composePaidCarrierResult.collateralDraft', () => {
-// The composer's object-level collateral check (removalCollateralDraft.ts) on synthetic scenes: the round-1 and round-2
-// reviewer scenes of lane q5-collateral, written as ordinary passing tests. A removal zone (x 100..399, y 180..339 unless
-// stated) holds a cable bar (the soft-zone core); a neighbour the zone cuts must keep its own colour.
-
-// Long synchronous pixel loops: give the worker's event loop a turn between tests, or the runner's task updates time
-// out on a loaded machine and the run exits non-zero with every test green.
 afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
 
 const W = 512, H = 512, P = W * H;
 const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
 
-// Precompute the shared 512x512 procedural ground buffers once at module load so scenes clone via Uint8Array.from
-// instead of recomputing trig/grain and allocating ~100M short-lived RGB arrays per run.
 const GRAIN = new Float64Array(P);
 const WOOD_BASE = new Uint8Array(P * 4);
 const LIGHT_WOOD_BASE = new Uint8Array(P * 4);
@@ -182,11 +169,8 @@ const standardZone = (x: number, y: number) => x >= 100 && x < 400 && y >= 180 &
 type PixelWriter = (buf: Uint8Array, at: number, x: number, y: number, i: number) => void;
 
 interface Scene {
-  /** Optional precomputed 512x512 RGBA base cloned into source before `source` writes overrides. */
   base?: Uint8Array;
-  /** Writes the colour of the source at (x, y) into `buf` at byte offset `at`. */
   source: PixelWriter;
-  /** Writes the colour of the reply inside the zone at (x, y); outside the zone the reply equals the source. */
   reply: PixelWriter;
   inZone?(x: number, y: number): boolean;
   inBar(x: number, y: number): boolean;
@@ -227,7 +211,6 @@ function compose(scene: Scene) {
 const bar = (x: number, y: number) => x >= 150 && x < 330 && y >= 240 && y < 260;
 const cupAt = (cx: number, radius: number) => (x: number, y: number) => Math.hypot(x - cx, y - 260) < radius;
 
-/** Wood with a pale cable bar, its cast shadow below, and a pale cup the zone's right edge cuts. */
 function cupScene(reply: 'clean' | 'erased-flat' | 'erased-grain' | 'half' | 'no-cup'): Scene {
   const inCup = reply === 'no-cup' ? () => false : cupAt(430, 70);
   const inShadow = (x: number, y: number) => x >= 150 && x < 330 && y >= 260 && y < 285;
@@ -249,8 +232,6 @@ function cupScene(reply: 'clean' | 'erased-flat' | 'erased-grain' | 'half' | 'no
 }
 
 describe('q5-collateral review round 2 scenes', () => {
-  // Fable round 2: dark mat on pale linen (and pale mat on wood); the shadow lifted, the mat kept. The six dark-mat shapes
-  // the round-2 code refused, and the corners of the 48-shape grid for both polarities (the full grid was run by hand).
   const shapes: (readonly [boolean, number, number, number])[] = [[false, 0.3, 395, 40], [false, 0.4, 400, 40], [false, 0.5, 410, 40],
     [false, 0.4, 395, 20], [false, 0.5, 395, 30], [false, 0.5, 400, 30]];
   for (const pale of [false, true]) for (const depth of [0.3, 0.6]) for (const centreX of [385, 410]) for (const sx of [20, 40]) shapes.push([pale, depth, centreX, sx]);
@@ -274,15 +255,12 @@ describe('q5-collateral review round 2 scenes', () => {
           if (mat(x, y)) putMat(buf, at, x, y);
           else copyPx(groundBase, buf, at);
         } });
-      // Some of these are refused earlier by the hardware inventory, which is not this check.
       if (checkTrace.rejectedCheck === 'collateral-object-erased') refusedHere.push(`${pale ? 'pale' : 'dark'} ${depth} ${centreX} ${sx}`);
     }
     expect(refusedHere).toEqual([]);
   });
 });
 
-// Review (sonnet) round 1, finding 1: a clean removal on a periodic pattern, regenerated out of phase, with no neighbour.
-// The class: vertical and horizontal stripes of several periods and phase shifts, and a checkerboard of tiles.
 describe('periodic patterns regenerated out of phase are not an erased neighbour', () => {
   const putRedBeige = (buf: Uint8Array, at: number, isRed: boolean) => {
     if (isRed) putRgb(buf, at, 200, 60, 60);
@@ -311,9 +289,6 @@ describe('periodic patterns regenerated out of phase are not an erased neighbour
     expect(refused.join(' | ')).toBe('');
   });
 
-  // Known limit (module note; review fable round 2, third pass): a white mug on red and white bands (period 64), cut by
-  // the zone's right edge. Erased with the bands 16 or 18 px off, the reply is accepted end to end, as on a tree without
-  // this check; kept with the bands 16 px off, it is refused. In phase or an eighth of a period off, the erasure is refused.
   describe('known limit: a neighbour sharing a colour with a banded ground', () => {
     const inMug = cupAt(430, 70);
     const putBand = (buf: Uint8Array, at: number, y: number, shift: number) => {
@@ -338,13 +313,11 @@ describe('periodic patterns regenerated out of phase are not an erased neighbour
     it('accepts the white mug erased with the bands 18 px out of phase (not protected)', () => {
       expect(compose({ inBar: bar, source, reply: (buf, at, _x, y) => putBand(buf, at, y, 18) }).message).toBe('');
     });
-    // Exact inversion: this check lets the erasure through (measure-level test); another composer check refuses the reply.
     it('the white mug erased with the bands in exact inversion (32 px) is refused, by another check', () => {
       const { checkTrace } = compose({ inBar: bar, source, reply: (buf, at, _x, y) => putBand(buf, at, y, 32) });
       expect(checkTrace.rejectedCheck).toBeDefined();
       expect(checkTrace.rejectedCheck).not.toBe('collateral-object-erased');
     });
-    // A fix of the limit must flip this one too: the reply is right and is refused.
     it('refuses the white mug kept with the bands 16 px out of phase (false refusal)', () => {
       expect(compose({ inBar: bar, source, reply: (buf, at, x, y) => {
         if (inMug(x, y)) putRgb(buf, at, 240, 238, 232);
@@ -359,9 +332,6 @@ describe('periodic patterns regenerated out of phase are not an erased neighbour
   });
 });
 
-// Review (fable) round 2: an erased neighbour must be refused whatever else the reply recoloured: a cup on a striped or
-// checked cloth regenerated out of phase, several objects erased at once, an erased cup beside erased crumbs. Each piece
-// is judged on its own (the zone-wide piece count no longer exempts anything).
 describe('an erased neighbour is refused beside a regenerated pattern or other erasures', () => {
   const inSideCup = cupAt(430, 70);
   const putStripe = (buf: Uint8Array, at: number, x: number, shift: number) => {
@@ -433,7 +403,6 @@ describe('an erased neighbour is refused beside a regenerated pattern or other e
 describe.each(['gemini', 'openai'] as const)('a paste-back area wider than the sent mask, %s', provider => {
   const wide = (x: number, y: number) => inside(WIDE, x, y) && !inside(HELD, x, y);
   const past = (x: number, y: number) => inside(MARK, x, y) && !inside(SENT, x, y), cast = (x: number, y: number) => !inside(WIDE, x, y);
-  // The second photo is over a third of the request's pixel limit, where no soft-zone picture can travel.
   it.each([[1400, 1000, true], [2400, 1300, false]] as const)('never reaches the provider, the crop or the hold, and is written from the reply inside it alone: %i x %i', async (width, height, picture) => {
     const { softZone, pasteZone, send, changed } = scene(width, height), whole = { x: 0, y: 0, w: width, h: height };
     const today = picture ? { softZone: softZone(wide) } : {};
@@ -444,7 +413,6 @@ describe.each(['gemini', 'openai'] as const)('a paste-back area wider than the s
       ...(picture ? { picture: await send(provider, today) } : {}) };
     for (const [name, after] of Object.entries(replies)) {
       expect(after.sent === before.sent, `${name}: the same bytes are sent`).toBe(true);
-      // This zone names no measured shadow, so no mask is drawn from it; every receipt of a call that carries a zone says so.
       expect(after.result.measurements.hardMaskTight, `${name}: which mask went`).toBe(name === 'picture' ? undefined : 0);
       expect([after.result.reservedMicros, after.result.chargedMicros, after.result.disclosure], name).toEqual([before.result.reservedMicros, before.result.chargedMicros, before.result.disclosure]);
       const pixels = decodeGeneralImagePixels(after.result.pixels)!;
@@ -454,7 +422,6 @@ describe.each(['gemini', 'openai'] as const)('a paste-back area wider than the s
       } else expect(pixels, `${name}: as today`).toEqual(old);
       expect(after.result.measurements.pasteZoneTooComplex, name).toBe(name === 'complex' ? 1 : undefined);
       expect(changed(pixels, whole, (x, y) => !inside(WIDE, x, y) && !inside(SENT, x, y)), `${name}: nothing outside`).toBe(0);
-      // Following is built but off (ADR 0288): the labels allow it, so the receipt says so and the cast shadow stays.
       expect(changed(pixels, CAST, cast), `${name}: no following`).toBe(0);
       expect(after.result.measurements.followedShadowOff, name).toBe(name === 'labels' ? 1 : undefined);
     }

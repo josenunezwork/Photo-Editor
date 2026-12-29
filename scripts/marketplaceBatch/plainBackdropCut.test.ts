@@ -6,7 +6,6 @@ import { segmentSource, type Raster } from './segmentation';
 
 const W = 480, H = 400;
 
-/** A mug with a handle on a backdrop lit from one corner, too uneven to cut out by color alone. */
 function mug(scene: (x: number, y: number) => readonly number[] | null = () => null): { source: Raster; body: Uint8Array } {
   const rgba = new Uint8Array(W * H * 4), body = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -44,7 +43,6 @@ describe('cutting a product off a plain backdrop', () => {
     const lost = Uint8Array.from(body, (value, i) => i % W >= 290 ? 0 : value);
     expect(cutUsable(measureCut(source, body))).toBe(true);
     expect(cutUsable(measureCut(source, lost))).toBe(false);
-    // A pale lid, one shade off the backdrop: its cutout may be shown, never passed.
     const pale = mug((x, y) => x > 170 && x < 280 && y > 80 && y <= 110 ? [236, 232, 226] : null);
     expect(cutDoubt(measureCut(pale.source, pale.body))).toEqual(expect.any(String));
     const room = mug((x, y) => y > 290 ? [120 + (x * 7 + y * 13) % 60, 80 + (x * 5) % 40, 50] : x < 90 ? [70, 110, 60 + (y * 3) % 50] : null);

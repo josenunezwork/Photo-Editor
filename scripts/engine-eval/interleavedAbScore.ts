@@ -1,4 +1,3 @@
-// Internal report scorer for runInterleavedAb.ts. Pass no judge to render saved evidence offline.
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -197,7 +196,6 @@ export async function scoreAbPair(input: {
     }
   }
 
-  // Equal rasters fix the paired rubric delta and pairwise verdict before any judge is opened.
   const judge = !same && (l || r) ? input.judge ?? await input.getJudge?.() : undefined;
   if (judge && (judge.family !== 'agy-cli' || judge.model !== CALIBRATION_MODELS['agy-cli'])) {
     throw new Error('The absolute and pairwise judges must both use the live Neon Medium binding.');

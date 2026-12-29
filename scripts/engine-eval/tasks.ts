@@ -23,7 +23,6 @@ const VALID_CATEGORIES = new Set<EvalTaskDefinition['category']>([
   'catalogue',
   'mark-removal',
 ]);
-// Gemini estimates 1,120 tokens per image. Five pairs and two whole photos leave room for the rubric in judge.ts.
 const MAX_PRESERVATION_CROPS = 5;
 
 function parseBox(value: unknown, label: string): EvalBox {
@@ -168,7 +167,6 @@ function parseMeasures(value: unknown, taskId: string, crops: readonly EvalCropB
   }));
 }
 
-/** Validates raw JSON parsed from tasks.json; rejects malformed tasks before any engine work starts. */
 export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
   if (!isRecord(raw)) throw new Error('Task file must be a JSON object.');
   if (raw.version !== 1) throw new Error('Task file version must be 1.');
@@ -267,10 +265,6 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
   });
 }
 
-/**
- * Task files keep the shared photo root under `~/` so no personal home path is committed (the repository is
- * public); it is expanded here, so the parsed root is the same absolute path as before.
- */
 export function expandHomePath(path: string, home = homedir()): string {
   if (path === '~') return home;
   return path.startsWith('~/') ? `${home}/${path.slice(2)}` : path;
@@ -291,8 +285,6 @@ export function resolveEvalPhotoPath(
 ): string {
   if (isAbsolute(photoPath)) return photoPath;
   if (photoPath.startsWith(HOLDOUT_FIXTURE_PREFIX)) {
-    // Prefer a worktree-local private fixture copy when present, then fall back to defaultPhotoRoot
-    // so fresh git worktrees without duplicated gitignored holdout fixtures still resolve them.
     const worktreePath = resolve(worktreePhotoRoot, photoPath);
     if (existsSync(worktreePath)) return worktreePath;
     const defaultPath = resolve(defaultPhotoRoot, photoPath);
@@ -300,7 +292,6 @@ export function resolveEvalPhotoPath(
     return worktreePath;
   }
   if (defaultPhotoRoot === RELATIVE_PHOTO_ROOT) {
-    // Detached evaluator arms omit the gitignored photos. Use the configured shared fixture root when needed.
     const worktreePath = resolve(worktreePhotoRoot, photoPath);
     return existsSync(worktreePath) ? worktreePath : resolve(expandHomePath(builtinTasks.defaultPhotoRoot), photoPath);
   }

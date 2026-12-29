@@ -1,29 +1,18 @@
-/**
- * Measures one photo of a set against how it was before the harm, for `match.ts`. The product is found again by its
- * edges (size, place and turn), so its color is compared spot by spot; no part of the app's own measuring is used.
- */
 import type { Read } from './matchScene';
 
 type Lab = [number, number, number];
 export interface Picture { readonly width: number; readonly height: number; readonly data: Uint8Array }
 export const picture = (read: Read): Picture => ({ width: read.width, height: read.height, data: new Uint8Array(Buffer.from(read.rgba, 'base64')) });
 
-/** What a photo differs in from its own answer. Light and color in CIELAB steps; size, place in parts of the frame. */
 export interface Apart {
   readonly light: number; readonly a: number; readonly b: number;
-  /** The same change of color with the light as it was: less light takes color away as well, and that is no tint. */
   readonly tintA?: number; readonly tintB?: number;
-  /** The spread of the product's tones, and how colorful it is, as shares of what they were. */
   readonly tones: number; readonly color: number;
   readonly backdrop: Lab; readonly wasBackdrop: Lab; readonly slope: number; readonly wasSlope: number;
   readonly size: number; readonly right: number; readonly down: number; readonly turn: number; readonly shape: number;
-  /** The product's longer side in parts of the photo's shorter one, and where its middle is. */
   readonly fill: number; readonly x: number; readonly y: number;
-  /** How well the edges lie on each other, 1 is all: low means that the product is damaged or was not found. */
   readonly found: number;
-  /** The share of the places close beside the product that turned lighter than the backdrop: shreds a cut leaves. */
   readonly shreds: number;
-  /** The share of the product that changed unlike the rest of it: a part taken for paper. */
   readonly patches: number;
 }
 
@@ -36,7 +25,6 @@ function lab(r: number, g: number, b: number): Lab {
 const middle = (values: number[]): number => { values.sort((x, y) => x - y); return values[values.length >> 1] ?? 0; };
 const spread = (values: readonly number[]) => { const mean = values.reduce((x, y) => x + y, 0) / values.length; return Math.sqrt(values.reduce((x, y) => x + (y - mean) ** 2, 0) / values.length); };
 
-/** The backdrop at the photo's edge: its middle color, and how far its light runs apart between places. */
 function backdropOf({ width, height, data }: Picture): { color: Lab; slope: number } {
   const depth = Math.max(3, Math.round(Math.min(width, height) * 0.03)), spots: Lab[] = [];
   const spot = (x0: number, y0: number) => {
@@ -50,7 +38,6 @@ function backdropOf({ width, height, data }: Picture): { color: Lab; slope: numb
 }
 
 interface Edges { readonly width: number; readonly height: number; readonly steps: Float32Array }
-/** How strongly the light changes at each place, at a small size, a little softened so that a near miss still counts. */
 function edgesOf(from: Picture, width: number, height: number): Edges {
   const gray = new Float32Array(width * height), seen = new Float32Array(width * height);
   for (let y = 0; y < from.height; y += 1) for (let x = 0; x < from.width; x += 1) {
@@ -74,7 +61,6 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
   let x0 = width, y0 = height, x1 = 0, y1 = 0;
   for (let i = 0; i < width * height; i += 1) if (product[i * 4]! > 127) { const x = i % width, y = (i - x) / width; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   const midX = (x0 + x1) / 2, midY = (y0 + y1) / 2, long = Math.max(x1 - x0, y1 - y0);
-  // Poses are in pixels of `now`; both edge pictures are 160 long.
   const k = 160 / Math.max(width, height), q = 160 / Math.max(now.width, now.height);
   const mine = edgesOf(was, Math.round(width * k), Math.round(height * k)), theirs = edgesOf(now, Math.round(now.width * q), Math.round(now.height * q));
   const points: { x: number; y: number; step: number }[] = [];
@@ -96,7 +82,6 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
     return both / Math.max(1e-6, power / Math.sqrt(every) * Math.sqrt(Math.max(1e-9, squares - sum * sum / count)));
   };
   const nowLong = Math.max(now.width, now.height), base = nowLong / Math.max(width, height);
-  // Ribs and stitches lie on each other at many wrong sizes too, so the best few places of the coarse search are all followed to their end.
   const coarse: { pose: Pose; value: number }[] = [];
   for (let s = 0.55; s < 1.9; s *= 1.06) for (let x = -0.18; x <= 0.181; x += 0.03) for (let y = -0.18; y <= 0.181; y += 0.03) { const pose = { scale: base * s, x: now.width / 2 + x * nowLong, y: now.height / 2 + y * nowLong, turn: 0 }; coarse.push({ pose, value: score(pose, 7) }); }
   coarse.sort((one, other) => other.value - one.value);
@@ -111,7 +96,6 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
     }
     if (value > top) { top = value; best = own; }
   }
-  // Spots well inside the product.
   const inside: number[] = [], margin = Math.max(2, Math.round(width * 0.008));
   for (let y = margin; y < height - margin; y += 2) for (let x = margin; x < width - margin; x += 2) {
     const i = y * width + x;
@@ -125,8 +109,6 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
     const p = (y * now.width + x) * 4, before = lab(was.data[i * 4]!, was.data[i * 4 + 1]!, was.data[i * 4 + 2]!), after = lab(now.data[p]!, now.data[p + 1]!, now.data[p + 2]!);
     field.push(Math.floor(px / 10) * 1000 + Math.floor(py / 10)); light.push(after[0] - before[0]); a.push(after[1] - before[1]); b.push(after[2] - before[2]); const lit = (before[0] + 16) / (after[0] + 16); tintA.push(after[1] * lit - before[1]); tintB.push(after[2] * lit - before[2]); had.push(before[0]); has.push(after[0]); hadColor.push(Math.hypot(before[1], before[2])); hasColor.push(Math.hypot(after[1], after[2]));
   }
-  // Over fields of ten pixels, so that a weave which lies half a pixel aside is no patch; the more a field shows, the more that moves its middle. Light, tint and contrast change
-  // fields that were equally light by the same amount; a field that changed otherwise was taken for paper.
   const fields = new Map<number, number[]>();
   had.forEach((level, i) => { const sum = fields.get(field[i]!) ?? [0, 0, 0, 0, 0, 0]; [level, light[i]!, a[i]!, b[i]!, 1, level * level].forEach((v, k) => { sum[k]! += v; }); fields.set(field[i]!, sum); });
   const full = [...fields.values()].filter(sum => sum[4]! >= 12).map(sum => sum.map(v => v / sum[4]!));
@@ -153,26 +135,21 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
   };
 }
 
-/** The bar, set by looking at 21 sets with 10 to 60 percent of their harm left in, in mixed order, and 12 with one product turned by 1 to 4 degrees: past any of these a person names the odd one. */
 export const BAR = { light: 5, tint: 4.5, backdrop: 5, slope: 5, size: 0.075, place: 0.03, turn: 2.2, tones: 0.16, color: 0.22, shape: 0.02, wrongTint: 7, wrongLight: 14, found: 0.55, shreds: 0.02, patches: 0.03 } as const;
 
 const range = (values: readonly number[]) => Math.max(...values) - Math.min(...values);
 const farthest = (points: readonly (readonly number[])[]) => Math.max(0, ...points.flatMap((p, i) => points.slice(i + 1).map(o => Math.hypot(...p.map((v, c) => v - o[c]!)))));
 export interface Unlike { readonly light: number; readonly tint: number; readonly backdrop: number; readonly slope: number; readonly size: number; readonly place: number; readonly turn: number; readonly tones: number; readonly color: number; readonly shape: number; readonly wrongTint: number; readonly wrongLight: number; readonly found: number; readonly shreds: number; readonly patches: number }
 
-/** How much further each product's color, and its light, is from the true one than before the mending; below 0 it came nearer. */
 export const awayBy = (before: readonly (Apart | null)[], after: readonly (Apart | null)[]): { color: number; light: number; photo: number } => {
   const each = after.flatMap((now, i) => { const was = before[i]; return now && was ? [{ color: Math.hypot(now.tintA ?? now.a, now.tintB ?? now.b) - Math.hypot(was.tintA ?? was.a, was.tintB ?? was.b), light: Math.abs(now.light) - Math.abs(was.light), photo: i + 1 }] : []; });
   return { color: Math.max(...each.map(one => one.color)), light: Math.max(...each.map(one => one.light)), photo: each.reduce((worst, one) => one.color > worst.color ? one : worst).photo };
 };
-/** Past this a person sees that a product was given a color it does not have. */
 export const AWAY = 2;
 
-/** Alike in size and place: as they were before the harm, or all equally large, or all in the same place. */
 const sizeRange = (set: readonly Apart[]) => Math.min(range(set.map(p => Math.log(p.size))), range(set.map(p => Math.log(p.fill))));
 const placeRange = (set: readonly Apart[]) => Math.min(Math.max(range(set.map(p => p.right)), range(set.map(p => p.down))), Math.max(range(set.map(p => p.x)), range(set.map(p => p.y))));
 
-/** How far the photos of one set are from each other, and how far the product colors are from what they were. */
 export function unlike(set: readonly Apart[]): Unlike {
   return {
     light: range(set.map(p => p.light)), tint: farthest(set.map(p => [p.a, p.b])), backdrop: farthest(set.map(p => p.backdrop)), slope: Math.max(...set.map(p => p.slope - p.wasSlope)),
@@ -180,7 +157,6 @@ export function unlike(set: readonly Apart[]): Unlike {
     wrongTint: Math.max(...set.map(p => Math.hypot(p.a, p.b))), wrongLight: Math.max(...set.map(p => Math.abs(p.light))), found: Math.min(...set.map(p => p.found)), shreds: Math.max(...set.map(p => p.shreds)), patches: Math.max(...set.map(p => p.patches ?? 0)),
   };
 }
-/** Everything a person would name, in words; empty is right. */
 export function complaints(set: Unlike): string[] {
   const words = { light: 'light differs', tint: 'product tint differs', backdrop: 'backdrop differs', slope: 'backdrop uneven', size: 'size differs', place: 'place differs', turn: 'turned', tones: 'contrast differs', color: 'colorfulness differs', shape: 'shape differs', wrongTint: 'product color wrong', wrongLight: 'product light wrong' } as const;
   return [...(Object.keys(words) as (keyof typeof words)[]).filter(key => set[key] > BAR[key]).map(key => words[key]), ...(set.found < BAR.found || set.shreds > BAR.shreds || set.patches > BAR.patches ? ['product damaged'] : [])];

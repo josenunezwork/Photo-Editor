@@ -40,6 +40,5 @@ it('formats syscall permission errors accurately without hardcoding flags and qu
 
 it('does not call a finished product a scene when only the finder of people says so', () => {
   expect(heldWords({ ...finished, personCheck: { verdict: 'person', personShare: 0.28 } })).toContain('no second model is set up');
-  // Confirmed by the second model, it is a person.
   expect(heldWords({ ...finished, personCheck: { verdict: 'person', personShare: 0.28, samSeesPerson: true } })).toContain('a scene or a person');
 });

@@ -161,7 +161,6 @@ describe('reusing the gate build for the bundle baseline', () => {
       const standalone = standaloneBuildEnvironment({ PATH: '/bin', VITE_AGENTIC_BUILD: 'true' });
       const configScripts = ['scripts/config-helper.ts'];
       expect(distReuseRefusal(root, 'dist', standalone, configScripts)).toBe('no gate build stamp');
-      // The gate builds with an unset output folder and no agentic flag: the same build as the standalone refresh.
       const gateEnv = buildEnvironment({ PATH: '/bin', GIMPSHOP_LANDER: '1' });
       writeBuildStamp(root, { inputs: buildInputDigest(root, configScripts), dist: 'dist', env: gateEnv });
       expect(existsSync(resolve(root, BUILD_STAMP))).toBe(true);

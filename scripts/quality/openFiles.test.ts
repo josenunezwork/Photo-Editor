@@ -15,7 +15,6 @@ let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'quality-files-')); });
 afterEach(async () => { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); });
 
-/** Makes every write through a file handle fail, as a full disk does. */
 async function fullDisk() {
   const probe = await open(join(root, 'probe'), constants.O_CREAT | constants.O_RDWR), handle = Object.getPrototypeOf(probe) as typeof probe;
   await probe.close();

@@ -27,7 +27,6 @@ it('goes on when a photo leaves the folder, and leaves no cut-off file when the 
   const folder = await mkdtemp(join(tmpdir(), 'photo-files-')), path = join(folder, 'mug.jpg');
   try {
     expect(await readListedPhoto(path)).toBeNull();
-    // Bytes that fail halfway stand in for a full disk.
     const full = (function* () { yield new Uint8Array(9); throw new Error('ENOSPC'); })() as unknown as Uint8Array;
     await expect(writeWholePhoto(path, full)).rejects.toThrow('ENOSPC');
     expect(await readdir(folder)).toEqual([]);
@@ -39,7 +38,6 @@ it('goes on when a photo leaves the folder, and leaves no cut-off file when the 
 
 it('knows which names are one file on a Mac, and never replaces a file that is there', async () => {
   expect(firstSameFile(['a.png', '\u03bf\u03c3.png', 'b.png', '\u03bf\u03c2.png'])).toEqual([1, 3]);
-  // The disk keeps a Turkish \u0131 apart from i.
   expect(firstSameFile(['k\u0131l.png', 'kil.png', 'kul.png'])).toBeNull();
   const folder = await mkdtemp(join(tmpdir(), 'publish-')), at = (name: string) => join(folder, name);
   try {
@@ -57,7 +55,6 @@ it('goes on after a stop as if there had been none, with only the pictures in --
     await mkdir(photos);
     const put = (name: string, text: string) => writeFile(join(photos, name), text);
     const input = await photoFolder(photos);
-    /** Stands in for a command: every picture is its photo in capitals, and `x` makes none. Like photos:web, a name can pass on. */
     const run = async (out: string, dieAt?: string, continuing = {}, size = 1, spelling: 'keep' | 'web' = 'web') => {
       const worked: string[] = [];
       await withFolderRun({ tool: 'test', input, out: join(root, out), settings: { '--size': size }, continuing }, async (go) => {
@@ -75,7 +72,6 @@ it('goes on after a stop as if there had been none, with only the pictures in --
       return worked;
     };
     const pictures = async (out: string) => Object.fromEntries(await Promise.all((await readdir(join(root, out))).sort().map(async (name) => [name, await readFile(join(root, out, name), 'utf8')] as const)));
-    // The two mugs are the same picture, so a name that passes from one to the other cannot be told by its bytes.
     await put('bag.jpg', 'bag'); await put('cap.jpg', 'cap'); await put('mug.jpeg', 'mug'); await put('mug.jpg', 'mug'); await put('pen.jpg', 'pen');
     await expect(run('web', 'pen.jpg')).rejects.toThrow('disk full');
     expect(await pictures('web')).toEqual({ 'bag.jpg': 'BAG', 'cap.jpg': 'CAP', 'mug.jpg': 'MUG', 'mug-2.jpg': 'MUG' });
@@ -86,17 +82,14 @@ it('goes on after a stop as if there had been none, with only the pictures in --
     await run('clean');
     expect(await pictures('web')).toEqual({ 'box.jpg': 'BOX', 'mug.jpg': 'MUG', 'pen.jpg': 'PEN' });
     expect(await pictures('web')).toEqual(await pictures('clean'));
-    // Nothing that was there is deleted.
     expect((await pictures('web-run/replaced'))['bag.jpg']).toBe('BAG');
 
-    // A picture the person changed or took away is made again, and theirs is kept.
     await writeFile(join(root, 'web/pen.jpg'), 'mine'); await rm(join(root, 'web/box.jpg'));
     expect(await run('web')).toEqual(['box.jpg', 'pen.jpg']);
     expect((await pictures('web-run/replaced'))['pen.jpg']).toBe('mine');
 
     await expect(run('web', undefined, {}, 2)).rejects.toThrow('--size was 1, now 2');
     expect(await run('web', undefined, { resume: true }, 2)).toHaveLength(4);
-    // Renamed in capitals only: a Mac's disk takes both names for one file, and the picture must not leave with the old one.
     await run('kept', undefined, {}, 1, 'keep');
     await rename(join(photos, 'pen.jpg'), join(photos, 'Pen.jpg'));
     for (let again = 0; again < 2; again += 1) {

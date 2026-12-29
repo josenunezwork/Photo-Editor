@@ -25,7 +25,6 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'quality-')); directory = join(root, 'choices'); folder = join(root, 'photos');
   await mkdir(folder);
 });
-// A run closes its spending record at its end; here the end is the end of the test.
 const ledgers: { close(): Promise<void> }[] = [];
 const closing = <T extends { close(): Promise<void> }>(ledger: T): T => { ledgers.push(ledger); return ledger; };
 afterEach(async () => {
@@ -66,7 +65,6 @@ describe('the saved answer', () => {
     await yes(1_000_000, other);
     await writeFile(join(directory, file!), '{"v":1,"quality":"be');
     expect(await may()).toEqual({ ok: false, why: 'choice-unreadable' });
-    // Typed flags may not stand in for it: it may have been a no.
     expect(await may(folder, 500_000)).toEqual({ ok: false, why: 'choice-unreadable' });
     expect(await may(other)).toMatchObject({ ok: true });
     await yes();
@@ -191,7 +189,6 @@ describe('the door', () => {
     await mkdir(out);
     const stopped = await openPaidOutlineLedger(path, 1_000_000, log);
     await stopped.reserve('earlier', 90); await stopped.settle('earlier', 40, 'actual'); await stopped.close();
-    // As if the run was stopped before the charge was shared: the shared record has the hold of 90 and no end.
     const [hold] = (await readFile(log, 'utf8')).split('\n').filter(Boolean);
     await writeFile(log, hold + '\n');
     const ledger = await openPaidOutlineLedger(path, 1_000_000, null), send = vi.fn(async () => ({ httpStatus: 200, body: null }));
@@ -215,7 +212,6 @@ describe('photos that left before', () => {
     await yes();
     expect(await (await open('one', {}, async () => { throw new Error('lost'); })).go()).toEqual({ sent: true, reply: null });
     for (const again of ['one', 'two']) expect(await (await open(again)).go()).toEqual({ sent: false, why: 'no-clear-answer-before' });
-    // A typed cap is no answer to the question, and neither is one nobody gave since.
     expect(await (await open('three', { typedLimitMicros: 500_000 })).go()).toEqual({ sent: false, why: 'no-clear-answer-before' });
     await new Promise(resolve => setTimeout(resolve, 5));
     await yes();
@@ -231,7 +227,6 @@ describe('photos that left before', () => {
     await both[0]!.photos.answered(sha256, join(root, 'one'));
     expect(await (await open('three', { unattended: true })).go()).toEqual({ sent: false, why: 'sent-before' });
     expect(await (await open('three')).go()).toMatchObject({ sent: true });
-    // Without a record of what left before, "only once" cannot be kept.
     expect(await (await open('four', { unattended: true, photos: null })).go()).toEqual({ sent: false, why: 'spending-record-unreadable' });
   });
 
@@ -244,7 +239,6 @@ describe('photos that left before', () => {
     expect([await alone.go(), alone.send.mock.calls.length]).toEqual([{ sent: false, why: 'sent-before' }, 0]);
     expect(await whole.leaving(sha256, 'one', true)).toBeNull();
     expect(await readdir(join(root, 'sent'))).toHaveLength(1);
-    // A person may still send it, and that takes nothing from the crop's own note.
     expect(await (await open('two')).go()).toMatchObject({ sent: true });
     expect(await crop.read(sha256)).toMatchObject({ state: 'answered' });
     const other = 'a'.repeat(64), both = await Promise.all([whole.leaving(other, 'one', true), crop.leaving(other, 'two', true)]);
@@ -257,7 +251,6 @@ describe('photos that left before', () => {
     expect(await (await open('two', { unattended: true })).go()).toEqual({ sent: false, why: 'no-clear-answer-before' });
     await new Promise(resolve => setTimeout(resolve, 5));
     await yes();
-    // The new answer lets a person send it from a terminal, and never a run nobody watches.
     expect(await (await open('three', { unattended: true })).go()).toEqual({ sent: false, why: 'sent-before' });
   });
 
@@ -293,7 +286,6 @@ describe('crops for a clean plate', () => {
     const send = vi.fn(async () => reply), place = await folderPlace(folder);
     const none = await open();
     expect([await none.go(send), none.leaves.why]).toEqual([null, 'choice-changed']);
-    // A yes to whole photos only, as an answer to other words would be, is no yes to crops.
     await yes();
     expect(qualityStanding({ ...JSON.parse(await readFile(join(directory, (await readdir(directory))[0]!), 'utf8')) as object, sends: ['whole-photo-1mp'] }, { place, use: CLEAN_PLATE, words: await qualityWordsDigest('folder') }).standing).toBe('none');
     await yes(50_000);
@@ -335,7 +327,6 @@ describe('crops for a clean plate', () => {
       const text = await said(answer);
       expect(text).toContain('with a new output folder');
       expect(text).not.toMatch(/same command|what is left of the limit/u);
-      // What a new folder costs is said wherever something was sent.
       if (!text.includes('nothing was sent')) expect(text).toContain('starts a new limit');
     }
     expect(await said({ ...reply, chargedMicros: 200_000 })).toContain('One photo cost more than expected, so sending stopped.');
@@ -360,7 +351,6 @@ describe('crops for a clean plate', () => {
     expect(back).not.toHaveProperty('overLimit');
     expect(text).toContain('2 more photos were not tried.');
     expect(text).toContain('The choice was changed during the run.');
-    // Who took the yes back is not told how to send the rest.
     expect(text).not.toContain('run it again');
 
     await yes();
@@ -368,7 +358,6 @@ describe('crops for a clean plate', () => {
     await refused.go(async () => ({ ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', errorReason: 'gemini-http-403', fatalBillingOrAuth: true }));
     expect(endedCropRecord(RECORD, refused.door, refused.ledger.snapshot(), photos)).toMatchObject({ notTried: 3 });
 
-    // The pilot's last call stopped the folder, so the continuation finds a record that lets nothing out.
     const earlier = endedCropRecord(RECORD, (await open()).door, refused.ledger.snapshot(), { all: ALL, done: [] });
     expect(cropLines(earlier)).toContain('An earlier call of this output folder stopped its sending.');
     expect(endedCropRecord(RECORD, refused.door, refused.ledger.snapshot(), { all: ['a.jpg'], done: ['a.jpg'] })).not.toHaveProperty('notTried');
@@ -386,10 +375,8 @@ describe('crops for a clean plate', () => {
     expect(lines(twice)).toContain(LINE);
     expect(await twice.go(async () => reply, 2)).not.toBeNull();
     expect(lines(twice)).not.toContain(LINE);
-    // The picture came, and did not fit the photo.
     twice.leaves.unusable();
     expect(lines(twice)).toContain(LINE);
-    // A refused account has its own line, as in a release.
     const account = await open();
     await account.go(async () => ({ ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', errorReason: 'gemini-http-403', fatalBillingOrAuth: true }));
     expect(lines(account)).not.toContain(LINE);

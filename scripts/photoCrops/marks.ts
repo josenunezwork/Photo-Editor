@@ -6,17 +6,14 @@ import { readPng } from '../marketplaceBatch/sourceGuard';
 import { geometry, validMarks, type Box, type Size } from './geometry';
 import { readFile, localPath } from './io';
 
-/** Marks supplied as files instead of drawn on the page: a mask for each photo, or a box for each photo in one JSON file. */
 export interface MarkRequest { maskDir: string | null; boxesPath: string | null }
 export interface MarkRow { id: string; file: string | null; sha256: string | null; frame: Frame | null; reason: string | null }
 export interface SuppliedMarks extends MarkRequest { version: 1; kind: 'photo-crop-marks'; boxesSha256: string | null; rows: MarkRow[] }
 export type Verdict = 'pass' | 'look' | 'held';
 export interface Assessment { verdict: Verdict; reason: string | null }
 
-/** A mask value at or above this belongs to the subject, so soft edges stay inside the protected box. */
 const SUBJECT = 16;
 
-/** Mask names follow `marketplace:batch` (`uniqueStems` there): a repeated stem gets its extension, then a number. */
 export function maskStems(names: string[]): Map<string, string> {
   const seen = new Set<string>(), stems = new Map<string, string>();
   for (const name of names.filter(n => /\.(png|jpe?g|webp)$/iu.test(n)).sort()) {
@@ -46,7 +43,6 @@ export function maskBox(bytes: Buffer, size: Size): { box: Box } | { reason: str
   if (soft > width * height * 0.995) return { reason: 'mask-covers-whole-photo: The mask marks the whole photo, so it does not show where the product is.' };
   return { box: { left, top, right, bottom } };
 }
-/** Prefer 4% breathing room, unless that room would cost a size that fits without it. */
 function frameFor(p: Photo, box: Box, ts: Target[], scope: string): Frame {
   const frame: Frame = { id: p.id, sourceSha256: p.sha256, width: p.width, height: p.height, orientation: 1, regions: [box], focus: null,
     margin: Math.round(Math.min(p.width, p.height) * 0.04), grant: true, scope };
@@ -62,13 +58,11 @@ export async function readMarks(request: MarkRequest, photos: Photo[], ts: Targe
     demand(isRecord(value), 'marks-file-must-map-photo-names-to-boxes'); boxes = value; boxesSha256 = sha256(bytes);
     for (const name of Object.keys(boxes)) demand(photos.some(p => p.name === name), 'marks-file-names-a-photo-that-is-not-in-the-folder: ' + JSON.stringify(name));
   }
-  // Names as the folder spells them: on a Mac, opening mug.png also finds Mug.png, which may be another photo's mask.
   const present = new Set(maskDir ? await readdir(maskDir) : []);
   const stems = maskStems(photos.map(p => p.name)), rows: MarkRow[] = [];
   for (const p of photos) {
     const row: MarkRow = { id: p.id, file: null, sha256: null, frame: null, reason: null }; rows.push(row);
     if (p.status === 'held') continue;
-    // A box is the more specific instruction, so it wins over a mask for the same photo.
     if (Object.hasOwn(boxes, p.name)) {
       const box = boxes[p.name]; exactKeys(box, ['left', 'top', 'right', 'bottom']);
       const { left, top, right, bottom } = box;
@@ -89,7 +83,6 @@ export async function readMarks(request: MarkRequest, photos: Photo[], ts: Targe
   }
   return { version: 1, kind: 'photo-crop-marks', maskDir, boxesPath, boxesSha256, rows };
 }
-/** The supplied files must still be the ones the marks came from. */
 export async function fenceMarks(marks: SuppliedMarks): Promise<void> {
   if (marks.boxesPath) demand(sha256(await readFile(marks.boxesPath, CAPS.json)) === marks.boxesSha256, 'marks-file-changed');
   for (const r of marks.rows) if (r.file) demand(marks.maskDir && sha256(await readFile(join(marks.maskDir, basename(r.file)), CAPS.file)) === r.sha256, 'mask-changed: ' + r.file);
@@ -105,7 +98,6 @@ export function suppliedFraming(marks: SuppliedMarks, job: string, photos: Photo
   return { version: 1, kind: 'photo-crop-framing', job, photos: photos.map((p, i) => marks.rows[i]!.frame ?? blankFrame(p)) };
 }
 
-/** One plain answer for each photo. `pass` needs every size to fit with the marked product clear of every edge. */
 export function assess(p: Photo, frame: Frame | null, ts: Target[], problem: string | null = null): Assessment {
   if (p.status === 'held') return { verdict: 'held', reason: p.reason };
   if (problem) return { verdict: 'held', reason: problem };

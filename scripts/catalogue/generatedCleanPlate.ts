@@ -25,9 +25,7 @@ import { seeThroughInk } from './throughInkPrint';
 
 const CLEAN_PLATE_BRIEF = { taskClass: 'remove-mark', target: 'marking', surface: 'untinted factory finish' } as const;
 const CLEAN_PLATE_REFERENCE_PARTS = 'the hardware, matching Image 3';
-/** Asked of every plate under see-through ink (docs/adr/0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md): the product's print beneath is kept. */
 export const CLEAN_PLATE_PRINT_PRESERVE = 'the product\'s own printed labels, numbers and plates that show through the marking';
-/** The same ask beside a same-photo reference, where the full wording would overrun the prompt's length limit. */
 export const CLEAN_PLATE_PRINT_PRESERVE_SHORT = 'the product\'s own print beneath the marking';
 const DONOR_MIN_EDGE = 64;
 const DONOR_MIN_ASPECT = 0.45;
@@ -152,7 +150,6 @@ export function prepareCleanPlateFrame(source: Raster, mask: Uint8Array, roi: Pi
     guide[(y * width + x) * 4 + 3] = croppedMask[p]!;
   }
   if (scale < 1) {
-    // Keep isolated native ink samples in the advisory guide after downsampling.
     for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
       if (!croppedMask[y * roi.width + x]) continue;
       const target = Math.floor(y * height / roi.height) * width + Math.floor(x * width / roi.width);
@@ -175,11 +172,6 @@ function isStudioBackdropPixel(r: number, g: number, b: number): boolean {
   return (r >= 245 && g >= 245 && b >= 245) || (r <= 10 && g <= 10 && b <= 10);
 }
 
-/**
- * Finds the nearest undamaged <=256px donor bay crop from the same photograph when compact stacked
- * artwork occludes repeating product hardware. Returns undefined for flat/1D surfaces or when no
- * clean, tone-matched 2D-textured bay exists outside the edit mask.
- */
 export function selectCleanPlateSamePhotoReference(
   source: Raster,
   permission: Uint8Array,
@@ -198,7 +190,6 @@ export function selectCleanPlateSamePhotoReference(
   const cropH = Math.min(GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS.maxEdge, Math.max(DONOR_MIN_EDGE, box.height));
   if (cropW > width || cropH > height) return undefined;
 
-  // Estimate the occluded product surface colour from unmasked opaque non-backdrop collar pixels.
   const collar = withContext(box, 24, source);
   let collarR = 0, collarG = 0, collarB = 0, collarCount = 0;
   for (let y = collar.y; y < collar.y + collar.height; y += 1) {
@@ -322,7 +313,6 @@ export function selectCleanPlateSamePhotoReference(
     }
   };
 
-  // Probe axially aligned neighbours directly above, below, left, and right of the masked bay first.
   const alignedX = Math.max(0, Math.min(maxX, Math.round(boxCx - cropW / 2)));
   const alignedY = Math.max(0, Math.min(maxY, Math.round(boxCy - cropH / 2)));
   for (const gap of [4, 12, 24, 40]) {
@@ -356,18 +346,10 @@ export function selectCleanPlateSamePhotoReference(
   });
 }
 
-/**
- * How one clean plate is sent. 'hard-mask' (owner decision 2026-12-09): Nano Banana 3 with the tagged hard mask, on a
- * crop of the photo at its own resolution, at least 512 px a side and at most one megapixel. 'envelope': the earlier
- * request, unchanged: Nano Banana 2.1, the mark's box with its margin resampled onto a 1K aspect canvas, an untagged
- * mask and, for repeating hardware, one same-photo reference crop of at most 256 px.
- */
 export type CleanPlateRoute = 'hard-mask' | 'envelope';
-/** Why a plate kept the envelope: recorded with the plate so a run shows how often each reason holds. */
 export type CleanPlateEnvelopeReason = 'forced' | 'no-hard-mask-window' | 'crop-over-one-megapixel' | 'crop-over-half-the-photo'
   | 'neighbour-touches-mark' | 'detached-shadow' | 'empty-hard-mask';
 export const CLEAN_PLATE_HARD_MASK_MODEL = GEMINI_NANO_BANANA_3_MODEL;
-/** One planned plate: what is sent (`payload`, and `sent` in numbers), its hold (`quote`) and how the reply is registered. */
 export interface CleanPlatePlan {
   readonly mask: Uint8Array;
   readonly roi: PixelRect;
@@ -379,17 +361,10 @@ export interface CleanPlatePlan {
   readonly route: CleanPlateRoute;
   readonly envelopeReason?: CleanPlateEnvelopeReason;
   readonly samePhotoReference?: SingleCallSamePhotoReference;
-  /** Pixel size of the picture sent, the part of the photo it shows, and for a hard mask how much of it is editable. */
   readonly sent: { readonly width: number; readonly height: number; readonly cropWidth: number; readonly cropHeight: number;
     readonly editablePixels?: number; readonly neighbourPixels?: number };
 }
 
-/**
- * The hard-mask form of one plate, or the reason it cannot take it. The window is the envelope's own crop grown with
- * real surrounding photo to 512 px a side (planGeminiHardMaskWindow: never padded, never upscaled, fully opaque). A crop
- * past one megapixel would price as a 2K image, and a crop of more than half the photo's area (a 512 px window on a small
- * photo) would send most of the photo where the owner approved a crop, so both keep the envelope, as does a mark an object touches or a shadow lying apart (the engine's own rule for this mask).
- */
 function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect, preserve: string | undefined): { plan: CleanPlatePlan } | { reason: CleanPlateEnvelopeReason } {
   const identity = createGeminiFrameMapping(roi.width, roi.height, roi.width, roi.height);
   const window = identity && planGeminiHardMaskWindow({ sourceWidth: source.width, sourceHeight: source.height, ...roi, mapping: identity }, source.data);
@@ -421,9 +396,7 @@ function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect, 
 export function prepareCleanPlate(source: Raster, permission: Uint8Array, options: {
   readonly footprint?: Uint8Array;
   readonly protectedPixels?: Uint8Array;
-  /** The mark's fitted ink. See-through ink asks the plate to keep the print beneath it (CLEAN_PLATE_PRINT_PRESERVE). */
   readonly ink?: CohortInk;
-  /** 'envelope' sends every plate the earlier way (Nano Banana 2.1), for a saved setup or a comparison. Default 'auto'. */
   readonly route?: 'auto' | 'envelope';
 } = {}): CleanPlatePlan | undefined {
   const { footprint, protectedPixels } = options;
@@ -432,7 +405,6 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
   }
   const allowed = opaqueCleanPlatePermission(source, permission);
   if (protectedPixels) for (let i = 0; i < allowed.length; i++) if (protectedPixels[i]) allowed[i] = 0;
-  // Retain witnessed shadow as well as ink when growing the fringe. Permission alone is never a seed.
   const seed = footprint ? allowed.map((value, i) => footprint[i] ? value : 0) : allowed;
   const mask = seed.some((value, i) => value !== allowed[i])
     ? dilate(seed, source.width, source.height, 2).map((value, i) => value ? allowed[i]! : 0) : allowed;
@@ -442,7 +414,6 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
   const roi = withContext(box, margin, source);
   const frame = prepareCleanPlateFrame(source, mask, roi);
   if (!frame) return;
-  // See-through ink: the plate is asked to keep the product's print beneath it.
   const keepPrint = seeThroughInk(options.ink) ? CLEAN_PLATE_PRINT_PRESERVE : undefined;
   const hard = options.route === 'envelope' ? { reason: 'forced' as const } : prepareHardMaskPlate(source, mask, roi, keepPrint);
   if ('plan' in hard) return hard.plan;
@@ -481,11 +452,6 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
     envelopeReason: hard.reason, sent: { width: carrierWidth, height: carrierHeight, cropWidth: roi.width, cropHeight: roi.height } };
 }
 
-/**
- * Maximum exterior registration loss admitted for a clean-plate return. Sits above aligned returns
- * (observed up to 8.91 on saved receipts) and above `GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss` (10)
- * so any successful re-registration passes, while zoomed or misregistered returns (e.g. 23.74) refuse cleanly.
- */
 export const CLEAN_PLATE_MAX_REGISTRATION_LOSS = 12;
 
 export class CleanPlateMisalignedError extends Error {
@@ -517,7 +483,6 @@ export class CleanPlateMisalignedError extends Error {
   }
 }
 
-/** A clean-plate return whose composed plate adds isolated detail the source does not support. */
 export class CleanPlateHallucinationError extends Error {
   readonly code = 'clean-plate-hallucination' as const;
   readonly evidence: Readonly<Record<string, number | undefined>>;
@@ -532,7 +497,6 @@ export class CleanPlateHallucinationError extends Error {
 export function registerCleanPlate(source: Raster, plan: Pick<CleanPlatePlan, 'reference' | 'transportedSource' | 'roi' | 'guide' | 'mask'>
   & { readonly route?: CleanPlateRoute }, candidate: Raster) {
   const { reference, transportedSource, roi, guide, mask } = plan;
-  // A hard-mask reply keeps the base's own dimensions; anything else is not the plate that was asked for.
   if (plan.route === 'hard-mask' && (candidate.width !== reference.width || candidate.height !== reference.height)) {
     throw new Error('Gemini returned incompatible clean-plate geometry.');
   }
@@ -551,13 +515,8 @@ export function registerCleanPlate(source: Raster, plan: Pick<CleanPlatePlan, 'r
     pixels.fill(0);
     throw new CleanPlateMisalignedError(registration, CLEAN_PLATE_MAX_REGISTRATION_LOSS);
   }
-  // Every paid return shares one composition: ring drift against the transported surround Gemini saw, B13 seam
-  // blend, ring grain, the hallucination measure and the pixel lock, before the native locked paste.
-  // Only opaque returned pixels may be edited: a transparent or partly transparent provider pixel is never pasted.
   const guidePlane = Uint8Array.from({ length: guide.length / 4 }, (_, i) => guide[4 * i + 3] && pixels[4 * i + 3] === 255 ? 255 : 0);
   const opaqueReturn = (plane: Uint8Array) => plane.map((value, i) => value && pixels[4 * i + 3] === 255 ? value : 0);
-  // On a resampled reference grid the native mask edge falls between guide pixels; grow the zone so the bilinear
-  // resize back never mixes unedited (ink) reference pixels into the native edge. The native paste below still locks.
   const resampled = reference.width !== roi.width || reference.height !== roi.height;
   const editable = resampled
     ? opaqueReturn(dilate(guidePlane, reference.width, reference.height, Math.ceil(Math.max(roi.width / reference.width, reference.width / roi.width)) + 1))
@@ -565,21 +524,17 @@ export function registerCleanPlate(source: Raster, plan: Pick<CleanPlatePlan, 'r
   const composed = composeGenerativeZone({
     source: reference.data, candidate: pixels, width: reference.width, height: reference.height,
     zone: editable, driftReference: transportedSource,
-    // Catalogue acceptance: the corrected plate must lower the mean and not raise the p95 seam step.
     acceptDrift: (raw, corrected) => {
       const before = measureCleanPlateSeams(reference, { ...reference, data: raw }, guidePlane);
       const after = measureCleanPlateSeams(reference, { ...reference, data: corrected }, guidePlane);
       return before.samples >= 32 && after.p95 <= before.p95 && after.mean < before.mean;
     },
-    // The seam blend is kept on the same evidence: measureCleanPlateSeams only samples smooth exterior pixels, so an
-    // ink fringe just outside the mask cannot vote for pulling the plate toward it.
     acceptBlend: (unblended, blended) => {
       const before = measureCleanPlateSeams(reference, { ...reference, data: unblended }, guidePlane);
       const after = measureCleanPlateSeams(reference, { ...reference, data: blended }, guidePlane);
       return before.samples >= 32 && after.p95 <= before.p95 && after.mean < before.mean;
     },
   });
-  // The pasted patch carries the returned alpha, so pasteLocked skips every pixel the provider did not return opaque.
   const patch = composed.pixels;
   for (let i = 3; i < patch.length; i += 4) patch[i] = pixels[i]!;
   pixels.fill(0);
@@ -592,7 +547,6 @@ export function registerCleanPlate(source: Raster, plan: Pick<CleanPlatePlan, 'r
     isolatedEdgeComponents: composed.measurements.isolatedEdgeComponents!, hallucinationFlagged: composed.measurements.hallucinationFlagged!,
     driftSeamBefore: composed.measurements.driftSeamBefore, driftSeamAfter: composed.measurements.driftSeamAfter,
   };
-  // Refuse the plate the way the Ask path refuses a removal that adds unsupported detail.
   if (evidence.hallucinationFlagged) {
     patch.fill(0);
     throw new CleanPlateHallucinationError(evidence);
@@ -600,13 +554,11 @@ export function registerCleanPlate(source: Raster, plan: Pick<CleanPlatePlan, 'r
   const draft = pasteLocked(source, resizeRgbaBilinear({ ...reference, data: patch }, roi.width, roi.height), roi, mask);
   patch.fill(0);
   assertCleanPlateScope(source, draft, mask);
-  // Callers forward `drift` into the clean-plate record, so the composition evidence travels inside it.
   return { draft, registration, compose: evidence,
     drift: { driftDeltaEOutsideBefore, driftDeltaEOutsideAfter, driftCalibrationPixels, driftSkipCode, appliedToPlate, compose: evidence } };
 }
 
 function finish(source: Raster, base: Raster, rail: Raster, permission: Uint8Array, ink: CohortInk, protectedPixels?: Uint8Array) {
-  // Rail RGB comes from witnessed source flanks. Residue and seam solvers leave those pixels verbatim.
   const surface = permission.map((value, i) => {
     const p = i * 4;
     return base.data[p] === rail.data[p] && base.data[p + 1] === rail.data[p + 1] && base.data[p + 2] === rail.data[p + 2]

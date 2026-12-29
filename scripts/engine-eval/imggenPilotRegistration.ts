@@ -1,8 +1,3 @@
-/**
- * Decodes and registers arbitrary-sized generated image candidates back to the
- * sent crop using unmasked-context 2D FFT phase correlation, coarse-to-fine
- * translation/scale refinement, and a photo noise-floor residual gate.
- */
 import jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { readGeminiJpegGeometry } from '../generalImageWorker/geminiJpegDecode';
@@ -27,7 +22,6 @@ export interface DecodedCandidateImage {
   readonly data: Uint8Array;
 }
 
-/** Decodes a provider JPEG or PNG at its actual returned dimensions within safe bounds. */
 export async function decodePilotCandidateImage(
   bytes: Uint8Array,
   mimeType: 'image/jpeg' | 'image/png',
@@ -92,11 +86,6 @@ export interface TaskClassRegistrationPolicy {
   readonly minGain: number;
   readonly maxGain: number;
   readonly minContextNcc: number;
-  /**
-   * Multiplier on context ceiling when high-confidence structural alignment is already proven
-   * (`ncc >= 0.90`, `anchorCount >= 256`, and `texturedResidual <= adjustedTexturedCeiling`),
-   * tolerating smooth-panel shading drift on creative/relighting classes without admitting misalignment.
-   */
   readonly smoothPanelDriftFactor: number;
 }
 
@@ -219,13 +208,7 @@ export interface PilotRegistrationInput {
   readonly candidateHeight: number;
   readonly reference: Uint8Array;
   readonly mask: Uint8Array;
-  /**
-   * Optional registration-only editable mask (1 byte/px or RGBA, nonzero = excluded from anchors).
-   * For composites, supplying G07's `registrationEditableMask` keeps the eroded subject interior as
-   * rigid registration anchors while `mask` still defines the full editable region checked by `maskInBounds`.
-   */
   readonly anchorExcludeMask?: Uint8Array;
-  /** Task class selecting noise-floor residual ceilings and illumination tolerance (defaults to `'repair'`). */
   readonly taskClass?: PilotRegistrationTaskClass;
   readonly targetWidth: number;
   readonly targetHeight: number;
@@ -233,7 +216,6 @@ export interface PilotRegistrationInput {
   readonly expectedCarrierHeight?: number;
 }
 
-/** Iterative radix-2 Cooley-Tukey 1D FFT in place (`inverse = true` divides by N). */
 function fft1d(re: Float64Array, im: Float64Array, inverse: boolean): void {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i += 1) {
@@ -310,7 +292,6 @@ function luminanceAt(rgba: Uint8Array, offset: number): number {
   return 0.299 * rgba[offset]! + 0.587 * rgba[offset + 1]! + 0.114 * rgba[offset + 2]!;
 }
 
-/** Computes Chebyshev distance outside the editable mask (`maskAlpha > 0`), capped at `cap`. */
 function computeOutsideMaskDistance(mask: Uint8Array, width: number, height: number, cap: number): Uint8Array {
   const count = width * height;
   const isRgba = mask.length === count * 4;
@@ -503,13 +484,6 @@ function buildAnchorTable(reference: Uint8Array, indices: readonly number[], tar
   return { count, ax, ay, sr, sg, sb };
 }
 
-/**
- * Registers a returned image candidate (of any returned size, aspect, crop, or shift)
- * back to the sent crop `(targetWidth, targetHeight)` using masked 2D FFT phase correlation
- * across scale/aspect hypotheses followed by sub-pixel translation and scale refinement.
- * Rejects only when the editable mask is cropped out of bounds, unmasked overlap is too small,
- * or the post-registration residual / correlation on unmasked context fails the photo's noise floor.
- */
 export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput): PilotRegistrationResult {
   const { candidate, candidateWidth, candidateHeight, reference, mask, targetWidth, targetHeight } = input;
   const taskClass: PilotRegistrationTaskClass = input.taskClass ?? 'repair';
@@ -541,8 +515,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
   const noiseFloorTexturedCeiling = policy.baseTexturedResidualCeiling
     + policy.noiseMultiplier * effectiveNoise;
 
-  // Gather unmasked context pixels and textured anchors (d >= 3, relaxing gradient/stride on smooth panels
-  // before falling back to d >= 1, so darkened matte subjects still produce rigid anchors).
   let cleanContext: number[] = [];
   let cleanTextured: number[] = [];
   let texturedGradients: number[] = [];
@@ -592,7 +564,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     collectAnchors(1, PILOT_REGISTRATION_LIMITS.fallbackTextureGradient, 1);
   }
 
-  // On sharp high-contrast edges, sub-pixel resampling + JPEG ringing scales modestly with edge step height.
   let medianTexturedGradient = 0;
   if (texturedGradients.length > 0) {
     texturedGradients.sort((a, b) => a - b);
@@ -601,7 +572,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
   const subpixelEdgeFloor = Math.min(6, 0.08 * medianTexturedGradient);
   const adjustedTexturedCeiling = Math.min(34, noiseFloorTexturedCeiling + subpixelEdgeFloor);
 
-  // Locate editable mask bounding box so we verify 100% mask coverage inside returned bounds.
   let maskMinX = targetWidth;
   let maskMinY = targetHeight;
   let maskMaxX = -1;
@@ -649,9 +619,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     if (kx0 >= -0.5 && kx1 <= maxKx + 0.5 && ky0 >= -0.5 && ky1 <= maxKy + 0.5) {
       return true;
     }
-    // Masks that span to the crop border (such as full-width studio floor zones on composites)
-    // inevitably lose a narrow border strip under any nonzero shift; verify that >= 88% of
-    // editable pixels remain covered while keeping strict 100% bbox coverage for interior masks.
     if (!maskTouchesFrameEdge && taskClass !== 'composite') {
       return false;
     }
@@ -759,8 +726,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
       return { loss: Number.POSITIVE_INFINITY, meanResidual: Number.POSITIVE_INFINITY, overlapFraction, ncc: -1, refStd: 0 };
     }
 
-    // Bounded per-channel multiplicative gain normalization absorbs smooth EV/CCT relighting on
-    // creative/composite classes while staying identity (1.0) on strict repair/removal classes.
     const gainMinSum = 16 * inBounds;
     const gainR = allowGain && sumCandR > gainMinSum ? Math.max(policy.minGain, Math.min(policy.maxGain, sumRefR / sumCandR)) : 1;
     const gainG = allowGain && sumCandG > gainMinSum ? Math.max(policy.minGain, Math.min(policy.maxGain, sumRefG / sumCandG)) : 1;
@@ -832,7 +797,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     ? (candidateWidth === input.expectedCarrierWidth && candidateHeight === input.expectedCarrierHeight)
     : (candidateWidth === targetWidth && candidateHeight === targetHeight);
 
-  // Fast path: already-aligned output at expected dimensions passes through with zero geometric alteration.
   if (
     sizeMatchedExpected
     && Number.isFinite(identityTex.loss)
@@ -874,8 +838,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     });
   }
 
-  // If the entire unmasked anchor region is completely featureless (no textured anchors and flat luma),
-  // refuse to let an unconstrained optimizer slide across flat pixels and push the mask out of bounds.
   if (cleanTextured.length < PILOT_REGISTRATION_LIMITS.minAnchors && identityCtx.refStd < PILOT_REGISTRATION_LIMITS.minNccReferenceStd) {
     const flatMetrics: PilotRegistrationMetrics = Object.freeze({
       taskClass,
@@ -912,9 +874,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     });
   }
 
-  // Stage 1: Masked 2D FFT gradient phase correlation across uniform scale and aspect-crop hypotheses.
-  // Using local gradient magnitude (strictly inside d >= minDist + 1 for ref) removes smooth ramp/Hann
-  // envelope bias and prevents the mask cutout boundary from introducing a synthetic step edge.
   const fftSize = 128;
   const maxShiftX = Math.max(8, Math.round(targetWidth * PILOT_REGISTRATION_LIMITS.maxShiftFraction));
   const maxShiftY = Math.max(8, Math.round(targetHeight * PILOT_REGISTRATION_LIMITS.maxShiftFraction));
@@ -979,7 +938,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     { sX: 1.22, sY: 1.22 },
   ];
   if (aspectDiffers) {
-    // Cover-crop or letterbox-pad when provider returned a different aspect ratio.
     const ratio = aspectTarget / aspectCand;
     const clampS = (v: number) => Math.max(PILOT_REGISTRATION_LIMITS.minScale, Math.min(PILOT_REGISTRATION_LIMITS.maxScale, v));
     scaleHypotheses.push(
@@ -1034,7 +992,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
   const candGrad = new Float64Array(fftSize * fftSize);
 
   for (const hyp of scaleHypotheses) {
-    // Evaluate zero-shift directly for this scale hypothesis.
     recordBasin(0, 0, hyp.sX, hyp.sY, searchScore(0, 0, hyp.sX, hyp.sY));
 
     for (let fy = 0; fy < fftSize; fy += 1) {
@@ -1100,7 +1057,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     }
     fft2d(candRe, candIm, fftSize, false);
 
-    // Cross-power spectrum R = F_cand * conj(F_ref) / (|F_cand * conj(F_ref)| + eps).
     for (let i = 0; i < fftSize * fftSize; i += 1) {
       const cr = candRe[i]!;
       const ci = candIm[i]!;
@@ -1115,7 +1071,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     }
     fft2d(corrRe, corrIm, fftSize, true);
 
-    // Pick top 4 distinct phase-correlation peaks within allowed shift range.
     const maxFftShiftX = Math.min(fftSize / 2 - 1, Math.ceil((maxShiftX / hyp.sX) * (fftSize / targetWidth)) + 1);
     const maxFftShiftY = Math.min(fftSize / 2 - 1, Math.ceil((maxShiftY / hyp.sY) * (fftSize / targetHeight)) + 1);
     const peaks: Array<{ px: number; py: number; val: number }> = [];
@@ -1149,7 +1104,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     }
   }
 
-  // Stage 2: Coarse-to-fine coordinate refinement around each top basin.
   const clampDx = (v: number) => Math.max(-maxShiftX, Math.min(maxShiftX, v));
   const clampDy = (v: number) => Math.max(-maxShiftY, Math.min(maxShiftY, v));
   const clampScale = (v: number) => Math.max(PILOT_REGISTRATION_LIMITS.minScale, Math.min(PILOT_REGISTRATION_LIMITS.maxScale, v));
@@ -1166,7 +1120,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     let curSY = seed.sY;
     let curLoss = seed.loss;
 
-    // Coupled translation + uniform-factor refinement (preserves aspect ratio of the seed hypothesis).
     const steps: readonly (readonly [number, number])[] = [
       [4, 0.03],
       [2, 0.015],
@@ -1179,7 +1132,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
       let improved = true;
       for (let iter = 0; iter < 4 && improved; iter += 1) {
         improved = false;
-        // Refine translation (3x3 around current).
         let bDx = curDx;
         let bDy = curDy;
         for (let oy = -1; oy <= 1; oy += 1) {
@@ -1199,7 +1151,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
         curDx = bDx;
         curDy = bDy;
 
-        // Refine uniform scale factor around current (keeps sX/sY aspect ratio).
         for (const ds of [-1, 1] as const) {
           const factor = 1 + ds * scaleStep;
           const nSX = clampScale(curSX * factor);
@@ -1213,7 +1164,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
           }
         }
 
-        // Allow independent axis scale adjustment when aspect differs or when clearly helpful.
         if (shiftStep <= 2) {
           for (const ds of [-1, 1] as const) {
             const nSX = clampScale(curSX + ds * scaleStep);
@@ -1244,7 +1194,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     }
   }
 
-  // Prefer identity if the estimated transform is tiny or does not meaningfully improve full-table fit.
   const nonIdentity = Math.abs(best.dx) >= 0.25
     || Math.abs(best.dy) >= 0.25
     || Math.abs(best.sX - 1) >= 0.002
@@ -1339,9 +1288,6 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     });
   }
 
-  // Single-pass linear-light resample directly from returned image to sent crop geometry.
-  // Any outer-rim pixel outside the returned footprint is guaranteed strictly outside the
-  // editable mask (maskInBounds === true) and falls back to reference so downstream ring ops stay clean.
   const pixels = resampleCandidateDirect(
     candidate,
     candidateWidth,

@@ -4,7 +4,6 @@ import { analysePhotoRegionStatistics } from '@/lib/automation/agent/creativePar
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { catalogueToneDocument, type ToneRegion } from './toneDocument';
 
-/** Pixels arrive and leave as bytes: browser.ts fetches them from and posts them to its loopback middleware. */
 export function render(input: { width: number; height: number; rgba: Uint8Array; operations: readonly CreativeAssignmentOperationValueV1[]; output: boolean; region?: { x: number; y: number; width: number; height: number }; masked?: readonly (ToneRegion & { mask: Uint8Array })[] }) {
   const { width, height } = input;
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;

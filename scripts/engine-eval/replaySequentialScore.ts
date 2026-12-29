@@ -18,7 +18,6 @@ import { isEntryModule } from '../lib/isEntryModule';
 type Arm = Awaited<ReturnType<typeof readDevScoreArchive>>;
 type Decision = ReturnType<typeof evaluateDevLook>['decision'];
 const WORKERS = 4;
-// Median of the offline DEV calibration receipts summarized in the ledger.
 const GEMINI_SECONDS = 19.35;
 
 interface Resources {
@@ -244,7 +243,6 @@ function simulate(
   const screenGroups = screenKeys ? groups.filter(group => group.photos.every(photo => screenKeys.has(photo.runKey))) : groups;
   const pooled = poolScoreBaselines(archiveItems, a.rubric, b.rubric);
   const scheduled = poolScoreBaselines(items, a.rubric, b.rubric, assumedCanaries);
-  // The two archives supply noise and one independent A/B contrast. Comparing B to its own pooled mean would halve that contrast.
   const reference = { ...(screenOptions ? scheduled : pooled), observations: a.rubric };
   const screenReference = screenOptions?.look === 'screen'
     ? { ...poolScoreBaselines(screenOptions.items, a.rubric, b.rubric, assumedCanaries), observations: a.rubric } : reference;

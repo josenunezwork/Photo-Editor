@@ -1,9 +1,3 @@
-/**
- * Timing bench for measureRemovalCollateralDraft on synthetic scenes (no photos): the 512x512 banded ground with a cup
- * cut by the zone (bands a quarter period out of phase, the slow case) and the 12 MP bound case. Median of 3 runs each.
- *
- *   npx vite-node scripts/bench/collateralDraft/measure.ts [--only banded|bound]
- */
 import { measureRemovalCollateralDraft } from '../../generalImageWorker/removalCollateralDraft';
 
 interface Scene { name: string; args: Parameters<typeof measureRemovalCollateralDraft> }

@@ -1,24 +1,3 @@
-/**
- * How well the app joins several photos into one panorama. Sharp film photos are enlarged and photographed by a
- * virtual turned camera (2..6 views, 24..50 mm, 25..45 % overlap, <= 3 deg tilt, <= 0.7 stops exposure, <= 600 K WB,
- * corner darkening, sensor noise, portrait and landscape, moving objects, two rows, plain walls/skies, and sets with
- * an unrelated photo), fed into the real Join into a Panorama window, created, and measured against the starting photo
- * seen in the same projection. No model judges, nothing leaves this computer.
- *
- *   npx vite-node scripts/score/panorama.ts -- --url http://127.0.0.1:8274/
- *   … --half work | count        one half; look at the pictures of the work half only
- *   … --only <pattern>           cases whose id, photo, or kind matches
- *   … --out <folder>             saves cases.json and (for work / --sheets) comparison JPEGs (truth, result, 4x diff)
- *   … --read <folder>            re-judges an earlier run from cases.json without a browser
- *   … --pages 3                  browser windows side by side
- *   … --bench24                  runs the dedicated 6 views x 24 MP timing & window-standstill benchmark
- *
- * Bar (set by visually ranking all 20 work-half results from bad to good before measuring count):
- *   alike >= 0.78, seamBand <= 3.7 (OKLab peak-to-peak slow band), seamJump <= 2.6, seamSharp <= 2.5,
- *   doubled <= 0.16, bendPct <= 0.25 %, tiltDeg <= 1.2 deg, tearPx <= 2.5 px, badFrac <= 0.04,
- *   emptyFrac <= 0.0005, kept >= 0.90, no moving-object doubling or slicing, stranger excluded and named,
- *   and no valid photo excluded.
- */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -93,11 +72,9 @@ export function complaint(r: CaseResult): string | null {
   return null;
 }
 
-/** Runs one case through the real Join into a Panorama window, measuring time, standstill, and result pixels. */
 async function runCaseInWindow(page: Page, one: PanoramaCase, index: number, makeSheet: boolean): Promise<CaseResult> {
   const world = buildPanoramaCase(one);
 
-  // Install a main-thread standstill watcher (same principle as detailPage.ts).
   await page.evaluate(() => {
     const w = window as unknown as { __panoTimer?: number; __panoStill?: number };
     if (w.__panoTimer) clearInterval(w.__panoTimer);
@@ -110,14 +87,12 @@ async function runCaseInWindow(page: Page, one: PanoramaCase, index: number, mak
     }, 16);
   });
 
-  // Open the real Panorama dialog (the exact listener used by File > Join into a Panorama and Project actions).
   await page.evaluate(() => {
     window.dispatchEvent(new CustomEvent('gimpshop:open-panorama', { detail: [] }));
   });
   const dialog = page.getByRole('dialog').filter({ hasText: 'Panorama' });
   await dialog.waitFor({ timeout: 30_000 });
 
-  // Feed all view JPEG files into the file picker input.
   const timeoutMs = one.large ? 180_000 : 90_000;
   await dialog.locator('input[type="file"]').setInputFiles(world.files.map((f) => f.path), { timeout: timeoutMs });
   const joinBtn = dialog.locator('[data-panorama-join]');
@@ -130,7 +105,6 @@ async function runCaseInWindow(page: Page, one: PanoramaCase, index: number, mak
   const t0 = Date.now();
   await joinBtn.click({ timeout: timeoutMs });
 
-  // Wait for either preview (Create Panorama enabled) or an error alert in the dialog.
   const createBtn = dialog.locator('[data-panorama-create]');
   const alertEl = dialog.locator('[role="alert"]');
   let answer: string | null = null;
@@ -165,7 +139,6 @@ async function runCaseInWindow(page: Page, one: PanoramaCase, index: number, mak
   const szEl = dialog.locator('[data-panorama-size]');
   if (await szEl.isVisible()) sizeText = (await szEl.innerText()).trim();
 
-  // Wait until Create button is enabled, then click it.
   await page.waitForFunction(() => {
     const btn = document.querySelector('[data-panorama-create]') as HTMLButtonElement | null;
     return Boolean(btn && !btn.disabled);
@@ -173,7 +146,6 @@ async function runCaseInWindow(page: Page, one: PanoramaCase, index: number, mak
   const tCreateStart = Date.now();
   await createBtn.click({ timeout: timeoutMs });
 
-  // Wait for dialog to close (document created) or an error alert during build.
   const buildOutcome = await Promise.race([
     dialog.waitFor({ state: 'hidden', timeout: timeoutMs }).then(() => 'built' as const),
     alertEl.waitFor({ state: 'visible', timeout: timeoutMs }).then(() => 'alert' as const),
@@ -328,7 +300,6 @@ async function main(): Promise<void> {
     });
 
   const t0 = Date.now();
-  // Pre-build/cache all view JPEGs sequentially first (each large case writes to tmpdir once).
   for (const { one } of allCases) buildPanoramaCase(one);
   console.error(`Prepared ${allCases.length} sets in ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
 

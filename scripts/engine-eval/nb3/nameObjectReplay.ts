@@ -1,11 +1,3 @@
-/**
- * $0 check of the paid removal wording: rebuilds the request text of saved removal calls with the current code and prints
- * it beside the text that was sent. It reads words only (goal, saved plan, saved request); it opens no image and has no
- * network path.
- *   npx vite-node scripts/engine-eval/nb3/nameObjectReplay.ts -- <calls.json> [--out <file.json>]
- * calls.json = [{ id, goal, sent, width, height, maskFree, box, program }]; `program` is the saved plan whose layer
- * made the call, `sent` is the prompt saved in replay-request.json.
- */
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { geminiMaskFreeBrief } from '../../generalImageWorker/geminiEditInput';

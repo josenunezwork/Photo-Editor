@@ -1,10 +1,5 @@
 import { sayRequestLeaves } from '../quality/neverSent';
 
-/**
- * The one process that holds the provider key for a paid outline. It is started only through the key wrapper (see
- * `sendViaAiKeys` in `quality/paidDoor.ts`), reads one request body on stdin, posts it, and prints `{ httpStatus, body }` as JSON.
- * The key is read from the environment the wrapper sets and is never printed, logged or returned.
- */
 const INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const API_REVISION = '2026-05-20';
 

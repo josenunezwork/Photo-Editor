@@ -27,7 +27,6 @@ afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { force: true, recursive: true });
 });
 
-/** Expands `#rgb` or `#rrggbb` into the three 8-bit channels a fixture needs. */
 function fixtureChannels(color: string): [number, number, number] {
   const hex = color.startsWith('#') ? color.slice(1) : color;
   const full = hex.length === 3 ? hex.replace(/./g, (digit) => digit + digit) : hex;
@@ -175,7 +174,7 @@ describe('AI treatment external runner guards', () => {
     try {
       const attempt = runAiTreatmentPlanningAttempt({ live: true }, async (signal) => {
         observedSignal = signal;
-        await Promise.resolve(); // Simulates a completed transport before a hung body read.
+        await Promise.resolve();
         return await new Promise<never>(() => undefined);
       });
       const settled = attempt.then<unknown, unknown>(
@@ -338,8 +337,6 @@ describe('AI treatment external runner guards', () => {
         respond: async () => ({ id: 'ambiguous', output }),
       })).rejects.toThrow('more than one function call');
     }
-    // One initial minimal-status read per planning attempt; neither response
-    // reached a tool executor or browser mutation boundary.
     expect(pageReads.count).toBe(2);
   });
 
@@ -431,8 +428,6 @@ describe('AI treatment external runner guards', () => {
     }
     expect(unavailableError).toBe('Provider function call is unavailable in this run.');
     expect(unavailableError).not.toContain(secretToolName);
-    // Each attempt performed only the fixed minimal status read before the
-    // hostile response. No planning executor or document bridge ran.
     expect(pageReads).toBe(2);
   });
 
@@ -571,13 +566,6 @@ describe('AI treatment external runner guards', () => {
     const fixture = await approvedFixture(directory, 2);
     const target = fixture.targets[1]!;
     const original = readFileSync(target);
-    // The tamper has to keep the byte length identical, or the size check would
-    // catch it before the content hash ever runs. A solid black swatch encodes to
-    // the same length as the solid white target-2 (both compress a 3-byte run),
-    // and swapping one approved target's bytes for another's is the realistic
-    // substitution. The assertion below is a fixture precondition: if the PNG
-    // encoder ever changes, this fails loudly here rather than quietly weakening
-    // the tamper into a size mismatch.
     const replacementPath = png(directory, 'replacement.png', '#000');
     const replacement = readFileSync(replacementPath);
     expect(replacement.length).toBe(original.length);
@@ -677,7 +665,6 @@ describe('AI treatment external runner guards', () => {
       references: [],
       targets: fixture.targets,
     }, decoderFactory)).rejects.toThrow('approval evidence');
-    // Evidence is checked before target decoding or the editor browser.
     expect(decoderStarts).toBe(0);
   });
 
@@ -710,9 +697,6 @@ describe('AI treatment external runner guards', () => {
     const original = process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS;
     try {
       delete process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS;
-      // The default must stay well clear of the quiet-machine numbers it
-      // replaced (15 s dev-server banner, 10 s first HTTP 200, Playwright's 30 s
-      // default) or contention starts manufacturing runner failures again.
       expect(runnerStartupBudgetMs()).toBeGreaterThan(60_000);
       process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS = '45000';
       expect(runnerStartupBudgetMs()).toBe(45_000);
@@ -864,8 +848,6 @@ describe('AI treatment external runner guards', () => {
       expect(waitForFunction).toHaveBeenCalledOnce();
       expect(close).not.toHaveBeenCalled();
 
-      // A live facade can detach after a successful poll. The final check must
-      // reject it and dispose the page rather than trusting the earlier state.
       bridge.readiness.state = 'awaiting-canvas-actions';
       waitForFunction.mockImplementationOnce(async (predicate: () => boolean) => {
         bridge.readiness.state = 'ready';
@@ -959,9 +941,6 @@ describe('AI treatment external runner guards', () => {
   }, 20_000);
 
   it('sees the claimed port through the colourized banner CI makes Vite print', async () => {
-    // With `CI` set, Vite colourizes even on a pipe and the escape codes land
-    // inside the URL, which used to hide the ready line until the budget ran
-    // out. The startup wait must read what was printed, not how it was styled.
     const child = new FakeViteChild();
     const startup = startViteOnPort(5181, { spawn: () => child, startupTimeoutMs: 2_000 });
     child.stdout.emit('data', Buffer.from(

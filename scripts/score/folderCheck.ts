@@ -1,11 +1,3 @@
-/**
- * How well `photos:check` says what is wrong with each photo of a folder. Offline, free, no model judges.
- *   npx vite-node scripts/score/folderCheck.ts -- --half count --out <folder> [--concurrency 2]
- *   … --make               only makes the pictures and their sums
- *   … --make --part 0/3    every third picture only, to make them side by side; then once without
- * Right: a good photo "goes as it is"; a spoiled one is given its word, `sure` or as something to look at. A photo turned
- * upright is right within 0.4 degrees.
- */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -28,14 +20,12 @@ if (process.argv.includes('--make')) process.exit(0);
 interface Row { readonly photo: string; readonly answer: string; readonly say: string; readonly straightened?: number; readonly faults: readonly { readonly word: string; readonly sure: boolean }[] }
 const rows = new Map<string, Row>(), folders = [...new Set(made.map(({ folder }) => folder))], started = Date.now();
 for (const folder of folders) {
-  // `run-…` is a new folder for each count: the command never writes over one.
   let run = 1;
   while (existsSync(`${folder}-run-${String(run)}`)) run += 1;
   const { stderr, stdout } = spawnSync('npm', ['run', '-s', 'photos:check', '--', '--in', folder, '--out', `${folder}-run-${String(run)}`, '--straighten', '--concurrency', option('--concurrency') ?? '2'], { encoding: 'utf8', maxBuffer: 1e8 });
   process.stdout.write(stderr);
   for (const line of stdout.split('\n').filter((one) => one.startsWith('{'))) { const row = JSON.parse(line) as Row; rows.set(`${folder}/${row.photo}`, row); }
 }
-/** The words that name the fault of a case. */
 function wordOf({ fault: { gain }, word }: Case): string {
   if (word !== 'tinted' || !gain) return word;
   return gain[1] > gain[0] && gain[1] > gain[2] ? 'too green' : gain[2] > gain[0] ? 'too blue' : 'too yellow';

@@ -6,15 +6,10 @@ import { directory } from '../storage';
 import type { Fault } from './faults';
 import type { ReviewFile } from './runs';
 
-/**
- * What each number of a pack really is. It stays in the run folder, and no output, pack file or manual names its place:
- * a reviewer who runs on this computer could read it, so the least is not to point there.
- */
 export const REVIEW_CHECK = '.review-check';
 const SCHEMA = 'review-check-v1';
 
 export interface TruthCandidate {
-  /** SHA-256 of the JPEG in the pack. */
   readonly shown: string;
   readonly files: readonly ReviewFile[];
   readonly picture: string;
@@ -25,11 +20,9 @@ export interface TruthItem {
   readonly source: string;
   readonly sourceSha256: string;
   readonly photo: string;
-  /** Absent on a stuck photo. `clean`: one candidate is an untouched Ready picture. `faulty`: none is. */
   readonly check?: 'clean' | 'faulty';
   readonly candidates: readonly TruthCandidate[];
 }
-/** One folder the pack was written to, and the SHA-256 of each of its texts. */
 export interface PackFolder { readonly path: string; readonly texts: Readonly<Record<string, string>> }
 export interface PackTruth {
   readonly schema: typeof SCHEMA;
@@ -37,9 +30,7 @@ export interface PackTruth {
   /** Covers the number and every picture of the pack, so an answers file cannot be used for another one. */
   readonly pack: string;
   readonly seed: string;
-  /** Every folder it was written to while nobody had answered it: any of them may be the one that was looked at. */
   readonly dirs: readonly PackFolder[];
-  /** A text in one of its folders was changed. Nobody can tell any more which folder was looked at, so it takes no answers. */
   readonly changed?: true;
   readonly items: readonly TruthItem[];
 }

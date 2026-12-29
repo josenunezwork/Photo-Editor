@@ -1,15 +1,4 @@
 // @ts-check
-// `npm run native:jpeg-turbo` and the best-effort `postinstall`: makes sure the libjpeg-turbo decode add-on
-// (native/jpeg-turbo-node, ADR 0266) is built for this Node, so the CLI and Method pipelines decode JPEGs natively
-// instead of with the about 4x slower mozjpeg WASM fallback.
-// - Add-on present and loadable here: nothing to do.
-// - Otherwise, when clang and libjpeg-turbo's static libturbojpeg.a are on this machine: runs build.sh (60 s timeout).
-// - Otherwise: one line saying why it skipped and how to install the library. Nothing is ever downloaded or installed.
-// Every exit is 0, and it prints nothing when CI is set or GIMPSHOP_SKIP_NATIVE=1.
-// "Loadable" mirrors scripts/marketplaceBatch/jpegTurboNative.ts's loader (that file is TypeScript, which plain node
-// cannot import): require() succeeds, `decode` is a function and `abi` equals JPEG_TURBO_ADDON_ABI. The probe runs in a
-// child process of this same Node binary, so an add-on built for another Node ABI, platform or architecture fails
-// there (require throws) and is rebuilt rather than kept, and a fresh build can be re-probed despite require's cache.
 import { spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -17,7 +6,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** Must equal JPEG_TURBO_ADDON_ABI in scripts/marketplaceBatch/jpegTurboNative.ts. */
 export const EXPECTED_ADDON_ABI = 3;
 export const DEFAULT_ADDON_PATH = join(root, '.tmp/native/turbo_decode.node');
 export const DEFAULT_BUILD_SCRIPT = join(root, 'native/jpeg-turbo-node/build.sh');
@@ -136,7 +124,6 @@ export function ensureJpegTurbo(overrides = {}) {
     /** @type {{ ok: false, reason: string }} */
     const first = probed.ok ? { ok: false, reason: 'older than turbo_decode.c' } : probed;
     const tools = deps.findToolchain(deps.env);
-    // A loadable add-on that is only older than its source keeps working (same ABI) when it cannot be rebuilt here.
     if (!tools.ok && probed.ok) return ready();
     if (!tools.ok) {
       deps.log(PREFIX + ' add-on ' + first.reason + '; skipped build: ' + tools.reason + '. JPEG decode stays on WASM (about 4x slower).');

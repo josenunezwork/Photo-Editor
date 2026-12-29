@@ -85,7 +85,6 @@ describe('TypeScript composite project split coverage', () => {
     const pkg = JSON.parse(readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8')) as {
       scripts: Record<string, string>;
     };
-    // `npm run typecheck` runs the runner's `typecheck` group; its projects carry the config paths.
     expect(pkg.scripts.typecheck).toBe('node scripts/gate/typecheck.mjs typecheck');
     const typecheckArgs = GROUPS.typecheck.map(project => PROJECTS[project].join(' ')).join(' && ');
     expect(typecheckArgs).toContain('tsconfig.app.json');

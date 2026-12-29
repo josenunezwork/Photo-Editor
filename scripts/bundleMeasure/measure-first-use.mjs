@@ -147,7 +147,6 @@ async function openSampleEditor(page, { enterPro = false } = {}) {
     }
     await page.locator('[data-agent-run-topbar-shortcut]').waitFor({ state: 'visible' });
   }
-  // Settle two frames so idle work has completed before throttling
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
@@ -504,7 +503,6 @@ try {
             await waitForSwPrecache(page);
             await surface.setup(page, false);
 
-            // Track lazy JS requests during COLD click
             const lazyPaths = new Set();
             const allClickJsPaths = new Set();
             const onPageReq = (req) => {
@@ -516,7 +514,6 @@ try {
             };
             page.on('request', onPageReq);
 
-            // Apply throttling right before the COLD click
             await cdp.send('Emulation.setCPUThrottlingRate', { rate: profile.cpuRate });
             if (profile.network) await cdp.send('Network.emulateNetworkConditions', profile.network);
 
@@ -534,7 +531,6 @@ try {
             coldFetchedChunkCounts.push(nonAssetJs.length);
             if (runIdx === 0) sampleColdChunkPaths = nonAssetJs;
 
-            // Reset throttling for fast reload setup
             await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
             await cdp.send('Network.emulateNetworkConditions', {
               offline: false,
@@ -543,11 +539,9 @@ try {
               uploadThroughput: -1,
             });
 
-            // Reload page so V8 module map is fresh while SW cache holds the first-use chunks
             await page.reload({ waitUntil: 'load' });
             await surface.setup(page, true);
 
-            // Re-apply throttling right before the WARM click
             await cdp.send('Emulation.setCPUThrottlingRate', { rate: profile.cpuRate });
             if (profile.network) await cdp.send('Network.emulateNetworkConditions', profile.network);
 

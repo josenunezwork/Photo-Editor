@@ -1,13 +1,3 @@
-/**
- * Hand-run: how long a vite-node CLI process takes to start, with and without the dev-server file watcher.
- *
- *   npx vite-node scripts/bench/startup/measure.ts [runs]
- *
- * For each arm (watcher on = `GIMPSHOP_VITE_NODE_WATCH=1`, watcher off = default) it spawns
- * `vite-node scripts/method.ts run --dry-run` over one synthetic photo in a temp folder, `runs` times, and records
- * wall time to the first stdout byte and to exit, plus the CPU spent in fsevents `watch` from `--cpu-prof`.
- * Numbers go to `.tmp/bench/startup/result.json`; nothing else is written outside the temp folder.
- */
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

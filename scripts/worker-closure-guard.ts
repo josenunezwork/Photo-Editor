@@ -17,11 +17,6 @@ import { join, posix } from 'node:path';
 
 const KB = 1000;
 
-/**
- * Minimal slice of `BundleReport` needed to measure emitted worker closures.
- * Defined structurally so this module stays free of circular imports with
- * `scripts/check-bundle-budget.ts`.
- */
 export interface WorkerClosureBundleReport {
   readonly chunkGzipBytes: Readonly<Record<string, number>>;
   readonly precachedImageDecodeChunkGzipBytes?: Readonly<Record<string, number>>;
@@ -43,19 +38,12 @@ export interface WorkerClosureOptions {
 }
 
 export interface WorkerEvaluatedClosureMetric {
-  /** Dist-relative path of the worker entry chunk (e.g. `worker-lazy/projectThumbnail.worker-ABCD1234.js`). */
   readonly path: string;
-  /** Hash-free logical chunk stem (e.g. `worker-lazy/projectThumbnail.worker`). */
   readonly stem: string;
-  /** Own gzip size of the worker entry chunk. */
   readonly ownGzipBytes: number;
-  /** Sum of gzip bytes across every chunk in the worker's full static closure, including `assets/`. */
   readonly evaluatedClosureGzipBytes: number;
-  /** Sum of gzip bytes across non-precached chunks in the worker's static closure. */
   readonly unprecachedTransferGzipBytes: number;
-  /** Sorted dist-relative paths of every chunk in the worker's static closure. */
   readonly closureChunkPaths: readonly string[];
-  /** Sorted logical chunk stems of every chunk in the worker's static closure. */
   readonly closureChunkStems: readonly string[];
 }
 
@@ -67,19 +55,10 @@ export interface WorkerClosureEvaluationOptions {
   readonly forbiddenSourcePrefixes?: readonly string[];
 }
 
-/**
- * Helper chunks under `worker-lazy/` that are imported by workers rather than
- * spawned as standalone Worker entries.
- */
 export const EXCLUDED_WORKER_HELPER_CHUNK_STEMS: readonly string[] = Object.freeze([
   'worker-lazy/codec-worker-pack',
 ]);
 
-/**
- * Page and UI chunk stems that must never appear in any Web Worker's static
- * import closure. A worker that reaches one of these pulls DOM/React/shell
- * code into every worker startup.
- */
 export const FORBIDDEN_WORKER_CLOSURE_CHUNK_STEMS: readonly string[] = Object.freeze([
   'assets/index',
   'assets/vendor',
@@ -98,11 +77,6 @@ export const FORBIDDEN_WORKER_CLOSURE_CHUNK_STEMS: readonly string[] = Object.fr
   'project-methods-lazy/project-methods',
 ]);
 
-/**
- * Source path prefixes forbidden inside any chunk in a Web Worker's static
- * closure, catching UI/React libraries even if Rollup places them in a renamed
- * or newly split chunk. Any `.tsx` module under `src/ui/` is also forbidden.
- */
 export const FORBIDDEN_WORKER_CLOSURE_SOURCE_PREFIXES: readonly string[] = Object.freeze([
   'node_modules/react/',
   'node_modules/react-dom/',
@@ -110,17 +84,8 @@ export const FORBIDDEN_WORKER_CLOSURE_SOURCE_PREFIXES: readonly string[] = Objec
   'node_modules/lucide-react/',
 ]);
 
-/** Backstop ceiling for any newly added worker not yet given an explicit entry below. */
 export const DEFAULT_WORKER_EVALUATED_CLOSURE_CEILING_GZIP_BYTES = 450 * KB;
 
-/**
- * Per-worker evaluated static-closure ceilings (gzip bytes across every chunk
- * in the worker's static closure, including `assets/`). Each is the measured
- * standalone, agentic and hosted build plus about 4% or 3 kB, whichever is
- * larger, so a worker that gains a page chunk or a codec fails at once. Raise
- * one only for growth the worker itself needs, never to make room for a new
- * static import of shared code.
- */
 export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<string, number>> = Object.freeze({
   'agent-lazy/askPreparation.worker': 217 * KB,
   'agent-lazy/generalImageConnection.worker': 4 * KB,
@@ -128,7 +93,6 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: raised from 333 kB; it reads a wish said in many words (plainWish.ts) with Ask's other readers (335.83 kB measured).
   'agent-lazy/pixelPreparation.worker': 338 * KB,
   'agent-lazy/subjectCutoutFull.worker': 7 * KB,
-  // 2026-12-27: runs the large fill model with shaders of its own; the download comes with the other models' (not measured in a build yet).
   'segmentation-lazy/largeFill.worker': 215 * KB,
   'segmentation-lazy/objectSegmentation.worker': 208 * KB,
   'segmentation-lazy/promptSegmentation.worker': 208 * KB,
@@ -162,33 +126,23 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: dedicated worker that looks through a photo for a stain, a dark face or a thing without a shadow, loaded with the first such wish.
   // 2026-12-27: raised from 12 kB; it also says whether a thing has a shadow already, and numbers stains (18.23 kB measured).
   'worker-lazy/handFind.worker': 20 * KB,
-  // 2026-12-28: dedicated worker for the paper fold along a healed line; the worker of Restore Old Photo no longer carries that search (6.6 kB esbuild gzip-9).
   'worker-lazy/handFold.worker': 8 * KB,
-  // 2026-12-26: dedicated worker for the shape of a shadow or a stain, loaded with the first such stroke; taken out of hand.worker (9.4 kB esbuild gzip-9).
   'worker-lazy/handLight.worker': 12 * KB,
-  // 2026-12-26: dedicated worker for close-ups and for how much a healed line still shows; taken out of hand.worker.
   'worker-lazy/handLook.worker': 7 * KB,
-  // 2026-12-26: dedicated worker for push strokes (`playPush` and `straightLines`); taken out of hand.worker.
   'worker-lazy/handPush.worker': 16 * KB,
   'worker-lazy/hidePrivateDetails.worker': 15 * KB,
-  // 2026-12-27: dedicated worker for finding number plates and writing (with covered-picture self-attack), split out of hidePrivateDetails.worker so it loads only on Find.
   'worker-lazy/hidePrivateFind.worker': 18 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
-  // 2026-12-28: dedicated worker for the files of large Undo steps, loaded with the first of them.
   'worker-lazy/regionTileSpillFile.worker': 1 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
-  // 2026-12-27: the numbered map of a photo and what a sum over it selects (15.4 kB esbuild gzip-9).
   'worker-lazy/photoMap.worker': 20 * KB,
   'worker-lazy/skyMask.worker': 25 * KB,
   'worker-lazy/quietThingMask.worker': 5 * KB,
-  // 2026-12-27: dedicated worker for quick photo edit statistics and white-backdrop product masks (13.70 kB esbuild gzip-9).
   'worker-lazy/quickPhotoEdit.worker': 18 * KB,
-  // 2026-12-27: Learn From a Pair lays two photos on each other and tries the adjustments' own functions here (37.21 kB esbuild gzip-9).
   'worker-lazy/learnFromPair.worker': 40 * KB,
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/lookFromPhotos.worker': 7 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
-  // 2026-12-28: dedicated worker for Match Color to Reference Oklab 3D LUT computation (3.16 kB esbuild gzip-9).
   'worker-lazy/matchColorCube.worker': 6 * KB,
   'worker-lazy/movingPictureEncode.worker': 20 * KB,
   // 2026-12-26: raised from 9 kB; it lines the shots up before it merges them (21.55 kB measured). It loads only when someone merges or lines up shots.
@@ -210,7 +164,6 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: dedicated worker for full-size photo noise reduction and JPEG square repair (~10.36 kB esbuild gzip-9).
   // 2026-12-27: raised from 14 kB; the same cleaning in groups of like patches (16.43 kB measured).
   'worker-lazy/photoNoiseFilter.worker': 18 * KB,
-  // 2026-12-26: print cell resample, mirrored 3 mm bleed, shadow lift and multi-page print PDF assembly (~6.65 kB esbuild gzip-9).
   'worker-lazy/printRender.worker': 10 * KB,
   // 2026-12-25: raised from 390 kB; a product's outline is mended from the photo itself here (390.88 kB measured).
   // 2026-12-27: raised from 406 kB; products on colored paper get a second look close up, and a shadow stays with its product (407.08 kB measured).
@@ -223,8 +176,6 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/projectMethodResultMeasure.worker': 6 * KB,
   // 2026-12-27: raised from 105 kB; the same readers of a wish (106.36 kB measured).
   'worker-lazy/projectMethodSampleSubject.worker': 108 * KB,
-  // 2026-12-27: dedicated worker for the outline a person shows of a held photo's product, and for the last edge check it
-  // makes there at full size (30.80 kB esbuild gzip-9).
   'worker-lazy/showProduct.worker': 34 * KB,
   // 2026-12-25: raised from 340 kB; Shadows-Highlights finds the light of the area round a pixel here (341.04 kB measured).
   'worker-lazy/projectMethodSampleTrial.worker': 354 * KB,
@@ -249,17 +200,13 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-29: moves saved selections with the photo off the main thread (6.85 kB esbuild gzip-9).
   'worker-lazy/savedSelectionMove.worker': 8 * KB,
   'worker-lazy/selectionFill.worker': 40 * KB,
-  // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).
   'worker-lazy/similarShots.worker': 13 * KB,
   'worker-lazy/steady.worker': 16 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/surface.worker': 20 * KB,
-  // 2026-12-26: Touch Up Portrait looks at the skin here (4.4 kB measured).
   'worker-lazy/touchUpPortrait.worker': 8 * KB,
-  // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).
   'worker-lazy/traceShapes.worker': 24 * KB,
   'worker-lazy/upscale.worker': 23 * KB,
-  // 2026-12-28: finishes the results of a run one by one for the look-through, as Keep does (141.31 kB measured).
   'worker-lazy/walkView.worker': 147 * KB,
   'worker-lazy/wandSelect.worker': 12 * KB,
   'worker-lazy/wholeLayerFilter.worker': 29 * KB,
@@ -276,8 +223,6 @@ function logicalStem(distRelativePath: string): string {
 
 function parseStaticImportSpecifiersLocal(source: string): string[] {
   const specifiers: string[] = [];
-  // Matches `import ... from "x"`, `export ... from "x"`, and side-effect `import "x"`.
-  // Does not match dynamic `import("x")`, which has a parenthesis before the quote.
   for (const match of source.matchAll(/\bfrom\s*["']([^"']+)["']/gu)) specifiers.push(match[1]!);
   for (const match of source.matchAll(/\bimport\s*["']([^"']+)["']/gu)) specifiers.push(match[1]!);
   return specifiers;
@@ -293,15 +238,6 @@ function resolveEmittedReferenceLocal(directory: string, specifier: string): str
   return segments.join('/');
 }
 
-/**
- * Identifies emitted Web Worker entry chunks across `dist/`: every `.js` file
- * under `worker-lazy/` (excluding pure helper packs) plus any `*.worker-*.js`
- * under non-`assets/` roots (e.g. `agent-lazy/`, `segmentation-lazy/`).
- * Non-worker URL-holder chunks emitted under `assets/` (such as the tiny
- * `assets/upscale.worker-*.js` URL constant wrapper) are skipped here;
- * `evaluateWorkerArtifactRouting` independently guarantees no `new Worker(...)`
- * points into `assets/`.
- */
 export function isEmittedWorkerEntryPath(distRelativePath: string): boolean {
   const normalized = distRelativePath.replace(/\\/gu, '/').replace(/^\.?\/+/u, '');
   if (!normalized.endsWith('.js')) return false;
@@ -312,11 +248,6 @@ export function isEmittedWorkerEntryPath(distRelativePath: string): boolean {
   return /\.worker(?:-[A-Za-z0-9_-]{8})?\.js$/u.test(normalized);
 }
 
-/**
- * Walks every emitted Web Worker's complete transitive static `import` /
- * `export ... from` graph without stripping `assets/` chunks, returning both
- * full evaluated closure gzip bytes and unprecached transfer gzip bytes.
- */
 export function computeWorkerEvaluatedClosures(
   report: WorkerClosureBundleReport,
   artifacts: Readonly<Record<string, string>>,
@@ -411,13 +342,6 @@ function formatKb(bytes: number): string {
   return `${(bytes / KB).toFixed(2)} kB`;
 }
 
-/**
- * Evaluates every emitted worker's full static closure against:
- *  1. Forbidden page/UI chunk stems (`FORBIDDEN_WORKER_CLOSURE_CHUNK_STEMS`),
- *  2. Forbidden UI/React sourcemap sources (`FORBIDDEN_WORKER_CLOSURE_SOURCE_PREFIXES`
- *     plus any `.tsx` module under `src/ui/`), and
- *  3. Per-worker `evaluatedClosureGzipBytes` ceilings.
- */
 export function evaluateWorkerEvaluatedClosures(
   closures: readonly WorkerEvaluatedClosureMetric[],
   options: WorkerClosureEvaluationOptions = {},
@@ -469,7 +393,6 @@ export function evaluateWorkerEvaluatedClosures(
   return errors;
 }
 
-/** Concise per-worker table printed in section 4 of the bundle guard report. */
 export function formatWorkerEvaluatedClosuresSummary(
   closures: readonly WorkerEvaluatedClosureMetric[],
   ceilings: Readonly<Record<string, number>> = WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES,
@@ -492,10 +415,6 @@ export function formatWorkerEvaluatedClosuresSummary(
   return lines;
 }
 
-/**
- * Loads that already bring page code into a worker, `worker: importing chunk -> loaded chunk`, with the reason. The
- * list may only shrink: move what the worker needs into a chunk it already loads instead of adding an entry.
- */
 export const KNOWN_WORKER_PAGE_LOADS: Readonly<Record<string, string>> = Object.freeze({
   'askPreparation.worker: agent-preparation-shared -> agent-ask-rules': 'Recolour works in the worker but its code still sits with the rest of Ask’s rules.',
   'askPreparation.worker: agent-preparation-shared -> project-method': 'Mark removal works; its patch code sits with the saved methods.',
@@ -506,11 +425,6 @@ export const KNOWN_WORKER_PAGE_LOADS: Readonly<Record<string, string>> = Object.
   'projectThumbnail.worker: projectThumbnail.worker -> photoshopLoader': 'Thumbnails of .psd files use the editor document reader.',
 });
 
-/**
- * Follows every emitted worker's static and first-use imports and names each one that reaches page code: Ask
- * (`agent-run`), `editor-core`, or a chunk with the React runtime, known by the marker React leaves in its own code.
- * Also names known loads that are gone, so their entries are removed. The walk does not go past a page load.
- */
 export function workerPageLoadErrors(dist: string, known: Readonly<Record<string, string>> = KNOWN_WORKER_PAGE_LOADS): string[] {
   const code = new Map(readdirSync(dist, { recursive: true, encoding: 'utf8' }).map(path => path.replace(/\\/gu, '/'))
     .filter(path => path.endsWith('.js')).map(path => [path, readFileSync(join(dist, path), 'utf8')]));

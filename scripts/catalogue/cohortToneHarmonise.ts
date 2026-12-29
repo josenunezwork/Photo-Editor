@@ -79,7 +79,6 @@ function toneSolver({ diagonal, left, up, leftWeight, upWeight }: ToneSystem) {
   const inverseFactor = new Float64Array(size + 1);
   const lowerLeft = new Float64Array(size + 1), lowerUp = new Float64Array(size + 1);
   const right = new Int32Array(size).fill(size), down = new Int32Array(size).fill(size);
-  // The four-neighbour grid has no triangles, so IC(0) needs only its two earlier neighbours.
   for (let i = 0; i < size; i++) {
     const l = left[i]!, u = up[i]!;
     if (l !== size) right[l] = i;
@@ -88,7 +87,6 @@ function toneSolver({ diagonal, left, up, leftWeight, upWeight }: ToneSystem) {
     lowerUp[i] = upWeight[i]! * inverseFactor[u]!;
     inverseFactor[i] = 1 / Math.sqrt(diagonal[i]! - lowerLeft[i]! ** 2 - lowerUp[i]! ** 2);
   }
-  // Missing neighbours point to a zero slot so each solve can gather instead of scattering into adjacent rows.
   const direction = new Float64Array(size + 1), product = new Float64Array(size), work = new Float64Array(size + 1);
   const precondition = (residual: Float64Array) => {
     for (let i = 0; i < size; i++) {
@@ -136,7 +134,6 @@ function toneSolver({ diagonal, left, up, leftWeight, upWeight }: ToneSystem) {
   };
 }
 
-/** Add a smooth linear-light offset to a local fill while retaining its texture and alpha. */
 export function harmoniseCatalogueTone({ source, draft, permission, protectedPixels }: CohortToneInput,
   mode: 'edge-stopped' | 'unweighted' = 'edge-stopped',
 ) {
@@ -195,7 +192,6 @@ export function harmoniseCatalogueTone({ source, draft, permission, protectedPix
   if (!changedFill) return skip('unchanged-fill');
   if (!activeBoundary || !before.count) return skip('no-boundary');
   if (before.p90 < 2) return skip('already-smooth');
-  // Keep the local solver's memory proportional to the admitted text footprint.
   if (pixels > MAX_SOLVE_PIXELS) return skip('size-limit');
 
   const index = new Int32Array(size);

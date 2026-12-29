@@ -47,12 +47,6 @@ export function geminiThinkingLevelForPatchKind(
   return effective !== undefined && MEDIUM_THINKING_PATCH_KINDS.has(effective) ? 'medium' : 'minimal';
 }
 
-/**
- * Places the edit instruction ahead of the image parts for removal kinds (remove, clean-plate)
- * so Gemini's multimodal safety classifier evaluates the in-place surface restoration intent
- * before seeing large semi-transparent overlays and text-shaped binary masks. Non-removal kinds
- * keep image-first ordering unchanged.
- */
 export function geminiEditInputOrderForPatchKind(
   kind: PaidPatchKind | undefined,
   regionalDefault = false,
@@ -80,13 +74,11 @@ export function geminiRegionalPromptBytes(
   return Buffer.byteLength(sourceLabel(width, height, true) + MASK_LABEL + extra + prompt, 'utf8');
 }
 
-/** Context parts have already passed the caller's disclosure and target-binding checks. */
 export function geminiEditInput(options: {
   readonly width: number;
   readonly height: number;
   readonly focused: boolean;
   readonly sourcePngBase64: string;
-  /** The encoding of `sourcePngBase64`; regional crops are sent as JPEG (see geminiRegionalSourceJpeg). */
   readonly sourceMimeType?: 'image/png' | 'image/jpeg';
   readonly maskPngBase64: string | null;
   readonly context?: readonly GeminiEditInputPart[];
@@ -117,7 +109,6 @@ export function geminiEditInput(options: {
   return order === 'text-first' ? [promptPart, ...media] : [...media, promptPart];
 }
 
-/** JPEG quality for regional source crops: a 1K photographic crop encodes to roughly 150–300 KB instead of 2–3 MB of PNG. */
 export const GEMINI_REGIONAL_SOURCE_JPEG_QUALITY = 92;
 
 /**
@@ -132,12 +123,6 @@ export function geminiRegionalSourceJpeg(rgba: Uint8Array, width: number, height
   return Buffer.from(encoded.data).toString('base64');
 }
 
-/**
- * Box of the soft zone's core (the defect itself, crop grid), or null when it has no counted region. It only places the
- * mask-free brief's location word. Whether the mask image is sent is decided on the mask that would be sent
- * (geminiRegionalMaskImageNeeded): a thin core inside a box-like zone gives the model a blob, and live (check 10, the
- * cable photo) that blob was read as "regenerate this area": the carrier reframed or erased a neighbour on 3 of 4 calls.
- */
 export function geminiRegionalCoreBox(core: Uint8Array, width: number, height: number): MaskBox | null {
   if (core.length !== width * height) return null;
   const rgba = new Uint8Array(core.length * 4);
@@ -151,7 +136,6 @@ const UNMASKED_PIXELS_RE = /\bunmasked pixels\b/gu;
 const UNMASKED_SURROUND_RE = /\bunmasked surround\b/gu;
 const WHAT_IS_MARKED_RE = /\bwhat is marked\b/gu;
 
-/** Where a box sits in its frame, in words: one of nine thirds (a pixel box read as a rectangle to clear invites erasing neighbours). */
 export function geminiFrameLocation(box: MaskBox, frameWidth: number, frameHeight: number): string {
   const third = (centre: number, size: number) => (centre < size / 3 ? 0 : centre < (2 * size) / 3 ? 1 : 2);
   const column = third(box.x + box.width / 2, frameWidth), row = third(box.y + box.height / 2, frameHeight);
@@ -160,13 +144,6 @@ export function geminiFrameLocation(box: MaskBox, frameWidth: number, frameHeigh
   return `${vertical && horizontal ? `${vertical}-${horizontal}` : vertical || horizontal} part`;
 }
 
-/**
- * Rewrites a mask-referencing paid brief (remove, clean-plate, paste-harmonize templates) to anchor the edit on the one
- * defect of Image 1 instead of the absent mask image, named by its place in the frame rather than a pixel box (a box reads
- * as permission to clear everything inside it, neighbours included). Returns null when the brief does not carry the
- * expected template phrase, so the caller keeps the mask rather than send an instruction that points at nothing.
- * A removal that names its object keeps the name: "the single defect" in its place reads as a flaw on that object.
- */
 export function geminiMaskFreeBrief(brief: string, box: MaskBox, frameWidth: number, frameHeight: number): string | null {
   if (!MASK_TARGET_RE.test(brief)) return null;
   const location = geminiFrameLocation(box, frameWidth, frameHeight);

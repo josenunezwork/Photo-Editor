@@ -41,7 +41,6 @@ type OutRow = {
   shopReady?: boolean;
 };
 
-/** Refusals that are about one photo; any other ends the run, as a refused hold always did. */
 const ONE_PHOTO: ReadonlySet<PaidRefusal | undefined> = new Set(['person-or-unsure', 'people-check-failed', 'source-changed', 'sent-before', 'no-clear-answer-before'] as const);
 const CASE_ID = /^v2-catalogue-mask-\d{4}$/u;
 const SHEET_NAMES = { pilot: 'pilot', continue: 'continuation' } as const;
@@ -106,7 +105,6 @@ async function loadReview(input: string, batch: string, local: string, reviewSet
     const boxes = nativeBoxes(row.boxCoordinates, ...row.nativeSize);
     return { row, bankRow, control, mask, boxes, ink: { rgb: model.inkRgb, opacity: model.opacity } };
   });
-  // The fixed protocol has two groups of 24. Preserve both groups in the pilot.
   const pilot = reviewSet ? cases.slice(0, 8) : [...cases.slice(0, 4), ...cases.slice(24, 28)];
   const pilotIds = new Set(pilot.map(item => item.row.id));
   const reference = digest(Buffer.from(JSON.stringify(cases)));
@@ -133,7 +131,6 @@ async function loadReview(input: string, batch: string, local: string, reviewSet
     const atlas = removalMaskAtlas(scene.toPartAtlas(), 'planted-mark', native, working, support.mask, support.protectedPixels);
     const { matte } = resolveRehearsalRemoval(atlas.atlas, near, working === native ? 'none' : 'preserve-hf', true);
     const core = matte.reliable ? resolveGroundedMark({ part: 'planted-mark' }, atlas.atlas, 'working', matte.roi) : null;
-    // The bound replay proves a donor for this scope only when no permitted pixels relied on fallback.
     const hasRegisteredSiblingDonor = (mask.counts?.['donor-pixels'] ?? 0) > 0 && mask.counts?.['fallback-pixels'] === 0;
     const start = performance.now();
     const feasibility = classifyPatchFeasibility({
@@ -144,7 +141,6 @@ async function loadReview(input: string, batch: string, local: string, reviewSet
     });
     const classifierMs = performance.now() - start;
     const held = feasibility.feasibilityClass === 'needs-clean-source';
-    // The review pilot keeps the earlier request: the move to the hard-mask crop covers the class cascade only.
     const prepared = !held && matte.reliable ? prepareCleanPlate(native, atlas.limit, { ...support, route: 'envelope' }) : null;
     if (!prepared && !held) throw new Error(`No admitted crop for ${row.id}.`);
     const summary = { source: row.sourceSha256, mask: mask.maskSha256, local: control.after.png, reviewBoxes: boxes,
@@ -194,7 +190,6 @@ async function continueAfterReview(out: string, revision: string, reference: str
   }
 }
 
-/** Holds the row without even entering the reservation ledger's generate method. */
 export async function dispatchFeasibleCleanPlate<T>(feasibility: PatchFeasibility, generate: () => Promise<T>) {
   if (feasibility.feasibilityClass === 'needs-clean-source') return { kind: 'needs-clean-source' as const };
   return { kind: 'admitted' as const, call: await generate() };
@@ -236,7 +231,6 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
   if (!values.input || !values.batch || !values['local-replay'] || values.case || (mode === 'continue') !== !!values.review) {
     throw new Error('Supply --input, --batch and --local-replay. Continuation also requires the eight-case --review.');
   }
-  // The typed cap counts where nobody has chosen, can lower a saved limit, and is refused where the person said no.
   const quality = QUALITY_CHOICE_ON && mode !== 'preflight' ? await chooseQuality({ input: values.input, use: CLEAN_PLATE, typed: { flag: '--spend-cap', limitMicros: cap! } }) : undefined;
   if (quality && !quality.sending) throw new Error(quality.record.line);
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -277,7 +271,6 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
   try {
     const label = SHEET_NAMES[mode];
     const door = quality?.sending && await openRunCropDoor(quality.sending, out);
-    // Opened last: nothing may fail between here and the block that closes it.
     const ledger = await openCleanPlateLedger(await checkedOutput(join(out, 'spend-ledger.jsonl')), cap!);
     try {
       await saveJson(join(out, `${label}-started.json`), { revision, reference: run.reference, spend: ledger.snapshot() });

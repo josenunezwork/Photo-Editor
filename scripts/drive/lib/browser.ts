@@ -1,5 +1,3 @@
-// The Playwright side of `app:drive`: one Chromium persistent context at a real device scale whose only way
-// off this machine is the egress proxy, listeners that record page errors, guards against native dialogs, and a `DrivePage` over it.
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,16 +15,13 @@ import { installDriveCursor } from './pointer';
 import type { Box, DriverCalls, DrivePage, ElementName, FrameMark, RunEvents, SeedFile } from './runner';
 import type { TimedFrame } from './sheet';
 
-/** The on-device model cache (src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts) survives a profile clean. */
 export const KEEP_CACHE_PREFIX = 'gimpshop-local-models';
 const CLOSE_TIMEOUT_MS = 10_000;
 
-/** Cache Storage names to delete from a reused profile: everything but the local model cache. */
 export function cachesToDelete(names: readonly string[]): string[] {
   return names.filter((name) => !name.startsWith(KEEP_CACHE_PREFIX));
 }
 
-/** Chromium flags: the device-scale flag is what makes screencast frames 2x (deviceScaleFactor alone stays 1x). */
 export function chromiumArgs(o: { width: number; height: number; scale: number }): string[] {
   return [
     `--force-device-scale-factor=${o.scale.toString()}`,
@@ -36,7 +31,6 @@ export function chromiumArgs(o: { width: number; height: number; scale: number }
     '--ignore-gpu-blocklist',
     '--no-first-run',
     '--no-default-browser-check',
-    // Chrome keeps only the last such flag, so Playwright's own network-quieting entries are repeated here.
     '--disable-features=Translate,MediaRouter,OptimizationHints,HttpsUpgrades',
   ];
 }
@@ -67,11 +61,8 @@ export interface DriveBrowserOptions {
   readonly cursor: boolean;
   readonly headed: boolean;
   readonly browser: 'chrome' | 'chromium';
-  /** Lower size limits served to the page (dev server only). */
   readonly limits?: DriveLimits;
-  /** Stops the stand-in engine the take started. */
   readonly stopEngine?: () => Promise<void>;
-  /** Reach the app's own address only, and nothing else on this machine. */
   readonly onlyApp?: boolean;
 }
 
@@ -80,16 +71,13 @@ export interface DriveBrowser {
   readonly page: Page;
   readonly drivePage: DrivePage;
   readonly profileDir: string;
-  /** Closes the browser, then adds its net log to `events.egress`: only a finished log is complete. */
   close(): Promise<void>;
 }
 
-/** Chrome answers questions about a site's caches only on a page of that site, so an empty one is served in the app's place. */
 async function cleanReusedProfile(page: Page, origin: string, log: (line: string) => void): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   const blank = `${origin}/__drive-clean-profile`;
   try {
-    // Before the page opens: a worker left behind would answer for it.
     await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'service_workers' });
     await page.route(blank, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
     await page.goto(blank);
@@ -190,7 +178,6 @@ class Screencast {
   }
 }
 
-/** Films the window into memory for one strip; the returned function stops it and gives the frames. */
 async function filmFrames(page: Page, size: { width: number; height: number; scale: number }): Promise<() => Promise<TimedFrame[]>> {
   const frames: TimedFrame[] = [];
   const cdp = await page.context().newCDPSession(page);
@@ -203,10 +190,8 @@ async function filmFrames(page: Page, size: { width: number; height: number; sca
   });
   const view = page.viewportSize() ?? size;
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: Math.round(view.width * size.scale), maxHeight: Math.round(view.height * size.scale), everyNthFrame: 1 });
-  // The first frame is the state before the movement; without it the strip's first cell would show a later one.
   await Promise.race([first, page.waitForTimeout(2000)]);
   return async () => {
-    // Frames arrive a little after they are painted.
     await page.waitForTimeout(250);
     await cdp.send('Page.stopScreencast').catch(() => undefined);
     await cdp.detach().catch(() => undefined);
@@ -214,20 +199,16 @@ async function filmFrames(page: Page, size: { width: number; height: number; sca
   };
 }
 
-/** The box a slider's thumb travels in: a bar slider is its own track, a thumb's is the nearest sized ancestor. */
 export async function sliderTrackBox(slider: Locator, own: Box): Promise<Box> {
   const track = own.width > 60 ? own : await slider.locator('xpath=ancestor::*[@data-orientation][1]').boundingBox({ timeout: 5000 });
   if (!track) throw new Error('the slider has no track on screen');
   return track;
 }
 
-/** Launches the browser. It reaches this machine and `events.egress.allowHosts`, nothing else. */
 export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEvents, origin: string, log: (line: string) => void): Promise<DriveBrowser> {
   const profileDir = o.profile ?? await mkdtemp(join(tmpdir(), 'app-drive-profile-'));
   const fresh = o.profile === null;
   const proxy = await startEgressProxy(events.egress);
-  // The log holds full URLs, so it lives in its own folder and is deleted as soon as it is read. A walk keeps none: it grows
-  // by some 35 MB a minute, and with one address allowed there is no other host to explain.
   const netLogDir = o.onlyApp ? null : await mkdtemp(join(tmpdir(), 'app-drive-netlog-'));
   const netLogFile = netLogDir === null ? null : join(netLogDir, 'net.json');
   const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port, o.onlyApp ? new URL(origin).host : undefined), ...(netLogFile === null ? [] : [`--log-net-log=${netLogFile}`])] });
@@ -253,11 +234,8 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     if (text.startsWith('[app:drive] native picker refused')) events.nativeDialogs.push(text.slice('[app:drive] '.length));
     else if (entry.type() === 'error') events.consoleErrors.push(withoutUrlQueries(text).slice(0, 500));
   });
-  // Intercepting the chooser keeps the OS file dialog from opening; nothing is chosen.
   page.on('filechooser', (chooser) => events.nativeDialogs.push(`file chooser (${chooser.isMultiple() ? 'multiple' : 'single'}) left unanswered`));
   page.on('dialog', (dialog) => {
-    // A leave-page prompt only appears while this script closes its own browser (unsaved work in a
-    // throwaway profile); dismissing it would keep the browser open, so it is answered "leave".
     if (dialog.type() === 'beforeunload') {
       void dialog.accept().catch(() => undefined);
       return;
@@ -287,7 +265,6 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
       const deadline = Date.now() + timeoutMs;
       try {
         await locator.waitFor({ state: 'visible', timeout: Math.max(1, timeoutMs) });
-        // A disabled control (e.g. a button waiting on samples) is never what a step means to press.
         while (enabled && !(await locator.isEnabled())) {
           if (Date.now() >= deadline) return null;
           await page.waitForTimeout(100);
@@ -308,7 +285,6 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
       });
       if (!Number.isFinite(value)) throw new Error('the slider does not say its value and range');
       const box = await sliderTrackBox(slider, own);
-      // The app's thumb stays inside its track, so it travels the track less its own drawn width.
       const thumb = await slider.evaluate((node) => node.querySelector<HTMLElement>('[data-slider-dot]')?.offsetWidth ?? 0);
       return { box, value, travel: box.width - thumb };
     },
@@ -391,7 +367,6 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
   return { context, page, drivePage, profileDir, close };
 }
 
-/** Bytes of a seed file as base64 with its type; the name is the file's base name. */
 export function seedFileFrom(name: string, bytes: Uint8Array): SeedFile {
   const lower = name.toLowerCase();
   const type = lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg';

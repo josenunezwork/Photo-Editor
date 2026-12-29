@@ -16,7 +16,6 @@ import {
   PngWasmEncodeError, wasmLocalMethodPngEncoders,
 } from './pngWasmEncoder';
 
-/** An independent PNG reader: node:zlib inflate plus the five PNG row filters, RGBA8 non-interlaced only. */
 function decodePng(png: Uint8Array) {
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -46,7 +45,6 @@ function decodePng(png: Uint8Array) {
   return { width, height, data: out };
 }
 
-/** Byte equality without a per-element diff (vitest's toEqual on megabyte arrays is slow). */
 function same(a: Uint8Array, b: Uint8Array) { return a.length === b.length && Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.length), Buffer.from(b.buffer, b.byteOffset, b.length)) === 0; }
 
 function rng(seed: number) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) >>> 24; }
@@ -59,7 +57,6 @@ function image(kind: Kind, width: number, height: number, seed: number) {
       : kind === 'gradient' ? [x * 255 / Math.max(1, width - 1), y * 255 / Math.max(1, height - 1), (x + y) & 255, 255]
         : kind === 'noise' ? [next(), next(), next(), next()]
           : kind === 'blocks' ? (((x >> 3) + (y >> 3)) & 1 ? [250, 10, 30, 255] : [5, 5, 5, 128])
-            // Straight alpha: every third pixel is alpha 0 with non-zero colour, the rest alpha 1-254 or opaque.
             : [next() | 1, next() | 2, next() | 4, (x + y) % 3 === 0 ? 0 : (x + y) % 3 === 1 ? 1 + (next() % 254) : 255];
     data.set(v.map(Math.round), o);
   }
@@ -174,8 +171,6 @@ describe('png-wasm encoder parity', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const dir = mkdtempSync(join(tmpdir(), 'png-wasm-'));
     const RealInstance = WebAssembly.Instance, instances: WebAssembly.Instance[] = [];
-    // Record every instance so the test can exhaust the first one's memory, the cheap way to make Rust's allocator
-    // fail (the review reproduced the same `unreachable` trap with a 14000x14000 photo).
     WebAssembly.Instance = class extends RealInstance {
       constructor(module: WebAssembly.Module, imports?: WebAssembly.Imports) { super(module, imports); instances.push(this); }
     };
@@ -190,10 +185,8 @@ describe('png-wasm encoder parity', () => {
       const memory = instances[0]!.exports.memory as WebAssembly.Memory;
       try { for (;;) memory.grow(1024); } catch { /* at the 4 GiB limit */ }
       try { for (;;) memory.grow(1); } catch { /* every page taken */ }
-      // On the Method save route the trap surfaces as PngWasmEncodeError, the error methodWorker re-saves with JS.
       expect(() => wasmLocalMethodPngEncoders(trapping).result(noise)).toThrow(PngWasmEncodeError);
       expect(errors.mock.calls.map(call => String(call[0]))).toContainEqual(expect.stringMatching(/^png-wasm: the encoder trapped \(unreachable/));
-      // The next photo runs on a fresh instance, byte-identical to a clean encoder.
       expect(same(trapping.encodeRgba8(noise, PNG_WASM_RESULT)!, encoder.encodeRgba8(noise, PNG_WASM_RESULT)!)).toBe(true);
       expect(instances).toHaveLength(2);
     } finally {
@@ -203,13 +196,10 @@ describe('png-wasm encoder parity', () => {
   });
 
   it('is never imported by src/, so it cannot enter an editor chunk', () => {
-    // Test files are never bundled, so they may name the binary or the CLI loader; only shipped source counts.
     const hits = (pattern: string) => {
       try { return execFileSync('git', ['grep', '-lE', pattern, '--', 'src/', ':(exclude,glob)src/**/*.test.ts'], { encoding: 'utf8' }).trim(); } catch { return ''; }
     };
-    // The saved-Look digest list in methodLocalCatalog.ts names the loader as a path string; an import is what counts.
     expect(hits(`(from|import\\() *['"][^'"]*pngWasmEncoder`)).toBe('');
-    // Only the browser export loader (pf-pngwasm) names the binary, as a lazy URL asset; the CLI loader stays out of src/.
     expect(hits('png_encoder\\.wasm|png-wasm/')).toBe('src/lib/export/pngWasmEncode.ts');
     expect(hits('scripts/catalogue/pngWasmEncoder')).toBe('src/lib/automation/generalImage/methodLocalCatalog.ts');
   });

@@ -21,7 +21,6 @@ import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subj
 
 const HELD_OUT_SEGMENT = /^(?:held[-_]?out|holdout(?:[-_]?fixtures)?)$/i;
 
-/** Fail-closed guard: forged cases may only read development photos outside held-out directories. */
 export function assertDevForgePhotoPath(photoPath: string): void {
   const normalized = resolve(photoPath);
   if (normalized.split(sep).some(segment => HELD_OUT_SEGMENT.test(segment))) {
@@ -29,7 +28,6 @@ export function assertDevForgePhotoPath(photoPath: string): void {
   }
 }
 
-/** Resolves and verifies a development photo path on disk (including symlinks) against the held-out guard. */
 export async function resolveSafeDevPhotoPath(photoPath: string): Promise<string> {
   assertDevForgePhotoPath(photoPath);
   const actual = await realpath(photoPath);
@@ -37,7 +35,6 @@ export async function resolveSafeDevPhotoPath(photoPath: string): Promise<string
   return actual;
 }
 
-/** Deterministic PRNG (Mulberry32) so every forged recipe reproduces identical pixels. */
 export function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -48,7 +45,6 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-// Compact 5x7 uppercase bitmap font for deterministic synthetic badges, stickers, and captions.
 const GLYPHS_5X7: Readonly<Record<string, readonly string[]>> = {
   A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
   B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
@@ -110,7 +106,6 @@ export function rgbToLab(r: number, g: number, b: number): readonly [number, num
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
 
-/** CIEDE2000 perceptual colour difference between two 8-bit sRGB pixels. */
 export function ciede2000Rgb(
   r1: number, g1: number, b1: number,
   r2: number, g2: number, b2: number,
@@ -313,7 +308,6 @@ function drawTextCentered(
   }
 }
 
-/** Border-flood-fill fallback product matte when `readLocalPhotoFrameFacts` returns null on a studio photo. */
 function deriveBorderFloodProductMatte(photo: Raster): { readonly product: Uint8Array | null; readonly backdropRgb: Rgb } {
   const { width, height, data } = photo;
   const samples: Rgb[] = [];
@@ -474,10 +468,6 @@ function deriveSubjectAndShadow(photo: Raster): {
   return { product, castShadow, backdropRgb: bRgb };
 }
 
-/**
- * Removes small detached margin/corner components (such as brand logo pills or top headers) from a
- * foreground matte so body-edit recipes (`recolor-variant`, `masked-tone`) never mutate corner logos.
- */
 function stripDetachedMarginBadges(alpha: Uint8Array, width: number, height: number): Uint8Array {
   const n = width * height;
   const labels = new Int32Array(n);
@@ -560,7 +550,6 @@ function stripDetachedMarginBadges(alpha: Uint8Array, width: number, height: num
   return out;
 }
 
-/** Isolates painted chromatic/body pixels inside a product matte while keeping neutral metal hardware & white holes protected. */
 function derivePaintedSurfaceAndProtect(photo: Raster, product: Uint8Array): {
   readonly painted: Uint8Array;
   readonly protect: Uint8Array;
@@ -584,7 +573,6 @@ function derivePaintedSurfaceAndProtect(photo: Raster, product: Uint8Array): {
     const maxC = Math.max(r, g, b);
     const minC = Math.min(r, g, b);
     const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    // Exclude near-white studio interior holes and dark shadow cavities.
     if (luma > 236 && maxC - minC < 14) continue;
     if (luma < 28) continue;
     satValues.push((maxC - minC) / Math.max(1, maxC));
@@ -631,7 +619,6 @@ function derivePaintedSurfaceAndProtect(photo: Raster, product: Uint8Array): {
   return { painted: cleanedPainted, protect, medianRgb: [mid(rs), mid(gs), mid(bs)] };
 }
 
-/** Shifts painted pixels to a synthetic source swatch in linear light while preserving real lighting ratios. */
 function recolorPaintedLinear(photo: Raster, mask: Uint8Array, sourceSwatch: Rgb): Raster {
   const { width, height, data } = photo;
   const n = width * height;
@@ -672,7 +659,6 @@ function rotateBilinearCrop(photo: Raster, angleDeg: number): { readonly tilted:
   const rad = angleDeg * Math.PI / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  // Compute largest inscribed centered rectangle so the tilted source has zero border padding artifacts.
   const absSin = Math.abs(sin);
   const absCos = Math.abs(cos);
   const scale = 1 / (absCos + absSin * Math.max(width / height, height / width));
@@ -759,7 +745,6 @@ function shiftPadCanvas(photo: Raster, dx: number, dy: number, padRgb: Rgb, outW
   return { width: outW, height: outH, data: out };
 }
 
-/** Injects a known defect onto `truth` for verifier/repair kill tests and calibration. */
 export function applySeededDefect(
   truth: Raster,
   source: Raster,
@@ -807,7 +792,6 @@ export function applySeededDefect(
   }
 
   if (kind === 'outside-spill-2px') {
-    // Spill a 2 px bright chromatic halo strictly outside the edit matte.
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const idx = y * width + x;
@@ -844,7 +828,6 @@ export function applySeededDefect(
     for (let i = 0; i < width * height; i++) {
       if (prot && prot[i]! > 0 && mask[i]! === 0) {
         const o = i * 4;
-        // Tint a narrow protected zone near the edit boundary.
         const x = i % width;
         const y = (i - x) / width;
         let touches = false;
@@ -873,7 +856,6 @@ export function applySeededDefect(
     };
   }
 
-  // wrong-margin: shift composition off-centre by 8% horizontally.
   const shiftX = Math.max(8, Math.round(width * 0.08));
   const shifted = shiftPadCanvas(truth, shiftX, 0, [255, 255, 255], width, height);
   return {
@@ -926,10 +908,6 @@ function rgbNameApprox(rgb: Rgb): string {
   return `RGB(${r}, ${g}, ${b})`;
 }
 
-/**
- * Core Truth Factory (§3): synthesizes a deterministic ground-truth test case from a real development photograph.
- * Uses inverse degradation where possible so `truth` is an unmodified real photograph with exact pixel `truthMattes`.
- */
 export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
   assertDevForgePhotoPath(recipe.photoPath);
   const rng = mulberry32(recipe.seed);
@@ -1078,7 +1056,6 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
     case 'corner-specks': {
       const overlay = makeOverlay();
       const count = (recipe.params.count as number | undefined) ?? (2 + Math.floor(rng() * 4));
-      // Pick a corner with clean backdrop (preferring top corners first to avoid existing bottom-right badges).
       const cornerDefs = [
         { name: 'top-left' as const, x: Math.round(width * 0.05), y: Math.round(height * 0.05) },
         { name: 'top-right' as const, x: Math.round(width * 0.95), y: Math.round(height * 0.05) },
@@ -1128,7 +1105,6 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
       const targetSize = (recipe.params.size as { readonly width: number; readonly height: number } | undefined)
         ?? { width, height };
       const margin = (recipe.params.margin as number | undefined) ?? 0.08;
-      // Frame cleanly around the detached-badge-free product matte so 8% margins are always exact and pre-existing corner logos are excluded.
       let cleanFramed = product
         ? frameProductWithExactMargins(photo, product, targetSize, margin, backdropRgb)
         : photo;
@@ -1300,11 +1276,9 @@ export interface ForgedErrorMetrics {
   readonly outsideMaxDelta: number;
   readonly outsideChangedPct: number;
   readonly wholeRgbMae: number;
-  /** Scalar composite error (lower is better): combines perceptual ΔE, gradient fidelity, and exterior spill penalty. */
   readonly compositeError: number;
 }
 
-/** Measures exact pixel, CIEDE2000, gradient, and exterior preservation error between a candidate and forged truth. */
 export function measureForgedError(
   truth: Raster,
   candidate: Raster,
@@ -1364,7 +1338,6 @@ export function measureForgedError(
       if (maxC > outsideMax) outsideMax = maxC;
       if (maxC > 2) outsideChanged++;
       if (protect && protect[i]! >= 128) {
-        // Measure protected detail preservation on non-white-backdrop pixels (e.g. hardware rims inside product).
         const tr = truth.data[o]!;
         const tg = truth.data[o + 1]!;
         const tb = truth.data[o + 2]!;
@@ -1414,7 +1387,6 @@ export function measureForgedError(
   const outsideRgbMae = outsideCount ? outsideSum / outsideCount : 0;
   const outsideChangedPct = outsideCount ? (outsideChanged / outsideCount) * 100 : 0;
   const wholeRgbMae = wholeSum / Math.max(1, width * height);
-  // Weighted scalar combining perceptual target error, structural gradient error, and exterior/protected leak penalty.
   const compositeError = insideDeltaEMean + 0.35 * insideGradientMae + 1.5 * protectDeltaEMean + 2.5 * outsideRgbMae + 0.15 * outsideChangedPct;
 
   return {

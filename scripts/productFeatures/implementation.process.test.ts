@@ -13,7 +13,6 @@ import { json, sha256 } from './contract';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const exec = promisify(execFile);
-/** Inspect emitted value imports, including the existing const-bound dynamic imports, without executing the CLI. */
 async function runtimeSources(entry: string): Promise<string[]> {
   const seen = new Set<string>();
   async function visit(file: string): Promise<void> {

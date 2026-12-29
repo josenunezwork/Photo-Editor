@@ -2,57 +2,21 @@ import type { PixelRect, Raster } from '@/lib/automation/generalImage/layerProgr
 import { dilate, erode } from '../generalImageWorker/collateralGate';
 import type { CohortInk } from './cohortGhostSuppression';
 
-/**
- * The product's own print seen through a see-through seller overlay (a translucent "Custom Colors Available" banner),
- * and the check that a removal draft kept it (docs/adr/0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md).
- *
- * Under the overlay's ink footprint the source is C = (1 - a) * B + a * ink, so the product beneath is
- * B = (C - a * ink) / (1 - a). Pixels of B with strong local contrast are print (door numbers, labels, plate edges).
- * Beside the letters (the gaps of open lettering, inside the removal's permission) the product is seen directly, so its
- * print there is read from the source itself. A draft keeps the print when, on both sets of pixels, its luma stays near
- * the read and its edges keep most of their strength, and it adds no new ink under or beside the letters.
- */
-
-/** Ink at or below this transmittance hides what lies beneath (feasibilityClassifier's OPAQUE_TRANSMITTANCE). */
 export const SEE_THROUGH_TRANSMITTANCE = 0.12;
-/** Sobel strength (|gradient| / 4, in luma levels) that marks a pixel of the unmixed product as print. */
 const PRINT_EDGE = 40;
-/**
- * The same edge on log luma. An overlay's soft drop shadow darkens the product under its own letters by a smooth gain;
- * a gain is a small step in log luma, while printed lettering and plate outlines are large ones.
- */
 const PRINT_LOG_EDGE = 0.5;
-/** The most the overlay's own shadow may darken the product beneath it (draft brighter than the unmixed read). */
 const MAX_OVERLAY_SHADOW = 0.5;
 /** Rim pixels of the footprint mix partial ink coverage and the overlay's drop shadow, so they are never read. */
 const FOOTPRINT_RIM_PX = 3;
-/** Fewer print pixels than this (under and beside the letters) is a bare surface: nothing to keep, and no check runs. */
 export const MIN_PRINT_PIXELS = 48;
-/**
- * Letters thinner than about two rims leave almost no readable interior, so what lies under them is unknown. Below this
- * share of the footprint left after the rim, a read that finds no print beside the letters holds the photo
- * (`unreadable`) instead of calling it a bare surface: thin lettering must never skip the check.
- */
 const READABLE_SHARE = 0.3;
-/**
- * Print lost in one connected run larger than this is an erased digit or stroke, whatever share of the print survives
- * (an erased door number in the gaps of open lettering loses ~15% of the print). Faithful generated replies lose runs of
- * at most ~30 px along redrawn edges; erasures and fades lose 75 px or more.
- */
 const LOSS_CLUSTER_LIMIT = 40;
-/** A kept print pixel stays within this many luma levels of the unmixed source. */
 const LUMA_TOLERANCE = 40;
-/** A kept print pixel keeps at least this share of its unmixed edge strength. */
 const EDGE_RETENTION = 0.5;
-/** The share of print pixels that must be kept. */
 const KEPT_SHARE = 0.8;
-/** Strong edges the draft adds on bare product under the ink (an invented mark), beyond which the print changed. */
 const ADDED_EDGE_LIMIT = 120;
-/** Added edges this close to existing print are the print's own edge redrawn, not a new mark. */
 const ADDED_EDGE_CLEARANCE_PX = 2;
-/** A draft pixel this many luma levels darker than the product it replaces is new ink, not a removed overlay. */
 const ADDED_INK_DROP = 60;
-/** New ink allowed on bare product under the letters (one px clear of print), and beside them inside the permission. */
 const ADDED_INK_UNDER_LIMIT = 24;
 const ADDED_INK_BESIDE_LIMIT = 120;
 
@@ -60,22 +24,16 @@ export function seeThroughInk(ink: CohortInk | undefined): ink is CohortInk {
   return !!ink && Number.isFinite(ink.opacity) && 1 - ink.opacity > SEE_THROUGH_TRANSMITTANCE;
 }
 
-/** What the source shows of the product's print through the ink, on the footprint's padded box. */
 export interface ThroughInkPrint {
   readonly box: PixelRect;
-  /** Box-local masks: the read footprint interior, and the print pixels inside it. */
   readonly interior: Uint8Array;
   readonly print: Uint8Array;
   readonly printPixels: number;
-  /** Box-local print pixels beside the letters, read from the source directly (a subset of `print`). */
   readonly besidePrint: Uint8Array;
   readonly besidePrintPixels: number;
-  /** Too little of the footprint survives the rim to read, and nothing beside it shows print: the photo is held. */
   readonly unreadable: boolean;
-  /** Per pixel: the unmixed product under the ink, the source itself elsewhere. */
   readonly unmixedLuma: Float32Array;
   readonly unmixedLogEdge: Float32Array;
-  /** Box-local: permission pixels clear of the letters, where the product is seen directly, and the source luma. */
   readonly beside: Uint8Array;
   readonly sourceLuma: Float32Array;
 }
@@ -87,7 +45,6 @@ export interface ThroughInkPrintCheck {
   readonly besidePrintPixels: number;
   readonly keptBesideShare: number;
   readonly unreadable: boolean;
-  /** The largest 8-connected run of print pixels the draft lost: one erased digit, not scattered edge noise. */
   readonly largestLoss: number;
   readonly addedEdgePixels: number;
   readonly addedInkUnder: number;
@@ -142,13 +99,6 @@ function boxLuma(raster: Raster, box: PixelRect): Float32Array {
   return out;
 }
 
-/**
- * Reads the print under a see-through overlay. `footprint` is the overlay's ink on the source grid (non-zero = ink;
- * the catalogue's packed support marks ink 255 and shadow 128, so pass ink only). Null when the ink is opaque, the
- * footprint is empty, or a readable footprint and its surroundings show fewer than MIN_PRINT_PIXELS print pixels: then
- * there is no print to keep. A footprint too thin to read with no print beside it is returned `unreadable`.
- * `permission` (source grid) is where a removal may write; beside the letters a draft may brighten, never add ink.
- */
 export function readThroughInkPrint(source: Raster, footprint: Uint8Array, ink: CohortInk | undefined,
   permission?: Uint8Array): ThroughInkPrint | null {
   if (!seeThroughInk(ink)) return null;
@@ -181,8 +131,6 @@ export function readThroughInkPrint(source: Raster, footprint: Uint8Array, ink: 
       ? Math.min(255, Math.max(0, (data[p + c]! - opacity * ink.rgb[c]!) / transmittance)) : data[p + c]!;
     unmixedLuma[i] = luma(channel(0), channel(1), channel(2));
   }
-  // Beside the letters (gaps, the shadow) the product is seen directly; a removal may brighten it, never ink it. The
-  // 2 px clearance keeps the 3x3 edge read off the letters' own outline.
   const rim = dilate(local, box.width, box.height, 2);
   const beside = new Uint8Array(local.length);
   const sourceLuma = boxLuma(source, box);
@@ -190,7 +138,6 @@ export function readThroughInkPrint(source: Raster, footprint: Uint8Array, ink: 
     const i = y * box.width + x;
     if (!rim[i] && permission?.[(y + box.y) * width + x + box.x]) beside[i] = 1;
   }
-  // One reference grid: the unmixed product under the ink (read on the interior), the source beside the letters.
   const reference = Float32Array.from(unmixedLuma, (value, i) => beside[i] ? sourceLuma[i]! : value);
   const readAt = Uint8Array.from(interior, (inside, i) => inside || beside[i] ? 1 : 0);
   const unmixedEdge = sobel(reference, box.width, box.height, readAt);
@@ -211,7 +158,6 @@ export function readThroughInkPrint(source: Raster, footprint: Uint8Array, ink: 
     unmixedLogEdge, beside, sourceLuma };
 }
 
-/** Whether a draft on the source grid kept the print read through the ink, and whether it drew new marks there. */
 export function checkThroughInkPrint(read: ThroughInkPrint, draft: Raster): ThroughInkPrintCheck {
   const { box, interior, print, unmixedLuma, unmixedLogEdge } = read;
   if (draft.width < box.x + box.width || draft.height < box.y + box.height) throw new Error('Through-ink print check needs the source grid.');
@@ -219,7 +165,6 @@ export function checkThroughInkPrint(read: ThroughInkPrint, draft: Raster): Thro
   const draftEdge = sobel(draftLuma, box.width, box.height, interior);
   const readAt = Uint8Array.from(interior, (inside, i) => inside || read.beside[i] ? 1 : 0);
   const draftLogEdge = sobel(logLuma(draftLuma), box.width, box.height, readAt);
-  // The unmixed read still carries the overlay's own shadow, so a kept pixel may be brighter by up to that gain.
   const brightest = 1 / (1 - MAX_OVERLAY_SHADOW);
   let keptPixels = 0, keptBeside = 0;
   const lost = new Uint8Array(print.length);

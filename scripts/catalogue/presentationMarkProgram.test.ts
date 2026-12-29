@@ -250,7 +250,6 @@ it('tests the exact resampled alpha and four-pixel clearance around hollow, soli
     if (!expectedInk.data[(y * placement.width + x) * 4 + 3]) continue;
     expectedSupport.add((placement.y + y) * output.width + placement.x + x);
   }
-  // The extra columns are inside the interpolated ink but outside the ideal source stroke.
   expect(2 * artwork.width / placement.width).toBeGreaterThan(1);
   expect(expectedSupport.has((placement.y + 7) * output.width + placement.x + 2)).toBe(true);
   expect(checkPresentationMarkInkClearance(mark, placement, output, (x, y) => x === placement.x + 2 && y === placement.y + 7)).toBeNull();
@@ -364,7 +363,6 @@ it('shares one corner box across clearance and the native render for three artwo
       expect(clearance).toEqual({ x: placement.x - 4, y: placement.y - 4, width: width + 8, height: height + 8 });
       const image = { ...size, data: new Uint8Array(size.width * size.height * 4).fill(255) };
       const product = new Float32Array(size.width * size.height);
-      // Same-color product ink touches the tested mark rectangle at its left edge.
       for (let y = placement.y; y < placement.y + placement.height; y++) {
         const index = y * size.width + placement.x - 1;
         product[index] = 1;

@@ -1,10 +1,3 @@
-/**
- * Signed-in CLI adapters for `POST /v1/method/author`: Antigravity (`agy-cli`) and Codex (`codex-cli`).
- *
- * Both follow the OpenAI adapter's contract: the admitted sample copies are rechecked immediately before the one
- * image-bearing send, a turn is dispatched once with no retry of its own, and the method-author ledger counts it.
- * A subscription turn is not metered, so it holds the nominal reservation and settles at zero.
- */
 import { Buffer } from 'node:buffer';
 import { PROJECT_METHOD_AUTHORING_SUBSCRIPTION_RESERVE_MICROS } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import {
@@ -27,11 +20,9 @@ import {
 } from './methodAuthoring';
 
 const reserveMicros = PROJECT_METHOD_AUTHORING_SUBSCRIPTION_RESERVE_MICROS;
-/** One turn's share of the run's time limit; the admission's own expiry always ends it sooner. */
 export const METHOD_AUTHORING_CLI_TURN_TIMEOUT_MS = 300_000;
 const MAX_ANSWER_CHARS = 150_000;
 
-/** `performance.now()` deadline for one turn: the turn limit or the admission's expiry, whichever comes first. */
 function turnDeadline(admission: MethodAuthoringAdmission, turnTimeoutMs: number): number {
   const remaining = admission.expiresAt - Date.now();
   if (remaining <= 0) throw new MethodAuthoringBeforePaidDispatch('The authoring time limit has passed.');
@@ -45,7 +36,6 @@ function parseAnswer(text: string | null): unknown {
 
 export { readAgyMethodAuthorAnswer } from './agyAcpAnswer';
 
-/** Antigravity CLI subscription adapter (`Google via Antigravity`). */
 export function createAgyCliMethodAuthor(options: {
   readonly executablePath?: string;
   readonly executableProfile?: AgyCliExecutableProfile;
@@ -64,7 +54,6 @@ export function createAgyCliMethodAuthor(options: {
     async dispatch(admission, images, signal, onPaidDispatch) {
       let dispatched = false;
       try {
-        // A grant for another recipient is refused here, before the executable is even looked at.
         const contract = prepareMethodAuthoringContract(admission, images, 'agy-cli');
         const deadline = turnDeadline(admission, turnTimeoutMs);
         verified ??= verifyAgyExecutable(executablePath, signal, deadline, profile);
@@ -80,7 +69,6 @@ export function createAgyCliMethodAuthor(options: {
             { type: 'image', mimeType: image.dataUrl.startsWith('data:image/jpeg') ? 'image/jpeg' : 'image/png', data: image.dataUrl.split(',')[1]! },
           );
         }
-        // Recheck immediately before the one image-bearing send.
         prepareMethodAuthoringContract(admission, images, 'agy-cli');
         signal.throwIfAborted();
         await onPaidDispatch?.();
@@ -90,7 +78,6 @@ export function createAgyCliMethodAuthor(options: {
           throw new Error(result.notSignedIn ? 'Antigravity CLI is not signed in.'
             : result.usageLimited ? 'Antigravity CLI reached its usage limit.' : 'Antigravity CLI turn failed.');
         }
-        // A denied tool attempt or an unreadable transcript is a rejected proposal: nothing is admitted from it.
         const answer = result.receipt.permissionDenials > 0 ? { text: null } : readAgyMethodAuthorAnswer(result.stdout, result.expectedIds);
         return { method: parseAnswer(answer.text), actualMicros: 0, model, ...('usage' in answer && answer.usage ? { usage: answer.usage } : {}) };
       } catch (error) {
@@ -101,7 +88,6 @@ export function createAgyCliMethodAuthor(options: {
   };
 }
 
-/** Codex CLI subscription adapter (`OpenAI via Codex`); the ChatGPT sign-in is forced so no API key is billed. */
 export function createCodexCliMethodAuthor(options: {
   readonly executablePath?: string;
   readonly executableProfile?: CodexCliExecutableProfile;
@@ -127,7 +113,6 @@ export function createCodexCliMethodAuthor(options: {
         verified ??= verifyCodexExecutable(executablePath, signal, deadline, profile);
         const executable = await verified.catch((error: unknown) => { verified = null; throw error; });
         const schemaText = compactCodexOutputSchema(JSON.parse(projected.schemaText) as Parameters<typeof compactCodexOutputSchema>[0], projected.schemaText);
-        // Recheck immediately before the one image-bearing send.
         prepareMethodAuthoringContract(admission, images, 'codex-cli');
         signal.throwIfAborted();
         await onPaidDispatch?.();

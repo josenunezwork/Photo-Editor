@@ -224,7 +224,6 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce(success(stream(finish, 'gpt-fixture-expert')));
     const result = await backend({ routes }).propose(turn('critic', 'expert-critic', { ...request, routingPolicyId: custom.policyId }), signal()).catch((error: unknown) => error);
     expect(vi.mocked(runCodexCliProcess).mock.calls[0]![0]).toMatchObject({ model: 'gpt-fixture-expert', effort: 'high' });
-    // A planner-shaped answer on a critic route is the shared validator's repairable wrong-role, still carrying the turn receipt.
     expect(result).toBeInstanceOf(GeneralImageModelTurnError); expect((result as GeneralImageModelTurnError).reason).toBe('wrong-role');
     expect((result as GeneralImageModelTurnError).receipt).toMatchObject({ route: 'expert-critic', model: 'gpt-fixture-expert', usage: { estimatedCostMicros: 0 } });
   });
@@ -446,7 +445,6 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
       expect((await provider.status(signal())).providerState).toEqual({ kind: 'quota', since: NOW, until });
       vi.setSystemTime(until);
       expect(await provider.status(signal())).not.toHaveProperty('providerState');
-      // The same notice after its time says nothing about when the plan comes back.
       const error = await provider.propose(request, signal()).catch((value: unknown) => value) as GeneralImageModelTurnError;
       expect(error.problem).toEqual({ kind: 'usage-limit', tool: 'codex-cli' });
       expect(run).toHaveBeenCalledTimes(2);

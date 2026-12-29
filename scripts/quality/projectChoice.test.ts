@@ -24,7 +24,6 @@ it('saves a yes for one project only, and only to the words this engine knows', 
   for (const other of [{ ...project, id: 'p2' }, { ...project, created: '1001' }]) {
     expect((await answerQualityChoice({ project: other }, on)).body).toMatchObject({ standing: { standing: 'none' } });
   }
-  // A no is a no whatever the page showed.
   expect((await answerQualityChoice({ project, save: { ...yes, quality: 'this-mac', words: 'other' } }, on)).body).toMatchObject({ standing: { standing: 'this-mac' } });
 });
 

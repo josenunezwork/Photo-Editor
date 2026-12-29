@@ -195,7 +195,6 @@ const NEON_REGISTERED_MIN_WORKERS = 3;
 export const NEON_SHARED_PROTOCOL_KEY = '5-neon' as const;
 const isNeonGeminiModel = (model: string | null): boolean =>
   model !== null && (model === 'gemini-4-neon' || /^gemini-4-neon-(low|medium|high|xhigh)$/.test(model));
-/** Protocol 5-neon's registered planner/critic model; its archived baselines were measured with it. */
 const NEON_PROTOCOL_MODEL = 'gemini-4-neon-low';
 const evalTaskTimeoutMs = (seconds: number) => Math.min(seconds * 1000, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
@@ -203,7 +202,6 @@ export const DEFAULT_EVAL_CONCURRENCY = 1;
 export const MAX_EVAL_CONCURRENCY = 16;
 const MAX_SHARED_EVAL_TASKS = 128;
 
-/** Allocates distinct loopback ports for managed workers, skipping the default app worker port when running in parallel. */
 export function allocateWorkerPorts(basePort: number, count: number): readonly number[] {
   if (!Number.isSafeInteger(basePort) || basePort < 1024 || basePort > 65535) {
     throw new Error('Invalid --port value.');
@@ -226,7 +224,6 @@ export function allocateWorkerPorts(basePort: number, count: number): readonly n
   return Object.freeze(ports);
 }
 
-/** Formats a model-turn error with its closed reason, refusal cause, and diagnostic detail so quota blocks remain visible. */
 export function formatModelTurnError(error: unknown): string {
   if (error instanceof GeneralImageUnsentModelRequestError) {
     return error.detail ? `${error.reason}: ${error.detail}` : error.reason;
@@ -239,7 +236,6 @@ export function formatModelTurnError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Returns a short quota-blocked reason when an Antigravity turn failed due to usage/allowance limits. */
 export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | 'plannerTurns'>): string | null {
   for (const turn of record.plannerTurns) {
     if (turn.provider !== 'agy-cli' || !turn.error) continue;
@@ -250,7 +246,6 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
   return null;
 }
 
-/** Stops new work across slots while dispatched calls finish settlement and write their evidence. */
 export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal = false, ignoreImageRefusals = false) {
   const stop = new AbortController();
   let blocked: { readonly runKey: string; readonly status: number | null; readonly reason: string; readonly kind: 'quota' | 'provider-refusal' } | null = null;
@@ -283,7 +278,6 @@ export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal
         return;
       }
       const upstream = failure.receipt?.upstreamFailure?.httpStatus;
-      // OpenAI exposes some HTTP 429 billing responses only through a fixed billing category.
       const status = upstream === 402 || upstream === 429 ? upstream
         : provider !== 'openai' ? null : failure.kind === 'billing' ? 402 : failure.kind === 'rate' ? 429 : null;
       if (status !== null) {
@@ -341,7 +335,6 @@ export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal
   };
 }
 
-/** Builds disclosed approvedImageReferences matching the app's Send card after the person ticks each reference (ADR 0164). */
 export function buildDisclosedEvalReferences(
   referenceAssets: readonly GeneralImageAsset[],
   imageService: GeneralImageWorkerStatus['imageService'],
@@ -359,13 +352,11 @@ export function buildDisclosedEvalReferences(
   );
 }
 
-/** Extracts the sanitized upstream failure reason attached to a not-billed image service receipt, if present. */
 export function extractImageEditUpstreamFailure(error: unknown): GeneralImageUpstreamFailureReason | null {
   if (!(error instanceof GeneralImageImageServiceError)) return null;
   return error.receipt?.upstreamFailure ?? null;
 }
 
-/** Classifies how an image service call was priced from its receipt and dispatch state. */
 export function classifyImagePricingBasis(
   receipt: Readonly<{ costStatus: string; usageStatus?: string }> | null | undefined,
   dispatch?: string | null,
@@ -378,7 +369,6 @@ export function classifyImagePricingBasis(
   return 'fail-closed';
 }
 
-/** Classifies whether an experiment attempt started from source, REPAIR parent, or a previous candidate. */
 export function classifyExperimentStart(request: {
   readonly program: string;
   readonly localRepairInput?: { readonly parent: { readonly kind: string } } | null;
@@ -396,7 +386,6 @@ export function classifyExperimentStart(request: {
   return 'source';
 }
 
-/** Formats a LayerProgram patch `Source` into a stable kind label for per-(layer kind × Source) reporting. */
 export function formatLayerProgramSourceKind(source: Source): string {
   if ('fill' in source) return typeof source.fill === 'string' ? `fill:${source.fill}` : 'fill:rgb';
   if ('op' in source) return `op:${source.op}`;
@@ -427,7 +416,6 @@ function summarizeLayerEntry(section: 'pre' | 'post', layer: Layer): RecordedLay
   };
 }
 
-/** Summarizes a `LayerProgram` into compact receipt metadata without large mask or raster payloads. */
 export function summarizeLayerProgramForReceipt(program: LayerProgram): RecordedLayerProgramSummary {
   return {
     intentCount: program.intent.length,
@@ -447,7 +435,6 @@ export function summarizeLayerProgramForReceipt(program: LayerProgram): Recorded
   };
 }
 
-/** Summarizes a `LayerProgram` verdict into compact receipt metadata for clean/look/partial calibration checks. */
 export function summarizeLayerProgramVerdictForReceipt(verdict: Verdict): RecordedLayerProgramVerdict {
   return {
     state: verdict.state,
@@ -753,8 +740,6 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (args.includes('--operation-plan-effort') && (!usesCandidateBaseline || !score || operationPlanEffort === null)) {
     throw new Error('--operation-plan-effort requires a paired candidate score and low or medium.');
   }
-  // Development runs default to the engine's own planner (agy Gemini 4 Hydrogen low, owner 2026-12-05). Registered scoring
-  // keeps the Sol protocol its archived baselines and judge were registered with; Protocol 5-neon is selected explicitly.
   const rawPlannerProvider = val('--planner-provider') ?? (registered ? 'codex-cli' : GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER);
   if (rawPlannerProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawPlannerProvider)) {
     throw new Error(`Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
@@ -1208,7 +1193,6 @@ async function startManagedEngine(options: {
   const dockerHost = process.env.DOCKER_HOST;
   const socket = dockerHost?.startsWith('unix:///') ? dockerHost.slice('unix://'.length) : undefined;
   const args = buildManagedEngineArgs({ ...options, plannerExecutable, criticExecutable, dockerSocket: socket });
-  // Give every worker its own TMPDIR so helper bundles and CLI/ACP workspaces remain isolated across workers.
   const tempDir = await mkdtemp(join(options.privateScratch ?? tmpdir(), `gimpshop-eval-w${String(slotIndex)}-${String(options.port)}-`));
   let workerPath = process.env.PATH;
   if (options.privateScratch && !options.dryRun) {
@@ -1362,11 +1346,6 @@ async function bodyToBuffer(body: BodyInit | null | undefined): Promise<Buffer |
   throw new Error('Unsupported loopback request body type.');
 }
 
-/**
- * Sends a loopback HTTP request to the local worker via `node:http` instead of Node's built-in undici `fetch`,
- * whose hardcoded 300 s `headersTimeout` would otherwise abort slow planner/critic turns before their configured
- * turn timeout (e.g. 600 s). Respects `init.signal` end-to-end.
- */
 export async function loopbackHttpFetch(url: string, init?: RequestInit): Promise<Response> {
   const signal = init?.signal ?? undefined;
   if (signal?.aborted) throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
@@ -1484,11 +1463,6 @@ export interface LoopbackPortRouter {
   readonly restore: () => void;
 }
 
-/**
- * Routes canonical-origin worker requests (`http://127.0.0.1:48732`) to each parallel worker's
- * distinct loopback port keyed by its 64-hex Bearer pairing token, without relaxing the client's
- * strict origin validation in `src/lib/automation/generalImage/discovery.ts`.
- */
 export function createLoopbackPortRouter(): LoopbackPortRouter {
   const original = globalThis.fetch;
   const canonicalOrigin = `http://127.0.0.1:${DEFAULT_WORKER_PORT}`;
@@ -1764,7 +1738,6 @@ async function judgeEvalPhoto(
 }
 
 export function deliveredEvalCandidate(view: Pick<GeneralImageTaskView, 'delivery' | 'candidates'>): GeneralImageCandidate | null {
-  // Selection can point to a preview held for human review. Only controller delivery authorizes a result PNG.
   if (!view.delivery?.gate.pass) return null;
   return view.candidates.find(candidate =>
     candidate.id === view.delivery?.candidateId && candidate.hardChecks === 'passed') ?? null;
@@ -1830,7 +1803,6 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     ? downsampleWholePhotoRgba(nativeSource.data, nativeSource.width, nativeSource.height, workingWidth, workingHeight)
     : nativeSource.data;
   const workingSourceSha256 = createHash('sha256').update(workingRgba).digest('hex');
-  // Development tasks only: the recorder is the one the live task uses, so both leave the same capture.
   const replayRecorder = evalTaskSplit(task) === 'dev'
     ? createFrozenReplayRecorder({ runKey, workingWidth, workingHeight, workingSourceSha256 })
     : null;
@@ -2714,8 +2686,6 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     }
     await budget.refresh();
     const isParallel = (input.concurrency ?? 1) > 1;
-    // In parallel runs, sibling workers may temporarily hold upper-bound reservations while settling;
-    // every paid call still enforces settled + held + hold <= cap atomically inside reserveAtomic.
     const availableForStart = isParallel
       ? Math.max(0, budget.capMicros - budget.settledMicros())
       : budget.remainingMicros();
@@ -2784,7 +2754,6 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   let layerProgramKeep: EvalTaskRunRecord['layerProgramKeep'];
   let layerProgramProgrammaticKeep: EvalTaskRunRecord['layerProgramProgrammaticKeep'];
   if (selected?.layerProgram) {
-    // A retained preview is diagnostic. Only Keep hands its native operation to the publication port.
     keepingLayerProgram = selected;
     const programmatic = await controller.keep();
     layerProgramProgrammaticKeep = programmatic.status;
@@ -2796,7 +2765,6 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
       runError ??= `LayerProgram Keep returned ${outcome.status}.${outcome.status === 'invalid' && outcome.reason ? ` ${outcome.reason}` : ''}`;
     }
   }
-  // A completed benchmark run no longer needs its grant. Wait for retirement before dispatching its replacement.
   if (retireTask && view.taskId) {
     try { await retireTask(view.taskId); }
     catch (error) { controller.dispose(); throw error; }
@@ -2811,7 +2779,6 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
 
   const capturedReplay = await replayRecorder?.write(runDir, view, selected?.pixels);
 
-  // Save all candidates and reconstruct full-size result if whole-photo scaling applied.
   const recordedCandidates: RecordedCandidate[] = [];
   let resultFile: string | null = null;
   let resultImage: RgbaImage | null = null;
@@ -2862,7 +2829,6 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   await roundWrites;
   if (roundWriteError) throw roundWriteError;
 
-  // Build union of any engine-segmented region masks for diff metrics and sheet overlay.
   let engineMaskUnion: Uint8Array | null = null;
   if (engineRegionMasks.size > 0) {
     const union = new Uint8Array(workingWidth * workingHeight);
@@ -3119,23 +3085,13 @@ export interface TaskQueueWorkerFailure {
 }
 
 export interface TaskQueueResult<TResult> {
-  /** Completed results indexed in canonical input item order (undefined for items skipped or failed). */
   readonly results: readonly (TResult | undefined)[];
-  /** Terminal errors per item index when an item could not be recovered by a surviving worker. */
   readonly itemErrors: ReadonlyMap<number, unknown>;
-  /** Worker failures observed during startup or task execution. */
   readonly workerFailures: readonly TaskQueueWorkerFailure[];
-  /** Number of items completed. */
   readonly completedCount: number;
-  /** Whether dispatch stopped early due to a stage decision, budget, quota, or signal abort. */
   readonly stoppedEarly: boolean;
 }
 
-/**
- * Dispatches items from a shared FIFO queue across up to `concurrency` isolated workers.
- * If a worker fails at startup or mid-task, it is retired and cleaned up while surviving healthy workers
- * finish the queue (retrying an interrupted item up to `maxRetriesOnWorkerFailure` times).
- */
 export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   readonly items: readonly TItem[];
   readonly concurrency: number;
@@ -3239,7 +3195,6 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
             notifyAll();
             break;
           }
-          // Admission and receipt callbacks are part of in-flight work. No worker can cross while the decision runs.
           stageCheck ??= Promise.resolve().then(() => options.stages!.complete(stageIndex)).then(decision => {
             if (decision === 'stop') stoppedEarly = true;
             if (typeof decision === 'object') {
@@ -3262,7 +3217,6 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
         }
         const next = queue.shift();
         if (!next) {
-          // Stay alive while peer workers still hold in-flight items that may be re-queued on a crash.
           if (inFlightCount === 0) break;
           await new Promise<void>(resolveWait => {
             waiters.push(resolveWait);
@@ -3335,7 +3289,6 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
 
   try {
     if (options.requireAllWorkers) {
-      // Warm the native models one at a time to limit memory pressure during worker startup.
       for (let slot = 0; slot < workerCount && !signal.aborted; slot += 1) {
         const worker = await startSlot(slot);
         if (worker === null) {
@@ -3407,7 +3360,6 @@ export function projectDevBudget(snapshot: BudgetLedgerSnapshot, keys: ReadonlyS
   };
 }
 
-/** Resolves the model slug a managed worker advertises for `route`, matching per-route effort resolution for `agy-cli`. */
 export function expectedEvalRouteModel(
   route: GeneralImageModelRoute,
   provider: GeneralImagePlannerProvider | null,
@@ -3424,7 +3376,6 @@ export function expectedEvalRouteModel(
   })[route].model;
 }
 
-/** Verifies `--require-ready-workers` provider/model agreement using resolved per-route family and effort. */
 export function requireReadyEvalWorkerRoutes(
   status: GeneralImageWorkerStatus,
   options: Pick<CliOptions, 'plannerProvider' | 'plannerModel' | 'criticProvider' | 'criticModel' | 'imageProvider'>,
@@ -3450,7 +3401,6 @@ export function requireReadyEvalWorkerRoutes(
   }
 }
 
-/** Verifies the managed worker resolved explicit model names before any trial can dispatch. */
 export function requireExactEvalRoutes(
   status: GeneralImageWorkerStatus,
   options: Pick<CliOptions, 'plannerProvider' | 'plannerModel' | 'criticProvider' | 'criticModel' | 'imageProvider'>,
@@ -3532,7 +3482,6 @@ export async function recoverScoreDispatch(input: {
 }
 
 async function requireMainBaseline(archivedRevision: string, comparisonMain: string, framingRegistration = false): Promise<void> {
-  // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
   const scoringPaths = new Set(['agreedCheckScore.ts', 'agreedCheckScore.test.ts', 'budget.ts', 'calibrationData.ts', 'catalogue.ts', 'catalogue.test.ts', 'clarifiedRubric.ts', 'compare.ts', 'deferredJudging.ts', 'deferredJudging.test.ts', 'evalPlan.ts', 'judgeAgreement.ts', 'judgeAgreement.test.ts', 'primeGeminiCache.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'resume.ts', 'resume.test.ts', 'run.ts', 'score.ts', 'score.test.ts', 'scoreArchive.ts', 'scoreArchive.test.ts',
     'sequentialScore.ts', 'sequentialScore.test.ts', 'sharedBaseline.ts', 'sharedBaseline.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
     'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts',
@@ -3681,7 +3630,6 @@ export type HeldoutStartupErrorCode =
   | 'resume-mismatch'
   | 'startup-error';
 
-/** Maps a held-out startup failure to a closed error code without exposing paths, task text, or image data. */
 export function classifyHeldoutStartupError(error: unknown): HeldoutStartupErrorCode {
   if (error instanceof EvalResumeMismatchError) return 'resume-mismatch';
   const errnoCode = typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined;
@@ -3710,7 +3658,6 @@ export function classifyHeldoutStartupError(error: unknown): HeldoutStartupError
   return 'startup-error';
 }
 
-/** Formats a closed stderr diagnostic for held-out failures so operators can diagnose without opening heldout/. */
 export function formatHeldoutStartupFailure(error: unknown, check: HeldoutStartupCheck): string {
   const code = classifyHeldoutStartupError(error);
   return `Evaluation failed [code=${code}, check=${check}]. The operator diagnostic is in heldout/error.txt.`;
@@ -3760,7 +3707,6 @@ async function executeEval(
   checkpointPath: string, budgetLedgerPath: string, onStartupCheck?: (check: HeldoutStartupCheck) => void,
 ): Promise<void> {
   const started = performance.now();
-  // Qualification reads the full manifest to validate the saved baseline, then schedules only fresh trials.
   onStartupCheck?.('task-manifest-load');
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.qualifyHeldout ? 'all' : options.split);
   const registered = options.score || options.canary;
@@ -3916,7 +3862,6 @@ async function executeEval(
       if (options.qualifyHeldout) {
         onStartupCheck?.('heldout-baseline-archive');
         const evidence = await readEmbeddedHeldoutBaseline(baselineA, heldoutItems, options.neonProtocol);
-        // Verify all archived repeats before pairing the candidate with the scheduled subset.
         if (singleRepeatQualification) heldoutItems = heldoutItems.filter(item => item.runTag === 'r1');
         const trialKeys = new Set(heldoutItems.map(item => item.runKey));
         freshMainTrials = evidence.trials.filter(row => trialKeys.has(row.item.runKey));
@@ -3965,8 +3910,6 @@ async function executeEval(
       [baselineA, baselineB] = await Promise.all([
         readDevScoreArchive(options.baseline, baselineDev), readDevScoreArchive(options.baselineNoise, baselineDev),
       ]);
-      // A changed sandbox is recorded for the candidate. Each main arm must
-      // still match the archived image and every other protocol field.
       const baselineProtocol = JSON.stringify({ ...resolvedProtocolFields, dockerImage: options.baselineDockerImageId ?? resolvedProtocolFields.dockerImage });
       requireScoreBaselinePair(baselineA, baselineB, baselineProtocol, !options.extendedCohorts && (framingDev.length || removalDev.length)
         ? await digestTasks(devTasks.filter(task => !isSupplementalScoreTask(task))) : devCohortDigest);
@@ -4091,7 +4034,6 @@ async function executeEval(
   const files = [options.baseline, options.baselineNoise, ...(options.framingBaselines ?? []), ...(options.removalBaselines ?? [])];
   let checkpoint = bindEvalCheckpoint(previousCheckpoint, {
     revision: effectiveRevision,
-    // Keep unscoped protocol digests identical to checkpoints recorded before --scope-* existed.
     protocol: evalDigest({
       ...resumeOptions,
       ...(scopeFamilies ? { scopeFamilies } : {}),
@@ -4742,7 +4684,6 @@ async function executeEval(
         );
         process.exitCode = 2;
       }
-      // Record quota-blocked marker deterministically from the first quota-blocked task in canonical order.
       for (const record of queueResult.results.flatMap(records => records ?? [])) {
         if (refusal) break;
         if (!record) continue;

@@ -6,22 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-/**
- * Every SAM 3.1 child the runner starts, and how its stand-in program answers. `received` holds the nouns a child has
- * read; `overlapped` is set if a child starts while an earlier one still runs; `holdStart` keeps the next child from
- * reporting ready.
- */
 const sam = vi.hoisted(() => ({ children: [] as number[], seen: [] as string[], received: [] as string[],
   processes: [] as ChildProcess[], overlapped: false, holdStart: false }));
-/** Lets the children answer the "held" requests they have read. */
 const answerHeld = () => { for (const child of sam.processes) if (child.connected) child.send('answer', () => undefined); };
 vi.mock('../generalImageWorker/sam31Runner', async importOriginal => {
   const actual = await importOriginal<typeof import('../generalImageWorker/sam31Runner')>();
   const { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } = await import('@/lib/segmentation/sam31Protocol');
   const hello = { kind: 'ready', version: SAM31_VERSION, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256,
     backend: 'mps', capabilities: ['interactive', 'text'] };
-  // A Node stand-in for sam31Native.py: answers each line after a short delay, answers "held" only when told to over
-  // its IPC channel, and dies on a request named "crash".
   const program = `
     if (process.argv[1] !== 'hold-start') console.log(JSON.stringify(${JSON.stringify(hello)}));
     const held = [];
@@ -70,7 +62,6 @@ import {
   type MethodWorkerChild, type MethodWorkerParent,
 } from './methodWorker';
 
-/** Waits on the child process itself, which a busy machine may start slowly. */
 const WAIT = { timeout: 10_000, interval: 5 };
 
 const roots: string[] = [];
@@ -88,7 +79,6 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
-/** One 1x1 photo per worker request set, so the queue can tell photos apart. */
 function samRequest(text: string, photo: string): MethodSamRequest {
   const digest = createHash('sha256').update(photo).digest();
   const rgba = Buffer.from([digest[0]!, digest[1]!, digest[2]!, 255]);
@@ -96,10 +86,6 @@ function samRequest(text: string, photo: string): MethodSamRequest {
     source: { width: 1, height: 1, rgbaBase64: rgba.toString('base64'), sha256: createHash('sha256').update(rgba).digest('hex') } };
 }
 
-/**
- * Stands in for the photo work: opens the worker's real subject support, then asks SAM 3.1 once for each noun the
- * photo bytes name. The result carries the answers and the admission the worker saw.
- */
 const askSam: typeof executeMethodWork = async (work, _decoder, subjectSupport) => {
   const support = await subjectSupport!();
   const nouns = new TextDecoder().decode(work.bytes).split(',');
@@ -112,7 +98,6 @@ const askSam: typeof executeMethodWork = async (work, _decoder, subjectSupport) 
   return { status: 'checks-passed', receipt: { answers, sam31: methodSubjectAdmission(support).sam31.enabled }, outputs: [] } as unknown as MethodWorkResult;
 };
 
-/** An in-process worker joined to its parent by two emitters; messages are cloned as IPC would. */
 function inProcessFork(killers: (() => void)[]) {
   return (): MethodWorkerChild => {
     const toParent = new EventEmitter(), toWorker = new EventEmitter();
@@ -156,7 +141,6 @@ function inProcessFork(killers: (() => void)[]) {
   };
 }
 
-/** A run's workers as methodRun opens them: shared, the parent's support feeds one queue; otherwise each starts its own. */
 async function openRun(workers: number, sharedSam: boolean, share = (port: MethodSamPort) => shareMethodSegmenter(port)) {
   const method = await localMethodFixture();
   const parent = await openCatalogueSubjectSupport({ method });
@@ -171,7 +155,6 @@ async function openRun(workers: number, sharedSam: boolean, share = (port: Metho
   return { run, killers, subjectAdmission, close: async () => { await Promise.all(pool.map(worker => worker.close())); await parent.close(); } };
 }
 
-/** The run's shared port, naming each request in `arrived` as it joins the queue. */
 function recordArrivals(arrived: string[]) {
   return (port: MethodSamPort) => {
     const shared = shareMethodSegmenter(port);
@@ -186,8 +169,6 @@ it('answers photos in arrival order, one request at a time, each worker with its
   const arrived: string[] = [];
   const run = await openRun(4, true, recordArrivals(arrived));
   try {
-    // Worker 0's photo arrives first; the others wait behind it rather than reaching the busy runner, then run
-    // in the order they arrived. A photo's follow-up request keeps the child, which still holds that photo's encoding.
     const first = run.run(0, 'held,a2');
     await vi.waitFor(() => expect(sam.received).toEqual(['held']), WAIT);
     const second = run.run(1, 'b1,b2');
@@ -211,8 +192,6 @@ it('drops a killed worker\'s requests, running or queued, without stalling the q
   const arrived: string[] = [];
   const run = await openRun(4, true, recordArrivals(arrived));
   try {
-    // Killed while its request runs: the child has read it, so the runner cancels it, keeps the child and drains the
-    // stale answer itself. The child answers only once told to, however slowly either process is scheduled.
     const doomed = run.run(0, 'held,never');
     await vi.waitFor(() => expect(sam.received).toEqual(['held']), WAIT);
     const waiting = run.run(1, 'c1');
@@ -221,12 +200,11 @@ it('drops a killed worker\'s requests, running or queued, without stalling the q
     await expect(doomed).rejects.toThrow('method-worker-exited');
     answerHeld();
     expect(await waiting).toEqual({ answers: ['method-c1'], sam31: true });
-    // Killed while its request waits in the parent's queue: the request leaves the queue and never reaches SAM 3.1.
     const ahead = run.run(2, 'held,d2');
     await vi.waitFor(() => expect(sam.received).toEqual(['held', 'c1', 'held']), WAIT);
     const queued = run.run(3, 'queued');
     await vi.waitFor(() => expect(arrived).toContain('queued'), WAIT);
-    const after = run.run(1, 'c2'); // behind "queued", so its answer proves that request's turn has passed
+    const after = run.run(1, 'c2');
     await vi.waitFor(() => expect(arrived).toContain('c2'), WAIT);
     run.killers[3]!();
     await expect(queued).rejects.toThrow('method-worker-exited');
@@ -243,7 +221,6 @@ it('replaces a child whose worker is killed while it still starts, and never run
   const arrived: string[] = [];
   const run = await openRun(2, true, recordArrivals(arrived));
   try {
-    // A child that is not serving yet is stopped with its request; the next request starts another after it has exited.
     sam.holdStart = true;
     const doomed = run.run(0, 'never');
     await vi.waitFor(() => expect(sam.children).toHaveLength(1), WAIT);
@@ -265,8 +242,6 @@ it('gives every waiting worker the error when the shared child fails', async () 
     await vi.waitFor(() => expect(sam.seen).toEqual(['crash']), WAIT);
     const waiters = [run.run(1, 'e1'), run.run(2, 'f1')];
     const [crashed, ...rest] = await Promise.all([crashing, ...waiters]);
-    // The request in flight gets the runner's own error, as a worker's own child gives it today; the waiting requests
-    // reach the runner in turn and are answered by its replacement, as a worker's next request is today.
     expect(crashed!.answers).toEqual(['error:sam31-child-closed']);
     expect(rest.map(result => result!.answers)).toEqual([['method-e1'], ['method-f1']]);
     expect(sam.children).toHaveLength(2);

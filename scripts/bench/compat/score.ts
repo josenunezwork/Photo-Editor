@@ -1,14 +1,9 @@
-/**
- * Pure scoring for the compatibility bench: sample comparison (CIEDE2000 on RGB, absolute delta on
- * alpha), one failure class per file, aggregate scores and the printed table.
- */
 import { deltaE2000Srgb8 } from './colour';
 import { isRefusal, type CompatEntry, type ExpectedSample, type OpenExpectation } from './manifest';
 
 export interface Pixels {
   readonly width: number;
   readonly height: number;
-  /** Straight RGBA, 8-bit. */
   readonly data: Uint8Array | Uint8ClampedArray;
   /**
    * Set when `data` is only the top-left `width` x `height` crop of a larger image (the harness
@@ -28,14 +23,11 @@ export const FAILURE_CLASSES = [
   'layers-lost',
   'export-error',
   'export-mismatch',
-  // A file that must be refused (empty, truncated) was added to the project as a photo.
   'accepted-invalid',
-  // A refusal without a reason, or the bench harness timed out or crashed on the file.
   'unsafe-failure',
 ] as const;
 export type FailureClass = typeof FAILURE_CLASSES[number];
 
-/** RGB is compared only where the expected alpha is at least this, since colour under alpha 0 is undefined. */
 export const MIN_ALPHA_FOR_COLOUR = 64;
 
 export function samplePixels(pixels: Pixels, x: number, y: number, radius: number): [number, number, number, number] {
@@ -58,7 +50,6 @@ export interface SampleComparison {
   readonly maxDeltaE: number;
   readonly maxAlphaDelta: number;
   readonly worst: string | null;
-  /** Translucent samples came back opaque. */
   readonly alphaLost: boolean;
 }
 
@@ -66,9 +57,7 @@ export interface CompareOptions {
   readonly maxDeltaE: number;
   readonly maxAlphaDelta: number;
   readonly radius: number;
-  /** 'skip' ignores alpha and every translucent sample (a JPEG export flattens them). */
   readonly alpha: 'compare' | 'skip';
-  /** Maps a display point to where it is read in `pixels` (orientation probes). */
   readonly map?: (x: number, y: number) => readonly [number, number];
 }
 
@@ -108,18 +97,14 @@ export function compareSamples(samples: readonly ExpectedSample[], pixels: Pixel
   return { pass, maxDeltaE, maxAlphaDelta, worst, alphaLost: translucent > 0 && cameBackOpaque === translucent };
 }
 
-/** What the browser harness observed for one file on one surface. */
 export interface OpenObservation {
   readonly ingestable: boolean;
-  /** The import added a project photo. */
   readonly added: boolean;
   readonly skipReason?: string;
   readonly error?: string;
-  /** Size the import recorded on the project photo. */
   readonly refWidth?: number;
   readonly refHeight?: number;
   readonly layerCount?: number;
-  /** Full-resolution pixels as the editor opens them. */
   readonly pixels?: Pixels;
   readonly openError?: string;
 }
@@ -127,14 +112,12 @@ export interface OpenObservation {
 export interface ExportObservation {
   readonly format: 'png' | 'jpeg';
   readonly error?: string;
-  /** The exported file decoded again by an independent decoder. */
   readonly pixels?: Pixels;
 }
 
 export interface FileVerdict {
   readonly opens: boolean;
   readonly exports: boolean;
-  /** The file was refused with a reason and nothing was added: a pass for `refuse` and `open-or-refuse` files. */
   readonly failsSafely: boolean;
   readonly failure: FailureClass | null;
   readonly detail: string;
@@ -142,13 +125,8 @@ export interface FileVerdict {
 
 const fmt = (n: number) => n.toFixed(2);
 
-/** Errors the runner records when its harness timed out or crashed, not ones the editor raised. */
 export const HARNESS_ERROR_PREFIX = 'harness: ';
 
-/**
- * Judges a file the editor did not add: refused safely (the name was not admitted, or the import
- * gave a reason), or unsafely (no reason, or the harness timed out or crashed).
- */
 export function classifyRefusal(obs: OpenObservation): { safe: boolean; detail: string } {
   if (!obs.ingestable) return { safe: true, detail: 'refused: isIngestableFileName did not admit the name' };
   if (obs.added) return { safe: false, detail: 'added to the project' };
@@ -233,7 +211,6 @@ export function judgeFile(entry: CompatEntry, open: OpenObservation, exports: re
   return { opens: true, exports: true, failsSafely: false, failure: null, detail: o.detail };
 }
 
-/** A file passes when it opens and exports correctly, or when it was expected to be refused and was, safely. */
 export const filePasses = (f: FileVerdict) => (f.opens && f.exports) || f.failsSafely;
 
 export interface ScoredFile extends FileVerdict {
@@ -245,7 +222,6 @@ export interface SurfaceScore {
   readonly total: number;
   readonly passed: number;
   readonly opened: number;
-  /** Files that passed by being refused safely (counted in `passed`). */
   readonly failedSafely: number;
   readonly byCategory: Record<string, { total: number; passed: number; opened: number }>;
   readonly failures: { failure: FailureClass; count: number; files: string[] }[];

@@ -25,7 +25,6 @@ export interface MethodAuthoringImage {
   readonly dataUrl: string;
   readonly evidence?: Readonly<Record<string, number>>;
 }
-/** The host supplies installed identities, supported fixed steps and its execution limits, never the model. */
 export interface MethodAuthoringCatalog {
   readonly revision: string;
   readonly helpers: readonly Pick<GeneralImageMethodRecipeHelper, 'op' | 'revision' | 'digest'>[];
@@ -36,11 +35,9 @@ export interface MethodAuthoringCatalog {
   readonly proofMode?: 'browser';
   readonly referenceProfile?: Readonly<{ digest: string; tone: Extract<GeneralImageMethodRecipeTone, { evidence: 'same-product' | 'neutral-reference' }> }>;
 }
-/** The author sees the same revisioned editing helpers the browser and catalogue executor admit. */
 export async function installedMethodAuthoringCatalog(referenceProfile?: MethodAuthoringCatalog['referenceProfile']): Promise<MethodAuthoringCatalog> {
   return { ...await localMethodCatalog(), ...(referenceProfile ? { referenceProfile } : {}) };
 }
-/** This is the exact visible sharing choice, including all reference images and crops. It contains no target census. */
 export interface MethodAuthoringAdmission {
   readonly runId: string;
   readonly request: string;
@@ -122,7 +119,6 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
   };
   const artifact = schema.properties.artifact as { properties: Record<string, unknown>; required: string[] };
   artifact.properties.capabilityRevision = exact(catalog.revision);
-  // Strict structured output needs every property required, so "no prompt" is spelled null and dropped on parse.
   artifact.properties.subjectPrompt = catalog.proofMode === 'browser'
     ? { type: 'null' }
     : { anyOf: [{ ...METHOD_SUBJECT_PROMPT_SCHEMA }, { type: 'null' }] };
@@ -148,7 +144,6 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
       return [{ ...variant, properties }];
     });
   }
-  // The stored recipe grammar has optional fields; this authoring grammar advertises only host-supported exact steps.
   artifact.properties.recipe = object({ id: string(80), name: string(80), description: string(500), loop: { type: 'string', enum: ['social-variants', 'product-cleanup', 'thumbnail-cover', 'watermark-branding', 'proofing-handoff'] }, tags: { type: 'array', maxItems: 32, items: string(80) }, steps: { type: 'array', minItems: 1, maxItems: catalog.limits.steps, items: catalog.recipeSteps.length ? { anyOf: catalog.recipeSteps.map(exact) } : { type: 'string', enum: ['unavailable'] }, ...(catalog.recipeSteps.length ? {} : { maxItems: 0 }) } });
   return schema as unknown as Record<string, unknown>;
 }
@@ -161,7 +156,6 @@ const BASE_AUTHORING_INSTRUCTIONS = 'Author a reusable device-local project meth
 
 export const METHOD_AUTHORING_INSTRUCTIONS = `${BASE_AUTHORING_INSTRUCTIONS} Set artifact.subjectPrompt to one short noun phrase naming the product every sample shows (for example bottle, sneaker, handbag) so the local segmenter can find it on a busy background; use null when the samples show different kinds of product. Never name a person or an animal.`;
 
-/** Every adapter rechecks the exact disclosed copies before a count, generation or CLI image argument. */
 export function prepareMethodAuthoringContract(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], stage: MethodAuthoringStage) {
   admit(admission);
   if (!['preflight', 'generation'].includes(stage) && stage !== admission.recipient) throw new Error('Authoring recipient changed.');
@@ -233,7 +227,6 @@ export interface MethodAuthorCall {
   readonly reservedMicros: number;
   status: 'reserved' | 'actual' | 'uncertain';
   chargedMicros: number;
-  /** Named for every author other than OpenAI, whose records keep the shape they always had. */
   recipient?: MethodAuthoringRecipient;
   contractDigest?: string;
   usage?: MethodAuthorUsage;
@@ -256,7 +249,6 @@ export interface MethodAuthorTransport {
   readonly reserveMicros: number;
   dispatch(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], signal: AbortSignal, onPaidDispatch?: () => Promise<void>): Promise<{ method: unknown; actualMicros: number | null; exceededTokenLimits?: boolean; model?: string; usage?: MethodAuthorUsage }>;
 }
-/** Persist the reservation before the first outbound byte. Uncertain work cannot be replayed on reload. */
 export function createMethodAuthoringRun(input: MethodAuthoringAdmission, options: { persist: (ledger: MethodAuthorLedger) => Promise<void>; ledger?: MethodAuthorLedger; observeProposal?: (proposal: unknown, ordinal: number) => Promise<void> }) {
   admit(input);
   const admission = copy(input), admissionDigest = digest(admission);

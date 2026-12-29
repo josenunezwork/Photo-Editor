@@ -1,4 +1,3 @@
-// Internal evidence renderer for runInterleavedAb.ts. Everything runs on retained local pixels.
 import { readFile } from 'node:fs/promises';
 import { isRecord } from '@/lib/guards';
 import { cropRgba, readImageRgba, type RgbaImage } from './imageIo';
@@ -72,7 +71,6 @@ function sampleOffsets(length: number, limit: number) {
 
 function maskChannel(crop: RgbaImage, mask?: RgbaImage): number | null {
   if (!mask || mask.width !== crop.width || mask.height !== crop.height) return null;
-  // Archived masks store strength in grayscale with opaque alpha. Other masks encode strength in alpha.
   for (let i = 3; i < mask.data.length; i += 4) {
     if (mask.data[i] !== 255) return 3;
   }
@@ -108,7 +106,6 @@ function overlayAnchorOrigins(source: RgbaImage, crop: RgbaImage, strength: Uint
       for (let offset = 0; offset < marker.length; offset += 4) distinct.add(marker.readUInt32LE(offset));
       return { x, marker, diversity: distinct.size };
     }).filter(anchor => anchor.diversity > 1).sort((a, b) => b.diversity - a.diversity);
-    // Flat spans and repeated stripes can exhaust the search budget before a distinctive anchor runs.
     for (const anchor of anchors) {
       const hits: number[] = [];
       for (let start = sourceBytes.indexOf(anchor.marker, y * source.width * 4);
@@ -132,7 +129,6 @@ function overlayAnchorOrigins(source: RgbaImage, crop: RgbaImage, strength: Uint
   return origins;
 }
 
-/** Registers saved crops against the source, including crops from later layers with edited margins. */
 export function registerOverlayCrop(source: RgbaImage, crop: RgbaImage, mask?: RgbaImage): EvalBox | null {
   const { width, height } = crop;
   if (width <= 0 || height <= 0 || width > source.width || height > source.height) return null;
@@ -150,7 +146,6 @@ export function registerOverlayCrop(source: RgbaImage, crop: RgbaImage, mask?: R
     }
   }
   const origins = overlayAnchorOrigins(source, crop, strength);
-  // A truncated search cannot establish the gap to the runner-up.
   if (!origins.size || origins.size === MAX_ORIGINS) return null;
   const aligned = source.data.byteOffset % 4 === 0 && crop.data.byteOffset % 4 === 0;
   const sourcePixels = aligned ? new Uint32Array(source.data.buffer, source.data.byteOffset, source.width * source.height) : null;
@@ -218,7 +213,6 @@ export function overlayGradientStrip(fit: OverlayFit, left: RgbaImage, right: Rg
           supported = true;
           comparedEdges++;
           for (let channel = 0; channel < 3; channel++) {
-            // The fitted worker alpha describes RGB code values, so applying linear-light conversion here would change the model.
             const delta = (image: RgbaImage) => image.data[next + channel]! - image.data[i + channel]!;
             const expected = delta(source);
             magnitude[0] = Math.max(magnitude[0]!, Math.abs(expected));

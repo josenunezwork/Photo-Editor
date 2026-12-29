@@ -1,16 +1,8 @@
-// Hand-run: npx vite-node scripts/bench/jpegEncode/measure.ts <label> [path/to/jpeg_encoder.wasm]
-// jpeg-js q95 (the CLI's JPEG encoder before w-rustjpeg) vs the Rust/WASM jpeg-encoder at q95 and at the lowest
-// quality whose luma SSIM (11x11 Gaussian, sigma 1.5) is >= jpeg-js q95's on every image. Encode ms (WASM includes the
-// copy into linear memory), bytes and SSIM; median of 5 after one warm-up, routes interleaved. 8 synthetic 4000x3000
-// and 8 synthetic 2000x2000 product-like RGBA images (flat 255 background, gradients, a textured object, text edges);
-// no photo is read. With no wasm path it uses the committed native/jpeg-wasm/jpeg_encoder.wasm.
-// Writes numbers only under .tmp/bench/jpegEncode/.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import jpeg from 'jpeg-js';
 import { instantiateJpegWasm, jpegWasmMode, JPEG_WASM_URL } from '../../marketplaceBatch/jpegWasmEncoder';
 import { jpegSamplingFactors } from '../../marketplaceBatch/exportImage';
 
-/** Product-like synthetic RGBA: white background, soft gradient floor shadow, a textured object, dark text strokes. */
 export function productImage(width: number, height: number, seed: number): Uint8Array {
   const data = new Uint8Array(width * height * 4);
   let s = seed >>> 0;
@@ -30,7 +22,6 @@ export function productImage(width: number, height: number, seed: number): Uint8
       const tex = ((Math.sin(x * 0.21 + seed) * Math.cos(y * 0.17)) * 18) + (rand() - 0.5) * 24;
       r = hue[0]! * shade + tex; g = hue[1]! * shade + tex; b = hue[2]! * shade + tex;
     } else if (y >= textTop && y < textTop + textH && x > width * 0.1 && x < width * 0.9) {
-      // Glyph-like strokes: vertical bars and horizontal rules on a character grid.
       const cell = Math.max(6, Math.floor(textH * 0.6)), u = (x % cell) / cell, v = (y - textTop) / textH;
       const glyph = (Math.floor(x / cell) * 7 + seed) % 5;
       if (glyph !== 0 && (u < 0.18 || (glyph > 2 && (v < 0.15 || v > 0.85)) || (glyph === 4 && Math.abs(v - 0.5) < 0.08))) r = g = b = 30;
@@ -61,7 +52,6 @@ function blur(src: Float32Array, w: number, h: number): Float32Array {
   }
   return out;
 }
-/** Mean luma SSIM, 11x11 Gaussian (sigma 1.5), C1=(0.01*255)^2, C2=(0.03*255)^2, edge-clamped. */
 export function ssimLuma(a: Uint8Array, b: Uint8Array, w: number, h: number): number {
   const n = w * h, x = luma(a, n), y = luma(b, n);
   const xx = new Float32Array(n), yy = new Float32Array(n), xy = new Float32Array(n);
@@ -76,7 +66,6 @@ export function ssimLuma(a: Uint8Array, b: Uint8Array, w: number, h: number): nu
   return total / n;
 }
 
-// Run only as a script (vite-node puts the script at argv[1]); the test imports the helpers above.
 if (/measure\.ts$/u.test(process.argv[1] ?? '')) process.exitCode = main();
 
 function main(): number {
@@ -109,7 +98,6 @@ function main(): number {
     'wasm q95 optimised progressive': encodeWasm(jpegWasmMode(95, { ...OPT, progressive: true })),
   };
 
-  // Pass 1: SSIM of every route and of q94..q88 (optimised, baseline) to find the SSIM-matched quality.
   const MATCH_QUALITIES = [94, 93, 92, 91, 90, 89, 88];
   const quality: Record<string, { ssim: Record<string, number>; bytes: Record<string, number> }> = {};
   for (const image of images) {
@@ -127,7 +115,6 @@ function main(): number {
     }
     console.log(image.id, JSON.stringify(row));
   }
-  // Only qualities reachable from 95 without a gap count (a lower q passing while a higher one fails is noise).
   let matchedQuality = null as number | null;
   for (const q of [95, ...MATCH_QUALITIES]) {
     const ok = images.every(image => { const r = quality[image.id]!; return r.ssim[q === 95 ? 'wasm q95 optimised-huffman' : `wasm q${q} optimised-huffman`]! >= r.ssim['jpeg-js q95']!; });
@@ -136,7 +123,6 @@ function main(): number {
   console.log('SSIM-matched quality', matchedQuality);
   if (matchedQuality !== null && matchedQuality !== 95) routes[`wasm q${matchedQuality} optimised-huffman`] = encodeWasm(jpegWasmMode(matchedQuality, OPT));
 
-  // Pass 2: timing, median of 5 after one warm-up, routes interleaved.
   const timing: Record<string, Record<string, number>> = {};
   for (const image of images) {
     const data = productImage(image.width, image.height, image.seed);

@@ -4,7 +4,6 @@ import { decontaminateSubjectForeground, frameSubjectOnBackground } from '@/lib/
 import { LOCAL_METHOD_PIXEL_OPTIONS } from '@/lib/automation/generalImage/methodLocalPixels';
 import { PREPARE_FRAME_OPTIONS, prepareRenderHolds } from './editorRuntime';
 
-// Synthetic scenes only (no photos): a product on a studio sweep, rendered with the options every Prepare render passes.
 const W = 320, H = 400, WHITE = [255, 255, 255] as const;
 const inside = (x: number, y: number) => Math.abs(x - 160) <= 55 && y >= 70 && y <= 330;
 const sweepAt = (base: number, y: number) => base - 5 + Math.round(10 * (y / H));
@@ -19,7 +18,6 @@ function scene(pixel: (x: number, y: number, sweep: number) => readonly [number,
   return { width: W, height: H, rgba, subjectAlpha, sweep: estimateStudioSweepField({ width: W, height: H, data: rgba }), background: WHITE };
 }
 
-/** Body pixels (well inside the outline, optionally only where `where` holds) the step moved by `levels` or more. */
 function moved(foreground: Uint8Array, rgba: Uint8Array, where: (x: number, y: number) => boolean = () => true, levels = 16) {
   let count = 0, body = 0;
   for (let y = 90; y <= 310; y += 1) for (let x = 120; x <= 200; x += 1) {
@@ -68,18 +66,14 @@ describe('Prepare renders with the glass-only-when-recognised rule', () => {
   });
 
   it('still normalises a clear bottle whose rim encloses the backdrop, and a recognised one exactly as before', () => {
-    // Backdrop seen through glass, a little darker and greyer than the sweep, inside a dark refractive rim and cap.
     const rim = (x: number, y: number) => Math.abs(x - 160) >= 50 || y <= 75 || y >= 325;
     const cap = (_x: number, y: number) => y <= 110;
     const input = scene((x, y, s) => rim(x, y) || cap(x, y) ? [90, 96, 104] : [s - 6, s - 6, s - 7]);
     const glass = (x: number, y: number) => !rim(x, y) && !cap(x, y);
-    // The sweep is near white, so normalising to white moves glass only a few levels: count moves of 4 or more.
     const before = moved(decontaminateSubjectForeground(input).foreground, input.rgba, glass, 4);
     const prepared = decontaminateSubjectForeground({ ...input, ...PREPARE_FRAME_OPTIONS });
     const after = moved(prepared.foreground, input.rgba, glass, 4);
     console.info(`clear bottle body: ${before.count}/${before.body} moved >=4 levels without the option, ${after.count}/${after.body} with it`);
-    // The rim and cap ring the see-through body, so it reads as enclosed backdrop and is still cleared, with no hold.
-    // (Glass with no contrasting rim cannot be told from the pale opaque product above, and is now kept as shot.)
     expect(before.count).toBe(before.body);
     expect(after.count).toBe(before.count);
     expect(prepared.bodyAltered).toBeUndefined();

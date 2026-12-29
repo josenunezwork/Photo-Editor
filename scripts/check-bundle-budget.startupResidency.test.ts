@@ -18,13 +18,6 @@ const policy: PrecachePolicy = {
   onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
 };
 
-/**
- * A miniature of the shipped shape: a two-chunk boot set that index.html
- * preloads, a `lazy()` root the entry chunk reaches only by `import()`, and one
- * chunk that root statically pulls in behind it. The dynamic edge is written
- * the way Rollup writes it so a parser that stopped excluding `import(...)`
- * would fold the root into the boot closure and the tests below would notice.
- */
 function fixture(overrides: {
   artifacts?: Record<string, string>;
   report?: Partial<BundleReport>;
@@ -67,14 +60,11 @@ describe('summarizeStartupResidency', () => {
     const { artifacts, report } = fixture();
     const summary = summarizeStartupResidency(report, artifacts, automationRoot);
 
-    // BOOT sees only what index.html lists.
     expect(summary.bootChunkPaths).toEqual(['assets/index-abc.js', 'assets/vendor-def.js']);
     expect(summary.bootGzipBytes).toBe(300 * KB);
-    // The dynamic edge out of the entry chunk is NOT followed into the closure.
     expect(summary.bootClosurePaths).toEqual(['assets/index-abc.js', 'assets/vendor-def.js']);
     expect(summary.bootClosureGzipBytes).toBe(300 * KB);
 
-    // The declared root adds itself AND everything it statically imports.
     expect(summary.roots).toHaveLength(1);
     expect(summary.roots[0]?.matchedChunkPaths).toEqual(['assets/AutomationRoot-ghi.js']);
     expect(summary.roots[0]?.addedChunkPaths).toEqual([
@@ -108,7 +98,6 @@ describe('summarizeStartupResidency', () => {
     ]);
 
     expect(summary.roots[0]?.addedGzipBytes).toBe(50 * KB);
-    // recipe-catalog is already resident, so lazyEditorSurfaces is charged 40, not 70.
     expect(summary.roots[1]?.addedChunkPaths).toEqual(['assets/lazyEditorSurfaces-mno.js']);
     expect(summary.roots[1]?.addedGzipBytes).toBe(40 * KB);
     expect(summary.residentGzipBytes).toBe(390 * KB);

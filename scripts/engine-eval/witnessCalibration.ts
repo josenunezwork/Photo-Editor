@@ -35,20 +35,13 @@ const FORBIDDEN = /hold-?out|held-?out/i;
 export interface WitnessRow {
   readonly source: 'choicebank' | 'live';
   readonly id: string;
-  /** Cross-validation group: every draft of one source photo shares it. */
   readonly group: string;
   readonly family: string;
-  /** True when the draft is bad: a paid repair was worth a call. */
   readonly bad: boolean;
   readonly loss: number | null;
   readonly kinds: readonly RemovalDraftDefectKind[];
   readonly scores: RemovalDraftDefectScores;
-  /** Live rows only: a banked true positive every fitted rule must still escalate. */
   readonly banked?: boolean;
-  /**
-   * Live rows only, false when the receipt cannot reproduce the live witness inputs (the grounded mark core is not
-   * recorded, so the contour measure has nothing to read). Such rows are reported, never fitted or scored.
-   */
   readonly replayable?: boolean;
 }
 
@@ -81,12 +74,10 @@ export async function choicebankRows(directory: string): Promise<WitnessRow[]> {
   return rows;
 }
 
-/** One live run in the private label file. Paths are relative to the label file's `root`. */
 export interface LiveLabel {
   readonly dir: string;
   readonly photo: string;
   readonly layer: string;
-  /** The image in `dir` that holds the local draft (result.png when the run kept local, or a candidate). */
   readonly draft: string;
   readonly bad: boolean;
   readonly banked?: boolean;
@@ -119,7 +110,6 @@ export async function liveRows(labelFile: string): Promise<WitnessRow[]> {
     if (!entry) throw new Error(`${run.dir}: no captured matte for ${run.layer}`);
     const plane = await readPng(join(dir, entry.file));
     const { roi } = entry;
-    // The capture writes the matte as a working-size plane (white = inside); an ROI-size plane is read as is.
     const offset = plane.width === roi.width && plane.height === roi.height ? { x: 0, y: 0 } : { x: roi.x, y: roi.y };
     const alpha = new Uint8Array(roi.width * roi.height);
     for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
@@ -137,8 +127,6 @@ export async function liveRows(labelFile: string): Promise<WitnessRow[]> {
   return rows;
 }
 
-
-/** Noise-relative features read off the witness scores. Every one grows with the defect. */
 export const WITNESS_FEATURES = [
   'tonalRingExcess', 'seamRatio', 'labSeamRatio', 'chromaSeamRatio', 'retainedContour', 'textureLoss',
   'interiorDepartureRatio', 'haloFraction', 'castShadowFraction', 'chromaHaloFraction', 'interiorBlotchShare',
@@ -170,7 +158,6 @@ export interface WitnessModel {
   readonly scale: readonly number[];
   readonly weights: readonly number[];
   readonly bias: number;
-  /** Escalate when the probability is at least this (and, in the veto rule, the hand witness also flags). */
   readonly threshold: number;
 }
 
@@ -182,7 +169,6 @@ export interface FitOptions {
 
 export const DEFAULT_FIT: FitOptions = { l2: 3, iterations: 3000, rate: 0.5 };
 
-/** L2-regularised logistic regression by full-batch gradient descent on standardised features. Deterministic. */
 export function fitLogistic(x: readonly (readonly number[])[], y: readonly boolean[], options: FitOptions = DEFAULT_FIT) {
   const n = x.length, d = WITNESS_FEATURES.length;
   const mean = Array.from({ length: d }, (_, j) => x.reduce((sum, row) => sum + row[j]!, 0) / n);
@@ -220,10 +206,6 @@ export function ruleEscalates(rule: WitnessRule, row: WitnessRow, probability: n
   return row.kinds.length > 0 && probability >= threshold;
 }
 
-/**
- * The threshold, chosen on training rows only: the highest one at which the rule keeps the hand witness's recall on
- * those rows and still escalates every banked row. Falls back to 0 (the veto then equals the hand witness).
- */
 export function chooseThreshold(rule: Exclude<WitnessRule, 'hand'>, rows: readonly WitnessRow[], probabilities: readonly number[]): number {
   const handRecall = rows.filter(row => row.bad && row.kinds.length > 0).length;
   const candidates = [...new Set(probabilities)].sort((a, b) => b - a);
@@ -260,7 +242,6 @@ export interface CrossValidation {
   readonly veto: RuleTally;
 }
 
-/** Leave-one-photo-out: every fold holds out all drafts of one source photo; model and threshold see only the rest. */
 export function crossValidate(rows: readonly WitnessRow[], options: FitOptions = DEFAULT_FIT): CrossValidation {
   const scored = rows.filter(row => row.replayable !== false);
   const groups = [...new Set(scored.map(row => row.group))];
@@ -290,7 +271,6 @@ export function crossValidate(rows: readonly WitnessRow[], options: FitOptions =
     calibrated: tally(ordered, escalates.calibrated), veto: tally(ordered, escalates.veto) };
 }
 
-/** The model fitted on every replayable row, with its threshold for `rule`. */
 export function fitWitnessModel(rows: readonly WitnessRow[], rule: Exclude<WitnessRule, 'hand'>, options: FitOptions = DEFAULT_FIT): WitnessModel {
   const scored = rows.filter(row => row.replayable !== false);
   const features = scored.map(row => witnessFeatures(row.scores));
@@ -321,7 +301,6 @@ export function formatReport(rows: readonly WitnessRow[], cv: CrossValidation, m
   return text;
 }
 
-/** One per-draft row of backgroundDepartureEval.ts: `score` is -E, `draft` is the candidate id (`<competition>:<route>`). */
 export interface EmbedRow {
   readonly group: string;
   readonly score: number;
@@ -333,15 +312,11 @@ export interface EmbedRow {
 
 export interface DepartureJoin {
   readonly rows: ReadonlyArray<{ row: WitnessRow; e: number }>;
-  /** Choice-bank witness rows with no E row. */
   readonly witnessOnly: readonly string[];
-  /** E rows with no witness row (the witness dump keeps one draft per truth loss). */
   readonly embedOnly: number;
-  /** Joined rows whose bad label or photo group differs between the two files (excluded). */
   readonly mismatched: readonly string[];
 }
 
-/** Joins E rows to the choice-bank witness rows by `<case>:<route>` (the witness row id). */
 export function joinDepartureRows(witness: readonly WitnessRow[], embed: readonly EmbedRow[]): DepartureJoin {
   const byId = new Map<string, EmbedRow>();
   for (const row of embed) {
@@ -363,10 +338,6 @@ export function joinDepartureRows(witness: readonly WitnessRow[], embed: readonl
   return { rows, witnessOnly, embedOnly: embed.length - used, mismatched };
 }
 
-/**
- * The lowest E threshold whose false-escalation rate on `rows` is at most `rate` (Infinity when every candidate is
- * over it, so E then flags nothing).
- */
 export function departureThresholdAtRate(rows: ReadonlyArray<{ row: WitnessRow; e: number }>, rate: number): number {
   const good = rows.filter(item => !item.row.bad).map(item => item.e);
   if (!good.length) return Infinity;
@@ -381,16 +352,13 @@ export interface DepartureArm {
   readonly witness: RuleTally;
   readonly departure: RuleTally;
   readonly either: RuleTally;
-  /** Witness verdict (a) vs E verdict (b) on the held-out rows. */
   readonly agreement: Agreement;
 }
 
 export interface DepartureComparison {
   readonly rows: number;
   readonly groups: number;
-  /** E threshold fitted per fold on the other photos at the witness's false-escalation rate there. */
   readonly matched: DepartureArm & { readonly thresholds: { min: number; max: number } };
-  /** E at one fixed threshold, when given. */
   readonly frozen?: DepartureArm & { readonly threshold: number };
 }
 
@@ -402,10 +370,6 @@ function departureArm(rows: ReadonlyArray<{ row: WitnessRow; e: number }>, thres
     either: tally(ordered, witness.map((flag, i) => flag || departure[i]!)), agreement: agreement(witness, departure) };
 }
 
-/**
- * Leave-one-photo-out: each fold fits the E threshold on the other photos (at the witness's false-escalation rate on
- * those photos) and scores the held-out photo's drafts. The witness has no fitted part, so its tally is the plain one.
- */
 export function compareWithDeparture(
   joined: ReadonlyArray<{ row: WitnessRow; e: number }>, frozenThreshold?: number,
 ): DepartureComparison {

@@ -7,29 +7,22 @@ export type Kind = 'soft, a little' | 'soft, a lot' | 'moved, a little' | 'moved
 export type Half = 'work' | 'count';
 /** In pixels of the photo as a camera has it, and in linear light, in this order. */
 export interface Damage {
-  /** Radius of the disk a point becomes when the focus is off. */
   readonly disk?: number;
-  /** A short straight smear of the hand. */
   readonly smear?: Readonly<{ length: number; degrees: number }>;
-  /** Share of the grain of a phone at night: 1 is about twelve steps of 255 in the middle tones and twenty in the dark. */
   readonly grain?: number;
   readonly smaller?: 2 | 4;
-  /** Qualities it was saved with, one after the other. */
   readonly saves?: readonly number[];
 }
 export interface Case { readonly photo: string; readonly half: Half; readonly kind: Kind; readonly damage: Damage; readonly large: boolean }
 
-/** Words to Ask, or Image Size with its best way, back to the size the photo had. */
 export type Road = Readonly<{ say: string }> | 'image size';
 const SHARP: Road = { say: 'make it sharp' }, CLEAN: Road = { say: 'remove the noise' };
-/** What a person tries first about each damage. */
 export const FIRST_ROAD: Readonly<Record<Kind, Road>> = {
   'soft, a little': SHARP, 'soft, a lot': SHARP, 'moved, a little': SHARP, 'moved, a lot': SHARP, grain: CLEAN, 'grain, a lot': CLEAN,
   'half the size': 'image size', 'a quarter of the size': 'image size', 'saved three times': { say: 'remove the jpeg artifacts' },
   'grain and soft': { say: 'remove the noise and make it sharp' }, 'nothing wrong, sharper': SHARP, 'nothing wrong, less noise': CLEAN,
 };
 
-/** Both halves show other things: near twins (two mugs on one table, two lamps on one desk) stay in the same half. */
 const DAMAGED: Readonly<Record<Half, readonly string[]>> = {
   work: ['alpine-lake', 'bath-bottle', 'brunch', 'cat-bowl', 'cat-cushion', 'clay-mug', 'coral-shoe', 'green-sofa', 'cat-sneaker', 'desk-lamp', 'portrait-curls', 'mug-spoon', 'linen-lamp', 'ribbed-vase', 'skin/woman-dark-skin'],
   count: ['beach-dog', 'box-sneakers', 'candle-fur', 'cat-basket', 'cat-candle', 'cat-lamp', 'cat-mug', 'city-rain', 'floor-backpack', 'skin/freckles-fair-skin', 'knit-sneaker', 'skin/man-dark-skin', 'navy-backpack', 'seaside-1960s', 'steel-bottle'],

@@ -69,9 +69,6 @@ function ruleMatching(fragment: string): Rule {
 
 describe('bareVarColorTokens', () => {
   it('reads the token names out of tailwind.config.js rather than a hardcoded list', () => {
-    // The names the defect was actually found on, plus the surfaces that
-    // replaced them. Asserting membership (not the whole set) keeps adding a
-    // token from breaking this test for no reason.
     expect(TOKENS).toEqual(
       expect.arrayContaining([
         'accent',
@@ -124,19 +121,6 @@ describe('internal terms in copy modules', () => {
   });
 });
 
-/**
- * Rule 6 is rule 5's quieter sibling.
- *
- * Rule 5 catches classes that emit NO CSS. This one catches classes that emit CSS perfectly and are
- * simply wrong on one of the two themes: `text-amber-400` reads fine on the dark panel and measures
- * ~1.5:1 on the light one. Nothing errors, nothing looks broken in review, and a light-theme user
- * cannot read the control — which is how the star ratings and the "Planning Canceled" card shipped
- * unreadable, and how `docs/manual/accessibility.md` ended up documenting a WCAG failure rather than
- * the tree fixing it.
- *
- * The exemption is the subtle part: a fixed foreground over a fixed scrim is theme-independent by
- * construction, so those must NOT fire.
- */
 const FIXED_PALETTE_RULE: Rule = {
   rule: 'fixture',
   pattern: fixedPaletteColorPattern(),
@@ -191,7 +175,6 @@ describe('tooltips over disabled children (rule 12)', () => {
 });
 
 describe('prose on an elevated surface (rule 13)', () => {
-  // Exercise the scanner with an unsafe admission, independently of the currently safe palette.
   beforeEach(() => { vi.spyOn(proseAdmission, 'inadmissibleProseTokens').mockReturnValue(['text-muted']); });
   afterEach(() => { vi.restoreAllMocks(); });
   const prose = (source: string, file = 'src/ui/fixture.tsx') =>
@@ -208,16 +191,6 @@ describe('prose on an elevated surface (rule 13)', () => {
   });
 });
 
-/**
- * Rules 14-16 — the three copy splits SHAPE1 closed.
- *
- * Each rule is one line of regex and a page of exclusions, and the exclusions are
- * the part worth testing: the tree is full of ASCII `x` that is NOT a dimension
- * (axis keys, hex literals, command ids, asset filenames), `->` that is not an
- * arrow (the XML comment terminator), and plural nouns that carry no count at all
- * (Tailwind's `items-center`). A rule that fires on those would be deleted within
- * a round, so these pin the silence as hard as the noise.
- */
 const DIMENSION_RULE = ruleMatching('a dimension is `W × H`');
 const PLURAL_RULE = ruleMatching('bare plural noun');
 
@@ -272,7 +245,7 @@ describe('the copy-split backlog ratchet (rules 14 and 16)', () => {
   });
 
   it('allows exactly the recorded count in a backlogged file, and no more', () => {
-    const file = 'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts'; // recorded at 1
+    const file = 'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts';
     expect(collectViolations([DIMENSION_RULE], [
       { file, source: 'return `${width}x${height}`;' },
     ])).toEqual([]);
@@ -290,8 +263,6 @@ describe('the copy-split backlog ratchet (rules 14 and 16)', () => {
   });
 
   it("does not let one rule's backlog silence another rule in the same file", () => {
-    // `Document.ts` is recorded for the plural rule only; an ASCII dimension
-    // appearing there must still fail.
     expect(collectViolations([DIMENSION_RULE], [
       { file: 'src/model/Document.ts', source: "const s = w + ' x ' + h;" },
     ])).toHaveLength(1);

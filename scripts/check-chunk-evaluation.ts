@@ -11,7 +11,6 @@ export interface ChunkEvaluationOrder {
   readonly worker?: boolean;
 }
 
-/** Rejects static paths that lead from editor-core back to itself before a binding read makes them fatal. */
 export function editorCoreImportCycle(manifest: Manifest): string[] | undefined {
   const core = Object.keys(manifest).find(key => /^assets\/editor-core-[^/]+\.js$/u.test(manifest[key].file));
   if (core === undefined) throw new Error('Expected an editor-core chunk in the production manifest.');
@@ -36,19 +35,13 @@ export function editorCoreImportCycle(manifest: Manifest): string[] | undefined 
   return undefined;
 }
 
-/**
- * Static import cycles anywhere in the manifest: every strongly connected component of `imports` with more than
- * one chunk, as a shortest closed path from its alphabetically first file. Dynamic imports never form a cycle here.
- */
 export function wholeManifestImportCycles(manifest: Manifest): string[][] {
   return wholeManifestImportCyclesWithComponents(manifest).map(entry => entry.cycle);
 }
 
-/** Each cycle with every file of its strongly connected component: the allow-list compares the whole component. */
 export function wholeManifestImportCyclesWithComponents(manifest: Manifest): { cycle: string[]; component: string[] }[] {
   const keys = Object.keys(manifest);
   const edges = (key: string): string[] => (manifest[key]!.imports ?? []).filter(dependency => dependency in manifest);
-  // Iterative Tarjan: a deep import chain must not overflow the stack.
   const index = new Map<string, number>();
   const low = new Map<string, number>();
   const onStack = new Set<string>();
@@ -83,7 +76,6 @@ export function wholeManifestImportCyclesWithComponents(manifest: Manifest): { c
   const cycles = components.map((component) => {
     const members = new Set(component);
     const start = [...component].sort((a, b) => manifest[a]!.file.localeCompare(manifest[b]!.file))[0]!;
-    // Breadth-first inside the component, so the printed path is the shortest way back to the start.
     const previous = new Map<string, string>();
     const queue = [start];
     let closing = null as string | null;
@@ -104,11 +96,9 @@ export function wholeManifestImportCyclesWithComponents(manifest: Manifest): { c
   return cycles.sort((a, b) => a.cycle[0]!.localeCompare(b.cycle[0]!));
 }
 
-/** One load-time reference across an allowed cycle that is known not to run at load: the exact slot, with its evidence. */
 export interface LoadTimeReferenceAllowance {
   readonly file: string;
   readonly name: string;
-  /** The module-level, unexported `const` whose object literal holds the reference. */
   readonly container: string;
   readonly property: string;
   readonly reason: string;
@@ -117,33 +107,22 @@ export interface LoadTimeReferenceAllowance {
 /** Local functions (and IIFEs) the load-time proof followed into because a module-level call runs them. */
 export const localCallProofCounters = { followed: 0 };
 
-/** Local functions followed through an indirect call: `.call` / `.apply` / `.bind`, an alias, or a function argument (u-chunkcalls). */
 export const indirectCallProofCounters = { followed: 0 };
 
-/** Member calls resolved through a nested object, a member assigned after the declaration, or a class / instance (u-chunkcalls3). */
 export const memberProofCounters = { nested: 0, added: 0, classes: 0 };
 
-/** Getters / setters run by a member read or write, `K.prototype`, `super` into a local base, and scoped `let` / `const` bindings (u-chunkcalls4). */
 export const classMemberProofCounters = { accessors: 0, prototype: 0, super: 0, scoped: 0 };
 
-/**
- * The only load-time references the proof accepts. Each matches one file, one import, one `const container = { property: name }`
- * slot and nothing else; any other reference to a cross-chunk import outside a function body is a load-time read.
- */
 export const LOAD_TIME_REFERENCE_ALLOWANCES: readonly LoadTimeReferenceAllowance[] = [
   {
     file: 'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts',
     name: 'buildCreativeSeriesDocumentV1',
     container: 'defaults',
     property: 'build',
-    // 2026-12-12 (fix-chunkcycle2 round 2): a function declaration is linked before any module runs, and `defaults` is
-    // read only by `{ ...defaults, ...overrides }` inside createCreativeSeriesRenderHostV1, so nothing calls it at load.
-    // Evidence: the full mode (fresh page per import order) green on the desktop build.
     reason: 'stored function declaration; defaults is spread only inside createCreativeSeriesRenderHostV1',
   },
 ];
 
-/** A chunk's name: its file stem without directory and Rollup's 8-character content hash. */
 export function chunkName(file: string): string {
   const base = file.slice(file.lastIndexOf('/') + 1);
   return /^(.+)-[\w-]{8}\.js$/u.exec(base)?.[1] ?? base.replace(/\.js$/u, '');
@@ -155,9 +134,6 @@ export function chunkName(file: string): string {
  * in one component, so a cycle that gains or loses a chunk fails again. Add one only with that evidence.
  */
 export const EVALUATION_SAFE_IMPORT_CYCLES: readonly (readonly string[])[] = [
-  // Desktop (VITE_AGENTIC_BUILD) build only, 2026-12-12 (fix-chunkcycle2): project-method-engine reads the method
-  // protocol cluster (~80 modules) back from agent-image-task, so breaking it means moving most of the host chunk.
-  // Evidence: the load-time proof below (0 load-time reads) and the full mode green on that desktop build.
   ['agent-image-task', 'project-method-engine'],
   ['decodeWorkerClient', 'image-open'],
   ['selectionMask8', 'worker-codec-core'],
@@ -169,34 +145,24 @@ export function isEvaluationSafeCycle(cycle: readonly string[], allowList: reado
   return allowList.some(entry => entry.length === names.length && [...entry].sort().every((name, index) => name === names[index]));
 }
 
-/** Rule 12 evidence for the load-time proof: allowed cycles proven and cross-chunk value imports scanned. */
 export const loadTimeProofCounters = { cycles: 0, crossImports: 0 };
 
-/** Rule 12 evidence for barrel following: imports whose defining module was reached through a barrel. */
 export const barrelProofCounters = { followed: 0 };
 
-/** Rule 12 evidence for namespace following: members of `import * as ns` from a barrel resolved to the other chunk. */
 export const namespaceProofCounters = { followed: 0 };
 
-/** Rule 12 evidence for the read forms: namespace uses read through assignment destructuring, and through a cast/parens/`!`. */
 export const namespaceFormCounters = { assignment: 0, unwrapped: 0 };
 
-/** Built-ins on `Object` that store nothing and call nothing on their one argument (no function, no getter). */
 export const OBJECT_SEAL_BUILTINS: readonly string[] = ['freeze', 'seal', 'preventExtensions'];
 
-/** Rule 12 evidence: `Object.freeze`-style calls whose argument was not treated as run now, and seen through as containers. */
 export const objectSealProofCounters = { skipped: 0, seen: 0 };
 
-/** Re-export hops the proof follows before it gives up on a name (a real barrel chain is 1-3 deep). */
 export const BARREL_FOLLOW_DEPTH = 16;
 
 export interface LoadTimeProof {
   readonly cycle: readonly string[];
-  /** Cross-chunk value imports the scan reached, in both directions. */
   readonly crossImports: number;
-  /** Of those, imports reached through a same-chunk (or elided) barrel. */
   readonly barrelImports?: number;
-  /** `<module>:<line> reads <symbol> imported from <module> (chunk <name>)`, or why no proof was possible. */
   readonly failures: readonly string[];
 }
 
@@ -259,7 +225,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     if (ts.isIdentifier(name)) out.push(name.text);
     else for (const element of name.elements) if (!ts.isOmittedExpression(element)) bindingNames(element.name, out);
   };
-  /** The module that defines export `name` of `module`, and the re-exporting modules after `module` on the way. */
   const definingModule = (module: string, name: string, depth: number, seen: Set<string>): { module: string; via: string[] } | undefined => {
     const key = `${module}#${name}`;
     if (depth > BARREL_FOLLOW_DEPTH || seen.has(key)) return undefined;
@@ -282,7 +247,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
           for (const element of clause.elements) {
             if (element.isTypeOnly || element.name.text !== name) continue;
             const local = (element.propertyName ?? element.name).text;
-            // `import { X } from './b'; export { X }` re-exports; anything else here is a local definition.
             for (const other of source.statements) {
               if (!ts.isImportDeclaration(other) || other.importClause?.isTypeOnly) continue;
               const importClause = other.importClause;
@@ -319,7 +283,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name) names.push(statement.name.text);
       if (names.includes(name)) return { module, via: [] };
     }
-    // `export *` never re-exports `default`.
     if (name === 'default') return undefined;
     for (const specifier of stars) {
       const hit = follow(specifier, name);
@@ -327,7 +290,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     }
     return undefined;
   };
-  /** Every value export name of `module`, following `export *` (which never re-exports `default`). */
   const exportNames = (module: string, depth: number, seen: Set<string>, out: Set<string>): Set<string> => {
     if (depth > BARREL_FOLLOW_DEPTH || seen.has(module)) return out;
     seen.add(module);
@@ -356,13 +318,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     }
     return out;
   };
-  /**
-   * The members a use of namespace identifier `node` reads, or undefined when the namespace escapes. Read forms:
-   * `ns.X`, `ns['X']`, `const { X, Y: z = 1 } = ns` and assignment destructuring `({ X, Y: z = 1 } = ns)`, each also
-   * through a type-only wrapper (`ns as T`, `ns satisfies T`, `<T>ns`, `ns!`, parentheses). Nested patterns read only
-   * their top-level key of `ns`. A rest element (`...rest`) or a computed key stays conservative (every export): rest
-   * reads all remaining members and a computed key is only known at run time.
-   */
   const namespaceReads = (node: import('typescript').Identifier): string[] | undefined => {
     let use: import('typescript').Expression = node;
     while ((ts.isParenthesizedExpression(use.parent) || ts.isAsExpression(use.parent) || ts.isSatisfiesExpression(use.parent)
@@ -398,10 +353,8 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     }
     return undefined;
   };
-  /** Local functions this module runs while it loads (fix-chunkcycle3); set per module before the scan. */
   let loadReached = new Set<import('typescript').Node>();
   let crossImports = 0;
-  /** The written allowance for this load-time reference, if one names exactly this file, import and `const container = { property: … }` slot. */
   const allowanceFor = (module: string, node: import('typescript').Identifier): LoadTimeReferenceAllowance | undefined => {
     const property = node.parent;
     if (!ts.isPropertyAssignment(property) || property.initializer !== node || !ts.isIdentifier(property.name)) return undefined;
@@ -409,7 +362,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const declaration = literal.parent;
     if (!ts.isObjectLiteralExpression(literal) || !ts.isVariableDeclaration(declaration) || declaration.initializer !== literal || !ts.isIdentifier(declaration.name)) return undefined;
     const list = declaration.parent;
-    // A plain top-level `const` (no `using` / `await using`), not exported.
     if (!ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const
       || !ts.isVariableStatement(list.parent) || !ts.isSourceFile(list.parent.parent) || exported(list.parent)) return undefined;
     const file = relative(root, module);
@@ -417,7 +369,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const entry = LOAD_TIME_REFERENCE_ALLOWANCES.find(candidate => candidate.file === file && candidate.name === node.text
       && candidate.container === declaration.name.getText() && candidate.property === slot);
     if (entry === undefined) return undefined;
-    // The reason holds only if every other use of the container sits in a function declaration's body: none at load, none exported.
     const containerName = declaration.name;
     const insideFunctionDeclaration = (use: import('typescript').Node): boolean => {
       for (let at = use.parent; !ts.isSourceFile(at); at = at.parent) if (ts.isFunctionDeclaration(at) && at.body !== undefined && !loadReached.has(at) && use.pos >= at.body.pos && use.end <= at.body.end) return true;
@@ -438,7 +389,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const source = parse(module);
     if (source === null) { failures.push(`cannot read ${relative(root, module)}`); continue; }
     const imported = new Map<string, string>();
-    /** Namespace imports of a same-chunk (or elided) barrel: local name → that barrel's cross-chunk exports. */
     const namespaces = new Map<string, { barrel: string; cross: Map<string, string>; all?: string[] }>();
     for (const statement of source.statements) {
       if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
@@ -448,7 +398,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       const clause = statement.importClause;
       const bindings = clause?.namedBindings;
       if (other === undefined || other === file) {
-        // A barrel of this chunk (or one Rollup elided) may re-export a binding defined in the other chunk.
         const named: [local: string, exportName: string][] = [];
         if (clause?.name) named.push([clause.name.text, 'default']);
         if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) if (!element.isTypeOnly) named.push([element.name.text, (element.propertyName ?? element.name).text]);
@@ -476,7 +425,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       return (ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isPropertyAssignment(parent) && parent.name === node)
         || ts.isExportSpecifier(parent) || ts.isImportSpecifier(parent);
     };
-    /** The members of namespace `local` a use reads: the named ones for `ns.X` / `ns['X']` / `const { X } = ns`, every export when it escapes. */
     const membersOf = (local: string, node: import('typescript').Identifier): string[] => {
       const members = namespaceReads(node);
       if (members !== undefined) return members;
@@ -496,7 +444,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       return description || undefined;
     };
     if (namespaces.size > 0) {
-      // Count every member the module reads through a barrel namespace, in functions too, as a cross-chunk import.
       const count = (node: import('typescript').Node): void => {
         if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
         if (ts.isIdentifier(node) && namespaces.has(node.text) && !isName(node)) for (const member of membersOf(node.text, node)) crossMember(node.text, member);
@@ -505,18 +452,15 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       count(source);
     }
     if (imported.size === 0 && namespaces.size === 0) continue;
-    /** Code that does not run at load: function bodies (unless reached below), types, imports, instance fields. */
     const skipped = (node: import('typescript').Node): boolean => (ts.isFunctionLike(node) && !ts.isClassStaticBlockDeclaration(node))
       || ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)
       || (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword));
-    // Local functions a load-time call runs (`f()`, `new F()`, IIFEs), followed transitively within the module.
     const unwrap = (expression: import('typescript').Expression): import('typescript').Expression => {
       let at = expression;
       while (ts.isParenthesizedExpression(at) || ts.isAsExpression(at) || ts.isSatisfiesExpression(at) || ts.isNonNullExpression(at) || ts.isTypeAssertionExpression(at)) at = at.expression;
       return at;
     };
     const localFunctions = new Map<string, import('typescript').SignatureDeclaration>();
-    // `Object` declared or imported anywhere in the module: then `Object.freeze` may be anything (u-desktopbundle).
     let objectShadowed = false;
     const findObjectBinding = (node: import('typescript').Node): void => {
       if (objectShadowed) return;
@@ -530,19 +474,13 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       ts.forEachChild(node, findObjectBinding);
     };
     findObjectBinding(source);
-    /**
-     * `Object.freeze(x)` / `Object.seal(x)` / `Object.preventExtensions(x)`: built-ins that run no function and no
-     * getter of x (u-desktopbundle). Their argument is not "passed to a load-time call"; the result is x itself.
-     */
     const isPlainObjectSeal = (node: import('typescript').Node): node is import('typescript').CallExpression => {
       if (objectShadowed || !ts.isCallExpression(node) || node.arguments.length !== 1) return false;
       const callee = unwrap(node.expression);
       return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'Object'
         && OBJECT_SEAL_BUILTINS.includes(callee.name.text);
     };
-    /** Module-level object literals by binding name, so `o.g()` / `o['g']()` resolve to the function in slot g (u-chunkcalls2). */
     const objects = new Map<string, import('typescript').ObjectLiteralExpression>();
-    /** Module-level classes by name (declarations and `const K = class { … }`), so `new K()` and `K.m()` resolve (u-chunkcalls3). */
     const classes = new Map<string, import('typescript').ClassLikeDeclaration>();
     type Container = import('typescript').ObjectLiteralExpression | { readonly cls: import('typescript').ClassLikeDeclaration; readonly isStatic: boolean };
     interface Member {
@@ -550,10 +488,8 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       readonly value?: import('typescript').Expression;
       readonly target?: import('typescript').SignatureDeclaration;
       readonly added?: boolean;
-      /** A getter or setter: run by a member read or write, never by a call through memberTargets. */
       readonly accessor?: 'get' | 'set';
     }
-    /** Members assigned after the declaration (`api.run = f`, anywhere in the module): by object literal, class (statics) or class `members` (instances). */
     const added = new Map<object, Member[]>();
     const isStaticMember = (member: import('typescript').ClassElement): boolean => ts.canHaveModifiers(member) && (ts.getModifiers(member)?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword) ?? false);
     const keyText = (name: import('typescript').PropertyName | undefined): string | undefined => name === undefined ? undefined
@@ -564,7 +500,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (!ts.isIdentifier(at)) return undefined;
       const cls = classes.get(at.text);
       if (cls !== undefined) return cls;
-      // `const B = Base` (u-chunkcalls4): a base class named through an alias.
       const initializer = aliasInitializers.get(at.text);
       return initializer === undefined || depth > BARREL_FOLLOW_DEPTH ? undefined : classOf(initializer, depth + 1);
     };
@@ -573,7 +508,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       const base = extendsClause?.types[0]?.expression;
       return base === undefined ? undefined : classOf(base);
     };
-    /** The members of a container: literal slots (spreads of a known object expanded), class members of one side, added members. */
     const containerMembers = (container: Container, depth = 0): Member[] => {
       const out: Member[] = [];
       if (depth > BARREL_FOLLOW_DEPTH) return out;
@@ -605,7 +539,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (base !== undefined && base !== cls) out.push(...containerMembers({ cls: base, isStatic }, depth + 1));
       return out;
     };
-    /** What `this` is where `node` sits: the object literal of a method, or one side of the enclosing class. */
     const thisContainer = (node: import('typescript').Node): Container | undefined => {
       for (let at = node.parent; !ts.isSourceFile(at); at = at.parent) {
         if (ts.isArrowFunction(at)) continue;
@@ -621,12 +554,9 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       }
       return undefined;
     };
-    /** Module-level `const x = <expression>` that is neither a function nor a literal: aliases of functions, objects and instances. */
     const aliasInitializers = new Map<string, import('typescript').Expression>();
-    /** `name = value` anywhere in the module, by name, for scoped bindings and module-level `let`s assigned later (u-chunkcalls4). */
     const identifierAssignments = new Map<string, { left: import('typescript').Identifier; value: import('typescript').Expression }[]>();
     type Declared = import('typescript').VariableDeclaration | 'other' | undefined;
-    /** The variable declaration a name in `scope` binds directly; 'other' for a parameter, function, class or pattern binding. */
     const declaredIn = (scope: import('typescript').Node, name: string): Declared => {
       const fromList = (list: import('typescript').VariableDeclarationList): Declared => {
         for (const declaration of list.declarations) {
@@ -662,7 +592,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       return undefined;
     };
     const declarations = new Map<import('typescript').Identifier, { declared: Declared; scope: import('typescript').Node }>();
-    /** The nearest declaration of an identifier and the scope node that holds it (the source file when none is found). */
     const declarationOf = (identifier: import('typescript').Identifier): { declared: Declared; scope: import('typescript').Node } => {
       const cached = declarations.get(identifier);
       if (cached !== undefined) return cached;
@@ -675,9 +604,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       declarations.set(identifier, found);
       return found;
     };
-    /** Declarations being resolved, so `k = k` ends instead of recursing. */
     const resolving = new Set<import('typescript').VariableDeclaration>();
-    /** The values written to the binding an identifier names: assignments `name = value` that resolve to the same declaration. */
     const assignedValues = (identifier: import('typescript').Identifier, declared: Declared): import('typescript').Expression[] => {
       const out: import('typescript').Expression[] = [];
       for (const assignment of identifierAssignments.get(identifier.text) ?? []) if (declarationOf(assignment.left).declared === declared) out.push(assignment.value);
@@ -693,10 +620,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
         return out;
       } finally { resolving.delete(declared); }
     };
-    /**
-     * A binding declared inside a function or block (u-chunkcalls4): its initialiser and every assignment to it. Undefined for
-     * a module-level or undeclared name (the module maps answer those); [] for a parameter, pattern or other unknown binding.
-     */
     const scopedContainers = (identifier: import('typescript').Identifier, depth: number): Container[] | undefined => {
       const { declared, scope } = declarationOf(identifier);
       if (ts.isSourceFile(scope)) return undefined;
@@ -705,14 +628,12 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (declared.initializer !== undefined) values.unshift(declared.initializer);
       return valuesContainers(declared, values, depth);
     };
-    /** Assignments after the declaration to a module-level binding (`let k; init() { k = new K(); }`). */
     const assignedContainers = (identifier: import('typescript').Identifier, depth: number): Container[] => {
       const { declared } = declarationOf(identifier);
       if (declared === undefined || declared === 'other') return [];
       const values = assignedValues(identifier, declared);
       return values.length === 0 ? [] : valuesContainers(declared, values, depth);
     };
-    /** The containers (objects, a class's statics, a class's instances) an expression may evaluate to. */
     const containersOf = (expression: import('typescript').Expression, depth = 0): Container[] => {
       if (depth > BARREL_FOLLOW_DEPTH) return [];
       const at = unwrap(expression);
@@ -720,7 +641,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (ts.isClassExpression(at)) return [{ cls: at, isStatic: true }];
       if (at.kind === ts.SyntaxKind.ThisKeyword) { const self = thisContainer(at); return self === undefined ? [] : [self]; }
       if (at.kind === ts.SyntaxKind.SuperKeyword) {
-        // `super.m` in a class member: the same side of the local base class (u-chunkcalls4).
         const self = thisContainer(at);
         if (self === undefined || ts.isObjectLiteralExpression(self as import('typescript').Node)) return [];
         const { cls, isStatic } = self as { cls: import('typescript').ClassLikeDeclaration; isStatic: boolean };
@@ -743,7 +663,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
         return [...declared, ...assignedContainers(at, depth)];
       }
       if (ts.isPropertyAccessExpression(at) && at.name.text === 'prototype') {
-        // `K.prototype` is the instance side of local class K (u-chunkcalls4).
         const cls = classOf(at.expression);
         if (cls !== undefined) { classMemberProofCounters.prototype++; return [{ cls, isStatic: false }]; }
       }
@@ -762,17 +681,11 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       }
       return [];
     };
-    /** The literal key of `o.k` / `o['k']`, undefined for a computed key. */
     const accessKey = (at: import('typescript').PropertyAccessExpression | import('typescript').ElementAccessExpression): string | undefined => {
       if (ts.isPropertyAccessExpression(at)) return at.name.text;
       const argument = unwrap(at.argumentExpression);
       return ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument) || ts.isNumericLiteral(argument) ? argument.text : undefined;
     };
-    /**
-     * The local functions `o.g` / `o['g']` names when o is a module-level object (u-chunkcalls2), a nested member object,
-     * a class (static side), an instance (`new K()`, `const k = new K()`) or `this` (u-chunkcalls3); every member for a
-     * computed key; undefined when the owner is none of those.
-     */
     const memberTargets = (expression: import('typescript').Expression): import('typescript').SignatureDeclaration[] | undefined => {
       const at = unwrap(expression);
       if (!ts.isPropertyAccessExpression(at) && !ts.isElementAccessExpression(at)) return undefined;
@@ -792,7 +705,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       }
       return targets;
     };
-    /** The local function an expression names: `f`, an inline function, `f.bind(...)` (u-chunkcalls), or `o.g` (u-chunkcalls2). */
     const functionOf = (expression: import('typescript').Expression): import('typescript').SignatureDeclaration | undefined => {
       const at = unwrap(expression);
       if (ts.isIdentifier(at)) return localFunctions.get(at.text);
@@ -803,7 +715,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       }
       return memberTargets(at)?.[0];
     };
-    /** Every local function an expression may name: all members for `o[k]`, else functionOf's one. */
     const targetsOf = (expression: import('typescript').Expression): (import('typescript').SignatureDeclaration | undefined)[] => memberTargets(expression) ?? [functionOf(expression)];
     const aliases: [name: string, initializer: import('typescript').Expression][] = [];
     for (const statement of source.statements) {
@@ -820,7 +731,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       }
     }
     for (const [name, initializer] of aliases) aliasInitializers.set(name, initializer);
-    // `o.k = value` / `o['k'] = value` anywhere in the module adds a member to every object or class o may be; to a fixed point.
     const assignments: { owner: import('typescript').Expression; name: string | undefined; value: import('typescript').Expression }[] = [];
     const collectAssignments = (node: import('typescript').Node): void => {
       if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
@@ -838,7 +748,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       assignments.forEach((assignment, index) => {
         for (const owner of containersOf(assignment.owner)) {
           const side = owner as { cls: import('typescript').ClassLikeDeclaration; isStatic: boolean };
-          // Instance members (`K.prototype.m = f`, `this.m = f`) are keyed by the class's `members` array (u-chunkcalls4).
           const node: object = ts.isObjectLiteralExpression(owner as import('typescript').Node) ? owner : side.isStatic ? side.cls : side.cls.members;
           const done = placed.get(node) ?? new Set<number>();
           if (done.has(index)) continue;
@@ -860,7 +769,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const aliasNames = new Set(aliases.map(([name]) => name).filter(name => localFunctions.has(name)));
     loadReached = new Set();
     const reached: import('typescript').SignatureDeclaration[] = [];
-    /** Code outside any function that runs at load once a class is constructed: instance field initialisers (u-chunkcalls3). */
     const regions: import('typescript').Node[] = [];
     const follow = (target: import('typescript').SignatureDeclaration | undefined, indirect: boolean): void => {
       if (target === undefined || loadReached.has(target)) return;
@@ -872,7 +780,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       const body = (target as import('typescript').FunctionLikeDeclarationBase).body;
       if (body !== undefined) reach(body);
     };
-    /** `new K()` runs K's constructor, its instance field initialisers and, through `super()`, a local base class's. */
     const constructed = new Set<import('typescript').ClassLikeDeclaration>();
     const followClass = (cls: import('typescript').ClassLikeDeclaration | undefined): void => {
       if (cls === undefined || constructed.has(cls)) return;
@@ -884,9 +791,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       }
       followClass(baseOf(cls));
     };
-    /** A function passed to a load-time call may run now (`arr.forEach(f)`, `new Promise(f)`, `init({ f })`): conservative. */
     const passed = new Set<object>();
-    /** An object, class or instance passed whole may have any of its functions run by the callee (u-chunkcalls2, u-chunkcalls3). */
     const followContainer = (container: Container): void => {
       const node = ts.isObjectLiteralExpression(container as import('typescript').Node) ? container as import('typescript').ObjectLiteralExpression
         : (container as { cls: import('typescript').ClassLikeDeclaration }).cls;
@@ -917,7 +822,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       }
       for (const target of targetsOf(at)) follow(target, true);
     };
-    /** Getters (`get`) or setters (`set`) of the members an access names, on every container its owner may be (u-chunkcalls4). */
     const followAccessors = (owner: import('typescript').Expression, key: string | undefined, kinds: readonly ('get' | 'set')[]): void => {
       for (const container of containersOf(owner)) {
         for (const member of containerMembers(container)) {
@@ -927,7 +831,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
         }
       }
     };
-    /** What a member access runs: the setter when it is assigned, both for `+=` / `++`, the getter otherwise. */
     const accessKinds = (access: import('typescript').Expression): readonly ('get' | 'set')[] => {
       let use: import('typescript').Node = access;
       while (ts.isParenthesizedExpression(use.parent) || ts.isNonNullExpression(use.parent) || ts.isAsExpression(use.parent) || ts.isSatisfiesExpression(use.parent)) use = use.parent;
@@ -945,20 +848,17 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (skipped(node)) return;
       if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) followAccessors(node.expression, accessKey(node), accessKinds(node));
       if (ts.isVariableDeclaration(node) && node.initializer !== undefined && ts.isObjectBindingPattern(node.name)) {
-        // `const { x } = o` reads x; a rest element or computed key reads every member.
         const keys = node.name.elements.map(element => element.dotDotDotToken ? undefined : keyText(element.propertyName ?? (element.name as import('typescript').Identifier)));
         if (keys.includes(undefined)) followAccessors(node.initializer, undefined, ['get']);
         else for (const key of keys) followAccessors(node.initializer, key, ['get']);
       }
       if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.SuperKeyword) {
-        // `super(...)` runs the local base class's constructor and instance fields (u-chunkcalls4).
         const self = thisContainer(node.expression);
         const base = self === undefined || ts.isObjectLiteralExpression(self as import('typescript').Node) ? undefined : baseOf((self as { cls: import('typescript').ClassLikeDeclaration }).cls);
         if (base !== undefined) { classMemberProofCounters.super++; followClass(base); }
       }
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const callee = unwrap(node.expression);
-        // `f.call(...)` / `f.apply(...)` run f; `f.bind(...)()` and a stored bound or aliased f resolve through functionOf.
         const viaMethod = ts.isPropertyAccessExpression(callee) && (callee.name.text === 'call' || callee.name.text === 'apply');
         const named = viaMethod ? callee.expression : callee;
         const members = memberTargets(named);
@@ -974,7 +874,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const visit = (node: import('typescript').Node): void => {
       if (skipped(node)) return;
       if (ts.isIdentifier(node) && imported.has(node.text)) {
-        // Any load-time reference is a read: a stored function can still run at load (round 2 of fix-chunkcycle2).
         if (!isName(node) && allowanceFor(module, node) === undefined) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
       } else if (ts.isIdentifier(node) && namespaces.has(node.text) && !isName(node)) {
         const line = String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
@@ -994,7 +893,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     }
     for (const region of regions) visit(region);
   }
-  // A chunk-level cycle the scan cannot see at module level proves nothing.
   if (crossImports === 0 && failures.length === 0) failures.push('no cross-chunk value import found in the sourcemapped modules; cannot prove evaluation-safe');
   loadTimeProofCounters.cycles++;
   loadTimeProofCounters.crossImports += crossImports;
@@ -1003,16 +901,13 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
   return { cycle, crossImports, barrelImports, failures };
 }
 
-/** Reads only the emitted manifest; returns the chunk count and every static cycle. */
 export function staticWholeManifestImportCycles(dist: string): { chunks: number; cycles: string[][]; components: string[][] } {
   const manifest = JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest;
   const found = wholeManifestImportCyclesWithComponents(manifest);
   return { chunks: Object.keys(manifest).length, cycles: found.map(entry => entry.cycle), components: found.map(entry => entry.component) };
 }
 
-/** Importing each chunk first exercises both sides of cycles hidden by a warm module registry. */
 export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[] {
-  // Ask's workers are emitted under agent-lazy/; any `.worker.ts` entry is evaluated as a worker, never as the app.
   const workerEntries = Object.values(manifest).filter(chunk => chunk.isEntry && (chunk.file.startsWith('worker-lazy/') || chunk.src?.endsWith('.worker.ts') === true)).map(chunk => chunk.file);
   const chunks = [...new Set(Object.values(manifest).map(chunk => chunk.file).filter(file => file.endsWith('.js') && !workerEntries.includes(file)))].sort();
   const entries = Object.values(manifest).filter(chunk => chunk.isEntry && !workerEntries.includes(chunk.file)).map(chunk => chunk.file);
@@ -1024,10 +919,6 @@ export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[
   ]), ...workerEntries.map(file => ({ label: `worker ${file}`, files: [file], worker: true }))];
 }
 
-/**
- * Concurrent browser contexts. Serial by default: on a loaded machine the pool measured slower than serial
- * (2026-12-05, 508 contexts: 64 s serial vs 155-253 s pooled). Set CHUNK_EVAL_CONCURRENCY after a quiet-machine re-time.
- */
 export function chunkEvaluationConcurrency(
   override: string | undefined = process.env.CHUNK_EVAL_CONCURRENCY,
 ): number {
@@ -1045,7 +936,6 @@ export function chunkEvaluationConcurrency(
   return 1;
 }
 
-/** Runs probes through a bounded worker pool and returns failures in input order so reports stay deterministic. */
 export async function evaluateChunkOrders(
   orders: readonly ChunkEvaluationOrder[],
   evaluateOrder: (order: ChunkEvaluationOrder) => Promise<readonly string[]>,
@@ -1073,10 +963,8 @@ export async function evaluateChunkOrders(
   return perOrderFailures.flat();
 }
 
-/** Probes one tab runs before it is replaced: a renderer keeps the memory of the pages it has shown. */
 const PROBES_PER_TAB = 30;
 
-/** Everything a page can leave behind for the next page of its origin; the expression counts it. */
 const LEFTOVERS = `(async () => {
   let files = 0;
   for await (const _ of (await navigator.storage.getDirectory()).keys()) files++;
@@ -1084,18 +972,11 @@ const LEFTOVERS = `(async () => {
     + (await indexedDB.databases()).length + (await caches.keys()).length;
 })()`;
 
-/**
- * A tab that shows one new document per probe. A document has its own module map and globals, so every probe still
- * evaluates its chunks from nothing; what the tab saves is starting a renderer process and compiling the same scripts
- * again for each of several hundred probes (two thirds of this check's processor time). Local data, the tab's name
- * included, is the one thing a document could inherit: it is deleted before each probe and then counted, and a tab with any left is replaced.
- */
 export class ProbeTab {
   private context: BrowserContext | null = null;
   private page: Page | null = null;
   private cdp: CDPSession | null = null;
   private used = 0;
-  /** Where page errors go; null between probes, when they belong to a probe that has already been judged. */
   private errors: Set<string> | null = null;
 
   constructor(private readonly browser: Browser, private readonly origin: string, private readonly limit = PROBES_PER_TAB) {}
@@ -1111,7 +992,6 @@ export class ProbeTab {
     return this.page;
   }
 
-  /** A newly loaded empty page whose origin holds no data; its errors are added to `errors`. */
   async freshPage(errors: Set<string>): Promise<Page> {
     this.errors = null;
     let page = this.page;
@@ -1146,8 +1026,6 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
   const concurrency = chunkEvaluationConcurrency();
   const fileCache = new Map<string, Buffer | null>();
   let origin = '';
-  // The browser's proxy as well as its site: every connection a probe opens arrives here, and one for any other host or
-  // port is dropped, so no evaluation probe may contact a provider or a service on this machine.
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', origin);
     if (url.origin !== origin) { request.socket.destroy(); return; }
@@ -1165,12 +1043,10 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
       fileCache.set(file, body);
     }
     if (body === null) { response.writeHead(404).end(); return; }
-    // Lets the pages of one tab share downloaded and compiled scripts; each page still evaluates them itself.
     response.setHeader('Cache-Control', 'max-age=3600');
     response.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
     response.end(body);
   });
-  // HTTPS and WebSocket connections ask the proxy for a tunnel.
   server.on('connect', (_request, socket) => { socket.destroy(); });
   await new Promise<void>((accept, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', accept); });
   const address = server.address();
@@ -1179,7 +1055,6 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
   let failures: string[] = [];
   try {
     const { chromium } = await import('@playwright/test');
-    // Keep Playwright's default headless shell without Metal flags: Metal is slower for short import-only contexts.
     const browser = await chromium.launch({
       args: ['--enable-webgl', '--ignore-gpu-blocklist'], proxy: { server: origin, bypass: '<-loopback>' },
     });
@@ -1192,7 +1067,6 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
           const errors = new Set<string>();
           const page = await tab.freshPage(errors);
           try {
-            // A string keeps vite-node from rewriting browser imports into its SSR loader.
             if (order.worker) {
               await page.evaluate(async (url) => {
                 const bootstrap = URL.createObjectURL(new Blob([`import(${JSON.stringify(url)}).then(() => postMessage('ready')).catch(error => { throw error; });`], { type: 'text/javascript' }));
@@ -1215,7 +1089,6 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
               } finally { clearTimeout(timer); }
             })()`);
           } catch (error) { errors.add(String(error)); }
-          // A failed probe may have hung or crashed its page.
           healthy = errors.size === 0;
           return [...errors];
         } finally {
@@ -1231,12 +1104,10 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
 
 export interface ChunkEvaluationArgs {
   readonly staticOnly: boolean;
-  /** `--whole-manifest`: implies static; set only when given, so the old modes parse exactly as before. */
   readonly wholeManifest?: true;
   readonly dist: string;
 }
 
-/** `--static-only` falls back to GIMPSHOP_BUILD_OUT_DIR; the full mode keeps its old `argv[2] ?? dist` resolution. */
 export function parseChunkEvaluationArgs(argv: readonly string[], env: NodeJS.ProcessEnv): ChunkEvaluationArgs {
   let staticOnly = false;
   let wholeManifest = false;
@@ -1253,13 +1124,11 @@ export function parseChunkEvaluationArgs(argv: readonly string[], env: NodeJS.Pr
   return wholeManifest ? { staticOnly, wholeManifest: true, dist } : { staticOnly, dist };
 }
 
-/** Reads only the emitted manifest; no server and no browser. */
 export function staticEditorCoreImportCycle(dist: string): string[] | undefined {
   const manifest = JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest;
   return editorCoreImportCycle(manifest);
 }
 
-/** No worker may load page code; every static cycle in the manifest must be allow-listed and still prove that nothing reads across it while loading. */
 async function wholeManifestVerdict(dist: string, log: (line: string) => void, allowList: readonly (readonly string[])[]): Promise<number> {
   const workerErrors = workerPageLoadErrors(dist);
   if (workerErrors.length > 0) {
@@ -1267,7 +1136,6 @@ async function wholeManifestVerdict(dist: string, log: (line: string) => void, a
     return 1;
   }
   const { chunks, cycles, components } = staticWholeManifestImportCycles(dist);
-  // The shortest path can be an allow-listed pair while the component holds more chunks (2026-12-12 History TDZ).
   const blocking = cycles.map((cycle, i) => ({ cycle, component: components[i]! })).filter(entry => !isEvaluationSafeCycle(entry.component, allowList));
   if (blocking.length > 0) {
     log(`Static import cycles across the manifest (${String(blocking.length)}):\n${blocking.map(({ cycle, component }) => {
@@ -1276,14 +1144,9 @@ async function wholeManifestVerdict(dist: string, log: (line: string) => void, a
     }).join('\n')}`);
     return 1;
   }
-  // Each allowed cycle must still prove itself: no load-time read across it (w-chunkevalproof).
   const started = performance.now();
   const manifest = cycles.length > 0 ? JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest : {};
-  // Prove every chunk of the component, not only the shortest cycle: a read can sit on any edge (fix-chunkcycle2).
   const proofs = await Promise.all(cycles.map(async (cycle, i) => ({ ...await proveCycleLoadTimeSafe(dist, manifest, components[i]!), cycle })));
-  // The allow-list matches whole components, while the printed path is the shortest cycle: name the component when it is
-  // larger, and say when a listed set is present only inside a larger allowed component (u-chunkcalls2: the desktop build
-  // printed "agent-ask-draft → agent-run" as allowed and that pair as "not in this build" in the same run).
   const componentNames = components.map(component => [...new Set(component.map(chunkName))].sort());
   const present = componentNames.map(names => names.join(' + '));
   const absent = allowList.map(entry => [...new Set(entry)].sort()).filter(entry => !present.includes(entry.join(' + ')));
@@ -1317,8 +1180,6 @@ export async function runChunkEvaluationCli(
 ): Promise<number> {
   const args = parseChunkEvaluationArgs(argv, env);
   if (!args.staticOnly) {
-    // Every build that is evaluated is also checked for cycles, before a browser starts: a cycle can load cleanly today
-    // and fail once either side reads the other, and no caller has to remember a second command.
     const cycles = await wholeManifestVerdict(args.dist, deps.log, allowList);
     if (cycles !== 0) return cycles;
     await deps.full(args.dist);

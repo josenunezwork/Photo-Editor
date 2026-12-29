@@ -2,16 +2,10 @@
 
 export interface Shortened<T> {
   readonly steps: readonly T[];
-  /** The fault came back at least once when the walk was tried again. */
   readonly repeats: boolean;
   readonly tries: number;
 }
 
-/**
- * Tries `starts` first, then all the steps; then leaves out halves, quarters and at last single steps, as long as
- * `timeLeft` says so. A list that broke is the only thing ever kept. A short start is tried twice: hurried steps do not
- * break every time.
- */
 export async function shortenSteps<T>(steps: readonly T[], starts: readonly (readonly T[])[], breaks: (steps: readonly T[]) => Promise<boolean>, timeLeft: () => boolean): Promise<Shortened<T>> {
   let tries = 0;
   const test = (list: readonly T[]): Promise<boolean> => {

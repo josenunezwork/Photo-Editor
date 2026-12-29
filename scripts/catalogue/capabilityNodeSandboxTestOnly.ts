@@ -1,12 +1,3 @@
-/**
- * Test-only Node child-process security-probe entry for `project-capability-v1`.
- *
- * Never imported by production code (`capabilityCompiler.policy.test.ts` guards every non-test
- * file under `src/` and `scripts/` against importing this module or referencing its option names).
- * Injects adversarial VM source into the exact production session lifecycle in
- * `capabilityNodeSandbox.ts` so framing, kill, respawn, and reply handling never drift from what
- * ships.
- */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -65,15 +56,10 @@ export interface NodeChildEnvironmentProbeReport {
   readonly oversizedReplyBufferRejected: boolean;
 }
 
-/**
- * Security-test probe that spawns real children with the production child flags/temp cwd/frame reader
- * to prove neutral cwd, empty env, random reply ids, buffer cap, and rejection of forged/stray replies.
- */
 export async function probeNodeChildEnvironmentForSecurityTest(
   def: CapabilityDefinition,
   nodeExecPath?: string,
 ): Promise<NodeChildEnvironmentProbeReport> {
-  // 1. Verify temp cwd, empty env after bootstrap scrubbing, and random ids
   const execPath = nodeExecPath ?? process.execPath;
   const tempDir = mkdtempSync(join(tmpdir(), 'gimpshop-cap-envprobe-'));
   let childCwd = '';
@@ -110,7 +96,6 @@ export async function probeNodeChildEnvironmentForSecurityTest(
   const runIdsWereRandomAndDistinct =
     runId1 !== initId && runId2 !== runId1 && runId2 !== runId1 + 1 && runId1 > 1_000 && runId2 > 1_000;
 
-  // 2. Forged next-run reply appended right after a valid reply frame -> must be fatal ('capability-stray-stdout')
   let forgedNextRunReplyRejected = false;
   {
     let fatalReason = '';
@@ -131,7 +116,6 @@ export async function probeNodeChildEnvironmentForSecurityTest(
     forgedNextRunReplyRejected = fatalReason === 'capability-stray-stdout';
   }
 
-  // 3. Forged reply with guessed sequential id (1 or runId1 + 1) instead of random runId2 -> rejected by envelope check
   let sequentialIdReplyRejected = false;
   {
     const guessedPayload = new Uint8Array(16);
@@ -151,7 +135,6 @@ export async function probeNodeChildEnvironmentForSecurityTest(
     sequentialIdReplyRejected = !envCheck.valid;
   }
 
-  // 4. Stray bytes arriving on stdout while child is idle between runs -> fatal ('capability-stray-stdout')
   let strayIdleStdoutKilledChild = false;
   {
     let fatalReason = '';
@@ -159,12 +142,10 @@ export async function probeNodeChildEnvironmentForSecurityTest(
       onFrame: () => {},
       onFatal: (reason) => { fatalReason = reason; },
     });
-    // Idle (beginReply not called)
     reader.push(Buffer.from('stray-forged-bytes'));
     strayIdleStdoutKilledChild = fatalReason === 'capability-stray-stdout';
   }
 
-  // 5. Oversized reply stream exceeding parent read buffer cap -> fatal ('capability-reply-buffer-exceeded')
   let oversizedReplyBufferRejected = false;
   {
     let fatalReason = '';
@@ -172,7 +153,7 @@ export async function probeNodeChildEnvironmentForSecurityTest(
       onFrame: () => {},
       onFatal: (reason) => { fatalReason = reason; },
     });
-    reader.beginReply(256); // max buffer = 8 + 4096 + 256 = 4360 bytes
+    reader.beginReply(256);
     reader.push(Buffer.alloc(5000));
     oversizedReplyBufferRejected = fatalReason === 'capability-reply-buffer-exceeded';
   }

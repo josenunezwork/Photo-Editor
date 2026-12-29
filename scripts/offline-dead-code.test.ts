@@ -11,7 +11,6 @@ const ENTRY = 'assets/index-AAAAAAAA.js';
 const SHARED = 'assets/shared-BBBBBBBB.js';
 const ON_DEMAND = 'agent-lazy/run-CCCCCCCC.js';
 
-/** Names of the installed declarations nothing offline reaches. */
 function dead(artifacts: Record<string, string>, extra: { precached?: string[]; startedByWorkerCode?: string[] } = {}): string[] {
   return findOfflineDeadCode({
     artifacts,

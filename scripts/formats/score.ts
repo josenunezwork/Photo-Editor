@@ -1,11 +1,3 @@
-/**
- * Formats scoreboard: does each file in `tests/fixtures/formats/` open through the editor's own
- * open path with the right size, orientation, pixels and layers, and survive a PNG export and
- * re-open? Starts a Vite dev server of this checkout on a free port, drives the modules in
- * headless Chromium, and prints one line per file plus `SCORE <passed>/<total>`.
- *
- *   npx vite-node scripts/formats/score.ts
- */
 import { readFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -20,7 +12,6 @@ import { CORPUS } from './pattern';
 const ROOT = resolve(import.meta.dirname, '../..');
 const DIR = join(ROOT, 'tests/fixtures/formats');
 
-/** What Chromium reports as `File.type` for a picked file with this extension on macOS. */
 const MIME: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif',
   heic: 'image/heic', tif: 'image/tiff', psd: 'image/vnd.adobe.photoshop',
@@ -83,7 +74,6 @@ async function main(): Promise<void> {
     const page = await context.newPage();
     await page.addInitScript(() => { (globalThis as { __name?: unknown }).__name = (f: unknown) => f; });
     await page.goto(origin + '/formats-score.html');
-    // The first imports may make Vite optimise dependencies and reload the page; retry until stable.
     const warm = async (modules: readonly string[]) => {
       for (const m of modules) await ((0, eval)(`import(${JSON.stringify(m)})`) as Promise<unknown>);
     };

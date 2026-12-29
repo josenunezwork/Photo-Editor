@@ -1,9 +1,3 @@
-// Hand-run, in no gate:
-//   npx vite-node scripts/bench/holdReasons/measure.ts --run <run-dir> [--label <name>]
-// Reads only text receipts (`report.json`) of a catalogue or method run and never opens a picture or lists a folder.
-// Maps every held row through `normalizeHoldReason` and `classifyNeedCheckRow`, prints one line of numbers
-// (`holds <N> unknown <U> otherCheck <O>`), and prints any distinct unmapped machine reason strings (no file names).
-// When `--label <name>` is supplied, writes numbers-only JSON to `.tmp/bench/holdReasons/<label>.json` without overwriting.
 import { existsSync, realpathSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
@@ -34,12 +28,10 @@ export interface HoldReasonsSummary {
 /** Keeps only a short machine reason prefix; strips parenthetical detail or paths so no file names can leak. */
 export function sanitizeReasonText(raw: string): string {
   const firstLine = raw.split('\n', 1)[0]!.trim();
-  // Strip any path-like segments (e.g. /foo/bar.jpg) so no file name can ever be printed.
   const noPaths = firstLine.replace(/(?:\/[^\s,;)]+)+/g, '<path>');
   return noPaths.slice(0, 80);
 }
 
-/** Picks the deciding failure list for a held row from either a catalogue release report or a method run report. */
 export function extractRowFailures(row: ReceiptRow): string[] {
   if (Array.isArray(row.failures) && row.failures.length > 0) {
     return row.failures.filter((item): item is string => typeof item === 'string' && item.length > 0);
@@ -117,7 +109,6 @@ function safeExistingPath(target: string): string {
   return resolved;
 }
 
-/** Reads `report.json` from a flat or recursive catalogue release directory without listing any folder. */
 export function readReportRows(runDir: string): ReceiptRow[] {
   const dir = safeExistingPath(runDir);
   const reportFile = safeExistingPath(join(dir, 'report.json'));

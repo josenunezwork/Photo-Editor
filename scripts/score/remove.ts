@@ -1,13 +1,3 @@
-/**
- * How cleanly the app takes things out, on the device and without a picture engine. By hand:
- *
- *   npx vite-node scripts/score/remove.ts [--half work|count|careless-work|careless-count|careless-new|sealed|careless-sealed|rough-sealed] [--strict] [--only 3,17] [--pictures FOLDER] [--large] [--finder] [--url http://127.0.0.1:5173/]
- *
- * `--large`: as for a person who has downloaded the large fill model, `--finder`: the object finder; the dev server has to run.
- *
- * Things, cables, dust, stains and words are put into good photos and taken out again with what the app offers for each,
- * and the place is compared with the photo as it was. The last line is one line of JSON.
- */
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,17 +10,14 @@ import { faultsOf, type Faults } from './removeMeasure';
 import { roughMark, sceneOf, type Box, type RemoveCase, type Scene } from './removeScene';
 import { takeOut } from './removeWays.testkit';
 
-/** The bar, set by looking at twenty results from bad to good before the first count (see `faultsOf`). */
 const BAR: { readonly [K in keyof Faults]: number } = { light: 11, scrap: 22, left: 7, broken: 0.34, invented: 0.45, seam: 9, texture: 1, repeated: 0.12, outside: 0.01 };
 
-/** What a careless mark can give at best: the ground where it was marked, and outside of it no more than what was left out. */
 function bestOf({ truth, damaged }: Scene, result: HandPhoto, hole: Uint8Array): HandPhoto {
   const data = truth.data.slice(), off = (photo: HandPhoto, p: number): number => Math.abs(photo.data[p]! - truth.data[p]!) + Math.abs(photo.data[p + 1]! - truth.data[p + 1]!) + Math.abs(photo.data[p + 2]! - truth.data[p + 2]!);
   for (let p = 0; p < data.length; p += 4) if (!hole[p >> 2]) { const from = off(result, p) <= off(damaged, p) ? result : damaged; for (let c = 0; c < 3; c += 1) data[p + c] = from.data[p + c]!; }
   return { ...truth, data };
 }
 
-/** Whether a person would see that something was taken off the thing beside it. */
 function isNeighborHurt({ damaged, kept, mark }: Scene, result: HandPhoto, whole: Uint8Array): boolean {
   let all = 0, hurt = 0;
   kept?.forEach((hides, p) => {
@@ -55,7 +42,6 @@ async function run(n: number, one: RemoveCase, pictures: string | null): Promise
   return { n, one, verdict: !faults ? 'stopped' : over.length ? 'wrong' : 'right', how: done.how, faults, over, ms };
 }
 
-/** The damage with the mark around it, the result, and the photo as it was. */
 async function picture(file: string, { truth, damaged }: Scene, result: HandPhoto, hole: Uint8Array, box: Box): Promise<void> {
   const pad = Math.round(30 + 0.35 * Math.max(box.x1 - box.x0, box.y1 - box.y0)), x0 = Math.max(0, box.x0 - pad), y0 = Math.max(0, box.y0 - pad), w = Math.min(truth.width, box.x1 + pad) - x0, h = Math.min(truth.height, box.y1 + pad) - y0;
   const by = Math.max(w, h) / 620, pw = Math.floor(w / by), ph = Math.floor(h / by), n = Math.max(1, Math.round(by)), out = new Uint8ClampedArray((3 * pw + 16) * ph * 4).fill(255);
@@ -80,7 +66,6 @@ const chosen = CASES.map((one, n) => ({ n, one })).filter(({ n, one }) => (!only
 if (part) {
   if (port && args.includes('--large')) await askLargeFillAt(Number(port));
   if (port && args.includes('--finder')) await askFinderAt(Number(port));
-  // Dear cases first, each to the part with the least to do.
   const loads = Array.from({ length: PARTS }, () => 0), cost = ({ large, share, thing }: RemoveCase) => (large ? 8 + 60 * (share ?? 0) : 2) + (thing === 'cable' ? 6 : 0);
   for (const { n, one } of [...chosen].sort((a, b) => cost(b.one) - cost(a.one))) {
     const mine = loads.indexOf(Math.min(...loads));
@@ -99,7 +84,6 @@ if (part) {
       text += chunk.toString();
       if (!text.trimEnd().endsWith(END)) return;
       resolve(text.trim().split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line) as Outcome));
-      // On a busy computer it takes a minute more to give its memory back.
       child.kill('SIGKILL');
     });
     child.on('close', (code) => { reject(new Error(`Part ${k} ended with ${code}.`)); });

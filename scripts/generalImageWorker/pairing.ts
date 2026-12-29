@@ -4,7 +4,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 export const ENGINE_PAIRING_IDLE_TTL_MS = 24 * 60 * 60_000;
 export const ENGINE_PAIRING_CAPACITY = 32;
 
-/** Origin checks precede this handshake; a nonce is not authority to run an image task. */
 export function createEnginePairing(hasPairingProof: (authorization: string) => boolean, now: () => number = Date.now, proofRequired = true) {
   const challenges = new Map<string, number>();
   const credentials = new Map<string, { lastUsed: number; inFlight: number; tasks: Map<string, () => boolean> }>();

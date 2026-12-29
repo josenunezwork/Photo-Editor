@@ -1,6 +1,3 @@
-// Puts on-device model files this machine already holds into the filming browser's model cache, so a take can use
-// Point, the cut-out and looks while every outside host stays blocked. The app still checks each file's length and
-// SHA-256 when it loads it, exactly as after its own download; this only skips the download.
 import { open, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -10,12 +7,10 @@ import type { Page } from '@playwright/test';
 import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 
-/** The bucket in src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts. */
 export const MODEL_CACHE = 'gimpshop-local-models-v1';
 
 export interface LocalModelFile { readonly url: string; readonly file: string; readonly bytes: number }
 
-/** Where each model file is looked for. `GIMPSHOP_FILM_MODELS` names one folder that holds all four under their published names. */
 export function localModelFiles(env: NodeJS.ProcessEnv = process.env, home = homedir()): LocalModelFile[] {
   const dir = env.GIMPSHOP_FILM_MODELS;
   const salient = dir ?? join(home, '.cache/gimpshop/models');
@@ -27,16 +22,11 @@ export function localModelFiles(env: NodeJS.ProcessEnv = process.env, home = hom
   ];
 }
 
-/** Where src/lib/segmentation/promptObjectModelChoice.ts keeps the yes to the object finder's download. */
 const FINDER_YES = 'gimpshop.objectFinderAllowed.v1';
 
 const CHUNK = 16 << 20;
 const ROUTE = '/__film-model/';
 
-/**
- * Copies the files into Cache Storage of `origin`, from a blank page of that origin this script answers itself. It has
- * to run before the app's first load: once the app's service worker is in charge, requests no longer reach this route.
- */
 export async function seedLocalModels(page: Page, origin: string, files: readonly LocalModelFile[] = localModelFiles()): Promise<void> {
   for (const { file, bytes } of files) {
     const size = await stat(file).then((info) => info.size, () => null);
@@ -67,9 +57,7 @@ export async function seedLocalModels(page: Page, origin: string, files: readonl
       }
       return sizes;
     }, { cacheName: MODEL_CACHE, route: ROUTE, entries: files.map((entry) => ({ url: entry.url, chunks: Math.ceil(entry.bytes / CHUNK) })) });
-    // The app deletes a short copy as damaged and then asks to download, which would look like an app fault on film.
     files.forEach((entry, index) => { if (stored[index] !== entry.bytes) throw new Error(`Only ${String(stored[index])} of ${entry.bytes.toString()} bytes reached the browser: ${entry.file}`); });
-    // The files only ever arrive after that yes. Without it Put Behind goes on as if they were missing.
     await page.evaluate((key) => { localStorage.setItem(key, '1'); }, FINDER_YES);
   } finally {
     await page.unroute(pattern);

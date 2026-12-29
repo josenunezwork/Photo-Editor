@@ -1,10 +1,3 @@
-// Reads the Send card's recipient sentences against the requests the engine really builds. The provider is a stand-in
-// that records the request and answers with an error, so nothing is sent. A field that no sentence covers fails here:
-// key lists are closed at every level, and the names of the photo, the mask, the reference and a saved Look are marked
-// so that one of them turning up anywhere in a request fails too. `requestKinds` below lists every request the card's
-// run can make; the whole body of each, built from fixed inputs, is compared with a reviewed copy in
-// __fixtures__/send-card-outbound, so any added word or field fails. When one fails, read the change as a person would:
-// if it says anything new about the photo, the project or the person, the card must say it before the copy is updated (-u).
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -38,11 +31,8 @@ import { createRoutingPolicy } from './providerRouting';
 import { describeGeneralImageSendRecipients, GENERAL_IMAGE_SEND_CARD_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 
-/** Every file name in these requests carries this mark; no request may repeat one. */
 const NAME_MARK = 'zqfilename';
-/** The saved Look's name and description carry this one; only the planner may get it, and only when the card says so. */
 const LOOK_MARK = 'zqlook';
-/** Every key must be one already read here. A new key must be read, and disclosed if it says anything about the photo. */
 const expectOnlyKeys = (value: object, known: readonly string[]) => expect(Object.keys(value).filter(key => !known.includes(key))).toEqual([]);
 
 const size = { width: 1400, height: 1000 };
@@ -61,7 +51,6 @@ function asset(id: string, role: GeneralImageAsset['role'], width: number, heigh
 }
 const source = asset('source', 'source', size.width, size.height, (x, y) => [110 + x % 40, 90 + y % 30, 70, 255]);
 const boxMask = asset('mask', 'mask', size.width, size.height, (x, y) => [0, 0, 0, x > 600 && x < 700 && y > 420 && y < 580 ? 255 : 0]);
-// Two separate areas: the engine then sends their outline too.
 const twoAreaMask = asset('mask', 'mask', size.width, size.height, (x, y) => [0, 0, 0, y > 440 && y < 560 && (x > 600 && x < 640 || x > 700 && x < 740) ? 255 : 0]);
 const approvedReference = { asset: asset('logo', 'reference', 64, 64, () => [20, 40, 160, 255]), purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true as const };
 
@@ -99,15 +88,12 @@ function readGeminiBody(bodies: readonly string[]): Outbound {
   expect(said).not.toMatch(new RegExp(`${NAME_MARK}|${LOOK_MARK}`, 'iu'));
   const images = body.input.filter(entry => entry.type === 'image').length;
   const text = body.input.map(entry => entry.text ?? '').join('\n');
-  // The tagged route marks its outline with an annotation, the envelope route with a sentence.
   const outline = /edit mask/u.test(text) || said.includes('"reference_type":"mask"');
   return { body, images, outline, references: images - 1 - Number(outline), text };
 }
-/** The envelope route, and the default model with its default tagged outline. */
 const sendGemini = sendGeminiAs(GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, 'envelope');
 const sendGeminiTagged = sendGeminiAs('gemini-nano-banana-3');
 
-/** The card for one picture: the person's own sentence, with the photo as it is or only the part around their mark. */
 const onePictureWords = 'take the charging cable off the desk';
 async function sendOnePicture(share: DirectPictureShare, marked = share === 'marked-part'): Promise<Outbound> {
   const bodies: string[] = [];
@@ -130,7 +116,6 @@ async function sendOpenAI(extra: Partial<GeneralImageServiceRequest> & { readonl
   expect(forms).toHaveLength(1);
   const form = forms[0]!, settings = ['model', 'n', 'output_format', 'background', 'size', 'quality'];
   expect([...new Set(form.keys())].filter(key => !settings.includes(key) && !['prompt', 'image[]', 'mask'].includes(key))).toEqual([]);
-  // The uploads carry fixed file names, never the photo's own.
   for (const entry of [...form.getAll('image[]'), ...form.getAll('mask')]) expect(entry instanceof File ? entry.name : entry).toMatch(/^(?:source|mask|reference-\d+)\.png$/u);
   for (const [, value] of form) if (typeof value === 'string') expect(value).not.toMatch(new RegExp(`${NAME_MARK}|${LOOK_MARK}`, 'iu'));
   const fileBytes = new Map<unknown, string>();
@@ -140,7 +125,6 @@ async function sendOpenAI(extra: Partial<GeneralImageServiceRequest> & { readonl
   return { body, images: pictures + Number(outline), outline, references: pictures - 1, text: String(form.get('prompt')) };
 }
 
-/** What a sentence must say for each thing the request carried. */
 function expectDisclosed(sentence: string, sent: Outbound): void {
   expect(sent.images).toBeGreaterThan(0);
   expect(sentence).toMatch(/photo|crop/iu);
@@ -177,7 +161,6 @@ describe('the image-service sentences say what the request carries', () => {
     expectDisclosed(serviceSentence(true), two);
     for (const sentence of [serviceSentence(true), serviceSentence(false), GENERAL_IMAGE_SETUP_COPY.imageServiceConsentMeaning('Gemini'), ASK_SET_REVIEW_COPY.engineImageSharing]) {
       expect(sentence).toMatch(/sometimes with an outline of where to edit/u);
-      // A second try is its own crop, and may show more around the area than the first.
       expect(sentence).toMatch(/crops/iu);
     }
   });
@@ -286,7 +269,6 @@ describe('the planner sentences say what the request carries', () => {
     const row = recipients(withLooks), sentence = share ? row.plannerSentence : row.plannerWordsOnlySentence;
     if (sentLooks) expect(sentence).toMatch(/names and descriptions of your saved Looks/u);
     if (!withLooks) expect(sentence).not.toMatch(/Look/u);
-    // Sets and groups never send Looks, so their sentences do not name them.
     for (const text of [sentence, share ? ASK_SET_REVIEW_COPY.enginePreviewSharing : ASK_SET_REVIEW_COPY.engineNoPreviewSharing]) {
       expect(text).toMatch(/your words/iu);
       expect(text).toMatch(/size/u);
@@ -298,7 +280,6 @@ describe('the planner sentences say what the request carries', () => {
   });
 });
 
-/** Fields the planner contract is given and must not send on: each has its own mark, so one that turns up is easy to name. */
 const KEPT_BACK = { taskId: 'zqtask', requirement: 'zqrequirement', journal: 'zqjournal', previous: 'zqprevious', unticked: 'zqunticked' };
 const startingProgram: LayerProgram = { ...program, programId: 'lp-kept', intent: [{ id: 'i1', say: 'Reuse edit step 1 where it serves the current request.', layerId: 'tone' }],
   pre: [{ id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.3 }, opacity: 1 } }] };
@@ -321,20 +302,14 @@ function markedRequest(layerProgram: GeneralImageLayerProgramContext | null): Ge
   const { layerProgram: _program, ...rest } = marked;
   return { ...rest, operationScene: { native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false, upscale: false } };
 }
-/** The contract's text, previews and answer format as every planner transport receives them. */
 function plannerBody(request: GeneralImageModelRequest, compact = false) {
   const { schema, declarations, ...rest } = prepareGeneralImageModelContract(request, compact);
-  // The answer format is long and fixed. It is not copied out, but nothing about this photo or request may be in it.
   const other = prepareGeneralImageModelContract({ ...request, taskId: 'other', goal: 'Remove the lamp.', assets: request.assets.map(entry => ({ ...entry, name: 'other' })), requirements: [], userDirections: [] }, compact);
   expect(JSON.stringify([schema, declarations])).toBe(JSON.stringify([other.schema, other.declarations]));
   for (const label of [...parts.map(entry => entry.label), goal, NAME_MARK, LOOK_MARK, ...Object.values(KEPT_BACK)]) expect(JSON.stringify([schema, declarations]).toLowerCase()).not.toContain(label.toLowerCase());
   return rest;
 }
 
-/**
- * What the planner sentence must say for each thing the builder lists. `null` means the sentence does not name it today:
- * a yes or no, or the engine's own step names and settings. A new subject has to be given its words, or its `null`, here.
- */
 const PLANNER_SENTENCE_NAMES: Readonly<Record<TurnBriefSubject, RegExp | null>> = {
   'your-words': /your words/iu,
   'photo-size': /photo size/u,
@@ -359,7 +334,6 @@ describe('the builder’s own list of what a turn sends', () => {
     const { scene: sentScene, ...fields } = JSON.parse(contract.metadata) as { scene?: object };
     expect(listed('metadata').sort()).toEqual([...Object.keys(fields), ...Object.keys(sentScene ?? {}).map(key => `scene.${key}`)].sort());
     expect(listed('previews')).toEqual(contract.previews.map(preview => (JSON.parse(preview.metadata) as { assetId: string }).assetId));
-    // The card says only what this turn has, so a subject given to the wrong field or picture is not named.
     const extra = mode === 'plan' ? ['looks', 'earlier-edits'] as const : [];
     const row = describeGeneralImageSendRecipients({ plannerLabel: null, plannerPaidLimit: null, imageServiceActive: true, serviceLabel: null, approvedReferenceNames: ['logo'], extraData: { withPreview: extra, wordsOnly: extra } });
     for (const subject of new Set(sends.flatMap(item => item.tells))) {
@@ -370,7 +344,6 @@ describe('the builder’s own list of what a turn sends', () => {
 });
 
 const signal = new AbortController().signal;
-/** What a transport adds around the contract: its own text stands, the contract's text is named by its place. */
 function aroundContract(body: unknown, request: GeneralImageModelRequest, compact = false): unknown {
   const contract = prepareGeneralImageModelContract(request, compact);
   const known: [string, string][] = [[JSON.stringify(contract.schema), '<answer format>'], [contract.declarations ?? '', '<declarations>'], [contract.instructions, '<instructions>'], ...generalImageModelInputParts(contract).flatMap((entry, index): [string, string][] => 'text' in entry ? [[entry.text, `<input part ${index + 1}>`]] : [])];
@@ -411,7 +384,6 @@ function samePhotoReference() {
 }
 const bodyOf = async (sent: Promise<Outbound>) => (await sent).body;
 const plan = markedRequest(plannerTurns.plan);
-/** Every kind of request a run started by the Send card can make. */
 const requestKinds: Readonly<Record<string, () => unknown>> = {
   ...Object.fromEntries(Object.entries(plannerTurns).map(([mode, turn]) => [`planner-${mode}`, () => plannerBody(markedRequest(turn))])),
   'planner-plan-sent-back': () => plannerBody({ ...plan, feedback: 'The plan left out part of the request.' }),
@@ -437,7 +409,6 @@ const requestKinds: Readonly<Record<string, () => unknown>> = {
   'image-openai-whole-reference': () => bodyOf(sendOpenAI({ ...wholePhoto, approvedReference })),
 };
 
-/** An image as its kind and size, so a different crop or one more picture shows; its bytes say nothing a reader could check. */
 function imageLabel(base64: string): string | null {
   const bytes = Buffer.from(base64, 'base64');
   if (bytes.length > 24 && bytes.subarray(1, 4).toString('latin1') === 'PNG') return `<png ${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}>`;
@@ -448,7 +419,6 @@ function imageLabel(base64: string): string | null {
   }
   return null;
 }
-/** The same body laid out to be read: pictures by size, JSON inside text opened up, long text one sentence to a line. */
 function readable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(readable);
   if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, readable(entry)]));
@@ -460,10 +430,6 @@ function readable(value: unknown): unknown {
   return value.length <= 100 ? value : value.split(/(?<=[.;:?!]\s)|(?<=\n)/u);
 }
 
-/**
- * Every place in the worker that builds or sends a request to a provider, counted by file. A new one changes a count: if
- * the Send card's run can reach it, add its request to `requestKinds`; if not, say here which feature it belongs to.
- */
 const BUILDERS = ['fetcher(', 'store: false', 'new FormData(', 'prepareGeneralImageModelContract('] as const;
 const builderPlaces: Readonly<Record<string, readonly [number, number, number, number, string]>> = {
   'provider.ts': [3, 3, 0, 1, 'planner-by-openai; the other two belong to a batch of photos'],

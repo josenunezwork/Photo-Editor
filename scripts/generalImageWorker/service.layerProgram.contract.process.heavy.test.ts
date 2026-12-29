@@ -32,8 +32,6 @@ describe('worker HTTP LayerProgram contract', () => {
       const target = maskAt(4);
       const protectedPart = maskAt(57);
       const layerId = 'recolor-product';
-      // The repair stays inside the tone family (a fill is not offered to a recolour since tl8-admitoffered): the same op
-      // with another colour, which the runSource stub uses to tell the repair's render from the first one.
       const repairColour = { red: 40, green: 120, blue: 90 };
       const layer: Layer = {
         id: layerId, kind: 'patch', where: { pick: 1 }, protect: { pick: 2 }, detail: 'none',

@@ -1,18 +1,11 @@
-// Keeps a headless Chromium on one loopback origin without request interception. `context.route('**/*')` pauses
-// every request over CDP, and a paused POST carries its whole body as base64 JSON: the catalogue editor's
-// rendered-pixel uploads (tens of MB per photo) tripled in cost. Here every origin except the allowed one goes
-// to a local proxy that drops the connection, so requests elsewhere fail and nothing is paused.
 import { createServer, type Socket } from 'node:net';
 
 export interface EgressSink {
-  /** The loopback port the browser's proxy points at. */
   readonly port: number;
-  /** Connections the sink dropped: each is a request that tried to leave the allowed origin. */
   readonly dropped: () => number;
   close(): Promise<void>;
 }
 
-/** A proxy on 127.0.0.1 that accepts and immediately destroys every connection, so nothing is ever forwarded. */
 export async function startEgressSink(): Promise<EgressSink> {
   let dropped = 0;
   const sockets = new Set<Socket>();

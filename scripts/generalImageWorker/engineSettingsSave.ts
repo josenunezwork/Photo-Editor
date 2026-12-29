@@ -1,9 +1,3 @@
-/**
- * `npm run engine -- --save-settings`: changes the settings named on the command line and leaves every other one alone.
- *
- * A save that cannot be understood changes nothing. The one thing a save removes unasked is what cannot go with the new
- * choice: another provider's program, model and effort, or the other spelling of the same choice.
- */
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -14,18 +8,15 @@ import { GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER, GENERAL_IMAGE_PLANNER_PROVIDERS
 
 type Name = keyof EngineSettings;
 
-/** The command or the saved file is not usable as it is, so nothing was saved. */
 export class EngineSettingsSaveError extends Error {
   constructor(message: string, readonly exitCode: 64 | 1 = 64) { super(message); }
 }
 
 export interface EngineSettingsChange { readonly set: EngineSettings; readonly unset: readonly Name[] }
 
-/** Two spellings of one choice; the engine refuses to start with both, so saving one replaces the other. */
 const SAME_CHOICE: readonly (readonly [Name, Name])[] = [['planner-model', 'routine-model'], ['image-provider', 'image-providers']];
 
 function settingNamed(typed: string): Name {
-  // What follows `=` is never repeated: someone may have typed a key there.
   const [name = '', ...rest] = typed.split('=');
   if ((ENGINE_SETTINGS_FLAGS as readonly string[]).includes(name)) {
     if (rest.length > 0) throw new EngineSettingsSaveError(`Write --${name} and its value with a space between them, not "=".`);
@@ -35,7 +26,6 @@ function settingNamed(typed: string): Name {
   throw new EngineSettingsSaveError(`--${name} is not a setting the engine can save.${near.distance <= 2 ? ` Did you mean --${near.flag}?` : ' To see them all: npm run engine -- --help'}`);
 }
 
-/** Reads the settings a command names. Refuses anything it would otherwise have to ignore. */
 export function engineSettingsChange(args: readonly string[]): EngineSettingsChange {
   const set: Partial<Record<Name, string>> = {}, unset = new Set<Name>();
   for (let index = 0; index < args.length; index += 1) {
@@ -78,7 +68,6 @@ export function changeEngineSettings(current: EngineSettings, { set, unset }: En
       delete next[name];
     }
   };
-  // The providers a start would use, so a default or a critic that follows the planner counts as a change too.
   const providers = (settings: EngineSettings) => {
     const planner = (settings['planner-provider'] ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER) as GeneralImagePlannerProvider;
     return { planner, critic: (settings['critic-provider'] ?? planner) as GeneralImagePlannerProvider };
@@ -88,7 +77,6 @@ export function changeEngineSettings(current: EngineSettings, { set, unset }: En
     if (before[side] === after[side]) continue;
     const because = `it was for ${before[side]}`, profile = `${side}-executable-profile` as const;
     drop(side === 'planner' ? PLANNER_OWN_SETTINGS : CRITIC_OWN_SETTINGS, because);
-    // `installed` accepts whichever build is there, for any program; a fixed version names the old program's bytes.
     if (!generalImagePlannerUsesCli(after[side]) || next[profile] !== INSTALLED_PROFILE) drop([profile], because);
   }
   for (const [one, other] of SAME_CHOICE) {
@@ -103,7 +91,6 @@ const inFileOrder = (settings: EngineSettings): EngineSettings =>
 const reason = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const code = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
 
-/** Whole or not at all: a crash or a full disk leaves the file that was there. */
 async function replaceFile(path: string, content: string | Uint8Array): Promise<void> {
   const pending = `${path}.pending-${randomUUID()}`;
   try {
@@ -115,11 +102,9 @@ async function replaceFile(path: string, content: string | Uint8Array): Promise<
   }
 }
 
-/** Saves the settings `args` names and returns what to tell the person. Throws `EngineSettingsSaveError` with the file untouched. */
 export async function saveEngineSettings(path: string, args: readonly string[]): Promise<string> {
   if (!args.includes('--save-settings')) throw new EngineSettingsSaveError('--unset goes with --save-settings: npm run engine -- --save-settings --unset NAME');
   const change = engineSettingsChange(args);
-  // A linked settings file stays a link: the file it points to is the one replaced.
   const target = await realpath(path).catch(() => path), previous = `${target}.previous`;
   const bytes = await readFile(target).catch((error: unknown) => {
     if (code(error) === 'ENOENT') return null;

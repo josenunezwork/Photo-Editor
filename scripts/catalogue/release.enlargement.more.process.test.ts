@@ -142,7 +142,6 @@ describe('a product past the enlargement limit, in the less common releases', ()
     expect(error).not.toContain('Look or settings changed');
   }, 60_000);
 
-  /** Releases one drawn photo and also reads its review sheet, so the report, its count and the sheet are held to agree. */
   async function releaseAndReview(png: Uint8Array, options: { baseline?: number; noSmaller?: true }, look?: object) {
     await mkdir('.tmp', { recursive: true });
     const root = resolve(await mkdtemp('.tmp/enlargement-more-marks-'));
@@ -155,7 +154,6 @@ describe('a product past the enlargement limit, in the less common releases', ()
     const sheet = (await releaseReviewRows(out)).rows[0]!;
     return { row: report.rows[0]!, forReview: report.releasedForReview, summary: releaseSummaryText(report, 'r'), sheet };
   }
-  /** The same product with a detached patch, which makes Prepare hold the photo for more than its size. */
   function patched(h: number) {
     const { rgba } = bandedPhoto(1000, h);
     for (let y = 50; y < 120; y++) for (let x = 50; x < 120; x++) rgba.set([170, 40, 40, 255], (y * 1000 + x) * 4);
@@ -177,7 +175,6 @@ describe('a product past the enlargement limit, in the less common releases', ()
     const { row, forReview, sheet } = await releaseAndReview(patched(560), options, look);
     expect(row).toMatchObject({ status: 'released', route: 'method', smaller: { review: true, fill: expect.closeTo(0.56, 1) } });
     expect(forReview).toBe(1);
-    // The loose patch on the white ground is also named: it may be what is left of a logo.
     expect(sheet).toMatchObject({ status: 'review', reasons: ['something like a logo was in the photo: check that none of it is left', row.smaller!.note] });
   }, 180_000);
 

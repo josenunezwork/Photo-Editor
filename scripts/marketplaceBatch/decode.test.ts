@@ -23,7 +23,6 @@ describe('offline browser colour pixel transfer', () => {
     const sizes: number[] = [];
     let bufferBodies = 0;
     vi.stubGlobal('fetch', async (url: string, options?: RequestInit) => {
-      // Each chunk goes as a Blob: Chromium uploads an ArrayBuffer body to the loopback origin about 7x slower.
       if (options?.body instanceof Blob) sizes.push(options.body.size);
       if (ArrayBuffer.isView(options?.body)) bufferBodies += 1;
       return originalFetch(new URL(url, browser.origin), options);

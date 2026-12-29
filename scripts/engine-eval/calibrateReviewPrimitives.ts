@@ -167,10 +167,6 @@ export interface ForgedCalibrationSummary {
   readonly table: PrimitiveCalibrationTable;
 }
 
-/**
- * Scores reviewer records against Truth Factory exact-truth + seeded-defect ground truth, producing
- * per-(primitive × layerKind) precision/recall, severity recall curves, and a `PrimitiveCalibrationTable`.
- */
 export function summarizeForgedReviewCalibration(
   arm: ReviewPromptArm,
   cases: readonly Pick<ReviewCalibrationCase, 'id' | 'layerKind' | 'checks' | 'expectedClean' | 'expectedDefect'>[],
@@ -221,7 +217,6 @@ export function summarizeForgedReviewCalibration(
       if (anyFail) cleanFalsePositives += 1;
       else cleanTrueNegatives += 1;
 
-      // On clean exact-truth cases, every applicable primitive has reference='pass'.
       for (const primitive of applicable) {
         const ob = overallBuckets.get(primitive)!;
         const kb = getKindBucket(item.layerKind, primitive);
@@ -235,7 +230,6 @@ export function summarizeForgedReviewCalibration(
           kb.tn += 1;
         }
       }
-      // Also count unexpected FPs on non-applicable primitives.
       for (const fpPrim of failPrimitives) {
         if (applicable.includes(fpPrim)) continue;
         const ob = overallBuckets.get(fpPrim)!;
@@ -263,7 +257,6 @@ export function summarizeForgedReviewCalibration(
       if (hitExact) dk.detectedExact += 1;
       if (record.defectCoveredByCrops) dk.cropCovered += 1;
 
-      // Target primitive has reference='fail'.
       const ob = overallBuckets.get(targetPrim)!;
       const kb = getKindBucket(item.layerKind, targetPrim);
       ob.support += 1;
@@ -386,10 +379,6 @@ export function summarizeForgedReviewCalibration(
   });
 }
 
-/**
- * Merges Truth Factory forged calibration metrics with saved two-family consensus metrics so every cell
- * records both `forged*` and `real*` P/R/support for dual-bar D4 gating and `> 10 pp` agreement checks.
- */
 export function mergeForgedAndConsensusCalibration(
   forged: PrimitiveCalibrationTable,
   consensus: PrimitiveCalibrationTable,
@@ -525,7 +514,6 @@ function rasterToPngDataUrl(raster: Raster, maxEdge: number): Readonly<{ width: 
   };
 }
 
-/** Packs up to 4 native `after` crops side-by-side into a single strip preview for the `four-up-strip` KT4 arm. */
 function packFourUpStripPreview(crops: readonly CropPair[]): GeneralImagePreview | null {
   const limited = crops.slice(0, 4);
   if (limited.length === 0) return null;
@@ -732,7 +720,6 @@ async function main() {
   const cases = await materializeReviewCalibrationCases(recipes);
   const primaryArm = (values.arm as ReviewPromptArm | undefined) ?? 'matched-pairs-control';
 
-  // Always compute crop coverage first at $0.
   let coveredDefects = 0;
   let totalDefects = 0;
   const cropByKind: Record<string, { total: number; covered: number }> = {};
@@ -912,7 +899,6 @@ async function main() {
     const primaryRecords = await evaluateSet(primaryArm, cases);
     const primarySummary = summarizeForgedReviewCalibration(primaryArm, cases, primaryRecords);
 
-    // Optional 3-arm KT4 comparison on a balanced stratified subset (1 clean + 1 moderate defect per layerKind × primitive).
     let armComparison: Record<ReviewPromptArm, ForgedCalibrationSummary> | null = null;
     if (values['compare-arms']) {
       const subset: ReviewCalibrationCase[] = [];

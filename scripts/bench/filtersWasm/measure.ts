@@ -1,38 +1,3 @@
-/**
- * Whole-image filters: JS (Float64 reference), JS with Float32 rows (resize only) and the WASM-SIMD module
- * (native/filters-wasm), on synthetic 12 MP and 24 MP images, median of 3 runs each, plus the WASM output's
- * distance from JS and the process RSS after the call (the WASM copy in/out is inside it).
- * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize,denoise,oilpaint,slic]
- *
- * `oilpaint` (Filters > Oil Paint, anisotropic Kuwahara at the dialog defaults) also ignores the size list: it
- * runs at the registry's 1200 working edge (1200x800), 1 MP and 4 MP on the partly transparent gradient frame,
- * JS and WASM interleaved, median of 3 each.
- *
- * `tv` (Filters > TV Denoise, Chambolle at the dialog defaults) and `aniso` (Edge-Preserving Smooth, Perona-Malik at
- * the dialog defaults) also ignore the size list: each runs at its registry working edge (TV 1024x683, anisotropic
- * 2048x1365) and at 2000x2000 (4 MP) on the opaque and the partly transparent gradient frame, JS and WASM
- * interleaved, median of 3.
- *
- * `sketch` (Filters > Ink Sketch, XDoG at the dialog defaults; no working-edge cap) runs at 1 MP, 4 MP and 12 MP, and
- * `surface` (Surface Blur, bilateral at the dialog defaults) at its 1600 working edge (1600x1067) and 4 MP, each on the
- * opaque and the partly transparent gradient frame, JS and WASM interleaved, median of 3.
- *
- * `slic` (Filters > Superpixel Mosaic, SLIC at the dialog defaults) runs at its 2048 working edge (2048x1365) and 4 MP
- * on the opaque and the partly transparent gradient frame, JS and WASM interleaved, median of 3.
- *
- * `denoise` (Image > Denoise, Non-Local Means at the dialog defaults) ignores the size list: it runs at the
- * registry's 1024 working edge (1024x683) and at 2000x2000, on the partly transparent gradient frame.
- *
- * `retinex-ab` instead times two builds of filters.wasm against each other on the raw `retinex_rgba` export: the
- * module at BASE_WASM (e.g. main's, from `git show main:native/filters-wasm/filters.wasm`) and this checkout's,
- * a fresh instance per call (as the loader retires one after a large call), interleaved, median of 5, opaque and
- * partly transparent frames, plus the output distance between the two builds.
- *
- * `aniso-ab` (Edge-Preserving Smooth at the dialog defaults) times JS (`anisotropicDiffusion` with WASM off) against
- * the raw `anisotropic_rgba` export of the module at BASE_WASM and of this checkout's, a fresh instance per call, at
- * 1 MP and the 2048 working edge (2048x1365), opaque and partly transparent, three interleaved rounds, median of
- * each, plus each build's distance from JS. WASM times are the export call alone (copy in/out excluded).
- */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -71,8 +36,6 @@ function synthetic(width: number, height: number): RgbaImage {
   return { width, height, data };
 }
 
-// The parity test's frame (gradient + noise + a hard edge); `synthetic` above has too narrow a stretch for
-// retinex since the near-flat rule (both paths hand it back to JS with code 2).
 function gradientFrame(width: number, height: number, partial: boolean): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   let s = 7;
@@ -87,7 +50,6 @@ function gradientFrame(width: number, height: number, partial: boolean): RgbaIma
   return { width, height, data };
 }
 
-/** Builds the Float32-row variant of resize.ts under .tmp/ (git-ignored) and imports it. */
 async function float32Resize(): Promise<typeof resizeExportPixels> {
   const dir = join(repo, '.tmp', 'bench-filters-wasm');
   mkdirSync(dir, { recursive: true });
@@ -294,7 +256,6 @@ if (ops.includes('aniso-ab')) {
   const basePath = process.env.BASE_WASM;
   if (!basePath) throw new Error('aniso-ab needs BASE_WASM=<path to the baseline filters.wasm>');
   const modules = [readFileSync(basePath), readFileSync(join(repo, 'native/filters-wasm/filters.wasm'))].map((b) => new WebAssembly.Module(b));
-  // anisotropic.ts's conductance table at the default kappa 20.
   const lut = new Float32Array(255 * 255 + 1);
   for (let d2 = 0; d2 < lut.length; d2 += 1) lut[d2] = Math.exp(-d2 * (1 / (20 * 20)));
   type RawExports = { memory: WebAssembly.Memory; alloc(n: number): number; anisotropic_rgba(...args: number[]): number };

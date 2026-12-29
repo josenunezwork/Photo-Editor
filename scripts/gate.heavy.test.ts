@@ -26,8 +26,6 @@ const unitIds = TEST_GROUPS.map(group => group.id);
 const temporary: string[] = [];
 afterEach(async () => {
   for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true });
-  // Most cases block while their child process runs. Without a pause in between, Vitest hears nothing for over a minute
-  // on a busy Mac and ends the run with an error, though every case passed.
   await new Promise((resume) => { setTimeout(resume, 20); });
 });
 function temporaryRoot() {
@@ -36,8 +34,6 @@ function temporaryRoot() {
   return root;
 }
 
-/** `vitest list` through the real parallel config. Asynchronous: a synchronous child blocks this worker for up to
- * ~17 s on a loaded host, long enough for Vitest's worker RPC (`onTaskUpdate`) to time out as an unhandled error. */
 const LIST_TIMEOUT = 120_000;
 async function listParallelConfig(env: Record<string, string>, extra: string[] = []): Promise<string> {
   const { stdout } = await promisify(execFile)(process.execPath, [
@@ -49,13 +45,9 @@ async function listParallelConfig(env: Record<string, string>, extra: string[] =
 
 const qualifiedRuntime = qualification.candidatePlatforms.includes(process.platform)
   && qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]));
-/** The unit groups the parallel-config describe lists through a real `vitest list`: all of them, and the unset default. */
 const LISTED_GROUPS = ['', 'editor-unit', 'engine-worker', 'offline-pipelines'];
 const EXACT_FILES = ['scripts/check-docs.test.ts', 'src/engine/blendReference.test.ts'];
 const CHANGED_FILE = 'src/engine/blendReference.test.ts';
-/** Every real `vitest list` of this file, started together once before the first case so the listings share one wall
- * slot (and overlap the synchronous cases) instead of running one after another. Each case awaits only its own
- * promise; a failure names its listing. Each child is still a whole real run of vitest.parallel.config.ts. */
 const parallelListings = new Map<string, Promise<string>>();
 function parallelListing(name: string): Promise<string> {
   const listing = parallelListings.get(name);
@@ -72,17 +64,14 @@ beforeAll(() => {
   };
   for (const value of LISTED_GROUPS) start(`group ${JSON.stringify(value)}`, { GATE_UNIT_GROUPS: value });
   start('exact files', { GATE_UNIT_FILES: JSON.stringify(EXACT_FILES) });
-  // The changed-file case returns before listing on an unsupported runtime, so its listing is never started there.
   if (qualifiedRuntime) start('changed files', { GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([CHANGED_FILE]) }, ['--changed', 'HEAD']);
 });
 
-/** A host above the sharding floor for every qualified source-worker count (shardCapacity needs workers + 4 cores, 24 GiB). */
 const SHARDING_HOST = { cores: 16, memoryGiB: 64 } as const;
 
 function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; shardingHost?: boolean; desktopDeps?: boolean; discoveryPrefix?: string; projectName?: string } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
-  // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
   if (options.desktopDeps !== false) mkdirSync(resolve(root, 'desktop/node_modules'), { recursive: true });
   const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/contractLinks.json', 'scripts/gate/contractLinks.mjs', 'scripts/gate/importedFiles.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
@@ -115,8 +104,6 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
   }
-  // build.mjs runs the installed Vite package's bin with Node (never `npx vite`); this stand-in package hands the
-  // build to the fixture's `npx` stub as `npx vite build`, so every case keeps the build semantics it asserts.
   const viteDir = resolve(root, 'node_modules/vite');
   mkdirSync(viteDir, { recursive: true });
   writeFileSync(resolve(viteDir, 'package.json'), JSON.stringify({ bin: { vite: 'bin.cjs' } }));
@@ -133,8 +120,6 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     git('-c', 'user.name=Gate fixture', '-c', 'user.email=gate@example.test', 'commit', '--no-gpg-sign', '-qm', 'Baseline');
     writeFileSync(changedFile, '\nchanged', { flag: 'a' });
   }
-  // The gate sizes its layout from the host (shardCapacity); a CI runner is below the sharding floor and gets the
-  // serial layout. Cases that assert the parallel layout report a fixed host above the floor instead.
   const hostPreload = resolve(root, 'sharding-host.mjs');
   if (options.shardingHost) {
     writeFileSync(hostPreload, `import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module';
@@ -146,7 +131,6 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     env: {
       ...gateFreeEnv(),
       GATE_NODE_REEXECED: '',
-      // The gate skips the desktop step on a CI runner. These fixtures stand for a developer's Mac unless a case says CI.
       CI: '',
       GITHUB_ACTIONS: '',
       ...(options.shardingHost ? { NODE_OPTIONS: `--import=${hostPreload}` } : {}),
@@ -217,10 +201,6 @@ it.each([[], ['--full']].map(flags => ({ flags })))('omits retired groups from t
 
 describe('the actual parallel config preserves the selected file union', () => {
   const tree = () => [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit')];
-  // One `vitest list` per group, started together so the cases cost one wall slot; each case reads its own result.
-  // A failure names its group; the listing is never repeated per case.
-  // The listings themselves are started by the file-level batch above (parallelListings), together with the two
-  // standalone listings below; here the describe waits for its own groups.
   it('lists every unit group', () => expect(LISTED_GROUPS.slice(1)).toEqual(unitIds));
   beforeAll(async () => {
     await Promise.allSettled(LISTED_GROUPS.map(value => parallelListing(`group ${JSON.stringify(value)}`)));
@@ -228,10 +208,8 @@ describe('the actual parallel config preserves the selected file union', () => {
 
   it.each(LISTED_GROUPS.map(value => ({ value })))('for %j', async ({ value }) => {
     const expected = tree()
-      // The heavy tier runs only through `npm run test:heavy`.
       .filter(file => /\.test\.tsx?$/.test(file) && !/\.heavy\.test\./.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
     const discover = () => parallelListing(`group ${JSON.stringify(value)}`);
-    // Unsupported platforms retain the runner's refusal instead of widening its admission.
     if (!qualification.candidatePlatforms.includes(process.platform)
       || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
       await expect(discover()).rejects.toThrow('requires a qualified runtime');
@@ -340,7 +318,6 @@ it.each([[], ['--full']].map(flags => ({ flags })))('retains hosted and artifact
   expect(result.stdout).not.toMatch(/npm run (?:test:e2e|ui:census)/);
   expect(result.stdout).toContain('=== hosted:check exit=0');
   expect(result.stdout).toContain('=== chunk-evaluation exit=0');
-  // A full gate ends with the heavy tier; a scoped one leaves it to `test:heavy -- --changed`.
   expect(result.stdout.includes('=== heavy exit=0')).toBe(flags.includes('--full'));
   expect(result.stdout.trim().split('\n').at(-1)).toMatch(/ bundle$/);
 });
@@ -416,9 +393,6 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
   const lander = { GIMPSHOP_LANDER: '1', GATE_SCOPE: 'scoped', GATE_PINS_ONLY: 'generated' };
 
   it('starts typecheck and build while unit discovery is still running, and keeps fail-fast discovering first', () => {
-    // Causal, not timed: discovery cannot answer until the build's own process has started (it writes a marker named
-    // after its script, `npm run build` or `npx vite build`), and the gate prints a step's header before spawning it.
-    // A gate that held the checks behind discovery would leave the wait to its cap and record the timeout.
     const marks = temporaryRoot();
     const waitForChecks = `i=0; while [ ! -f "$GATE_FIXTURE_MARKS/typecheck" ] || [ ! -f "$GATE_FIXTURE_MARKS/build" ]; do i=$((i+1)); if [ $i -gt 300 ]; then : > "$GATE_FIXTURE_MARKS/timed-out"; break; fi; sleep 0.05; done; `;
     const plain = gateCli(['--full'], 'exit 0', 'case "$2" in typecheck|build) : > "$GATE_FIXTURE_MARKS/$2";; esac; echo checked', undefined,
@@ -490,7 +464,6 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(recovered.status, recovered.stdout).toBe(0);
     expect(recovered.stdout).toMatch(/unit:all: .*\(alone, 3 failed file\(s\), one at a time\)/);
     const chunks = recovered.stdout.split('\n').filter(line => line.startsWith('files=[')).map(line => JSON.parse(line.slice('files='.length)) as string[]);
-    // Only the 3 failed files rerun, one per Vitest child, each exactly once, after the shard and its peers settled.
     expect(chunks.map(chunk => chunk.length)).toEqual([1, 1, 1]);
     expect(new Set(chunks.flat()).size).toBe(3);
     expect(recovered.stdout.indexOf('failed while overlapped')).toBeGreaterThan(recovered.stdout.indexOf('=== chunk-evaluation exit='));
@@ -513,7 +486,6 @@ describe('the production build and the checks that read it', () => {
     expect(quiet.stdout).toContain('SKIP build, privacy-inspection, bundle-budget, chunk-evaluation: no changed file');
     const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/App.tsx' });
     expect(touched.stdout).toContain('SELECT build, privacy-inspection, bundle-budget, chunk-evaluation: changed: src/App.tsx');
-    // The agentic steps start after the web build and must never be selected without it.
     expect(touched.stdout).toContain('SELECT agentic: changed: src/App.tsx');
   });
 

@@ -1,17 +1,3 @@
-/**
- * Offline replay of saved paid graphic-print replies through `judgeGraphicPrint`. Eval only; no provider call.
- *
- *   vite-node scripts/engine-eval/nb3/graphicWireReplay.ts -- <core-root> <probe-dir> <wire-root> <out.json>
- *
- * Three saved sets, all on generated demo photos with synthetic marks:
- *   core   <core-root>/<run>/calls/<case>-rN/out-0.png, cases in <core-root>/<run>/cases.json (full-frame replies);
- *   probe  <probe-dir>/calls/<product>-rN/out-0.png, box masks in <probe-dir>/inputs (full-frame replies);
- *   wire   <wire-root>/runs/<tag>/<run>/paid-responses/call-x/ (the engine's crop window, its outline and its ink).
- * The wire set's on-device placement is re-drawn from the saved ink outline: the engine's placement there is an
- * upright rectangle, so the mark's ink box mapped onto the saved ink box reproduces it.
- *
- * Each row carries the verdict and the measures, so the colour rule can be compared with a graded set.
- */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
@@ -28,7 +14,6 @@ function readPng(path: string): RgbaImage {
   return { width: png.width, height: png.height, data: new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.byteLength) };
 }
 
-/** An opaque mark on white, unmixed per pixel as white plus the nearest of its known inks. */
 function logoWithAlpha(logo: RgbaImage, inks: readonly number[][]): RgbaImage {
   const data = new Uint8Array(logo.data.length);
   for (let i = 0; i < logo.width * logo.height; i++) {
@@ -91,7 +76,6 @@ function row(id: string, grid: string, input: Parameters<typeof judgeGraphicPrin
 function main(args: string[]): void {
   const [coreRoot, probeDir, wireRoot, out] = args as [string, string, string, string];
   if (args.some(a => /holdout|heldout/i.test(a))) throw new Error('refusing held-out path');
-  // Calibration switch: `--absolute` replays the colour rule without the surface tint.
   const options: GraphicFidelityOptions | undefined = args.includes('--absolute') ? { colourRule: 'absolute' } : undefined;
   const logos = JSON.parse(readFileSync(join(coreRoot, 'inputs', 'logos.json'), 'utf8')) as Record<string, { file: string; inks: number[][] }>;
   const opaque = (g: string) => readPng(join(coreRoot, 'inputs', logos[g]!.file));
@@ -99,7 +83,6 @@ function main(args: string[]): void {
   const inks = new Map(Object.keys(logos).map(g => [g, assetInkColours(opaque(g))]));
   const rows: Record<string, unknown>[] = [];
 
-  // ── core ──
   for (const run of ['pilot', 'main', 'loose']) {
     const dir = join(coreRoot, run);
     if (!existsSync(join(dir, 'cases.json'))) continue;
@@ -118,7 +101,6 @@ function main(args: string[]): void {
     }
   }
 
-  // ── probe (kite only, box mask) ──
   const meta = JSON.parse(readFileSync(join(probeDir, 'meta.json'), 'utf8')) as { products: { id: string; box: [number, number, number, number] }[] };
   for (const product of meta.products) {
     const [x0, y0, x1, y1] = product.box;
@@ -137,7 +119,6 @@ function main(args: string[]): void {
     }
   }
 
-  // ── wire ──
   const runsDir = join(wireRoot, 'runs');
   for (const tag of readdirSync(runsDir).sort()) for (const run of readdirSync(join(runsDir, tag)).sort()) {
     const base = join(runsDir, tag, run), responses = join(base, 'paid-responses');

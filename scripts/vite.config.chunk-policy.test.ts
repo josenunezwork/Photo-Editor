@@ -1,25 +1,3 @@
-// The fourth registration test (Canvas Reply, north star §11 item 8).
-//
-// Reserving a first-use root touches four files, and until now three of them
-// had a test:
-//
-//   • `scripts/chunk-policy.test.ts`      — the exact-name registries and mappers.
-//   • `scripts/sw-build.test.ts`          — the precache filter's own predicates.
-//   • `scripts/check-bundle-budget.test.ts` — the gate's root and segment lists.
-//
-// Nothing covered the step BETWEEN them: `vite.config.ts`'s chunk-name →
-// emitted-directory map, which is what actually turns a reserved name into a
-// `*-lazy/` directory. That gap is not hypothetical. AX3 reserved four roots
-// in every list before later lanes supplied source pins. The resolver test
-// below now proves a source pin reaches its name, while this mapping test
-// proves that name reaches the intended on-demand directory.
-//
-// So this file walks EVERY reserved chunk name through the real mapping
-// function and requires the whole chain to agree: routed to its own root by
-// `vite.config.ts`, filtered out of the install precache by `scripts/sw-build.ts`,
-// charged to exactly one budget family, and banned from the boot preload list.
-// A root registered in `chunk-policy.ts` but missing any one link fails here.
-
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -78,15 +56,8 @@ import {
 import { buildPrecacheManifest } from './sw-build';
 import { offlineTier } from './offline-plan';
 
-/**
- * Every chunk name any reviewed registry reserves, plus the one first-use
- * chunk that predates the registries and is still routed by a name literal in
- * `vite.config.ts`. Listing it here is the point: the mapping test must cover
- * the map as it is, not only the part of it that has a registry.
- */
 const HISTORY_RECORDER_CHUNK_NAME = 'history-recipe-recorder';
 
-/** Literal inventory: a removed production registry cannot remove a routing probe. */
 const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'image-size-pack',
   'content-aware-scale',
@@ -166,7 +137,6 @@ function expectRealFilesListedOnce(paths: readonly string[]): void {
   expect(paths.filter((path) => !existsSync(resolve(import.meta.dirname, '..', path)))).toEqual([]);
 }
 
-/** `agent-look` → `agent-look-lazy`, by way of the real Vite mapping. */
 function emittedRootFor(chunkName: string): string {
   const pattern = emittedChunkFileName(chunkName);
   const [root, ...rest] = pattern.split('/');
@@ -205,18 +175,6 @@ it.each(['standalone', 'agentic'] as const)('loads local mark removal with its p
   expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/markRemovalPatch.ts', mode)).toBe('project-method');
 });
 
-/**
- * Roots whose emitted directory `vite.config.ts` does NOT enumerate for the
- * precache manifest builder. Enumeration is belt-and-braces — a directory the
- * builder never sees cannot reach the manifest either — but the AX3 comment in
- * `vite.config.ts` states the standard: enumerate the root so its exclusion is
- * *proven* by `standalonePrecachePaths`'s own tests rather than
- * accidental-by-omission. DT0's five roots shipped without it.
- *
- * This is an exact list so the gap stays visible and so a NEW reserved root
- * cannot join it silently. Closing it (enumerating the design roots) is a
- * Designer Team change, not a Canvas Reply one; shrink this literal then.
- */
 const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
   'design-council-lazy',
   'design-delivery-lazy',
@@ -225,9 +183,6 @@ const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
   'design-substrate-lazy',
 ];
 
-// These two members of RF1's frozen 132-source artifact serve provider turns.
-// Keep the original source-map oracle while checking that
-// no first-use family pin claims them in any mode.
 const PLANNER_CONTRACT_SOURCES = BACKGROUND_FEATURE_SOURCE_PATHS['agent-provider'];
 const PLANNER_TOOL_SOURCES = [
   'src/lib/automation/recipe/toolCatalog.ts',
@@ -248,7 +203,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    // No count: how much start-up may weigh is the bundle budget's to say, and a number here only failed the next landing.
     expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(EDITOR_BOOT_COLOCATION_SOURCE_PATHS.length);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
@@ -328,7 +282,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       }
       expect(manualChunkForPinnedSource('/project/src/lib/selection/areaMaskOffMain.ts', mode)).toBe('agent-preparation-shared');
     }
-    // The boot-time CPU ramp reads the shader limits from a leaf, never from the renderer's gradientFill module.
     const ramp = readFileSync(resolve(import.meta.dirname, '../src/tools/paint/gradientRamp.ts'), 'utf8');
     expect(ramp).not.toMatch(/^import \{[^}]*\bGRADIENT_FILL_[A-Z_]+[^}]*\} from '@\/engine\/gl\/gradientFill';/m);
     expect(ramp).toContain("from '@/engine/gl/gradientFillShape'");
@@ -413,7 +366,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       }
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodAutomation.ts', mode))
         .toBe('project-method');
-      // The Method engine the image task reads statically has its own chunk beside the contracts (w-bundlereds2, w-methodchunk).
       for (const file of ['methodInvocation', 'methodLocalRunner']) {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`, mode))
           .toBe('project-method-engine');
@@ -441,7 +393,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         .toBe('project-method-contracts');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodLocalOperations.ts', mode))
         .toBe('agent-set-pixels');
-      // The job coordinator reads the method job contract during startup; the bridge brings the command contract.
       expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/projectMethodTypes.ts', mode))
         .toBe('AutomationRoot');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/recipe/localMethodCommand.ts', mode))
@@ -488,7 +439,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('keeps the pure Ask set scope rule in the host chunk, not the set chunk', () => {
-    // The host and the set controller will both read it; pinned to `agent-ask-set`, opening Ask would load the set.
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/scope/askSetScope.ts', mode))
         .toBe('agent-run');
@@ -496,7 +446,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('keeps the Ask scope facts with the scope rule, and the set\'s scope hook with the set controller', () => {
-    // The facts are read by the host's scope hooks as well as the set; the hook is the set controller's own.
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/scope/askScopeFacts.ts', mode))
         .toBe('agent-run');
@@ -537,7 +486,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('co-locates the frozen Replay set minus the planner tool schemas by artifact mode', () => {
     const listed: readonly string[] = [...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS];
     expectRealFilesListedOnce(listed);
-    // Start-up code that imported one of these would fetch the whole Ask run chunk with the app.
     const replay = new Set(listed);
     expect([...AUTOMATION_RUNTIME_SOURCE_PATHS, ...EDITOR_BOOT_COLOCATION_SOURCE_PATHS].flatMap((path) =>
       runtimeImports(path).filter((target) => replay.has(target)).map((target) => `${path} -> ${target}`)))
@@ -567,7 +515,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-provider');
       }
     }
-    // Recipe validation starts with the app and needs only the tool names.
     const validation = readFileSync(resolve(import.meta.dirname, '../src/lib/automation/recipe/validation.ts'), 'utf8');
     expect(validation).toContain("from './toolCallNames'");
     expect(validation).not.toMatch(/from '[^']*\/(?:toolCalls|toolCatalog)'/u);
@@ -642,7 +589,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('defers project-sync sidecars while retaining ordinary offline Library availability', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecars.ts', 'hosted'))
       .toBe('library-project-sync-sidecars');
-    // Only hosted accounts sync, so the other builds drop the module and must not emit an empty chunk for it.
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecars.ts', 'standalone')).toBeUndefined();
     expect(emittedChunkFileName('library-project-sync-sidecars')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/library-project-sync-sidecars-abc123.js'])) as string[];
@@ -652,8 +598,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('stores the approved-mask authority graph in the background, under a name that is not local segmentation', () => {
-    // Unpinned, Rollup named the shared store chunk after `localSegmentationAcceptedStore.ts`, and
-    // `check-segmentation-lazy-boundary.ts` refuses an `assets/` file that says "local segmentation".
     for (const path of [
       'src/lib/automation/spatial/approvedMaskAuthority.ts',
       'src/lib/automation/spatial/spatialMaskLimits.ts',
@@ -722,9 +666,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('routes every reserved chunk name to its own first-use root', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
       const root = emittedRootFor(chunkName);
-      // The failure mode this whole file exists for: a name that is reserved
-      // everywhere else but has no matching source pin lands in `assets/`, which
-      // IS the install precache.
       expect(`${chunkName} → ${root}`).not.toBe(`${chunkName} → assets`);
       expect(root.endsWith('-lazy')).toBe(true);
     }
@@ -757,18 +698,11 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('routes the whole-layer filters out of assets/ while the shared pixel code stays in it', () => {
-    // The one reserved root that carries live bytes on the day it is added, so
-    // both halves of the split are asserted together. `whole-layer-pixel-ops`
-    // has no arm on purpose: healing and resizing call it, so it must remain
-    // install-precached. If a later edit gives it a root, this assertion is
-    // the one that says so.
     expect(emittedChunkFileName('whole-layer-filters')).toBe('whole-layer-filters-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('whole-layer-pixel-ops')).toBe('assets/[name]-[hash].js');
   });
 
   it('keeps each family on its own root rather than a shared one', () => {
-    // The reason the roots are separate at all: the auditor must be able to
-    // say WHICH family moved the aggregate.
     expect(emittedRootFor('agent-run')).toBe('agent-lazy');
     expect(emittedRootFor('agent-run-contracts')).toBe('agent-lazy');
     expect(emittedRootFor('agent-ask-export')).toBe('agent-lazy');
@@ -781,8 +715,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('fails closed for a name no registry reserves', () => {
-    // Unknown names must fall through to `assets/`, where the byte, precache
-    // and boot guards can all see them — never to a silent exemption.
     for (const name of ['agent', 'agent-look-extra', 'agentLook', 'editor-coach-extra', 'whole-layer', 'whole-layer-filters-extra', 'wholeLayerFilters', 'vendor', 'index', '', 'project', 'project-automation-extra', 'projectAutomation', 'agent-provider-extra', 'agentProvider']) {
       expect(emittedChunkFileName(name)).toBe('assets/[name]-[hash].js');
     }
@@ -807,15 +739,10 @@ describe('the reserved roots agree across all four registration files', () => {
   it('excludes every reserved root from the install precache', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
       const root = emittedRootFor(chunkName);
-      // scripts/check-bundle-budget.ts's policy list …
       expect(PRECACHE_ON_DEMAND_PATH_SEGMENTS).toContain(`${root}/`);
-      // … and, independently, the pure builder that actually writes the
-      // manifest. A root listed in the policy but not filtered by sw-build.ts
-      // would be precached while the gate reported it as on-demand.
       const manifest = JSON.parse(
         buildPrecacheManifest([`${root}/probe-abc123.js`, 'assets/app.js']),
       ) as string[];
-      // A root scripts/offline-plan.ts installs with the app (Export, the wand host, ...) is listed by that decision alone.
       expect(manifest.includes(`./${root}/probe-abc123.js`), root).toBe(offlineTier(`${root}/probe-abc123.js`) === 'install');
       expect(manifest).toContain('./assets/app.js');
     }
@@ -833,15 +760,10 @@ describe('the reserved roots agree across all four registration files', () => {
       );
       expect(agent || nonAgent).toBe(true);
     }
-    // The two Canvas Reply roots, by name, in the families their specs argue
-    // for: CR6's Look is fetched by an already-open Agent Run workspace; CR8's
-    // Guard coach is reached from an ordinary editor commit.
     expect(AGENT_ON_DEMAND_JS_ROOTS).toContain('agent-look-lazy');
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).not.toContain('agent-look-lazy');
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('editor-coach-lazy');
     expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('editor-coach-lazy');
-    // The whole-layer filters are fetched by a person picking a menu command
-    // in the editor, with no Agent Run workspace open, so they are non-Agent.
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('whole-layer-filters-lazy');
     expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('whole-layer-filters-lazy');
     // The 2026-09-05 evictions. The provider seat is the one whose NAME could
@@ -857,8 +779,6 @@ describe('the reserved roots agree across all four registration files', () => {
   it('bans every reserved root from the boot preload list', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
       if (chunkName === 'marketplace-color-difference' || (REVIEWED_WORKFLOW_CHUNK_NAMES as readonly string[]).includes(chunkName)) {
-        // The boot guard reads emitted basenames, so these pins name the
-        // chunk stem rather than its containing on-demand directory.
         expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(`${chunkName}-`);
       } else {
         expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(emittedRootFor(chunkName));
@@ -874,13 +794,6 @@ describe('the reserved roots agree across all four registration files', () => {
   });
 });
 
-
-/**
- * The pixel-op modules the whole-layer filter registry is the sole importer
- * of, plus the registry itself. Written out rather than derived from the pin
- * list, so that deleting a pin fails here instead of shrinking the expectation
- * along with the thing it checks.
- */
 const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts',
   'src/ui/canvas/pixelOps/photoNoiseFilterRegistry.ts',
@@ -917,7 +830,6 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/xdog.ts',
 ];
 
-/** Exposure Fusion and Focus Stack, stored in the background like the window that offers them. */
 const MERGE_PYRAMID_SOURCES: readonly string[] = [
   'src/lib/align/focusStackAlign.ts',
   'src/lib/pixelOps/exposureFusion.ts',
@@ -946,7 +858,6 @@ describe('the whole-layer pin split resolves in the right order', () => {
   });
 
   it('keeps the two photographic merges out of the installed chunk and out of the filters', () => {
-    // The prefix pin would put them back in every install; `whole-layer-filters` would make a merge fetch every filter.
     for (const path of MERGE_PYRAMID_SOURCES) {
       expect(`${path} -> ${manualChunkForPinnedSource(`/${path}`)}`)
         .toBe(`${path} -> menu-rare-photographic-merge`);
@@ -954,9 +865,6 @@ describe('the whole-layer pin split resolves in the right order', () => {
   });
 
   it('keeps every exact filter pin ahead of the pixelOps prefix pin', () => {
-    // The mechanism behind the two assertions above, pinned directly so the
-    // failure message names the cause rather than the symptom:
-    // `manualChunkForPinnedSource` returns the FIRST matching pin.
     const prefixIndex = MANUAL_CHUNK_SOURCE_PINS.findIndex(
       (pin) => pin.chunk === 'whole-layer-pixel-ops' && pin.path === 'src/lib/pixelOps/',
     );
@@ -970,11 +878,6 @@ describe('the whole-layer pin split resolves in the right order', () => {
 });
 
 describe('the pinned filter set is derived from the registry, not remembered', () => {
-  // The list above is hand-written, so it can only ever go stale in one
-  // direction: a filter added to `wholeLayerFilterRegistry.ts` without an exact
-  // pin lands in the install-precached `whole-layer-pixel-ops` chunk through
-  // the prefix pin, every fence green. Read the registry's own value imports
-  // and require the pinned set to be exactly that set plus the registry.
   it('pins exactly the registry and every pixelOps module it statically imports', () => {
     const registries = [
       'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts',
@@ -1097,7 +1000,6 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     expect(manualChunksEnd).toBeGreaterThan(manualChunksStart);
 
     const manualChunksSource = viteConfigSource.slice(manualChunksStart, manualChunksEnd);
-    // Only the canvas's own file comes between the two, and only for the pins of the start.
     expect(manualChunksSource).toMatch(
       /const pinnedChunk = manualChunkForPinnedSource\(id, cspBuildMode\);\n(?: *\/\/.*\n)* *if \(\(pinnedChunk === undefined \|\| pinnedChunk === 'editor-core' \|\| pinnedChunk === 'start-up-shared'\) && isCanvasOnly\(.*\)\) return 'canvas-core';\n *if \(pinnedChunk !== undefined\) return pinnedChunk;/,
     );
@@ -2098,7 +2000,6 @@ function sourcePinCollisions(paths: readonly string[]): Record<string, string[]>
   }));
 }
 
-/** Source admission oracle, separate from the production pin registry. */
 const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/automationBridgeHealth.ts' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/layerMaskReviewConfirm.ts' },
@@ -2264,7 +2165,6 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'gradient-ramp', match: 'exact', path: 'src/ui/layout/GradientStopHandles.tsx' },
   { chunk: 'library-source-recovery', match: 'prefix', modes: ['hosted'], path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
-  // Install-precache trim (u-jobhistbudget): copy modules only the export dialogs and batch review imported.
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },
   { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
@@ -2353,7 +2253,6 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
 
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
-  // The subject-cutout worker's point-object job imports it; its imports are all worker math.
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
@@ -2434,14 +2333,6 @@ describe('the ordered source-pin collision contract', () => {
   });
 });
 
-/**
- * The modules of the project automation workspace graph that have no static
- * value importer outside it, and the five modules of the OpenAI provider seat.
- *
- * Written out rather than derived from the pin list, for the reason the
- * whole-layer block above gives: a list derived from the pins shrinks along with
- * a deleted pin instead of failing.
- */
 const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts',
   'src/lib/automation/provider/localPlanningFailure.ts',
@@ -2464,12 +2355,10 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/provider/openaiBrowser.ts',
   'src/lib/automation/provider/openaiBrowserApiResult.ts',
   'src/lib/automation/provider/visionGrid.ts',
-  // CC's agentic-only closed transport shares this existing optional family.
   'src/lib/automation/provider/creativePartnerBrowserTurn.ts',
   'src/lib/automation/provider/agentBrowserProviderTurn.ts',
   'src/lib/automation/provider/boundedJsonResponse.ts',
   'src/lib/automation/provider/hostedAgentTurnLimits.ts',
-  // The creative-partner provider stage that turn runs.
   'src/lib/automation/agent/creativePartner/providerAdapter.ts',
   'src/lib/automation/agent/creativePartner/providerCoverage.ts',
   'src/lib/automation/agent/creativePartner/providerLedger.ts',
@@ -2479,7 +2368,6 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/agent/creativePartner/providerValidation.ts',
 ];
 
-/** The Node transports the agentic artifact alone contains. */
 const AGENTIC_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/provider/geminiNodeTransport.ts',
   'src/lib/automation/provider/openaiNodeTransport.ts',
@@ -2558,20 +2446,6 @@ describe('the recipe runner and provider pins resolve to their roots, in order',
   });
 });
 
-/**
- * The worker-build route (2026-09-11), the fifth registration in this file and
- * the only one with no chunk name. Vite builds Workers in a SEPARATE Rollup
- * pass and takes its output file names from config.worker.rollupOptions.output
- * — bundleWorkerEntry in the installed Vite, which spreads that object over its
- * own assets/-rooted defaults. So emittedChunkFileName, manualChunks and every
- * reserved root above are simply not consulted, and a worker importing the
- * whole-layer CPU kernels put them in install precache with a green gate.
- *
- * This block walks the same chain the reserved-name block walks, for a route
- * that is three patterns rather than a name map: routed by vite.config.ts,
- * filtered out of the install precache, charged to exactly one budget family,
- * banned from the boot preload list, and enumerated for the manifest builder.
- */
 describe('vite.config.ts worker-build output route', () => {
   const workerOutput = (config as unknown as ViteConfigFactory)(
     { command: 'build', mode: 'production' },
@@ -2584,10 +2458,6 @@ describe('vite.config.ts worker-build output route', () => {
   });
 
   it('routes all three worker output kinds through the reserved root', () => {
-    // The step this file exists for, applied to the worker pass: a root
-    // registered in chunk-policy.ts that the config never USES emits into
-    // assets/ and joins the install precache — silently, with every byte
-    // fence green. Reading the real config object is what closes that gap.
     expect(workerOutput.entryFileNames).toBe(workerEntryFileName);
     for (const name of ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker', 'generalImageConnection.worker', 'generalImageStatus.worker']) {
       expect(workerEntryFileName({ name })).toBe('agent-lazy/[name]-[hash].js');
@@ -2609,8 +2479,6 @@ describe('vite.config.ts worker-build output route', () => {
   });
 
   it('excludes application source from worker sourcemaps', () => {
-    // Worker builds are a separate Rollup pass, so the main build's hidden-map
-    // setting cannot protect maps emitted below worker-lazy/.
     expect(workerOutput.sourcemapExcludeSources).toBe(true);
   });
 
@@ -2622,11 +2490,7 @@ describe('vite.config.ts worker-build output route', () => {
     // routes by fetcher, never by which program asked).
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain(WORKER_ON_DEMAND_OUTPUT_ROOT);
     expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain(WORKER_ON_DEMAND_OUTPUT_ROOT);
-    // A worker entry is fetched by new Worker(url) and can never legitimately
-    // be a modulepreload.
     expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(WORKER_ON_DEMAND_OUTPUT_ROOT);
-    // Enumerated for the manifest builder, so the exclusion is PROVEN by the
-    // pure builder rather than resting on it never seeing the directory.
     expect(viteConfigSource).toContain(`resolve(dist, '${WORKER_ON_DEMAND_OUTPUT_ROOT}')`);
   });
 
@@ -2641,8 +2505,6 @@ describe('vite.config.ts worker-build output route', () => {
   });
 
   it('is not reachable from the MAIN build name map', () => {
-    // Scope, enforced from the other side: this root holds worker-pass output
-    // and nothing else, so no main-build chunk name may resolve into it.
     for (const chunkName of [...RESERVED_CHUNK_NAMES, 'worker', 'worker-lazy', 'vendor']) {
       expect(emittedChunkFileName(chunkName).startsWith(`${WORKER_ON_DEMAND_OUTPUT_ROOT}/`)).toBe(false);
     }
@@ -2796,7 +2658,6 @@ describe('the Ask project Context chunk stays off the Ask-open path', () => {
   });
 });
 
-/** Repo-relative source files a module evaluates at load: value imports and re-exports, never `import type`. */
 function runtimeImports(path: string): string[] {
   const source = readFileSync(resolve(process.cwd(), path), 'utf8');
   const specifiers: string[] = [];
@@ -2810,7 +2671,6 @@ function runtimeImports(path: string): string[] {
   return resolveSourceImports(path, specifiers);
 }
 
-/** Modules `path` loads with `import('…')`; `import('…').Type` and `typeof import('…')` are types, not loads. */
 function dynamicImports(path: string): string[] {
   const source = readFileSync(resolve(process.cwd(), path), 'utf8').replace(/^\s*(?:\/\/|\*).*$/gmu, '');
   return resolveSourceImports(path, [...source.matchAll(/(?<!typeof )\bimport\('([^'?]+)'\)(?!\.[A-Z])/gu)].map(match => match[1]!));
@@ -2820,7 +2680,6 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
   return specifiers.flatMap(specifier => {
     const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
-    // A stylesheet or a picture (imported as its URL) evaluates no module, so it adds no load edge.
     if (base === undefined || specifier.includes('?') || /\.(?:css|jpg|png|svg|webp)$/u.test(specifier)) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
       try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
@@ -2829,7 +2688,6 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
   });
 }
 
-// An icon only such screens draw is stored with them. A wrong yes here would leave an installed screen without its icon offline.
 it('calls a source background only when its own file is stored later', () => {
   expect(isBackgroundSource('/repo/src/ui/layout/TwoUpPane.tsx')).toBe(true);
   expect(isBackgroundSource('/repo/src/ui/dialogs/exportFlowCopy.ts')).toBe(false);
@@ -2837,10 +2695,6 @@ it('calls a source background only when its own file is stored later', () => {
   expect(isBackgroundSource('/repo/src/ui/anything/withoutAPin.tsx')).toBe(false);
 });
 
-/**
- * The image panel loads Ask's starting points for a single photo. One import of `askSetGridResults` here once pulled the
- * whole photo-set bundle in with it (+794 kB gzip on the first image task), and only a full build showed it.
- */
 it('keeps Ask\'s starting points off the photo-set code', () => {
   const imports = runtimeImports('src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx');
   expect(imports).toContain('src/ui/projects/askSetGridBridge.ts');
@@ -2849,14 +2703,6 @@ it('keeps Ask\'s starting points off the photo-set code', () => {
   expect(imports.filter(path => manualChunkForPinnedSource(`/repo/${path}`, 'agentic') === photoSet)).toEqual([]);
 });
 
-/**
- * `project-method` and `agent-image-task` both statically import `project-method-contracts`. A contracts module that
- * reads a module landing in either adds the reverse edge: the chunks then form a cycle, and a cold load of contracts
- * evaluates the other chunk first, which reads a contracts binding in TDZ (2026-12-09: `protocol.ts` reading
- * `graphicPrintServiceShape.ts` and `methodLearning.ts`, and `reviewContract.ts` reading `measuredVerification.ts`,
- * which pulled the method-local subject engine). Every module a contracts module reads at load must land elsewhere.
- * `project-method-engine` (w-methodchunk) reads the contracts too, so a contracts read of an engine module is the same cycle.
- */
 describe('the project-method-contracts load closure', () => {
   it('reads nothing that lands in agent-image-task, project-method or project-method-engine', () => {
     const contracts = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
@@ -2875,17 +2721,6 @@ describe('the project-method-contracts load closure', () => {
  * chunk read the other's bindings at top level (2026-12-09: `methodLocalSam.ts` read `methodLocalSmoothBackdrop.ts`,
  * which sat on the generalImage/ prefix). Rollup folds an unpinned module into the chunk that reaches it, so the walk
  * follows unpinned sources until it meets a pinned one; none of them may be agent-image-task.
- */
-/**
- * w-bundlereds2 (2026-12-11): three bundle-budget reds after w-bundlereds, cleared by placement only (no ceiling moved).
- * - agent-image-task's unprecached closure (1507 kB gzip on Node 24, ceiling 1500): the image task read 15 symbols from
- *   the project-method chunk, which pulled the Project Methods jobs layer, the batch dialog and photo prep with it.
- *   The Method engine it reads now sits in project-method-contracts, which the task already loads (w-methodchunk then
- *   gave it its own chunk, project-method-engine, to keep contracts' own size under its warn line).
- * - agent-run's own size (425.9 kB, ceiling 425): the creative-partner provider stage joins the provider seat
- *   (agent-provider), which agent-run statically imports and every importer of which already reaches agent-run.
- * - install precache (2502 kB under Node 26's zlib, ceiling 2500): Cull's preview pane, read only by CullMode, had its
- *   own `assets/` chunk; it now loads with cull-mode.
  */
 const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/automation/generalImage/catalogueSetSummary.ts',
@@ -2924,7 +2759,6 @@ const CULL_PREVIEW_SOURCES: readonly string[] = [
 
 describe('w-bundlereds2 budget placements', () => {
   it('loads the Method engine the image task reads with project-method-engine, not project-method', () => {
-    // w-methodchunk: its own chunk, so project-method-contracts' own size stays under the 150 kB warn line.
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const path of IMAGE_TASK_METHOD_ENGINE_SOURCES) {
         expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe('project-method-engine');
@@ -2933,8 +2767,6 @@ describe('w-bundlereds2 budget placements', () => {
   });
 
   it('keeps the image-task Method engine free of project-method and marketplace-batch at load', () => {
-    // Either edge would put the jobs layer or the batch dialog back in agent-image-task's first-use closure, and
-    // marketplace-batch -> project-method-engine -> marketplace-batch is a static cycle.
     const leaks: string[] = [];
     for (const mode of ['standalone', 'hosted'] as const) {
       const seen = new Set<string>();
@@ -2987,7 +2819,6 @@ it('keeps the renderer out of what the shared editor chunk imports, which the st
 
 describe('the project-method load closure', () => {
   it('never reaches agent-image-task', () => {
-    // The Method engine (w-bundlereds2, now project-method-engine) loads with the same chunk family.
     const roots = [
       ...(MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
         .filter(pin => pin.chunk === 'project-method' && pin.match === 'exact').map(pin => pin.path),
@@ -3012,13 +2843,6 @@ describe('the project-method load closure', () => {
   });
 });
 
-/**
- * `batch-export-review` is entered through more than one dynamic import (the review dialog, catalogue quick export).
- * Rollup moves an unpinned module that several of those entries share into its own chunk; if that module reads a
- * batch-export-review module back, the two chunks form a cycle and a cold load reads a binding in TDZ (2026-12-11:
- * `folderConflictWriter.ts`, `batchExportPresets.ts` and `batchExportNameTemplate.ts` shared a chunk that read
- * `batchExportSettings.ts`). Every unpinned module the chunk reads at load must stay clear of the chunk itself.
- */
 describe('the batch-export-review load closure', () => {
   it('reads no unpinned module that leads back into batch-export-review', () => {
     const pins = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[]).filter(pin => pin.chunk === 'batch-export-review');
@@ -3047,10 +2871,6 @@ describe('the batch-export-review load closure', () => {
   });
 });
 
-/**
- * A person can open Ask, lose the connection (or have a deploy replace the files), and still expect Keep to work. On
- * 2026-12-15 the Keep code sat in its own chunk that only Keep fetched: Keep was refused and never recovered.
- */
 describe('opening Ask loads everything Keep needs', () => {
   const KEEP_ENTRIES = {
     'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts': ['src/ui/canvas/agent/creativePartnerKeepCommits.ts', 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts'],
@@ -3059,7 +2879,6 @@ describe('opening Ask loads everything Keep needs', () => {
 
   it.each(['standalone', 'hosted', 'agentic'] as const)('in the %s build', mode => {
     const chunkOf = (path: string) => manualChunkForPinnedSource(`/repo/${path}`, mode);
-    // What an open Ask has: every chunk its own chunk reaches through static imports.
     const loaded = new Set<string | undefined>(['agent-run']);
     const files = sourceFiles(resolve(process.cwd(), 'src'));
     const seen = new Set(files.filter(path => chunkOf(path) === 'agent-run'));
@@ -3075,7 +2894,6 @@ describe('opening Ask loads everything Keep needs', () => {
         keep.set(module, entry);
       }
     }
-    // Keep's own modules count with what they import on demand; the modules those share with Ask, with their static imports.
     const own = new Set(keep.keys());
     for (const [path] of keep) {
       const onDemand = own.has(path) ? dynamicImports(path) : [];
@@ -3091,11 +2909,6 @@ describe('opening Ask loads everything Keep needs', () => {
   });
 });
 
-/**
- * Ask's workspace (`agent-run`) statically imports these chunks. An import back into Ask closes a cycle: the browser
- * then evaluates the shared chunk first, so a constant it reads while loading is still uninitialised (2026-12-11), and
- * every surface that wants one small helper downloads all of Ask (the 2026-12-13 budget failure).
- */
 describe('the chunks Ask imports do not import Ask back', () => {
   it('keeps the object selector off Ask\'s chunks in the agentic build, the only one that ships it', () => {
     const local = sourceFiles(resolve(process.cwd(), 'src')).filter(path => manualChunkForPinnedSource(`/repo/${path}`, 'agentic') === 'local-segmentation');
@@ -3124,8 +2937,6 @@ describe('the chunks Ask imports do not import Ask back', () => {
     }
   });
 
-  // Lowest first: a chunk may statically import only the ones before it. Ask loads the last one, the image task, on
-  // demand; one hook that Ask's task entry read from it closed a cycle, and no Ask chunk could load (2026-12-22).
   const ASK_CHUNKS_LOWEST_FIRST = ['agent-leaf', 'agent-provider', 'agent-project', 'agent-ask-rules', 'agent-run', 'agent-ask-set', 'agent-ask-surfaces', 'agent-image-task'];
 
   it.each(['standalone', 'hosted', 'agentic'] as const)('and the chunks built on Ask are never imported by it, in the %s build', mode => {
@@ -3143,7 +2954,6 @@ describe('the chunks Ask imports do not import Ask back', () => {
   });
 });
 
-// fix-bundle (2026-12-12): the recorded-automation surface and Brand Kits leave the install precache.
 describe('first-use routing of the recorded-automation surface and Brand Kits', () => {
   it.each([
     ['src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx', 'history-recipe-recorder', 'history-recorder-lazy/'],
@@ -3162,7 +2972,6 @@ describe('first-use routing of the recorded-automation surface and Brand Kits', 
   });
 });
 
-// Pure record shapes the image-engine group in Ask reads statically; the record database is never among them.
 const ASK_READS_RECORD_SHAPES: ReadonlySet<string> = new Set(['engineSendEvents.ts', 'recordPrimitives.ts', 'sampleOrder.ts']
   .map(file => `src/lib/automation/project/record/${file}`));
 
@@ -3180,7 +2989,6 @@ describe('project record and the project page sections of wave 1', () => {
       }
       for (const path of pageSections) expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-methods');
     }
-    // Both roots are emitted where the precache filter leaves them out (the project-methods roots' own test proves it).
     expect(emittedChunkFileName('project-record')).toBe(emittedChunkFileName('project-photo-prep'));
     expect(emittedChunkFileName('project-record')).not.toMatch(/^assets\//);
     expect(emittedChunkFileName('project-methods')).not.toMatch(/^assets\//);
@@ -3190,7 +2998,6 @@ describe('project record and the project page sections of wave 1', () => {
 describe('the project page sections of wave 2', () => {
   const lazy = ['FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'walkKeeps.ts', 'walkKeepPorts.ts', 'walkView.ts', 'walkViews.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts']
     .map(file => `src/ui/projects/first-row/${file}`);
-  // The page imports these statically; pinned to an on-demand chunk they would put it on the page's first paint.
   const pageStatic = ['useFirstRow.ts', 'firstRowCopy.ts', 'useSetAside.ts', 'setAside.ts', 'setAsideCopy.ts', 'NotThisOne.tsx',
     'useSpotCheckCounts.ts', 'walkOrder.ts', 'resultWalkCopy.ts'].map(file => `src/ui/projects/first-row/${file}`);
 

@@ -54,9 +54,7 @@ export interface CatalogueEditorSession {
     readonly approvedCropAnchor?: RenderCandidateRequest['approvedCropAnchor'];
     readonly markSize?: RenderCandidateRequest['markSize'];
   }): Promise<RenderedCandidatePayload>;
-  /** Names the photo the next calls are for, in worker-loss messages. */
   beginPhoto?(name: string): void;
-  /** How many times this session sent a photo again after losing its worker. */
   workerRetries?(): number;
   close(): Promise<void>;
 }
@@ -103,10 +101,8 @@ function mimeForFileName(fileName: string): string {
   return 'application/octet-stream';
 }
 
-/** Header the page sends with each rendered size: the byte lengths of rgba, alpha and footprint (editorRuntime.ts). */
 const OUTPUT_PART_LENGTHS_HEADER = 'x-catalogue-part-lengths';
 
-/** Splits a rendered size's body into its three parts, or null when the declared lengths do not add up. */
 function splitRenderedOutput(body: Buffer, header: string | string[] | undefined): [Uint8Array, Uint8Array, Uint8Array] | null {
   if (typeof header !== 'string' || !/^\d+,\d+,\d+$/u.test(header)) return null;
   const [rgbaLength, alphaLength, footprintLength] = header.split(',').map(Number) as [number, number, number];
@@ -117,7 +113,6 @@ function splitRenderedOutput(body: Buffer, header: string | string[] | undefined
 
 const transferStats = { renderedSizePosts: 0, transferMs: [] as number[] };
 
-/** Rendered sizes received in this process, and the in-page transfer time of each render (tests read this). */
 export function editorOutputTransferStats(): { readonly renderedSizePosts: number; readonly transferMs: readonly number[] } {
   return { renderedSizePosts: transferStats.renderedSizePosts, transferMs: [...transferStats.transferMs] };
 }
@@ -127,14 +122,12 @@ export async function verifyHeadlessEditorAvailable(): Promise<void> {
   await stat(executable);
 }
 
-/** The editor page straight from the source, translated by Vite as the browser asks for it. */
 async function serveSourcePage(cacheDir: string, handle: (req: IncomingMessage, res: ServerResponse) => boolean): Promise<PageServer> {
   const { createServer } = await import('vite');
   const server = await createServer({
     ...editorPageSettings(process.cwd()),
     cacheDir,
     logLevel: 'silent',
-    // No file watcher: Vite reloads the page when any tsconfig.json below the project changes, and the photo in hand is lost.
     server: { host: '127.0.0.1', port: 0, watch: null },
     plugins: [{
       name: 'catalogue-editor-loopback',
@@ -163,7 +156,6 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
   const sourceBlobs = new Map<string, { bytes: Uint8Array; mimeType: string }>();
   const outputBlobs = new Map<string, readonly [Uint8Array, Uint8Array, Uint8Array]>();
 
-  /** The empty page and the photo and pixel transfers; false for anything else. */
   const handle = (req: IncomingMessage, res: ServerResponse): boolean => {
     const url = req.url ?? '';
     if (url === '/catalogue-editor.html') {
@@ -225,8 +217,6 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
   try {
     origin = server.origin;
 
-    // Only this origin is reachable: everything else goes to a proxy that drops it. No request
-    // interception, so the rendered-pixel POSTs are not copied through CDP as base64 (scripts/cli/loopbackEgress.ts).
     egressSink = await startEgressSink();
     browser = await chromium.launch({
       ...headlessLaunchOptions({

@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 
 import { importedFiles } from './gate/importedFiles.mjs';
 
-/** Files a checker has already read and found nothing in. A file with any finding is never recorded: it is read again. */
 export interface CleanFiles {
   has: (file: string, source: string) => boolean;
   add: (file: string, source: string) => void;
@@ -14,15 +13,10 @@ export interface CleanFiles {
 
 const FOLDER = 'node_modules/.cache/gimpshop-clean-files';
 
-/**
- * Digest of everything that decides a checker's answer apart from the file it reads: its own source and all it imports,
- * the installed packages and the Node version. Any change to one of them starts from an empty record.
- */
 export function checkerDigest(root: string, seeds: readonly string[]): string {
   const hash = createHash('sha256').update(process.version);
   for (const file of [...importedFiles([...seeds], root), 'package-lock.json'].sort()) {
     let text: string;
-    // The import scan also lists the paths a specifier could have meant.
     try { text = readFileSync(join(root, file), 'utf8'); } catch { continue; }
     hash.update(`\0${file}\0${text}`);
   }

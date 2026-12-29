@@ -1,16 +1,10 @@
-// Node-only loader for native/jpeg-wasm/jpeg_encoder.wasm (jpeg-encoder 0.7.1, MIT OR Apache-2.0, IJG tables), the
-// CLI JPEG exports' encoder. Never imported by src/: the browser keeps its own encoders. The binary's sha256 is pinned
-// below; a binary that does not match is never instantiated and the caller falls back to jpeg-js.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-/** sha256 of native/jpeg-wasm/jpeg_encoder.wasm as built by native/jpeg-wasm/build.sh. */
 export const JPEG_WASM_SHA256 = '604027375dc7514c5089276ff5828a1693595eb28055183b230d69a7680e54ed';
 export const JPEG_WASM_URL = new URL('../../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url);
-/** Recorded as `encoder.name` in reports; the crate version is part of the name. */
 export const JPEG_WASM_ENCODER_NAME = 'jpeg-encoder-wasm@0.7.1';
 
-/** Mode bits: low byte quality (1-100), bit 8 optimised Huffman tables, bit 9 progressive. Sampling is always 4:4:4. Bit 10 is the browser's smaller JPEG (`small.rs`), not used here. */
 export const jpegWasmMode = (quality: number, options: { optimizeHuffman?: boolean; progressive?: boolean } = {}) =>
   (quality & 0xff) | (options.optimizeHuffman ? 0x100 : 0) | (options.progressive ? 0x200 : 0);
 
@@ -24,13 +18,11 @@ interface Exports {
 }
 
 export interface JpegWasmEncoder {
-  /** Baseline 4:4:4 JPEG bytes for RGBA8 pixels (alpha ignored), or null if the encoder failed. */
   encodeRgba8(data: Uint8Array, width: number, height: number, mode: number): Uint8Array | null;
 }
 
 export function instantiateJpegWasm(bytes: Uint8Array<ArrayBuffer>): JpegWasmEncoder {
   const wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports as unknown as Exports;
-  // One input allocation per process, grown on demand and reused across images.
   let inPtr = 0, inCap = 0;
   return {
     encodeRgba8(data, width, height, mode) {
@@ -42,7 +34,6 @@ export function instantiateJpegWasm(bytes: Uint8Array<ArrayBuffer>): JpegWasmEnc
       }
       new Uint8Array(wasm.memory.buffer, inPtr, data.length).set(data);
       if (wasm.encode_rgba8(inPtr, data.length, width, height, mode) !== 1) return null;
-      // Copy out: the next call reuses (and may move) the output buffer.
       return new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), wasm.out_len()).slice();
     },
   };
@@ -50,10 +41,6 @@ export function instantiateJpegWasm(bytes: Uint8Array<ArrayBuffer>): JpegWasmEnc
 
 const cache = new Map<string, JpegWasmEncoder | null>();
 
-/**
- * The process's encoder, instantiated once; null if the binary is missing, does not match the pinned sha256, or
- * fails to instantiate. Each failure prints one stderr line per process and location.
- */
 export function loadJpegWasmEncoder(url: URL = JPEG_WASM_URL, expectedSha256 = JPEG_WASM_SHA256): JpegWasmEncoder | null {
   const key = `${url.href}#${expectedSha256}`;
   if (cache.has(key)) return cache.get(key)!;
@@ -70,7 +57,6 @@ export function loadJpegWasmEncoder(url: URL = JPEG_WASM_URL, expectedSha256 = J
   return encoder;
 }
 
-/** `GIMPSHOP_JPEG_ENCODER`: `js` forces jpeg-js; unset or `wasm` uses the wasm encoder when it loads. */
 export function jpegEncoderSetting(env: NodeJS.ProcessEnv = process.env): 'wasm' | 'js' {
   const value = env.GIMPSHOP_JPEG_ENCODER?.trim().toLowerCase();
   return value === 'js' ? 'js' : 'wasm';

@@ -1,13 +1,10 @@
-// Pictures of editing one photo: layers, selections, repair, color, text and shape.
 import type { CanonicalScreenshotName } from '../../docs-screenshot-manifest';
 import { STILLS } from '../../readme-film/takes';
 import { menu } from '../../readme-film/takes/hand';
 import { addAdjustment, bendCurve, openWith, playTo, settle, type Still } from '../picture';
 
-/** The lake at dusk with a headline behind its mountain: the README's first picture, with every kind of layer in it. */
 const dusk = STILLS.editor!.prepare;
 
-/** The right half of a scratch across the sky of `old-print`, as far as the brush has come, in shares of the photo. */
 const HALF_A_SCRATCH = [[0.655, 0.054], [0.68, 0.087], [0.706, 0.122], [0.733, 0.152], [0.764, 0.178]] as const;
 
 export const editing = {
@@ -18,7 +15,6 @@ export const editing = {
       await dusk(s);
       await settle(s);
     },
-    // Top row, second row, tools, tabs, view, panels, bottom row: the order of the table on the page.
     numbers: [{ x: 640, y: 20 }, { x: 762, y: 60 }, { x: 78, y: 250 }, { x: 330, y: 97 }, { x: 572, y: 744 }, { x: 1130, y: 96 }, { x: 330, y: 777 }],
   },
   'layers-panel.webp': {
@@ -29,7 +25,7 @@ export const editing = {
       const row = (name: string) => s.anchor('layers-panel').getByText(name, { exact: true }).first();
       await s.click(row('First light on the lake'), 0);
       await s.pause(300);
-      await s.key('6'); // 60% opacity
+      await s.key('6');
       await s.pause(400);
       await s.hover(row('Alpine lake'), 0);
       await s.click(s.role('button', /^Lock layer Alpine lake/), 0);
@@ -88,7 +84,6 @@ export const editing = {
     view: { x: 536, y: 262, width: 744 },
     prepare: async (s) => {
       await openWith(s, 'brunch', 'v');
-      // Four rows of looks in view.
       await s.hover({ x: 1136, y: 640 }, 0);
       await s.page.mouse.wheel(0, 130);
       await s.idle();
@@ -136,7 +131,6 @@ export const editing = {
       await openWith(s, 'beach-dog', 'c');
       await s.click(s.role('radio', '4:5'), 0);
       await s.pause(500);
-      // Sideways, until the whole dog is in it.
       await s.drag([await s.photo(0.5, 0.2), await s.photo(0.6, 0.2)], 400);
       await settle(s);
     },

@@ -4,7 +4,6 @@ for (let i = 0; i < BASE64_ALPHABET.length; i += 1) {
   BASE64_LOOKUP[BASE64_ALPHABET.charCodeAt(i)] = i;
 }
 
-/** Decodes one base64-VLQ segment from a Source Map v3 `mappings` string. */
 export function decodeVlqSegment(segment: string): number[] {
   const values: number[] = [];
   let index = 0;

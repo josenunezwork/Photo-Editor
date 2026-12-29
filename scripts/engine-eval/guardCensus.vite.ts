@@ -1,4 +1,3 @@
-/** Dedicated vite-node configuration for checkGuardCensus.ts. Never load this in the product build. */
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import ts from 'typescript';
@@ -89,7 +88,6 @@ function instrument(): Plugin {
       for (const { at, text } of positions.sort((left, right) => right.at - left.at)) {
         result = result.slice(0, at) + text + result.slice(at);
       }
-      // Convert only the observation to bool so the transformed expression retains its exact value.
       const prefix = `const __engineGuardDescriptors = ${JSON.stringify(descriptors)};\n`
         + `const __engineGuardHook = () => (globalThis as unknown as Record<symbol, ((d: unknown, value?: boolean) => void) | undefined>)[Symbol.for(${JSON.stringify(guardTraceKey)})];\n`
         + 'for (const descriptor of __engineGuardDescriptors) __engineGuardHook()?.(descriptor);\n'

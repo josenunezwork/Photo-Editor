@@ -21,13 +21,6 @@ import {
 
 const GLOSSARY = readGlossarySource();
 
-/**
- * The shipped rules with their backlogs emptied. A backlog is keyed by real
- * repository path, so running the shipped maps against a one-file fixture would
- * report every recorded site as "cleared" — the ratchet's other direction,
- * correctly, and useless here. The repository's own backlogs are exercised by
- * the last describe block, against the real tree.
- */
 const FIXTURE_RULES: CommentRule[] = buildRules().map((rule) => ({ ...rule, backlog: {} }));
 
 function violations(source: string, glossary = GLOSSARY): ReturnType<typeof collectCommentViolations> {

@@ -1,25 +1,3 @@
-/**
- * Gap profiler: names the host work behind the idle gaps of a live image task (time with no model, tool, SAM,
- * provider or Docker event in `timeline.json`), at $0.
- *
- * The frozen solver cannot see these gaps: it replays only the program executor (a 17 s-gap task replays in 0.2 s).
- * So `replay` runs the whole live loop again (`scripts/generalImageWorker/liveTask.ts`, worker in-process) with a fake
- * `agy` ACP executable that answers each planner and critic turn with the reply the live run recorded
- * (`model-outputs.json`, in order). Request assembly, previews, SAM, LaMa and the sandbox are today's real code; only
- * model latency is gone. The node process runs under `--cpu-prof`, and an `--import` anchor records one
- * (Date.now, hrtime) pair so profile samples line up with the replay's own timeline.
- *
- *   npx vite-node scripts/engine-eval/gapProfile.ts -- replay --capture-run <live receipt dir> --out <private dir> \
- *     --port <free port> [<extra liveTask flags: --toolkit-image, --sam31-*, --lama-*>]
- *   npx vite-node scripts/engine-eval/gapProfile.ts -- analyze <replay dir> [...]   (re-analyse saved profiles)
- *   npx vite-node scripts/engine-eval/gapProfile.ts -- table --out <private dir> <replay dir> [<replay dir> ...]
- *
- * `replay` writes `<out>/run/` (the liveTask receipt), `<out>/prof/` (profiles) and `<out>/gap-analysis.json`.
- * `table` ranks functions over several replays and writes `gap-table.md` and `gap-table.json`.
- * Every gap longer than `--threshold-ms` (250) is attributed sample by sample to the innermost named project function
- * (src/ or scripts/, not node_modules) on the stack; idle, GC and (program) samples get their own rows and never count
- * as covered. No paid call is possible: the run gets no image provider and the planner is the fake.
- */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -27,7 +5,6 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isEntryModule } from '../lib/isEntryModule';
 
-// ── Types ────────────────────────────────────────────────────────────────────
 export interface CpuProfileCallFrame {
   readonly functionName: string;
   readonly url: string;
@@ -46,7 +23,6 @@ export interface CpuProfile {
   readonly samples: readonly number[];
   readonly timeDeltas: readonly number[];
 }
-/** One (wall clock, monotonic clock) pair taken in the profiled process. */
 export interface ProfileAnchor {
   readonly dateMs: number;
   readonly hrUs: number;
@@ -55,7 +31,6 @@ export interface TimelineGap {
   readonly startMs: number;
   readonly ms: number;
 }
-/** A sample's owner: a named project function, or one of the V8 pseudo rows. */
 export interface SampleOwner {
   readonly key: string;
   readonly functionName: string;
@@ -73,7 +48,6 @@ export interface GapAttribution {
   readonly programMs: number;
   readonly externalMs: number;
   readonly byOwner: Readonly<Record<string, number>>;
-  /** Per owner: milliseconds by caller chain (up to three named project frames in other files, innermost first). */
   readonly byCaller: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
 export interface TaskGapAnalysis {
@@ -86,11 +60,6 @@ export interface TaskGapAnalysis {
   readonly gaps: readonly GapAttribution[];
   readonly owners: Readonly<Record<string, SampleOwner>>;
   readonly fidelity?: ReplayFidelity;
-  /**
-   * The whole task as one window: every main-thread sample from start to end, gap or not. With model latency gone, host
-   * work that was a gap live can overlap a still-running named step (a SAM prewarm) in the replay, so the gap window
-   * alone undercounts it; this view does not.
-   */
   readonly wholeTask?: GapAttribution;
 }
 export interface ReplayFidelity {
@@ -112,21 +81,18 @@ export interface RankedFunction {
   readonly tasks: readonly string[];
   readonly kind: SampleOwner['kind'];
   readonly callers: readonly { readonly chain: string; readonly ms: number }[];
-  /** Seconds per task this function ran anywhere in the task (gap or not), from `wholeTask`. */
   readonly busySecondsPerTask: number;
 }
 
 export const GAP_THRESHOLD_MS = 250;
 const PSEUDO: Readonly<Record<string, SampleOwner['kind']>> = { '(idle)': 'idle', '(garbage collector)': 'gc', '(program)': 'program' };
 
-// ── Safety ───────────────────────────────────────────────────────────────────
 /** Every path this tool touches passes here: held-out material is never read or written. */
 export function assertNotHeldOut(path: string): string {
   if (/holdout|heldout|held-out|hold-out/i.test(path)) throw new Error(`Refusing a held-out path: ${path}`);
   return path;
 }
 
-// ── Profile reading ──────────────────────────────────────────────────────────
 function projectRelative(url: string, repoRoot: string): string | null {
   if (!url) return null;
   let path = url;
@@ -139,13 +105,8 @@ function projectRelative(url: string, repoRoot: string): string | null {
   return rel.startsWith('src/') || rel.startsWith('scripts/') ? rel : null;
 }
 
-/** The caller chain of a sample: up to three named project frames above the owner, each in a file of its own. */
 export const CALLER_DEPTH = 3;
 
-/**
- * Returns a function giving each profile node its owner (the innermost named project frame on its stack) and the
- * owner's caller chain, so a shared helper (a PNG encoder) can be split by who asked for it.
- */
 export function sampleOwners(profile: CpuProfile, repoRoot: string): (nodeId: number) => { readonly owner: SampleOwner; readonly caller: string } {
   const byId = new Map<number, CpuProfileNode>(), parent = new Map<number, number>();
   for (const node of profile.nodes) {
@@ -195,7 +156,6 @@ export function sampleOwners(profile: CpuProfile, repoRoot: string): (nodeId: nu
   };
 }
 
-/** Sample timestamps (µs, profile clock) with the time each sample stands for. */
 export function profileSamples(profile: CpuProfile): { readonly atUs: Float64Array; readonly durUs: Float64Array } {
   const n = profile.samples.length, atUs = new Float64Array(n), durUs = new Float64Array(n);
   let t = profile.startTime;
@@ -204,10 +164,6 @@ export function profileSamples(profile: CpuProfile): { readonly atUs: Float64Arr
   return { atUs, durUs };
 }
 
-/**
- * Attributes each gap of at least `thresholdMs` to sample owners. `timelineStartDateMs` is the replay task's
- * `started` (Date.now clock); the anchor maps it onto the profile clock.
- */
 export function attributeGaps(input: {
   readonly profile: CpuProfile;
   readonly anchor: ProfileAnchor;
@@ -252,8 +208,6 @@ export function summarizeTask(task: string, wallMs: number, thresholdMs: number,
   return { task, thresholdMs, wallMs, gapMs, projectMs, coverage: gapMs > 0 ? projectMs / gapMs : 1, gaps: attributed.gaps, owners: attributed.owners, ...(fidelity ? { fidelity } : {}) };
 }
 
-// ── Source lines ─────────────────────────────────────────────────────────────
-/** vite-node runs transformed code, so profile lines are not source lines: find the declaration in the source file. */
 export function declarationLine(source: string, functionName: string): number | null {
   const name = functionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const patterns = [
@@ -269,7 +223,6 @@ export function declarationLine(source: string, functionName: string): number | 
   return null;
 }
 
-// ── Ranking ──────────────────────────────────────────────────────────────────
 export function rankFunctions(analyses: readonly TaskGapAnalysis[], lineOf: (owner: SampleOwner) => string): { readonly rows: RankedFunction[]; readonly gapMs: number; readonly projectMs: number; readonly coverage: number } {
   const totals = new Map<string, { owner: SampleOwner; ms: number; tasks: Set<string>; callers: Map<string, number> }>();
   let gapMs = 0, projectMs = 0;
@@ -316,14 +269,12 @@ export function renderTable(ranked: ReturnType<typeof rankFunctions>, analyses: 
   return lines.join('\n') + '\n';
 }
 
-// ── Fake agy ─────────────────────────────────────────────────────────────────
 export interface RecordedTurn {
   readonly role: string;
   readonly kind: string;
   readonly text: string;
 }
 
-/** Reads the recorded turns of a live receipt, in the order they were asked. */
 export function recordedTurns(modelOutputs: unknown): RecordedTurn[] {
   if (!Array.isArray(modelOutputs)) throw new Error('model-outputs.json is not a list.');
   return modelOutputs
@@ -335,10 +286,6 @@ export function recordedTurns(modelOutputs: unknown): RecordedTurn[] {
 
 export const FAKE_AGY_VERSION = '0.0.0-gapprofile';
 
-/**
- * A minimal `agy acp --stdio` stand-in: each `session/prompt` gets the next recorded reply from `repliesPath`, counted
- * in `counterPath` (one process may serve one turn or many). Out of replies, it fails the turn and says so.
- */
 export function fakeAgyScript(nodePath: string, repliesPath: string, counterPath: string): string {
   return `#!${nodePath}
 const fs = require('node:fs');
@@ -376,7 +323,7 @@ export const ANCHOR_SCRIPT = (dir: string): string =>
   `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(dir)} + '/anchor-' + process.pid + '.json', JSON.stringify({ dateMs: Date.now(), hrUs: Number(process.hrtime.bigint() / 1000n) }));\n`;
 
 async function writeFakeAgy(dir: string, turns: readonly RecordedTurn[]): Promise<{ executable: string; profile: string; counter: string }> {
-  const replies = join(dir, 'replies.json'), counter = join(dir, 'served'), executable = join(dir, 'agy.cjs'); // .cjs: the repository's package.json makes extensionless files ES modules
+  const replies = join(dir, 'replies.json'), counter = join(dir, 'served'), executable = join(dir, 'agy.cjs');
   await writeFile(replies, JSON.stringify(turns));
   await writeFile(counter, '0');
   const script = fakeAgyScript(process.execPath, replies, counter);
@@ -386,7 +333,6 @@ async function writeFakeAgy(dir: string, turns: readonly RecordedTurn[]): Promis
   return { executable, profile: `${String(Buffer.byteLength(script))}:${sha}:${FAKE_AGY_VERSION}`, counter };
 }
 
-// ── CLI ──────────────────────────────────────────────────────────────────────
 const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
 function readJson(path: string): Promise<unknown> {
@@ -403,15 +349,12 @@ function flag(args: readonly string[], name: string): string | null {
 
 interface TimelineFile { readonly wallMs: number; readonly gaps: readonly TimelineGap[]; readonly events?: readonly { kind?: string; decision?: string }[] }
 
-/** Analyses one finished replay directory: profiles in `prof/`, liveTask output in `run/`. */
 export async function analyzeReplay(dir: string, task: string, thresholdMs: number, fidelityBase?: Omit<ReplayFidelity, 'replayDecisions' | 'matches'>): Promise<TaskGapAnalysis> {
   const runDir = join(dir, 'run'), profDir = join(dir, 'prof');
   const timeline = await readJson(join(runDir, 'timeline.json')) as TimelineFile;
-  // liveTask computes wallMs, then writes model-outputs.json and timeline.json: the earlier mtime minus wallMs is `started`.
   const mtimes = await Promise.all(['model-outputs.json', 'timeline.json'].map(async name => (await stat(join(runDir, name))).mtimeMs));
   const timelineStartDateMs = Math.min(...mtimes) - timeline.wallMs;
   const files = await readdir(profDir);
-  // The task's process is the one whose profile holds liveTask.ts frames; wrappers (npx) are skipped.
   let best = null as { profile: CpuProfile; anchor: ProfileAnchor; frames: number } | null;
   for (const file of files.filter(name => name.endsWith('.cpuprofile'))) {
     const pid = /\.(\d+)\.\d+\.\d+\.cpuprofile$/.exec(file)?.[1];
@@ -507,7 +450,6 @@ interface ReplayMeta {
   readonly fidelity: Omit<ReplayFidelity, 'replayDecisions' | 'matches'>;
 }
 
-/** Re-analyses finished replay directories (profiles and timeline already on disk), e.g. after an analysis change. */
 async function runAnalyze(args: readonly string[]): Promise<void> {
   for (const dir of args.filter(arg => arg !== '--')) {
     const meta = await readJson(join(assertNotHeldOut(dir), 'replay-meta.json')) as ReplayMeta;

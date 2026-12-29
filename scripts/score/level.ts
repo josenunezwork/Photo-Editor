@@ -1,19 +1,3 @@
-/**
- * How well the app sets a photo straight. A straight photo is turned, tipped, bent or laid at an angle by arithmetic,
- * opened in the running app, mended the way a person finds first (Auto in the Crop bar, Clean Up a Page, words to Ask),
- * kept, and laid over the photo as it was. No model judges, nothing leaves this computer.
- *   npx vite-node scripts/score/level.ts -- --url http://127.0.0.1:5173/     every case, first the table, last one line of JSON
- *   … --half work | count      one half; look at the pictures of the work half only
- *   … --only <pattern>         cases whose photo and kind match
- *   … --out <folder>           each case as a picture: damaged, then the result
- *   … --pages 3                windows side by side
- * Needs a development server and the demo photos (`GIMPSHOP_FILM_PHOTOS`, see scripts/readme-film/photos.ts).
- *
- * Right, written down before the first run: a turned photo stands within 0.3 degrees and in its proportions within 2 %;
- * falling lines stand upright within 0.5 degrees; a straight line bows less than 0.15 % of the long edge; a page fills
- * the picture within 1.5 % at each corner and stands within 0.5 degrees. No empty corner, and at least 85 % of what could
- * stay is still there. A photo without anything level is right when it is left as it was.
- */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,7 +10,6 @@ import { closePhoto, fileOf, idle, openPhoto, option, reportMarks, runInApp, say
 const only = option('--only'), half = option('--half'), out = option('--out');
 const EDGE = 768, DEGREE = Math.PI / 180;
 
-/** From a place in the damaged photo to the place it shows in the straight one, before zooming in. */
 function faultWay({ turn = 0, pitch = 0, yaw = 0, bend = 0 }: Fault): Way {
   const c = Math.cos(turn * DEGREE), s = Math.sin(turn * DEGREE), lens = 0.85;
   const cp = Math.cos(pitch * DEGREE), sp = Math.sin(pitch * DEGREE), cy = Math.cos(yaw * DEGREE), sy = Math.sin(yaw * DEGREE);
@@ -34,14 +17,12 @@ function faultWay({ turn = 0, pitch = 0, yaw = 0, bend = 0 }: Fault): Way {
     const r = 1 + bend * 4 * (x0 * x0 + y0 * y0), x1 = x0 * r, y1 = y0 * r;
     const x = c * x1 + s * y1, y = c * y1 - s * x1;
     const Y = y * cp + lens * sp, Z = lens * cp - y * sp, X = x * cy + Z * sy, W = Z * cy - x * sy;
-    // Aimed back at the middle, so that the photo is tipped and not only moved.
     return [lens * (X / W - Math.tan(yaw * DEGREE)), lens * (Y / W - Math.tan(pitch * DEGREE) / cy)];
   };
 }
 
 const edgePlaces = (shape: Place): Place[] => Array.from({ length: 41 }, (_, i) => i / 40 - 0.5)
   .flatMap(t => [[t * shape[0], -shape[1] / 2], [t * shape[0], shape[1] / 2], [-shape[0] / 2, t * shape[1]], [shape[0] / 2, t * shape[1]]] as const);
-/** The largest share of a picture of `shape` that shows only what lies inside `frame`, seen through `way`. */
 function largest(way: Way, shape: Place, frame: Place): number {
   let low = 0.2, high = 2;
   for (let i = 0; i < 30; i += 1) {
@@ -51,7 +32,6 @@ function largest(way: Way, shape: Place, frame: Place): number {
   return low;
 }
 
-/** A page of this shape in space, seen by a camera: from a place on the page to its place in the photo, both in long edges. */
 function pageWay({ pitch, yaw, turn, far }: PageCase, long: number): Way {
   const size = (Math.min(1, long) || 1) * 0.95, c = Math.cos(turn * DEGREE), s = Math.sin(turn * DEGREE);
   const cp = Math.cos(pitch * DEGREE), sp = Math.sin(pitch * DEGREE), cy = Math.cos(yaw * DEGREE), sy = Math.sin(yaw * DEGREE);
@@ -61,9 +41,8 @@ function pageWay({ pitch, yaw, turn, far }: PageCase, long: number): Way {
   };
 }
 
-/** Runs in the page: makes the damaged photo at full size, and the straight one and the damaged one small. */
 async function damage(given: {
-  photo: string; print: string | null; longEdge: number | null; edge: number; /** 9 numbers a place, from output to source, in long edges. */ way: number[]; bend: number;
+  photo: string; print: string | null; longEdge: number | null; edge: number; way: number[]; bend: number;
   page: { way: number[]; shape: number } | null;
 }) {
   const load = async (base64: string) => createImageBitmap(new Blob([Uint8Array.from(atob(base64), letter => letter.charCodeAt(0))]));
@@ -88,7 +67,6 @@ async function damage(given: {
       sample(base, (m[0]! * x + m[1]! * y + m[2]!) / w * large + width / 2 - 0.5, (m[3]! * x + m[4]! * y + m[5]!) / w * large + height / 2 - 0.5, result.data, (py * width + px) * 4, 1);
     }
   } else {
-    // The sheet itself, drawn straight: lines of text, or a photo with a white rim.
     const { shape } = given.page, tall = Math.round(shape > 1 ? 1800 / shape : 1800), broad = Math.round(shape > 1 ? 1800 : 1800 * shape);
     const sheet = new OffscreenCanvas(broad, tall), pen = sheet.getContext('2d', { willReadFrequently: true })!;
     pen.fillStyle = '#f6f4ef'; pen.fillRect(0, 0, broad, tall);
@@ -114,7 +92,6 @@ async function damage(given: {
       const u = (way[0]! * x + way[1]! * y + way[2]!) / w * reach + broad / 2, v = (way[3]! * x + way[4]! * y + way[5]!) / w * reach + tall / 2;
       const light = 0.93 - 0.16 * x + 0.1 * y;
       if (u > 0 && v > 0 && u < broad && v < tall) { sample(truth, u - 0.5, v - 0.5, result.data, at, light); continue; }
-      // A soft shadow under the sheet.
       const off = Math.hypot(Math.max(0, -u, u - broad), Math.max(0, -v, v - tall)) * large / reach;
       sample(base, px, py, result.data, at, 1 - 0.38 * Math.exp(-((off / soft) ** 2)));
     }
@@ -140,7 +117,6 @@ const picture = (read: Read): Picture => ({ width: read.width, height: read.heig
 const shapeOf = ({ width, height }: { width: number; height: number }): Place => [width / Math.max(width, height), height / Math.max(width, height)];
 const steps = (page: Page) => page.evaluate(() => window.__gimpshopDriver!.openDocument!()!.undo.length);
 
-/** Each road answers null when something was kept, otherwise what the app said instead. */
 async function pressAuto(page: Page): Promise<string | null> {
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
   await page.keyboard.press('c');
@@ -156,7 +132,6 @@ async function pressAuto(page: Page): Promise<string | null> {
 }
 async function cleanPage(page: Page): Promise<string | null> {
   const before = await steps(page);
-  // What Image > Repair & Detail > Clean Up a Page calls; served as is by a development server.
   await page.evaluate(`import('/src/lib/shell/cleanPageState.ts').then(state => { state.openCleanPage(); })`);
   const dialog = page.getByRole('dialog').filter({ hasText: 'Clean Up a Page' });
   await dialog.waitFor({ timeout: 25_000 });
@@ -198,10 +173,8 @@ interface Result { readonly case: Case; readonly index: number; readonly answer:
 async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   const sheet = one.fault.page;
   const bytes = (photo: string) => readFileSync(fileOf(photo)).toString('base64');
-  // The photo's own shape is needed before it is opened: JPEG keeps it in its frame header.
   const size = jpegSize(readFileSync(fileOf(one.photo))), shape = shapeOf(size);
   const free = faultWay(one.fault), zoom = sheet ? 1 : largest(free, shape, shape), damagedWay: Way = (x, y) => free(x * zoom, y * zoom);
-  // As one perspective and one bend, the way the page draws it; the bend stands alone in its cases.
   const straightFit = fitThrough(one.fault.bend ? (x, y) => [x * zoom, y * zoom] : damagedWay, shape)!;
   let sheetWay: number[] | null = null, sheetFrame: Place = [1, 1];
   if (sheet) {
@@ -213,7 +186,6 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
     print: sheet && sheet.print !== 'text' ? sheet.print : null, longEdge: one.large ? 6000 : null, edge: EDGE,
     way: [...straightFit], bend: (one.fault.bend ?? 0) * 4 * zoom * zoom, page: sheet && sheetWay ? { way: sheetWay, shape: sheet.shape } : null,
   };
-  // A damaged photo is made once and kept beside the other temporary files: a second run only opens it.
   const kept = join(tmpdir(), 'straight-score'), file = join(kept, `${createHash('sha1').update(damage.toString() + one.photo + JSON.stringify(given)).digest('hex')}.json`);
   type Damaged = Awaited<ReturnType<typeof damage>>;
   let opened: Damaged;
@@ -243,7 +215,6 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   }
   const { fit, alike } = layOver(result, truth, starts);
   const way = wayOf(fit), stand = standOf(fit, frame, sheet ? 0 : one.own);
-  // Where the result lies in the photo that was open: through the straight photo and back.
   const back = wayOf([...invert(damagedFit), 0]), flat = damagedFit[8]!;
   const inOpened: Way = (x, y) => { const [u, v] = back(...way(x, y)); if (!flat) return [u, v]; let r = 1; for (let i = 0; i < 20; i += 1) r = 1 / (1 + flat * (u * u + v * v) * r * r); return [u * r, v * r]; };
   const empty = edgePlaces(frame).some(([x, y]) => { const [u, v] = inOpened(x, y); return Math.abs(u) > shape[0] / 2 + 0.003 || Math.abs(v) > shape[1] / 2 + 0.003; });
@@ -252,7 +223,6 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   let left = 1, corner = 0;
   if (sheet) corner = Math.max(...corners.map(([x, y]) => { const [u, v] = way(x, y); return Math.max(Math.abs(Math.abs(u) - sheetFrame[0] / 2), Math.abs(Math.abs(v) - sheetFrame[1] / 2)); }));
   else {
-    // The most that could stay: the straight picture in the shape of the photo, as large as the damaged one can fill.
     const ideal = largest((x, y) => { const [u, v] = back(x, y); return [u, v]; }, shape, shape);
     left = span(corners.map(([x, y]) => way(x, y))) / (ideal * ideal * shape[0] * shape[1]);
   }
@@ -287,7 +257,6 @@ async function writePair(page: Page, index: number, damaged: Read, now: Read | n
   writeFileSync(join(out!, `${String(index).padStart(3, '0')}.jpg`), Buffer.from(jpeg, 'base64'));
 }
 
-/** Why a person would not leave it at that, or null. */
 function complaint({ case: one, alike, stand, kept, empty, corner }: Result): string | null {
   if (!stand) return null;
   if (alike < 0.5) return 'cannot be laid over the photo';

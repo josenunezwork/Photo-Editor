@@ -45,7 +45,6 @@ export class RemovalMaskReceipts {
       const record = (limit?: Uint8Array) => {
         const mask = patch.mask?.slice() ?? new Uint8Array(roi.width * roi.height).fill(255);
         if (limit) {
-          // Native replay restores original bytes where the write limit is zero.
           for (let i = 0; i < mask.length; i++) if (!limit[i]) mask[i] = 0;
         }
         this.publication.push({ step: index, roi, mask });
@@ -77,7 +76,6 @@ export class RemovalMaskReceipts {
       const groundingFile = `${name}-grounding.png`;
       const workerWriteFile = `${name}-worker-write.png`;
       await writePngRgba(join(directory, groundingFile), alpha8ToRgba(width, height, grounding));
-      // Successful worker routes assign RGB over nonzero support even if some assigned bytes match.
       const writes = result?.kind === 'pixels' ? grounding.map(value => value ? 255 : 0) : new Uint8Array(grounding.length);
       await writePngRgba(join(directory, workerWriteFile), alpha8ToRgba(width, height, writes));
       const cropFile = roi ? null : `${name}-input.png`;

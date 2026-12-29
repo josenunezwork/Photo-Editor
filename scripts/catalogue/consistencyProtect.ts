@@ -1,70 +1,36 @@
-// Which pixels whitening the backdrop must leave alone. Everything is product unless it is shown to be backdrop: a pale
-// label, a glass box or a gray part looks like backdrop by color, but the backdrop cannot reach it over smooth steps.
 import { srgbToLinearChannel } from '@/lib/color/color';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { chamferDistance, type JudgedBackdrop } from './backdropPatches';
 import type { PlainSweepAnalysis } from './consistency';
 
-/** Cells the judged backdrop may still grow towards the product's outline: the blur of the outline itself. */
 const OUTLINE_CELLS = 4;
-/** Width of the blend at the product's edge, in cells. */
 const EDGE_BLEND = 2;
-/** Where the product stands out by this many sRGB steps, a pixel under half of that is still backdrop, for this many cells. */
 const CLEAR_EDGE = 60, CLEAR_EDGE_CELLS = 3;
-/**
- * On a backdrop this white, whitening by up to `QUIET_MOVE` steps this near the product gains nothing a person sees, and
- * those pixels may be a white product that the backdrop's color cannot tell apart.
- */
 const WHITE_BACKDROP = 253, QUIET_MOVE = 3, QUIET_CELLS = 24;
-/**
- * Between the judged backdrop and the product's outline lies a band of up to three cells that still shows backdrop. Given
- * the source's tone it stays as a gray rim on the white, so the product's own tone fades in past it, from the first of
- * these cells to the second. On a backdrop of `WHITE_RIM` or lighter such a rim cannot be seen.
- */
 const RIM_CELLS = [3, 7] as const, WHITE_RIM = 250, NEAR_CELLS = 5;
-/** The same for --keep-tone, which promises exact pixels past a band of a few: at 3 and 7 it moved solid product, at 1 and 3 gray rims came back. */
 const KEEP_RIM_CELLS = [2, 5] as const;
-/** A lightened area no brighter than the backdrop is a gap when it is this little darker and this evenly tinted, in sRGB steps. */
 const GAP_BRIGHT = 1, GAP_SHADE = 9, GAP_TINT = 6;
-/** A darker area smaller than this share of the photo that runs in from the outline or the photo's border is a shadow or a gap. */
 const FOOT_SHARE = 0.01;
-/** Holes smaller than this share of the photo together, and larger than its other damage, are shaded gaps, as beside an arm, and not lettering. */
 const HOLE_SHARE = 0.002, HOLE_TINT = 0.06;
-/** One hole with most of the damage is a gap up to this larger share, as between two legs; lettering is many areas. */
 const LONE_HOLE_SHARE = 0.01;
-/** A repair that ends in more new steps than this, in pixels a cell, would show as a patch and is not made. */
 const SEAM_PIXELS = 12;
-/** Steps of change a pixel may show before it counts as moved, and moved cells that are still noise. */
 const MOVED_MIN = 4, MOVED_CELLS = 16;
-/** Doubt counts only pixels lightened by more than this: side by side with the source, up to this no fault was seen. */
 const DOUBT_MIN = 10;
-/**
- * An opening shows the backdrop's own color through the product. White lettering and highlights are brighter, tinted or
- * uneven; these limits, in sRGB steps, part the two on 122 real photos with separate outlines.
- */
 const OPENING_OFF = 2.5, OPENING_TINT = 2.5, OPENING_SPREAD = 2.2, OPENING_STEP = 5, OPENING_CELLS = 25;
-/** An enclosed opening may also lie in even shade: this much darker in every channel alike. */
 const OPENING_SHADE = 12;
-/** A cast shadow darkens every channel alike and has no outline steeper than this, in sRGB steps a cell. */
 const SHADOW_LIGHT_MIN = 0.3, SHADOW_LIGHT_MAX = 1.02, SHADOW_TINT = 0.09, SHADOW_STEP = 8;
-/** A shadow leans on something larger than itself; a gray product that merely has soft edges does not. */
 const SHADOW_CONTACT = 0.15;
 
 export interface ProductGuard {
-  /** Share of the source's own pixel, 0–255; 255 is product that may not move at all. */
   readonly keep: Uint8Array;
   readonly k: number;
-  /** The same share without the band beside the outline and without shadows: product that may be repaired unseen. */
   readonly inner: Uint8Array;
-  /** Product close enough to backdrop, shadow or the photo's border for one of them to run into it. */
   readonly nearEdge: Uint8Array;
-  /** Pixels near the product on a white backdrop, where a change too small to see is not made. */
   readonly quiet: Uint8Array | null;
 }
 
 const toLinear = Float64Array.from({ length: 256 }, (_, v) => srgbToLinearChannel(v / 255));
 
-/** Joins the cells `mask` marks into areas; `visit` gets the cells and how many of them there are. */
 function areas(mask: Uint8Array, w: number, h: number, visit: (cells: Int32Array, count: number) => void): void {
   const m = w * h, seen = new Uint8Array(m), queue = new Int32Array(m);
   for (let s = 0; s < m; s++) {
@@ -82,7 +48,6 @@ function areas(mask: Uint8Array, w: number, h: number, visit: (cells: Int32Array
   }
 }
 
-/** Distance in cells to the nearest cell with `value`. */
 function distanceTo(state: Uint8Array, value: number, w: number, h: number): Float32Array {
   const out = new Float32Array(w * h).fill(1e6);
   const step = (j: number, from: number, cost: number): void => { if (out[from]! + cost < out[j]!) out[j] = out[from]! + cost; };
@@ -98,7 +63,6 @@ function distanceTo(state: Uint8Array, value: number, w: number, h: number): Flo
   return out;
 }
 
-/** How far the most different cell within the outline's reach stands off the field, in sRGB steps. */
 function contrastNear({ w, h, soft, field }: JudgedBackdrop): Uint8Array {
   const own = new Uint8Array(w * h), rows = new Uint8Array(w * h), out = new Uint8Array(w * h);
   for (let j = 0; j < own.length; j++) for (let c = 0; c < 3; c++) own[j] = Math.max(own[j]!, Math.min(255, Math.abs(soft[j * 3 + c]! - field[j * 3 + c]!)));
@@ -109,7 +73,6 @@ function contrastNear({ w, h, soft, field }: JudgedBackdrop): Uint8Array {
 
 const PRODUCT = 0, FREE = 1, SHADOW = 2;
 
-/** Sorts the judged cells into product, backdrop, and shadow too firm for the backdrop's smooth growth. */
 function sortCells({ w, h, clearance, soft, field, grade, backdrop, pocket }: JudgedBackdrop): Uint8Array {
   const m = w * h, state = new Uint8Array(m), like = new Uint8Array(m);
   for (let j = 0; j < m; j++) {
@@ -128,7 +91,6 @@ function sortCells({ w, h, clearance, soft, field, grade, backdrop, pocket }: Ju
       const j = cells[s]!, x = j % w;
       touches = (x > 0 && backdrop[j - 1] === 1) || (x < w - 1 && backdrop[j + 1] === 1) || (j >= w && backdrop[j - w] === 1) || (j < m - w && backdrop[j + w] === 1);
     }
-    // The backdrop does not enter a gap this narrow, as between two legs; a wider area it stopped at is a pale product.
     if (touches && widest > clearance + 1) return;
     for (let c = 0; c < 3; c++) {
       let sum = 0, square = 0;
@@ -187,8 +149,6 @@ export function guardProduct({ width, height, rgba }: DecodedSource, sweep: Plai
       quiet = new Uint8Array(n);
       for (let i = 0; i < n; i++) if (toProduct[cellOf(i)]! <= QUIET_CELLS) quiet[i] = 1;
     }
-    // A firm shadow turns from cleaned backdrop at its foot to the photo's own tone at the product: no seam, and a gray
-    // part taken for shadow keeps most of its tone.
     share = new Uint8Array(w * h).fill(255);
     for (let j = 0; j < w * h; j++) if (state[j] === SHADOW) share[j] = Math.round(255 * toFree[j]! / (toFree[j]! + toProduct[j]!));
   }
@@ -234,7 +194,6 @@ export function guardProduct({ width, height, rgba }: DecodedSource, sweep: Plai
     if (!keep[i]) continue;
     const j = cellOf(i), x = i % width, y = (i - x) / width;
     if (distance[i]! <= nearAt || (toShadow && toShadow[j]! <= NEAR_CELLS) || Math.min(x, y, width - 1 - x, height - 1 - y) < NEAR_CELLS * k) nearEdge[i] = 1;
-    // Brighter than the backdrop beside a product with no strong outline: a white product, not the backdrop's last pixels.
     const bright = judged && contrast![j]! < CLEAR_EDGE && [0, 1, 2].every(c => rgba[i * 4 + c]! > judged.field[j * 3 + c]! + OPENING_OFF);
     if (state?.[j] !== SHADOW) inner[i] = bright ? keep[i]! : Math.min(keep[i]!, late[distance[i]!]!);
     if (whole !== keep) whole[i] = bright ? keep[i]! : Math.min(keep[i]!, keepLate[distance[i]!]!);
@@ -242,7 +201,6 @@ export function guardProduct({ width, height, rgba }: DecodedSource, sweep: Plai
   return { keep: whole, inner, k, quiet, nearEdge };
 }
 
-/** Whether a lightened area is backdrop (a gap, or a shadow that runs in from the outline), product, or a hole: enclosed, darker, and in the backdrop's tint. */
 function sortArea(rgba: Uint8Array, pixels: Int32Array, lighter: Uint8Array, nearEdge: boolean, width: number, height: number, { w, h, k, field }: JudgedBackdrop): 'backdrop' | 'product' | 'hole' {
   const off = [0, 0, 0], light = [0, 0, 0];
   let count = 0;
@@ -275,10 +233,8 @@ export function restoreDamaged(rgba: Uint8Array, tone: readonly Uint8Array[], co
     if (most > MOVED_MIN && inner[i] === 255) { lighter[i] = most > DOUBT_MIN ? 3 : 2; any++; }
   }
   if (any <= MOVED_CELLS * k * k) return 0;
-  // One clear area makes the photo a damaged one; then its smaller areas, such as single letters, are restored as well.
   let found: { pixels: Int32Array; damaged: number; doubt: number; hole: boolean }[] = [];
   const owned = (i: number, c: number): number => corrected[i * 4 + c]! + (tone[c]![rgba[i * 4 + c]!]! - corrected[i * 4 + c]!) * inner[i]! / 255;
-  /** Pixels where repairing this area would end in a step that the source does not have, as beside a part judged backdrop. */
   const seam = (cells: Int32Array, count: number): number => {
     let steps = 0;
     for (let s = 0; s < count; s++) {
@@ -312,7 +268,6 @@ function blendOwn(rgba: Uint8Array, tone: readonly Uint8Array[], corrected: Uint
   for (let c = 0, p = i * 4; c < 3; c++, p++) corrected[p] = Math.round(corrected[p]! + (tone[c]![rgba[p]!]! - corrected[p]!) * share);
 }
 
-/** Gives the whole product its own tone. */
 export function keepProduct(rgba: Uint8Array, tone: readonly Uint8Array[], corrected: Uint8Array, alpha: Uint8Array, { keep, quiet }: ProductGuard): void {
   for (let i = 0; i < keep.length; i++) {
     if (!alpha[i]) continue;
@@ -322,7 +277,6 @@ export function keepProduct(rgba: Uint8Array, tone: readonly Uint8Array[], corre
   }
 }
 
-/** Pixels inside the product's outline, past the edge blend, that `corrected` holds in another tone: openings, firm shadows, or product taken for them. */
 export function changedInside(rgba: Uint8Array, tone: readonly Uint8Array[], corrected: Uint8Array, outline: Uint8Array, width: number, height: number, k: number): number {
   const outside = new Uint8Array(outline.length), blend = 3 * (EDGE_BLEND * k + 1);
   for (let i = 0; i < outside.length; i++) if (outline[i]! < 128) outside[i] = 1;

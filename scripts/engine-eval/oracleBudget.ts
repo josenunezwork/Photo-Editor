@@ -1,4 +1,3 @@
-/** Paired, offline stage substitutions on the registered planted removal banks. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -93,14 +92,6 @@ function countOutside(before: Raster, after: Raster, roi: PixelRect, permission:
   return count;
 }
 
-/**
- * How the ranker-configured production route (previews shared, ranking deferred) delivered a case, against the
- * rehearsal's physical leader:
- * - `rerun-differs`: the arm's draft pool is not the main arm's (a cache miss or a nondeterministic reply); no other label.
- * - `ranker`: a signal tie that production sends to the model ranker (the result carries `finalists`); none is called.
- * - `signal-challenger`: the $0 signal rule chose a draft other than main's winner.
- * - `leader-kept`: the signal kept the leader, or there was no contest.
- */
 export type FinalistPath = DraftChoiceProductionPath;
 
 export function classifyFinalistPath(input: {
@@ -111,11 +102,6 @@ export function classifyFinalistPath(input: {
   return input.winnerId !== input.mainWinnerId ? 'signal-challenger' : 'leader-kept';
 }
 
-/**
- * True when both arms rendered the same drafts. A grain finish applies to whichever draft was chosen, so each arm's
- * winner may differ from the other arm's draft of that id: those ids are compared by presence only, every other draft
- * by digest. Two winners of the same id must also share a digest.
- */
 export function finalistPoolMatches(
   main: readonly { readonly id: string; readonly digest: string }[], mainWinnerId: string,
   arm: readonly { readonly id: string; readonly digest: string }[], armWinnerId: string,
@@ -205,7 +191,6 @@ function createWorker(image: string, context: string, driver: string, memory: st
       cacheHits = 0;
       cacheMisses = 0;
     },
-    /** Reply-cache use since the last `configure`. */
     cacheUse: () => ({ hits: cacheHits, misses: cacheMisses }),
     assertHealthy() { if (failure) throw failure; backend.assertHealthy(); },
     trace: () => trace,
@@ -214,7 +199,6 @@ function createWorker(image: string, context: string, driver: string, memory: st
   };
 }
 
-/** Drafts compete.ts adds after its physical ranking; they never enter the ranked pool. */
 const STRUCTURAL_DRAFT = /:(?:continue-seam|extrude-rail|smooth-surface)$/;
 
 export function physicalFeatures(
@@ -238,8 +222,6 @@ export function physicalFeatures(
 async function runCase(item: Case, directory: string, sampler: string, backend: ReturnType<typeof createWorker>,
   crops: string, plain?: ReturnType<typeof startOfflineRunner>, dump?: string, finalistPath = false) {
   const path = await developmentPath(join(directory, item.id));
-  // A variant moved the mark and a fresh case is on a new photo, so no saved SAM response matches its pixels: it grounds
-  // on the simulated SAM mask, which keeps strokes thinner than its erosion instead of eroding them to nothing.
   const simulated = Boolean(item.variantOf || item.fresh);
   const mode = simulated ? { kind: 'simulation', mask: simulatedSamMask } as const : rehearsalMaskMode(item, sampler);
   if (mode.kind === 'fixture') await developmentPath(join(sampler, `${item.id}.json.gz`));
@@ -252,17 +234,14 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
   const parameters = await readJson<ParametersTruth>(join(path, 'oracle-parameters.json'));
   const roi = roiAround(item.seedBox, native);
   const panels = new Map<string, Uint8Array>();
-  // Main-arm drafts kept for the draft-choice dump: the pool the route oracle chooses from.
   const dumped: { frames: number; before?: DraftChoiceDumpCase['before']; matte?: DraftChoiceDumpCase['matte'];
     candidates: DraftChoiceDumpCandidate[]; physical?: DraftChoiceDumpCase['physical'] } = { frames: 0, candidates: [] };
-  // The main arm's first matte: the one the case's own route removes with.
   let firstMatte = null as DraftChoiceDumpCase['matte'] | null;
   const marked: Candidate = {
     ...scoreTruth(clean, native, native, ink, shadow, roi), id: 'no-draft', hardChecks: false,
     digest: rehearsalRasterDigest(native), outsidePreviewScope: 0, outsideNativeScope: 0,
   };
 
-  /** Scores one rendered draft at native size, the same way for every arm (a grain finish or native replay included). */
   function scoreDraft(candidate: RenderedLayerCandidate, matte: ResolvedMatte, scope: MatteWriteScope | undefined, id: string) {
     const nativeReplay = working === native ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
     const output = nativeReplay?.result ?? candidate.raster;
@@ -296,7 +275,6 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
           const keep = Boolean(dump) && mask === 'main' && !withParameters && !before;
           if (mask === 'main' && !withParameters && !before && !firstMatte) firstMatte = matte;
           if (keep && !dumped.frames++) Object.assign(dumped, { before: working, matte });
-          // The physical ranking's per-draft features, recomputed on the same inputs (rehearsal ranks no finalists).
           const physical = keep && dumped.frames === 1 && result.kind === 'removal'
             ? physicalFeatures(working, matte, result) : null;
           if (physical) dumped.physical = physical.context;
@@ -346,10 +324,6 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
     };
   }
 
-  /**
-   * The ranker-configured production route on the main mask with no parameters: previews shared, ranking deferred. No
-   * dump, no identity replay, no before-refine pass. The worker reply cache turns its sandbox requests into hits.
-   */
   async function finalistArm(main: Arm): Promise<FinalistRecord> {
     backend.configure(null, false);
     const scores: Candidate[] = [];
@@ -375,8 +349,6 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
     const finalists = pending as { leader: string; challenger: string } | null;
     const route = classifyFinalistPath({ poolMatchesMain, finalists: finalists !== null, winnerId: winner.id, mainWinnerId: main.winner.id });
     const dumpedDraft = mainPool.find(candidate => candidate.id === winner.id);
-    // A ranker case brackets the outcome by both finalists, each scored from this arm's own output. The leader is the
-    // returned winner (finished); the challenger is unfinished, as no ranker ran to choose it.
     const lossOf = (id: string) => scores.find(candidate => candidate.id === id)?.loss;
     const bracket = route === 'ranker' && finalists ? {
       leader: finalists.leader, challenger: finalists.challenger,
@@ -417,8 +389,6 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
       if (cropPath !== join(crops, `${item.id}.png`)) throw new Error('Do not redirect crop output.');
       await writePngRgba(cropPath, { width: roi.width, height: 5 * roi.height + 4 * 4, data: sheet });
     }
-    // A matte grounded on the simulated SAM mask that still misses most of the ink is not reliable, whatever the
-    // resolver said: its drafts cannot remove the mark.
     const simulatedSam = simulated && item.grounding === 'find' && item.erodedSam;
     const inkShare = simulatedSam && firstMatte ? matteInkShare(firstMatte, rehearsalInkLabels(ink, working), working.width) : null;
     const matte = dumped.matte && inkShare !== null && inkShare < MIN_SIMULATED_INK_SHARE
@@ -432,7 +402,6 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
         id: item.id, group: item.group, sourceSha256: item.sha256, frames: dumped.frames,
         mainChoice: main.winner.id === 'no-draft' ? null : main.winner.id,
         noDraft: { ink: markedInk, shadow: markedShadow, loss, outsideChanged },
-        // A case that delivered no competition still gets a record, with no drafts to choose from.
         before: dumped.before ?? working,
         matte: matte ?? { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false },
         candidates: dumped.candidates,
@@ -461,13 +430,9 @@ async function main() {
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     'docker-image': { type: 'string', default: 'gimpshop/general-image-worker:experimental-toolkit-v4-lama' },
     prepared: { type: 'boolean' }, resume: { type: 'boolean' }, case: { type: 'string', multiple: true },
-    // Private directory outside the repository; every main-arm draft is saved there for draftChoiceEval.ts.
     'dump-candidates': { type: 'string' },
-    // Seeded plant variants of every registered case: N more marks per case, ids `<case>-v<k>-s<seed>`.
     variants: { type: 'string' }, seed: { type: 'string', default: '1' },
-    // N development photos no registered case uses, M marks each, ids `fresh-<sha8>-m<k>-s<seed>`; runs only those.
     'fresh-photos': { type: 'string' }, 'fresh-marks': { type: 'string', default: '4' },
-    // One more main-mask competition on the ranker-configured production route (previews shared, ranking deferred).
     'finalist-path': { type: 'boolean' },
   } });
   const finalistPath = values['finalist-path'] === true;
@@ -490,7 +455,6 @@ async function main() {
   };
   const dump = values['dump-candidates'] ? await privateDumpDirectory(values['dump-candidates'], repository) : undefined;
   if (dump && DRAFT_CHOICE_DUMP_MEMORY !== ASK_TIER_DOCKER_MEMORY) throw new Error('The dump memory must equal the Ask worker memory.');
-  // The published study ran at 1024m. A dump feeds selector work, so it renders at the memory a person gets.
   const memory = dump ? DRAFT_CHOICE_DUMP_MEMORY : '1024m';
   const banksPath = await writable('banks');
   const variantCount = values.variants === undefined ? 0 : Number(values.variants);
@@ -589,7 +553,6 @@ async function main() {
     finalistPath?: true; cases: Row[] };
   const named = (item: Case) => !values.case || values.case.includes(item.id)
     || (item.variantOf !== undefined && values.case.includes(item.variantOf));
-  // A fresh run confirms on the fresh cases only: the registered cases are already in the earlier banks.
   const selected = groups.filter(group => !freshPath || group.fresh)
     .flatMap(group => group.cases.filter(named).map(item => ({ ...group, item })));
   const known = new Set(groups.flatMap(group => group.cases.map(item => item.id)));
@@ -633,7 +596,6 @@ async function main() {
   const seen = new Set(results.map(row => row.id));
   for (const { item, path, sampler } of selected.filter(entry => !seen.has(entry.item.id))) {
     const caseStarted = performance.now();
-    // One sandbox per case: a memory kill ends that case only, and no case inherits another's worker memory.
     const backend = createWorker(image.trim(), values['docker-context'], driver, memory);
     const plain = values.case ? startOfflineRunner(image.trim(), values['docker-context'], memory) : undefined;
     const row: Row = await isolateSandboxKill(item, memory,
@@ -655,7 +617,6 @@ async function exists(path: string) {
   return access(await developmentPath(path, true)).then(() => true, () => false);
 }
 
-/** A case whose sandbox was killed (exit 137 is the memory limit): recorded with its reason, and the run goes on. */
 export interface SkippedCase {
   readonly id: string; readonly group: string; readonly sha256: string; readonly variantOf?: string;
   readonly skipped: { readonly kind: 'sandbox-killed'; readonly reason: string };
@@ -663,10 +624,6 @@ export interface SkippedCase {
 
 const KILLED = /Offline sandbox exited with (137|SIGKILL)\b/;
 
-/**
- * Runs one case and then closes its sandboxes. When the case failed and a sandbox exited with a kill, the case becomes
- * a skipped row; any other failure (a code error, a changed replay, a refused request) still stops the run.
- */
 export async function isolateSandboxKill<T>(item: Pick<Case, 'id' | 'group' | 'sha256' | 'variantOf'>, memory: string,
   run: () => Promise<T>, close: () => Promise<unknown>[]): Promise<T | SkippedCase> {
   let failure = null as { error: unknown } | null;

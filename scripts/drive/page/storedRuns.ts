@@ -15,7 +15,6 @@ import type { LibraryProject } from '@/lib/library/types';
 
 export const STORED_RUN_KINDS = ['steps', 'batch', 'look', 'rollout', 'series', 'ask'] as const;
 export type StoredRunKind = (typeof STORED_RUN_KINDS)[number];
-/** `running` is left with its lease held, as a tab that closed leaves it: the next load recovers it as interrupted. */
 export const STORED_RUN_ENDINGS = ['canceled', 'canceled-waiting', 'canceled-uncertain', 'failed', 'interrupted', 'running'] as const;
 export type StoredRunEnding = (typeof STORED_RUN_ENDINGS)[number];
 
@@ -26,15 +25,12 @@ export interface StoredRunRequest {
 
 export interface StoredRunPorts {
   readonly database: AutomationJobsDatabase;
-  /** The seeded project; not read for `steps`, `look` and `ask`. */
   readonly project: LibraryProject | null;
-  /** A project of its own, whose photos a look is proved on, and that look's run; called for `look` only. */
   readonly lookRun: () => Promise<{ readonly project: LibraryProject; readonly submission: AutomationJobSubmission }>;
 }
 
 export interface StoredRunResult {
   readonly jobId: string;
-  /** The project the run belongs to: the seeded one, or a look run's own. */
   readonly projectId: string | null;
 }
 
@@ -99,13 +95,11 @@ function settled(result: { readonly status: string }, what: string): void {
   if (result.status !== 'updated') throw new Error(`seedStoredRun: ${what} was refused (${result.status}).`);
 }
 
-/** Two photos in, where the kind lets a seed say so: one done (or skipped), one skipped, the rest waiting. */
 async function partway(db: AutomationJobsDatabase, jobId: string, fence: AutomationJobFence, plan: AutomationJobPlan): Promise<void> {
   if (plan.kind === 'generic-v1') {
     settled(await db.updateStep(jobId, fence, plan.steps[0]!.id, { status: 'running' }), 'starting the step');
     return;
   }
-  // A look's plan has no such step.
   if (plan.steps[0]?.id === 'preflight') {
     settled(await db.updateStep(jobId, fence, 'preflight', { status: 'running' }), 'the first step');
     settled(await db.updateStep(jobId, fence, 'preflight', { status: 'succeeded' }), 'the first step');
@@ -120,7 +114,6 @@ async function partway(db: AutomationJobsDatabase, jobId: string, fence: Automat
     settled(await db.skipItem(jobId, fence, 1, 'Project source was unavailable.'), 'photo 2');
     return;
   }
-  // A look or rollout photo counts as done only with a stored result, which a seed does not make: only the skip.
   settled(await db.beginItem(jobId, fence, 0), 'photo 1');
   settled(await db.skipItem(jobId, fence, 0, 'Project source was unavailable.'), 'photo 1');
 }
@@ -151,7 +144,6 @@ async function askRun(db: AutomationJobsDatabase): Promise<string> {
   return created.run.job.id;
 }
 
-/** The seed against any store; `seedStoredRun` binds the page's. Exported for the test. */
 export async function seedStoredRunWith(ports: StoredRunPorts, { kind, ending }: StoredRunRequest): Promise<StoredRunResult> {
   const db = ports.database;
   if (kind === 'ask') {
@@ -194,7 +186,6 @@ export async function seedStoredRunWith(ports: StoredRunPorts, { kind, ending }:
   return result;
 }
 
-/** Seeds the run in this page's own store. `projectId` is the project the take seeded, or null. */
 export async function seedStoredRun(request: StoredRunRequest, projectId: string | null): Promise<StoredRunResult> {
   const [{ automationJobsDatabase }, { useLibraryStore }] = await Promise.all([
     import('@/lib/automation/project/jobs/database'),

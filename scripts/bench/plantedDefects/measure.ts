@@ -1,11 +1,3 @@
-// Hand-run, in no gate:
-//   npx vite-node scripts/bench/plantedDefects/measure.ts --label <name> [--no-sheets]
-//   npx vite-node scripts/bench/plantedDefects/measure.ts --score <e10-key.json> --picks "1,2;3,4;5"
-//   npx vite-node scripts/bench/plantedDefects/measure.ts --frame-confirm [--label <name>]
-// Measures E2 (which of 10 planted defect kinds, 50 trials each, are caught by `finishLocalMethodReview`)
-// on synthetic scenes made in code only (`scripts/laneCheck/photoScenes.mjs`). Never opens a photo folder.
-// Writes numbers and uncaught planted parameters (no pixels) to `.tmp/bench/plantedDefects/<label>.json`,
-// and optionally writes three E10 contact sheets (150 tiles at 104 px, 6 uncaught planted each) into `.tmp/bench/plantedDefects/`.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -35,7 +27,6 @@ export { DEFECT_KINDS, mulberry32, solveLabDeltaForDe } from './helpers';
 
 export const PLANTED_DEFECTS_SEED = 0xe2defec7;
 
-// 3x5 bitmap font for crisp tile numbers on E10 contact sheets (no external font or canvas dependency).
 const DIGITS_3X5: Readonly<Record<string, readonly string[]>> = {
   '0': ['111', '101', '101', '101', '111'],
   '1': ['010', '110', '010', '010', '111'],
@@ -186,7 +177,6 @@ export function writeE10ContactSheets(
   return key;
 }
 
-/** Deterministic trial planner for all 10 E2 defect kinds; preserves exact PRNG draws across kinds. */
 export function planPlantedDefectsTrials(options: {
   readonly passingKeys: readonly string[];
   readonly paleKeys: readonly string[];
@@ -374,11 +364,6 @@ export function formatFrameConfirmLine(result: FrameConfirmResult): string {
     + `noLimit ${result.noLimit}`;
 }
 
-/**
- * Confirmation check for framing tolerances: plants 50 `offset-past-limit` (25 x, 25 y) and
- * 50 `scale-past-limit` (25 larger, 25 smaller) using each look's own tolerances and the same
- * seeded generator and `finishLocalMethodReview` caught rule as E2 kind 9.
- */
 export async function runFrameConfirmExperiment(options: {
   readonly passing?: readonly PassingBaseCase[];
   readonly trialsPerPlant?: number;

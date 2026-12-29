@@ -1,7 +1,5 @@
 // @ts-check
-// The release decision of .github/workflows/deploy-static.yml, kept out of the workflow so it can be tested.
 
-/** Events whose CI run is the full proof of the commit itself. A pull-request run tests a synthetic merge commit. */
 const PROOF_EVENTS = ['schedule', 'workflow_dispatch'];
 
 /**

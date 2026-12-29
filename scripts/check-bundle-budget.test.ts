@@ -150,17 +150,12 @@ describe('evaluateAgentCompanionArtifactAbsence', () => {
     const errors = evaluateAgentCompanionArtifactAbsence({
       'assets/AgentRun-seeded-violation.js': AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS.join('\n'),
     });
-    // Counted from the registry rather than pinned to a number: a new forbidden
-    // literal that nothing reported would otherwise slip past this test.
     expect(errors).toHaveLength(AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS.length);
     for (const literal of AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS)
       expect(errors.join('\n')).toContain(literal);
   });
 
   it('fences the model literal inside every reserved AX family root (AX3)', () => {
-    // A chunk at agent-brief-lazy/agent-brief-*.js matches no /AgentRun/i
-    // pattern, so before AX3 the reserved family roots sat outside the
-    // model-literal fence entirely.
     const modelLiteral = AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS
       .find((literal) => literal.startsWith('gemini'));
     if (modelLiteral === undefined) throw new Error('model literal missing from the registry');
@@ -172,8 +167,6 @@ describe('evaluateAgentCompanionArtifactAbsence', () => {
       expect(errors).toHaveLength(1);
       expect(errors[0]).toContain(modelLiteral);
     }
-    // Outside the fenced paths the literal remains project-planning data, not
-    // a companion route — the reviewed carve-out is unchanged.
     expect(evaluateAgentCompanionArtifactAbsence({
       'assets/projectPlanning-abc.js': `const model = "${modelLiteral}";`,
     })).toEqual([]);
@@ -213,8 +206,6 @@ describe('findUnmeasuredJavaScriptOutputs', () => {
       writeFileSync(resolve(dist, 'segmentation-lazy', 'local-segmentation.js'), 'export {};');
       writeFileSync(resolve(dist, 'sw.js'), 'self.addEventListener("fetch", () => {});');
       expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual([]);
-      // The reserved Agent Experience family roots (AX3) are measured roots
-      // from the day they were reserved, not from the day a lane first emits.
       for (const root of AGENT_ON_DEMAND_JS_ROOTS) {
         mkdirSync(resolve(dist, root), { recursive: true });
         writeFileSync(resolve(dist, root, 'x.js'), 'export {};');
@@ -244,13 +235,6 @@ const budget: BundleBudget = {
   forbiddenBootChunkNamePrefixes: ['icons-lazy', 'radix-lazy'],
 };
 
-/**
- * A minimal in-budget report the failure cases below perturb one axis at a
- * time. `bootChunkSources` auto-fills for whatever `bootChunks` ends up as
- * (entry chunk mirrors `entrySources`; other chunks get an inert vendor
- * source) so pre-existing cases stay single-axis; pass it explicitly to
- * exercise the boot-set shape guard.
- */
 function cleanReport(overrides: Partial<BundleReport> = {}): BundleReport {
   const base = {
     entryChunk: 'index-abc.js',
@@ -289,8 +273,6 @@ describe('evaluateBundleBudget', () => {
         'lazy-ghi.js': 100 * KB,
       },
     });
-    // 420 entry == entry budget; 620 boot == boot budget; 720 precached ==
-    // precached budget. Every boundary is inclusive.
     expect(evaluateBundleBudget(report, budget)).toEqual([]);
   });
 
@@ -325,12 +307,10 @@ describe('evaluateBundleBudget', () => {
       chunkGzipBytes: {
         'index-abc.js': 300 * KB,
         'vendor-def.js': 200 * KB,
-        // Heavier than the whole boot budget, but loaded on demand.
         'lazyEditorSurfaces-xyz.js': 700 * KB,
       },
       bootChunks: ['index-abc.js', 'vendor-def.js'],
     });
-    // Loosen only the precached budget so this test isolates the boot metric.
     const errors = evaluateBundleBudget(report, { ...budget, precachedGzipBytes: 1300 * KB });
     expect(errors).toEqual([]);
   });
@@ -460,9 +440,6 @@ describe('evaluateBundleBudget', () => {
   });
 
   it('counts non-resident assets/ dependencies in hosted first-use closures while still excluding boot and startup-resident chunks', () => {
-    // Reviewer's construction: five-chunk chain totalling 1,857.02 kB where
-    // three chunks live in a first-use root (1,114.23 kB) and two live in
-    // assets/ (742.79 kB) outside boot and startup-resident closures.
     const baseReport = cleanReport({
       chunkGzipBytes: {
         'index-abc.js': 280 * KB,
@@ -538,7 +515,6 @@ describe('evaluateBundleBudget', () => {
       expect.stringContaining('unprecached static closure is 1857.02 kB'),
     ]);
 
-    // Verify readBundleReport wires hosted (no precache manifest) vs standalone automatically.
     const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-hosted-closure-'));
     try {
       const codec = 'image-codecs-lazy/image-codecs-B82yU20D.js';
@@ -559,7 +535,6 @@ describe('evaluateBundleBudget', () => {
         `import "../assets/index-abc.js"; import "../assets/AutomationRoot-aaa.js"; import "../assets/non-resident-dep.js"; import "../${codec}";`,
       );
 
-      // Hosted dist: no manifest.webmanifest / precache-manifest.json -> includes non-resident-dep.js.
       const hostedDiskReport = readBundleReport(dist);
       const hostedDialog = hostedDiskReport.firstUseChunks?.find((c) => c.path === 'export-dialog-lazy/dialog-1.js');
       expect(hostedDialog?.closureChunkPaths).toEqual([
@@ -568,7 +543,6 @@ describe('evaluateBundleBudget', () => {
         codec,
       ]);
 
-      // Standalone dist: manifest.webmanifest + precache-manifest.json -> excludes precached assets/.
       writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
@@ -687,13 +661,9 @@ describe('evaluateBundleBudget', () => {
   });
 
   it('does not flag the 16-bit TIFF module with the tiff. prefix', () => {
-    // Lane B's lazy tiff16.ts gets its own prefix entry when it lands; the
-    // 8-bit writer's prefix must not misfire on it.
     const report = cleanReport({
       bootChunkSources: {
         'index-abc.js': ['src/main.tsx'],
-        // Deliberately absurd fixture: even if the module appeared in a boot
-        // chunk, THIS rule stays quiet — tiff16 is tiff16.'s business.
         'vendor-def.js': ['src/lib/export/tiff16.ts'],
       },
     });
@@ -719,8 +689,6 @@ describe('evaluateBundleBudget', () => {
       entrySources: ['src/main.tsx', 'src/ui/panels/AdjustPanel.tsx'],
     });
     const errors = evaluateBundleBudget(report, budget);
-    // Exactly one error: the entry guard's. The boot walk skips the entry
-    // chunk for the entry list.
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('Entry chunk');
   });
@@ -824,9 +792,6 @@ describe('evaluateBundleBudget', () => {
   });
 
   it('keeps the shipped boot-set guard covering the IMP19 Lane F evictions', () => {
-    // The twelve menuBarDialogs members (ColorRangeDialog first — IMP17
-    // A-8a), the two on-demand export codecs, the CS3a-1 whole-layer filter
-    // registry, and the lazy-chunk preload ban.
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([
       'src/engine/Compositor.',
       'src/lib/medianCut.',
@@ -908,17 +873,10 @@ describe('evaluateBundleBudget', () => {
       'src/ui/projects/consistency/',
       'src/lib/library/batchExportSettings.',
       'src/lib/library/batchExportNamePlanner.',
-      // `f2882f3d` gave Library maintenance its own `library-maintenance` chunk
-      // and banned it from the boot set, so an empty Hub boot no longer parses
-      // it. It stays install-precached — a deferred parse, not an on-demand
-      // network family and not a precache byte eviction — and this ban is the
-      // second arm beside that commit's `MANUAL_CHUNK_SOURCE_PINS` entry.
       'src/lib/library/libraryMaintenance.',
       'src/lib/library/projectDocuments.',
       'src/lib/library/libraryVersionActions.',
       'src/lib/library/creativeCompanionActions.',
-      // The Cloud-sync sidecars are install-precached but only parsed through
-      // Library's fixed first-use import, so they receive the same boot guard.
       'src/lib/library/projectSyncSidecars.',
       'src/ui/canvas/overlay/NotificationCenter.',
       'src/ui/dialogs/ColorRangeDialog.',
@@ -936,15 +894,9 @@ describe('evaluateBundleBudget', () => {
       'src/lib/export/bmp.',
       'src/lib/export/tiff.',
       'src/lib/export/tiff16.',
-      // Canvas Reply byte-runway lane: the two project codecs are lazy-only in
-      // the boot set. `projectFileKinds.` stays absent on purpose — the
-      // synchronous predicate module is boot-resident by design.
       'src/lib/project/gimpshop.',
       'src/lib/project/openRaster.',
       'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
-      // cr-precache-evict: the single door onto the project automation
-      // workspace graph, banned from the boot set as the second arm beside the
-      // `project-automation-lazy` chunk-name ban.
       'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.',
     ]);
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).not.toContain('src/lib/project/projectFileKinds.');
@@ -952,11 +904,8 @@ describe('evaluateBundleBudget', () => {
     expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual([
       'icons-lazy', 'radix-lazy', 'raw-wasm', 'litert-wasm', 'heic-lazy', 'agent-lazy', 'lut-lazy', 'provenance-lazy',
       'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy',
-      // Designer Team (DT0): one first-use root per lane family.
       'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy',
-      // Agent Experience (AX3): one first-use root per lane family.
       'agent-brief-lazy', 'agent-review-lazy', 'agent-project-lazy', 'agent-learn-lazy',
-      // Canvas Reply (north star §11 item 8): CR6's Look and CR8's Guard coach.
       'agent-look-lazy', 'editor-coach-lazy',
       'text-format-',
       'color-comparison-',
@@ -1003,16 +952,11 @@ describe('evaluateBundleBudget', () => {
       'saved-selection-management-',
       'batch-export-review-',
       'project-methods-',
-      // The whole-layer CPU filters, moved out of install precache 2026-09-03.
       'whole-layer-filters-lazy',
-      // The project automation workspace and the provider seat, moved out of
-      // install precache 2026-09-05 (north-star §11.38).
       'project-automation-lazy',
       'project-method-',
       'canvas-extension-',
       'agent-provider-lazy',
-      // Vite's separate worker build, reserved 2026-09-11: worker output is
-      // fetched by new Worker(url) and can never be a legitimate modulepreload.
       'worker-lazy',
       'image-open-',
       'composite-export-',
@@ -1124,20 +1068,17 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     };
     expect(parseBundleGrowthAllowances({ schemaVersion: 1, allowances: [validEntry] }).allowances).toHaveLength(1);
 
-    // Wildcard groups and structural-guard exemptions are refused.
     for (const badGroup of ['*', 'all', 'shape', 'wasm', 'precache-boundary', 'firstUse']) {
       expect(() => parseBundleGrowthAllowances({
         schemaVersion: 1,
         allowances: [{ ...validEntry, group: badGroup }],
       })).toThrow('no wildcard groups and no structural-guard allowances');
     }
-    // Extra properties (such as trying to waive a structural guard) are refused.
     expect(() => parseBundleGrowthAllowances({
       schemaVersion: 1,
       allowances: [{ ...validEntry, allowStructuralViolation: true }],
     })).toThrow('unexpected property');
 
-    // Non-40-hex commits and invalid dates are refused.
     for (const badCommit of ['*', 'main', 'deadbeef', 'A'.repeat(40)]) {
       expect(() => parseBundleGrowthAllowances({
         schemaVersion: 1,
@@ -1151,7 +1092,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       })).toThrow('YYYY-MM-DD');
     }
 
-    // Placeholder, blank, short, and multi-line reasons are refused.
     for (const badReason of [
       '',
       '   ',
@@ -1173,7 +1113,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       })).toThrow('explanatory sentence');
     }
 
-    // Duplicate (baseCommit, group) pairs and invalid byte counts are refused.
     expect(() => parseBundleGrowthAllowances({
       schemaVersion: 1,
       allowances: [validEntry, validEntry],
@@ -1215,7 +1154,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(decodeVlqSegment('UCAA')).toEqual([10, 1, 0, 0]);
 
     const jsCode = 'const a=1;const b=22222222222222222222;';
-    // Col 0 -> source 0 (length 10), col 10 -> source 1 (length 29).
     const attributed = attributeChunkSourcesGzip(
       jsCode,
       { sources: ['../src/a.ts', '../src/b.ts'], mappings: 'AAAA,UCAA' },
@@ -1224,7 +1162,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(Math.round(attributed['src/a.ts'] ?? 0)).toBe(1000);
     expect(Math.round(attributed['src/b.ts'] ?? 0)).toBe(2900);
 
-    // Top-15 contributor limit with signed bytes.
     const beforeSources: Record<string, number> = {};
     const afterSources: Record<string, number> = {};
     for (let i = 1; i <= 20; i += 1) {
@@ -1245,7 +1182,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(sourceDiff.rows[0]?.key).toBe('src/file20.ts');
     expect(sourceDiff.rows[0]?.deltaBytes).toBe(10_000);
 
-    // Degrade to chunk-level attribution with an explicit note when sourcemaps are absent.
     const degradedDiff = computeGroupDiffs({
       beforeSources: { 'src/a.ts': 10_000 },
       afterSources: {},
@@ -1302,8 +1238,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(verifyBundleBaselinePin(drifted, baseline)).toEqual([
       expect.stringContaining('Bundle baseline pin is stale; run npm run pins.'),
     ]);
-    // Post-commit `__BUILD_SHA__` churn (same runtime, new revision) permits
-    // <= 512 B total / <= 64 B per chunk while still refusing real drift or chunk changes.
     const postCommitChurn: BundleBaseline = {
       ...baseline,
       editorRevision: 'f'.repeat(40),
@@ -1318,11 +1252,9 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(verifyBundleBaselinePin(postCommitRealGrowth, baseline)).toEqual([
       expect.stringContaining('Bundle baseline pin is stale; run npm run pins.'),
     ]);
-    // Different runtime permits <= 1,024 B total / <= 128 B per chunk drift.
     const crossRuntime = { ...drifted, runtime: { node: 'v22.0.0', zlib: '1.2.12' } };
     expect(verifyBundleBaselinePin(crossRuntime, baseline)).toEqual([]);
 
-    // The small form: three rounded totals, compared within the rounding step plus the commit-id churn.
     const rounded = { schemaVersion: 2, mode: 'standalone', totals: { entryGzipBytes: 280_000, bootGzipBytes: 653_000, precacheJsGzipBytes: 1_500_000 } } as const;
     expect(parseBundleBaseline(rounded)).toEqual(rounded);
     expect(roundBundleBaseline('standalone', { entryGzipBytes: 279_500, bootGzipBytes: 653_499, precacheJsGzipBytes: 1_500_000 })).toEqual(rounded);
@@ -1335,7 +1267,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(evaluateGrowthAlarms(builtWith(292_000).totals, rounded.totals, 'a'.repeat(40), []).errors)
       .toEqual([expect.stringContaining('Entry JS grew by +12.00 kB')]);
 
-    // Exercise real git resolution: missing-at-base (first landing), resolved, and unresolvable ref.
     const repo = mkdtempSync(resolve(tmpdir(), 'gimpshop-bundle-base-'));
     try {
       const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' }).toString().trim();
@@ -1389,7 +1320,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
   });
 
   it('prints source attribution against the working-tree baseline on first landing, explains when absent, and verifies the pin on an unresolvable base regardless of flag', () => {
-    // Unresolvable base forces working-tree pin verification on standalone even without --verify-baseline-pin.
     expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'base-unresolvable')).toBe(true);
     expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'missing-at-base')).toBe(false);
     expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'resolved')).toBe(false);
@@ -1493,7 +1423,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       },
     };
 
-    // First landing WITH working-tree baseline: prints source contributor report against working tree.
     const firstLandingWithWt = formatBundleGuardReport({
       ...sharedFormatParams,
       comparison: { status: 'missing-at-base', baseRef: 'origin/main', mergeBase, baseline: null },
@@ -1504,7 +1433,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(firstLandingWithWt).toContain('src/main.tsx');
     expect(firstLandingWithWt).toContain('+5.00 kB');
 
-    // A base in the small form has no parts: one line says so instead of calling every part new.
     const roundedBase = formatBundleGuardReport({
       ...sharedFormatParams,
       firstUseEvaluation: { chunks: [{ path: 'agent-lazy/agent-leaf-abcdefgh.js', root: 'agent-lazy', family: 'agent', ownGzipBytes: 68_000, closureGzipBytes: 68_000, closureChunkPaths: ['agent-lazy/agent-leaf-abcdefgh.js'] }], errors: [], warnings: [] },
@@ -1516,7 +1444,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(roundedBase).toContain('(no list of parts for this base)');
     expect(roundedBase).not.toMatch(/\(new\)|new in group|NaN|undefined/u);
 
-    // First landing WITHOUT working-tree baseline: says in one line why there is nothing to compare.
     const firstLandingWithoutWt = formatBundleGuardReport({
       ...sharedFormatParams,
       comparison: { status: 'missing-at-base', baseRef: 'origin/main', mergeBase, baseline: null },
@@ -1530,7 +1457,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(firstLandingWithoutWt).toContain('no scripts/bundle-baseline.json at merge base');
     expect(firstLandingWithoutWt).toContain('no working-tree scripts/bundle-baseline.json');
 
-    // Unresolvable base: keeps the printed skip line.
     const unresolvableOutput = formatBundleGuardReport({
       ...sharedFormatParams,
       comparison: {
@@ -1851,7 +1777,6 @@ describe('evaluatePrecacheManifest', () => {
       ]);
       expect(excludedDirReport.precacheStorageErrors?.[0]).toContain('directory');
 
-      // 2. Non-excluded directory entry (`./assets/`): produces the guard's directory diagnostic.
       const dirStorage = readPrecacheStorageTotals(
         dist,
         { offlineArtifact: true, urls: ['./', './index.html', './assets/'] },
@@ -1861,7 +1786,6 @@ describe('evaluatePrecacheManifest', () => {
         expect.stringMatching(/\.\/assets\/.*directory/i),
       ]);
 
-      // 3. Missing file entry (`./assets/missing-abc.js`): produces the guard's missing-file diagnostic.
       const missingStorage = readPrecacheStorageTotals(
         dist,
         { offlineArtifact: true, urls: ['./', './index.html', './assets/missing-abc.js'] },
@@ -1871,7 +1795,6 @@ describe('evaluatePrecacheManifest', () => {
         expect.stringMatching(/\.\/assets\/missing-abc\.js.*missing|does not exist/i),
       ]);
 
-      // 4. Paths outside dist/: produce the guard's outside-dist diagnostic and never read their bytes.
       const baselineStorage = readPrecacheStorageTotals(
         dist,
         { offlineArtifact: true, urls: ['./', './index.html'] },
@@ -1905,9 +1828,6 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    // AX3: the Agent family. agent-lazy plus the four reserved AX roots are
-    // ONE family against the ONE 430 kB Agent fence; a root here must never
-    // also appear in the non-Agent aggregate above.
     expect([...AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['agent-lazy', 'agent-brief-lazy', 'agent-review-lazy', 'agent-project-lazy', 'agent-learn-lazy', 'agent-look-lazy']);
     for (const root of AGENT_ON_DEMAND_JS_ROOTS) {
       expect(NON_AGENT_ON_DEMAND_JS_ROOTS).not.toContain(root);
@@ -1967,7 +1887,6 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
     const installed = { offlineArtifact: true, urls };
     expect(evaluatePrecacheManifest(installed, precachePolicy)).toEqual([]);
     expect(evaluatePrecacheStaticImportBoundary(artifacts, installed, precachePolicy)).toEqual([]);
-    // scripts/offline-plan.ts installs the export encoders, so a first offline export works.
     expect(urls).toContain(`./${exportEncoder}`);
     expect(evaluatePrecacheStaticImportBoundary(
       artifacts, { ...installed, urls: urls.filter((url) => url !== `./${worker}`) }, precachePolicy,
@@ -1978,7 +1897,6 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
   });
 
   it('allows a precached chunk to DYNAMICALLY import a first-use root', () => {
-    // The shell can load an Ask draft on demand without caching it at install.
     const errors = evaluatePrecacheStaticImportBoundary(
       {
         'assets/CommandPalette-abc.js': 'const f=()=>import("../agent-lazy/agent-ask-draft-xyz.js");',
@@ -1990,10 +1908,6 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
   });
 
   it('fails when a precached chunk STATICALLY imports a first-use root', () => {
-    // The regression this guard exists for. Turning the palette's dynamic
-    // import into a static one leaves every byte fence green and the boot-set
-    // shape guard blind (CommandPalette is neither the entry chunk nor a
-    // modulepreload), while breaking the first offline use of the palette.
     const errors = evaluatePrecacheStaticImportBoundary(
       {
         'assets/CommandPalette-abc.js': 'import{a}from"../agent-lazy/agent-ask-draft-xyz.js";',
@@ -2020,8 +1934,6 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
   });
 
   it('allows an on-demand chunk to statically import a precached one', () => {
-    // The edge is only banned in one direction: an agent-lazy chunk is fetched
-    // long after the precached shell it depends on is already cached.
     const errors = evaluatePrecacheStaticImportBoundary(
       { 'agent-lazy/agent-run-abc.js': 'import{a}from"../assets/vendor-xyz.js";' },
       { offlineArtifact: true, urls: [...shell, './assets/vendor-xyz.js'] },
@@ -2048,9 +1960,6 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
 });
 
 describe('worker-build output routing', () => {
-  // Two arms, deliberately independent. Arm 1 reads the configured patterns
-  // and holds even with no worker in the tree; arm 2 reads real emitted
-  // artifacts and is what catches a config that looks right and emits wrong.
   const policy = {
     onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
     onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
@@ -2077,8 +1986,6 @@ describe('worker-build output routing', () => {
   });
 
   it('names a kind that was dropped from the worker output config', () => {
-    // The realistic regression: Vite spreads the repo config OVER its own
-    // defaults, so a removed key is not a type error and not a build failure.
     const missingChunk = {
       entry: workerOutputFileName('entry'),
       asset: workerOutputFileName('asset'),
@@ -2089,10 +1996,6 @@ describe('worker-build output routing', () => {
   });
 
   it('fails a worker constructed from a sibling path in the precached root', () => {
-    // The exact emitted shape measured on 2026-09-11 with a throwaway probe:
-    // Vite writes worker URLs RELATIVE to the constructing chunk, so a worker
-    // beside its importer in assets/ carries no directory in the literal at
-    // all. Resolving it against the chunk is what makes that case visible.
     const errors = evaluateWorkerArtifactRouting({
       'assets/index-abc.js':
         'function w(e){return new Worker(""+new URL("wholeLayerKernels-CKP4.js",import.meta.url).href,{name:e})}',
@@ -2115,9 +2018,6 @@ describe('worker-build output routing', () => {
   });
 
   it('resolves an absolute worker URL from the dist root, not the chunk', () => {
-    // A hand-written absolute URL is the one form a relative resolve would
-    // misfile: joined onto the chunk directory it would become
-    // assets/assets/... and match nothing, quietly passing.
     const errors = evaluateWorkerArtifactRouting({
       'assets/index-abc.js': 'new Worker("/assets/wholeLayerKernels-CKP4.js")',
     }, policy);

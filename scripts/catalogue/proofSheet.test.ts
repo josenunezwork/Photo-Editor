@@ -201,7 +201,6 @@ describe('writeMethodProofSheet', () => {
 
       const decodedSheet = await readFile(withDecoded);
       const blankSheet = await readFile(withoutDecoded);
-      // Rendered WebP and DNG before thumbnails must differ from the missing-source blank frame.
       expect(decodedSheet.equals(blankSheet)).toBe(false);
 
       const close = vi.fn(async () => {});

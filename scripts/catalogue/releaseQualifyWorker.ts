@@ -1,5 +1,3 @@
-// Child entry for one parallel Prepare slot: post-encode qualification and the source mark clean.
-// Spoken to through PersistentPhotoWorker; a null job is a warm-up that only loads the modules.
 import { cleanSourceInWorker } from './prepareMarkGuard';
 import { qualifyOutputOutcome } from './releaseQualifyWorkerJob';
 import type { SlotWorkerJob } from './releaseQualifyWorkerPool';

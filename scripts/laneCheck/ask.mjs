@@ -1,4 +1,3 @@
-// `node scripts/laneCheck/ask.mjs`: does this branch make Ask worse than main? See scripts/README.md, "Ask checker".
 import { mkdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -13,7 +12,6 @@ import { apart, failsToo, formatSequence, parseSequence, randomSequence, shrink,
 const { values: options } = parseArgs({ options: {
   base: { type: 'string', default: 'main' }, head: { type: 'string' }, minutes: { type: 'string', default: '8' }, seed: { type: 'string', default: '1' },
   workers: { type: 'string', default: '4' }, replay: { type: 'string' }, known: { type: 'boolean', default: true }, random: { type: 'boolean', default: true },
-  // Every sequence, known and random, on this one photo (a name from photos.mjs, such as `huge`).
   photo: { type: 'string' },
 }, allowNegative: true });
 const root = resolve(import.meta.dirname, '../..'), started = Date.now(), seed = Number(options.seed), workers = Number(options.workers);
@@ -30,17 +28,14 @@ say(`branch ${headBuild.name}, base ${baseBuild.name}${headBuild.key === baseBui
 const replayLine = (sequence) => `node scripts/laneCheck/ask.mjs --base ${baseBuild.commit.slice(0, 10)}${options.head ? ` --head ${headBuild.commit.slice(0, 10)}` : ''} --replay "${formatSequence(sequence)}"`;
 
 const deadline = started + Number(options.minutes) * 60_000;
-/** The last part of the time is kept for explaining what was found. */
 const lastStart = started + Number(options.minutes) * 60_000 * 0.75;
 const count = { run: 0, known: 0, base: 0 }, findings = [];
-/** Signatures already looked into: 2 is enough. A WORSE one counts as 2, an uncertain one may be tried again once. */
 const settled = new Map(), unsure = new Set();
 const knownLeft = options.known ? KNOWN.map(parseSequence) : [];
 let nextRandom = 1, pictures = 0;
 
 const runOn = async (browser, server, sequence, shot) => { if (server === base) count.base += 1; return (await runSequence(browser, server.url, sequence, { shot })).failures; };
 
-/** A sequence failed on the branch: is it the branch's doing, and what is the shortest way to it? */
 async function explain(browser, sequence, failures) {
   const onBase = await runOn(browser, base, sequence), explained = new Set();
   for (const failure of apart(failures)) {
@@ -57,7 +52,6 @@ async function explain(browser, sequence, failures) {
       return again !== undefined && !failsToo(await runOn(browser, base, candidate), again, candidate);
     };
     let short = await shrink(await onBranch(cut) ? cut : sequence, onBranch);
-    // Shortening can slide from the branch's fault to an older one of the same name; then both builds are asked each time.
     if (short !== sequence && failsToo(await runOn(browser, base, short), found(await runOn(browser, head, short)) ?? failure, short)) short = await shrink(sequence, onlyBranch);
     const branch = [], older = [], shot = join(out, `${String(++pictures).padStart(2, '0')}-${failure.rule.replace(/\W+/gu, '-')}.png`);
     let baseSaid = [], also = [];
@@ -78,7 +72,6 @@ async function explain(browser, sequence, failures) {
 
 function report(finding) {
   const text = formatSequence(finding.sequence);
-  // An older fault is listed once, by its shortest sequence so far; each new one is listed for every shortest sequence.
   const twin = findings.find((other) => other.kind === finding.kind && (finding.kind === 'OLDER' ? signature(other.failure) === signature(finding.failure) : formatSequence(other.sequence) === text));
   if (twin) { if (finding.sequence.steps.length < twin.sequence.steps.length) twin.sequence = finding.sequence; return; }
   findings.push({ ...finding, at: clock() });
@@ -115,7 +108,6 @@ try {
     for (const failure of results[0]) console.log(`${worse.includes(failure) ? 'WORSE' : 'OLDER'}  ${failure.rule} (${failure.about}): ${failure.detail}`);
     console.log(`${results[0].length === 0 ? 'The branch did this without a fault.' : `Pictures: ${relative(root, out)}/`} Time ${clock()}.`);
   } else {
-    // A build that cannot open a photo fails every sequence the same slow way, so it is asked once first.
     const browser = await chromium.launch(headlessLaunchOptions());
     for (const [name, server] of [['base', base], ['branch', head]]) {
       try { await (await AskPage.open(browser, server.url, { photoName: 'plain' })).close(); } catch (error) {

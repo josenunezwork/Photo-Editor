@@ -32,7 +32,6 @@ function commit(root: string, files: Record<string, string>) {
 const temporary = () => realpathSync(mkdtempSync(join(tmpdir(), 'ready-')));
 let template = '';
 afterAll(() => { if (template) rmSync(template, { recursive: true, force: true }); });
-/** A lane branch cut from `main`; the base of every check is `main`, so nothing is fetched. */
 function repository() {
   if (!template) {
     template = temporary();
@@ -79,7 +78,7 @@ describe('merge state', () => {
     expect(readFileSync(join(root, PIN), 'utf8')).toBe('{ "total": 2 }\n');
     expect(stops).toEqual([expect.stringMatching(/^src\/a\.ts: merge conflict/)]);
 
-    git(root, 'add', '.'); // the markers are still in the file
+    git(root, 'add', '.');
     expect((await ready(root)).stops).toEqual([
       expect.stringContaining('A merge is open'), expect.stringMatching(/^src\/a\.ts: conflict markers/), expect.stringContaining('Not committed'),
     ]);
@@ -188,7 +187,6 @@ describe('saved-Look declaration', () => {
     expect(existsSync(file)).toBe(false);
     expect(savedLookDeclaration(root, await check(), true).stops).toEqual([expect.stringContaining('not finished')]);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ lane: 'my_lane', files: [COVERED], kind: '', reason: '' });
-    // Unfinished, it still stops the landing and is not written again.
     expect(savedLookDeclaration(root, await check(), true).stops).toEqual([expect.stringMatching(/my_lane\.json: "kind" must be/)]);
 
     writeFileSync(file, JSON.stringify({ lane: 'my_lane', files: ['src/other.ts'], kind: 'equivalent', reason: 'test' }));

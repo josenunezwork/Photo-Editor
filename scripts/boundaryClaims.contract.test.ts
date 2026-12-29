@@ -1,5 +1,3 @@
-// Boundaries that the retired playbooks (boundaries.md, automation-contracts.md, spec-authoring.md) stated in prose
-// with nothing checking them. Each held at zero violations when the prose was deleted (2026-12-06); this keeps it so.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

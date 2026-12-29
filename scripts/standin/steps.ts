@@ -1,37 +1,19 @@
-/**
- * The scripted group run's options and the numbered steps an agent with a browser tool follows (run.ts prints them).
- *
- * The run does not drive a browser itself: it starts the stand-in engine and an engine build of the dev server, prints
- * these steps, and waits for the page record the steps end with. The steps lean on the page helper (pageRun.ts), loaded
- * into the dev page by URL, which reads the page's own stores and clicks the page's own buttons, so each step is one
- * navigate, one click or one short script. Every count that matters is taken from the stand-in's journal, not from the
- * page; the page record only says when the person-side presses happened and what the page showed.
- */
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
 export const FLOW_DEFAULT_PAGE_PORT = 5173;
 export const FLOW_DEFAULT_ENGINE_PORT = 48732;
-/** The seed the steps ask for: six held for one reason (the kept one plus five on the card) and three finished (a look is proved on three). */
 export const FLOW_HELD = 6;
 export const FLOW_READY = 3;
-/**
- * The request typed into Ask for the single fix the offer needs. It names the image engine, which is Ask's own
- * route for "the person asked for the engine" (`isExplicitImageEngineRequest`): plain words such as "Make the photo a
- * little warmer." are drafted on the device, and a device Keep is not the engine fix the group offer repeats.
- */
 export const FLOW_REQUEST = 'Use the image engine to make the photo a little warmer.';
 const DEFAULT_TIMEOUT_MINUTES = 30;
 const MAX_TIMEOUT_MINUTES = 240;
 
 export interface FlowOptions {
   readonly scenario: string;
-  /** Preferred ports; the run takes them only if nothing answers there, else a free loopback port. */
   readonly pagePort: number;
   readonly enginePort: number;
-  /** Run folder: journal, pairing link, steps, page record and report. */
   readonly out: string;
   readonly timeoutMs: number;
-  /** Start both, check that they answer and pair, stop. No page record is waited for. */
   readonly check: boolean;
 }
 
@@ -45,7 +27,6 @@ function port(flag: string, text: string): number {
   return value;
 }
 
-/** Parses the command line; throws one sentence naming the bad flag. `now` names the default run folder. */
 export function parseFlowArguments(args: readonly string[], now: Date = new Date(), cwd: string = process.cwd()): FlowOptions {
   const values = new Map<string, string>();
   const switches = new Set<string>();
@@ -63,7 +44,6 @@ export function parseFlowArguments(args: readonly string[], now: Date = new Date
   const outText = values.get('--out') ?? join('.tmp', 'standin', stamp);
   if (/holdout|heldout/i.test(outText)) throw new Error('--out may not name a held-out folder.');
   const out = isAbsolute(outText) ? outText : resolve(cwd, outText);
-  // The run folder holds the pairing link: keep it inside the repo's git-ignored .tmp/, never a tracked or shared place.
   const insideTmp = relative(resolve(cwd, '.tmp'), out);
   if (insideTmp === '' || insideTmp.startsWith('..') || isAbsolute(insideTmp)) throw new Error('--out must be a folder inside the repo\'s .tmp/ (it holds the pairing link).');
   const minutes = Number(values.get('--timeout-min') ?? DEFAULT_TIMEOUT_MINUTES);
@@ -80,14 +60,11 @@ export function parseFlowArguments(args: readonly string[], now: Date = new Date
   };
 }
 
-/** Files of one run, all inside its folder. */
 export function flowFiles(out: string) {
   return {
     journal: join(out, 'journal.jsonl'),
-    /** The `#engine=` link. It carries the pairing token: written with owner-only permissions and never printed. */
     link: join(out, 'pairing-link.txt'),
     steps: join(out, 'steps.txt'),
-    /** Written by the agent at the last step: the page helper's `record()`, as JSON. The run waits for it. */
     page: join(out, 'page.json'),
     report: join(out, 'report.json'),
     session: join(out, 'session.json'),
@@ -101,11 +78,6 @@ export interface FlowStepContext {
   readonly scenario: string;
 }
 
-/**
- * The numbered steps. `standinFlow` is the page helper the second step installs on `window`. Clicks the page helper
- * makes with `press` are the page's own buttons found by their own attributes; it records the time of each press the
- * report needs (approve, release, stop, Keep All).
- */
 export function flowSteps(context: FlowStepContext): string[] {
   const helper = `${context.pageUrl.replace(/\/$/, '')}/scripts/standin/pageRun.ts`;
   return [

@@ -11,15 +11,12 @@ import { distReuseRefusal } from './gate/buildStamp.mjs';
 export const recipeSurfaceCheckEnvironment = env => ({ ...env, UPDATE_RECIPE_SURFACE_PIN: '0' });
 export function standaloneBuildEnvironment(env) {
   const next = { ...env, GIMPSHOP_BUILD_OUT_DIR: 'dist' };
-  // Delete rather than blank: Vite folds `undefined?.trim()` during tree-shaking,
-  // whereas an empty string `""` keeps optional hosted/agentic dynamic imports alive.
   delete next.VITE_AGENTIC_BUILD;
   delete next.VITE_HOSTED_ACCESS_ENABLED;
   delete next.VITE_HOSTED_AUTH_UI;
   return next;
 }
 
-/** The working-set server copies the Vite config and must copy the scripts it loads as well. */
 export function viteConfigScripts(read, isFile) {
   const scripts = new Set();
   function visit(file) {
@@ -40,7 +37,6 @@ export function viteConfigScripts(read, isFile) {
 }
 
 const EDITOR_SOURCE_LIST = 'scripts/featureProjects/workingSet/editor-source.json';
-/** The small list from either form: version 2 also held a hash of every `src/` file, so each landing rewrote it. */
 export const smallEditorSourceList = list => list?.version === 2
   ? { version: 3, extraPaths: list.files.map(row => row.path).filter(path => !isSourceFile(path)).sort() } : list;
 /**
@@ -52,25 +48,18 @@ export function findEditorSourceListProblems(list, read, isFile) {
   if (list?.version !== 3 || !Array.isArray(list.extraPaths)) return [`${EDITOR_SOURCE_LIST}: must be { "version": 3, "extraPaths": [...] }.`];
   const listed = new Set(list.extraPaths);
   const needed = viteConfigScripts(read, isFile);
-  // The isolated marketplace child resolves its colour functions beside the cutout helper.
   if (listed.has('scripts/generalImageWorker/marketplaceCutout.py')) needed.push('scripts/generalImageWorker/colorMath.py');
   return [
     ...needed.filter(path => !listed.has(path) && !isSourceFile(path)).map(path => `${EDITOR_SOURCE_LIST}: add "${path}" to extraPaths; the editor's Vite config or cutout helper needs it.`),
     ...list.extraPaths.filter(path => !isFile(path)).map(path => `${EDITOR_SOURCE_LIST}: remove "${path}" from extraPaths; there is no such file.`),
   ];
 }
-/** `findEditorSourceListProblems` for the checkout at `root`. */
 export function checkEditorSourceList(root) {
   const read = path => readFileSync(resolve(root, path), 'utf8');
   return findEditorSourceListProblems(smallEditorSourceList(JSON.parse(read(EDITOR_SOURCE_LIST))), read,
     path => statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true);
 }
 
-/**
- * Pin groups. `generated` files are cheap and fully derived from source, so a landing drops lane
- * edits to them and regenerates them on the merged tree before its tests; `heavy` pins need a
- * production build or the resolved Vite config and are refreshed after the tests.
- */
 export const PIN_GROUPS = {
   generated: [
     'src/lib/automation/recipe/recipes.surfacePin.json',
@@ -105,7 +94,6 @@ export function parsePinsArgs(argv) {
 const kb = bytes => `${(bytes / 1000).toFixed(2)} kB`;
 const signedKb = bytes => `${bytes >= 0 ? '+' : ''}${(bytes / 1000).toFixed(2)} kB`;
 
-/** Says how the totals of the bundle baseline moved. */
 export function formatBundleBaselineDiff(beforeRaw, afterRaw) {
   if (beforeRaw === afterRaw) return null;
   const after = JSON.parse(afterRaw), before = beforeRaw ? JSON.parse(beforeRaw) : null;
@@ -117,7 +105,6 @@ export function formatBundleBaselineDiff(beforeRaw, afterRaw) {
   return lines.join('\n');
 }
 
-/** Prunes allowance entries whose `baseCommit` has already been merged past `mergeBase`. */
 export function pruneConsumedAllowancesDocument(doc, mergeBase, isAncestorOfMergeBase) {
   const kept = [];
   const pruned = [];
@@ -147,7 +134,6 @@ function main() {
   const read = path => readFileSync(resolve(root, path));
   const filesBelow = dir => readdirSync(resolve(root, dir), { withFileTypes: true }).flatMap(entry => {
     const path = `${dir}/${entry.name}`;
-    // Finder writes .DS_Store into any folder a person opens; it is ignored by git and is not source.
     if (entry.name === '.DS_Store') return [];
     return entry.isDirectory() ? filesBelow(path) : entry.isFile() ? [path] : [];
   }).sort();
@@ -209,11 +195,9 @@ function main() {
     }
     }
     if (heavy) {
-    // Before the build, so a wrong list costs seconds.
     const listProblems = checkEditorSourceList(root);
     if (listProblems.length) throw new Error(listProblems.join('\n'));
     const sourceList = JSON.parse(read(EDITOR_SOURCE_LIST));
-    // A merge can bring the old form back: a branch made before the change, or main's own old copy.
     if (sourceList.version === 2) {
       stale = true;
       if (!check) writeFileSync(resolve(root, EDITOR_SOURCE_LIST), JSON.stringify(smallEditorSourceList(sourceList), null, 2) + '\n');
@@ -238,10 +222,8 @@ function main() {
     } else {
       const beforeBaseline = existsSync(resolve(root, bundleBaselinePath)) ? read(bundleBaselinePath).toString() : '';
       const buildEnv = reuseDist === null ? standaloneBuildEnvironment(process.env) : { ...standaloneBuildEnvironment(process.env), GIMPSHOP_BUILD_OUT_DIR: reuseDist };
-      // `--reuse-dist` measures the gate's own build when its stamp proves the same inputs, environment and bytes.
       const refusal = reuseDist === null ? 'not requested' : distReuseRefusal(root, reuseDist, buildEnv);
       if (reuseDist !== null) console.log(refusal ? `bundle baseline: rebuilding (${reuseDist} not reusable: ${refusal})` : `bundle baseline: reusing the gate build in ${reuseDist}/`);
-      // Standalone `vite build` produces the exact shipped dist/ bytes without duplicating tsc -b (~24 s vs ~58 s).
       if (refusal) run(process.execPath, [BUILD_HEAP_FLAG, resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], { GIMPSHOP_BUILD_CACHE: '1', ...buildEnv }, true);
       run(
         process.execPath,

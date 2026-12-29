@@ -1,10 +1,3 @@
-// Hand-run: npx vite-node scripts/bench/pngWasm/measure.ts <label> [path/to/png_encoder.wasm]
-// JS vs WASM PNG encoding for the Method save: per entry (result PNG, hidden original, mask), the whole
-// encodeLocalMethodOutputs call, and the editor's PNG export path (encodeRgba8Png at level 1 and 6). Median of 5 after
-// one warm-up, routes interleaved, WASM times include the copy into linear memory. Instantiates the wasm itself, so it
-// needs no product wiring; with no path it builds native/png-wasm into .tmp/png-wasm/ first (needs cargo and the
-// wasm32-unknown-unknown target, see native/png-wasm/build.sh). Writes numbers only under .tmp/bench/pngWasm/.
-// Synthetic pixels; no photo is read.
 import { execFileSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -14,7 +7,6 @@ import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 
 const label = process.argv[2] ?? 'run';
-// The label becomes a file name under .tmp/bench/pngWasm/; refuse anything that could leave that directory.
 if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(label) || label.includes('..')) {
   console.error(`measure.ts: invalid label "${label}" (use letters, digits, dot, dash, underscore)`);
   process.exit(2);
@@ -25,14 +17,12 @@ if (!process.argv[3]) {
   mkdirSync('.tmp/png-wasm', { recursive: true });
   execFileSync('native/png-wasm/build.sh', [wasmPath], { stdio: ['ignore', 'inherit', 'inherit'] });
 }
-// Never replace an earlier benchmark record: pick a new label (or delete the old file by hand).
 const outFile = `.tmp/bench/pngWasm/${label}.json`;
 if (existsSync(outFile)) {
   console.error(`measure.ts: ${outFile} already exists; use a new label or remove it first`);
   process.exit(2);
 }
 
-// --- wasm (same protocol as scripts/catalogue/pngWasmEncoder.ts; copy-in timed separately) ---
 const wasmBytes = readFileSync(wasmPath);
 const wasm = new WebAssembly.Instance(new WebAssembly.Module(wasmBytes), {}).exports as unknown as {
   memory: WebAssembly.Memory; alloc(n: number): number; free(p: number, n: number): void; out_ptr(): number; out_len(): number;
@@ -51,7 +41,6 @@ const mode = (filter: number, deflate: number) => (deflate << 8) | filter;
 const wasmRgba = (p: Rgba8Pixels, m: number) => wasmRun(p.data, ptr => wasm.encode_rgba8(ptr, p.data.length, p.width, p.height, m));
 const wasmMask = (mask: Uint8Array, w: number, h: number, m: number) => wasmRun(mask, ptr => wasm.encode_mask(ptr, mask.length, w, h, m));
 
-// --- synthetic inputs (generator style of scripts/bench/methodOutputs/measure.ts) ---
 function photo(width: number, height: number, seed: number) {
   const data = new Uint8Array(width * height * 4);
   let s = seed;
@@ -75,7 +64,6 @@ const method = { name: 'Synthetic' } as unknown as GeneralImageMethodDefinition;
 const receipt = { methodDigest: 'a'.repeat(64), failures: [], checks: [] } as unknown as LocalMethodReceipt;
 
 function median(xs: number[]) { const s = [...xs].sort((a, b) => a - b); return Math.round(s[s.length >> 1]! * 10) / 10; }
-/** One warm-up, then 5 interleaved rounds over every arm; returns median ms, min ms and the last output size. */
 async function interleaved(arms: Record<string, () => Uint8Array | Promise<number>>) {
   const names = Object.keys(arms), times: Record<string, number[]> = {}, bytes: Record<string, number> = {}, copy: Record<string, number[]> = {};
   for (const name of names) { await arms[name]!(); times[name] = []; copy[name] = []; }
@@ -98,7 +86,6 @@ const SIZES: ReadonlyArray<readonly [string, number, number]> = [['2MP', 1600, 1
 const rows: Array<Record<string, unknown>> = [];
 for (const [name, w, h] of SIZES) {
   const source = { width: w, height: h, data: photo(w, h, 7) }, mask = maskOf(w, h);
-  // The delivered result at the source size (a catalogue Look keeps the photo's size).
   const delivered = { width: w, height: h, data: photo(w, h, 11) };
   const resultArms: Record<string, () => Uint8Array> = { 'js-level6': () => encodeRgba8Png(delivered) };
   for (const [m, v] of Object.entries(RESULT_MODES)) resultArms[`wasm-${m}`] = () => wasmRgba(delivered, v);
@@ -124,7 +111,6 @@ for (const [name, w, h] of SIZES) {
   rows.push(row);
   console.log(label, name, JSON.stringify(row));
 }
-// Editor PNG export (encodeRgba8Png at its two levels) vs the closest wasm settings, 12 and 24 MP.
 const exportRows: Array<Record<string, unknown>> = [];
 for (const [name, w, h] of [['12MP', 4000, 3000], ['24MP', 6000, 4000]] as const) {
   const p = { width: w, height: h, data: photo(w, h, 13) };

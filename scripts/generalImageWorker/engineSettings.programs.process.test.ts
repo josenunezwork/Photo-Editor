@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, parseGeneralImageEngineProblemHeader } from '@/lib/automation/generalImage/engineProblem';
 import type { EngineSettings } from './engineSettings';
 
-// The real engine program with stand-in tools: each writes down every start and the names of the variables it got.
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
@@ -22,10 +21,8 @@ const freePort = () => new Promise<number>((resolve, reject) => {
   const server = createServer().once('error', reject).listen(0, '127.0.0.1', () => { const { port } = server.address() as AddressInfo; server.close(() => resolve(port)); });
 });
 
-// An engine with an online model reads that provider's model list for its status: here nothing leaves this computer.
 const OFFLINE = `--import=data:text/javascript,${encodeURIComponent("globalThis.fetch = async () => { throw new Error('offline test'); };")}`;
 
-/** Starts the engine, asks its status once (which checks both tools), stops it, and returns what was started and refused. */
 async function run(usual: (tools: Tools) => EngineSettings, other?: (tools: Tools) => EngineSettings): Promise<{ starts: Start[]; problem: string | null }> {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-programs-'));
   roots.push(root);
@@ -34,7 +31,6 @@ async function run(usual: (tools: Tools) => EngineSettings, other?: (tools: Tool
   await mkdir(config, { recursive: true });
   await mkdir(bin);
   const place = async (path: string, tool: string) => {
-    // `__CF_USER_TEXT_ENCODING` is added by macOS itself.
     await writeFile(path, `#!${process.execPath}
 const names = Object.keys(process.env).filter(name => name !== '__CF_USER_TEXT_ENCODING');
 require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify({ tool: ${JSON.stringify(tool)}, argument: process.argv[2] ?? '', names }) + '\\n');
@@ -48,7 +44,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     return path;
   };
   const tools = { planner: await place(join(root, 'planner-tool'), 'planner'), critic: await place(join(root, 'critic-tool'), 'critic') };
-  // Found by name, too: nothing may look a tool up on the search path.
   for (const name of ['agy', 'codex', 'claude']) await place(join(bin, name), `path:${name}`);
   const save = async (path: string, settings: EngineSettings) => writeFile(path, JSON.stringify({ sandbox: 'optional', 'docker-socket': join(root, 'no-docker.sock'), 'image-provider': 'none', ...settings }));
   await save(join(config, 'engine.json'), usual(tools));
@@ -74,7 +69,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     const response = await fetch(`http://127.0.0.1:${String(port)}/v1/status`, { headers: { Origin: ORIGIN, Authorization: `Bearer ${token}` } });
     expect(response.status).toBe(200);
     const problem = parseGeneralImageEngineProblemHeader(response.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER))?.kind ?? null;
-    // A tool that was accepted is also started for work before the first request.
     if ((await starts()).length > 0) await expect.poll(async () => (await starts()).some(start => start.argument === 'acp'), { timeout: 60_000 }).toBe(true);
     return { problem, starts: await starts() };
   } finally {

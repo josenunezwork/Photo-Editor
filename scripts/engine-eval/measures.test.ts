@@ -227,8 +227,6 @@ describe('rehearseStructuredRemoval', () => {
   });
 
   describe('grounding the planted mark with the live removal context', () => {
-    // Letters plus their offset cast; SAM's box prompt offers a weak letters-only mask and a 0.8 letters+cast mask.
-    // Only a removal takes the 0.8-floor mask when its extra area reads as the cast (castChoice), so the context decides.
     const width = 160, height = 120;
     const blank = () => new Uint8Array(width * height);
     const fill = (alpha: Uint8Array, x: number, y: number, w: number, h: number) => {
@@ -331,7 +329,6 @@ describe('layerProgramKeep', () => {
       const receipt = await runSingleTask({
         task: {
           id: 'native-keep', status: 'frontier', category: 'background', photoPaths: ['source.png'],
-          // Request the image model explicitly so turn-1 generative admission stays aligned with local-first defaults.
           prompt: 'Use the image model to make the background neutral gray.', approvedArea: 'engine-finds-it', cropBoxes: [],
           rubric: [{ id: 'neutral', check: 'The background is gray.' }], paidCallCap: 1,
         },

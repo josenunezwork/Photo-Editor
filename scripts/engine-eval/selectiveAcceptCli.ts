@@ -1,12 +1,3 @@
-/**
- * Prints the selective-accept table for a rows JSON: either the file `witnessCalibration.ts --rows` writes
- * (WitnessRow: group, family, bad, scores{...}) or a generic array of { group, score, bad, family? }.
- *
- *   vite-node scripts/engine-eval/selectiveAcceptCli.ts <rows.json> --alpha 0.1 [--score-key <name>] [--lower-is-better] [--min-bad 10]
- *
- * For witness rows a score is read from scores[--score-key] (default: the largest numeric score per row), and
- * --lower-is-better (default for witness rows) negates it so a higher value means more likely good.
- */
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { isEntryModule } from '../lib/isEntryModule';

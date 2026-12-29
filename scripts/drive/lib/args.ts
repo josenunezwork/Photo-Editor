@@ -1,11 +1,8 @@
-// Command-line arguments for `npm run app:drive -- <scenario> [options]`. Pure.
 import { parseAllowHost, refuseHeldOutPath, requireDriveUrl } from './guards';
 
 export interface DriveOptions {
-  /** A scenario name under scripts/drive/scenarios, or a path to a scenario .json file or a script (.ts, .mjs). */
   readonly scenario: string | null;
   readonly url: string | null;
-  /** The app without the change: the same steps run there first, and the pictures are paired on one sheet. */
   readonly beforeUrl: string | null;
   readonly serve: 'dev' | null;
   readonly out: string | null;
@@ -16,9 +13,7 @@ export interface DriveOptions {
   readonly profile: string | null;
   readonly cursor: boolean;
   readonly headed: boolean;
-  /** `chrome`: the installed Google Chrome; `chromium`: Playwright's own build (needs \`npx playwright install chromium\`). */
   readonly browser: 'chrome' | 'chromium';
-  /** Hosts outside this machine the app may reach, added to the scenario's own `allowHosts`. */
   readonly allowHosts: readonly string[];
   readonly list: boolean;
   readonly help: boolean;

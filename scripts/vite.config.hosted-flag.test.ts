@@ -13,8 +13,6 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-/** Builds a small app with vite.config.ts's own defines and minifier. It reads the flag both ways the editor does: per
- * key (HostedAccessGate, MenuBar, SyncControls) and off the whole `import.meta.env` object (hostedAccessConfig). */
 async function buildWithFlag(shell: string | undefined, file?: string) {
   vi.stubEnv('VITE_HOSTED_ACCESS_ENABLED', shell);
   vi.stubEnv('VITE_AGENTIC_BUILD', undefined);
@@ -47,7 +45,6 @@ describe('the hosted flag at build time', () => {
     ['empty in the shell over a hosted env file', '', 'true', OFF],
     ['true', 'true', undefined, ON],
     ['true with spaces and capitals', ' TRUE ', undefined, ON],
-    // docs/HOSTED_DEPLOYMENT.md's local hosted build: only Vite reads that file, so process.env has no flag to test.
     ['set only in .env.production.local', undefined, 'true', ON],
   ] as const)('%s', async (_name, shell, file, expected) => {
     expect(await buildWithFlag(shell, file)).toEqual(expected);

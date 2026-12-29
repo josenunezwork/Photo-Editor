@@ -20,7 +20,6 @@ import { createHash } from 'node:crypto';
 
 export interface ScriptAllowance {
   script: string;
-  /** The old value, or undefined when `fromSha256` stands in for it. */
   from?: string;
   fromSha256?: string;
   to: string | null;
@@ -98,7 +97,6 @@ function git(root: string, args: string[]): string {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 }
 
-/** `package.json#scripts` at the merge base of `GATE_BASE` (default `origin/main`) and HEAD. */
 export function readBaseScripts(root: string, ref = process.env.GATE_BASE || 'origin/main'): BaseScripts {
   let commit: string;
   try {

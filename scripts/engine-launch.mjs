@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Starts the image engine with this project's API keys. When the local key session is installed, the engine runs
-// under its `run --profile photo-editor` wrapper, which removes inherited provider keys (a shell may hold the stale
-// shared profile's) and adds the photo-editor ones through the child environment, never through arguments. Where no
-// key session exists (CI, Linux, another machine) the engine starts directly. GIMPSHOP_ENGINE_KEYS=ambient keeps the
-// caller's own environment.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -12,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 
 export const ENGINE_KEY_ALIASES = 'openai,gemini';
 
-/** The argv that starts the engine; pure so the choice is testable without spawning anything. */
 export function engineLaunchCommand(args, { home = homedir(), exists = existsSync, env = process.env } = {}) {
   const engine = ['vite-node', 'scripts/generalImageWorker/engine.ts', '--', ...args];
   if (env.GIMPSHOP_ENGINE_KEYS === 'ambient') return engine;

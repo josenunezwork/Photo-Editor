@@ -24,7 +24,6 @@ const request: GeneralImageModelRequest = {
 };
 const signal = new AbortController().signal;
 const catalog = () => new Response(JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }, { id: 'gpt-6.1-sol' }] }));
-/** A non-transient transport failure: the preflight does not retry it. */
 const transportFailure = () => { throw new TypeError('fetch failed', { cause: { code: 'ERR_TEST' } }); };
 
 function provider(routes: { models?: () => Response; count?: () => Response; turn?: () => Response | Promise<Response> }) {

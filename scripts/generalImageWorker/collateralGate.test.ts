@@ -136,9 +136,7 @@ describe('collateral gate', () => {
   });
 });
 
-/** Every evidence metric raises findings (the default leaves the held-out failures measurement-only). */
 const allEvidence = { measurementOnly: [] } as const;
-/** The product repainted neutral grey, so the low-chroma metrics see it. */
 const neutralSource = edit((x, y, px, i) => { if (product[y * W + x]) { const g = 130 + (x * 3) % 20; px.set([g, g, g], i); } });
 const shiftProduct = (k: number) => edit((x, y, px, i) => { if (product[y * W + x]) for (let c = 0; c < 3; c++) px[i + c]! += k; }, neutralSource);
 const streak = edit((x, y, px, i) => { if (x >= 88 && x < 112 && y >= 140 && y < 150) px.set([250, 250, 250], i); });
@@ -168,7 +166,6 @@ describe('collateral gate v2 tiers', () => {
     const lighter = evaluateCollateralGate(neutralSource, shiftProduct(3), regions, undefined, allEvidence);
     expect(lighter.metrics.p_metal_absdL).toBeGreaterThan(1); expect(lighter.metrics.p_prot_dC).toBeLessThan(0.01);
     expect(lighter.findings.find(f => f.metric === 'p_metal_absdL')?.reason).toContain('lighter');
-    // Default: p_prot_dC and p_metal_absdL failed the held-out acceptance, so they stay in metrics without findings.
     const shipped = evaluateCollateralGate(neutralSource, tinted, regions);
     expect(shipped.metrics.p_prot_dC).toBe(report.metrics.p_prot_dC);
     expect(shipped.findings.some(f => f.metric === 'p_prot_dC' || f.metric === 'p_metal_absdL')).toBe(false);
@@ -219,7 +216,6 @@ describe('collateral gate v2 facts and crops', () => {
     expect(collateralEvidenceFact(report)).toMatch(/^Host collateral evidence \(weak signals for inspection, not proof of damage\): a new near-white blob appeared .* at x 88-112, y 140-150\./);
   });
   it('lists strong findings only in the gate fact and orders findings and crops strong first', () => {
-    // The product's small shift (evidence) is measured before the rim halo (strong); the report still lists strong first.
     const report = evaluateCollateralGate(neutralSource, edit((x, y, px, i) => { if (x >= 81 && x < 84 && y >= 40 && y < 120) px.set([250, 250, 250], i); }, shiftProduct(2)), regions, undefined, allEvidence);
     expect(report.findings[0]!.metric).toBe('c_halo_dL_max');
     expect(report.findings.map(f => f.severity)).toEqual([...report.findings.map(f => f.severity)].sort((a, b) => (a === 'strong' ? 0 : 1) - (b === 'strong' ? 0 : 1)));
@@ -273,12 +269,10 @@ describe('collateral gate on saved runs (downsampled to 128 px)', () => {
   });
 });
 
-/** Deterministic noise for the smear fixtures (mulberry32). */
 function noise(seed: number): () => number {
   let a = seed >>> 0;
   return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-/** Left half: 3-px cells of random grey 40-220 (texture). Right half: fine bright grain (192-211, under the texture floor). */
 function smearSource(w: number, h: number): Uint8Array {
   const rand = noise(7), cells = Array.from({ length: Math.ceil(w / 3) * Math.ceil(h / 3) }, () => 40 + Math.floor(rand() * 181));
   const out = new Uint8Array(w * h * 4);
@@ -288,7 +282,6 @@ function smearSource(w: number, h: number): Uint8Array {
   }
   return out;
 }
-/** 9 x 9 box blur of the rect [x0, x1) x [y0, y1) in place (from the unmodified source). */
 function boxBlur(src: Uint8Array, w: number, x0: number, y0: number, x1: number, y1: number): Uint8Array {
   const out = new Uint8Array(src), h = src.length / 4 / w;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) for (let c = 0; c < 3; c++) {
@@ -325,14 +318,11 @@ describe('collateral gate s_smear (texture loss) and g_edge_shift (measurement o
     expect(report.metrics.s_smear).toBe(0); expect(report.metrics.g_edge_shift).toBe(0);
   });
   it('keeps a brightness shift that keeps the texture under 0.1, and ignores untextured change (the texture mask)', () => {
-    // A brightened textured patch, and brightened fine grain that clips to white: the grain's gradients are all lost, but
-    // they sit under the frame's texture floor, so that component has no textured pixels and scores 0.
     const brighter = shift(shift(smearSrc, W, 20, 40, 80, 100, 35), W, 105, 10, 195, 150, 80);
     const report = evaluateCollateralGate(smearSrc, brighter, none(W, H));
     expect(report.metrics.s_smear).toBeLessThan(0.1)
   });
   it('ignores a changed component below 0.1% of the frame and down-weights one with under 2000 textured pixels', () => {
-    // The same 10 x 10 smear: about 300 px once dilated, over the floor of a 200 x 160 frame (32 px) but under 1200 x 600's (720 px).
     const small = evaluateCollateralGate(smearSrc, boxBlur(smearSrc, W, 20, 40, 30, 50), none(W, H)).metrics.s_smear;
     expect(small).toBeGreaterThan(0); expect(small).toBeLessThan(0.2);
     const big = 600, src = smearSource(big * 2, big);
@@ -349,27 +339,21 @@ describe('collateral gate s_smear (texture loss) and g_edge_shift (measurement o
     const bar = (x0: number, value: number) => { const out = new Uint8Array(N * 4); for (let i = 0; i < N; i++) { const x = i % W; const v = x >= x0 && x < x0 + 30 ? value : 180; out.set([v, v, v, 255], i * 4); } return out; };
     flat.set(bar(60, 40));
     expect(evaluateCollateralGate(flat, new Uint8Array(flat), none(W, H)).metrics.g_edge_shift).toBe(0);
-    // Recoloured with the edges in place: at most the sub-pixel jitter of non-maximum suppression on a new contrast.
     const same = evaluateCollateralGate(flat, bar(60, 90), none(W, H), undefined, allEvidence);
     expect(same.changedFraction).toBeGreaterThan(0);
     expect(same.metrics.g_edge_shift).toBeLessThanOrEqual(0.5);
     const moved = evaluateCollateralGate(flat, bar(66, 40), none(W, H), undefined, allEvidence);
     expect(moved.metrics.g_edge_shift).toBeGreaterThan(2);
     expect([...same.findings, ...moved.findings].some(f => f.metric === 'g_edge_shift')).toBe(false);
-    // With a person mask, only components touching it count.
     const elsewhere = buildCollateralRegions({ width: W, height: H, people: [rect(150, 20, 190, 150)] });
     expect(evaluateCollateralGate(flat, bar(66, 40), elsewhere).metrics.g_edge_shift).toBe(0);
   });
 });
 
 describe('removalCollateralDraft', () => {
-// Synthetic, deterministic scenes: a removal zone (x 100..399, y 180..339) on wood grain with a pale cable bar as the
-// soft-zone core. Pixel writers fill the source and reply; the reply equals the source outside the zone.
 const W = 512, H = 512, P = W * H;
 const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
 
-// Precompute shared 512x512 ground buffers once at module scope so tests clone via Uint8Array.from instead of
-// recomputing trig/grain and allocating short-lived RGB arrays per pixel.
 const WOOD_BASE = new Uint8Array(P * 4);
 const GREY_BASE = new Uint8Array(P * 4);
 for (let y = 0; y < H; y++) {
@@ -443,7 +427,6 @@ function measure(
     src, out, STANDARD_ZONE, lock, W, H,
     options.softZone === false ? null : { core: STANDARD_CORE, protectedPixels: new Uint8Array(P) },
   );
-  // Byte comparison: toEqual walks a 1 MiB typed array element by element (about 2.8 s each, most of this file's time).
   expect(Buffer.compare(src, before[0]!)).toBe(0);
   expect(Buffer.compare(out, before[1]!)).toBe(0);
   return report;
@@ -454,8 +437,6 @@ const cupSource: PixelWriter = (buf, at, x, y) => {
   else if (inCup(x, y)) putCup(buf, at, x, y);
 };
 
-// These tests are long synchronous pixel loops: give the worker's event loop a turn between them, or the runner's
-// task updates time out on a loaded machine and the run exits non-zero with every test green.
 afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
 
 describe('measureRemovalCollateralDraft', () => {
@@ -500,7 +481,6 @@ describe('measureRemovalCollateralDraft', () => {
     expect(measure(cupSource, erased, { base: WOOD_BASE, softZone: false })).toBeNull();
   });
 
-  // A dark contact strip at the cup's foot, where the cup meets the wood, running past the zone edge.
   const strip = (x: number, y: number) => y >= 330 && y < 345 && x >= 250 && x < 470;
   const footCup = (x: number, y: number) => x >= 360 && x < 480 && y >= 290 && y < 330;
   it('refuses a reply that lifted the contact strip where a kept cup meets the wood', () => {
@@ -526,7 +506,6 @@ describe('measureRemovalCollateralDraft', () => {
     expect(report?.erased ?? 0).toBe(0);
   });
 
-  // Review (sonnet) round 1, finding 5: a 12 MP frame with a phase-shifted stripe zone of 7.7 MP.
   it('bounds the cost on a 12 MP frame (zone box averaged down to 1.6 MP)', { timeout: 60_000 }, () => {
     const w = 4096, h = 3072, p = w * h, src = new Uint8Array(p * 4), out = new Uint8Array(p * 4), zone = new Uint8Array(p * 4), core = new Uint8Array(p);
     for (let y = 0; y < h; y++) {
@@ -550,7 +529,6 @@ describe('measureRemovalCollateralDraft', () => {
       }
     }
     const softZone = { core, protectedPixels: new Uint8Array(p) };
-    // Thread CPU time, best of two: synchronous single-threaded work without OS scheduling jitter under load.
     let elapsed = Infinity;
     let report = null as ReturnType<typeof measureRemovalCollateralDraft> | null;
     for (let run = 0; run < 2; run++) {
@@ -564,7 +542,6 @@ describe('measureRemovalCollateralDraft', () => {
   });
 });
 
-// Known limits (module note), pinned so a change in them is seen. Review (sonnet) round 1, findings 2 to 4.
 describe('measureRemovalCollateralDraft known limits', () => {
   const inSideCup = (x: number, y: number) => Math.hypot(x - 430, y - 260) < 70;
   for (const [name, base, writeColour] of [
@@ -604,8 +581,6 @@ describe('measureRemovalCollateralDraft known limits', () => {
   });
 });
 
-// Review (fable) round 2, third pass: a neighbour that shares a colour with a banded ground. Horizontal bands 32 px high
-// (period 64), red and a pale colour; a cup within 0.2 of the pale colour, cut by the zone's right edge.
 describe('measureRemovalCollateralDraft neighbour sharing a colour with a banded ground', () => {
   const putBand = (buf: Uint8Array, at: number, y: number, pale: readonly [number, number, number], shift: number) => {
     if (Math.floor((y + shift) / 32) % 2 !== 0) putRgb(buf, at, 200, 60, 60);
@@ -630,16 +605,12 @@ describe('measureRemovalCollateralDraft neighbour sharing a colour with a banded
     it(`known limit: does not protect the ${name} erased with the bands a quarter period (16 px) out of phase`, () => {
       const report = measure(source, bands(16));
       expect(report?.erased).toBe(0);
-      // The piece over the cup's footprint is read as moved: the shifted band holds its colour and puts it on new pixels.
       expect(report!.regions.filter(region => region.continuesOut >= 256 && region.held >= 0.25 && region.moved >= 0.25).length).toBeGreaterThanOrEqual(3);
     });
-    // The whole window, on this check alone: 1 = erasure refused, 0 = let through. It runs from a quarter to just over
-    // half a period (16 to 36 px of 64), exact inversion (32 px) included, with a second narrow gap at 5 px.
     it(`known limit: does not protect the ${name} erased from a quarter to just over half a period out of phase, or at 5 px`, { timeout: 60_000 }, () => {
       const seen = [2, 5, 12, 16, 24, 32, 36, 40, 48].map(shift => `${shift}:${Math.min(1, measure(source, bands(shift))?.erased ?? 0)}`).join(' ');
       expect(seen).toBe('2:1 5:0 12:1 16:0 24:0 32:0 36:0 40:1 48:1');
     });
-    // A fix of the limit above must flip this one too: the reply is right and is refused (one paid reply, no wrong pixel).
     it(`known limit: refuses the ${name} kept with the bands a quarter period out of phase (the edge band reads as erased)`, () => {
       expect(measure(source, (buf, at, x, y) => {
         if (inCup(x, y)) putRgb(buf, at, colour[0], colour[1], colour[2]);
@@ -649,7 +620,6 @@ describe('measureRemovalCollateralDraft neighbour sharing a colour with a banded
   }
 });
 
-// Review (fable) round 2: the measure itself refuses these (the composer test covers them end to end).
 describe('measureRemovalCollateralDraft per-piece judgement', () => {
   const mat = (x: number, y: number) => x >= 352 && y >= 120 && y < 420;
   const matScene: PixelWriter = (buf, at, x, y) => {
@@ -675,7 +645,6 @@ describe('measureRemovalCollateralDraft per-piece judgement', () => {
   });
 });
 
-// Review (fable) round 2, finding 2: on a large frame the right and bottom frame edges count whatever the box's width.
 describe('measureRemovalCollateralDraft large-frame edges', () => {
   function big(w: number, zx0: number, cupX: number, edge: 'left' | 'right') {
     const h = 3000, p = w * h, src = new Uint8Array(p * 4), out = new Uint8Array(p * 4), zone = new Uint8Array(p * 4), core = new Uint8Array(p);
@@ -852,7 +821,6 @@ describe('compositeQuality', () => {
       expect(softCheck.metrics.reached).toBe(1);
       expect(softCheck.metrics.kDarkSharpness).toBeLessThan(COMPOSITE_HARD_SHADOW_SHARPNESS_THRESHOLD);
 
-      // Paint a hard 3 px black outline along the floor below the subject base.
       for (let x = 25; x < 150; x++) {
         for (let d = 1; d <= 3; d++) {
           const y = base(x) + d;
@@ -871,7 +839,6 @@ describe('compositeQuality', () => {
 
     it('flags floor shadow colour casts exceeding 4.5 ΔE00 while accepting subtle natural ambient tints', () => {
       const { frame, subject, person } = scene();
-      // Apply a subtle natural cool ambient tint (< 2.0 ΔE00) in the floor shadow.
       for (let x = 20; x < 158; x++) {
         for (let d = 1; d <= 16 && base(x) + d < height; d++) {
           const p = ((base(x) + d) * width + x) * 4;
@@ -883,7 +850,6 @@ describe('compositeQuality', () => {
       expect(natural.metrics.shadowColorCastDeltaE00).toBeLessThan(COMPOSITE_COLOR_CAST_DELTA_E00_THRESHOLD);
       expect(natural.findings.some(item => item.kind === 'color-cast')).toBe(false);
 
-      // Inject an unnatural strong green colour cast (> 4.5 ΔE00) into the shadow band.
       for (let x = 20; x < 158; x++) {
         for (let d = 1; d <= 16 && base(x) + d < height; d++) {
           const p = ((base(x) + d) * width + x) * 4;
@@ -908,13 +874,11 @@ describe('compositeQuality', () => {
           candidate.set([70, 75, 85, 255], p * 4);
         }
       }
-      // Unshadowed paste on clipped white must be caught.
       const unshadowed = inspectCompositeQualityWithMetrics({ width, height, source, candidate }, subject, [], { expectAddedContactShadow: true });
       expect(unshadowed.findings).toContainEqual(expect.objectContaining({
         kind: 'base-seam', reason: 'no visible added contact shadow on the floor below the subject',
       }));
 
-      // Subtle 2-3 sRGB photographed contact crease below the base on a clipped white sweep must pass.
       for (let x = 35; x < 175; x++) {
         for (let d = 1; d <= 3; d++) {
           const v = 255 - (4 - d);
@@ -930,7 +894,6 @@ describe('compositeQuality', () => {
     it('accepts a naturally side-lit directional shadow tapering off one side of the base', () => {
       const { frame, subject, person } = scene();
       for (let x = 20; x < 158; x++) {
-        // Smooth directional shadow strong on the right and tapering cleanly to 0 on the lit left side.
         const weight = Math.max(0, Math.min(1, (x - 45) / 55));
         for (let y = base(x) + 1; y < height; y++) {
           const p = y * width + x;
@@ -978,13 +941,11 @@ function textured(seed = 7): Uint8Array {
   for (let i = 0; i < W * H; i++) {
     state = (state * 1103515245 + 12345) >>> 0;
     const x = i % W, y = (i - x) / W;
-    // Spatially correlated fine texture (like hair or leather grain) plus a little sensor noise.
     const value = Math.round(128 + 30 * Math.sin(1.3 * x + 0.5 * y) + 22 * Math.sin(1.1 * y - 0.4 * x + seed) + ((state >>> 16) % 13) - 6);
     bytes.set([value, Math.max(0, value - 20), Math.min(255, value + 15), 255], i * 4);
   }
   return bytes;
 }
-/** 3x3 box blur of `source` inside the rectangle; mean-preserving texture loss. */
 function smoothed(source: Uint8Array, x0: number, y0: number, x1: number, y1: number, scale = 1): Uint8Array {
   const out = new Uint8Array(source);
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) for (let c = 0; c < 3; c++) {
@@ -1003,7 +964,7 @@ const region = (bytes: Uint8Array, x0: number, y0: number, x1: number, y1: numbe
 describe('local detail guard', () => {
   it('re-injects input texture under a mean-preserving smoothing edit and never writes unchanged pixels or alpha', () => {
     const source = textured(), candidate = smoothed(source, 16, 16, 80, 80);
-    for (let i = 3; i < candidate.length; i += 4) candidate[i] = 200; // a candidate alpha the guard must keep
+    for (let i = 3; i < candidate.length; i += 4) candidate[i] = 200;
     const before = measureGeneralImageDetailRetention(source, candidate, W, H);
     const result = guardLocalDetail(source, candidate, W, H);
     const after = measureGeneralImageDetailRetention(source, result.pixels, W, H);
@@ -1024,12 +985,9 @@ describe('local detail guard', () => {
 
   it('keeps structural edits exactly: a removal fill and a removed bright rim are not resurrected', () => {
     const source = textured(11);
-    // A bright two-pixel rim (fringe) across the image, removed by the candidate.
     for (let x = 0; x < W; x++) for (const y of [40, 41]) source.set([250, 250, 250, 255], (y * W + x) * 4);
-    // The rim sits inside smoothed (restorable) tiles, so only the per-pixel structure gate protects its removal.
     const candidate = smoothed(source, 0, 16, W, 64);
     for (let x = 0; x < W; x++) for (const y of [40, 41]) candidate.set(candidate.subarray((37 * W + x) * 4, (37 * W + x) * 4 + 4), (y * W + x) * 4);
-    // A removed object: the lower-right block becomes a flat fill far from the local mean.
     for (let y = 64; y < 96; y++) for (let x = 64; x < 96; x++) candidate.set([30, 30, 30, 255], (y * W + x) * 4);
     const result = guardLocalDetail(source, candidate, W, H);
     expect(region(result.pixels, 64, 64, 96, 96)).toEqual(region(candidate, 64, 64, 96, 96));
@@ -1107,8 +1065,6 @@ describe('local detail guard', () => {
   });
 
   it('never re-injects removed red letter edges inside the target mask on removal, uniform-fill, or recolor intents', () => {
-    // Textured grey metal surface with horizontal door seams (which stay correlated after text removal)
-    // and sharp translucent red letter bars (which the candidate cleanly removed).
     const clean = new Uint8Array(W * H * 4);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const base = 148 + (y % 16 === 0 ? -24 : 0) + (((x + y) & 1) ? 4 : -4);
@@ -1117,7 +1073,6 @@ describe('local detail guard', () => {
     const source = new Uint8Array(clean);
     const mask = new Uint8Array(W * H * 4);
     for (let y = 16; y < 80; y++) for (let x = 16; x < 80; x++) mask[(y * W + x) * 4 + 3] = 255;
-    // Sharp translucent red strokes inside the mask (nearly identical luma to grey metal, strong red chroma).
     for (let y = 24; y < 72; y++) for (let x = 24; x < 72; x++) {
       if ((x >= 28 && x < 36) || (y >= 44 && y < 52) || (x >= 56 && x < 64)) {
         const o = (y * W + x) * 4;
@@ -1127,7 +1082,6 @@ describe('local detail guard', () => {
       }
     }
 
-    // 1) With removal intent + target mask: zero tiles restored and candidate pixels stay exact inside mask.
     const byIntent = guardGenerativeDetail(source, clean, W, H, {
       prompt: 'LOCAL EDIT: Remove all three red words, “Custom Colors Available,” including their dark drop shadows.',
       mask,
@@ -1135,7 +1089,6 @@ describe('local detail guard', () => {
     expect(byIntent.measurements.detailTilesRestored ?? 0).toBe(0);
     expect(Buffer.from(byIntent.pixels).equals(Buffer.from(clean))).toBe(true);
 
-    // 2) Measurement-based fallback even WITHOUT intent/prompt: removed red strokes are never resurrected!
     const byMeasurement = guardGenerativeDetail(source, clean, W, H);
     let maxGhostDelta = 0;
     for (let y = 24; y < 72; y++) for (let x = 24; x < 72; x++) {
@@ -1153,7 +1106,6 @@ describe('local detail guard', () => {
   it('allows texture restoration outside the target mask while suppressing source re-injection inside it', () => {
     const source = textured(9);
     const candidate = smoothed(source, 8, 8, 88, 88);
-    // Target mask covers only the right half (x=48..88); left half (x=8..48) is outside the target mask.
     const mask = new Uint8Array(W * H * 4);
     for (let y = 8; y < 88; y++) for (let x = 48; x < 88; x++) mask[(y * W + x) * 4 + 3] = 255;
 
@@ -1161,15 +1113,12 @@ describe('local detail guard', () => {
       prompt: 'Remove the promotional overlay.',
       mask,
     });
-    // Inside target mask (x=48..88): exact candidate, zero source re-injection.
     expect(region(result.pixels, 48, 8, 88, 88)).toEqual(region(candidate, 48, 8, 88, 88));
-    // Outside target mask (x=8..48): softened texture is still restored.
     expect(result.restored).toBe(true);
     expect(region(result.pixels, 16, 16, 40, 80)).not.toEqual(region(candidate, 16, 16, 40, 80));
   });
 
   it('does not re-inject source detail on local dark-blue recolor or corner-badge uniform fill experiments', () => {
-    // Light tan textured locker recolored to dark blue (triggers low raw luma ratio with high correlation).
     const source = textured(5);
     const darkBlue = new Uint8Array(source.length);
     for (let i = 0; i < source.length; i += 4) {
@@ -1195,7 +1144,6 @@ describe('local detail guard', () => {
 
   it('does not re-inject bright flat source detail on interior-recess, glass-contents, or relighting edits (T1, T2)', () => {
     const source = textured(5);
-    // Softened + recessed/darkened interior candidate inside a pane mask (what Gemini/Python produces on T1/T2).
     const recessed = smoothed(source, 16, 16, 80, 80, 0.72);
     const mask = new Uint8Array(W * H * 4);
     for (let y = 16; y < 80; y++) for (let x = 16; x < 80; x++) mask[(y * W + x) * 4 + 3] = 255;
@@ -1211,7 +1159,6 @@ describe('local detail guard', () => {
       expect(Buffer.from(guardedGen.pixels).equals(Buffer.from(recessed))).toBe(true);
     }
 
-    // Local Python relighting/shading fallback also restores 0 tiles when the task goal is glass/composite relighting.
     const input = encodeGeneralImagePixels(W, H, source)!;
     const outcome: GeneralImageExperimentOutcome = {
       kind: 'candidate',
@@ -1229,7 +1176,6 @@ describe('local detail guard', () => {
     expect(guardedLocal.pixels).toEqual(outcome.pixels);
     expect(guardedLocal.report.measurements.detailTilesRestored ?? 0).toBe(0);
 
-    // Outside the target mask, texture protection remains active even on a relighting prompt.
     const fullSoftened = smoothed(source, 8, 8, 88, 88, 0.8);
     const halfMask = new Uint8Array(W * H * 4);
     for (let y = 8; y < 88; y++) for (let x = 48; x < 88; x++) halfMask[(y * W + x) * 4 + 3] = 255;

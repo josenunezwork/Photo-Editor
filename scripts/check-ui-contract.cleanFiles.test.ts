@@ -57,7 +57,6 @@ describe('the contract check with a record', () => {
     { file: 'src/ui/lineCopy.ts', source: 'export const text = `${count} nested layers`;' },
     { file: 'src/ui/listed.ts', source: '// one\nexport const listed = "MARK";' },
     { file: 'src/ui/emptied.ts', source: 'export const emptied = 1;' },
-    // Holds none of the sites its backlog records, so the ratchet must speak on every run.
     { file: backlogged, source: 'export const Emptied = () => <div className="bg-panel">Hello</div>;' },
   ];
 

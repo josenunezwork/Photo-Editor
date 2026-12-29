@@ -1,6 +1,3 @@
-// The README's opening: the app's name, then its own icons, each one turning into what it does and then into the next icon.
-//   node scripts/readme-film/intro/make.mjs <intro folder> <work folder> <out.svg> [light]
-// The intro folder holds brand.json (name, tagline); the work folder the pictures pictures.mjs made. ../intro.ts runs both.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,14 +7,11 @@ if (!out) throw new Error('Give the intro folder, the work folder and the .svg t
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const here = dirname(fileURLToPath(import.meta.url));
 const icons = json(join(here, '../icons.json')), shapes = json(join(here, 'shapes.json')), brand = json(join(intro, 'brand.json'));
-/** The name as it is drawn, not typed. Its letters take the color around them; its one coral door stays. */
 const drawnName = readFileSync(join(here, 'name.svg'), 'utf8');
 if (!drawnName.includes(`aria-label="${brand.name}"`)) throw new Error(`intro/name.svg does not say ${brand.name}: it has to be drawn anew.`);
-/** Two grounds, for a page in the dark and a light one. */
 const LOOK = scheme === 'light' ? { ground: '#f5f5f7', ink: '#0b0b0c', quiet: '#5c5c61' } : { ground: '#0b0b0c', ink: '#fff', quiet: '#a1a1a6' };
 const CORAL = '#ff6a5c';
 
-// ---- The story, in seconds. Each link: its icon, the words beside it, the picture it works on, when it holds the stage.
 const LOOP = 17;
 const STORY = [
   { icon: 'tools/Brush', words: 'Brush', picture: 'lake', start: 1.0, end: 3.25 },
@@ -33,10 +27,9 @@ const BRUSH = STORY[0], SHOP = STORY.at(-1);
 const SENTENCE = 'make it blue';
 const PRODUCTS = ['backpack', 'bottle', 'mug', 'runner', 'headphones', 'candle', 'sneaker'];
 
-// ---- The stage
 const W = 1280, H = 640, MID = W / 2;
 const FRAME = { x: 190, y: 40, w: 900, h: 560, r: 16 };
-const PHOTO = { x: 190, y: 20, w: 1000 }; // where the lake lies behind the frame
+const PHOTO = { x: 190, y: 20, w: 1000 };
 const SHOE = { x: 190, y: 20, w: 900 };
 const K = PHOTO.w / 1648;
 const onLake = ([x, y]) => [PHOTO.x + x * K, PHOTO.y + y * K];
@@ -46,7 +39,6 @@ const rowX = (i) => MID + (i - (STORY.length - 1) / 2) * ROW.pitch;
 const CELL = { size: 218, pitch: 238 };
 const cell = (i) => [MID + ((i % 4) - 1.5) * CELL.pitch, H / 2 + (i < 4 ? -0.5 : 0.5) * CELL.pitch];
 
-// ---- Small helpers
 const n = (v, d = 1) => String(Number(v.toFixed(d)));
 const lerp = (a, b, k) => a + (b - a) * k;
 const mix = (a, b, k) => a.map((p, i) => [lerp(p[0], b[i][0], k), lerp(p[1], b[i][1], k)]);
@@ -57,12 +49,10 @@ const easeBoth = (k) => (k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2);
 const overshoot = (k, s = 1.5) => 1 + (s + 1) * (k - 1) ** 3 + s * (k - 1) ** 2;
 const OUT = 'cubic-bezier(.16,.84,.3,1)', IN = 'cubic-bezier(.6,0,.9,.4)', BOTH = 'cubic-bezier(.65,0,.3,1)', BACK = 'cubic-bezier(.3,1.5,.55,1)', LINE = 'linear';
 const line = (points, close = '') => `M${points.map((p) => `${n(p[0])} ${n(p[1])}`).join('L')}${close}`;
-/** A closed curve through the middles of its sides: round everywhere, few points. */
 const curve = (points) => {
   const middle = (i) => { const a = points[i % points.length], b = points[(i + 1) % points.length]; return `${n((a[0] + b[0]) / 2)} ${n((a[1] + b[1]) / 2)}`; };
   return `M${middle(0)}${points.map((_, i) => { const p = points[(i + 1) % points.length]; return `Q${n(p[0])} ${n(p[1])} ${middle(i + 1)}`; }).join('')}Z`;
 };
-/** `count` points at even steps along a line; closed shapes come back to their start. */
 function resample(points, count, closed = true) {
   const p = closed ? [...points, points[0]] : points, at = [0];
   for (let i = 1; i < p.length; i += 1) at.push(at[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
@@ -74,13 +64,11 @@ function resample(points, count, closed = true) {
   });
 }
 const cubic = (a, b, c, d, k) => [0, 1].map((i) => (1 - k) ** 3 * a[i] + 3 * k * (1 - k) ** 2 * b[i] + 3 * k * k * (1 - k) * c[i] + k ** 3 * d[i]);
-/** Points along a path of M and C only. */
 const alongCubics = (start, parts, steps = 24) => {
   const points = [start]; let from = start;
   for (const [b, c, d] of parts) { for (let i = 1; i <= steps; i += 1) points.push(cubic(from, b, c, d, i / steps)); from = d; }
   return points;
 };
-/** Turns a closed outline so that it starts at the point nearest its top middle and runs to the left from there. */
 function fromTop(points) {
   const turn = points.reduce((sum, p, i) => { const q = points[(i + 1) % points.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0);
   const p = turn > 0 ? [...points].reverse() : points;
@@ -94,9 +82,6 @@ const boxPoints = (x, y, w, h, r, count) => {
   return fromTop(resample([...corner(x + w - r, y + r, -Math.PI / 2), ...corner(x + w - r, y + h - r, 0), ...corner(x + r, y + h - r, Math.PI / 2), ...corner(x + r, y + r, Math.PI)], count));
 };
 
-// ---- Animation. Everything runs on the picture's one SMIL clock, one LOOP long. CSS keyframes would be shorter, but
-// Safari stops SMIL and not CSS while the picture is scrolled out of sight, and SMIL alone can change a path there: with
-// both in use the lines come back seconds behind the pictures they belong to.
 const moves = new Map();
 const bezier = (ease) => /cubic-bezier\(([^)]+)\)/.exec(ease)[1].split(',').map(Number);
 function easedAt([x1, y1, x2, y2], x) {
@@ -125,7 +110,6 @@ function track(open, keys, digits) {
   const splines = all.some(([, , curve]) => curve) ? ` calcMode="spline" keySplines="${all.slice(0, -1).map(([, , c]) => (c ?? [0, 0, 1, 1]).join(' ')).join(';')}"` : '';
   return `${open} dur="${LOOP}s" repeatCount="indefinite"${splines} keyTimes="${all.map(([t]) => n(t / LOOP, 5)).join(';')}" values="${all.map(([, v]) => v.map((c) => n(c, digits)).join(' ')).join(';')}"/>`;
 }
-/** Animates properties of one element: { transform: [[seconds, value, ease to the next], ...] }. Gives its id. */
 function move(tracks) {
   const id = `a${moves.size + 1}`; let inside = '';
   for (const [property, keys] of Object.entries(tracks)) {
@@ -137,7 +121,6 @@ function move(tracks) {
       inside += `<animate attributeName="visibility" calcMode="discrete" dur="${LOOP}s" repeatCount="indefinite" keyTimes="${steps.map(([t]) => n(t / LOOP, 5)).join(';')}" values="${steps.map(([, v]) => v).join(';')}"/>`;
     } else if (property === 'transform') {
       const poses = all.map(([t, value, ease]) => [t, pose(value), ease]);
-      // The first kind takes the place of the element's own transform, so it is always written, even when it rests.
       inside += ['translate', 'rotate', 'scale'].map((kind, i) => {
         const line = poses.map(([t, value, ease]) => [t, value[kind], ease]), rests = line.every(([, v]) => v.join() === line[0][1].join());
         const open = `<animateTransform attributeName="transform" type="${kind}"${i ? ' additive="sum"' : ''}`;
@@ -151,15 +134,12 @@ function move(tracks) {
   moves.set(id, inside);
   return `id="${id}"`;
 }
-/** Puts each element's animations inside it. */
 const withMoves = (markup) => markup.replace(/<(\w+)([^<>]*?) ?id="(a\d+)"([^<>]*?)(\/?)>/g, (_, tag, before, id, after, closed) => `<${tag}${before}${after}>${moves.get(id)}${closed ? `</${tag}>` : ''}`);
-/** Shown only within these spans of time. Off means not drawn at all, so it costs nothing. */
 const during = (...spans) => {
   const keys = [[0, spans[0][0] <= 0 ? 'visible' : 'hidden']];
   for (const [a, b] of spans) { if (a > 0) keys.push([a, 'hidden'], [a + 0.002, 'visible']); if (b < LOOP) keys.push([b, 'visible'], [b + 0.002, 'hidden']); }
   return keys;
 };
-/** A function of time as keys, `rate` to the second. */
 const sampled = (a, b, value, rate = 30) => Array.from({ length: Math.ceil((b - a) * rate) + 1 }, (_, i) => { const t = Math.min(b, a + i / rate); return [t, value(t), LINE]; });
 function smil(attribute, a, b, value, rate = 30) {
   const keys = sampled(a, b, value, rate).map(([t, v]) => [t, v]);
@@ -169,14 +149,11 @@ function smil(attribute, a, b, value, rate = 30) {
 }
 const at = (x, y, scale = 1, turn = 0) => `translate(${n(x)}px,${n(y)}px) rotate(${n(turn)}deg) scale(${n(scale, 3)})`;
 
-// ---- Pieces
 const drawing = (name) => icons[name].replace(/^<svg[^>]*>/, '').replace('</svg>', '').replaceAll('></path>', '/>').replaceAll('></circle>', '/>');
 const STROKE = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
-/** An icon exactly as the app draws it, `size` wide, standing on its own middle. */
 const icon = (name, size, color) => `<g transform="scale(${n(size / 16, 4)}) translate(-8 -8)" color="${color}" ${STROKE}>${drawing(name)}</g>`;
 const picture = (name, id, x, y, w, h) => `<image id="${id}" x="${x}" y="${y}" width="${w}" height="${n(h)}" preserveAspectRatio="none" href="data:image/webp;base64,${readFileSync(join(work, `${name}.webp`)).toString('base64')}"/>`;
 const tile = (size, fill = '#1c1c1e', rim = 0.1) => { const r = (size * 13) / 54; return `<rect x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}" rx="${n(r)}" fill="${fill}"/><rect x="${-size / 2 + 0.75}" y="${-size / 2 + 0.75}" width="${size - 1.5}" height="${size - 1.5}" rx="${n(r - 0.75)}" fill="none" stroke="#fff" stroke-opacity="${rim}" stroke-width="1.5"/>`; };
-/** A soft shadow without a filter: a few faint rounded boxes inside one another. */
 const shadow = (x, y, w, h, r, reach, strength) => Array.from({ length: 7 }, (_, i) => { const d = reach * (1 - i / 3.5); return `<rect x="${n(x - d)}" y="${n(y - d + reach * 0.75)}" width="${n(w + 2 * d)}" height="${n(h + 2 * d)}" rx="${n(Math.max(4, r + d))}" fill-opacity="${strength}"/>`; }).join('');
 const FONT = `font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"`;
 const WIDTHS = { i: 0.25, l: 0.25, j: 0.26, t: 0.35, f: 0.34, r: 0.38, ' ': 0.27, m: 0.87, w: 0.77, M: 0.86, W: 0.96, I: 0.27, '.': 0.27, '-': 0.4 };
@@ -185,12 +162,10 @@ const text = (words, x, y, size, weight, fill, anchor = 'start', tight = 1) => `
 
 const defs = [], film = [], still = [], fixed = [];
 
-// ==== The first picture, which is also the last: name, line, the eight icons
 const [, nameBox, nameShapes] = /viewBox="([^"]+)"[^>]*>(.*)<\/svg>/s.exec(drawnName);
 const NAME = { w: 900, y: 150 }; NAME.h = (NAME.w * nameBox.split(' ')[3]) / nameBox.split(' ')[2];
 const TITLE = { out: BRUSH.end, back: 16.47 };
 const shown = during([0, TITLE.out], [TITLE.back, LOOP]);
-// The drawing stands in the file once; the moving picture and the still one for people without motion both show it.
 defs.push(`<g id="name">${nameShapes}</g><clipPath id="nameline"><rect x="0" y="${NAME.y - 6}" width="${W}" height="${n(NAME.h + 12)}"/></clipPath><clipPath id="tagline"><rect x="0" y="286" width="${W}" height="60"/></clipPath>`);
 still.push(`<g ${move({ visibility: shown })}>
 <g clip-path="url(#nameline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 130)], [TITLE.back + 0.02, at(0, 130), 'cubic-bezier(.2,1.25,.4,1)'], [16.9, at(0, 0)]] })}><svg x="${MID - NAME.w / 2}" y="${NAME.y}" width="${NAME.w}" height="${n(NAME.h)}" viewBox="${nameBox}" color="${LOOK.ink}"><use href="#name"/></svg></g></g>
@@ -198,7 +173,6 @@ still.push(`<g ${move({ visibility: shown })}>
 
 fixed.push(still[0].replaceAll(/ id="a\d+"/g, ''));
 
-// The eight tiles. As products they lie in a grid; each turns over once on its way to its place in the row.
 const SHRINK = ROW.size / CELL.size, BAG = STORY.length - 1;
 defs.push(`<clipPath id="tileclip"><rect x="${-CELL.size / 2}" y="${-CELL.size / 2}" width="${CELL.size}" height="${CELL.size}" rx="${n((CELL.size * 13) / 54)}"/></clipPath>`);
 STORY.forEach(({ icon: name }, i) => {
@@ -227,7 +201,6 @@ STORY.forEach(({ icon: name }, i) => {
     + '</g>');
 });
 
-// ==== 1 Brush: one broad stroke, and the stroke is a window onto the lake
 const stroke = alongCubics([84, 552], [[[420, 512], [820, 588], [1190, 536]], [[1340, 510], [1340, 338], [1190, 326]], [[800, 304], [420, 362], [90, 318]], [[-60, 300], [-60, 130], [90, 112]], [[420, 86], [800, 138], [1186, 92]]], 30);
 const PAINT = [1.42, 3.02];
 const strokeEven = resample(stroke, 241, false), strokeLength = stroke.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - stroke[i][0], p[1] - stroke[i][1]), 0);
@@ -240,15 +213,12 @@ const hairs = [-104, -78, -50, -24, 4, 32, 58, 84, 106].map((off, i) => {
 }).join('');
 defs.push(`<mask id="stroke" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">${hairs}</g></mask>`);
 const lakeH = (PHOTO.w * 1099) / 1648;
-// The lake first fills the stage, then stands back to its place behind the frame.
 const back = [3.62, 4.4], full = [0, -112, 1.28];
 const lakeAt = (which) => move({ transform: [[0, `translate(${full[0]}px,${full[1]}px) scale(${full[2]})`], [back[0], `translate(${full[0]}px,${full[1]}px) scale(${full[2]})`, BOTH], [back[1], `translate(${PHOTO.x}px,${PHOTO.y}px) scale(1)`]] , ...which });
 film.push(`<g ${move({ visibility: during([PAINT[0], BRUSH.end]) })} mask="url(#stroke)"><g transform="translate(${full[0]} ${full[1]}) scale(${full[2]})">${picture('lake', 'lake', 0, 0, PHOTO.w, lakeH)}</g></g>`);
 
-// ==== 2 Crop: the icon's two corners spring to the picture's corners; what lies outside falls away
 const FALL = [4.5, 4.86];
 const cropBox = (t) => { const k = overshoot(easeBoth(span(t, back[0], back[1])), 0.4); return [lerp(MID - 26, FRAME.x, k), lerp(H / 2 - 26, FRAME.y, k), lerp(52, FRAME.w, k), lerp(52, FRAME.h, k)]; };
-/** The box the two crop marks enclose. */
 const enclosed = (t) => { const [a, b] = [mark(0)(t), mark(1)(t)]; return [a[0][0], b[0][1], b[1][0] - a[0][0], a[1][1] - b[0][1]]; };
 const rect = ([x, y, w, h]) => line([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], 'Z');
 defs.push(`<clipPath id="outer"><path d="M0 0">${smil('d', FALL[0] - 0.034, FALL[1], (t) => { const k = easeIn(span(t, ...FALL)); return t < FALL[0] ? rect([0, 0, W, H]) : rect([FRAME.x, lerp(PHOTO.y, FRAME.y, k), lerp(PHOTO.w, FRAME.w, k), lerp(H - PHOTO.y, FRAME.h, k)]); })}</path></clipPath>
@@ -257,7 +227,6 @@ film.push(`<g ${move({ visibility: during([FALL[0], 14.17]), opacity: [[FALL[1] 
 <g clip-path="url(#outer)" ${move({ visibility: during([BRUSH.end - 0.03, FALL[1]]) })}><g ${lakeAt({})}><use href="#lake"/><rect width="${PHOTO.w}" height="${n(lakeH)}" fill="#0b0b0c" ${move({ opacity: [[back[0] - 0.1, 0, OUT], [back[0] + 0.3, 0.6]] })}/></g></g>
 <g clip-path="url(#inner)" ${move({ visibility: during([back[0] - 0.05, FALL[1]]) })}><g ${lakeAt({})}><use href="#lake"/></g></g>`);
 
-// ==== 3 Adjustments: day turns to dusk with the sliders
 const TURN = [5.5, 6.32];
 const slide = (t) => easeBoth(span(t, ...TURN));
 const ridge = [...shapes.ridge, [1440, 760], [700, 760]].map(onLake);
@@ -265,7 +234,6 @@ defs.push(`<clipPath id="ridge"><path d="${line(ridge, 'Z')}"/></clipPath>`);
 film.push(`<g clip-path="url(#frame)" ${move({ visibility: during([FALL[1] - 0.002, 10.52]) })}><g transform="translate(${PHOTO.x} ${PHOTO.y})"><g ${move({ visibility: during([FALL[1] - 0.002, TURN[1] + 0.02]) })}><use href="#lake"/></g><g ${move({ visibility: during([TURN[0], 10.52]), opacity: sampled(TURN[0], TURN[1], (t) => n(slide(t), 3), 15) })}>${picture('dusk', 'dusk', 0, 0, PHOTO.w, lakeH)}</g></g>
 <g ${move({ opacity: [[5.0, 0, OUT], [5.35, 1], [6.42, 1], [6.7, 0]], visibility: during([5, 6.7]) })}><rect x="400" y="404" width="480" height="142" rx="24" fill="#121212" fill-opacity=".5"/></g>`);
 
-// The headline, letter by letter. It lands before the peak, hops, and comes down behind it.
 const letters = Object.entries(shapes.letters).map(([key, outlines], i) => {
   const points = outlines.map((o) => o.map(onLake)), xs = points[0].map((p) => p[0]), ys = points[0].map((p) => p[1]);
   return { key, i, points, cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2 };
@@ -279,7 +247,6 @@ film.push(letters.map(({ i, points, cx, cy }) => {
 }).join(''));
 film.push(`<g ${move({ visibility: during([SWAP, 10.52]) })} clip-path="url(#ridge)"><g transform="translate(${PHOTO.x} ${PHOTO.y})"><use href="#dusk"/></g></g></g>`);
 
-// ==== The one line that runs through links 2 to 4: brush, crop marks, slider rails, T
 const unit = (s, turn = 0) => ([x, y]) => { const a = (turn * Math.PI) / 180, u = (x - 8) * s, v = (y - 8) * s; return [MID + u * Math.cos(a) - v * Math.sin(a), H / 2 + u * Math.sin(a) + v * Math.cos(a)]; };
 const BIG = 13.5, NIB = [2.6, 12.2];
 const MORPH = [3.16, 3.56], RAILS = [4.84, 5.3], railX = [450, 830], railY = [440, 510];
@@ -318,10 +285,8 @@ const line2 = [];
 line2.push(`<g ${move({ transform: sampled(BRUSH.start, PAINT[1] + 0.06, liftOff), visibility: during([BRUSH.start, LINES[0]]) })}><g transform="translate(${-NIB[0]} ${-NIB[1]})" stroke-linecap="round" stroke-linejoin="round"><g opacity=".3" stroke="#0b0b0c">${brushDrawing(0.8).replace('FILL', '#0b0b0c')}</g><g stroke="#fff">${brushDrawing(0).replace('FILL', '#fff')}</g></g></g>`);
 line2.push(`<g ${move({ visibility: during(LINES) })} fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#0b0b0c" opacity=".28">${strokes(8)}</g><g stroke="#fff">${strokes(0)}</g></g>
 <path d="M0 0" fill="#fff" ${move({ visibility: during([LINES[0], back[1]]), opacity: [[back[0] + 0.02, 1, OUT], [back[0] + 0.5, 0]] })}>${smil('d', LINES[0], back[0] + 0.5, (t) => curve(blob(t)))}</path>`);
-// The knobs stand where the app's own Adjustment icon has them, then move.
 const knob = (from, first, last, y, start) => `<g ${move({ transform: [[start, at(from, y, 0), BACK], [start + 0.28, at(first, y)], ...sampled(TURN[0], TURN[1], (t) => at(lerp(first, last, overshoot(easeBoth(span(t, ...TURN)), 0.5)), y)), [6.4, at(last, y), IN], [6.56, at(last, y, 0)]], visibility: during([start, 6.57]) })}><circle r="25" fill="#0b0b0c" fill-opacity=".28"/><circle r="21" fill="#fff"/></g>`;
 line2.push(knob(railX[1], 740, 560, railY[0], 5.12), knob(railX[0], 540, 730, railY[1], 5.18));
-// Two rails are a T: the upper one is its bar, the lower one stands up and becomes its stem.
 const slot = { bar: [onLake([231, 218.85]), onLake([357.5, 218.85])], stem: [onLake([294.5, 361.4]), onLake([294.5, 204.5])], bw: 30.3 * K, sw: 37 * K };
 const huge = (p) => [MID + (p[0] - T_GLYPH.cx) * 2.7, 232 + (p[1] - T_GLYPH.cy) * 2.7];
 const GROW = [6.5, 6.9], FLY = [6.98, T_LAND];
@@ -335,7 +300,6 @@ const bar = (which) => (t) => {
 };
 line2.push(`<g ${move({ visibility: during([LINES[1], T_LAND + 0.02]) })} fill="none" stroke="#fff">${[0, 1].map((w) => `<path d="M0 0">${smil('d', GROW[0], FLY[1], (t) => line(bar(w)(t).points))}${smil('stroke-width', GROW[0], FLY[1], (t) => n(bar(w)(t).width))}</path>`).join('')}</g>`);
 
-// ==== 5 Lasso: a thread opens a window onto the next photo, runs out to the frame and snaps back round the shoe
 const COUNT = 72, CHIP = { x: 212, y: 532, h: 48 };
 const thread = alongCubics([8.5, 2.25], [[[4.5, 1.75], [1.75, 5], [2.5, 8]], [[3.25, 11], [5.5, 10], [6.5, 11.5]], [[7.5, 13.25], [10.25, 14.5], [12.25, 12.5]], [[14.25, 10.5], [14, 6.75], [12.5, 4.75]]], 16);
 const lassoIcon = resample(thread, COUNT, false).map(([x, y]) => [MID + (x - 8) * 19, H / 2 - 10 + (y - 8) * 19]);
@@ -354,7 +318,6 @@ const shoeH = (SHOE.w * 1099) / 1648, lift = [[ANTS[0], at(MID, 320), 'cubic-bez
 film.push(`<g clip-path="url(#frame)" ${move({ visibility: during([L[0], 14.17]) })}><g clip-path="url(#loop)" ${move({ visibility: during([L[0], L[3]]) })}>${picture('shoe', 'shoe', SHOE.x, SHOE.y, SHOE.w, shoeH)}</g><g ${move({ visibility: during([L[3] - 0.002, 13.75]) })}><use href="#shoe"/></g>
 <g ${move({ transform: lift, visibility: during([ANTS[0], ANTS[1] + 0.2]) })}><g transform="translate(${-MID} -320)"><g clip-path="url(#shoeline)"><use href="#shoe"/></g><g ${move({ visibility: during(ANTS) })}><path d="${line(shapes.shoe.map(onShoe), 'Z')}" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><path d="${line(shapes.shoe.map(onShoe), 'Z')}" fill="none" stroke="#1c1c1e" stroke-width="5" stroke-dasharray="13 13" ${move({ 'stroke-dashoffset': [[0, '0px'], [LOOP, `${-26 * 34}px`]], opacity: [[ANTS[0], 0], [ANTS[0] + 0.16, 1], [ANTS[1] - 0.14, 1], [ANTS[1], 0]] })}/></g></g></g>`);
 
-// ==== 6 Ask: the thread drops, becomes the field, and its upper edge washes over the shoe
 const PILL = { x: 460, y: 500, w: 360, h: 72 };
 const DROP = [ANTS[1], 12.02], WASH = [13.06, 13.72], TYPE = [12.2, 12.86];
 const pill = boxPoints(PILL.x, PILL.y, PILL.w, PILL.h, 36, COUNT);
@@ -379,10 +342,8 @@ film.push(`<path d="M0 0" fill="#1c1c1e" ${move({ visibility: during([DROP[0] + 
 <path d="M0 0" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" ${move({ visibility: during([DROP[0], WASH[1]]) })}>${fieldShape}</path>
 <g ${move({ visibility: during([DROP[1] - 0.12, WASH[0] + 0.26]), transform: [[WASH[0], 'translate(0,0)', OUT], [WASH[0] + 0.26, 'translate(0,-26px)']], opacity: [[WASH[0] + 0.02, 1], [WASH[0] + 0.24, 0]] })}><g ${move({ transform: [[DROP[1] - 0.12, at(504, 536, 0, -120), BACK], [DROP[1] + 0.2, at(504, 536)], [12.88, at(504, 536), OUT], [13.1, at(504, 536, 1.35, 90)]] })}>${icon('start/Sparkles', 36, CORAL)}</g>
 <g clip-path="url(#typed)"><text x="${xs.map((x) => n(x)).join(' ')}" y="547.5" ${FONT} font-size="${size}" font-weight="500" fill="#f5f5f7">${SENTENCE}</text></g><rect x="530" y="517" width="3.5" height="38" rx="1.7" fill="${CORAL}"${move({ transform: caret, visibility: during([DROP[1] + 0.06, 12.96]) })}/></g></g>`);
-// The loop as a drawn thread lies over everything, from the label to the shoe. It has the icon's open end until it meets the frame.
 film.push(...line2, `<g ${move({ visibility: during([L[0], ANTS[0]]) })} fill="none" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#stagebox)">${[['#0b0b0c', 8, 0.25], ['#fff', 0, 1]].map(([color, plus, opacity]) => `<path d="M0 0" stroke="${color}" opacity="${opacity}">${smil('d', L[0], L[4], (t) => line(loop(t)), 25)}${smil('stroke-width', L[0], L[4], (t) => n((t < L[1] ? lerp(4, 24, easeOut(span(t, L[0], L[1]))) : lerp(24, 5, easeOut(span(t, L[2], L[4])))) + plus), 15)}</path>`).join('')}</g>`);
 
-// ==== 7 Shop Ready: the frame folds into the bag, the bag opens into the shop's pictures
 const FOLD = [14.15, 14.57], S = 25, bagPoint = ([x, y]) => [MID + (x - 8) * S, 330 + (y - 9.5) * S];
 const bagBody = [[3.25, 5.25], [12.75, 5.25], [13.75, 13.75], [2.25, 13.75]].map(bagPoint);
 const frameCorners = [[FRAME.x, FRAME.y], [FRAME.x + FRAME.w, FRAME.y], [FRAME.x + FRAME.w, FRAME.y + FRAME.h], [FRAME.x, FRAME.y + FRAME.h]];
@@ -395,7 +356,6 @@ film.push(`<g ${move({ visibility: during([14.168, GO[1] + 0.02]), transform: [[
 <path d="M0 0" fill="none" stroke="${LOOK.ink}" stroke-linejoin="round">${smil('d', ...FOLD, (t) => line(fold(t), 'Z'))}${smil('stroke-width', ...FOLD, (t) => n(lerp(2, 1.5 * S, easeIn(span(t, ...FOLD)))))}</path>
 </g></g>`);
 
-// ==== The label in the picture's corner: the icon at work and its name
 const chipWide = (words) => 62 + wide(words, 25) + 18;
 const chips = STORY.slice(0, BAG), chipStart = 1.95, chipEnd = 14.05;
 defs.push(`<clipPath id="chip"><rect x="${CHIP.x}" y="${CHIP.y}" width="300" height="${CHIP.h}"/></clipPath>`);

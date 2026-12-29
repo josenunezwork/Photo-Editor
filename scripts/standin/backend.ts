@@ -27,7 +27,6 @@ import { standinBehaviourFor, type StandinBehaviour, type StandinScenario } from
 export const STANDIN_LABEL = 'Stand-in engine — scripted, nothing generated or charged';
 const WARM_LAYER_ID = 'standin-warm';
 
-/** Decodes which code-drawn picture a request carries; null when it cannot tell. */
 export type StandinPictureIdentifier = (request: GeneralImageModelRequest) => number | null;
 
 export interface StandinBackendOptions {
@@ -44,14 +43,8 @@ interface TaskState {
   asked: boolean;
 }
 
-/** What the stand-in calls its image service, so the page's "Goes to" lists it as the stand-in, not a provider. */
 export const STANDIN_IMAGE_SERVICE_NAME = 'stand-in';
 
-/**
- * The status the real service checks its routing policy against, marked as the replay engine for the page. Its image
- * service is named the stand-in. The planner provider cannot be: the page accepts only real planner provider ids in a
- * routing policy, so it keeps the test policy's.
- */
 export function standinStatus(): GeneralImageWorkerStatus {
   const { imageVariants: _retired, ...status } = candidateFixtureStatus;
   return { ...status, workerId: REPLAY_ENGINE_ID, imageService: { ...status.imageService, provider: STANDIN_IMAGE_SERVICE_NAME, model: STANDIN_IMAGE_SERVICE_NAME } };
@@ -59,7 +52,6 @@ export function standinStatus(): GeneralImageWorkerStatus {
 
 function receiptFor(request: GeneralImageModelRequest, costMicros: number): GeneralImageModelReceipt {
   const route = GENERAL_IMAGE_TEST_POLICY[request.routing.route];
-  // Reserving the full ceiling lets any reported cost up to it settle as reported (modelObservedCost.ts).
   return {
     taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: request.routingPolicyId,
     route: request.routing.route, model: route.model, reservedMicros: route.maxCostMicrosPerCall,
@@ -67,7 +59,6 @@ function receiptFor(request: GeneralImageModelRequest, costMicros: number): Gene
   };
 }
 
-/** The layer language has no whole-photo place, so the plan names one scene part together with everything outside it. */
 function wholePhoto(part: Readonly<{ id: string }> | undefined, receipt: GeneralImageModelReceipt) {
   if (!part) throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'stand-in needs at least one scene part to name the whole photo');
   return { union: [{ part: part.id }, { not: { part: part.id } }] };
@@ -132,7 +123,6 @@ function waitFor(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** The scripted backend and runner to pass to `createGeneralImageWorkerService`, plus how many answers are outstanding. */
 export function createStandinBackend(options: StandinBackendOptions): Readonly<{ backend: GeneralImageWorkerBackend; runner: GeneralImageComputeRunner; inFlight: () => number }> {
   const { scenario, journal } = options;
   const tasks = new Map<string, TaskState>();
@@ -156,7 +146,6 @@ export function createStandinBackend(options: StandinBackendOptions): Readonly<{
     const sent = planTurn && !task.planned;
     if (sent) task.pictureIndex = options.identify?.(request) ?? null;
     const kind = task.behaviour.kind;
-    // Refusal, failure, question and wait script the task's first planner turn only; everything after it answers as fine.
     const scripted = sent ? kind : kind === 'needs-look' ? 'needs-look' : 'fine';
     const reportedMicros = scripted === 'fail' ? 0 : scenario.turnCostMicros;
     inFlight += 1;
@@ -186,7 +175,6 @@ export function createStandinBackend(options: StandinBackendOptions): Readonly<{
         return answer({ kind: 'question', question: `${STANDIN_LABEL}: should the warm tint be stronger or lighter?`, options: ['Stronger', 'Lighter'] });
       }
       const needsLook = task.behaviour.kind === 'needs-look';
-      // A layer-program review arrives with the critic role; it wants a review answer, not a critique (as the replay engine answers).
       if (mode === 'review') return answer(reviewProposal(request, needsLook));
       if (request.role === 'critic') return answer(critiqueProposal(request, needsLook));
       if (mode === 'repair') {
@@ -224,7 +212,6 @@ export function createStandinBackend(options: StandinBackendOptions): Readonly<{
 
   const runner: GeneralImageComputeRunner = {
     available: async () => true,
-    // No sandbox: a program the planner asks to run is refused the way an unavailable runtime refuses it.
     experiment: async () => ({ kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null } }),
     cancel: async () => {},
   };
@@ -247,7 +234,6 @@ export interface StandinEngineOptions {
   readonly scenario: StandinScenario;
   readonly origin: string;
   readonly port: number;
-  /** JSON-lines file the journal mirrors to; null keeps it in memory only. */
   readonly journalPath: string | null;
   readonly identify?: StandinPictureIdentifier;
 }
@@ -257,14 +243,11 @@ export interface StandinEngine {
   readonly journal: StandinJournal;
   readonly port: number;
   readonly origin: string;
-  /** The link that opens the editor already paired; it carries the pairing token, so treat it as a secret. */
   readonly link: string;
-  /** Scripted answers outstanding right now. */
   inFlight(): number;
   close(): Promise<void>;
 }
 
-/** Resolves true when something accepts a connection on the loopback port. */
 function portAnswers(port: number): Promise<boolean> {
   return new Promise(resolvePromise => {
     const socket = connect({ host: HOST, port });
@@ -278,7 +261,6 @@ function portAnswers(port: number): Promise<boolean> {
 export async function startStandinEngine(options: StandinEngineOptions): Promise<StandinEngine> {
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw new Error('The port must be a whole number from 1 to 65535.');
   if (!allowedOrigin(options.origin) || options.origin.startsWith('gimpshop:')) throw new Error('The origin must be an https page or the http page on 127.0.0.1, written as an origin (no path).');
-  // The connect probe catches a listener the bind below would not collide with (a wildcard listener on the same port).
   if (await portAnswers(options.port)) throw new StandinPortBusyError(options.port);
   const journal = createStandinJournal(options.journalPath);
   const scripted = createStandinBackend({ scenario: options.scenario, journal, ...(options.identify ? { identify: options.identify } : {}) });

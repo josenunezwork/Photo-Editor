@@ -1,21 +1,3 @@
-/**
- * Rebuilds critic review requests from saved live captures at $0 and prints, per request and in total, the preview
- * count, encoded bytes and estimated image tokens for main's request assembly versus the preview diet
- * (`buildReviewPromptPayload` with and without `previewDiet: false`).
- *
- * A capture dir holds `source.png`, `result.png` and `mattes/<layerId>.png` (the live-task capture layout). The
- * result stands in for the reviewed draft; dossier hotspots are not replayed. Every request whose diet differs from
- * main is checked for changed pixels outside the attached 1:1 crops (must be 0).
- *
- * Each row also names why the diet did not fire (`refusal`): the uncovered list it was given, the changed pixels outside
- * the kept crops with their largest channel difference, and how many trailing crops were nested (dropped).
- *
- *   npx vite-node scripts/engine-eval/reviewRequestSize.ts --out out.json <captureDir>...
- *   npx vite-node scripts/engine-eval/reviewRequestSize.ts --grounding-slots 1 --job <liveJobDir>... [--source <file>]
- *
- * `--job` takes a live-task job dir (`<job>/runs/live-task` capture plus the reviewed `<job>/candidate-N.png` drafts),
- * one request per candidate; `--source` replaces the capture's `source.png` by an exact named file.
- */
 import { readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -38,14 +20,12 @@ export function refuseHeldOut(filePath: string): void {
   }
 }
 
-/** Anthropic image tokens: long edge capped at 1568 and area at ~1.15 MP, then w*h/750. */
 export function anthropicImageTokens(width: number, height: number): number {
   let scale = Math.min(1, 1568 / Math.max(width, height));
   scale = Math.min(scale, Math.sqrt(1_150_000 / (width * height)));
   return Math.ceil((Math.round(width * scale) * Math.round(height * scale)) / 750);
 }
 
-/** Gemini image tokens: 258 when both sides <= 384, else 258 per 768x768 tile. */
 export function geminiImageTokens(width: number, height: number): number {
   if (width <= 384 && height <= 384) return 258;
   return Math.ceil(width / 768) * Math.ceil(height / 768) * 258;
@@ -76,7 +56,6 @@ export interface RequestSizeRow {
   readonly refusal: DietRefusal;
 }
 
-/** Why the overview did not shrink (all zero / false when it did): the diet's own conditions, measured. */
 export interface DietRefusal {
   readonly fired: boolean;
   readonly uncovered: number;
@@ -85,7 +64,6 @@ export interface DietRefusal {
   readonly nestedCrops: number;
 }
 
-/** Changed pixels outside the non-control crop ROIs and their largest per-channel difference (0..255). */
 export function outsideCropChange(before: Raster, after: Raster, crops: readonly CropPair[]): Readonly<{ pixels: number; maxLevel: number }> {
   const { width, height } = before;
   const covered = new Uint8Array(width * height);
@@ -116,7 +94,6 @@ function sizeOf(previews: readonly Readonly<{ assetId: string; width: number; he
   };
 }
 
-/** Renders the review previews exactly as the packed (aligned) transport does, from the payload's crops and edge. */
 function renderArm(before: Raster, after: Raster, attached: readonly CropPair[], edge: number, cropCount: number, groundingPreviews: number) {
   const grounding = Array.from({ length: groundingPreviews }, (_, i) => renderGeneralImagePreviewFromBytes(
     after.width, after.height, after.data, `grounding-${i + 1}`, 'source', 1024));
@@ -135,11 +112,8 @@ function matteFromPng(image: Readonly<{ width: number; height: number; data: Uin
 }
 
 export interface MeasureOptions {
-  /** Draft to review instead of `<dir>/result.png`. */
   readonly afterFile?: string;
-  /** Source to compare against instead of `<dir>/source.png` (an exact named file). */
   readonly sourceFile?: string;
-  /** Label for the row; defaults to the capture dir. */
   readonly label?: string;
 }
 
@@ -202,7 +176,6 @@ function median(values: readonly number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** One request per reviewed draft of a live job dir: `<job>/candidate-N.png` against `<job>/runs/live-task`. */
 export async function measureJob(jobDir: string, groundingPreviews: number, sourceFile?: string): Promise<RequestSizeRow[]> {
   refuseHeldOut(jobDir);
   const capture = path.join(jobDir, 'runs', 'live-task');

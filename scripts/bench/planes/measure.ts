@@ -1,12 +1,3 @@
-// Hand-run plane audit for one Method photo (not in any gate). It makes one synthetic JPEG under .tmp/ (no photos),
-// then runs the Method worker's per-photo path in this process: prepareCatalogueMethod (decode, then runLocalMethod)
-// and encodeLocalMethodOutputs. Every typed array or ArrayBuffer of at least width x height bytes is recorded with its
-// allocating stack and live range; process.memoryUsage() is read at each allocation and at each stage label
-// (measureLocalMethodRaster's performance.measure, plus the script's own prepare/encode marks). The sampling heap
-// profiler covers the JS heap only: it never sees ArrayBuffer backing stores, so planes come from wrapped constructors.
-// A first, uninstrumented run of the same photo checks that the wrapping leaves the output bytes unchanged.
-// Usage: npx vite-node scripts/bench/planes/measure.ts [--width 4000 --height 3000] [--target 2000] [--gc]
-//   --gc forces a full collection at each stage boundary, so live ranges follow reachability instead of GC timing.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { Session } from 'node:inspector/promises';
 import { resolve, relative } from 'node:path';
@@ -30,7 +21,6 @@ if (/holdout|heldout/i.test(outDir)) throw new Error('Refusing a held-out path.'
 if (![width, height, target].every(n => Number.isInteger(n) && n >= 64 && n <= 20000)) throw new Error('--width, --height and --target must be integers 64–20000.');
 const planeBytes = width * height;
 
-/** A product on white: a shaded box with texture, a lighter lid and a soft floor shadow, so every stage has work. */
 function syntheticJpeg(): Uint8Array {
   const data = new Uint8Array(planeBytes * 4);
   const left = Math.round(width * 0.3), right = Math.round(width * 0.7), top = Math.round(height * 0.18), bottom = Math.round(height * 0.82);
@@ -49,7 +39,6 @@ function syntheticJpeg(): Uint8Array {
   return jpeg.encode({ width, height, data }, 92).data;
 }
 
-// --- allocation tracking --------------------------------------------------------------------------------------
 interface Alloc { id: number; bytes: number; kind: string; site: string; frames: string[]; t: number; freedT: number | null }
 interface Reading { t: number; rss: number; heapUsed: number; arrayBuffers: number; trackedLive: number }
 interface Boundary { label: string; start: number; end: number }
@@ -91,7 +80,6 @@ function instrument(): void {
     const proxy: typeof Native = new Proxy(Native, {
       construct(targetCtor, args, newTarget) {
         const made = Reflect.construct(targetCtor, args, newTarget === proxy ? targetCtor : newTarget) as object;
-        // A view over an existing buffer allocates nothing.
         const first = args[0];
         if (!(first instanceof ArrayBuffer) && !(typeof SharedArrayBuffer !== 'undefined' && first instanceof SharedArrayBuffer)) record(made, `new ${name}`);
         return made;
@@ -99,7 +87,6 @@ function instrument(): void {
     });
     globals[name] = proxy;
   }
-  // Copies through species or static helpers bypass the constructors above.
   const TypedArray = Object.getPrototypeOf(Uint8Array.prototype) as Record<string, (...args: unknown[]) => unknown>;
   for (const method of ['slice', 'map', 'filter'] as const) {
     const original = TypedArray[method]!;
@@ -126,7 +113,6 @@ performance.measure = ((name: string, options?: PerformanceMeasureOptions) => {
   return nativeMeasure(name, options);
 }) as typeof performance.measure;
 
-// --- the per-photo path (methodWorker.executeMethodWorkInner without logo or caption retries) ---------------------
 const fixture = await localMethodFixture();
 const method: typeof fixture = { ...fixture, artifact: { ...fixture.artifact, targetProfile: { ...fixture.artifact.targetProfile, width: target, height: target } } };
 async function runPhoto(bytes: Uint8Array) {
@@ -146,7 +132,6 @@ const photoPath = resolve(outDir, `synthetic-${width}x${height}.jpg`);
 await writeFile(photoPath, photo);
 await writeFile(resolve(outDir, `synthetic-${target}.look.json`), JSON.stringify(method));
 const plain = await runPhoto(photo);
-// Start the measured run from a clean heap so the base excludes the first run's garbage.
 fullGc(); await new Promise(done => setTimeout(done, 50)); fullGc();
 
 instrument();
@@ -160,13 +145,11 @@ tracking = false;
 const endT = performance.now();
 const { profile } = await session.post('HeapProfiler.stopSampling');
 session.disconnect();
-// Let pending finalizers report (anything still alive is the photo result kept by `measured`).
 await new Promise(done => setTimeout(done, 50));
 fullGc();
 await new Promise(done => setTimeout(done, 50));
 const identical = JSON.stringify(plain) === JSON.stringify(measured);
 
-// --- stages: the gap before each label is its own stage --------------------------------------------------------
 interface Stage { name: string; from: number; to: number }
 const stages: Stage[] = [];
 let cursor = startT, previous = 'start';
@@ -192,7 +175,6 @@ const planes = allocs.map(a => {
   return { ...a, planes: +(a.bytes / planeBytes).toFixed(2), firstStage: stages[first]!.name, freedStage: freed === null ? 'never (kept by the result)' : stages[freed]!.name,
     liveStages: lastLive - first + 1, score: a.bytes * (lastLive - first + 1) };
 });
-// Rank by allocating site: one site usually allocates one plane per call.
 const bySite = new Map<string, { site: string; caller: string; count: number; bytes: number; score: number; kinds: Set<string>; firstStage: string; freedStage: string }>();
 for (const p of planes) {
   const row = bySite.get(p.site) ?? { site: p.site, caller: p.frames[1] ?? '', count: 0, bytes: 0, score: 0, kinds: new Set(), firstStage: p.firstStage, freedStage: p.freedStage };
@@ -200,7 +182,6 @@ for (const p of planes) {
 }
 const ranked = [...bySite.values()].sort((a, b) => b.score - a.score);
 
-// Heap side: sampled JS-heap bytes per allocating function (planes are not in here).
 interface ProfileNode { callFrame: { functionName: string; url: string; lineNumber: number }; selfSize: number; children: ProfileNode[] }
 const heapBySite = new Map<string, number>();
 (function walk(node: ProfileNode) {
@@ -217,7 +198,6 @@ const peakArrayBuffers = Math.max(...readings.map(r => r.arrayBuffers)) / MB;
 const baseArrayBuffers = readings[0]!.arrayBuffers / MB;
 const peakTracked = Math.max(...readings.map(r => r.trackedLive)) / MB;
 const atPeak = readings.reduce((a, b) => b.arrayBuffers > a.arrayBuffers ? b : a);
-// The planes held at the arrayBuffers peak (an upper bound: a collected buffer counts until its finalizer runs).
 const liveAtPeak = planes.filter(p => p.t <= atPeak.t && (p.freedT === null || p.freedT > atPeak.t))
   .map(p => ({ site: p.site, caller: p.frames[1] ?? '', kind: p.kind, MB: p.bytes / MB })).sort((a, b) => b.MB - a.MB);
 const summary = {
@@ -246,5 +226,4 @@ ranked.slice(0, 20).forEach((r, i) => console.log(`${i + 1} | ${r.site} | ${r.ca
 console.log(`\nlive at the arrayBuffers peak (upper bound, ${f1(liveAtPeak.reduce((n, p) => n + p.MB, 0))} MB):`);
 for (const p of liveAtPeak) console.log(`  ${f1(p.MB)} MB ${p.kind} ${p.site} <- ${p.caller}`);
 console.log(`\nwrote ${relative(repoRoot, file)}`);
-// The digest check is the instrumentation's own guard: a changed output means the numbers are not the worker's.
 if (!identical) { console.error('Instrumented output differs from the uninstrumented run; the numbers do not describe the worker.'); process.exitCode = 1; }

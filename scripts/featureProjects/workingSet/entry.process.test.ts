@@ -11,7 +11,6 @@ import { entryEnvironment as entryEnvironmentHere } from './entry.mjs';
 const clean = () => ({ HOME: process.env.HOME, PATH: process.env.PATH });
 const qualified = (JSON.parse(readFileSync(join(repo, 'scripts/featureProjects/workingSet/entry-runtime.json'), 'utf8')) as { node: string }).node;
 
-/** This process when it is the pinned Node or on CI (where a wrong version must fail), else an installed copy of it. */
 function findQualifiedNode(): string | null {
   if (process.version === qualified || process.env.CI) return process.execPath;
   const version = qualified.slice(1), npx = join(homedir(), '.npm/_npx');
@@ -31,7 +30,6 @@ const { entryEnvironment } = await import(entry);
 const result = await entryEnvironment(root, JSON.parse(env), JSON.parse(args)).then(value => ({ value }), error => ({ error: error.message }));
 process.stdout.write(JSON.stringify(result));`;
 
-/** The real admission check, run by the pinned Node so its version check passes for the reason it does in use. */
 async function entryEnvironment(root: string, env: Record<string, string | undefined>, args: string[]): Promise<Awaited<ReturnType<typeof entryEnvironmentHere>>> {
   if (qualifiedNode === process.execPath) return entryEnvironmentHere(root, env, args);
   const result = JSON.parse(execFileSync(qualifiedNode!, ['--input-type=module', '-e', admitScript,
@@ -51,7 +49,6 @@ describe('supervised native entry admission', () => {
     for (const name of ['vite.config.ts', 'tsconfig.json', 'postcss.config.js', 'tailwind.config.js', 'package-lock.json']) await cp(join(repo, name), join(root, name));
     await cp(join(repo, 'node_modules/vite-node/vite-node.mjs'), join(root, 'node_modules/vite-node/vite-node.mjs'));
     original = await readFile(join(repo, 'package.json')); await writeFile(join(root, 'package.json'), original);
-    // The admission check compares these files with the folder's own HEAD.
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env: clean(), stdio: 'pipe' });
     git('init', '-q');
     git('add', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json', 'postcss.config.js', 'tailwind.config.js');

@@ -107,7 +107,6 @@ function paddedPixels(pixels: Uint8Array, sourceWidth: number, sourceHeight: num
     return pixels;
   }
   const padded = new Uint8Array(geometry.width * geometry.height * 4);
-  // Edge extension avoids teaching the model that a transparency checker is part of the photograph.
   for (let row = 0; row < geometry.height; row += 1) {
     const y = Math.max(0, Math.min(sourceHeight - 1, row - geometry.y));
     const start = y * sourceWidth * 4, target = row * geometry.width * 4;
@@ -118,7 +117,6 @@ function paddedPixels(pixels: Uint8Array, sourceWidth: number, sourceHeight: num
   return padded;
 }
 
-/** Nearest-neighbor advisory mask for an OpenAI focus crop (alpha 0 = editable, alpha 255 = protected). */
 function externalFocusMask(windowMask: Uint8Array, window: GeminiFocusWindow): Uint8Array {
   const { sourceWidth, sourceHeight, carrierWidth, carrierHeight } = window.mapping;
   const external = new Uint8Array(carrierWidth * carrierHeight * 4);
@@ -131,7 +129,6 @@ function externalFocusMask(windowMask: Uint8Array, window: GeminiFocusWindow): U
   return external;
 }
 
-/** Local masks use nonzero alpha as editable support; GPT Image uses alpha zero as editable support. */
 function externalMask(localMask: Uint8Array, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
   const external = new Uint8Array(geometry.width * geometry.height * 4);
   external.fill(255);
@@ -216,7 +213,6 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const uploadSource = focus && windowSource ? prepareGeminiFullFrame(windowSource, focus.mapping) : paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
         const uploadMask = localMask === null ? null : focus && windowMask ? externalFocusMask(windowMask, focus) : externalMask(localMask, request.source.width, request.source.height, geometry);
         const requestedQuality = localMask === null ? 'auto' as const : request.quality ?? 'high' as const;
-        // OpenAI /v1/images/edits SSE partial streaming applies to single-image calls; native n=3 requests use batch JSON.
         const streamPartials = count === 1 && Boolean(onPartial) && Math.min(configuredCap, request.maxCostMicros) >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
         const form = new FormData();
         form.set('model', model);
@@ -260,7 +256,6 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       ? { source: windowSource, mask: windowMask, width: focus.width, height: focus.height }
       : { source: sourcePixels, mask: localMask, width, height };
     const compose = (candidate: Uint8Array, showDoubts = false) => {
-      // Read only here, after the reply: the mask, crop, size and quote never depend on where the reply may be written.
       const pasteZone = sentPasteZone(request.pasteZone, focus);
       const softZoneRgba = !pasteZone && request.softZone?.width === width && request.softZone.height === height ? decodeGeneralImagePixels(request.softZone) : null;
       const paste = pasteBackArea({ mask: localMask, target, focus, width },
@@ -310,7 +305,6 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     const pricingBasis = openAIImagePricingBasis(model);
     const reservedMicros = Math.min(configuredCap, request.maxCostMicros);
     if (Math.ceil(totalBound / count) > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(Math.ceil(totalBound / count))} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');
-    // The input price pre-check uses a heuristic. Keep the admitted ceiling if the direct API omits valid usage.
     const quotes = splitQuoteMicros(options.allowApprovedReferences && !request.cropOnly ? reservedMicros * count : totalBound, count);
     let usage: ReturnType<typeof openAIImageUsage> = null;
     let actual: number | null = null;
@@ -346,14 +340,12 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         ...(actual !== null && usage ? { usage, ...(pricingBasis ? { pricingBasis } : {}) } : {}),
       }));
     };
-    // Give the edit socket's disconnect a turn before starting a billable POST after synchronous raster work.
     await setImmediate();
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const markPosted = await admitImageRequest(OPENAI_IMAGES_EDITS_ENDPOINT, form), showDoubts = paidDoubtsShown();
     const headers: Record<string, string> = { Authorization: 'Bearer ' + key };
     let body: FormData | Blob = form;
     if (auditsImageEscalation()) {
-      // Serialize once so the receipt counts the same multipart bytes and boundary fetch will use.
       const encoded = new Request(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', body: form });
       try { body = await encoded.blob(); }
       catch { throw new ImageServiceFailure('input', 'notSent'); }
@@ -410,11 +402,9 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const maxStreamBytes = MAX_IMAGE_PROVIDER_RESPONSE_BYTES * (OPENAI_PARTIAL_IMAGE_COUNT + 2);
         let totalBytes = 0; let buffer = ''; let lastPartialIndex = -1; let completedB64: string | null = null;
         let previousChunkEndedWithCr = false;
-        // OpenAI may emit fewer partials than requested. Charge observed frames even if the preview is discarded.
         const emittedPartials = new Set<number>();
         const appendChunk = (chunk: string): void => {
           if (!chunk) return;
-          // A CR already ends the line. Swallow its paired LF even when the network splits them.
           const start = previousChunkEndedWithCr && chunk.startsWith('\n') ? 1 : 0;
           previousChunkEndedWithCr = chunk.endsWith('\r');
           buffer += chunk.slice(start).replace(/\r\n?/g, '\n');
@@ -513,7 +503,6 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           pixels,
           summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',
           measurements: baseMeasurements, ...receipts[ordinal]!,
-          // Native n results share request-level usage; cost is allocated evenly with the remainder in the first arms.
           ...(usage && actual !== null ? { usage, measurements: { ...baseMeasurements, usageRequestImages: count, usageRequestCostMicros: actual } } : {}),
         };
         return attachAdapterSettlementEvidence(result, evidences[ordinal]!);

@@ -54,7 +54,6 @@ async function archiveImage(root: string, taskId: string, file: 'source.png' | '
     return await devPath(path, 'file', root);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    // A dangling link is an invalid archive entry even when its destination is absent.
     const entry = await lstat(path).catch((failure: NodeJS.ErrnoException) => {
       if (failure.code !== 'ENOENT') throw failure;
     });

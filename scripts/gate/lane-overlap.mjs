@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // @ts-check
-//   node scripts/gate/lane-overlap.mjs <branch> <branch> [...]     every pair; origin/main is what each is compared with
-// Says which files two branches both change and whether git can merge them, so lanes can share a large file by region.
-// Exit 0: every pair merges cleanly. Exit 1: some pair conflicts. It changes nothing, and reads committed work only.
 import { spawnSync } from 'node:child_process';
 import { LANDING_PINS } from './landingPins.mjs';
 
@@ -27,7 +24,6 @@ let clashes = 0, apart = 0;
 branches.forEach((one, at) => {
   for (const other of branches.slice(at + 1)) {
     const shared = [...changed.get(one) ?? []].filter(file => changed.get(other)?.has(file));
-    // The first entry is the merged tree's id. A rename on one side can clash in a file the other side never named.
     const conflicts = files(git('merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', one, other)).slice(1);
     if (conflicts.length) clashes += 1;
     if (!shared.length && !conflicts.length) { apart += 1; continue; }

@@ -10,8 +10,6 @@ import { createGeminiFullFrameImageService } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
 import { parseImageRepeatAccept, withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
 
-// The rule that stops a repeated second try, held against the bodies the engine would really post. The fetcher is a stub:
-// it keeps the body and answers with an error, so nothing leaves this process.
 const SIZE = 1024;
 const PROMPT = 'Remove the white charging cable.';
 type Marks = (x: number, y: number) => boolean;
@@ -22,7 +20,6 @@ const SERVICES = ['gemini-nano-banana-3', 'gemini-nano-banana-2.1', 'openai'] as
 const photo = encodeGeneralImagePixels(SIZE, SIZE, Uint8Array.from({ length: SIZE * SIZE * 4 }, (_, i) =>
   i % 4 === 3 ? 255 : 118 + ((i >> 2) * 7) % 31 + i % 4))!;
 
-/** One removal on the photo: its mask, on a crop `margin` px around the mask as the device cuts it. */
 function removal(marks: Marks, margin: number, core?: Marks) {
   let left = SIZE, top = SIZE, right = 0, bottom = 0;
   const full = new Uint8Array(SIZE * SIZE * 4), soft = new Uint8Array(SIZE * SIZE * 4);
@@ -82,7 +79,6 @@ describe('a second removal draft that would post the first request again', () =>
     const [a, b] = [await posted(name, first.request), await posted(name, second.request)];
     const repeats = repeatsPaidRemovalRequest(first.made, second.made, a.style);
     if (a.body === b.body) expect(repeats).toBe(true);
-    // Refused although the bodies differ: Nano Banana 3 told the same target, on a crop that only shows more around it.
     else expect(repeats).toBe(name === 'gemini-nano-banana-3' && soft);
   });
 });
@@ -94,7 +90,6 @@ describe('a second removal draft that says what was wrong with the first', () =>
     for (const reason of PAID_SECOND_TRY_REASONS) {
       const prompt = paidPatchPrompt(PROMPT, { kind: 'remove', secondTry: reason });
       const sentence = / An earlier try [^.]+\./u.exec(prompt)![0];
-      // As the plug-in sends it: re-framed at the crop's size.
       const { body, style } = await posted(name, { ...first.request, prompt: paidPatchPrompt(prompt, { kind: 'remove', width: 192, height: 104 }) });
       expect(body).toContain(sentence);
       expect(repeatsPaidRemovalRequest(first.made, { ...first.made, prompt }, style)).toBe(false);
@@ -107,7 +102,6 @@ describe('a second removal draft that says what was wrong with the first', () =>
 describe('the reason read from the carrier checks’ own refusal', () => {
   const width = 256, height = 256;
   const hash = (x: number, y: number) => { const value = Math.sin(x * 12.9898 + y * 78.233) * 43_758.5453; return value - Math.floor(value); };
-  /** Smooth value noise with 20 px cells: texture enough to line up on. */
   const wall = (x: number, y: number) => {
     const x0 = Math.floor(x / 20), y0 = Math.floor(y / 20), a = x / 20 - x0, b = y / 20 - y0;
     const value = (hash(x0, y0) * (1 - a) + hash(x0 + 1, y0) * a) * (1 - b) + (hash(x0, y0 + 1) * (1 - a) + hash(x0 + 1, y0 + 1) * a) * b;
@@ -131,7 +125,6 @@ describe('the reason read from the carrier checks’ own refusal', () => {
   it.each([
     ['recoloured, not moved', (x: number, y: number) => [wall(x, y)[0]!, wall(x, y)[1]!, wall(x, y)[2]! + 27], 'tone-changed'],
     ['much darker, not moved', (x: number, y: number) => wall(x, y).map(value => value - 40), 'tone-changed'],
-    // These two fail the same check, so neither may be called moved.
     ['moved', (x: number, y: number) => wall(x + 20, y), null],
     ['a little darker, not moved', (x: number, y: number) => wall(x, y).map(value => value - 15), null],
   ] as const)('%s', (_name, pixel, reason) => {
@@ -142,8 +135,6 @@ describe('the reason read from the carrier checks’ own refusal', () => {
 });
 
 describe('the engine refuses an automatic second try whose final body it has just posted', () => {
-  // A see-through patch in the crop makes Nano Banana 3 drop the tagged mask and describe a box in words, which a wider box does
-  // not change. The device cannot foresee that, so its own check lets the second try through.
   const cutOut = (() => {
     const data = decodeGeneralImagePixels(photo)!;
     for (let y = 505; y < 515; y++) for (let x = 505; x < 515; x++) data[(y * SIZE + x) * 4 + 3] = 0;
@@ -171,17 +162,13 @@ describe('the engine refuses an automatic second try whose final body it has jus
     expect(await send(first, false)).toMatchObject({ dispatch: 'sent' });
     expect(await send(second, true)).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
     expect(posts).toBe(1);
-    // Only a hash is kept.
     expect([...task.get('')!]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/u)]);
-    // An ordinary repeat of another edit in the same run never clears the first edit's hash.
     const other = removal(ell(16), 32);
     expect(await send(other, false)).toMatchObject({ dispatch: 'sent' });
     expect(await send(other, false)).toMatchObject({ dispatch: 'sent' });
     expect(await send(second, true)).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
-    // A person's own repeat is always sent, and an older client (no run id) still refuses a repeat afterwards.
     expect(await send(second, false)).toMatchObject({ dispatch: 'sent' });
     expect(await send(second, true)).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
-    // A new explicit run (Try Again) starts fresh without clearing the earlier run's hashes.
     expect(await send(first, true, task, 'try-2')).toMatchObject({ dispatch: 'sent' });
     expect(await send(second, true, task, 'try-2')).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
     expect(await send(first, true, task, '')).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
