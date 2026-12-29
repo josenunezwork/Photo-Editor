@@ -18,7 +18,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
-import { useProjectBatchExportWorkflow } from '@/ui/projects/useProjectBatchExportWorkflow';
+import { useProjectPanelExport } from '@/ui/projects/useProjectBatchExportWorkflow';
 import { ProjectBatchExportStatus } from '@/ui/projects/ProjectBatchExportStatus';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { PROJECT_DELETE_FACTS, projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
@@ -32,7 +32,6 @@ import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
-import { saveToDownloads } from '@/lib/export/saveToDownloads';
 import { isAnyLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
@@ -42,9 +41,6 @@ import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 // persisted one. So this surface states the best-effort sentence unconditionally;
 // the Projects toolbar is where the state is read and the request is offered.
 import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
-import { projectExportTone,
-  summarizeProjectExport,
-} from '@/lib/library/batchExport';
 import {
   getProjectDocumentLink,
   rememberProjectDocumentLink,
@@ -110,7 +106,7 @@ interface AddCurrentOwner {
  * On top of the project-metadata CRUD (create / rename / delete) this panel adds
  * per-project document rows: capture the active document as a durable tile
  * snapshot ("Add current document"), reopen a stored document into a tab, remove
- * a document (cascading its snapshot), and download each resolved document file
+ * a document (cascading its snapshot), and open the Export Photos window
  * ("Export all photos"). It stays UI-only — the snapshot storage, tab
  * hydration, and batch-export plumbing all live in pure/browser lib modules and
  * the pre-existing {@link CanvasActions}. Lazy-loaded from
@@ -136,7 +132,7 @@ export function ProjectPanel() {
 
   const creation = useProjectCreationWorkflow('dock');
   const rename = useProjectRenameWorkflow('dock');
-  const batchExport = useProjectBatchExportWorkflow('dock');
+  const batchExport = useProjectPanelExport();
   const batchExportOwnerRef = useRef<object | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LibraryProject | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ project: LibraryProject; ref: LibraryDocumentRef } | null>(null);
@@ -399,21 +395,21 @@ export function ProjectPanel() {
   };
 
   const handleExportAll = async (project: LibraryProject): Promise<void> => {
-    if (!actions || documentWorkBusy() || project.documents.length === 0) {
-      return;
-    }
+    if (!actions || documentWorkBusy() || project.documents.length === 0) return;
+    const start = await batchExport.ask(project);
+    if (!start || !mountedRef.current || documentWorkBusy()) return;
 
     const request = {};
     batchExportOwnerRef.current = request;
     setWorking(true);
     try {
-      const result = await batchExport.run(project, PROJECT_BATCH_EXPORT_COPY.all, project.documents, {
-        resolveFile: resolveDocumentFile,
-        download: saveToDownloads,
-      }, { current: () => mountedRef.current && batchExportOwnerRef.current === request });
-      if (result?.termination === 'completed' && result.current()) {
-        actions.showToast(summarizeProjectExport(result.summary), projectExportTone(result.summary));
-      }
+      await start({
+        resolveDocumentFile,
+        request: { current: () => mountedRef.current && batchExportOwnerRef.current === request },
+        say: summary => actions.showToast(summary, 'info'),
+      });
+    } catch {
+      if (mountedRef.current) actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.stopped, 'error');
     } finally {
       if (batchExportOwnerRef.current === request) {
         batchExportOwnerRef.current = null;
@@ -477,7 +473,8 @@ export function ProjectPanel() {
       label: PROJECT_BATCH_EXPORT_COPY.label(project.name),
       disabled: working || empty,
       disabledReason: working ? PROJECT_BUSY_REFUSAL : (empty ? PROJECT_NO_DOCUMENTS_REFUSAL : undefined),
-      onSelect: () => { if (!working) void handleExportAll(project); },
+      managesFocusOnClose: true,
+      onSelect: () => { rememberDialogOpener(overflowTrigger(project.id)); if (!working) void handleExportAll(project); },
     }, { label: '-' }, {
       label: 'Rename project ' + project.name,
       disabled: rename.busy,
@@ -695,6 +692,8 @@ export function ProjectPanel() {
       {creation.view ? <ProjectCreateDialog nameId="project-panel-create-name" workflow={creation} /> : null}
 
       {rename.view ? <ProjectRenameDialog workflow={rename} /> : null}
+
+      {batchExport.dialog}
 
       <ConfirmDialog
         body={deleteTarget ? projectDeleteConfirmationBody(deleteTarget) : ''}

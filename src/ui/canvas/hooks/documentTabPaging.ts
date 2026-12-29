@@ -3,6 +3,7 @@ import type { ShowNotification } from '@/lib/platform/notifications';
 import { writeRecoveryCopies, writeRecoveryCopiesWithin } from '@/lib/platform/recoveryCheckpointPort';
 import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import { releaseAskDocumentForPaging } from '@/lib/shell/askDocumentPaging';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import type { Compositor } from '@/engine/Compositor';
 import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, layerTextureBytes, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
@@ -489,14 +490,19 @@ export async function pageOtherDocuments(renderer: Compositor, tabs: readonly Do
 const COPIES_BEFORE_ARRIVAL_MS = 1000;
 
 /**
- * What `loadPhotoAskedForLast` gives back while a photo is on its way: one read for nothing, or all those left earlier. Those
- * are copied first, because beside the arriving photo there may be no room to load them again for it. `holdVisit` lets go of
- * the resource visit held so far and holds the one given: a copy needs a visit of its own.
+ * What a change of photos, a close or an Open gives back while a photo is on its way: one read for nothing, or, once the
+ * graphics card has refused that photo, all the others. `holdVisit` lets go of the resource visit held so far and holds the
+ * one given: a copy needs a visit of its own.
  */
-export const pageOutForArrival = (renderer: Compositor | null, tabs: () => readonly DocumentTabSession[], holdVisit: (next?: () => void) => void) => ({
-  unload: async (document: Document): Promise<void> => { if (renderer) await pageInactiveDocument(renderer, document); },
-  writeLeftEarlier: async (): Promise<void> => {
-    if (!renderer) return;
+export function pageOutForArrival(renderer: Compositor | null, tabs: () => readonly DocumentTabSession[], holdVisit: (next?: () => void) => void) {
+  /**
+   * Returns once there is room to load the photo a second time, and throws `error` again when it is no refusal of memory. The
+   * photo in front goes through `writeLeaving`, if it is still loaded. Those left earlier are copied first, because beside
+   * the arriving photo there may be no room to load them again for it.
+   */
+  const makeRoom = async (error: unknown, writeLeaving?: (refusal: Error) => Promise<void>): Promise<void> => {
+    if (!renderer || !(error instanceof Error) || ![error, error.cause].some((why) => why instanceof TextureRefusedError)) throw error;
+    await writeLeaving?.(error);
     const waiting = photosAwaitingCopy(renderer, tabs());
     if (waiting.length > 0) {
       holdVisit();
@@ -504,8 +510,20 @@ export const pageOutForArrival = (renderer: Compositor | null, tabs: () => reado
       holdVisit(await acquireDocumentResourceVisit(renderer));
     }
     await pageOtherDocuments(renderer, tabs());
-  },
-});
+  };
+  return {
+    unload: async (document: Document): Promise<void> => { if (renderer) await pageInactiveDocument(renderer, document); },
+    makeRoom,
+    /** `load`, and once more with room made for it. Not when `mayLoadAgain` says that the first try left something behind. */
+    loadMakingRoom: async (load: () => Promise<unknown>, writeLeaving: (refusal: Error) => Promise<void>, mayLoadAgain = () => true): Promise<void> => {
+      try { await load(); } catch (error) {
+        if (!mayLoadAgain()) throw error;
+        await makeRoom(error, writeLeaving);
+        await load();
+      }
+    },
+  };
+}
 
 /** Only the fenced document transition may page the still-published source. */
 export async function pageTransitionDocument(renderer: Compositor, document: Document, history: HistoryState, ownsTransition: () => boolean): Promise<void> {

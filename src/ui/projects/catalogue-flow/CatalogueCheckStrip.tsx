@@ -6,8 +6,10 @@ import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalIm
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { canShowNeedCheckProduct, groupNeedCheckRows } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { canShowNeedCheckProduct, classifyNeedCheckRow, groupNeedCheckRows } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { useShowProduct } from '@/ui/projects/project-methods-lazy/useShowProduct';
+import { ShownOutlinesLine } from '@/ui/projects/project-methods-lazy/ShownOutlinesLine';
+import { useAnsweredPhotos, useShownOutlineRuns } from '@/ui/projects/project-methods-lazy/shownOutlineRuns';
 import { ProjectMethodRunningDetails, runningHoldReasons, type ProjectMethodRunningReason } from '@/ui/projects/project-methods-lazy/ProjectMethodRunningView';
 import { projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 import { GHOST, SECONDARY_LIFTED, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
@@ -134,10 +136,16 @@ export function CatalogueNeedYou({
   const showProduct = useShowProduct(jobId, project, heldRows, () => undefined);
   const byRef = useMemo(() => new Map((entries ?? []).map(entry => [entry.row.documentRefId, entry])), [entries]);
   const asideIds = useMemo(() => new Set((setAside ?? []).map(ref => ref.id)), [setAside]);
-  const photos = useMemo(() => held.filter(ref => !asideIds.has(ref.id)).map(ref => {
-    const ordinal = runOrdinal(ref.id);
-    return { ref, reason: byRef.get(ref.id)?.group.kind ?? null, ...(ordinal === undefined ? {} : { ordinal }) };
-  }), [asideIds, byRef, held, runOrdinal]);
+  const heldIds = useMemo(() => new Set(held.map(ref => ref.id)), [held]);
+  // A photo whose outline the person has given asks nothing more until the look has answered.
+  const answered = useAnsweredPhotos(jobId, heldIds, byRef), { still } = useShownOutlineRuns(jobId);
+  const photos = useMemo(() => held.filter(ref => !asideIds.has(ref.id) && !answered.has(ref.id)).map(ref => {
+    const ordinal = runOrdinal(ref.id), entry = byRef.get(ref.id), why = still.get(ref.id), row = entry?.row;
+    // Storage keeps the reason from before the outline when the look held the photo for its outline again: the look's own answer counts here.
+    const reason = row?.failure && typeof why === 'object' && why.length && canShowNeedCheckProduct(row)
+      ? classifyNeedCheckRow({ ...row, failure: { ...row.failure, failures: why } }) : entry?.group.kind ?? null;
+    return { ref, reason, ...(ordinal === undefined ? {} : { ordinal }) };
+  }), [answered, asideIds, byRef, held, runOrdinal, still]);
   const decide = (refs: readonly LibraryDocumentRef[], kind: 'original' | 'left-out') => {
     if (decisionsDisabledReason !== null) return;
     const result = queue.decidePhotos(refs.map(ref => ref.id), kind);
@@ -221,9 +229,11 @@ export function CatalogueNeedYou({
     onOpenInAsk(photo.id);
   };
   const outlineRows = useMemo(() => photos.flatMap(({ ref, reason }) => { const row = reason === 'cropped-at-edge' ? undefined : byRef.get(ref.id)?.row; return row ? [row] : []; }), [byRef, photos]);
+  const showRows = (rows: readonly ProjectMethodResultRow[]) => { if (rows[0]) showProduct.open(rows[0], rows); };
+  const waiting = choosing !== null || waitReason !== null || showProduct.dialog !== null;
   return <div data-catalogue-need-you={jobId}>
-    {earlier || queue.live ? null : <FoundOutlinesLine held={outlineRows} jobId={jobId} key={jobId} onShow={rows => showProduct.open(rows[0]!, rows)} project={project}
-      waiting={choosing !== null || waitReason !== null || showProduct.dialog !== null} />}
+    <ShownOutlinesLine heldIds={heldIds} jobId={jobId} onShow={showRows} project={project} rows={outlineRows} waiting={waiting} />
+    {earlier || queue.live ? null : <FoundOutlinesLine held={outlineRows} jobId={jobId} key={jobId} onShow={showRows} project={project} waiting={waiting} />}
     <NeedYouRow openKey={jobId} held={photos} earlier={earlier} renderTile={renderTile} onFixWithAsk={fixWithAsk}
       onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')}
       applying={choosing !== null} decisionsDisabledReason={decisionsDisabledReason}

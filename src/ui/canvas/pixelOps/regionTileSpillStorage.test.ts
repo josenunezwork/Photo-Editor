@@ -239,3 +239,46 @@ it.each(['refused', 'not yet granted'] as const)('a live window whose lock was %
   lm.grantAll();
   await expect(store.readRegionTileSpillRecord(liveId)).resolves.toEqual(new Uint8Array([42, 43]));
 });
+
+/** A worker over the same files as `memoryOpfs`; `answer` decides what it does with a write. */
+function stubFileWorker(files: Map<string, Uint8Array>, answer: 'works' | 'stops' | 'disk full') {
+  const writes: string[] = [];
+  vi.stubGlobal('Worker', class {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    terminate() {}
+    postMessage({ id, name, bytes }: { id: number; name: string; bytes: Uint8Array | null }) {
+      queueMicrotask(() => {
+        if (answer === 'stops') { this.onerror?.(); return; }
+        if (bytes && answer === 'disk full') { files.set(name, bytes.slice(0, 1)); this.onmessage?.({ data: { id, error: { name: 'QuotaExceededError', message: 'full' } } }); return; }
+        if (bytes) { writes.push(name); files.set(name, bytes.slice()); }
+        this.onmessage?.({ data: { id, ...(bytes ? {} : { bytes: files.get(name) }) } });
+      });
+    }
+  });
+  return writes;
+}
+
+it('writes and reads Undo pixels through the worker, and the page\'s own way still holds them when the worker stops', async () => {
+  const opfs = memoryOpfs();
+  vi.stubGlobal('navigator', { storage: opfs.storage });
+  const writes = stubFileWorker(opfs.files, 'works');
+  await expect(writeRegionTileSpillRecord('fast', new Uint8Array([1, 2, 3]))).resolves.toBe('opfs');
+  expect(writes).toEqual(['fast.bin']);
+  await expect(readRegionTileSpillRecord('fast')).resolves.toEqual(new Uint8Array([1, 2, 3]));
+
+  resetRegionTileSpillStoreForTests();
+  stubFileWorker(opfs.files, 'stops');
+  await expect(writeRegionTileSpillRecord('slow', new Uint8Array([4, 5]))).resolves.toBe('opfs');
+  await expect(readRegionTileSpillRecord('slow')).resolves.toEqual(new Uint8Array([4, 5]));
+  await expect(readRegionTileSpillRecord('fast')).resolves.toEqual(new Uint8Array([1, 2, 3]));
+});
+
+it('a full disk in the worker leaves no half-written Undo file and says that the disk is full', async () => {
+  const opfs = memoryOpfs();
+  vi.stubGlobal('navigator', { storage: opfs.storage });
+  vi.stubGlobal('indexedDB', undefined);
+  stubFileWorker(opfs.files, 'disk full');
+  await expect(writeRegionTileSpillRecord('big', new Uint8Array([1, 2, 3]))).resolves.toBe('quota');
+  expect(opfs.files.size).toBe(0);
+});

@@ -40,7 +40,7 @@ import { clearProjectTriage } from '@/ui/projects/projectTriageActions';
 import { onlySoManyPhotosHere } from '@/ui/projects/photoNameList';
 import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';
 import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
-import { ASK_SET_REVIEW_COPY as COPY, isWishForOneSet } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY, wayWithoutEngine } from './askSetReviewCopy';
 import { askSetGridHosted, askSetNeedsPanel } from './askSetGridResults';
 import type {
   AskSetResolvedScope,
@@ -1201,7 +1201,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         setReplyRef.current = null;
         if (engineOnly && unkeptTargetCount > 0) {
           pendingEngineReplyRef.current = reply;
-          reply(isWishForOneSet(compiled.originalText) ? COPY.matchedInProject : COPY.replyNeedsEngine(unkeptTargetCount), false);
+          reply(wayWithoutEngine(compiled.originalText) ?? COPY.replyNeedsEngine(unkeptTargetCount), false);
         }
         return;
       }

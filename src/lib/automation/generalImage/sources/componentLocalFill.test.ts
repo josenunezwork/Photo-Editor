@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
-import { COMPONENT_LOCAL_FILL, componentLocalFill, planComponentClusters } from './componentLocalFill';
+import { COMPONENT_LOCAL_FILL, componentLocalFill, componentLocalFillInSlices, planComponentClusters } from './componentLocalFill';
 import { fillMatchRing } from './fillSource';
 
 const MAGENTA = [255, 0, 255] as const;
@@ -117,7 +117,7 @@ describe('componentLocalFill', () => {
     const flat = fillMatchRing({ ...scene.marked, roi }, scene.alpha, ring);
     const localMae = maskedMae(scene.truth, local.crop.data, scene.alpha);
     const flatMae = maskedMae(scene.truth, flat.data, scene.alpha);
-    console.info(`[componentLocalFill] components=${local.components} clusters=${local.clusters} blended=${local.blended}`
+    console.info(`[componentLocalFill] components=${local.components} clusters=${local.clusters}`
       + ` truthMAE local=${localMae.toFixed(2)} match-ring=${flatMae.toFixed(2)}`);
     expect(localMae).toBeLessThan(flatMae * 0.6);
     // Nothing outside the mark changes, and no healed pixel carries the protected part's colour.
@@ -184,6 +184,35 @@ describe('componentLocalFill', () => {
     const b = componentLocalFill(scene.marked, roi, alpha)!;
     expect(a.crop.data).toEqual(b.crop.data);
     expect(a.crop.roi).toEqual(roi);
+  });
+
+  it('leaves no disc on plain, evenly lit ground, and heals the see-through part of a mark', () => {
+    const width = 160, height = 120;
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      const light = Math.round(150 + (i % width) * 0.4);
+      data.set([light, light - 4, light - 10, 255], i * 4);
+    }
+    const truth = data.slice(), alpha = new Uint8Array(width * height);
+    for (const [cx, cy] of [[40, 40], [110, 80]] as const) {
+      for (let y = cy - 5; y <= cy + 5; y++) for (let x = cx - 5; x <= cx + 5; x++) {
+        if ((x - cx) ** 2 + (y - cy) ** 2 > 25) continue;
+        alpha[y * width + x] = 255;
+        data.set([20, 20, 20, x === cx ? 90 : 255], (y * width + x) * 4);
+      }
+    }
+    const { crop } = componentLocalFill({ width, height, data }, fullRoi(width, height), alpha)!;
+    expect(maskedMae(truth, crop.data, alpha)).toBeLessThan(2);
+    for (let i = 0; i < alpha.length; i++) if (alpha[i]) expect(crop.data[i * 4 + 3]).toBe(255);
+  });
+
+  it('gives the preview, which stops between specks, the bytes Keep makes, and nothing once cancelled', async () => {
+    const { marked, alpha } = plantSpecks();
+    const roi = fullRoi(marked.width, marked.height), stop = new AbortController();
+    const sliced = await componentLocalFillInSlices(marked, roi, alpha, {});
+    expect(sliced!.crop.data).toEqual(componentLocalFill(marked, roi, alpha)!.crop.data);
+    stop.abort();
+    expect(await componentLocalFillInSlices(marked, roi, alpha, {}, stop.signal)).toBeNull();
   });
 
   it('declines when a cluster has no clean source', () => {

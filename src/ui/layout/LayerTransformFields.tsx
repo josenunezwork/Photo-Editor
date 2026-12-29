@@ -14,7 +14,7 @@ import {
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { sizeLayer } from '@/state/sharpLayerScale';
+import { sizeLayer, sizeLayerAroundMiddle } from '@/state/sharpLayerScale';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
@@ -83,6 +83,8 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
     refuse(null, '');
     apply();
   };
+  // The panel lists X and Y beside the size, so they keep what they say; the Free Transform row sizes the thing where it is.
+  const resize = inline ? sizeLayerAroundMiddle : sizeLayer;
   const axisMin = (axis: 'w' | 'h') => (linked ? linkedLayerAxisMin(size, axis) : 1);
   const applySize = (axis: 'w' | 'h', value: number) => {
     const other = axis === 'w' ? 'h' : 'w';
@@ -94,13 +96,13 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
     const nextSize = linked
       ? proportionalLayerSize(size, axis, value)
       : { w: axis === 'w' ? value : size[other], h: axis === 'h' ? value : size[other] };
-    if (nextSize) sizeLayer(layer.id, nextSize);
+    if (nextSize) resize(layer.id, nextSize);
   };
   const setPosition = (axis: 'x' | 'y', value: number) => useEditorStore.getState().setLayerPosition(layer.id, axis, value);
   const setRotation = (degrees: number) => useEditorStore.getState().setLayerRotation(layer.id, normalizedDegrees(degrees) * Math.PI / 180);
   const setScale = (percent: number) => {
     const ratio = percent * original.w / (100 * size.w);
-    sizeLayer(layer.id, { w: size.w * ratio, h: size.h * ratio });
+    resize(layer.id, { w: size.w * ratio, h: size.h * ratio });
   };
   const scaleMin = Math.max(1, size.w / size.h) * 100 / original.w;
   const focus = () => { source.current = useEditorStore.getState().document; };

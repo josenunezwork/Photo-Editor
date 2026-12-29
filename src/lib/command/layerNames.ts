@@ -34,7 +34,10 @@ function layersCalled(page: LayerPage, said: string, saidLayer: boolean, bakedIn
   const plain = words(said).join(' ');
   if (!plain || !saidLayer && OF_THE_PHOTO.test(plain)) return [];
   // A photo that fills the page shows its things by name too: with "mug.jpg" open, "the mug" is the one in the photo.
-  const open = saidLayer ? fromTop : fromTop.filter(layer => layer.type !== 'raster' || layer.text || layer.size.w < page.width || layer.size.h < page.height);
+  const fills = (layer: Layer) => layer.type === 'raster' && !layer.text && layer.size.w >= page.width && layer.size.h >= page.height;
+  // A white background is a color layer that carries the name of its photo, and it is no mug either.
+  const photoNames = new Set(fromTop.filter(fills).map(layer => layer.name));
+  const open = saidLayer ? fromTop : fromTop.filter(layer => !fills(layer) && (layer.type === 'raster' || !photoNames.has(layer.name)));
   const texts = open.filter(layer => layer.text);
   const readings: readonly (() => Layer[])[] = [
     () => open.filter(layer => words(layer.name.replace(/\.\w{3,4}$/u, '')).join(' ') === plain && !(TEXT_WORDS.test(plain) && texts.length > 1)),

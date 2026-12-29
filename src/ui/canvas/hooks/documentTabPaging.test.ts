@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { Blob as ReadableBlob } from 'node:buffer';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { changeOfPhotosWaitsForCopies, registerRecoveryCopyWriter } from '@/lib/platform/recoveryCheckpointPort';
@@ -607,7 +608,7 @@ describe('deferred paging on new-tab open', () => {
       leaving: tabs[0]!, readTab: (id) => tabs.find((tab) => tab.id === id), tabInFrontNow: () => front,
       mayStayLoaded: (arriving) => arriving.id === 'small',
       writeLeaving: async (stayLoaded) => { steps.push(stayLoaded ? 'kept' : 'written'); },
-      writeLeftEarlier: async () => { steps.push('others written'); },
+      makeRoom: async (_error, writeLeaving) => { await writeLeaving?.(); steps.push('others written'); },
       load: async (document) => { steps.push(`load ${document.name}`); front = 'otherLarge'; },
       unload: async (document) => { steps.push(`unload ${document.name}`); },
     });
@@ -757,7 +758,7 @@ describe('a photo left loaded and its recovery copy', () => {
       release();
     });
     let done = false;
-    const written = pageOutForArrival(fake.renderer, () => [tab], (next) => { held?.(); held = next; }).writeLeftEarlier().then(() => { done = true; });
+    const written = pageOutForArrival(fake.renderer, () => [tab], (next) => { held?.(); held = next; }).makeRoom(new TextureRefusedError('No room.')).then(() => { done = true; });
     await vi.advanceTimersByTimeAsync(900);
     expect([done, isLoaded()]).toEqual([inTime, !inTime]);
     await vi.advanceTimersByTimeAsync(300);
