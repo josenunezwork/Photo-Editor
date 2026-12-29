@@ -51,7 +51,8 @@ export async function lookForPeople(source: Frame, ports: PeoplePorts): Promise<
   return 'clear';
 }
 
-const samParts = async (environment: NodeJS.ProcessEnv) => {
+/** Where this computer's SAM 3.1 is, from the engine's settings; throws where it is not set up. */
+export const samParts = async (environment: NodeJS.ProcessEnv) => {
   const settings = await readEngineSettings(engineSettingsPath(environment));
   const python = settings['sam31-python'], checkpoint = settings['sam31-checkpoint'], codeRoot = settings['sam31-code-root'];
   if (!python || !checkpoint || !codeRoot) throw new Error('SAM 3.1 is not set up.');
