@@ -20,7 +20,7 @@ import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodS
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { projectMethodArrivalPhotoIds, projectMethodJobs, projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
-import { projectPhotoExceedsEditableLimit } from '@/lib/library/projectSnapshotLimits';
+import { projectPhotoExceedsEditableLimit } from '@/lib/library/projectSnapshotHostLimits';
 import { readProjectMethodKeptPhotoIds } from '@/lib/automation/project/jobs/projectMethodKeptReads';
 import { savedLookOnlyRenamed } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';

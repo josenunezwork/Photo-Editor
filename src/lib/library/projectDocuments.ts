@@ -32,7 +32,7 @@ import { deepCopiesBytes, eightBitDocument } from './deepHalfPixelPack';
 import {
   maxEditableSnapshotTransientBytes,
   maxProjectSnapshotRecordBytes,
-} from './projectSnapshotLimits';
+} from './projectSnapshotHostLimits';
 import {
   normalizeSnapshotSavedSelections,
   projectSnapshotLayerDeepResourceId,

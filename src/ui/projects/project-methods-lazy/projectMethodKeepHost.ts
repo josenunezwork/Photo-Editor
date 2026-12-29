@@ -16,7 +16,7 @@ import { isVersionShelfFull } from '@/lib/library/libraryVersionActions';
 import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotHeaders,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
-import { maxEditableSnapshotTransientBytes } from '@/lib/library/projectSnapshotLimits';
+import { maxEditableSnapshotTransientBytes } from '@/lib/library/projectSnapshotHostLimits';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';

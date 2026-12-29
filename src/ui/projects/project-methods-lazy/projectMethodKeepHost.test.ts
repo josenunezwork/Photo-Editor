@@ -276,7 +276,7 @@ it('does not treat pinned versions as full slots when estimating Keep capacity',
 });
 
 it('flags 6000x9000 originals over the 640 MiB editable limit on web, and raises the limit with Mac RAM on desktop', async () => {
-  const { maxEditableSnapshotTransientBytes, projectPhotoExceedsEditableLimit } = await import('@/lib/library/projectSnapshotLimits');
+  const { maxEditableSnapshotTransientBytes, projectPhotoExceedsEditableLimit } = await import('@/lib/library/projectSnapshotHostLimits');
   const { installPlatformHost, webPlatformHost } = await import('@/lib/platform/host/platformHost');
   const { primeDeviceMemoryFromHost, resetDeviceMemoryForTests } = await import('@/lib/platform/deviceMemoryBudget');
   try {
