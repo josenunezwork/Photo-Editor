@@ -1,4 +1,4 @@
-import type { ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { projectItemKeptCoversPhoto, type ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { isStaleProjectLookOrRunError, projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
@@ -155,14 +155,16 @@ export function selectProjectWaitingReview(
     return { job: first, waiting: projectMethodWaiting(first, items, looks, project, holdsByJobId?.get(first.id)), secondaryWaiting: null };
   }
   const refsById = project && new Map(project.documents.map(ref => [ref.id, ref]));
-  const kept = refsById ? keptPhotoIds(itemsByJobId, refsById) : undefined;
+  const kept = refsById ? keptPhotoIds(ordered, itemsByJobId, refsById) : undefined;
   const settledByLook = new Map<string, Set<string>>();
   const runs = ordered.flatMap(job => {
     const items = itemsByJobId.get(job.id);
     if (!items) return [];
     const key = reviewLookKey(job);
     const newerResults = key ? settledByLook.get(key) ?? new Set<string>() : undefined;
-    const run = readWaitingRun(job, items, looks, refsById, newerResults, holdsByJobId?.get(job.id), fixedPhotoIds, kept);
+    // A run whose every Keep was undone is one the person went back from: its leftovers do not wait over earlier kept photos.
+    const abandoned = isAbandonedRun(items);
+    const run = readWaitingRun(job, items, looks, refsById, newerResults, holdsByJobId?.get(job.id), fixedPhotoIds, abandoned ? kept : undefined);
     // Only a settled result on the live head supersedes work from a compatible earlier run.
     if (key && newerResults) {
       for (const id of run.settledPhotoIds) newerResults.add(id);
@@ -222,14 +224,16 @@ export function openLookRunChecks(
   fixedPhotoIds: ReadonlySet<string>,
 ): ReadonlyMap<string, number> {
   const refsById = new Map(project.documents.map(ref => [ref.id, ref]));
+  const finished = orderedProjectWaitingMethods(jobs.filter(entry => !projectMethodReviewIsLive(entry)));
+  const kept = keptPhotoIds(finished, itemsByJobId, refsById);
   const settledByLook = new Map<string, Set<string>>();
   const counts = new Map<string, number>();
-  for (const job of orderedProjectWaitingMethods(jobs.filter(entry => !projectMethodReviewIsLive(entry)))) {
+  for (const job of finished) {
     const items = itemsByJobId.get(job.id);
     if (!items) continue;
     const key = reviewLookKey(job);
     const newer = key ? settledByLook.get(key) ?? new Set<string>() : new Set<string>();
-    const run = readWaitingRun(job, items, undefined, refsById, newer, undefined, fixedPhotoIds);
+    const run = readWaitingRun(job, items, undefined, refsById, newer, undefined, fixedPhotoIds, isAbandonedRun(items) ? kept : undefined);
     const open = new Set([...run.checkPhotoIds, ...run.stalePhotoIds.filter(id => !newer.has(id))]);
     const resolved = items.filter(item => item.needsCheck && !open.has(item.documentRefId)).length;
     counts.set(job.id, Math.max(0, (job.batchSummary?.needsCheck ?? 0) - resolved));
@@ -281,20 +285,24 @@ export function projectMethodWaiting(
   return readWaitingRun(job, items, looks, refsById, undefined, holds).waiting;
 }
 
+function isAbandonedRun(items: readonly AutomationJobItem[]): boolean {
+  return items.some(item => item.methodKeep?.state === 'undone') && !items.some(item => item.methodKeep?.state === 'kept');
+}
+
 /**
- * Photos whose current head is the one a Keep in any read run published. The project page reads such a photo as Kept
- * whatever a later run made for it (its look states rank Kept first), so a draft over it is not ready to keep here either.
+ * Photos covered by a Keep in any read run (same rule as `projectMethodCoverage`). Used only to ignore leftover
+ * open results from an abandoned run (one whose every Keep was undone) so going back to an earlier look stays clean.
  */
-function keptPhotoIds(itemsByJobId: ReadonlyMap<string, readonly AutomationJobItem[]>,
+function keptPhotoIds(jobs: readonly AutomationJobRecord[], itemsByJobId: ReadonlyMap<string, readonly AutomationJobItem[]>,
   refsById: ReadonlyMap<string, LibraryProject['documents'][number]>): ReadonlySet<string> {
   const out = new Set<string>();
-  for (const items of itemsByJobId.values()) {
+  for (const job of jobs) {
+    const items = itemsByJobId.get(job.id);
+    const targets = job.plan.projectMethod?.targets;
+    if (!items) continue;
     for (const item of items) {
-      const publication = item.methodKeep?.state === 'kept' ? item.methodKeep.publication : undefined;
-      const ref = publication ? refsById.get(item.documentRefId) : undefined;
-      if (ref && publication && matchesProjectPhotoHead(ref, { tileDocumentId: publication.headTileDocumentId, revisionAtAdd: publication.documentRevision })) {
-        out.add(ref.id);
-      }
+      const ref = refsById.get(item.documentRefId);
+      if (ref && projectItemKeptCoversPhoto(item.methodKeep, targets?.[item.ordinal], ref)) out.add(ref.id);
     }
   }
   return out;
@@ -308,7 +316,7 @@ function readWaitingRun(
   newerResults?: ReadonlySet<string>,
   holds?: ProjectWaitingHolds,
   fixedPhotoIds?: ReadonlySet<string>,
-  keptPhotos?: ReadonlySet<string>,
+  abandonedKeptPhotos?: ReadonlySet<string>,
 ) {
   const targets = job.plan.projectMethod?.targets ?? [];
   const live = projectMethodReviewIsLive(job);
@@ -367,11 +375,12 @@ function readWaitingRun(
     if (!settled) unfinished++;
     // A Hold belongs to the photo it was saved for, as in Review; a held draft is neither ready nor a check.
     if (state === 'changed') {
-      if (keptPhotos?.has(target.documentRefId)) continue;
+      if (abandonedKeptPhotos?.has(target.documentRefId)) continue;
       if (holds?.get(ordinal) === target.documentRefId) held++;
       else ready++;
     }
     else if (state !== 'kept' && state !== 'undone' && !staleLook && !fixedPhotoIds?.has(target.documentRefId)
+      && !abandonedKeptPhotos?.has(target.documentRefId)
       && (settled || job.status === 'succeeded')) checkPhotoIds.push(target.documentRefId);
   }
   const result = (waiting: ProjectWaiting | null) => ({ waiting, checkPhotoIds, settledPhotoIds, stalePhotoIds });

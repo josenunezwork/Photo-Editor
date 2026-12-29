@@ -77,8 +77,8 @@ export function exportGap(input: {
       notInExport.push({ id, title, why: outside });
     }
     // Inside the export, `not-chosen` can only mean kept, fixed or edited by hand: all are finished.
+    else if (newerResultIds?.has(id) && !fixedPhotoIds?.has(id)) earlierLookInExport.push({ id, title });
     else if (someKept && why !== 'not-chosen') unfinishedInExport.push({ id, title, why });
-    else if (lookStates.get(id) === 'kept' && newerResultIds?.has(id) && !fixedPhotoIds?.has(id)) earlierLookInExport.push({ id, title });
   }
   for (const { id, title } of elsewhere) notInExport.push({ id, title, why: 'on-another-device' });
   return { notInExport, unfinishedInExport, earlierLookInExport };

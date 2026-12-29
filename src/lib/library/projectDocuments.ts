@@ -29,7 +29,10 @@ import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { deepCopiesBytes, eightBitDocument } from './deepHalfPixelPack';
-import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTES } from './projectSnapshotLimits';
+import {
+  maxEditableSnapshotTransientBytes,
+  maxProjectSnapshotRecordBytes,
+} from './projectSnapshotLimits';
 import {
   normalizeSnapshotSavedSelections,
   projectSnapshotLayerDeepResourceId,
@@ -375,7 +378,7 @@ function normalizedFlattenedDocument(document: Document): Document {
 // ── 2. Capacity, Budgets and Headroom ──────────────────────────────────────────────────────────────────────────────
 
 export function projectSnapshotBudgetError(estimatedBytes: number, aggregateBytes: number): string | null {
-  if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES) {
+  if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > maxProjectSnapshotRecordBytes()) {
     return PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE;
   }
 
@@ -516,10 +519,10 @@ function assessFidelityCapacity(
   originAvailableBytes: number | null = null,
 ): ProjectSnapshotFidelityCapacity {
   const estimatedBytes = estimateProjectSnapshotBytes(document, fidelity);
-  const transientLimitExceeded = fidelity === 'editable' && estimatedBytes > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES;
+  const transientLimitExceeded = fidelity === 'editable' && estimatedBytes > maxEditableSnapshotTransientBytes();
   const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes)
     || estimatedBytes < 0
-    || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES;
+    || estimatedBytes > maxProjectSnapshotRecordBytes();
   const availableBytes = originAvailableBytes !== null
     ? originAvailableBytes
     : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);

@@ -27,6 +27,8 @@ export interface FolderReceipts {
    */
   readonly marks: (name: string, planned: string) => Promise<ReadonlySet<string>>;
   readonly record: (name: string, planned: string, sha256: string) => Promise<void>;
+  /** All recorded file keys in this folder (lowercased) mapped to the SHA-256 digests this app wrote under them. */
+  readonly list?: () => Promise<ReadonlyMap<string, ReadonlySet<string>>>;
 }
 
 let shared = null as IndexedDbEnvelope | null;
@@ -73,6 +75,21 @@ export function openFolderReceipts(directory: FileSystemDirectoryHandle): Folder
         await ask(tx.objectStore(FILES).put({ folder, name: key, sha256, ...(key === besideOf ? {} : { besideOf }) } satisfies FileRow));
       });
       if (ids.length === 0) ids.push(folder);
+    },
+    async list() {
+      const ids = await folderIds();
+      if (ids.length === 0) return new Map();
+      const rows = await database().transact(FILES, 'readonly', tx =>
+        Promise.all(ids.map(id => ask<FileRow[]>(tx.objectStore(FILES).getAll(IDBKeyRange.bound([id, ''], [id, '\uffff']))))));
+      const out = new Map<string, Set<string>>();
+      for (const group of rows) {
+        for (const row of group) {
+          const set = out.get(row.name) ?? new Set<string>();
+          set.add(row.sha256);
+          out.set(row.name, set);
+        }
+      }
+      return out;
     },
   };
 }

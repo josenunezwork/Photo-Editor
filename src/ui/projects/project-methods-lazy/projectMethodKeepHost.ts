@@ -13,8 +13,9 @@ import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/proje
 import { createCurrentProjectReader } from '@/lib/library/currentProjectReader';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
-import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotHeaders, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
+import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotHeaders,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
+import { maxEditableSnapshotTransientBytes } from '@/lib/library/projectSnapshotLimits';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
@@ -131,7 +132,7 @@ async function estimateWithContext(target: ProjectMethodTarget, profile: Project
   const { document } = projectMethodResultDocument(original, { ...profile, source, hasShadow: profile.shadow === 'keep', shadowOnOutput: true });
   const resultBytes = estimateProjectSnapshotBytes(document, 'editable');
   const originalBytes = target.headTileDocumentId ? 0 : estimateProjectSnapshotBytes(original, 'editable');
-  if (Math.max(resultBytes, originalBytes) > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) return 'keep-storage';
+  if (Math.max(resultBytes, originalBytes) > maxEditableSnapshotTransientBytes()) return 'keep-storage';
   // A file handle has no saved original to archive, so Keep captures it before saving the result.
   return resultBytes + originalBytes;
 }

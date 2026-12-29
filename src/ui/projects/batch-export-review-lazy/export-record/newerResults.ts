@@ -8,10 +8,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * Kept photos for which a later run made a result nobody has kept, or held one for a check. The project screens call
- * such a photo Kept, which is true of it as it is, so only this tells that it goes out with its earlier look. A Keep
- * changes the photo and an older run's result no longer matches it, so an open run on a kept photo is always later.
- * A run whose every Keep was undone is one the person went back from: nothing of it waits.
+ * Kept photos for which a later run made a result nobody has kept, or held one for a check. A Keep changes the photo
+ * and an older run's result no longer matches it, so an open run on a kept photo is always later. A run whose every
+ * Keep was undone is one the person went back from: nothing of it waits.
  */
 export async function readPhotosWithNewerResult(project: LibraryProject,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>, signal?: AbortSignal): Promise<ReadonlySet<string>> {

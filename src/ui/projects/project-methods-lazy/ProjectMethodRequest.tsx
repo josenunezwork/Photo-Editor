@@ -132,6 +132,23 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
   return COPY.handName(backgroundName(settings.background), marginPercent(settings.margin), width, height);
 }
 
+/**
+ * Prepares a saved look's settings for Edit Look: clears an app-generated name so it follows changed settings, while
+ * keeping any name the person typed.
+ */
+export function editableLookSettings(
+  previous: HandBuiltMethodSettings,
+  savedMargin: unknown,
+  fromTeach: boolean,
+): HandBuiltMethodSettings {
+  const withSavedMargin = typeof savedMargin === 'number' ? { ...previous, margin: savedMargin } : previous;
+  const trimmedName = previous.name.trim();
+  const isAppGenerated = trimmedName === projectMethodSettingsName(previous)
+    || trimmedName === projectMethodSettingsName(withSavedMargin);
+  const nextSettings = fromTeach ? withSavedMargin : previous;
+  return isAppGenerated ? { ...nextSettings, name: '' } : nextSettings;
+}
+
 const INPUT = FIELD_CLASS.panel;
 /** The send button's accessible name; it applies the typed description and tries the samples with it. */
 const REQUEST_SEND_LABEL = 'Apply description';
