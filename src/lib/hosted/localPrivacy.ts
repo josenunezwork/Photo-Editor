@@ -10,6 +10,7 @@ import {
 import { clearProviderKeys } from '@/lib/library/providerKeyStore';
 import { isRemovedByPerson } from '@/lib/library/tileIntegrity';
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
+import { eraseStorageDiary, STORAGE_DIARY_DATABASE } from '@/lib/platform/storageDiary';
 import { localStoreNamed, localStoresOf, type ErasedLibraryTable, type LocalStore, type LocalStoreKind } from '@/lib/platform/localStores';
 import { tellOtherWindowsOfErase } from '@/lib/platform/openWindows';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
@@ -134,7 +135,7 @@ async function eraseStore(store: LocalStore, others: OtherWindows): Promise<bool
 /**
  * Erases every store `localStores.ts` does not mark as kept, after the editor has been unmounted. It touches only
  * GIMPshop's own names, never another app's data on this origin or a file outside the browser's storage. It never
- * rejects, and it reports complete only when a second look finds nothing left.
+ * rejects, and it reports complete only when a second look finds nothing left but the number `eraseStorageDiary` leaves.
  */
 export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResult> {
   globalThis.dispatchEvent?.(new Event(WORKSPACE_ERASE_EVENT));
@@ -144,14 +145,19 @@ export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResu
       try { if (!clearOwnedKeys(read())) throw new Error('A key came back.'); } catch { remaining.add(localStoresOf('key')[0]!.label); }
     }
   };
+  // The diary first: it then says that everything was erased, also to a start after a crash.
+  // It reads the last number before the keys go. A diary that cannot be emptied is deleted with the rest.
+  const emptying = (async () => eraseStorageDiary(indexedDB, window.localStorage))().then(() => true, () => false);
   clearKeys();
+  const diaryErased = await emptying;
+  const isErased = (store: LocalStore) => diaryErased && store.name === STORAGE_DIARY_DATABASE;
   const others = await otherWindows().catch(() => ({ open: true, pageOwners: [] }));
   if (others.open) {
     remaining.add(OTHER_WINDOWS);
     tellOtherWindowsOfErase();
     await new Promise(resolve => { globalThis.setTimeout(resolve, OTHER_WINDOWS_STOP_MS); });
   }
-  const erase = (kinds: readonly LocalStoreKind[]) => Promise.all(kinds.flatMap(localStoresOf).filter(store => !store.kept).map(async (store) => {
+  const erase = (kinds: readonly LocalStoreKind[]) => Promise.all(kinds.flatMap(localStoresOf).filter(store => !store.kept && !isErased(store)).map(async (store) => {
     if (!await eraseStore(store, others).catch(() => false)) remaining.add(store.label);
   }));
   // Library rows first: an image collection erased here must not keep an original photo from going.
@@ -163,7 +169,7 @@ export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResu
   if (typeof indexedDB !== 'undefined') {
     for (const name of await databaseNames().catch(() => null) ?? [OPEN_PHOTO_DATABASES]) {
       const store = localStoreNamed('indexeddb', name);
-      if (store && !store.kept) remaining.add(store.label);
+      if (store && !store.kept && !isErased(store)) remaining.add(store.label);
     }
   }
   return remaining.size === 0 ? { complete: true } : { complete: false, remaining: [...remaining].sort() };

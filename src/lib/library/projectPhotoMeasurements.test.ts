@@ -13,7 +13,8 @@ vi.mock('./libraryDb', () => ({
   },
 }));
 vi.mock('./projectGridThumbnails', () => ({ projectPhotoPreviewFile: async () => ports.file }));
-import { triageProjectPhotos, type PhotoUnmeasured } from './projectPhotoTriage';
+import type { PhotoUnmeasured } from './projectPhotoTriage';
+import { triageProjectPhotos } from './projectPhotoTriageRun';
 import { getProjectPhotoMeasurements as readMeasurements } from './projectPhotoMeasurements';
 
 const getProjectPhotoMeasurements = (projectId: string, options: Omit<Parameters<typeof readMeasurements>[1], 'workerFactory'> = {}) =>
