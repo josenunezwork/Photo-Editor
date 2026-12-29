@@ -1,4 +1,5 @@
 import type { StoredCandidateGlance } from './projectMethodCandidateCodec';
+import { isNewerVersionJobRow } from './newerVersionJobRow';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { PROJECT_METHOD_APPLY_CHUNK_SIZE, PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodHeldDraft, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
 import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget, ProjectMethodStageResult, ProjectMethodStoppedRunRelease } from './projectMethodStorage';
@@ -219,6 +220,8 @@ export interface AutomationJobsDatabaseOptions {
 export interface AutomationJobListResult {
   jobs: AutomationJobRecord[];
   corruptCount: number;
+  /** The rows within `corruptCount` that a newer version wrote; absent when there are none. */
+  newerVersionJobIds?: string[];
 }
 
 export interface AutomationJobLoadResult {
@@ -750,6 +753,8 @@ function rawCorruptRunningLeaseExpiresAt(value: unknown): number | null {
 
 function quarantineCorruptRunning(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  // The version that wrote it settles its own expired lease; a changed status would spoil the job for that version.
+  if (isNewerVersionJobRow(value)) return null;
   return { ...(value as Record<string, unknown>), status: 'corrupt-quarantined' };
 }
 
@@ -938,14 +943,16 @@ export class AutomationJobsDatabase {
     return this.transact(AUTOMATION_JOBS_STORE, 'readonly', async ({ store }) => {
       const raw = await requestResult(store(AUTOMATION_JOBS_STORE).getAll());
       const jobs: AutomationJobRecord[] = [];
+      const newerVersionJobIds: string[] = [];
       let corruptCount = 0;
       for (const value of raw) {
         const job = decodeAutomationJobRecord(value);
-        if (job) jobs.push(job);
-        else corruptCount += 1;
+        if (job) { jobs.push(job); continue; }
+        corruptCount += 1;
+        if (isNewerVersionJobRow(value)) newerVersionJobIds.push(String((value as { id: unknown }).id));
       }
       jobs.sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id));
-      return { jobs, corruptCount };
+      return { jobs, corruptCount, ...(newerVersionJobIds.length ? { newerVersionJobIds } : {}) };
     });
   }
 
@@ -1214,8 +1221,8 @@ export class AutomationJobsDatabase {
           }
           const quarantined = quarantineCorruptRunning(candidateRaw);
           if (quarantined) await requestResult(jobs.put(quarantined));
-          // A non-indexed corrupt row is retained for forensic inspection but
-          // cannot indefinitely deadlock unrelated queued work.
+          // A non-indexed corrupt row is retained for forensic inspection (a newer
+          // version's row as stored) but cannot indefinitely deadlock unrelated queued work.
           continue;
         }
         if (needsLeaseDeadlineReanchor(candidate, now)) {

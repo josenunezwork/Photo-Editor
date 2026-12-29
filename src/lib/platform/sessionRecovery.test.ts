@@ -3342,6 +3342,54 @@ describe('sessionRecovery.snapshot', () => {
     });
   });
 
+  describe('a copy that holds more than this version knows', () => {
+    const stored = async () => (await new IndexedDbTileStore().loadDocuments()).map((record) => record.sessionKey);
+    const read = async () => {
+      const result = await readRecoveryInventory({ lockManager: null });
+      if (result.status !== 'read') throw new Error('Expected a read inventory.');
+      return result;
+    };
+
+    it('is named newer or empty, is never restored, and goes only by a reviewed Delete', async () => {
+      const newer = (await fixture('newer')).offer, empty = (await fixture('empty')).offer, future = (await fixture('future')).offer;
+      await rewrite(newer, (record) => { Object.assign(record, { version: 2 }); });
+      await rewrite(empty, (record) => { delete (record as Partial<typeof record>).payload; });
+      await rewrite(future, (record) => { Object.assign(record.payload, { kind: 'tiled-v3' }); });
+      const { sessions, unreadable = [] } = await read();
+      expect(sessions).toMatchObject([{ tabId: 'newer', needsNewerVersion: true }]);
+      expect(await loadTiledRecoverySnapshot(sessions[0] as StoredTiledSession)).toBeNull();
+      expect(new Map(unreadable.map(({ witness, reason }) => [witness.tabId, reason]))).toEqual(new Map([['empty', 'empty'], ['future', 'newer']]));
+      const { witness } = unreadable.find(({ reason }) => reason === 'empty')!;
+      expect((await cleanupRecoveryCheckpoint('newer', { tabId: 'newer', tileDocumentId: newer.tileDocumentId, checkpointId: newer.checkpointId! })).outcome).toBe('superseded');
+      expect(await clearRecoverySessionIfCurrent({ ...witness, checkpointId: 'another' }, () => true)).toBe('superseded');
+      expect((await stored()).sort()).toEqual(['empty', 'future', 'newer']);
+      expect(await clearRecoverySessionIfCurrent(witness, () => true)).toBe('cleared');
+      expect((await stored()).sort()).toEqual(['future', 'newer']);
+    });
+
+    it('restores the layers it knows and keeps the copy with the others', async () => {
+      const [photo, unknown, inside] = ['photo', 'unknown', 'inside'].map((id) => ({ ...createRasterLayer({ id, name: id, width: 2, height: 1 }), parentId: id === 'inside' ? 'unknown' : null }));
+      const saved = await saveTiledRecoverySession({
+        document: createDocument({ name: 'Mixed', width: 2, height: 1, layers: [photo!, unknown!, inside!], activeLayerId: 'unknown' }), tabId: 'mixed',
+        viewport: { zoom: 1, panX: 0, panY: 0 }, readLayerPixels: ({ id }) => ({ width: 2, height: 1, data: new Uint8Array(8).fill(id.length) }), readMaskPixels: () => null,
+      });
+      expect(saved.status).toBe('saved');
+      const whole = (await read()).sessions[0] as StoredTiledSession;
+      expect(whole.layersLeftOut).toBeUndefined();
+      await rewrite(whole, (record) => { Object.assign(record.payload.document.layers[1]!, { type: 'future-kind' }); });
+      const offer = (await read()).sessions[0] as StoredTiledSession;
+      expect(offer).toMatchObject({ layersLeftOut: 1, layerCount: 2 });
+      const snapshot = await loadTiledRecoverySnapshot(offer);
+      expect(snapshot?.session.document.layers.map(({ id, parentId }) => [id, parentId])).toEqual([['photo', null], ['inside', null]]);
+      expect(snapshot?.session.document.activeLayerId).toBe('inside');
+      expect((await loadTiledRecoveryPixels(snapshot!, snapshot!.session.layerResources[1]!.source!))?.data[0]).toBe('inside'.length);
+      snapshot?.release();
+      // What the app runs once the restored photo has a copy of its own.
+      expect((await cleanupRecoveryCheckpoint('mixed', { tabId: 'mixed', tileDocumentId: offer.tileDocumentId, checkpointId: offer.checkpointId! })).outcome).toBe('superseded');
+      expect(await stored()).toEqual(['mixed']);
+    });
+  });
+
   describe('a layer whose mask is gone', () => {
     const layer = { ...createRasterLayer({ name: 'Layer', width: 2, height: 1 }), hasMask: true };
     const photo = (name: string) => createDocument({ id: 'photo', name, width: 2, height: 1, layers: [layer] });

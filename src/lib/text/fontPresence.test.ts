@@ -81,3 +81,18 @@ describe('page fonts', () => {
     expect(there('Later')).toBe(false);
   });
 });
+
+describe('a text made in a font this device does not have', () => {
+  it('is not set again for a new size: Image Size and its Undo would draw it in another font', async () => {
+    page(['"Harbor Script"']);
+    const [{ planUniformTextScale }, { createRasterLayer, createTextContent }] = await Promise.all([import('@/state/textUniformScale'), import('@/model/Layer')]);
+    const layerIn = (fontFamily: string, runFont?: string) => ({ ...createRasterLayer({ name: 'Words', width: 200, height: 50 }), hasMask: true, text: { ...createTextContent(200, 50), content: 'Sale', fontFamily,
+      ...(runFont ? { runs: [{ start: 0, end: 2, style: { fontFamily: runFont } }] } : {}) } });
+    const plan = (...fonts: Parameters<typeof layerIn>) => planUniformTextScale(layerIn(...fonts), 2, { x: 0, y: 0 }, true, true);
+
+    expect(plan('"Harbor Script", sans-serif')?.sourceSize).toEqual({ w: 400, h: 100 });
+    expect(plan(TEXT_DEFAULT)).not.toBeNull();
+    expect(plan('"Gone Script", sans-serif')).toBeNull();
+    expect(plan(TEXT_DEFAULT, '"Gone Script", sans-serif')).toBeNull();
+  });
+});

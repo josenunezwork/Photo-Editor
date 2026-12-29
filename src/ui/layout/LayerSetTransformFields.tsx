@@ -52,7 +52,7 @@ export function LayerSetTransformFields({ target, inline = false }: { target: La
     if (value < axisMin(axis)) { refuseMin(axis); return; }
     const other = axis === 'w' ? 'h' : 'w';
     const companion = linked ? Math.max(1, size[other] * value / size[axis]) : size[other];
-    move(frameSizeMap(shown, axis === 'w' ? value : companion, axis === 'h' ? value : companion));
+    move(frameSizeMap(shown, axis === 'w' ? value : companion, axis === 'h' ? value : companion, inline ? 'middle' : 'position'));
   };
   const field = (name: string) => ({
     disabled: !frame,

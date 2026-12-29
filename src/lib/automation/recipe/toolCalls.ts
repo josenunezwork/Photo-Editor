@@ -152,6 +152,17 @@ function recipePayload(args: Record<string, unknown>): unknown {
   return args.recipe ?? args.json ?? args;
 }
 
+/**
+ * Arguments the adapter does not read go on to the command, which refuses what it does not know. Dropped here,
+ * `documentIds` would run on the whole project and a misspelt `variables` would print the recipe's old words.
+ */
+function unreadRecipeRunArgs(args: Record<string, unknown>, read: readonly string[]): Record<string, unknown> {
+  // Without `recipe` or `json` the arguments are the recipe itself.
+  return args.recipe === undefined && args.json === undefined
+    ? {}
+    : Object.fromEntries(Object.entries(args).filter(([key]) => !['json', 'recipe', ...read].includes(key)));
+}
+
 const PROVIDER_RECIPE_EXECUTION_TOOL_NAMES = new Set<string>([
   'gimpshop.create_and_apply_recipe',
   'gimpshop.create_and_apply_recipe_variant_queue',
@@ -327,10 +338,7 @@ function agentCommandFromToolCall(call: AutomationToolCall): { agentCommand: Rec
     return {
       agentCommand: {
         command: 'run-recipe-json',
-        payload: {
-          json: recipePayload(args),
-          variables: isRecord(args.variables) ? args.variables : {},
-        },
+        payload: { ...unreadRecipeRunArgs(args, ['variables']), json: recipePayload(args), variables: args.variables },
       },
       errors: [],
     };
@@ -340,10 +348,7 @@ function agentCommandFromToolCall(call: AutomationToolCall): { agentCommand: Rec
     return {
       agentCommand: {
         command: 'run-recipe-json-variants',
-        payload: {
-          jobs: Array.isArray(args.variants) ? args.variants : args.jobs,
-          json: recipePayload(args),
-        },
+        payload: { ...unreadRecipeRunArgs(args, ['jobs', 'variants']), jobs: args.variants ?? args.jobs, json: recipePayload(args) },
       },
       errors: [],
     };
@@ -357,10 +362,8 @@ function agentCommandFromToolCall(call: AutomationToolCall): { agentCommand: Rec
       agentCommand: {
         command: 'run-project-batch',
         payload: {
-          projectId: args.projectId,
+          ...args,
           recipe: args.recipe ?? args.json,
-          idempotencyKey: args.idempotencyKey,
-          variables: args.variables,
         },
       },
       errors: [],

@@ -128,7 +128,9 @@ export interface CatalogueStageInputs {
     /** Of `changed`, the originals the person chose that no export has sent yet. */
     readonly originalsToSend?: number;
     /** Of `changed`, untouched `todo` photos left out on purpose when the last export sent finished photos. */
-    readonly untouched?: number } | null;
+    readonly untouched?: number;
+    /** Chosen photos changed in the editor and not saved here yet, so no other count holds the change. */
+    readonly unsaved?: number } | null;
   readonly canChooseLook: boolean;
   /** The device's one first-run nudge is still armed; the band carries it in the no-look stage. */
   readonly firstRun?: boolean;
@@ -408,10 +410,11 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
         kind: 'export-changed', count: ready,
         label: PROJECT_DELIVERY_LEDGER_COPY.exportChanged(ready),
         ariaLabel: PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(ready),
-      }, importNote ?? [delivery.originalsToSend && !originalsOnly ? COPY.originalsAmong(delivery.originalsToSend) : null, last].filter(Boolean).join(' · '));
+      }, importNote ?? [delivery.unsaved ? COPY.unsavedToo(delivery.unsaved) : null,
+        delivery.originalsToSend && !originalsOnly ? COPY.originalsAmong(delivery.originalsToSend) : null, last].filter(Boolean).join(' · '));
     }
     return result('delivered', last, 'quiet', { kind: 'export', label: COPY.exportAgain },
-      importNote ?? (delivery.changed === 0 ? COPY.upToDate : undefined));
+      importNote ?? (delivery.unsaved ? COPY.unsavedSince(delivery.unsaved) : delivery.changed === 0 ? COPY.upToDate : undefined));
   }
   const allSettled = photoCount > 0 && (inputs.setAside ?? 0) === 0 && leftAlone === 0 && settledTotal >= photoCount;
   if (allSettled) {

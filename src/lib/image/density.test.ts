@@ -104,6 +104,12 @@ describe('extractImageDensityFromBytes', () => {
     expect(extractImageDensityFromBytes(jpegWithExifResolution(300, 0, 2))).toBeNull();
   });
 
+  it('reads past fill bytes before a segment', () => {
+    const plain = jpegWithExifResolution(300, 1, 2);
+    const filled = Uint8Array.from([...plain.subarray(0, 2), 0xff, 0xff, 0xff, ...plain.subarray(2)]);
+    expect(extractImageDensityFromBytes(filled)).toBe(300);
+  });
+
   it('prefers a declared JFIF density over the EXIF fallback', () => {
     const exif = jpegWithExifResolution(300, 1, 2);
     const app0 = Uint8Array.from([

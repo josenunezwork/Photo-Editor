@@ -2,8 +2,10 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { photoFolder, readListedPhoto, withFolderRun, writeWholePhoto } from './folderPhotoFiles';
+import { photoFolder, readListedPhoto, withFolderRun } from './folderPhotoFiles';
 import { hash } from './identity';
+import { firstSameFile } from './nameOnDisk';
+import { publishNewFile, writeWholePhoto } from './publishNewFile';
 import { readWanted, webNames } from './webPhotos';
 
 it('gives names that work in a web address, and never one twice', () => {
@@ -29,6 +31,19 @@ it('goes on when a photo leaves the folder, and leaves no cut-off file when the 
     await writeWholePhoto(path, new Uint8Array(3));
     await expect(writeWholePhoto(path, new Uint8Array(5))).rejects.toThrow('EEXIST');
     expect((await readFile(path)).length).toBe(3);
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
+
+it('knows which names are one file on a Mac, and never replaces a file that is there', async () => {
+  expect(firstSameFile(['a.png', '\u03bf\u03c3.png', 'b.png', '\u03bf\u03c2.png'])).toEqual([1, 3]);
+  // The disk keeps a Turkish \u0131 apart from i.
+  expect(firstSameFile(['k\u0131l.png', 'kil.png', 'kul.png'])).toBeNull();
+  const folder = await mkdtemp(join(tmpdir(), 'publish-')), at = (name: string) => join(folder, name);
+  try {
+    await writeFile(at('one'), 'first'); await writeFile(at('two'), 'second');
+    await publishNewFile(at('one'), at('a.png'));
+    await expect(publishNewFile(at('two'), at('a.png'))).rejects.toThrow('was not replaced');
+    expect(await readFile(at('a.png'), 'utf8')).toBe('first');
   } finally { await rm(folder, { recursive: true, force: true }); }
 });
 

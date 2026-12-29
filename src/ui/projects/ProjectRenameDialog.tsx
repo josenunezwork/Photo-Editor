@@ -89,7 +89,7 @@ export function ProjectRenameOutcome({ workflow, id, returnFocusRef, titleShowsN
           </>
         ) : shown.phase === 'different' ? (
           <>
-            <p className="font-medium">{COPY.different}</p>
+            <p className="font-medium">{shown.reason ?? COPY.different}</p>
             <DialogDetails summary={COPY.details}>
               <p className="leading-5">{COPY.differentNotice}</p>
             </DialogDetails>

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { hubActivityLine } from '@/automationRuntime/AutomationWorkspaceHost';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -98,4 +99,9 @@ it('counts a photo settled with Full Review’s own buttons, and one taken back 
   const read = store.load('run');
   expect(read.ok && store.undo({ jobId: 'run', entries: [...read.records.values()] })).toEqual({ ok: true });
   expect(latest()?.get('run')).toBe(2);
+});
+
+it('says in the Hub corner that the look is on photos just answered, not that they need you', () => {
+  expect(hubActivityLine([], 0, [], undefined, 0)).toBeNull();
+  expect(hubActivityLine([], 0, [], undefined, 9)).toBe('Applying the look to 9 photos');
 });

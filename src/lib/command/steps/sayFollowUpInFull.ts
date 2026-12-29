@@ -1,7 +1,7 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { splitWishes } from './splitWishes';
 import { PLACE_ADDITIVE_LEAD_RE, PLACE_ADDITIVE_TAIL_RE, PLACE_SAME_FOR_RE, PLACE_THING_RE, readPlaceChangeFollowUp, readTakeBackFollowUp } from './takeBackFollowUp';
-import { saysSizeOfPhoto } from './thingBefore';
+import { isSizeOfSameShape, saysSizeOfPhoto } from './thingBefore';
 
 /** Words before the point: "no, rather 16:9", "hmm, I meant the left one", "oh that is wrong, 10 instead". */
 const CHATTER = /^(?:no|nah|nope|hm+|oh|ah|well|wait|rather|better|actually|but|and|then|now|sorry|i(?: am|'m) sorry|thank you|thanks|i (?:meant|mean|said)|(?:that(?:'s| is)|it(?:'s| is)) wrong)(?:[\s,.!]+|$)/u;
@@ -76,6 +76,7 @@ function withDirection(wish: string, said: string | null): string | null {
 function withValue(said: string, wish: string): string | null {
   const value = said.replace(VALUE_LEAD, '').replace(/ (?:one|ones)$/u, '');
   const whole = (pattern: RegExp): boolean => new RegExp(`^(?:${pattern.source})$`, 'u').test(value);
+  if (/\b(?:crop|cut|square)\b/u.test(wish) && isSizeOfSameShape(value, wish)) return null;
   if ((whole(RATIO) || value === 'square') && /\b(?:crop|cut|square)\b/u.test(wish)) return value === 'square' ? 'crop it square' : `crop it to ${value.replace(RATIO, '$1:$2')}`;
   if (whole(FORMAT) && /\b(?:save|export|download)\b/u.test(wish)) return FORMAT.test(wish) ? wish.replace(FORMAT, value) : `${wish} as ${value}`;
   if (whole(COLOR) && COLOR.test(wish)) return wish.replace(COLOR, value);

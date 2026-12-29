@@ -60,6 +60,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/project/jobs/batchResultPreviews.ts',
   'src/lib/automation/project/jobs/database.ts',
   'src/lib/automation/project/jobs/goalEnvelope.ts',
+  'src/lib/automation/project/jobs/newerVersionJobRow.ts',
   'src/lib/automation/project/jobs/projectBatchReport.ts',
   'src/lib/automation/project/jobs/projectMethodTypes.ts',
   'src/lib/automation/project/jobs/types.ts',
@@ -117,6 +118,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
   'menu-rare-measure': ['src/ui/canvas/measure/MeasureOptionsBar.tsx', 'src/ui/canvas/measure/MeasureOverlay.tsx', 'src/ui/canvas/measure/makeSizeLine.ts', 'src/ui/canvas/measure/measureEdgeSnap.ts', 'src/ui/canvas/measure/measureUnits.ts', 'src/ui/canvas/measure/sizeLineActions.ts', 'src/ui/canvas/measure/sizeLineStyle.ts'],
   'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
+  // A save waits for it, and without it stores the picture of the live layers.
+  'menu-rare-stored-picture': ['src/ui/canvas/snapshot/storedLayersPicture.ts'],
   'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/canvas/put-behind-lazy/readEdge.ts', 'src/ui/ModelQuestionCard.tsx'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
@@ -356,7 +359,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   // Offers a download, so it needs the network anyway.
   'menu-rare-model-offer': ['src/ui/projects/away/ObjectModelAskLine.tsx'],
-  'menu-rare-approved-mask': ['src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'],
   'menu-rare-designs': ['src/lib/design/designCatalog.ts', 'src/lib/design/designColorSets.ts', 'src/ui/designs/DesignColorStrip.tsx', 'src/ui/designs/DesignDrawing.tsx', 'src/ui/designs/DesignPickerDialog.tsx', 'src/ui/designs/createDesignDocument.ts', 'src/ui/designs/designSamplePhotos.ts'],
   // Runs in the decode worker, so it stays apart from the collage window, which would bring the whole editor into the worker.
   'menu-rare-collage-decode': ['src/lib/image/collageDecode.ts', 'src/lib/image/collagePhotoSize.ts'],
@@ -454,7 +456,6 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/shell/awayTitlePrefix.ts',
   'src/lib/shell/canvasDraftPresence.ts',
   'src/lib/shell/modelQuestion.ts',
-  'src/lib/shell/runProgressTitle.ts',
   'src/lib/shell/shopReadyState.ts',
   'src/model/sizeLineIdentity.ts',
   'src/state/historyRecordingStore.ts',
@@ -466,6 +467,9 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/ui/canvas/hooks/fileOpenRefusal.ts',
   'src/ui/canvas/hooks/graphicsCaughtUp.ts',
   'src/ui/canvas/selectionRefinementCopy.ts',
+  'src/ui/canvas/hooks/toolPressBlock.ts',
+  'src/ui/canvas/hooks/toolPressBlockCopy.ts',
+  'src/ui/canvas/lockRefusal.ts',
   'src/ui/canvas/toolCanvas.ts',
   'src/ui/canvas/trimCopy.ts',
   'src/ui/layout/menuBar/personCommands.ts',
@@ -632,7 +636,6 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/pictureRest.ts',
   'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/toolOptionControls.ts',
-  'src/lib/text/fontPresence.ts',
   'src/model/Histogram.ts',
   'src/tools/paint/brush.ts',
   'src/tools/paint/quickMaskStroke.ts',
@@ -784,6 +787,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/layerNames.ts',
   'src/lib/command/oldPhotoRequest.ts',
   'src/lib/command/paletteCommandData.ts',
+  'src/lib/command/projectExportWish.ts',
   'src/lib/command/spotHealRequest.ts',
   'src/lib/command/steps/namedTakeBack.ts',
   'src/lib/command/steps/plainFollowUp.ts',

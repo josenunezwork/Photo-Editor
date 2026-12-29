@@ -76,6 +76,7 @@ export function projectLinkedFailureMessage(error: unknown, fallback = PROJECT_L
   if (isUnreadableProjectRefusal(error)) return PROJECT_LINKED_COPY.unreadableProject;
   // Matched by name, so that this copy never loads the engine.
   if (error instanceof Error && error.name === 'AdjustmentAreaRefusedError') return PROJECT_LINKED_COPY.pictureRefused;
+  // Its own words say what is short; for a photo that is too large they name a button only the project panel has.
   if (error instanceof Error && error.name === 'ProjectSnapshotCapacityError') {
     return error.cause instanceof Error && error.cause.name === 'PhotoLeftAloneError' ? PROJECT_LINKED_COPY.tooLargeWithLayers : error.message;
   }

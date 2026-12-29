@@ -268,7 +268,7 @@ function standsOnAnother({ layers }: Document, layer: Layer, renderer: Composito
  * is the right one, unless it is cut out onto another picture: then its edge also loses the old background's color.
  */
 export async function maskPhotoInstead(fill: MaskFill, renderer: Compositor | null, showToast: ShowToast): Promise<boolean> {
-  const { addLayerMask, document, replaceLayerBackground, resourceBridge, setActiveLayer } = useEditorStore.getState();
+  const { addLayerMask, document, replaceLayerBackground, resourceBridge } = useEditorStore.getState();
   const active = activeLayerOf(document);
   if (!document || !resourceBridge || active?.type !== 'raster') return false;
   const selection = fill === 'selection' || fill === 'selection-inverted' ? document.selection : null;
@@ -286,8 +286,7 @@ export async function maskPhotoInstead(fill: MaskFill, renderer: Compositor | nu
     if (!target) return true;
     if (target.document === document && target.copiesBelow.length === 0) {
       // One plain layer: its own Add Mask, which also takes the selection.
-      setActiveLayer(target.layer.id);
-      addLayerMask(fill);
+      addLayerMask(fill, target.layer.id);
       if (!findLayerById(useEditorStore.getState().document?.layers, target.layer.id)?.hasMask) return true;
     } else {
       await target.readyEdges?.();
@@ -306,8 +305,7 @@ export async function maskPhotoInstead(fill: MaskFill, renderer: Compositor | nu
       showToast(refusal, 'refused');
       return true;
     }
-    setActiveLayer(photo.id);
-    addLayerMask(fill);
+    addLayerMask(fill, photo.id);
     // Refused for want of memory, which has already been said.
     if (!findLayerById(useEditorStore.getState().document?.layers, photo.id)?.hasMask) return true;
     name = photo.name;

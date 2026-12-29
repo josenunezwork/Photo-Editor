@@ -36,7 +36,7 @@ export function AskSetRuntime(props: {
   /** Whether everything the live set has done ran on this device; null with no set. */
   readonly onRanOnDeviceChange?: (ran: boolean | null) => void;
 }) {
-  const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
+  const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler, noEngine: !props.engineCost?.connectionState });
   const { startSetDraft, repeatKeptFix } = controller;
   const { request } = props;
   // The host marks the set open as it asks; a request or repeat that starts nothing (cap exceeded, no photos left
