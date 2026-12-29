@@ -9,6 +9,7 @@ import type { KitFolder } from './folder';
 import { widen } from './ground';
 import type { Doc } from './kit';
 import { row } from './layout';
+import { showCameOut, showGiven, type LookTools } from './looks';
 import { areas, change, cut, fill, measure, resize, turn, type Picture } from './pictures';
 import * as own from './ownPlaces';
 import { signsInFile, signsInWords } from './signs';
@@ -288,4 +289,16 @@ it('counts places in a part from its own corner, whatever was done to it, and st
   // Red in the middle of the circle, its corner still inside, and nothing outside the circle.
   expect([[34, 66], [16, 48], [5, 41]].map(([x, y]) => data[(y! * 100 + x!) * 4 + 1])).toEqual([0, 0, 255]);
   expect(() => own.change(part, () => [0, 0, 0, 0])).toThrow(/x goes from 0 to 19/u);
+});
+
+it('tells signs to the end and never cuts them off, says what is cut off, and fits into what the box prints', async () => {
+  const printed: string[] = [], photo = fill(40, 30, '#336699'), list = Array.from({ length: 900 }, (_, line) => `${line.toString()},a row of a list`).join('\n');
+  const tools: LookTools = { names: ['a.csv', 'b.csv', 'c.csv'], openFile: () => Promise.reject(new Error('none')), readPicture: () => Promise.resolve(photo), readText: () => Promise.resolve(list), print: (line) => { printed.push(line); }, savePicture: () => undefined };
+  await showGiven(tools);
+  expect(printed.join('\n').length).toBeLessThan(8_000);
+  expect(printed.join('\n')).toContain('only the first 60 of 900 lines; readText gives all');
+  printed.length = 0;
+  await showCameOut(tools, Array.from({ length: 200 }, (_, n) => ({ name: `${n.toString()}.png`, now: `now/${n.toString()}.png`, before: 'before/a.png', from: 'a.png' })));
+  expect(printed.join('\n').length).toBeLessThan(8_000);
+  expect(printed.at(-1)).toMatch(/^Careful: nothing at all is changed in 0\.png \(from a\.png\)/u);
 });
