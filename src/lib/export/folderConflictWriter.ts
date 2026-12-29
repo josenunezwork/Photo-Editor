@@ -118,10 +118,6 @@ async function inspectSlot(
   }
 }
 
-async function occupied(directory: FileSystemDirectoryHandle, name: string): Promise<boolean> {
-  return (await inspectSlot(directory, name, false)) !== 'missing';
-}
-
 type NamedWrite = 'written' | 'taken' | 'stopped';
 
 /**
