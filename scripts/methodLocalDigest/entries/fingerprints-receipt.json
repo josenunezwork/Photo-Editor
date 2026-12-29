@@ -1,47 +1,14 @@
 {
-  "base": "b7590add35cec59bf9bae346b26f7dd29e095e2ffc60ebab3d1ce6b74e937344",
-  "result": "0e8bc7bc0d4be221bb57e63da0daf71c078c146ba1c606d30a588b309fc19fb7",
+  "base": "0e8bc7bc0d4be221bb57e63da0daf71c078c146ba1c606d30a588b309fc19fb7",
+  "result": "53bce5aaa41725cfc13bb3e610210f2acffabb9b322a5af150633a09853371dc",
   "declarations": [
     {
-      "lane": "mb-u5-foldernames",
+      "lane": "mb-u5-askpairs",
       "files": [
-        "scripts/catalogue/roleProgramCatalogue.ts"
+        "src/lib/automation/agent/creativePartner/colorTreatments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only file names are concerned: the check before a run refuses two photos whose results a Mac keeps as one file (until now one of the two was lost), and a finished PNG gets its name by a link instead of a rename. The code that renders, measures and holds is untouched. recordedRun.test.ts (byte parity with the app's runner) and roleProgramCatalogue.test.ts pass unchanged, and 30 photos gave 30 files, each with its own product color."
-    },
-    {
-      "lane": "mb-u5-joinnn",
-      "files": [
-        "src/lib/automation/core/canonicalJson.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "hasNoDuplicateJsonKeys moved word for word into duplicateJsonKeys.ts and is exported from here as before; canonicalStableJson is unchanged. A diff of both halves against the old file is empty."
-    },
-    {
-      "lane": "mb-u5-photoend",
-      "files": [
-        "src/lib/image/openableImageFile.ts",
-        "src/lib/image/open.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Every file that opened before opens through the same code with the same pixels. Only a person's own opening on the screen (progressive) goes on after a failed decode of a JPEG without its end mark; saved Looks, batches and projects do not ask for that and still refuse it (40 cut photos refused without it, by program). The name list only gains .jfif, which holds an ordinary JPEG."
-    },
-    {
-      "lane": "mb-u5-rcapture",
-      "files": [
-        "src/lib/library/captureMetadata.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Looks use only parseCaptureMetadata. Old and new version gave the same answer for 1,467,905 inputs (75 made JPEG and TIFF files and damaged variants of them, 608,339 with a readable answer). What changed is readCaptureMetadata, which only the library and the calendar call."
-    },
-    {
-      "lane": "whitedone",
-      "files": [
-        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
-      ],
-      "kind": "identity-change",
-      "reason": "Shadows-Highlights: an area above white is divided by its own light before the Highlights correction, as the editor's shader now does, instead of ending black. The surroundings are read as the editor stores them (red, green and blue blurred and cut to half floats apart; the edge-stopping area cut to a half float), which moves single pixels by a level below white too."
+      "reason": "Two functions added that read words: one names a look together with the steps beside it, one puts black and white before warmer in a list of wishes. No code that reads, writes or renders a saved Look changed."
     }
   ]
 }

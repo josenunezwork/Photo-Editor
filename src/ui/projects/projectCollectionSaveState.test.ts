@@ -9,6 +9,7 @@ import {
   collectSavedProjectTabIds,
   documentShowsUnsaved,
   documentTabHasUnsavedWork,
+  readHeldProjectSave,
   readProjectCollectionSave,
   recordProjectCollectionSave,
 } from './projectCollectionSaveState';
@@ -198,6 +199,30 @@ describe('projectCollectionSaveState', () => {
     expect(projectOpenSessionState(editedTarget!)).toBe(
       `${PROJECT_OPEN_SESSION_COPY.current} · ${PROJECT_OPEN_SESSION_COPY.unsavedInProject}`,
     );
+  });
+
+  it('counts a save another window has saved over as saved for as long as the photo keeps it, and one step more as unsaved', () => {
+    const saved = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+    rememberProjectDocumentLink(saved.id, projectDocumentLink('proj-1', makeRef('tile-v2', 3), 3, 100), false);
+    recordProjectCollectionSave(saved, { projectId: 'proj-1', projectName: 'Catalogue', refId: 'ref-1', tileDocumentId: 'tile-v2', fidelity: 'editable', savedAt: 500 });
+    const version = { id: 'v', tileDocumentId: 'tile-v2', savedAt: 500, estimatedBytes: 1, revisionAtSave: 3 };
+    const kept = [makeProject({ ...makeRef('tile-v3', 4), versions: [version] })];
+    const dropped = [makeProject(makeRef('tile-v3', 4))];
+    const tabs = (document: typeof saved) => ({ tabs: [makeTab('tab-1', document)], activeTabId: 'tab-1' });
+    expect(documentTabHasUnsavedWork(makeTab('tab-1', saved), kept)).toBe(false);
+    expect(documentShowsUnsaved(true, saved, false, kept)).toBe(false);
+    expect(collectSavedProjectTabIds(tabs(saved), saved, kept).size).toBe(1);
+    expect(resolveProjectCollectionSaveStatus(saved, kept)?.state).toBe('saved');
+    expect(documentTabHasUnsavedWork(makeTab('tab-1', saved), dropped)).toBe(true);
+    // What Undo hands to the picture it brings back.
+    expect(readHeldProjectSave(saved, kept)?.tileDocumentId).toBe('tile-v2');
+    expect(readHeldProjectSave(saved, dropped)).toBeNull();
+    const edited = { ...saved, revision: 4 };
+    expect(documentTabHasUnsavedWork(makeTab('tab-1', edited), kept)).toBe(true);
+    expect(resolveProjectCollectionSaveStatus(edited, kept)?.state).toBe('unsaved');
+    // Undone past a later save of this tab: that is a change the project does not have.
+    rememberProjectDocumentLink(saved.id, projectDocumentLink('proj-1', makeRef('tile-v3', 4), 4, 100), false);
+    expect(documentTabHasUnsavedWork(makeTab('tab-1', saved), kept)).toBe(true);
   });
 
   it('fails closed when the project snapshot head moves to another version', () => {

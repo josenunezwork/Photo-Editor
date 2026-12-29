@@ -134,6 +134,41 @@ export function readProjectCollectionSave(
 }
 
 /**
+ * This tab's last save, whole, that another window has since saved over: the project keeps it as one of the photo's
+ * versions, so the work is not unsaved. An undo past a later save of this tab is not that: its link names the later one.
+ */
+function isKeptAsVersion(document: Document, projects: readonly LibraryProject[]): boolean {
+  const saved = receipts.get(document);
+  const link = getProjectDocumentLink(document.id);
+  if (!saved || !link || saved.fidelity !== 'editable' || saved.leftMaskOut || storedVersions.get(document)?.leftMaskOut
+    || saved.projectId !== link.projectId || saved.refId !== link.refId || link.head?.tileDocumentId !== saved.tileDocumentId) return false;
+  const ref = linkedProjectPhoto(projects.find(project => project.id === link.projectId), link);
+  return ref?.versions?.some(version => version.tileDocumentId === saved.tileDocumentId) ?? false;
+}
+
+/**
+ * Exactly the photo as this tab opened it, also when another window has saved it since. A clean tab then has no work the
+ * project could lack; a tab with a dirty mark still has something to ask about.
+ */
+export function showsPhotoAsOpened(document: Document, projects: readonly LibraryProject[]): boolean {
+  const link = getProjectDocumentLink(document.id);
+  const opened = projectDocumentsAtOpen.get(document)?.head;
+  return !!link?.head && opened?.tileDocumentId === link.head.tileDocumentId && opened.revisionAtAdd === link.head.revisionAtAdd
+    && !!linkedProjectPhoto(projects.find(project => project.id === link.projectId), link);
+}
+
+/** The save of exactly this picture for as long as the project holds it. Undo back to the picture takes it over. */
+export function readHeldProjectSave(document: Document, projects: readonly LibraryProject[]): Readonly<ProjectCollectionSaveReceipt> | null {
+  return readProjectCollectionSave(document, projects) ?? (isKeptAsVersion(document, projects) ? receipts.get(document) ?? null : null);
+}
+
+/** Whether the project holds all of this tab's work, in front or as one of the photo's versions. */
+export function projectHoldsWork(document: Document | null, projects: readonly LibraryProject[]): boolean {
+  return projectCollectionSavepointMatches(document, projects)
+    || (document !== null && isKeptAsVersion(document, projects));
+}
+
+/**
  * A file copy can clear native file dirtiness while the project edits remain.
  */
 export function documentTabHasUnsavedWork(
@@ -146,7 +181,8 @@ export function documentTabHasUnsavedWork(
   const returnedToOlderHead = !!(link?.head && opened?.head) && (link.head.tileDocumentId !== opened.head.tileDocumentId
     || link.head.revisionAtAdd !== opened.head.revisionAtAdd);
   const editedProjectPhoto = link && (!opened || returnedToOlderHead);
-  return Boolean(tab.dirty || editedProjectPhoto) && readProjectCollectionSave(document, projects) === null;
+  return Boolean(tab.dirty || editedProjectPhoto) && readProjectCollectionSave(document, projects) === null
+    && !(document && isKeptAsVersion(document, projects));
 }
 
 export function collectSavedProjectTabIds(
@@ -158,7 +194,7 @@ export function collectSavedProjectTabIds(
   for (const tab of tabsState.tabs) {
     if (tab.kind !== 'document') continue;
     const doc = tab.id === tabsState.activeTabId ? liveDocument : tab.session?.document ?? null;
-    if (projectCollectionSavepointMatches(doc, projects)) {
+    if (projectHoldsWork(doc, projects)) {
       matched ??= new Set<string>();
       matched.add(tab.id);
     }
@@ -190,7 +226,7 @@ export function documentShowsUnsaved(
   savedToFile: boolean,
   projects: readonly LibraryProject[],
 ): boolean {
-  if (projectCollectionSavepointMatches(document, projects)) return false;
+  if (projectHoldsWork(document, projects)) return false;
   return dirty || showsPhotoFromBeforeSave(document)
     || (savedToFile && documentTabHasUnsavedWork({ dirty, session: { document } }, projects));
 }

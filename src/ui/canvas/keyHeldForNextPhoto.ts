@@ -14,7 +14,8 @@ import { arrivingPhotoShows, holdClick, type HeldClick } from '@/ui/canvas/click
  * takes the place of what waited. An edit, Undo and Redo wait for the one photo that was on its way at the press and count for
  * no other, and so does a click on that photo's picture. So does Save, which nothing pressed after it takes away: saved a
  * moment later is still saved. What cannot wait, such as a stroke, is refused, and the caller says so: nothing is lost without
- * a word. An edit pressed after it is refused too, also when the change is over by then: it would hit what was chosen before.
+ * a word. A tool, view or brush key pressed before it still waits: it needs no photo. An edit pressed after it is refused
+ * too, also when the change is over by then: it would hit what was chosen before.
  */
 const HELD_KEY_MS = 8000;
 const CHANGE_NOTED_MS = 200;
@@ -29,7 +30,7 @@ const VIEW_AND_BRUSH_KEYS = ['x', 'd', 'f', 'y', 'Y', '[', ']', '{', '}'];
 const COMMANDS_THAT_CANNOT_WAIT = 'ckmnopqrstvwx,';
 
 /** `press` answers false when it could not be made after all. */
-interface WaitingPress { readonly at: number; readonly press: () => boolean; readonly onlyTabId?: string; readonly isSave?: boolean; readonly click?: HeldClick }
+interface WaitingPress { readonly at: number; readonly press: () => boolean; readonly onlyTabId?: string; readonly isSave?: boolean; readonly isForAnyPhoto?: boolean; readonly click?: HeldClick }
 let held: WaitingPress[] = [];
 /** When a press was last refused during this change: an edit after it cannot wait for the photo it was to change first. */
 let refusedAt = null as number | null;
@@ -101,7 +102,7 @@ export function holdKeyForNextPhoto(event: Event, isBeingWritten: (documentId: s
   const refuse = () => {
     refusedAt = performance.now();
     if (event instanceof MouseEvent || held.some(({ click }) => click)) clickLostAt = refusedAt;
-    dropAllButSave();
+    held = held.filter((key) => key.isSave || key.isForAnyPhoto);
     return true;
   };
   if (useEditorStore.getState().hubOpen) { held = []; return false; }
@@ -138,7 +139,7 @@ export function holdKeyForNextPhoto(event: Event, isBeingWritten: (documentId: s
   // A chord's own Cmd, and Cmd+V ahead of its paste, say nothing yet.
   if (['Meta', 'Control', 'Shift', 'Alt'].includes(event.key) || isPasteChord(event)) return false;
   const command = event.metaKey || event.ctrlKey;
-  if (isForAnyPhoto(event, command)) return wait(again(event));
+  if (isForAnyPhoto(event, command)) { held.push({ at: performance.now(), press: again(event), isForAnyPhoto: true }); return false; }
   if (isEdit(event, command)) return arrivingTabId === null || refusedAt !== null ? refuse() : wait(again(event), arrivingTabId);
   return command && event.key.length === 1 ? refuse() : false;
 }

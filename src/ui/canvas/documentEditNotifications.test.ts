@@ -5,6 +5,7 @@ import type { NotificationAction, NotificationPolicy, ShowNotification } from '@
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { hasPendingRasterCommit, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { isLetGo } from '@/test/isLetGo';
 import { DOCUMENT_EDIT_UNDO_LABEL, showDocumentEditSuccess } from './documentEditNotifications';
 
 function seed(): Document {
@@ -28,6 +29,14 @@ function lastAction(notify: ReturnType<typeof vi.fn>): NotificationAction {
   expect(action?.label).toBe(DOCUMENT_EDIT_UNDO_LABEL);
   return action!;
 }
+
+/** In a function of its own, so that the test's own variables hold neither. */
+function newestStepAndPhoto(): WeakRef<object>[] {
+  const { document, history } = useEditorStore.getState();
+  return [new WeakRef(document!), new WeakRef(history.undoStack.at(-1)!)];
+}
+
+const lastActionOf = (notify: ReturnType<typeof vi.fn>) => (notify.mock.lastCall! as Parameters<ShowNotification>)[2]!;
 
 beforeEach(() => { useEditorStore.setState({ hubOpen: false }); });
 afterEach(() => { useEditorStore.getState().setDocument(null); });
@@ -127,5 +136,16 @@ describe('document edit success toasts offer Undo of the exact command', () => {
     expect(document!.layers[0].name).toBe('First');
     expect(hasPendingRasterCommit()).toBe(true);
     unregister();
+  });
+
+  it('lets the step and its photo go with the History of a closed photo, although the notice is still listed', async () => {
+    seed();
+    const notify = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', rename('First'));
+    const held = newestStepAndPhoto();
+    seed();
+    for (const target of held) expect(await isLetGo(target)).toBe(true);
+    lastActionOf(notify).run();
+    expect(useEditorStore.getState().document!.layers[0].name).toBe('Product');
   });
 });

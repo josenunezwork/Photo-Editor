@@ -27,10 +27,12 @@ export function createLostCardSessionHolder() {
       setAside = held;
       holder.current = null;
     },
-    /** Refused after all (the disk is full): the older session is still the best there is. */
-    afterLanding(landed: boolean): void {
-      if (!landed) holder.current ??= setAside;
+    /** Refused after all (the disk is full): the older session is still the best there is. Answers whether it was put back. */
+    afterLanding(landed: boolean): boolean {
+      const isPutBack = !landed && holder.current === null && setAside !== null;
+      if (isPutBack) holder.current = setAside;
       setAside = null;
+      return isPutBack;
     },
     /** Its pixels are about to be rewritten: it may not come back, not even after a refused copy. */
     drop(): void {

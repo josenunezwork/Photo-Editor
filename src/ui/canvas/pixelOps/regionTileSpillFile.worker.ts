@@ -3,6 +3,7 @@
  * than a page's writable, which writes a second file and swaps it in. The file is the same either way.
  */
 export interface SpillFileRequest { readonly id: number; readonly directory: string; readonly name: string; readonly bytes: Uint8Array<ArrayBuffer> | null }
+/** The worker's first answer has id 0 and says only that it has started. */
 export interface SpillFileAnswer { readonly id: number; readonly bytes?: Uint8Array<ArrayBuffer>; readonly error?: { readonly name: string; readonly message: string } }
 
 interface SyncFile { getSize(): number; read(into: Uint8Array, at: { at: number }): number; write(from: Uint8Array, at: { at: number }): number; truncate(size: number): void; close(): void }
@@ -30,3 +31,5 @@ self.onmessage = ({ data }: MessageEvent<SpillFileRequest>) => {
     (error: unknown) => { const { name, message } = error instanceof Error || error instanceof DOMException ? error : new Error(String(error)); self.postMessage({ id: data.id, error: { name, message } } satisfies SpillFileAnswer); },
   );
 };
+
+self.postMessage({ id: 0 } satisfies SpillFileAnswer);

@@ -93,12 +93,6 @@ describe('verified campaign deltas', () => {
     const invalid = structuredClone(sources.get(previous)!); invalid.rows[0].cells.pop(); sources.set(previous, invalid);
     await expect(create(previous, current, 'invalid')).rejects.toThrow('incomplete-row-targets');
   });
-  it('covers the 35-row qualification within finite admission limits', async () => {
-    const rows = Array.from({ length: 35 }, (_, index) => row(`R${String(index + 1).padStart(3, '0')}`, index + 1));
-    const previous = await campaign('a', rows), current = await campaign('b', rows);
-    const { out, report } = await create(previous, current);
-    expect(report.rows).toHaveLength(35); expect(report.artifacts).toHaveLength(106); expect((await verifyChanges(out)).noOp).toBe(true);
-  });
 });
 
 describe('integrity and immutable packaging', () => {

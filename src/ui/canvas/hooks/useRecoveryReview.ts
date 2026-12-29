@@ -214,6 +214,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     offered: [] as ListedCopy[],
     selected: new Set<string>(),
     handled: new Map<string, RecoveryIdentity>(),
+    // Copies this window has seen stored. One that is gone later was opened or deleted elsewhere: it is not lost work.
+    seen: new Set<string>(),
     lifetime: null as object | null,
     request: null as object | null,
     operation: null as object | null,
@@ -349,7 +351,10 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       });
       const departure = readRecoveryDeparture();
       const inventoryTabIds = new Set(inventory.map((session) => identity(session).recordKey));
-      const missing = [...departure.keys()].filter((tabId) => !inventoryTabIds.has(tabId) && !tabIsOpen(tabId));
+      const everStored = controllerRef.current.seen;
+      for (const tabId of inventoryTabIds) everStored.add(tabId);
+      forgetRecoveryDeparture([...departure.keys()].filter((tabId) => !inventoryTabIds.has(tabId) && everStored.has(tabId)));
+      const missing = [...departure.keys()].filter((tabId) => !inventoryTabIds.has(tabId) && !tabIsOpen(tabId) && !everStored.has(tabId));
       if (startup && eligible.length === 0 && missing.length === 0) {
         if (silent) {
           controllerRef.current.offered = [];
@@ -444,6 +449,27 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     if (!controller.lifetime || !controller.startupNotice || controller.operation || controller.deletion) return;
     void review(true, undefined, true);
   }), [review]);
+
+  // Another window's changes are not reported, so the offer is compared with the store when the person comes back to this
+  // window. The full read starts only when an offered copy is gone: while it runs, the notice's buttons do not answer.
+  useEffect(() => {
+    const check = async (): Promise<void> => {
+      const controller = controllerRef.current;
+      const notice = controller.startupNotice;
+      if (window.document.visibilityState === 'hidden' || notice?.kind !== 'read' || controller.operation || controller.deletion) return;
+      const inventory = await readRecoveryInventory().catch(() => null);
+      if (inventory?.status !== 'read' || controller.startupNotice !== notice) return;
+      const stored = new Set(inventory.sessions.map((session) => identity(session).recordKey));
+      if (controller.offered.some((session) => !stored.has(identity(session).recordKey))) void review(true, undefined, true);
+    };
+    const onReturn = () => { void check(); };
+    window.addEventListener('focus', onReturn);
+    window.document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      window.document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [review]);
 
   const close = useCallback(() => {
     stopNewerWatch();
@@ -644,7 +670,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
           rows: current.restoreBatch.rows.map((row) => ({ ...row,
             status: row.status === 'restoring' ? 'unconfirmed' : row.status === 'waiting' ? 'unattempted' : row.status })) },
       } : current);
-      publishRetained(sessions.filter((_, index) => lastProgress[index] !== 'restored' && lastProgress[index] !== 'skipped'), RECOVERY_REVIEW_FAILURE);
+      publishRetained(sessions.filter((_, index) => lastProgress[index] !== 'restored' && lastProgress[index] !== 'skipped' && lastProgress[index] !== 'elsewhere'), RECOVERY_REVIEW_FAILURE);
     } finally {
       if (controllerRef.current.operation === operation) controllerRef.current.operation = null;
       if (controllerRef.current.restoreBatch === batch) controllerRef.current.restoreBatch = null;

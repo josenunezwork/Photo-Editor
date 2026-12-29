@@ -87,6 +87,7 @@ const UI = {
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
   statNotStarted: 'Added, look did not start',
+  statUnsaved: 'Could not save',
   subtitleSetup: (projectName: string) =>
     projectName ? `${projectName} · runs locally` : 'Runs a saved look locally on new photos',
   subtitleActive: (projectName: string, outputSubfolder: string) =>
@@ -105,10 +106,11 @@ const storage = (): Storage | null => { try { return globalThis.localStorage ?? 
 const currentProject = (projectId: string): LibraryProject | null => useLibraryStore.getState().projects.find(p => p.id === projectId) ?? null;
 const projectDeleted = (projectId: string): boolean => { const project = currentProject(projectId); return !project || project.deletedAt !== undefined; };
 
+const headKey = (tile: string, revision: number | null | undefined) => `${tile}:${revision ?? ''}`;
 /** A kept result changes the photo's head; the hot folder compares this key to the one it saw on add. */
 function headOf(ref: LibraryDocumentRef): string {
   const head = projectPhotoHead(ref);
-  return `${head?.tileDocumentId ?? ref.source.kind}:${head?.revisionAtAdd ?? ''}`;
+  return headKey(head?.tileDocumentId ?? ref.source.kind, head?.revisionAtAdd);
 }
 
 /**
@@ -157,6 +159,7 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     folders,
     isIngestable: name => (ingestable ? ingestable(name) : /\.(jpe?g|png|webp|tiff?|heic)$/iu.test(name)),
     projectDeleted: () => projectDeleted(projectId),
+    projectCreatedAt: currentProject(projectId)?.createdAt ?? 0,
     addPhoto,
     async isOriginal(path, file) {
       const { loadKnownOriginals } = await import('@/lib/library/knownOriginals');
@@ -257,6 +260,9 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       const ref = indexed.byId.get(documentId);
       return ref ? headOf(ref) : null;
     },
+    earlierHeads: documentId => currentProject(projectId)?.documents.find(ref => ref.id === documentId)?.versions
+      ?.map(version => headKey(version.tileDocumentId, version.revisionAtSave)) ?? [],
+    newVersionAt: documentId => currentProject(projectId)?.documents.find(ref => ref.id === documentId)?.versions?.at(-1)?.savedAt ?? null,
     async keptPhotos() {
       const project = currentProject(projectId);
       if (!project) return null;
@@ -312,7 +318,7 @@ async function lookModelReady(definition: GeneralImageMethodDefinition): Promise
 function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'off' || b.kind === 'off') return true;
-  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.notStarted !== b.notStarted || a.removed !== b.removed || a.waiting !== b.waiting || a.asking !== b.asking || a.unreadable !== b.unreadable || a.unreadableFolders !== b.unreadableFolders) return false;
+  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.notStarted !== b.notStarted || a.removed !== b.removed || a.waiting !== b.waiting || a.asking !== b.asking || a.unreadable !== b.unreadable || a.unreadableFolders !== b.unreadableFolders || a.unsaved !== b.unsaved) return false;
   return a.kind === 'paused' && b.kind === 'paused' ? a.reason === b.reason : true;
 }
 
@@ -592,7 +598,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     </div>
                     {status.kind === 'paused' ? (
                       <p className="text-[12px] leading-5 text-secondary">
-                        {COPY.paused(status.reason, active.grantName, active.outputSubfolder)}
+                        {COPY.paused(status.reason, active.grantName, active.outputSubfolder, status.record)}
                       </p>
                     ) : runningLookName && tick.on ? (
                       // With the tick on this is the only line naming the Look that runs by itself; keep it.
@@ -641,19 +647,21 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ]}
                   />}
                   {/* Their own row: four across would cut the labels off. */}
-                  {status.failed + status.notStarted > 0 ? <>
+                  {status.failed + status.notStarted + (status.unsaved ?? 0) > 0 ? <>
                     <DialogStatRow
                       label={UI.problemsLabel}
                       stats={[
                         ...(status.failed > 0 ? [{ label: UI.statFailed, value: countText(status.failed) }] : []),
                         ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: countText(status.notStarted) }] : []),
+                        ...(status.unsaved ? [{ label: UI.statUnsaved, value: countText(status.unsaved) }] : []),
                       ]}
                     />
-                    <p className="text-[12px] leading-5 text-secondary">{COPY.tryAgain(status.kind === 'paused')}</p>
+                    {status.failed + status.notStarted > 0 ? <p className="text-[12px] leading-5 text-secondary">{COPY.tryAgain(status.kind === 'paused')}</p> : null}
+                    {status.unsaved ? <p className="text-[12px] leading-5 text-secondary">{COPY.unsaved(status.unsaved, active.outputSubfolder, status.kind === 'paused')}</p> : null}
                   </> : null}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
-                  <SpokenProgress phase={`failed-${status.failed.toString()}-${status.notStarted.toString()}`}
-                    text={COPY.counts(status.queued, status.done, status.failed, status.notStarted)} />
+                  <SpokenProgress phase={`failed-${status.failed.toString()}-${status.notStarted.toString()}-${(status.unsaved ?? 0).toString()}`}
+                    text={COPY.counts(status.queued, status.done, status.failed, status.notStarted, status.unsaved)} />
                 </section>}
 
                 {activeAlert ? (
