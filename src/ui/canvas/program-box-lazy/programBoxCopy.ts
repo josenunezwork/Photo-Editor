@@ -23,13 +23,13 @@ export const writerName = ({ id, label }: ProgramWriter): string => gearOf(id).n
 /** The sentence over the button that sends. */
 export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, hasPicture: boolean): string {
   const has = (kind: RegExp): boolean => files?.some(({ name }) => kind.test(name)) ?? false;
-  const parts = ['your words', files ? `the ${files.length === 1 ? 'name' : 'names'} and size of the ${files.length === 1 ? 'file' : 'files'}` : 'the names of the layers', ...(has(/\.ps[db]$/iu) ? ['the layers, with their places, colors and words'] : []), ...(has(/\.(?:csv|txt|json|md)$/iu) ? ['the beginning of your lists, up to 60 lines each'] : []), ...(hasPicture ? ['the small picture below'] : [])];
+  const parts = ['your words', files ? (files.length === 1 ? 'the name and size of the file' : 'the names and sizes of the files') : 'the names of the layers', ...(files?.length === 1 && has(/\.(?:png|jpe?g|webp|tiff?)$/iu) ? ['the places and colors of the things on it'] : []), ...(has(/\.ps[db]$/iu) ? ['the places, colors and words of their layers'] : []), ...(has(/\.(?:csv|txt|json|md)$/iu) ? ['the first 60 lines of your lists'] : []), ...(hasPicture ? ['the small picture below'] : [])];
   const what = `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
   if (writer.kind === 'local') return `${writerName(writer)} reads ${what}. All of it stays on this Mac.`;
   const { look } = gearOf(writer.id), name = writerName(writer);
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
-  const back = `what it printed, which can hold words, sizes and dates out of your files, and a list of what it made, with layers and words${hasPicture ? ', and small pictures of it, the changed part close up,' : ''}`;
-  return `${name} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac. ${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.replace(/,$/u, '')}.`;
+  const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(hasPicture ? ['small pictures of it, with the changed part close up'] : [])];
+  return `${name} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac. ${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.`;
 }
 
 const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {
