@@ -1,0 +1,39 @@
+// `node desktop/scripts/codeBoxAttacks/run.mjs [words in a name]`: the attacks of attacks.mjs against the program box in
+// the real Electron, two processes side by side, about half a minute. By hand and by whoever attacks the box next.
+
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import * as nodePath from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { build } from 'esbuild';
+
+import { buildCodeBox } from '../buildCodeBox.mjs';
+
+const HERE = nodePath.dirname(fileURLToPath(import.meta.url));
+const electron = createRequire(import.meta.url)('electron');
+const only = process.argv[2] ?? '-';
+const out = mkdtempSync(nodePath.join(tmpdir(), 'code-box-attacks-'));
+try {
+  await Promise.all([
+    buildCodeBox(nodePath.join(out, 'walled')),
+    buildCodeBox(nodePath.join(out, 'raw'), { innerWall: false }),
+    build({ entryPoints: [nodePath.join(HERE, 'main.ts')], bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile: nodePath.join(out, 'main.js'), logLevel: 'warning' }),
+  ]);
+  writeFileSync(nodePath.join(out, 'package.json'), '{"name":"code-box-attacks","main":"main.js"}');
+  const shares = only === '-' ? ['0', '1'] : ['0'];
+  const lines = (await Promise.all(shares.map(share => new Promise((resolve) => {
+    const child = spawn(electron, [out, `--user-data-dir=${nodePath.join(out, `user-${share}`)}`, out, share, String(shares.length), only], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let text = '';
+    child.stdout.on('data', piece => { text += piece; });
+    child.on('exit', () => resolve(text.split('\n').filter(line => line.startsWith('@')).map(line => JSON.parse(line.slice(1)))));
+  })))).flat();
+  for (const line of lines) console.log(`${line.through.length > 0 ? 'THROUGH' : 'held   '} ${line.name} | ${String(line.ms)} ms, ${String(line.peakMB)} MB | ${line.answer ?? ''}${line.through.length > 0 ? ` | ${line.through.join('; ')}` : ''}`);
+  const through = lines.filter(line => line.through.length > 0).length;
+  console.log(`${String(through)} of ${String(lines.length)} got through`);
+  process.exitCode = through > 0 || lines.length === 0 ? 1 : 0;
+} finally {
+  rmSync(out, { recursive: true, force: true });
+}
