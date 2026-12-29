@@ -47,13 +47,13 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
-function renderAuthoring(shown: LibraryProject = project) {
+function renderAuthoring() {
   const onLookSaved = vi.fn<(saved: ProjectLookSaved) => void>();
   const rereadSaved = vi.fn(async () => ({ methods: [] }));
   const hook = renderHook(() => {
     const [view, setView] = useState<string>('samples');
     const [message, setMessage] = useState<string | null>(null);
-    return { view, message, ...useProjectLookAuthoring({ project: shown, selectedIds: [], view, setView, setMessage, rereadSaved, onLookSaved }) };
+    return { view, message, ...useProjectLookAuthoring({ project, selectedIds: [], view, setView, setMessage, rereadSaved, onLookSaved }) };
   });
   return { ...hook, onLookSaved };
 }
@@ -320,23 +320,4 @@ it('chooseSubstituteSample prefers unedited over edited and falls through if an 
     ['u4', { subjectConfidence: 0, subjectRefusal: 'no-subject', framing: null } as unknown as ProjectSampleSubject],
   ]);
   expect(chooseSubstituteSample(opts, ['s1', 's2', 's3'], [], failedU4, { width: 1200, height: 1200 })).toBe('e1');
-});
-
-const folder = (...parts: readonly (readonly [count: number, width: number, height: number])[]) => ({ id: 'folder',
-  documents: parts.flatMap(([count, width, height], part) => Array.from({ length: count }, (_, index) => ({ id: `${part}-${index}`,
-    title: `Photo ${part}-${index}`, width, height, source: { kind: 'snapshot', tileDocumentId: `${part}-${index}` } }))) }) as unknown as LibraryProject;
-
-it('proposes a square when the photos\' own size has the shape of half of them or fewer, and the size the person sets wins', async () => {
-  // Three upright photos of 40 used to set 1024 x 1536 for the 34 wide ones, which lie outside "one size for all".
-  const { result } = renderAuthoring(folder([3, 1024, 1536], [3, 1024, 1024], [34, 1536, 1024]));
-  act(() => result.current.chooseOneSizeForAll());
-  await waitFor(() => expect(result.current.settings.size).toEqual({ width: 1000, height: 1000 }));
-  act(() => result.current.usePhotoSize());
-  expect(result.current.settings.size).toEqual({ width: 1024, height: 1536 });
-  act(() => result.current.updateSettings({ ...result.current.settings, size: { width: 1600, height: 2000 } }));
-  expect(result.current.settings.size).toEqual({ width: 1600, height: 2000 });
-
-  // One shape holds for more than half: its size, as before.
-  expect(renderAuthoring(folder([21, 3000, 2000], [19, 2400, 2400])).result.current.settings.size).toEqual({ width: 3000, height: 2000 });
-  expect(renderAuthoring(folder([20, 3000, 2000], [20, 2400, 3600])).result.current.settings.size).toEqual({ width: 2000, height: 2000 });
 });

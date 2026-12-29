@@ -1,6 +1,6 @@
 import { planLocalMethodLayout } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { Size } from '@/lib/marketplace/types';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, handBuiltSizeIssue } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, handBuiltSizeIssue } from './projectMethodHandBuilt';
 import type { ProjectMethodSubjectFraming } from './projectMethodSampleSubject';
 
 export const PROJECT_METHOD_SIZE_TOLERANCE = 1.4;
@@ -149,27 +149,6 @@ export function projectMethodPhotoSize(photos: readonly Size[]): Size | undefine
   return smallestFittingProjectMethodSize(valid);
 }
 
-const MIXED_SHAPE_SQUARES = [HAND_BUILT_SIZES['square-2000'], HAND_BUILT_SIZES['square-1600'], HAND_BUILT_SIZES['square-1200'], HAND_BUILT_SIZES['square-1000']] as const;
-
-/**
- * The square to propose when the photos' own size (`usual`) has the shape of no more than half of `photos`, so a few
- * upright photos do not set the frame of a folder of wide ones. Undefined when that shape holds: `usual` stays.
- * `photos` is every photo the look is for, also those outside a size choice. The square is the largest preset no longer
- * than any photo's shorter side, so it does not ask small photos to be enlarged; below 1000 px it stays at 1000.
- */
-export function mixedShapeSquare(photos: readonly Size[], usual: Size | undefined): Size | undefined {
-  const valid = photos.filter(photo => photo.width > 0 && photo.height > 0);
-  if (!usual || !valid.length) return undefined;
-  const aspect = usual.width / usual.height;
-  const sameShape = valid.filter(photo => {
-    const ratio = photo.width / photo.height / aspect;
-    return Math.max(ratio, 1 / ratio) <= GROUP_ASPECT_TOLERANCE;
-  }).length;
-  if (sameShape * 2 > valid.length) return undefined;
-  const shortest = valid.reduce((edge, photo) => Math.min(edge, photo.width, photo.height), Infinity);
-  return MIXED_SHAPE_SQUARES.find(square => square.width <= shortest) ?? MIXED_SHAPE_SQUARES.at(-1);
-}
-
 /**
  * Keeps initial sample suggestions inside the modal size group when enough distinct photos exist there,
  * so a mixed-size catalogue does not trip sample proof on a small outlier.
@@ -214,9 +193,8 @@ function fittingSize(chosen: Size, framings: readonly ProjectMethodSubjectFramin
   return !handBuiltSizeIssue(size) && framings.every(framing => projectMethodFits(framing, size, margin)) ? size : undefined;
 }
 
-export function projectMethodDefaults(photos: readonly Size[], framings: readonly ProjectMethodSubjectFraming[], sampleCount = photos.length,
-  start = projectMethodPhotoSize(photos)) {
-  let size = start;
+export function projectMethodDefaults(photos: readonly Size[], framings: readonly ProjectMethodSubjectFraming[], sampleCount = photos.length) {
+  let size = projectMethodPhotoSize(photos);
   while (size && handBuiltSizeIssue(size)) size = reducedSize(size, 0.5);
   let fittedMargin = size && framings.length ? fittingMargin(framings, size, HAND_BUILT_MIN_MARGIN, 200) : undefined;
   if (size && framings.length && fittedMargin === undefined) {
