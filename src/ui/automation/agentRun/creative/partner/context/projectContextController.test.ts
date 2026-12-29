@@ -4,10 +4,11 @@ import { pngFixture } from '@/lib/referenceImages/testFixtures';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import type { ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import { loadProjectStrict, runCreativeExampleTransactionV1, saveProject } from '@/lib/library/libraryDb';
 import { loadCreativeExamplesV1 } from '@/lib/library/creativeExampleDb';
 import { deleteProjectContextRecordV1, forgetProjectContextV1, loadProjectContextV1, saveProjectContextRecordV1,
   saveProjectDirectionWithExampleV1, withCurrentProjectContextV1 } from '@/lib/library/creativeContinuityDb';
+import { CONTEXT_COPY } from './contextCopy';
 import { createProjectContextController, type ProjectContextController, type ProjectContextControllerOptions } from './projectContextController';
 
 const owners: ProjectContextController[] = [];
@@ -262,5 +263,49 @@ describe('project Context controller with actual Library transactions', () => {
     expect(await input.owner.includeAll()).toBe(false);
     expect(input.invalidateContext).toHaveBeenCalledOnce();
     expect(input.owner.getSnapshot().includedManifest).toBeNull();
+  });
+
+  it('exposes saved look and photo set counts before and after Forget for honest copy', async () => {
+    const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written');
+    const digest = 'a'.repeat(64);
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _examples, _store, _continuity, _cStore, _methods, methodStore, _quota, _qStore, collections) => {
+      methodStore.put({ id: JSON.stringify(['image-method', 'project', 'look-1', digest]), projectId: 'project' });
+      methodStore.put({ id: JSON.stringify(['image-method-deleted', 'project', 'look-old', 'del-1']), deletedAt: 1, rows: [] });
+      collections!.stores.headers.put({ id: JSON.stringify(['image-collection', 'project', 'set-1']), storageVersion: 1, data: { metadataReservedBytes: 0 } });
+      collections!.stores.headers.put({ id: JSON.stringify(['image-collection', 'project', 'set-2']), storageVersion: 1, data: { metadataReservedBytes: 0 } });
+    }, true);
+    await input.owner.refresh();
+    expect(input.owner.getSnapshot().forgetScope).toEqual({ looks: 1, deletedLooks: 1, photoSets: 2 });
+    expect(CONTEXT_COPY.forgetAlsoDeletes(input.owner.getSnapshot().forgetScope))
+      .toBe('It also deletes 1 saved look, 1 look in Recently deleted and 2 photo sets.');
+    expect(await input.owner.forgetProjectContext()).toBe(true);
+    const forgotten = input.owner.getSnapshot().forgotten;
+    expect(forgotten).toEqual({ records: 1, unreadableRecords: 0, previews: 0, events: 0, looks: 1, deletedLooks: 1, photoSets: 2 });
+    expect(CONTEXT_COPY.forgotten(forgotten!.records, forgotten!.previews, forgotten!))
+      .toBe('Forgot 1 saved record, 0 preview images, 1 saved look, 1 look in Recently deleted and 2 photo sets in this project. Photos, saved versions and the project brief remain.');
+    expect(input.owner.getSnapshot().forgetScope).toEqual({ looks: 0, deletedLooks: 0, photoSets: 0 });
+  });
+
+  it('exposes unreadable newer records without blocking readable Delete or project Forget', async () => {
+    const input = controller(); await input.owner.refresh();
+    await input.owner.save(written, 'v1');
+    await input.owner.save({ ...written, text: 'Keep highlights clean' }, 'v2');
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _examples, _store, _continuity, store) => {
+      store.put({
+        id: JSON.stringify(['context', 'project', 'future-1']), kind: 'context-record', recordId: 'future-1',
+        projectId: 'project', assignmentId: null, exampleId: null, revision: 1, createdAt: 1, updatedAt: 1,
+        payload: { version: 'project-context-payload-v2', scope: 'project', kind: 'palette-guard' },
+      });
+    });
+    await input.owner.refresh();
+    expect(input.owner.getSnapshot().inventory).toMatchObject({ code: 'ready' });
+    expect(input.owner.getSnapshot().unreadableRecordIds).toEqual(['future-1']);
+    expect(CONTEXT_COPY.unreadableRecords(input.owner.getSnapshot().unreadableRecordIds)).toContain('1 saved item');
+    expect(CONTEXT_COPY.unreadableRecords(input.owner.getSnapshot().unreadableRecordIds)).toContain('future-1');
+    expect(await input.owner.delete(input.owner.getSnapshot().dependencies.v1!)).toBe(true);
+    expect(input.owner.getSnapshot().unreadableRecordIds).toEqual(['future-1']);
+    expect(await input.owner.forgetProjectContext()).toBe(true);
+    expect(input.owner.getSnapshot().unreadableRecordIds).toEqual([]);
+    expect(input.owner.getSnapshot().forgotten).toMatchObject({ records: 1, unreadableRecords: 1 });
   });
 });

@@ -502,7 +502,7 @@ describe('CP12 project Forget', () => {
     await saveProjectContextRecordV1(request());
     expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 2 }))
       .toEqual({ code: 'forgotten', projectRevision: 3, fence: { epoch: expect.any(String), revision: 3 },
-        removed: { records: 1, previews: 1, events: 0 } });
+        removed: { records: 1, unreadableRecords: 0, previews: 1, events: 0, looks: 0, deletedLooks: 0, photoSets: 0 } });
     const forgotten = await loadProjectContextV1('project');
     expect(forgotten).toMatchObject({ code: 'ready', records: [], projectRevision: 3,
       brief: { objective: 'Natural light' }, fence: { revision: 3 } });
@@ -621,5 +621,91 @@ describe('CP12 project Forget', () => {
     expect(await continuity()).toEqual([{ id: 'lifecycle', epoch: expect.any(String) }]);
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [], fence: null,
       brief: { objective: 'Natural light' } });
+  });
+
+  it('counts saved looks, Recently Deleted looks and photo sets before and after Forget without counting other projects or fences', async () => {
+    await seedSecondProject();
+    await saveProjectContextRecordV1(request());
+    const d1 = 'a'.repeat(64), d2 = 'b'.repeat(64), d3 = 'c'.repeat(64), d4 = 'd'.repeat(64);
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _examples, _store, _continuity, _cStore, _methods, methodStore, _quota, _qStore, collections) => {
+      // 2 versions of one look + 1 second look + 1 role look = 3 saved looks; 1 deleted look; 1 fence (not counted).
+      methodStore.put({ id: JSON.stringify(['image-method', 'project', 'look-a', d1]), projectId: 'project' });
+      methodStore.put({ id: JSON.stringify(['image-method', 'project', 'look-a', d2]), projectId: 'project' });
+      methodStore.put({ id: JSON.stringify(['image-method', 'project', 'look-b', d3]), projectId: 'project' });
+      methodStore.put({ id: JSON.stringify(['image-role-method', 'project', 'role-a', d4]), projectId: 'project' });
+      methodStore.put({ id: JSON.stringify(['image-method-deleted', 'project', 'look-del', 'del-1']), deletedAt: 1, rows: [] });
+      methodStore.put({ id: JSON.stringify(['image-method-fence', 'project']), epoch: crypto.randomUUID() });
+      methodStore.put({ id: JSON.stringify(['image-method', secondProject, 'other-look', d1]), projectId: secondProject });
+      // 2 photo sets for this project + 1 fence + 1 set for the other project.
+      collections!.stores.headers.put({ id: JSON.stringify(['image-collection', 'project', 'set-1']), storageVersion: 1, data: { metadataReservedBytes: 0 } });
+      collections!.stores.headers.put({ id: JSON.stringify(['image-collection', 'project', 'set-2']), storageVersion: 1, data: { metadataReservedBytes: 0 } });
+      collections!.stores.headers.put({ id: JSON.stringify(['image-collection-fence', 'project']), epoch: crypto.randomUUID() });
+      collections!.stores.headers.put({ id: JSON.stringify(['image-collection', secondProject, 'set-other']), storageVersion: 1, data: { metadataReservedBytes: 0 } });
+    }, true);
+
+    const before = await loadProjectContextV1('project');
+    expect(before).toMatchObject({ code: 'ready', forgetScope: { looks: 3, deletedLooks: 1, photoSets: 2 } });
+
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 2 })).toEqual({
+      code: 'forgotten', projectRevision: 3, fence: { epoch: expect.any(String), revision: 3 },
+      removed: { records: 1, unreadableRecords: 0, previews: 1, events: 0, looks: 3, deletedLooks: 1, photoSets: 2 },
+    });
+
+    const after = await loadProjectContextV1('project');
+    expect(after).toMatchObject({ code: 'ready', records: [], forgetScope: { looks: 0, deletedLooks: 0, photoSets: 0 } });
+    const otherAfter = await loadProjectContextV1(secondProject);
+    expect(otherAfter).toMatchObject({ code: 'ready', forgetScope: { looks: 1, deletedLooks: 0, photoSets: 1 } });
+  });
+
+  it('keeps readable records, Delete and Forget working beside an unreadable newer record without deleting it alone', async () => {
+    const veto = (id: string, text: string, expectedProjectRevision: number): SaveProjectContextRecordV1 => ({
+      projectId: 'project', id, assignmentId: null, expectedProjectRevision, expectedRevision: null,
+      payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'written', text, reference: null },
+    });
+    expect(await saveProjectContextRecordV1(veto('v1', 'Keep skin natural', 1))).toMatchObject({ code: 'saved', projectRevision: 2 });
+    expect(await saveProjectContextRecordV1(veto('v2', 'No harsh contrast', 2))).toMatchObject({ code: 'saved', projectRevision: 3 });
+    const futureRow = {
+      id: JSON.stringify(['context', 'project', 'future-1']), kind: 'context-record', recordId: 'future-1',
+      projectId: 'project', assignmentId: null, exampleId: null, revision: 1, createdAt: 1, updatedAt: 1,
+      payload: { version: 'project-context-payload-v2', scope: 'project', kind: 'palette-guard', text: 'Newer format' },
+    };
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _examples, _store, _continuity, store) => { store.put(futureRow); });
+
+    const loaded = await loadProjectContextV1('project');
+    expect(loaded).toMatchObject({ code: 'ready', projectRevision: 3, unreadableRecordIds: ['future-1'] });
+    if (loaded.code !== 'ready') throw new Error('Expected ready inventory beside newer record');
+    expect(loaded.records.map(row => row.id).sort()).toEqual(['v1', 'v2']);
+
+    // An unreadable record is never deleted or overwritten by itself.
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'future-1', expectedProjectRevision: 3, expectedRevision: 1 }))
+      .toEqual({ code: 'refused', reason: 'corrupt-store' });
+    expect(await saveProjectContextRecordV1(veto('future-1', 'Overwrite attempt', 3))).toEqual({ code: 'refused', reason: 'corrupt-store' });
+
+    // Deleting a readable record works and leaves the unreadable record untouched.
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'v1', expectedProjectRevision: 3, expectedRevision: 1 }))
+      .toMatchObject({ code: 'deleted', projectRevision: 4 });
+    expect((await continuity()).some(row => typeof row === 'object' && row !== null && (row as { id?: unknown }).id === futureRow.id)).toBe(true);
+    const afterDelete = await loadProjectContextV1('project');
+    expect(afterDelete).toMatchObject({ code: 'ready', projectRevision: 4, unreadableRecordIds: ['future-1'] });
+    if (afterDelete.code !== 'ready') throw new Error('Expected ready inventory after readable delete');
+    expect(afterDelete.records.map(row => row.id)).toEqual(['v2']);
+
+    // Forget removes both remaining readable and unreadable records together.
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 4 })).toEqual({
+      code: 'forgotten', projectRevision: 5, fence: { epoch: expect.any(String), revision: 5 },
+      removed: { records: 1, unreadableRecords: 1, previews: 1, events: 0, looks: 0, deletedLooks: 0, photoSets: 0 },
+    });
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [], unreadableRecordIds: [] });
+  });
+
+  it('passes corrupt-store through from Delete and Forget instead of reporting quota', async () => {
+    expect(await saveProjectContextRecordV1(request())).toMatchObject({ code: 'saved', projectRevision: 2 });
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _examples, exampleStore) => {
+      exampleStore.put({ id: 'lifecycle', kind: 'lifecycle', epoch: 12345 });
+    });
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'direction', expectedProjectRevision: 2, expectedRevision: 1 }))
+      .toEqual({ code: 'refused', reason: 'corrupt-store' });
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 2 }))
+      .toEqual({ code: 'refused', reason: 'corrupt-store' });
   });
 });

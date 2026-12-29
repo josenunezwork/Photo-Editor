@@ -1,5 +1,20 @@
 import { CREATIVE_REFERENCE_DECODED_BYTES_V1, CREATIVE_REFERENCE_SOURCE_BYTES_V1 } from '@/lib/automation/agent/creative/referenceAdmission';
+import type { ProjectContextForgetCountsV1, ProjectContextForgetScopeV1 } from '@/lib/library/creativeContinuityDb';
 import { countNoun } from '@/lib/shell/copyFormat';
+
+function joinList(parts: readonly string[]): string {
+  if (parts.length <= 1) return parts[0] ?? '';
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+function forgetExtraParts(counts: Pick<ProjectContextForgetCountsV1, 'looks' | 'deletedLooks' | 'photoSets'>): string[] {
+  const parts: string[] = [];
+  if ((counts.looks ?? 0) > 0) parts.push(countNoun(counts.looks!, 'saved look'));
+  if ((counts.deletedLooks ?? 0) > 0) parts.push(`${countNoun(counts.deletedLooks!, 'look')} in Recently deleted`);
+  if ((counts.photoSets ?? 0) > 0) parts.push(countNoun(counts.photoSets!, 'photo set'));
+  return parts;
+}
 
 export const CONTEXT_COPY = Object.freeze({
   title: 'Context', saved: 'Saved in This Project', included: 'Included in This Request', consumed: 'Used for This Draft',
@@ -86,7 +101,7 @@ export const CONTEXT_COPY = Object.freeze({
   /** Read by the saved-record card: stored compared records outlive the surface that once composed them. */
   comparedMeaning: 'This choice comes from the inspected comparison. Undo can withdraw its supporting evidence.',
   supportedMeaning: 'Only the saved temperature is available to propose. Other qualities require a new judgment.',
-  pending: 'Working…', erased: 'Saved examples, choices and directions were erased. The project brief and kept edits remain.',
+  pending: 'Working…', erased: 'Saved examples, choices, directions, saved looks (including those in Recently deleted) and photo sets were erased. The project brief and kept edits remain.',
   savedResult: 'Saved in this project.', unchanged: 'The saved record is unchanged.',
   stale: 'This context changed. Review the current version before continuing.',
   unavailable: 'Saved context is unavailable. Its influence cannot be confirmed.',
@@ -102,15 +117,37 @@ export const CONTEXT_COPY = Object.freeze({
   independentReference: 'Deleting this context record retains the independently saved example. Delete the reference separately to remove its preview and dependent context.',
   deleteReference: 'Delete Reference and Dependent Context', closeInspection: 'Close Inspection', referenceDeleted: 'The saved reference and its dependent context were deleted.',
   eraseAllTitle: 'Erase Saved Context in All Projects…', eraseAllAction: 'Erase All Saved Context',
-  eraseAllMeaning: 'Deletes saved examples, choices, directions and vetoes in every project. Saved project briefs and kept photo edits remain.',
+  eraseAllMeaning: 'Deletes saved examples, choices, directions, vetoes, saved looks (including those in Recently deleted) and photo sets in every project. Saved project briefs and kept photo edits remain.',
   forgetTitle: 'Forget What This Project Remembers…', forgetAction: 'Forget Saved Context',
-  forgetMeaning: 'Deletes this project’s saved directions, choices, vetoes and their preview images. Your photos, saved versions, the project itself and its project brief remain. A small marker with none of this content is kept so earlier drafts can’t be treated as current again.',
+  forgetMeaning: 'Deletes this project’s saved directions, choices, vetoes, their preview images, saved looks (including those in Recently deleted) and photo sets. Your photos, saved versions, the project itself and its project brief remain. A small marker with none of this content is kept so earlier drafts can’t be treated as current again.',
+  forgetAlsoDeletes: (scope: ProjectContextForgetScopeV1 | null): string | null => {
+    if (!scope) return null;
+    const parts = forgetExtraParts(scope);
+    return parts.length === 0 ? null : `It also deletes ${joinList(parts)}.`;
+  },
   forgetConfirm: 'Confirm: Forget Saved Context',
   forgetConfirmMeaning: 'This cannot be undone. Other projects are not affected.',
   forgetCancel: 'Keep This Context',
   forgetOnlyProject: 'Only this project is affected. Other projects keep their saved context.',
-  forgotten: (records: number, previews: number) =>
-    `Forgot ${records} saved ${records === 1 ? 'record' : 'records'} and ${previews} ${previews === 1 ? 'preview image' : 'preview images'} in this project. Photos, saved versions and the project brief remain.`,
+  forgotten: (
+    records: number,
+    previews: number,
+    extras?: Pick<ProjectContextForgetCountsV1, 'unreadableRecords' | 'looks' | 'deletedLooks' | 'photoSets'>,
+  ) => {
+    if (!extras) {
+      return `Forgot ${countNoun(records, 'saved record')} and ${countNoun(previews, 'preview image')} in this project, along with its saved looks and photo sets. Photos, saved versions and the project brief remain.`;
+    }
+    const parts = [
+      countNoun(records, 'saved record'),
+      ...((extras.unreadableRecords ?? 0) > 0 ? [countNoun(extras.unreadableRecords!, 'unreadable item')] : []),
+      countNoun(previews, 'preview image'),
+      ...forgetExtraParts(extras),
+    ];
+    return `Forgot ${joinList(parts)} in this project. Photos, saved versions and the project brief remain.`;
+  },
+  unreadableRecords: (ids: readonly string[]): string | null => ids.length === 0
+    ? null
+    : `${countNoun(ids.length, 'saved item')} can’t be read by this version (${ids.join(', ')}). Deleting other items leaves ${ids.length === 1 ? 'it' : 'them'} untouched; Forget Saved Context deletes ${ids.length === 1 ? 'it' : 'them'} too.`,
   forgottenState: 'This project’s saved context was forgotten. Photos, saved versions and the project brief remain.',
   deletedPreview: {
     deleted: 'Deleted from this project, including the preview image this direction saved.',
