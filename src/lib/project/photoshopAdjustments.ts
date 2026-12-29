@@ -78,7 +78,7 @@ function photoshopCurve(points: CurvesAdjustmentChannel): number[] {
   });
 }
 
-const CURVE_TOLERANCE = 0.75;
+const CURVE_TOLERANCE = 1.25;
 const MOST_CURVE_POINTS = 48;
 
 /** Our curve bends otherwise between its points, so it gets more of them, each where it is furthest off, until it lies on `wanted`. */

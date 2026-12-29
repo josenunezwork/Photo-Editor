@@ -377,14 +377,17 @@ describe('Photoshop PSD import', () => {
   it('leaves out a group mask that does not fit in memory instead of refusing the file', async () => {
     const module = await importPhotoshopWithAgPsd({ readPsd: () => ({
       width: 4, height: 3, imageData: psdPixels(4, 3),
-      children: [{ name: 'Group', mask: uniformMask(0), children: [{ name: 'Child', imageData: psdPixels(4, 3) }] }],
+      children: [{ name: 'Group', mask: uniformMask(0), children: [{ name: 'Child', imageData: psdPixels(4, 3) }] },
+        { name: 'Invert', mask: uniformMask(0), adjustment: { type: 'invert' } }],
     }) });
     try {
       const fits = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 3 * 48 });
       expect(fits.document.layers[0]).toMatchObject({ type: 'group', hasMask: true });
+      // Shown without its mask, the adjustment would change the whole picture.
+      expect(fits.document.layers[2]).toMatchObject({ type: 'adjustment', hasMask: false, visible: false });
 
       const parsed = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 3 * 48 - 1 });
-      expect(parsed.document.layers.map((layer) => layer.hasMask)).toEqual([false, false]);
+      expect(parsed.document.layers.map((layer) => layer.hasMask)).toEqual([false, false, false]);
       expect(parsed.maskAssets).toEqual({});
       expect(parsed.warnings).toContainEqual(expect.objectContaining({ code: 'mask-memory-limit-omitted', layerName: 'Group', loses: 'part', severity: 'lossy' }));
     } finally {

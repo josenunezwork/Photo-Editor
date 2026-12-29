@@ -297,7 +297,9 @@ export function photoshopWarningSummary(warnings: readonly PhotoshopWarning[]): 
 
   // A fidelity loss outranks a compatibility note: it is the one the user may
   // want to undo the export over.
-  const lead = warnings.find((warning) => warning.severity === 'lossy') ?? warnings[0];
+  const lossy = warnings.filter((warning) => warning.severity === 'lossy');
+  // What is missing from the picture comes before what only can no longer be edited.
+  const lead = lossy.find(({ loses }) => loses === 'part') ?? lossy.find(({ loses }) => loses === 'look') ?? lossy[0] ?? warnings[0];
   // PSD warning messages carry no layer name of their own — `layerName` is the
   // discarded half of the record, and it is the thing being acted on.
   const message = lead.layerName ? `“${lead.layerName}”: ${lead.message}` : lead.message;

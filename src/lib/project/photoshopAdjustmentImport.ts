@@ -4,8 +4,8 @@ import { photoshopAdjustmentEffects, type AdjustmentEffects } from './photoshopA
 
 export const photoshopAdjustmentImportCopy = {
   rejected: (reason: string) => `The adjustment could not be imported because ${reason}.`,
-  opacityWorkedIn: 'Photoshop mixes see-through adjustments differently, so the opacity was worked into this one. It looks the same, and its opacity is now 100%.',
-  softMask: 'Photoshop mixes differently where a mask is half see-through, so this adjustment can look different there.',
+  opacityWorkedIn: 'The opacity was worked into its values, which looks the same. The slider now says 100%.',
+  softMask: 'The adjustment can look different where its mask is half see-through.',
   fillDiscarded: (fill: number) => Number.isFinite(fill)
     ? `Photoshop Fill ${(fill * 100).toFixed(2)}% was not imported.`
     : 'Photoshop Fill is invalid and was not imported.',
