@@ -5,8 +5,10 @@
 // (`--out <folder> --max <n>`), no shell and a minimal environment, and waits for its one JSON line. The
 // helper shows PHPickerViewController, which needs no library permission, and copies the picked originals
 // into the folder under names it builds itself. This section then reads only regular, safely named files
-// it finds inside that folder (lstat, `O_NOFOLLOW`, size-capped), answers `{items: [{name, bytes}]}`, and
-// removes the folder on every path: success, cancel, denial, a crash, a timeout or an oversized pick.
+// it finds inside that folder (lstat, `O_NOFOLLOW`, size-capped), answers `{items: [{name, bytes}], left}`, where
+// `left` names every picked picture that cannot be handed over. One reply holds at most 512 MB: `waiting` counts
+// the rest, which stays in the folder for `photos.next`. The folder goes on every path: all handed over, cancel, denial,
+// a crash, a timeout, a page that is gone.
 //
 // It never writes into the Photos library or any source folder, and nothing leaves the device. No helper
 // (not macOS, or swiftc was missing at build time) answers `unavailable`.
@@ -16,6 +18,7 @@ import { constants as fsConstants, mkdtempSync, rmSync, statSync } from 'node:fs
 import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 
 import {
   DESKTOP_MAX_PHOTOS,
@@ -23,6 +26,7 @@ import {
   isSafeFileName,
   type DesktopErrorCode,
   type DesktopPhotoItem,
+  type DesktopPhotosReply,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import { sweepStaleTempFolders } from '../staleTempFolders';
@@ -34,8 +38,10 @@ export const PICK_TIMEOUT_MS = 10 * 60_000;
 export const MAX_HELPER_OUTPUT = 64 * 1024;
 const CHILD_ENV = Object.freeze({ PATH: '/usr/bin:/bin', LANG: 'C' });
 
-/** Extensions the helper writes and this section reads back. */
-export const PHOTO_EXTENSIONS: readonly string[] = Object.freeze(['heic', 'jpg', 'png', 'tiff']);
+/** Extensions the helper writes (`storedTypes` there) and this section reads back. */
+export const PHOTO_EXTENSIONS: readonly string[] = Object.freeze([
+  'heic', 'jpg', 'png', 'tiff', 'heif', 'webp', 'gif', 'avif', 'bmp', 'psd', 'dng', 'nef', 'arw',
+]);
 
 /** The slice of a child process this section uses. */
 export interface PickerChild {
@@ -52,12 +58,24 @@ export interface PhotosDeps {
   readonly tempRoot: () => string;
   readonly timeoutMs: number;
   readonly maxFileBytes: number;
+  readonly maxReplyBytes: number;
 }
 
 type HelperStatus = 'ok' | 'cancelled' | 'denied' | 'unavailable' | 'failed';
 
+interface HelperAnswer {
+  readonly status: HelperStatus | 'timeout';
+  readonly files: readonly string[];
+  /** What Photos calls each of `files`. */
+  readonly names?: Readonly<Record<string, unknown>>;
+  /** Picks the helper could not copy, by the names Photos has for them. */
+  readonly left?: readonly string[];
+}
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((f): f is string => typeof f === 'string') : []);
+
 /** Reads the helper's last stdout line. Unknown or malformed answers are `failed`. */
-export function parseHelperLine(text: string): { status: HelperStatus; files: readonly string[] } {
+export function parseHelperLine(text: string): HelperAnswer {
   const line = text.trim().split('\n').at(-1) ?? '';
   let value: unknown;
   try { value = JSON.parse(line); } catch { return { status: 'failed', files: [] }; }
@@ -65,11 +83,17 @@ export function parseHelperLine(text: string): { status: HelperStatus; files: re
   const record = value as Record<string, unknown>;
   const status = record.status;
   if (status === 'ok') {
-    const files = Array.isArray(record.files) ? record.files.filter((f): f is string => typeof f === 'string') : [];
-    return { status: 'ok', files };
+    const names = typeof record.names === 'object' && record.names !== null ? record.names as Record<string, unknown> : {};
+    return { status: 'ok', files: strings(record.files), names, left: strings(record.left) };
   }
   if (status === 'cancelled' || status === 'denied' || status === 'unavailable') return { status, files: [] };
   return { status: 'failed', files: [] };
+}
+
+/** A picture's name in Photos as a plain file name: it may hold a colon or a slash there. */
+function shownName(name: unknown): string {
+  const plain = typeof name === 'string' ? name.replace(/[/\\:\p{C}]/gu, ' ').trim() : '';
+  return isSafeFileName(plain) ? plain : 'Photo';
 }
 
 function hasPhotoExtension(name: string): boolean {
@@ -77,8 +101,8 @@ function hasPhotoExtension(name: string): boolean {
   return dot > 0 && PHOTO_EXTENSIONS.includes(name.slice(dot + 1).toLowerCase());
 }
 
-/** Reads one file the helper wrote: a plain name directly inside `folder`, a regular file, size-capped. */
-export async function readPickedFile(folder: string, name: string, maxBytes: number): Promise<DesktopPhotoItem | 'too-large' | null> {
+/** Reads one file the helper wrote: a plain name directly inside `folder`, a regular file, size-capped, and with room for it in this reply. */
+async function readPickedFile(folder: string, name: string, maxBytes: number, room: number): Promise<DesktopPhotoItem | 'too-large' | 'next-reply' | null> {
   if (!isSafeFileName(name) || name !== nodePath.basename(name) || !hasPhotoExtension(name)) return null;
   const path = nodePath.join(folder, name);
   let handle = null as Awaited<ReturnType<typeof nodeFs.open>> | null;
@@ -88,6 +112,7 @@ export async function readPickedFile(folder: string, name: string, maxBytes: num
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size < 1) return null;
     if (stat.size > maxBytes) return 'too-large';
+    if (stat.size > room) return 'next-reply';
     const bytes = new Uint8Array(stat.size);
     let read = 0;
     while (read < bytes.length) {
@@ -121,20 +146,48 @@ function realDeps(context: SectionContext): PhotosDeps {
     tempRoot: () => tmpdir(),
     timeoutMs: PICK_TIMEOUT_MS,
     maxFileBytes: DESKTOP_MAX_TRANSFER_BYTES,
+    maxReplyBytes: DESKTOP_MAX_TRANSFER_BYTES,
   };
 }
-
-interface HelperRun { readonly status: HelperStatus | 'timeout'; readonly files: readonly string[] }
 
 export function createSection(context: SectionContext, injected?: Partial<PhotosDeps>): DesktopSection {
   const deps: PhotosDeps = { ...realDeps(context), ...injected };
   let running = null as { child: PickerChild; folder: string } | null;
+  /** A pick being handed over: its folder, and the files in it that the page does not have yet. */
+  let handing = null as { readonly folder: string; readonly names: HelperAnswer['names']; readonly files: string[] } | null;
 
-  const runHelper = (helper: string, folder: string, max: number): Promise<HelperRun> => new Promise((resolve) => {
+  const removeFolder = (folder: string): void => {
+    try { rmSync(folder, { recursive: true, force: true }); } catch { /* A leftover private temp folder; swept at next start. */ }
+  };
+  const endHanding = (): void => {
+    if (handing !== null) removeFolder(handing.folder);
+    handing = null;
+  };
+
+  /** The next pictures of the pick, as many as one reply holds; the last reply removes the folder. */
+  const handOver = async (left: string[] = []): Promise<DesktopPhotosReply> => {
+    const current = handing;
+    if (current === null) throw new DesktopSectionError('not-found');
+    const items: DesktopPhotoItem[] = [];
+    let total = 0;
+    for (let name = current.files.shift(); name !== undefined; name = current.files.shift()) {
+      const item = await readPickedFile(current.folder, name, deps.maxFileBytes, deps.maxReplyBytes - total);
+      if (item === 'next-reply') { current.files.unshift(name); break; }
+      if (item === null || item === 'too-large') { left.push(shownName(current.names?.[name] ?? name)); continue; }
+      total += item.bytes.byteLength;
+      items.push(item);
+    }
+    const waiting = current.files.length;
+    if (waiting === 0 && handing === current) endHanding();
+    return { items, left, ...(waiting > 0 ? { waiting } : {}) };
+  };
+
+  const runHelper = (helper: string, folder: string, max: number): Promise<HelperAnswer> => new Promise((resolve) => {
+    const decoder = new StringDecoder('utf8');
     let output = '';
     let settled = false;
     let child = null as PickerChild | null;
-    const finish = (run: HelperRun): void => {
+    const finish = (run: HelperAnswer): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -152,7 +205,7 @@ export function createSection(context: SectionContext, injected?: Partial<Photos
     }
     running = { child, folder };
     child.stdout?.on('data', (chunk) => {
-      output += String(chunk);
+      output += typeof chunk === 'string' ? chunk : decoder.write(chunk);
       if (output.length > MAX_HELPER_OUTPUT) {
         try { child?.kill('SIGKILL'); } catch { /* Already gone. */ }
         finish({ status: 'failed', files: [] });
@@ -162,10 +215,11 @@ export function createSection(context: SectionContext, injected?: Partial<Photos
     child.on('exit', (code) => { finish(code === 0 ? parseHelperLine(output) : { status: 'failed', files: [] }); });
   });
 
-  const pick = async (max: number): Promise<{ items: DesktopPhotoItem[] }> => {
+  const pick = async (max: number): Promise<DesktopPhotosReply> => {
     if (running !== null) throw new DesktopSectionError('unavailable');
     const helper = deps.helperPath();
     if (helper === null) throw new DesktopSectionError('unavailable');
+    endHanding();
     let folder = null as string | null;
     try {
       folder = mkdtempSync(nodePath.join(deps.tempRoot(), PHOTOS_TEMP_PREFIX));
@@ -174,41 +228,37 @@ export function createSection(context: SectionContext, injected?: Partial<Photos
         const code: DesktopErrorCode = run.status;
         throw new DesktopSectionError(code);
       }
-      const items: DesktopPhotoItem[] = [];
-      let total = 0;
-      let oversize = false;
-      for (const name of [...new Set(run.files)].slice(0, max)) {
-        const item = await readPickedFile(folder, name, deps.maxFileBytes);
-        if (item === 'too-large') { oversize = true; continue; }
-        if (item === null) continue;
-        if (total + item.bytes.byteLength > DESKTOP_MAX_TRANSFER_BYTES) { oversize = true; continue; }
-        total += item.bytes.byteLength;
-        items.push(item);
-      }
-      if (items.length === 0) throw new DesktopSectionError(oversize ? 'too-large' : 'failed');
-      return { items };
+      const files = [...new Set(run.files)];
+      const left = [...(run.left ?? []), ...files.splice(max)].slice(0, DESKTOP_MAX_PHOTOS).map(shownName);
+      if (files.length + left.length === 0) throw new DesktopSectionError('failed');
+      handing = { folder, names: run.names, files };
+      folder = null;
+      return await handOver(left);
     } catch (error) {
       if (error instanceof DesktopSectionError) throw error;
       throw new DesktopSectionError('failed');
     } finally {
       running = null;
-      if (folder !== null) {
-        try { rmSync(folder, { recursive: true, force: true }); } catch { /* A leftover private temp folder; swept at next start. */ }
-      }
+      if (folder !== null) removeFolder(folder);
     }
+  };
+
+  const end = (): void => {
+    endHanding();
+    const current = running;
+    running = null;
+    if (current === null) return;
+    try { current.child.kill('SIGKILL'); } catch { /* Already gone. */ }
+    removeFolder(current.folder);
   };
 
   return {
     handlers: {
       'photos.pick': ({ max }) => pick(max),
+      'photos.next': () => handOver(),
     },
     start: () => { sweepStaleTempFolders(deps.tempRoot(), PHOTOS_TEMP_PREFIX); },
-    stop: () => {
-      const current = running;
-      running = null;
-      if (current === null) return;
-      try { current.child.kill('SIGKILL'); } catch { /* Already gone. */ }
-      try { rmSync(current.folder, { recursive: true, force: true }); } catch { /* Swept at next start. */ }
-    },
+    stop: end,
+    pageGone: end,
   };
 }
