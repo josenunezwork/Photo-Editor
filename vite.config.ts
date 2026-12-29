@@ -1214,7 +1214,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // their editor consumers.
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
   //
   // (C) `agent-provider` — the OpenAI-shaped provider seat. These five modules
   // shipped inside the install-precached `assets/automationMutationExecutor-*.js`
@@ -1612,8 +1611,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts',
     'src/lib/automation/project/context/contextForgetStore.ts',
-    'src/lib/automation/project/context/contextPreselect.ts',
-    'src/lib/automation/project/context/contextPreselectSetting.ts',
     'src/lib/automation/project/context/shadowNoteScore.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'project-methods', match: 'exact', path })),
   // (batch-export-review and selection-refinement take theirs beside their own pins, in the reviewed-workflow inventory.)

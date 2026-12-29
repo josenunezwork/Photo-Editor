@@ -47,9 +47,6 @@ export const DEFECT_CLASSES = [
 ] as const;
 export type DefectClass = typeof DEFECT_CLASSES[number];
 
-/** A defect class may be listed under a verifier only after that verifier caught at least 47 of 50 planted cases. */
-export const VERIFIER_RECALL_BAR = { caught: 47, of: 50 } as const;
-
 export interface VerifierCatalogueEntry {
   readonly id: string;
   readonly role: VerifierRole;

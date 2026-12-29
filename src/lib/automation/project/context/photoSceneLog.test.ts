@@ -5,90 +5,9 @@ import {
   MAX_SCENE_LOG_BYTES, MAX_SCENE_LOG_JOBS, photoSceneLogKey, readReleasedScenes, recordReleasedScene, UNREADABLE_SCENE_LOG,
 } from './photoSceneLog';
 import { photoSceneClass } from './photoSceneClass';
-import { DENIED_ADJUSTMENT_REASONS, MIN_FIXES_TO_TIGHTEN } from './projectInference';
-import { sceneCheckFirst, scoreSceneTighten, type ReleasedSceneEvent, type SceneTightenJob } from './sceneTighten';
 
 const DARK: PhotoSceneV1 = { backdrop: 'plain-dark', lighting: 'dim' };
 const LIGHT: PhotoSceneV1 = { backdrop: 'plain-light', lighting: 'even' };
-
-const ev = (jobId: string, ordinal: number, outcome: ReleasedSceneEvent['outcome'], at: number, scene = DARK): ReleasedSceneEvent =>
-  ({ jobId, ordinal, scene, outcome, at });
-
-describe('sceneCheckFirst', () => {
-  it('makes a scene check-first after fixes of released photos in two runs, with a why', () => {
-    const out = sceneCheckFirst([
-      ev('run-1', 0, 'released', 10), ev('run-1', 1, 'fixed-by-hand', 20),
-      ev('run-2', 0, 'released', 30), ev('run-2', 3, 'fixed-in-ask', 40), ev('run-2', 4, 'fixed-by-hand', 41),
-      ev('run-2', 5, 'released', 30, LIGHT),
-    ]);
-    expect(out).toEqual([{
-      scene: DARK,
-      why: { sentence: 'Checked first: you fixed 3 released photos on a dark plain backdrop in dim light in 2 runs.',
-        evidence: { outcome: 'fixed-by-hand', reason: 'unknown', photos: 3, runs: 2 } },
-    }]);
-    expect(MIN_FIXES_TO_TIGHTEN).toBe(2);
-  });
-
-  it('never tightens on one fix', () => {
-    expect(sceneCheckFirst([ev('run-1', 1, 'fixed-by-hand', 20), ev('run-2', 0, 'released', 5)])).toEqual([]);
-  });
-
-  it('never tightens on fixes from one run alone', () => {
-    expect(sceneCheckFirst([ev('run-1', 1, 'fixed-by-hand', 20), ev('run-1', 2, 'original', 21), ev('run-1', 3, 'omit', 22)])).toEqual([]);
-  });
-
-  it('a later run that left the scene as released cancels it; a later fix brings it back', () => {
-    const base = [ev('run-1', 1, 'fixed-by-hand', 20), ev('run-2', 1, 'fixed-in-ask', 40)];
-    expect(sceneCheckFirst(base)).toHaveLength(1);
-    expect(sceneCheckFirst([...base, ev('run-3', 0, 'released', 50)])).toEqual([]);
-    // A tie between a keep and a fix never tightens.
-    expect(sceneCheckFirst([...base, ev('run-3', 0, 'released', 40)])).toEqual([]);
-    expect(sceneCheckFirst([...base, ev('run-3', 0, 'released', 50), ev('run-3', 1, 'fixed-by-hand', 60)])).toHaveLength(1);
-  });
-
-  it('counts a photo fixed twice once and leaves the denied reasons untouched', () => {
-    const before = [...DENIED_ADJUSTMENT_REASONS];
-    expect(sceneCheckFirst([ev('run-1', 1, 'fixed-by-hand', 20), ev('run-1', 1, 'fixed-in-ask', 21)])).toEqual([]);
-    const out = sceneCheckFirst([ev('run-1', 1, 'fixed-by-hand', 20), ev('run-2', 1, 'fixed-by-hand', 30)]);
-    expect(out.map(entry => entry.why.evidence)).toEqual([{ outcome: 'fixed-by-hand', reason: 'unknown', photos: 2, runs: 2 }]);
-    expect(out.every(entry => !('kind' in entry) && !('override' in entry))).toBe(true);
-    expect([...DENIED_ADJUSTMENT_REASONS]).toEqual(before);
-  });
-});
-
-describe('scoreSceneTighten', () => {
-  it('replays four jobs oldest first and scores precision and recall', () => {
-    const jobs: SceneTightenJob[] = [
-      // Job 1: one dark fix. Nothing earlier, so nothing held.
-      { jobId: 'j1', at: 100, events: [ev('j1', 0, 'fixed-by-hand', 150), ev('j1', 1, 'released', 100, LIGHT)] },
-      // Job 2: another dark fix (now 2 fixes in 2 runs, but job 2 itself sees only job 1: no hold).
-      { jobId: 'j2', at: 200, events: [ev('j2', 0, 'fixed-in-ask', 250), ev('j2', 1, 'released', 200)] },
-      // Job 3: dark is check-first from j1+j2: holds 3 dark photos, 2 of them fixed; 1 light fix missed.
-      { jobId: 'j3', at: 300, events: [ev('j3', 0, 'fixed-by-hand', 350), ev('j3', 1, 'original', 351), ev('j3', 2, 'released', 300),
-        ev('j3', 3, 'fixed-by-hand', 352, LIGHT)] },
-      // Job 4 listed out of order on purpose: dark still check-first (j3's newest dark event is a fix): holds 1, fixed.
-      { jobId: 'j4', at: 400, events: [ev('j4', 0, 'omit', 450), ev('j4', 1, 'released', 400, LIGHT)] },
-    ];
-    const score = scoreSceneTighten([jobs[3]!, jobs[0]!, jobs[2]!, jobs[1]!]);
-    expect(score.jobs).toEqual([
-      { jobId: 'j1', released: 2, fixed: 1, wouldHold: 0, heldAndFixed: 0 },
-      { jobId: 'j2', released: 2, fixed: 1, wouldHold: 0, heldAndFixed: 0 },
-      { jobId: 'j3', released: 4, fixed: 3, wouldHold: 3, heldAndFixed: 2 },
-      { jobId: 'j4', released: 2, fixed: 1, wouldHold: 1, heldAndFixed: 1 },
-    ]);
-    expect(score.total).toEqual({ released: 10, fixed: 6, wouldHold: 4, heldAndFixed: 3, precision: 0.75, recall: 0.5 });
-  });
-
-  it('never counts a job as evidence for itself, nor an earlier job\'s fix made after the job ran', () => {
-    // j2's own two fixes would tighten dark if they counted; j1's fix landed after j2 ran.
-    const score = scoreSceneTighten([
-      { jobId: 'j1', at: 100, events: [ev('j1', 0, 'fixed-by-hand', 500)] },
-      { jobId: 'j2', at: 200, events: [ev('j2', 0, 'fixed-by-hand', 250), ev('j2', 1, 'fixed-by-hand', 260)] },
-    ]);
-    expect(score.jobs.map(job => job.wouldHold)).toEqual([0, 0]);
-    expect(score.total.precision).toBeNull();
-  });
-});
 
 function memoryStorage() {
   const map = new Map<string, string>();

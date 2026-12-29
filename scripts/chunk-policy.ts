@@ -942,7 +942,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/trust/agentBrowserProviderConsent.ts',
   'src/lib/automation/agent/run/agentRunRollback.ts',
   'src/lib/automation/procedure/agentProcedureDocumentEpochV2.ts',
-  'src/lib/automation/project/parameterCandidates.ts',
   'src/lib/automation/procedure/agentProcedure.ts',
   'src/lib/automation/procedure/agentProcedureWorkspacePolicy.ts',
   'src/lib/automation/procedure/agentProcedureWorkspacePolicyV2.ts',

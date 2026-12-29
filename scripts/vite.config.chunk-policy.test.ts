@@ -2503,7 +2503,6 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/jobs/automationCurrentRunCopy.ts',
   'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx',
   'src/ui/automation/jobs/AutomationCurrentRun.tsx',
-  'src/lib/automation/project/projectIntentTreatmentHandoff.ts',
 ];
 
 const AGENT_PROVIDER_SOURCES: readonly string[] = [
