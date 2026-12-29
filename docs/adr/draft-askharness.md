@@ -18,12 +18,12 @@ on the owner's order to measure any model on the same wishes.
   keeps the best: a last program nobody looked at spoiled good results. A program that only looked may
   save pictures; at most six of them go to the writer the same way, and nothing of them is kept. So a model can now see a part
   of a photo larger than on the first small picture: whatever asks a person before sending must say so.
-- What the writer reads goes wherever that command sends it, at the cost of whoever starts it. The wishes are made-up files.
-
-## What still may not happen
 - Of one photo alone the writer is also told what stands on its even ground (`desktop/src/codeBox/kit/things.ts`): number,
   place, size and average color, found by our code on this Mac, with the numbers drawn on the small picture. This is no more
   than the picture shows. In a room or on a set table nothing is listed, and the command says why.
+- What the writer reads goes wherever that command sends it, at the cost of whoever starts it. The wishes are made-up files.
+
+## What still may not happen
 - The app does not send a picture, a list of layers or an error to a model for this, and Ask does not write programs. When it
   does, the person must see before the first run what is sent, and what a program printed counts as sent, too: a program can
   print any pixel or word of the files it was handed.
