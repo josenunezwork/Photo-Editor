@@ -61,6 +61,7 @@ function ProgramBoxSheet() {
   useEffect(() => () => runRef.current?.abort(), []);
   useEffect(() => { draft?.show(!showsBefore); }, [draft, showsBefore]);
   useEffect(() => () => draft?.drop(), [draft]);
+  useEffect(() => { if (draft && draft.document !== document) { setDraft(null); setEnded(null); setTrouble(COPY.changed); } }, [document, draft]);
   useEffect(() => {
     let live = true;
     void programWriters(getPlatformHost().ai).then((found) => { if (live) { setWriters(found); setWriterId(found[0]?.id ?? ''); } });
@@ -118,6 +119,7 @@ function ProgramBoxSheet() {
       const said = [answer?.say ?? printed, valueWords(answer?.value ?? null, answer?.say ?? ''), ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], looked, unread, results))].filter(Boolean);
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
       if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
+      if (opened === COPY.changed) { setTrouble(opened); return; }
       if (typeof opened === 'string') setTrouble(opened); else setDraft(opened);
       if (results.length === 0 && said.length === 0) setTrouble(COPY.nothing);
       setEnded({ run: (runs.current += 1), over: over ?? [], program: text, results, said: answer?.did === 'ask' ? said.slice(1) : said, asks: answer?.did === 'ask' ? answer.say : null, isFirstThree, isRight: answer?.did !== 'ask' && answer?.did !== 'refuse', wish });
@@ -167,7 +169,7 @@ function ProgramBoxSheet() {
   const changeButtons = (change: Parameters<typeof changeProgramButtons>[0], removed: ProgramButton | null) => { if (changeProgramButtons(change)) { setButtons(programButtons()); setGone(removed); } };
   const keep = () => { const refusal = draft?.keep(); if (refusal) { setTrouble(refusal); return; } useProgramBoxWindow.setState(({ wish: asked }) => ({ open: false, kept: asked && document ? { wish: asked, documentId: document.id } : null })); };
   // The box may be reading the files for the card right now.
-  const canRun = !busy && saving === null && !(hasWriter && files !== null && glance === null), saves = ended?.results.filter(({ kind }) => kind !== 'layer') ?? [];
+  const canRun = !busy && saving === null && !(hasWriter && files !== null && glance === null), saves = ended?.results.filter(({ kind }) => kind !== 'layer') ?? [], hasChanged = trouble === COPY.changed;
 
   return (
     <Dialog footer={<PhotoSheetFooter canKeep={draft !== null && !busy} copy={COPY} onBefore={setShowsBefore} onCancel={close} onKeep={keep} showsBefore={showsBefore} />}
@@ -177,7 +179,7 @@ function ProgramBoxSheet() {
         <p className={`${SMALL} text-secondary`}>{COPY.about}</p>
         <div className="flex items-center gap-2">
           <span className={`${SMALL} text-secondary`}>{COPY.on}</span>
-          <button aria-pressed={files === null} className={files === null ? BUTTON_PRIMARY : BUTTON_SECONDARY} disabled={!canRun} onClick={() => { setFiles(null); setEnded(null); }} type="button">{COPY.photo}</button>
+          <button aria-pressed={files === null} className={files === null ? BUTTON_PRIMARY : BUTTON_SECONDARY} disabled={!canRun} onClick={() => { setFiles(null); setEnded(null); setDraft(null); }} type="button">{COPY.photo}</button>
           <button aria-pressed={files !== null} className={files === null ? BUTTON_SECONDARY : BUTTON_PRIMARY} disabled={!canRun} onClick={() => filesRef.current?.click()} type="button">{files ? COPY.someFiles(files.length) : COPY.files}</button>
           <input accept={PROGRAM_BOX_FILES} className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; if (chosen.length > 0) { setFiles(chosen); setEnded(null); setDraft(null); } }} ref={filesRef} type="file" />
         </div>
@@ -192,6 +194,7 @@ function ProgramBoxSheet() {
           </ul>
         ) : null}
         {gone ? <p className={`${SMALL} flex items-center gap-2 text-secondary`} role="status">{COPY.buttonGone(gone.name)}<button className={BUTTON_CHIP} onClick={() => changeButtons(kept => [...kept.filter(({ id }) => id !== gone.id), gone], null)} type="button">{COPY.undo}</button></p> : null}
+        {hasChanged ? <div className="flex flex-wrap items-center gap-2"><p className={`${SMALL} text-primary`} role="alert">{trouble}</p>{program === '' ? null : <button className={BUTTON_SECONDARY} disabled={!canRun} onClick={() => play(program, files)} type="button">{COPY.runAgain}</button>}</div> : null}
         {writer && writers ? <>
           <textarea aria-label={COPY.wish} className={`${TEXT_AREA_CLASS.panel} min-h-[56px] resize-y`} maxLength={2_000} onChange={(event) => { setWish(event.target.value); setAnswers([]); }} placeholder={COPY.wish} readOnly={busy} ref={wishRef} value={wish} />
           {ended?.asks ? <label className={`${SMALL} grid gap-1 text-primary`}>{ended.asks}<input aria-label={COPY.answer} className={TEXT_FIELD_CLASS.panel} maxLength={500} onChange={event => setReply(event.target.value)} value={reply} /></label> : null}
@@ -199,7 +202,7 @@ function ProgramBoxSheet() {
             ready={canRun && wish.trim() !== '' && (!ended?.asks || reply.trim() !== '')} writer={writer} writers={writers} />}
         </> : null}
         {busy ? <div className="flex items-center gap-2"><button className={BUTTON_SECONDARY} onClick={() => runRef.current?.abort()} type="button">{COPY.stop}</button><span className={`${SMALL} flex items-center gap-2 text-secondary`} role="status"><BusyMark />{progress}</span></div> : null}
-        {trouble ? <p className={`${SMALL} text-primary [overflow-wrap:anywhere]`} role="alert">{trouble}</p> : null}
+        {trouble && !hasChanged ? <p className={`${SMALL} text-primary [overflow-wrap:anywhere]`} role="alert">{trouble}</p> : null}
         {ended && ended.said.length > 0 ? <div className={`${SMALL} flex max-h-40 flex-col gap-1 overflow-y-auto whitespace-pre-wrap text-primary [overflow-wrap:anywhere]`} role="status">{ended.said.map((words, index) => <p key={index}>{words}</p>)}</div> : null}
         {ended ? <ResultPictures files={ended.over} key={ended.run} results={ended.results} /> : null}
         {ended?.isFirstThree && files && ended.isRight ? <div className="flex flex-wrap items-center gap-2"><p className={`${SMALL} text-primary`}>{COPY.three(files.length)}</p><button className={BUTTON_PRIMARY} disabled={!canRun} onClick={() => play(ended.program, files, true)} type="button">{COPY.doAll(files.length)}</button></div> : null}
