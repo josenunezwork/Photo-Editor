@@ -321,18 +321,8 @@ function saysAllOfATextWish(message: string, last: PressedCommand): boolean {
   return page !== null && readTextLayerEdits(page, said).length > 0;
 }
 
-const SIZE_IN_PIXELS = /^(?:(?:make|set|change|resize|scale) (?:it|this|that|(?:the|my) (?:photo|picture|image)) (?:to |into )?)?(\d+) ?(?:x|×|by) ?(\d+) ?(?:px|pixels?)?$/iu;
-/** "Make it 2000 x 2000" on a photo that is square already leaves nothing to cut, so it does not go on from a crop. */
-function isSizeOfPresentShape(message: string): boolean {
-  const photo = useEditorStore.getState().document, said = SIZE_IN_PIXELS.exec(stripConversationalEdgesV1(message));
-  if (!photo || !said) return false;
-  const across = Number(said[1]), down = Number(said[2]);
-  return Math.min(across, down) > 50 && Math.abs(across * photo.height / photo.width - down) < 1;
-}
-
 function readToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   const message = onlyWishOfStoryV1(typed) ?? typed;
-  if (last && /\bcrop\b/iu.test(last.title) && isSizeOfPresentShape(message)) return readToolOffer(commands, left, typed, drafted, null);
   const plain = drafted || last && saysAllOfATextWish(message, last) ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
   // A wish for one thing in the photo is answered with the brush; a button beside it would change all of the photo.
   // A sure non-brush whole-sentence tool (such as Hide Private Details) stands above the brush.

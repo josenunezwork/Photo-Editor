@@ -219,15 +219,6 @@ describe('everyday names for text layers on the page', () => {
     }
   });
 
-  it('takes a size on a photo of that shape as a size, also after a crop button', () => {
-    useEditorStore.getState().setDocument(createDocument({ name: 'Photo', width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000)] }));
-    const withCrop = [...commands, command('tool:crop', 'Crop', 'Tools'), command('tool-options:crop:square', 'Crop 1:1', 'Tools')];
-    const last = { id: 'tool:crop', title: 'Crop', group: 'Tools', words: 'crop closer around the mug' };
-    const ids = (wish: string) => readAskToolOffer(withCrop, [wish], wish, false, last).commands.map(({ id }) => id);
-    expect(ids('make it 2000 x 2000')).toEqual(['editor.image.image-size']);
-    expect(ids('make it 1600 x 900')).not.toContain('editor.image.image-size');
-  });
-
   it('does not take a color layer named after the photo for the thing in it', () => {
     const white = createAdjustmentLayer({ id: 'white', name: 'cat-mug', width: 1000, height: 1000, effects: [] });
     const mug = { ...page, layers: [layer('photo', 'cat-mug', 1000), white] } as LayerPage;
