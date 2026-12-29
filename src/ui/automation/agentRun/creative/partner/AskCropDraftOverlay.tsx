@@ -12,6 +12,8 @@ import { canApplyCropTip, cropOutputRect } from '@/tools/cropGeometry';
 import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
 import { ASK_CROP_DRAFT_COPY, cropSizeReadout } from './askCropDraftCopy';
+import { turnCutsThing } from './askSetTurnCuts';
+import { readAskAreaPickPhoto } from './area/askAreaPhotoRead';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_MS } from '@/ui/primitives/motion';
 
@@ -363,6 +365,31 @@ export function AskSquareCropChoice({ choice, disabled, onChoose }: Readonly<{
   );
 }
 
+/**
+ * Whether the turn trims a thing the open photo shows whole. The photo is read only while Ask rests (`ready`): a read
+ * during a draft's own check withdraws that draft as unproven.
+ */
+function useTurnCutsSubject(angleMillidegrees: number, tipMillidegrees: number, ready: boolean): boolean {
+  const document = useEditorStore(s => s.document);
+  const key = document ? `${document.id}:${document.revision}:${angleMillidegrees}:${tipMillidegrees}` : null;
+  const [answer, setAnswer] = useState<Readonly<{ key: string; cuts: boolean }> | null>(null);
+  const known = answer?.key === key;
+  useEffect(() => {
+    if (!document || !key || !ready || known) return undefined;
+    let wanted = true;
+    void readAskAreaPickPhoto({ documentId: document.id, revision: document.revision }, () => null).then(photo => {
+      if (!wanted || !photo) return;
+      const angle = (angleMillidegrees * Math.PI) / 180_000, rawTip = (tipMillidegrees * Math.PI) / 180_000;
+      const tip = rawTip !== 0 && canApplyCropTip(document, angle, rawTip) ? rawTip : 0;
+      const { x, y, w, h } = cropOutputRect({ x: 0, y: 0, w: document.width, h: document.height }, document, angle, true, tip);
+      const pixels = { width: photo.width, height: photo.height, data: new Uint8Array(photo.data.buffer, photo.data.byteOffset, photo.data.byteLength) };
+      setAnswer({ key, cuts: turnCutsThing(pixels, document, { x, y, width: w, height: h, angle, tip }, null, true) === true });
+    }, () => undefined);
+    return () => { wanted = false; };
+  }, [document, key, ready, known, angleMillidegrees, tipMillidegrees]);
+  return known && answer.cuts;
+}
+
 export function AskStraightenNudgeControl({
   angleMillidegrees,
   tipMillidegrees = 0,
@@ -375,6 +402,7 @@ export function AskStraightenNudgeControl({
   onNudge: (direction: 'less' | 'more') => void;
 }>) {
   const document = useEditorStore(s => s.document);
+  const cutsSubject = useTurnCutsSubject(angleMillidegrees, tipMillidegrees, !disabled);
   const pureTip = angleMillidegrees === 0 && tipMillidegrees !== 0;
   const nextAngle = angleMillidegrees !== 0
     ? Math.max(-45000, Math.min(45000, angleMillidegrees + Math.sign(angleMillidegrees) * CREATIVE_ASSIGNMENT_STRAIGHTEN_STEP_MILLIDEGREES_V1))
@@ -392,6 +420,7 @@ export function AskStraightenNudgeControl({
       : formatStraightenDegreesV1(angleMillidegrees);
   const groupLabel = pureTip ? 'Vertical' : tipMillidegrees !== 0 ? 'Straighten and Vertical' : ASK_COPY.straightenAngle;
   return (
+    <>
     <div role="group" aria-label={groupLabel} data-ask-straighten-nudge="true" className="flex shrink-0 items-center gap-1.5">
       <button
         type="button"
@@ -415,5 +444,10 @@ export function AskStraightenNudgeControl({
         onClick={() => onNudge('more')}
       >+</button>
     </div>
+    {/* Over the bar, where its own line of what to check stands. */}
+    <p role="status" data-ask-turn-cuts={cutsSubject || undefined} className={cutsSubject
+      ? 'pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-floating border border-border floating-material px-3 py-1 text-[11px] leading-4 text-primary shadow-md shadow-black/30'
+      : 'sr-only'}>{cutsSubject ? ASK_CROP_DRAFT_COPY.turnCutsSubject : ''}</p>
+    </>
   );
 }
