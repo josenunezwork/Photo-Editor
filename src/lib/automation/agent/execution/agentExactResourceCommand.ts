@@ -342,8 +342,10 @@ function executeExactAgentResourceCommandWhileExclusive<TPlan, TSnapshot>(
       return rollback(adapter, plan.localPlan, before, after) ? result('commit-failed') : result('rollback-integrity-failed');
     }
     const newest = state.history.undoStack[state.history.undoStack.length - 1];
+    // Older steps this push sends to disk already count as gone in History's total, but stay in memory until written.
     const accounted = newest?.memoryBytes === retainedBytes
-      && state.history.estimatedMemoryBytes === estimateRetainedMemory(state.history.undoStack, state.history.redoStack);
+      && state.history.estimatedMemoryBytes >= retainedBytes
+      && state.history.estimatedMemoryBytes <= estimateRetainedMemory(state.history.undoStack, state.history.redoStack);
     if (!accounted) return result('commit-state-uncertain');
   } catch {
     if (publicationMayHaveOccurred(beforeDocument, historyBefore)) return result('commit-state-uncertain');

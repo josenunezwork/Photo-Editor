@@ -4,6 +4,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 
 import { executeExactAgentResourceCommand, type AgentExactResourceAdapter, type AgentExactResourcePlan } from './agentExactResourceCommand';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
@@ -87,6 +88,17 @@ describe('exact agent resource command', () => {
     const restored = useEditorStore.getState().document!.selection!;
     expect(restored.bounds).toEqual({ x: 0, y: 0, w: 8, h: 8 });
     expect([...restored.data]).toEqual(Array.from({ length: 64 }, () => 1));
+  });
+
+  it('reports a clean commit while older steps are still being written to disk', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document); const fake = harness(document);
+    const paint = (index: number): Command => ({ label: `Paint ${index}`, do: () => {}, undo: () => {}, memoryBytes: 1000, spill: {
+      canSpill: () => true, residentMemoryBytes: () => 1000, needsHydration: () => false, beginSpill: () => new Promise(() => {}), hydrate: async () => true } });
+    const undoStack = Array.from({ length: 20 }, (_, index) => paint(index));
+    useEditorStore.setState({ history: { ...useEditorStore.getState().history, undoStack, maxMemoryBytes: 20030, estimatedMemoryBytes: 20000 } });
+    await expect(executeExactAgentResourceCommand({ expectedDocument: document, plan: fake.plan, adapter: fake.adapter, gate: gate() }))
+      .resolves.toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(21);
   });
 
   it('fences stale state while queued and cancellation before resource capture', async () => {
