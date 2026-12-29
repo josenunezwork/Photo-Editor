@@ -8,7 +8,7 @@ import { MAX_EMBEDDED_ICC_PROFILE_BYTES, createDocumentColorSettings } from '@/l
 import { createSrgbConverter, parseIccProfile, srgbEncode } from '@/lib/image/tiffIcc';
 import { SRGB_D50_COLORANTS, SRGB_PARA, buildTestIccProfile, curvGamma } from '@/lib/image/tiffIcc.testing';
 import { textLayerCss, textLayerHtmlCss } from '@/lib/text/textCss';
-import { photoshopExportCopy } from './photoshopCopy';
+import { photoshopExportCopy } from './photoshopReadingLoss';
 import {
   createAdjustmentLayer,
   createGroupLayer,

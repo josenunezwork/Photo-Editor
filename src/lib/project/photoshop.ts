@@ -2,7 +2,6 @@ import { photoshopEmbeddedSourceProofs, type PhotoshopEmbeddedSourceProof } from
 import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopAdjustment, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { beginPsdInflate } from './psdCompressionAdapter';
-import { photoshopExportCopy, photoshopImportCopy } from './photoshopCopy';
 import { paintFill, plainFillColor } from './photoshopFillLayer';
 import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from './interchangeLossWarnings';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
@@ -13,7 +12,7 @@ import {
   reserveDecodedBytes, reservePixelBytes, unpackLayer, usedMask, valueReader, type UnpackBudget,
 } from './photoshopUnpacking';
 import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, isSavedWithOwnMixing, isSoft, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, savedMixingNames, type MixingLoss } from './photoshopMixing';
-import { effectsLoss, maskLoss, maskSettingsLoss } from './photoshopReadingLoss';
+import { effectsLoss, maskLoss, maskSettingsLoss, photoshopExportCopy, photoshopImportCopy } from './photoshopReadingLoss';
 import { hasClippingBase, isLeftOut, photoshopSpecialLayerKind } from './photoshopSpecialLayers';
 import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
