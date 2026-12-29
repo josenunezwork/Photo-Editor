@@ -356,14 +356,14 @@ describe('hot folder', () => {
     change(first.folder);
     const before = first.folder.files.get(`${OUT}/a.png`)!.bytes;
     first.folder.put('a.jpg', 'bbbb', 7);
-    const next = harness(first.folder, { extra });
+    const next = harness(first.folder, { extra: { exportPhoto: async () => new File(['another result'], 'out.png'), ...extra } });
     await next.hot.start();
     await next.tick();
     await next.tick();
     next.heads.set('doc1', 'kept again');
     await next.hot.collectKept();
     expect(next.folder.files.get(`${OUT}/a.png`)!.bytes).toEqual(before);
-    expect(new TextDecoder().decode(next.folder.files.get(`${OUT}/a (2).png`)!.bytes)).toBe('result-doc1');
+    expect(new TextDecoder().decode(next.folder.files.get(`${OUT}/a (2).png`)!.bytes)).toBe('another result');
   });
 
   it('pause stops watching and keeps the ledger; resume carries on', async () => {
@@ -955,6 +955,21 @@ describe('hot folder: closing, pausing and trying again', () => {
     const relaunched = createHotFolder(CONFIG, { ...h.deps, exportPhoto: async id => new File([id], 'out.png') });
     await relaunched.start();
     expect(results(h.folder)).toEqual(RESULTS);
+  });
+
+  it('closed between a written result and its record: the next start takes that file as done, and never another photo\'s', async () => {
+    const h = await threeKept();
+    const before = h.folder.files.get(LEDGER)!;
+    // The three results are written, but the ledger on disk is still the one from before.
+    await h.hot.collectKept();
+    h.folder.files.set(LEDGER, before);
+    // Somebody else's file at the second name stays as it is.
+    h.folder.put(RESULTS[1]!, 'mine');
+    await createHotFolder(CONFIG, h.deps).start();
+    const [first, second, third] = RESULTS as [string, string, string];
+    expect(results(h.folder).sort()).toEqual([first, second, second.replace('.png', ' (2).png'), third].sort());
+    expect(new TextDecoder().decode(h.folder.files.get(second)!.bytes)).toBe('mine');
+    expect(Object.values(parseHotFolderLedger(h.folder.files.get(LEDGER)!.bytes).entries).map(({ state }) => state)).toEqual(['done', 'done', 'done']);
   });
 
   it('paused during a write, then closed: that result is not written a second time', async () => {

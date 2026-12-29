@@ -217,6 +217,13 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return rule !== null && rule.mayReplaceFile({ existing, marks, isOriginal: () => deps.isOriginal(path, existing) });
   };
 
+  /** The app stopped after this very result was written and before its record was: it is there already, and no other photo's. */
+  const isWrittenAlready = async (key: string, path: string, sha256: string): Promise<boolean> => {
+    if (Object.entries(ledger.entries).some(([other, entry]) => other !== key && entry.output === path)) return false;
+    const read = await folders.read({ grantId, path });
+    return read.ok && await sha256Bytes(read.value as Uint8Array<ArrayBuffer>) === sha256;
+  };
+
   /**
    * Exclusive by default; replaces only a file this hot folder wrote itself and nobody changed since, and never the
    * file of another photo made from the same watched file.
@@ -238,6 +245,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (written.code === 'gone' || written.code === 'not-found') await pauseFor(written.code === 'gone' ? 'gone' : 'no-output-folder');
         return null;
       }
+      if (await isWrittenAlready(key, path, outputSha256)) return { output: path, outputSha256 };
     }
     return null;
   };
