@@ -37,8 +37,9 @@ conversations and the Delivered marks of 28 projects without a word.
 | Work hidden from Recents, starred fonts | 64 and 60 | all |
 
 **What was there is taken over once.** The old list goes only after its rows are stored, and only if no older window wrote to it
-in between. A row that cannot be read is neither shown as empty nor written over. A write that is refused is said, with what
-makes room. The rows go with their photo or project, and **Erase everything** takes both databases.
+in between. A row or an old entry that only a newer version can read is neither shown as empty, moved nor written over. A write
+that is refused is said, with what makes room. A page that closes in the middle of an export leaves its marks at once in the old
+list, from where the next read takes them over. **Clear Steps** also takes away the earlier lines of a long talk. The rows go with their photo or project, and **Erase everything** takes both databases.
 
 ## What still ends
 
@@ -51,4 +52,6 @@ What Ask remembers of its own edits, to undo or build on them later, still ends 
 ## Consequences
 
 A Library of version 12 cannot be opened by an older build; it says so, as at every version before. The same in the browser and
-in the Mac app: both keep these rows in the browser storage of the app. Nothing here is sent, synced or put in an archive.
+in the Mac app: both keep these rows in the browser storage of the app. Nothing here is sent, synced or put in an archive, and
+safety copies name both as staying on this computer. Both databases are in the tests that break every store
+(`everyStoreBreak.testing.ts`). The start holds only the short list of exports; the rows load with project pages and with Ask.
