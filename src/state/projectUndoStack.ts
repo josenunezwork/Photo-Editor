@@ -216,6 +216,10 @@ export function newestProjectChange(projectId: string, createdAt: number): Proje
   return useOrder.getState().find(change => change.projectId === projectId && change.createdAt === createdAt) ?? null;
 }
 
+/** Every change of a project that Undo still holds, newest first. */
+export const projectChangesNewestFirst = (projectId: string, createdAt: number): readonly ProjectChange[] =>
+  useOrder.getState().filter(change => change.projectId === projectId && change.createdAt === createdAt);
+
 /** What a person can do on the Library's list: change a project itself (its one entry carries the project's id) or drop photos on it. */
 const isDoneInLibrary = ({ projectId, field, changes }: ProjectChange): boolean => field === 'added' || changes[0]?.id === projectId;
 

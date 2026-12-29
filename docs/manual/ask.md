@@ -106,6 +106,7 @@ which.
 - "make #2 cooler" and "skip #3" change single ones.
 - Untick what you do not want, then **Keep 3 Selected**. **Before** shows the photos without the drafts. If a photo cannot be kept, Ask names it and says why, and its tile shows the reason.
 - After a Keep All, **Undo All** takes the whole set back in one press (even after closing and opening the project); any photo edited since stays as it is and is named.
+- Ask also knows its own work: "what did you do", "what is left", "is everything saved" or "which ones changed since the export" is answered on your computer, and "undo that on photo 3" takes back only that photo.
 - Once a set is kept, undone or discarded, the next request starts fresh; when one photo is open in the editor, Ask changes only that photo unless you say "all of them", "the whole set" or "now the others too".
 
 For something slower, such as a new background, Ask first tries it on three photos and goes on when you say so. One

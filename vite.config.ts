@@ -474,6 +474,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['agent-ask-rules', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
     ['agent-run', 'src/lib/shell/askKeys.ts'],
     ['agent-run', 'src/lib/shell/askEngineEntry.ts'],
+    ['agent-run', 'src/lib/command/steps/workWords.ts'],
+    ['agent-run', 'src/ui/projects/projectWorkState.ts'],
     ['agent-leaf', 'src/ui/projects/projectMethodFixRecords.ts'],
     ['agent-ask-surfaces', 'src/ui/projects/projectBriefDraftWrites.ts'],
     ['agent-review', 'src/lib/automation/agent/agentImageInspectionProtocol.ts'],

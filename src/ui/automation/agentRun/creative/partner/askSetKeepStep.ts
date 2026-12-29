@@ -1,3 +1,5 @@
+import { wordsFor, type SetFollowUpLog } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
+import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { beginProjectStep } from '@/state/projectLongStep';
@@ -16,36 +18,44 @@ export interface AskSetKeptPhoto {
   readonly entry: StoredAskSetKeepEntry | null;
 }
 
+/** What a Keep was asked for: the request, then every later wish that holds for all the photos it kept. */
+export function wordsKept(intent: Pick<AskSetCompiledIntent, 'originalText'> | null, log: SetFollowUpLog, ordinals: readonly number[]): string {
+  const [first = [], ...others] = ordinals.map(ordinal => wordsFor(ordinal, log));
+  return [intent?.originalText.trim() ?? '', ...first.filter(words => others.every(own => own.includes(words)))].filter(Boolean).join(', ');
+}
+
 type UndoStored = (batch: StoredAskSetKeepBatch) => Promise<AskSetUndoOutcome | null>;
 
 /**
  * Makes a Keep of Ask's drafts one step of the project's Undo, in the place where it was pressed. Call the returned
  * function once when the Keep ends. Undo of it is Ask's own: the open set's while it holds the photos, else the stored one.
  */
-export function beginAskSetKeepStep(projectId: string | null, actionId: string, undoStored: UndoStored): (kept: readonly AskSetKeptPhoto[]) => Promise<void> {
+export function beginAskSetKeepStep(projectId: string | null, actionId: string, undoStored: UndoStored, asked?: string): (kept: readonly AskSetKeptPhoto[]) => Promise<void> {
   const project = projectId === null ? undefined : useLibraryStore.getState().projects.find(item => item.id === projectId);
   if (!project) return async () => undefined;
   const finish = beginProjectStep(project.id);
-  return kept => finish(kept.length ? keptChange({ projectId: project.id, projectCreatedAt: project.createdAt, actionId }, kept, undoStored) : null);
+  return kept => finish(kept.length ? keptChange({ projectId: project.id, projectCreatedAt: project.createdAt, actionId }, kept, undoStored, asked) : null);
 }
 
-function keptChange(owner: Omit<StoredAskSetKeepBatch, 'entries'>, kept: readonly AskSetKeptPhoto[], undoStored: UndoStored): ProjectChange {
+function keptChange(owner: Omit<StoredAskSetKeepBatch, 'entries'>, kept: readonly AskSetKeptPhoto[], undoStored: UndoStored, asked?: string): ProjectChange {
   const { projectId, projectCreatedAt: createdAt } = owner;
   const left = new Map(kept.map(photo => [photo.refId, photo]));
   let undoing = false;
-  const undo = async () => {
+  const undo = async (only?: ReadonlySet<string>) => {
     const { takeBackKeep } = await import('@/ui/projects/catalogue-flow/takeBackKeep');
+    const chosen = () => [...left.values()].filter(photo => !only || only.has(photo.refId));
     undoing = true;
     try {
-      return await takeBackKeep({ project: { id: projectId, createdAt }, kept: kept.length,
-        stillKept: async () => ({ refIds: [...left.keys()], wait: waitFor(projectId, tilesOf([...left.values()])) }),
+      const outcome = await takeBackKeep({ project: { id: projectId, createdAt }, kept: only ? chosen().length : kept.length,
+        stillKept: async () => ({ refIds: chosen().map(photo => photo.refId), wait: waitFor(projectId, tilesOf(chosen())) }),
         undo: (photos, signal, onProgress) => takeBack(owner, [...left.values()].filter(photo => photos.has(photo.refId)), photos, signal, onProgress, undoStored) });
+      return only && left.size ? { ...outcome, staysNewest: true as const } : outcome;
     } finally {
       undoing = false;
     }
   };
   const change: ProjectChange = { projectId, createdAt, field: 'photos', changes: kept.map(({ refId }) => ({ id: refId, before: null, after: 'kept' })),
-    kept: { name: COPY.step, undo, redo: () => null, noRedo: COPY.noRedo } };
+    kept: { name: COPY.step, undo, still: () => [...left.keys()], ...(asked ? { asked } : {}), redo: () => null, noRedo: COPY.noRedo } };
   // Taken back elsewhere (Undo All in Ask, one photo's Undo): with nothing left this is no step any more.
   const unsubscribe = subscribeAskSetKeepSettled((project, refId, tile) => {
     const entry = left.get(refId)?.entry;

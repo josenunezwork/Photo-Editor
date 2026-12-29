@@ -1,6 +1,7 @@
 import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
+import { ASK_WORK_UNDO_UNFINISHED, ASK_WORK_UNDOING } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { askProjectConversationKey, askProjectThreadForDisplay, clearAskProjectConversation, isAskProjectKeptFix, projectConversationWords, readAskProjectConversation, withAskProjectKeptFix, writeAskProjectConversation } from './askProjectConversations';
 
 it('stores requests, answers and affected ids locally, with no native state or draft authority', () => {
@@ -19,6 +20,14 @@ it('loads a transcript after a fresh module session and never reconstructs draft
   vi.resetModules();
   const reloaded = await import('./askProjectConversations');
   expect(reloaded.readAskProjectConversation(key)).toEqual([{ id: 'r', role: 'user', text: 'Clean up', reply: 'Done' }]);
+});
+it('says after a reload that an Undo the app was closed under did not finish', async () => {
+  const key = askProjectConversationKey('closed-under-undo', 1);
+  writeAskProjectConversation(key, [{ id: 'ask-work-1', role: 'user', text: 'undo that', reply: ASK_WORK_UNDOING }]);
+  expect(readAskProjectConversation(key)[0]?.reply).toBe(ASK_WORK_UNDOING);
+  vi.resetModules();
+  const reloaded = await import('./askProjectConversations');
+  expect(reloaded.readAskProjectConversation(key)[0]?.reply).toBe(ASK_WORK_UNDO_UNFINISHED);
 });
 it('bounds persisted words and ignores corrupt storage', () => {
   expect(projectConversationWords(Array.from({ length: 150 }, (_, i) => ({ id: String(i), role: 'user' as const, text: 'x'.repeat(9000) })))).toHaveLength(100);
