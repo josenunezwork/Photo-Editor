@@ -11,7 +11,7 @@ An existing file is only replaced with `{replace: true}` as the last argument.
 **Look around**
 `doc.width` `doc.height` `doc.layers` (outermost ones)
 `doc.list({show, where})` → text, a line for each layer. `show` any of 'place','text','fonts','color','look','effects'
-`doc.all()` → every layer at any depth
+`doc.all()` → every layer, all depths
 `doc.find(what)` → list, `doc.one(what)` → exactly one, or it throws. `what`: a whole name or path ('Prices/Old', any case), a RegExp on the name, `{kind, text, hidden, …}` (values or RegExp), or a function(layer)
 
 **A layer**
@@ -28,9 +28,9 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `doc.add(picture, {name, left, top})` → layer on top · `doc.group(layers, name)` → group
 `doc.crop({left, top, right, bottom})` the canvas; beyond its edges makes it larger · `doc.draw()` → the finished picture. Effects, adjustment layers and gradients are refused by name.
 
-**Pictures** are `{width, height, left, top, data}`, RGBA bytes. These give a new one:
+**Pictures** are `{width, height, left, top, data}`, RGBA bytes. These give new ones:
 `fill(width, height, color)` · `cut(picture, {left, top, right, bottom})` in canvas places; without a box: trims clear edges
-`resize(picture, {width, height, fit})` fit 'inside' (default), 'cover', 'stretch'; one side is enough
+`resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `measure(picture)` → `{box, filled, color, brightness}`: painted box or null, painted share 0–1, average color, 0 black–1 white
 
