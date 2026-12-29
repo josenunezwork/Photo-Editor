@@ -10,7 +10,7 @@ import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceM
 import { useAgentWorkspaceStore } from './lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from './lib/shell/askEntryRouting';
 import { useEditorStore } from './state/editorStore';
-import { useLibraryStore } from './state/libraryStore';
+import { startLibrary } from './state/libraryStore';
 import { hostedAccessConfig } from './lib/hosted/config';
 import { isRetiredOfflineCacheName } from './lib/hosted/retiredOfflineCaches';
 import { bootPlatformHost } from './lib/platform/host/platformHost';
@@ -97,8 +97,10 @@ function draw(): void {
 /** Reads the projects first, so the Projects page is drawn once, with them, and not once empty and then again. */
 function mount(): void {
   if (hostedAccessEnabled || !useEditorStore.getState().hubOpen) return draw();
+  // A year of projects takes longer to read than a week's: the page's own code arrives in that time, not after it.
+  void import('./ui/hub/ProjectsSection').catch(() => undefined);
   const waited = new Promise<void>((resolve) => { setTimeout(resolve, PROJECTS_FIRST_MS); });
-  void Promise.race([useLibraryStore.getState().hydrateLibrary(), waited]).then(draw, draw);
+  void Promise.race([startLibrary(), waited]).then(draw, draw);
 }
 
 // A browser starts at once; a desktop shell's host is installed first.

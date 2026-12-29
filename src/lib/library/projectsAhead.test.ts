@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PROJECTS_AHEAD_DB_VERSION, projectValues, takeProjectsAhead } from './projectsAhead';
 
@@ -29,7 +29,7 @@ async function start(version?: number, rows: readonly object[] = []) {
   const ahead = await takeProjectsAhead();
   return { factory, open, ahead };
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('hands the projects over once and leaves nothing open', async () => {
   const { factory, ahead } = await start(PROJECTS_AHEAD_DB_VERSION, [row('a', '1'), row('b', '1')]);
@@ -56,6 +56,20 @@ it('reads again whatever another window wrote, added or deleted in between', asy
   expect(values).toEqual([row('a', '1'), row('b', '2', 'renamed'), row('d', '1'), row('mark', undefined, 'moved on')]);
   expect(values[0]).toBe(ahead![0]);
   expect(read.mock.calls.map(([key]) => key)).toEqual(['b', 'd', 'mark']);
+  db.close();
+});
+
+it('reads every row in the app when one could not be read ahead', async () => {
+  const get = IDBObjectStore.prototype.get;
+  const broken = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, key) {
+    if (key === 'b') throw new Error('Unreadable.');
+    return get.call(this, key);
+  });
+  const { open, ahead } = await start(PROJECTS_AHEAD_DB_VERSION, [row('a', '1'), row('b', '1')]);
+  expect(ahead).not.toContainEqual(row('b', '1'));
+  broken.mockRestore();
+  const db = await open();
+  expect(await projectValues(db.transaction('projects').objectStore('projects'), 'byStorageRevision', ahead)).toEqual([row('a', '1'), row('b', '1')]);
   db.close();
 });
 

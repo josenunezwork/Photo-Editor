@@ -870,8 +870,20 @@ function applyProjectMutation(
 // Prevent a read begun before a committed deletion from resurrecting its cache row.
 let projectDeletionRevision = 0;
 
+let heardSinceStart: (() => void) | null = null;
+/** The page's first read. It hears other windows from before that read on, so whoever subscribes next need not read again. */
+export function startLibrary(): Promise<unknown> {
+  heardSinceStart ??= subscribeLibraryProjectRefresh();
+  return useLibraryStore.getState().hydrateLibrary();
+}
+
 /** Refresh only the project cache. Editor tabs and Hub interaction state have their own owners. */
 export function subscribeLibraryProjectRefresh(): () => void {
+  if (heardSinceStart) {
+    const stop = heardSinceStart;
+    heardSinceStart = null;
+    return stop;
+  }
   const pending = new Set<string>();
   let refreshAll = false;
   let active = true;

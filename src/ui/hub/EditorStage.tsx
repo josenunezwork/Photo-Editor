@@ -142,9 +142,10 @@ export function EditorStage() {
   const cullRequest = useLibraryStore((state) => state.cullRequest);
   const canvasMounts = useCanvasMounts(!hubOpen);
   const waiting = <><EarlyFiles />{hubOpen ? null : <div className="grid min-h-0 flex-1 place-items-center"><WaitLine long={WAITING_COPY.longLoad('the editor')} /></div>}</>;
-  // Read once at the start, so that Recents show pictures and open from kept handles. A failure leaves the plain list.
+  // Read once at the start, mostly by `main.tsx` already, so that Recents show pictures and open from kept handles. A failure leaves the plain list.
   useEffect(() => {
-    void useLibraryStore.getState().hydrateLibrary();
+    const { hydrated, hydrateLibrary } = useLibraryStore.getState();
+    if (!hydrated) void hydrateLibrary();
     return subscribeLibraryProjectRefresh();
   }, []);
   return (
