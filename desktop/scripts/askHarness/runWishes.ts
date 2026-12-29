@@ -24,7 +24,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 
-import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
+import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
 import { runProgramInBox } from '@/lib/automation/generalImage/capability/programBoxRun';
 
 import { openBox } from './boxPort';
@@ -62,7 +62,7 @@ interface Row {
 /** What a failure or a look says to the writer: the kit's own sentence and what the program printed. Who may read it: docs/adr/draft-askharness.md. */
 function happenedIn(error: ProgramBoxError, printed: string): string {
   const seen = printed ? ` It printed:\n${printed}` : ' It printed nothing.';
-  const why = { time: 'It took too long and was stopped.', memory: 'It took too much memory and was stopped.', result: `Its result was refused: ${error.detail}.`, input: 'A file is too large for the box.' }[error.code as 'time'] ?? error.detail;
+  const why = { time: `It took too long and was stopped: a program has ${PROGRAM_BOX_LIMITS.seconds.toString()} seconds, and up to ${PROGRAM_BOX_LIMITS.secondsPerStep.toString()} more for each file it reads. Work on smaller pictures, or look at some of the files first.`, memory: `It took more than ${(PROGRAM_BOX_LIMITS.memoryBytes / 1024 ** 3).toString()} GB of memory and was stopped. Keep fewer pictures at once, or smaller ones.`, result: `Its result was refused: ${error.detail}.`, input: `This is too much for one program: ${PROGRAM_BOX_LIMITS.files.toString()} files at most, and 480 MB for each.` }[error.code as 'time'] ?? error.detail;
   const hint = /SyntaxError: (?:Unexpected (?:identifier|string)|Invalid or unexpected|missing \))/u.test(why) ? ' Often an apostrophe ends a text too early: write such sentences in “…” quotes or backticks.' : /Cannot access '\w+' before|TypeError: \w+ is not a function/u.test(why) ? ' A name of the page that you give to something of your own is no command any more: choose another name for yours.' : /ReferenceError/u.test(why) ? ' There are only the names of the page and plain JavaScript.' : '';
   return `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${why}${hint && !/[.!?]$/u.test(why) ? '.' : ''}${hint}${seen}`;
 }

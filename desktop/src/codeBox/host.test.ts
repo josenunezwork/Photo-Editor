@@ -117,5 +117,8 @@ describe('what a program gives back', () => {
     expect(() => over.finish()).toThrow(ProgramBoxError);
     for (const [from, name] of [['a.csv', 'b.csv'], ['b.csv', 'a.csv']]) swap.add({ at: 0, length: 0, result: { kind: 'move', from, name } }, new Uint8Array());
     expect(swap.finish()).toHaveLength(2);
+    const within = new ProgramBoxResults(['a.csv', 'b.csv']);
+    within.add({ at: 0, length: 0, result: { kind: 'move', from: 'a.csv', name: 'b.csv/a.csv' } }, new Uint8Array());
+    expect(() => within.finish()).toThrow(ProgramBoxError);
   });
 });

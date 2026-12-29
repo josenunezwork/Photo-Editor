@@ -6,8 +6,11 @@ on the owner's order to measure any model on the same wishes.
 ## What may now happen
 - `desktop/scripts/askHarness/runWishes.ts`, started by hand, hands a wish to a writer: any command named on the command line.
   The writer reads the wish, the page of commands (`desktop/src/codeBox/kit/PAGE.md`), a small picture (640 pixels for one
-  file, a sheet of at most twelve small ones for several; since lane haikubet also of Photoshop files, as they show), and of
+  file, a sheet of at most forty small ones for several; since lane haikubet also of Photoshop files, as they show), and of
   Photoshop files the short list of layers, with their names, places and texts.
+  Of a text file it reads up to 60 lines or 4,000 letters, of all lists and texts together 8,000 letters, and where something
+  is cut off a sentence says so and how a program reads the rest (lanes geartry and askswap, 29 December). A new text file that
+  its program made goes back to it to the same length, before 600 letters.
 - Its program runs in the program box of draft-codebox.md, behind the same walls. If it stops, or only looked, the writer gets
   the sentence of the kit, the line, and what its own program printed, at most twice. This replaces the rule of
   draft-codebox.md that a model is told a code and a line and no words: the sentence can repeat names out of the file, but the
