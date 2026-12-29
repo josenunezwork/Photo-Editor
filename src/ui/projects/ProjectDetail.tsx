@@ -1744,8 +1744,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Reject-flagged documents drive the "Remove rejects" batch action + its count.
 
   // --- Notes autosave (one retained draft and serialized writer per project) ---
-  const reportNotesFailure = useCallback(() => {
-    actions?.showToast(unreadableRefusal ?? PROJECT_DETAIL_COPY.notesSaveFailedToast, 'error');
+  const reportNotesFailure = useCallback((error: unknown) => {
+    actions?.showToast(unreadableRefusal ?? refusedChangeWords(error, PROJECT_DETAIL_COPY.notesSaveFailedToast), 'error');
   }, [actions, unreadableRefusal]);
 
   const handleNotesChange = (value: string) => {
@@ -4340,7 +4340,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 const projectId = project.id;
                 const name = project.name;
                 const previous = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId)?.colorTag ?? null;
-                const colorFailed = () => actions?.showToast(unreadableRefusal ?? PROJECT_DETAIL_COPY.colorSaveFailed(name), 'error');
+                const colorFailed = (error: unknown) => actions?.showToast(unreadableRefusal ?? refusedChangeWords(error, PROJECT_DETAIL_COPY.colorSaveFailed(name)), 'error');
                 void setProjectColor(projectId, colorTag).then(() => {
                   const key = `project-color:${projectId}`;
                   actions?.showToast(PROJECT_CARD_COPY.colorSet(name, colorTag), 'success', previous === colorTag ? undefined : {

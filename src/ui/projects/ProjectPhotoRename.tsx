@@ -6,6 +6,7 @@ import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordedWrite, useProjectChanges } from '@/state/projectUndoStack';
+import { refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
@@ -48,7 +49,7 @@ export function useProjectPhotoRename(project: LibraryProject, reserve: () => { 
         setTargets(null);
         setStatus({ message: cacheFailed ? COPY.refresh : COPY.renamed(request.changes.length), change });
       } else setStatus({ message: COPY.conflict });
-    } catch { if (reservation.current()) setStatus({ message: COPY.failed }); }
+    } catch (error) { if (reservation.current()) setStatus({ message: refusedChangeWords(error, COPY.failed) }); }
     finally { reservation.finish(); setBusy(false); }
   };
   const undo = async (change: ProjectChange) => {
