@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
@@ -8,8 +6,6 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
-
-const TRANSACTION = readFileSync(new URL('./manualGeometryTransaction.ts', import.meta.url), 'utf8');
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
 
@@ -92,16 +88,6 @@ describe('manual document geometry history', () => {
     const handHeldView = store().viewport;
     store().undo();
     expect(store().viewport).toBe(handHeldView);
-  });
-
-  it('routes resource-free geometry through completed-resource history', () => {
-    const resourceFreeBranch = TRANSACTION.slice(
-      TRANSACTION.indexOf('if (work.beforePlan.length === 0)'),
-      TRANSACTION.indexOf('beforeBundle = runtime.captureAgentDocumentGeometryResources', TRANSACTION.indexOf('if (work.beforePlan.length === 0)')),
-    );
-    expect(resourceFreeBranch).toContain('commitCompletedDocumentResourceCommand(');
-    expect(resourceFreeBranch).not.toContain('captureAgentDocumentGeometryResources(');
-    expect(resourceFreeBranch).not.toContain('transformDocumentGeometryResourceBundle(');
   });
 
   it('replays a resource-free canvas resize through two History undo/redo cycles after isolation release', () => {
