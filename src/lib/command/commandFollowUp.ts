@@ -224,7 +224,9 @@ const WHOLE_PHOTO = /^(?:save|export|download|print|share|undo|resize|crop)\b/u;
 const LAYER_WORK = /^(?:flip|mirror|rotate|turn|hide|show|delete|remove|lock|rename|center|align|duplicate)\b/u;
 
 /** What "it" is after a command: the selection it made, or the thing its words or its name speak of. */
-export function thingAfter(command: Pick<PressedCommand, 'group' | 'title'>, words: string): string | null {
+export function thingAfter(command: Pick<PressedCommand, 'id' | 'group' | 'title'>, words: string): string | null {
+  // Its button carries the words on the photo (“24 €”) and not the word text.
+  if (readLayerCommandId(command.id).commandId === 'editor.layer.change-text') return 'text';
   if (command.group === 'Select' && !/^(?:deselect|save)/iu.test(command.title)) return 'selection';
   return /\b(selection|text|layer|group|mask)s?\b/iu.exec(`${words} ${command.title}`)?.[1]?.toLowerCase() ?? null;
 }

@@ -209,6 +209,16 @@ describe('everyday names for text layers on the page', () => {
     expect(useEditorStore.getState().document!.layers[1]!.text).toMatchObject({ color: '#ffffff', bold: false, fontWeight: 400 });
   });
 
+  it('takes a whole wish for the text on the photo as said, whichever button came before it', () => {
+    const priced = createDocument({ name: 'Photo', width: 1000, height: 1000, activeLayerId: 't1', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', '24 €')] });
+    useEditorStore.getState().setDocument(priced);
+    const added = { id: 'editor.layer.add-text-layer', title: 'Add Text Layer', group: 'Layer', words: 'write 24 € in the top left' };
+    const changed = { id: 'editor.layer.change-text@layer:t1', title: 'Make “24 €” bold', group: 'Layer', words: 'make the price bold' };
+    for (const last of [added, changed]) for (const wish of ['make the price bigger and red', 'make it bigger and red']) {
+      expect(readAskToolOffer(commands, [wish], wish, false, last).commands.map(({ title }) => title)).toEqual(['Make “24 €” bigger and red']);
+    }
+  });
+
   it('keeps follow-ups, needs-area overrides, held headers, and paired-engine routing on device', () => {
     const twoDoc = createDocument({
       name: 'Photo', width: 1000, height: 1000, activeLayerId: 't2',
