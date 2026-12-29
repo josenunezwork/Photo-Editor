@@ -4,6 +4,12 @@ import { aimAskSet, askSetAim, subscribeAskSetAim } from '@/ui/projects/askSetAi
 import { ASK_SET_DOUBT_COPY as COPY } from '@/ui/projects/askSetDoubts';
 import { BUTTON_CHIP_GHOST } from '@/ui/primitives/buttonStyles';
 
+/** What Ask's empty box says while its next sentence is about the photos chosen on the grid only, else null. */
+export function useAskAimWords(): string | null {
+  const aim = useSyncExternalStore(subscribeAskSetAim, askSetAim, askSetAim);
+  return aim ? COPY.placeholder(aim.refIds.length) : null;
+}
+
 /** Above Ask's box while its next sentence is about the photos chosen on the grid only; pressing it makes it about all again. */
 export function AskAimLine() {
   const aim = useSyncExternalStore(subscribeAskSetAim, askSetAim, askSetAim);

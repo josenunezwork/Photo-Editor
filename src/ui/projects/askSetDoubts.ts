@@ -1,4 +1,4 @@
-import { countText } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { resolveNeedYouReason } from './catalogue-flow/needYouGroups';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './catalogue-flow/needYouCopy';
 import type { AskSetGridResult, AskSetGridResults } from './askSetGridBridge';
@@ -72,7 +72,7 @@ export const ASK_SET_DOUBT_COPY = {
   reviewMeaning: 'Shows this set in Ask, one photo under the other',
   onGrid: 'On the Grid',
   onGridMeaning: 'Shows this set on the project’s grid again',
-  aimed: (count: number) => count === 1 ? 'Only 1 photo' : `Only ${countText(count)} photos`,
+  aimed: (count: number) => `Only ${countNoun(count, 'photo')}`,
   aimedOff: 'Say it about all photos again',
   placeholder: (count: number) => count === 1 ? 'What should happen with this photo? “Just crop it square”' : `What should happen with these ${countText(count)}? “Just crop them square”`,
 } as const;
