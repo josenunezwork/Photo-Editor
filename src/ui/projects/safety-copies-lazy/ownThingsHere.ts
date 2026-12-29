@@ -34,6 +34,8 @@ export type FoundProjects = ReadonlyMap<string, FoundProject>;
 const logoStore = createBrandKitLogoStore();
 
 const listsHere = (): Record<string, string> => Object.fromEntries(OWN_LISTS.flatMap(({ key }) => { const raw = localStorage.getItem(key); return raw === null ? [] : [[key, raw]]; }));
+/** The past lies beside the lists. Where it is still here, the person never made such a thing, and nothing was lost. */
+const hasLostOwnThings = (): boolean => Object.keys(listsHere()).length === 0 && Object.keys(loadPast()).length === 0;
 const projectsHere = (): LibraryProject[] => useLibraryStore.getState().projects.filter(project => project.deletedAt === undefined);
 
 const pinKey = (projectId: string): string => rowKey('pin', projectId);
@@ -130,13 +132,13 @@ export async function copyOwnThings(folder: SafetyCopyFolder, deviceId: string, 
   return writeOwnThings(folder, { deviceId, lists, logos, unsaved, past, projects, leftOut });
 }
 
-/** The files of the other computers. This one's own counts only where the browser has lost its lists. */
+/** The files of the other computers. This one's own counts only where the browser has lost what it had. */
 export async function findOwnThings(folder: SafetyCopyFolder, deviceId: string): Promise<{ readonly things: OwnThings[]; readonly unread: number }> {
   const things: OwnThings[] = [];
   let unread = 0;
-  const isEmpty = Object.keys(listsHere()).length === 0;
+  const hasLost = hasLostOwnThings();
   for (const id of await ownThingsDevices(folder)) {
-    if (id === deviceId && !isEmpty) continue;
+    if (id === deviceId && !hasLost) continue;
     const read = await readOwnThings(folder, id);
     if (read && typeof read !== 'string') things.push(read); else if (read) unread += 1;
   }
@@ -212,7 +214,7 @@ export async function bringBackOwnThings(
   const updated = new Map<string, string[]>();
   const note = (list: Map<string, string[]>, label: string, names: readonly string[]) => { if (names.length > 0) list.set(label, [...new Set([...list.get(label) ?? [], ...names])]); };
   const stayed: string[] = [];
-  const lost = Object.keys(listsHere()).length === 0;
+  const lost = hasLostOwnThings();
   const now = listsHere();
   const remember: typeof rememberStates = states => { if (!isTrial) rememberStates(states); };
   // What is here counts with its present state, also when it was never copied anywhere.
