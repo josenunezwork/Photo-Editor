@@ -40,7 +40,7 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-agent-run-history', holds: 'earlier Agent Run entries, with typed requests', label: 'runs and activity' },
   { kind: 'indexeddb', name: 'gimpshop-agent-project-fanout', holds: 'earlier multi-photo Agent Run records', label: 'runs and activity', retired: true },
   { kind: 'indexeddb', name: 'gimpshop-spatial-masks', holds: 'reviewed area masks', label: 'area masks' },
-  { kind: 'indexeddb', name: 'gimpshop-generated-references', holds: 'generated reference pictures', label: 'reference pictures' },
+  { kind: 'indexeddb', name: 'gimpshop-generated-references', holds: 'generated reference pictures', label: 'reference pictures', retired: true },
   { kind: 'indexeddb', name: 'gimpshop-creative-studio', holds: 'creative sessions, references and brand facts', label: 'creative sessions' },
   { kind: 'indexeddb', name: 'gimpshop-creative-studio-integrity', holds: 'the key that signs creative sessions', label: 'creative sessions' },
   { kind: 'indexeddb', name: 'gimpshop-project-consistency', holds: 'Check Consistency measurements and choices', label: 'Check Consistency results' },

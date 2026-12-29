@@ -1254,8 +1254,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowser.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowserApiResult.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/visionGrid.ts' },
-  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderAdmission.ts' },
-  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderTurn.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativePartnerBrowserTurn.ts' },
   // The creative-partner provider stage (request, response, validation, coverage, ledger) is what
   // creativePartnerBrowserTurn above runs; every importer of this chunk already reaches agent-run, so moving it here
@@ -2403,15 +2401,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // absorb it silently. AX3 could not write this pin: the budget gate fails a
   // dead pin, and this file did not exist until this lane.
   { chunk: 'agent-learn', match: 'prefix', path: 'src/lib/automation/agent/agentEditCritic' },
-  // AX32: the procedure provenance manifest, its envelope parser, and the
-  // import review card that renders them are reached only through a
-  // collapsed disclosure's React.lazy boundary (or, for the envelope, a
-  // dynamic import at admission) — never a static import from the ordinary
-  // role-binding path. Binding them to the `agent-learn` root AX3 reserved
-  // keeps a first expansion from silently minting an install-precached
-  // `assets/` chunk instead.
-  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureProvenanceV1.ts' },
-  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureEnvelopeV1.ts' },
 ] as const satisfies readonly ManualChunkSourcePin[];
 
 export function manualChunkForPinnedSource(id: string, mode: CspBuildMode = 'standalone'): string | undefined {

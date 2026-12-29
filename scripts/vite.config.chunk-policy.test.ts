@@ -2533,9 +2533,7 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/provider/openaiBrowser.ts',
   'src/lib/automation/provider/openaiBrowserApiResult.ts',
   'src/lib/automation/provider/visionGrid.ts',
-  // CC's agentic-only closed transports share this existing optional family.
-  'src/lib/automation/provider/creativeBrowserProviderAdmission.ts',
-  'src/lib/automation/provider/creativeBrowserProviderTurn.ts',
+  // CC's agentic-only closed transport shares this existing optional family.
   'src/lib/automation/provider/creativePartnerBrowserTurn.ts',
   'src/lib/automation/provider/agentBrowserProviderTurn.ts',
   'src/lib/automation/provider/boundedJsonResponse.ts',
@@ -3174,9 +3172,6 @@ describe('the chunks Ask imports do not import Ask back', () => {
     expect(leaks).toEqual([]);
   });
 
-  // No shipped module imports these two, so no build contains them; if one returns, `--whole-manifest` reports its cycle.
-  const UNSHIPPED = ['src/lib/automation/provider/creativeBrowserProviderAdmission.ts', 'src/lib/automation/provider/creativeBrowserProviderTurn.ts'];
-
   it.each(['standalone', 'hosted', 'agentic'] as const)('in the %s build', mode => {
     const chunkOf = (path: string) => manualChunkForPinnedSource(`/repo/${path}`, mode);
     const files = sourceFiles(resolve(process.cwd(), 'src'));
@@ -3187,7 +3182,7 @@ describe('the chunks Ask imports do not import Ask back', () => {
       ['agent-ask-rules', ['agent-run']],
       ['segmentation-worker-math', ['agent-preparation-shared', 'agent-set-pixels']],
     ] as const) {
-      const sources = files.filter(path => chunkOf(path) === chunk && !UNSHIPPED.includes(path));
+      const sources = files.filter(path => chunkOf(path) === chunk);
       expect(sources.length, chunk).toBeGreaterThan(10);
       const backEdges = sources.flatMap(path => runtimeImports(path)
         .filter(dependency => (banned as readonly (string | undefined)[]).includes(chunkOf(dependency)))
@@ -3202,7 +3197,7 @@ describe('the chunks Ask imports do not import Ask back', () => {
 
   it.each(['standalone', 'hosted', 'agentic'] as const)('and the chunks built on Ask are never imported by it, in the %s build', mode => {
     const rank = (path: string) => ASK_CHUNKS_LOWEST_FIRST.indexOf(manualChunkForPinnedSource(`/repo/${path}`, mode) ?? '');
-    const sources = sourceFiles(resolve(process.cwd(), 'src')).filter(path => rank(path) >= 0 && !UNSHIPPED.includes(path));
+    const sources = sourceFiles(resolve(process.cwd(), 'src')).filter(path => rank(path) >= 0);
     expect(new Set(sources.map(rank)).size).toBe(ASK_CHUNKS_LOWEST_FIRST.length);
     const upward = sources.flatMap(path => runtimeImports(path).filter(dependency => rank(dependency) > rank(path))
       .map(dependency => `${path} (${ASK_CHUNKS_LOWEST_FIRST[rank(path)]!}) -> ${dependency} (${ASK_CHUNKS_LOWEST_FIRST[rank(dependency)]!})`));

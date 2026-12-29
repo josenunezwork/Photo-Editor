@@ -91,15 +91,15 @@ files, exports, or browser work requires a separate design and review decision.
 
 ## References
 
-- `src/lib/automation/procedure/agentProcedure.ts` — closed parser, digest, checkpoint,
+- `agentProcedure.ts` (removed 2026-12-28) — closed parser, digest, checkpoint,
   active-handle rebinding, and stop conditions.
-- `src/lib/automation/procedure/agentProcedureWorkspacePolicy.ts` — normalized local audit
+- `agentProcedureWorkspacePolicy.ts` (removed 2026-12-28) — normalized local audit
   and the mounted workspace's stricter four-mutation admission budget.
 - `src/ui/automation/ReviewedProcedureWorkspace.tsx` — in-tab preview,
   acknowledgement, shared local execution, recovery preview, and review UI.
 - `src/ui/automation/AgentRunWorkspace.tsx` — separate tab and synchronous
   Gemini/procedure mutual exclusion.
-- `src/lib/automation/procedure/agentProcedure.test.ts` and
+- `agentProcedure.test.ts` (removed 2026-12-28) and
   `src/ui/automation/ReviewedProcedureWorkspace.test.ts` — parser, revision,
   checkpoint, preview, recovery, and workspace boundary coverage.
 - [ADR 0004](0004-agent-runs.md) — the separate interactive Agent Run boundary.
