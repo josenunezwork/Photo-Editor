@@ -21,6 +21,9 @@ on the owner's order to measure any model on the same wishes.
 - What the writer reads goes wherever that command sends it, at the cost of whoever starts it. The wishes are made-up files.
 
 ## What still may not happen
+- Of one photo alone the writer is also told what stands on its even ground (`desktop/src/codeBox/kit/things.ts`): number,
+  place, size and average color, found by our code on this Mac, with the numbers drawn on the small picture. This is no more
+  than the picture shows. In a room or on a set table nothing is listed, and the command says why.
 - The app does not send a picture, a list of layers or an error to a model for this, and Ask does not write programs. When it
   does, the person must see before the first run what is sent, and what a program printed counts as sent, too: a program can
   print any pixel or word of the files it was handed.

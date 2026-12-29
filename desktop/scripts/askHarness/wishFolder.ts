@@ -9,6 +9,7 @@ import { makeCommands } from '../../src/codeBox/kit/commands';
 import type { KitFolder } from '../../src/codeBox/kit/folder';
 import type { Doc } from '../../src/codeBox/kit/kit';
 import { blankPicture, resize, type Picture } from '../../src/codeBox/kit/pictures';
+import { isScene, numbered, things, thingsInWords } from '../../src/codeBox/kit/things';
 
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 const list = (folder: string, under = ''): string[] => readdirSync(join(folder, under), { withFileTypes: true }).filter(({ name }) => !name.startsWith('.'))
@@ -47,7 +48,9 @@ export async function glanceAt(folder: string): Promise<Glance> {
   for (const name of photos) {
     const given = readGiven(folder, name);
     if (!given || !('data' in given)) { rows.push(`${name}: cannot be read`); continue; }
-    rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${see(asPicture(given.width, given.height, given.data))}`);
+    const photo = asPicture(given.width, given.height, given.data);
+    if (isAlone) { const seen = withThings(photo); small.push(seen.picture); rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${seen.words}`); continue; }
+    rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${see(photo)}`);
   }
   let left = MOST_WORDS;
   const say = (name: string, words: string): void => { if (words.length > left) rows.push(`${name}: not shown here`); else { rows.push(`${name}:\n${words}`); left -= words.length; } };
@@ -59,6 +62,16 @@ export async function glanceAt(folder: string): Promise<Glance> {
     } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
   }
   return { words: rows.join('\n'), picture: small.length > 1 ? sheetOf(small) : small[0] ?? null };
+}
+/** One photo alone: the things that stand on its even ground, found by our code and numbered on the small picture. */
+function withThings(photo: Picture): { readonly words: string; readonly picture: Picture } {
+  const small = smaller(photo, ONE_PHOTO), all = things(photo);
+  if (!all.length || all.length > 12 || isScene(photo, all)) return { words: '', picture: small };
+  const areMany = all.length > 1;
+  return {
+    words: `. things(photo) finds, by outline and not by meaning${areMany ? ' (the black number squares are drawn on this small picture only, not on the photo)' : ''}: number, average color, left,top, size\n${thingsInWords(all)}`,
+    picture: areMany ? numbered(small, all, small.width / photo.width) : small,
+  };
 }
 export const asPicture = (width: number, height: number, bytes: Uint8Array): Picture => ({ width, height, left: 0, top: 0, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> });
 export const smaller = (picture: Picture, edge: number): Picture => resize(picture, { width: Math.min(edge, picture.width), height: Math.min(edge, picture.height) });

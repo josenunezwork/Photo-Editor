@@ -31,6 +31,14 @@ function onSquares(picture: Picture): Picture {
   return out;
 }
 
+/** Said when little of a picture is painted: small in the sheet, an empty one looks like a finished one. */
+function clearShare({ data }: Picture): string {
+  let clear = 0;
+  for (let at = 3; at < data.length; at += 4) if (data[at]! < 8) clear += 1;
+  const share = clear / (data.length / 4);
+  return share > 0.6 ? `, ${Math.floor(share * 100).toString()} % of it is clear and empty` : '';
+}
+
 interface Difference { readonly words: string; /** Where, when it is a small part of the picture. */ readonly part: Box | null }
 function difference(before: Picture, after: Picture): Difference {
   const { height, width } = after, size = `${width.toString()}x${height.toString()}`;
@@ -78,14 +86,14 @@ export async function whatCameOut(folder: string, { answer, printed, results }: 
     if (result.kind === 'file') { rows.push(`${result.name}, new:\n${new TextDecoder().decode(result.bytes.subarray(0, 600)).split('\n').slice(0, 10).join('\n')}`); continue; }
     if (result.kind === 'layer') { rows.push(`A new layer “${result.name}” in the open picture.`); continue; }
     const source = sourceOf(result.name, given), { after, before, words } = await pictureOf(result, folder, source), change = before && after ? difference(before, after) : null;
-    const size = after ? `${after.width.toString()}x${after.height.toString()}` : '';
+    const size = after ? `${after.width.toString()}x${after.height.toString()}` : '', empty = after ? clearShare(after) : '';
     let seen = '';
     if (after && shown.length < MOST_SHOWN) {
       const close = (picture: Picture): Picture => { const box = cut(picture, change!.part), by = Math.min(4, edge / Math.max(box.width, box.height)); return onSquares(resize(box, { width: Math.max(1, Math.round(box.width * by)) })); };
       shown.push([...(before ? [onSquares(smaller(before, edge))] : []), onSquares(smaller(after, edge)), ...(change?.part ? [close(before!), close(after)] : [])]);
       seen = ` On the sheet: ${before ? 'before, now' : 'now'}${change?.part ? ', then the changed part of both, close' : ''}.`;
     }
-    rows.push(`${result.name}, new${source ? `, from ${source}` : ''}: ${change ? change.words : size}.${seen}${words}`);
+    rows.push(`${result.name}, new${source ? `, from ${source}` : ''}: ${change ? change.words : size}${empty}.${seen}${words}`);
   }
   const touched = new Set(results.flatMap((one) => (one.kind === 'move' ? [one.from] : one.kind === 'layer' ? [] : [sourceOf(one.name, given)]))), left = given.filter((name) => !touched.has(name));
   if (results.length && left.length) rows.push(`Nothing new was made of: ${left.slice(0, 40).join(', ')}.`);
