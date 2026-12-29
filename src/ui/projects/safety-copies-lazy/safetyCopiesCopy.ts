@@ -61,7 +61,7 @@ export const SAFETY_COPIES_COPY = {
   otherFolder: 'Choose Another Folder…',
   newTitle: 'New here',
   updatesTitle: 'Will change here',
-  beside: 'They are added beside the projects that are here.',
+  beside: 'New projects are added beside the ones that are here.',
   updates: 'A project that is brought up to date keeps its film, pin, versions and exports. A changed photo keeps the one before it, and no photo is taken out.',
   bringButton: (count: number) => count === 0 ? 'Bring Back' : `Bring Back ${countNoun(count, 'Project')}`,
   progressLabel: 'Bringing projects back',
