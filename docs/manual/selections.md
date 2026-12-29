@@ -84,7 +84,7 @@ Raise **Contrast** when the edge is faint.
 **Touching** takes only what is joined to the place you clicked, **Everywhere** the whole photo. **All layers** looks at what
 you see, **This layer** only at the chosen layer. While you point, a dashed line shows what a click would take.
 
-**Quick Selection.** Click a thing to select the whole of it, **⇧**-click to add another, or paint over it; the selection grows to its edges. `[` and `]` change the brush size.
+**Quick Selection.** Click a thing to select the whole of it, **⇧**-click to add another, or paint over it; the selection grows to its edges. When an object sits on or inside another, clicking the same place a second time selects the larger whole. `[` and `]` change the brush size.
 
 **Feather**, in the settings of most tools, makes the edge soft from the start. Leave it at 0 for products.
 
