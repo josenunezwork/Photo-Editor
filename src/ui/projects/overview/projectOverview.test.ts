@@ -165,6 +165,15 @@ describe('projectOverview', () => {
     expect(projectNextStepWords(unrecordedStep!)).toBe('Export interrupted');
   });
 
+  it('after a small export broke off, still counts what earlier exports delivered', () => {
+    const before = photos(6);
+    const documents = before.map((ref, index) => index < 3 ? { ...ref, revisionAtAdd: 9 } : ref);
+    const overview = overviewOf({ documents, heads: { ...heads(before), receiptId: 'r-week' },
+      receipt: receipt({ id: 'r-changed', delivery: 'zip', total: 3, requested: 0, unrequested: 3, outcome: 'interrupted' }) });
+    expect([...overview.ids.delivered]).toEqual(['p3', 'p4', 'p5']);
+    expect(projectNextStep({ overview, waiting: null, cull: null })).toEqual({ kind: 'finish-export', count: 3 });
+  });
+
   it('counts photos from another device as chosen and as blocked, never as ready to export', () => {
     const documents = photos(3, index => index === 0 ? { source: { kind: 'placeholder', reason: 'remote-handle' } as LibraryDocumentRef['source'] } : {});
     const overview = overviewOf({ documents, states: { p1: 'kept' } });

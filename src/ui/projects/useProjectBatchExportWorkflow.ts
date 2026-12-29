@@ -13,7 +13,7 @@ import {
 } from '@/lib/library/exportRecord/exportRecordWriter';
 import { teeProjectExport, type ExportTee } from '@/lib/library/exportRecord/exportTee';
 import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { beginProjectExportInFlight, newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportInFlight, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import { beginProjectExportInFlight, newProjectExportReceiptId, readProjectExportActivity, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportInFlight, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
@@ -282,6 +282,9 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     let settledCounts = { requested: 0, failed: 0, skippedExisting: 0 };
     let receiptRecorded = false;
     const receiptId = newProjectExportReceiptId();
+    // Finishing a folder export that broke off: a photo "Skip it" finds there was written by that export, so it counts as delivered.
+    const newest = readProjectExportActivity().find(entry => entry.projectId === targetId && entry.projectCreatedAt === createdAt);
+    const brokenOffAt = newest?.outcome === 'interrupted' && newest.delivery === 'folder' && deps.delivery?.kind === 'folder' ? newest.at : null;
     // Head witnesses as the export started; settlement records only the photos it delivered.
     const deliveryHeads = captureDeliveryHeads(documents);
     // The record of which files went out (ADR 0307): a tee on the export's own hand-offs, streamed for folder exports
@@ -478,7 +481,9 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
           askedIds: documents.map(ref => ref.id), tee, contentKeys: contentAtStart, result,
         });
       } else {
-        const delivered = deliveredPhotoIds(documents, result);
+        const alreadyThere = new Set(brokenOffAt === null ? [] : result.summary.failed.flatMap(item => item.skippedExisting ? [item.id] : []));
+        const delivered = [...deliveredPhotoIds(documents, result),
+          ...documents.filter(ref => alreadyThere.has(ref.id) && !(ref.versions ?? []).some(version => version.savedAt > brokenOffAt!)).map(ref => ref.id)];
         if (delivered.length > 0) {
           const heads = { projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered };
           record(() => { recordProjectDeliveryHeads(heads); });

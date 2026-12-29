@@ -38,7 +38,7 @@ import { GHOST, GHOST_TOGGLE, PRIMARY, SECTION_HEADING, TEXT_LINK, TINTED } from
 import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
-import { projectDeliverableDocuments, projectDeliveryDiffDocuments, withoutCulledRejects } from '@/ui/projects/projectDeliverableDocuments';
+import { projectDeliverableDocuments, projectDeliveryDiffDocuments, wasWholeExport, withoutCulledRejects } from '@/ui/projects/projectDeliverableDocuments';
 import { finishedPhotos } from '@/ui/projects/projectExportPlan';
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
 import type { ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
@@ -162,7 +162,7 @@ export function useCatalogueDelivery(
     const base = finished.length === rawReceipt.total && [...writtenIds].every(id => finishedIds.has(id))
       ? finished
       : deliverable;
-    const remaining = writtenIds.size > 0 ? base.filter(ref => !writtenIds.has(ref.id)) : base;
+    const remaining = wasWholeExport(rawReceipt.total, documents, finished, decisions) ? base.filter(ref => !writtenIds.has(ref.id)) : [];
     const writtenRefs = writtenIds.size > 0 ? documents.filter(ref => writtenIds.has(ref.id)) : [];
     return { writtenIds, remaining, writtenRefs };
   }, [decisions, documents, exportRecord.writtenByReceipt, heads, rawReceipt]);

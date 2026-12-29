@@ -41,6 +41,14 @@ export function projectDeliveryDiffDocuments(
 }
 
 /**
+ * Whether a broken-off export was asked for every photo that goes out, or every finished one. Its receipt keeps a
+ * count only, so what remains of any smaller export is not known; the changed photos are offered there instead.
+ */
+export function wasWholeExport(total: number, documents: readonly LibraryDocumentRef[], finished: readonly LibraryDocumentRef[], decisions: PhotoDecisions): boolean {
+  return total === finished.length || total === withoutCulledRejects(projectDeliverableDocuments(documents, decisions)).documents.length;
+}
+
+/**
  * Which scope name a one-click export of every deliverable photo records: everything, everything but culled rejects,
  * or only the finished photos (some held or needing a check stayed out too).
  */

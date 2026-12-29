@@ -11,7 +11,8 @@ import { diffProjectDeliveryState, photoDeliveryHeadWitness, type ProjectDeliver
 import { projectExportReceiptStatus, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import { photoReplacementEpoch, readPhotoReplacement, versionEpochInReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { projectDeliverableDocuments, projectDeliveryDiffDocuments, withoutCulledRejects } from '@/ui/projects/projectDeliverableDocuments';
+import { projectDeliverableDocuments, projectDeliveryDiffDocuments, wasWholeExport, withoutCulledRejects } from '@/ui/projects/projectDeliverableDocuments';
+import { finishedPhotos } from '@/ui/projects/projectExportPlan';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { photoDecided } from './photoDecided';
 
@@ -101,7 +102,8 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
         : []),
     ])
     : null;
-  const hasInterruptedRecord = isInterrupted && (
+  const wasWhole = isInterrupted && wasWholeExport(receipt.total, documents, finishedPhotos(documents, input), input);
+  const hasInterruptedRecord = wasWhole && (
     (interruptedSet !== null && interruptedSet.size > 0)
     || receipt.requested === 0
   );
@@ -153,7 +155,7 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
   return {
     added: documents.length, ids, drafts,
     looksKnown: input.looksKnown,
-    deliveryKnown: isInterrupted ? hasInterruptedRecord : heads !== null || receipt === null || receipt.requested === 0,
+    deliveryKnown: wasWhole ? hasInterruptedRecord : heads !== null || receipt === null || receipt.requested === 0,
     toDeliver: waiting.length,
     readyToDeliver,
     deliveredEditedOnly,
