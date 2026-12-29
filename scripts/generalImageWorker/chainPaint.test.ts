@@ -169,7 +169,9 @@ describe('never paid twice', () => {
     const record = await recordIn(folder), reply = record.replace('.json', '.reply');
     for (const left of ['{"state":"asked"}', '']) {
       await writeFile(record, left);
-      expect(await paint(send, folder)(ask(), on)).toMatchObject({ isNew: false, usd: 0, placed: 'known' });
+      // Nobody was told its cost before the kill: the next is, once.
+      expect(await paint(send, folder)(ask(), on)).toMatchObject({ isNew: true, usd: 0.067, placed: 'known' });
+      expect(await paint(send, folder)(ask(), on)).toMatchObject({ isNew: false, usd: 0 });
       expect(JSON.parse(await readFile(record, 'utf8'))).toMatchObject({ state: 'answered', usd: 0.067 });
     }
     await writeFile(reply, (await readFile(reply)).subarray(0, 5000));
@@ -210,6 +212,31 @@ describe('never paid twice', () => {
     const send = answers(truth), large = { width: 2100, height: 2, data: new Uint8ClampedArray(2100 * 8) };
     await expect(paint(send)(ask({ part: large, hole: new Uint8Array(4200).fill(1) }), on)).rejects.toThrow('2048');
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('Stop', () => {
+  const wait = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
+  it('sends nothing after it, leaves no trace, and the same question can be asked again', async () => {
+    const folder = newFolder(), stop = new AbortController(), send = answers(truth), first = paint(send, folder)(ask(), stop.signal);
+    stop.abort();
+    await expect(first).rejects.toThrow(/abort/iu);
+    await wait(200);
+    expect([send.mock.calls.length, (await readdir(folder).catch(() => [])).filter((name) => !name.endsWith('.tmp'))]).toEqual([0, []]);
+    expect((await paint(send, folder)(ask(), on)).usd).toBe(0.067);
+  });
+  it('sends when only one of two who ask has stopped', async () => {
+    const folder = newFolder(), stop = new AbortController(), send = answers(truth), painter = paint(send, folder), first = painter(ask(), stop.signal), second = painter(ask(), on);
+    stop.abort();
+    await expect(first).rejects.toThrow(/abort/iu);
+    expect([(await second).usd, send.mock.calls.length]).toEqual([0.067, 1]);
+  });
+  it('does not lose what was paid when it comes after the sending: who asks next is told the price, once', async () => {
+    const folder = newFolder(), stop = new AbortController(), send = vi.fn<SendPicture>(async () => { stop.abort(); await wait(20); return { raw, image: png(truth), usd: 0.067 }; });
+    await expect(paint(send, folder)(ask(), stop.signal)).rejects.toThrow(/abort/iu);
+    await wait(300);
+    const next = await paint(send, folder)(ask(), on), last = await paint(send, folder)(ask(), on);
+    expect([send.mock.calls.length, next.usd, last.usd]).toEqual([1, 0.067, 0]);
   });
 });
 

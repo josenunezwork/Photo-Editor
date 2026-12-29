@@ -33,8 +33,11 @@ const LOST = 'This picture question was asked before and no reply to it is on di
 
 type Reply = Awaited<ReturnType<SendPicture>>;
 interface Going { readonly reply: Reply; /** Its cost was told to nobody yet. */ isUntold: boolean }
+/** `waiting`: how many still want it. With none left before it is sent, it is not sent. */
+interface Work { readonly got: Promise<Going>; waiting: number }
 /** For all painters of this process, so two of them over one folder also send once. */
-const going = new Map<string, Promise<Going>>();
+const going = new Map<string, Work>();
+class NobodyWaits extends NoAnswer {}
 
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const bytesOf = ({ data }: Pixels): Uint8Array<ArrayBuffer> => new Uint8Array(data.buffer, data.byteOffset, data.length);
@@ -84,25 +87,28 @@ async function keptReply(folder: string, key: string): Promise<Reply | 'asked' |
   try { await lstat(join(folder, `${key}.json`)); return 'asked'; } catch (error) { if (!isMissing(error)) throw error; }
   return null;
 }
-async function saveAnswered(folder: string, key: string, facts: object, { image, usd }: Reply): Promise<void> {
+/** `isTold`: somebody has counted its cost. A reply nobody waited for was paid, too, and the next who asks is told. */
+async function saveAnswered(folder: string, key: string, facts: object, { image, usd }: Reply, isTold: boolean): Promise<void> {
   // The reply with its cost is on disk already: a record that stays at `asked` loses nothing.
-  await saveWhole(folder, `${key}.json`, JSON.stringify({ state: 'answered', key, ...facts, usd, hasPicture: image !== null, answeredAt: new Date().toISOString() })).catch(() => false);
+  await saveWhole(folder, `${key}.json`, JSON.stringify({ state: 'answered', key, ...facts, usd, isTold, hasPicture: image !== null, answeredAt: new Date().toISOString() })).catch(() => false);
 }
-async function isAnswered(folder: string, key: string): Promise<boolean> {
-  try { const record: unknown = JSON.parse(await readFile(join(folder, `${key}.json`), 'utf8')); return isRecord(record) && record.state === 'answered'; } catch { return false; }
+async function isTold(folder: string, key: string): Promise<boolean> {
+  // Records from before this was kept were told.
+  try { const record: unknown = JSON.parse(await readFile(join(folder, `${key}.json`), 'utf8')); return isRecord(record) && record.state === 'answered' && record.isTold !== false; } catch { return false; }
 }
 
-async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPicture): Promise<Going> {
+async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPicture, isWanted: () => boolean): Promise<Going> {
   const { attempt, part: { height, width }, words } = ask, facts = { width, height, words, attempt };
   const fromDisk = async (): Promise<Going | null> => {
     const kept = await keptReply(folder, key);
     if (kept === 'asked') throw new NoAnswer(LOST);
-    if (kept && !await isAnswered(folder, key)) await saveAnswered(folder, key, facts, kept);
-    return kept && { reply: kept, isUntold: false };
+    return kept && { reply: kept, isUntold: !await isTold(folder, key) };
   };
   const before = await fromDisk();
   if (before) return before;
   const png = encodeRgba8PngFastBytes({ width, height, data: bytesOf(ask.part) });
+  const wanted = (): void => { if (!isWanted()) throw new NobodyWaits('Stopped before the picture question was sent.'); };
+  wanted();
   await ensureDurableJournalDirectory(folder);
   if (!await saveWhole(folder, `${key}.json`, JSON.stringify({ state: 'asked', key, ...facts, askedAt: new Date().toISOString() }), true)) {
     // Another process was faster.
@@ -110,6 +116,9 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
     if (other) return other;
     throw new NoAnswer(LOST);
   }
+  if (!isWanted()) { await rm(join(folder, `${key}.json`), { force: true }); await syncFolder(folder); }
+  // Whoever asks from here on would find nothing sent, so this is the last look before it leaves.
+  wanted();
   let reply: Reply;
   // Never the signal of who asks: what has left is paid, so its reply is waited for and kept.
   try { reply = await send({ png, width, height, words, shape: ask.shape, key }, new AbortController().signal); } catch (error) {
@@ -120,7 +129,7 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
     throw new NoAnswer(`The picture question was not sent: ${say}`, { cause: error });
   }
   await saveWhole(folder, `${key}.reply`, packed(reply));
-  await saveAnswered(folder, key, facts, reply);
+  await saveAnswered(folder, key, facts, reply, false);
   return { reply, isUntold: true };
 }
 
@@ -241,13 +250,18 @@ export function chainPainter({ folder, send }: { readonly folder: string; readon
     const key = keyOf(ask), name = join(home, key);
     let one = going.get(name);
     if (!one) {
-      one = replyTo(ask, key, home, send);
-      going.set(name, one);
-      const over = (): void => { going.delete(name); };
-      one.then(over, over);
+      const work: Work = { waiting: 0, got: replyTo(ask, key, home, send, () => { if (work.waiting === 0 && going.get(name) === work) going.delete(name); return work.waiting > 0; }) };
+      one = work;
+      going.set(name, work);
+      const over = (): void => { if (going.get(name) === work) going.delete(name); };
+      work.got.then(over, over);
     }
-    const got = await untilStop(one, signal), { image, raw, usd } = got.reply, isNew = got.isUntold;
+    one.waiting += 1;
+    let got: Going;
+    try { got = await untilStop(one.got, signal); } finally { one.waiting -= 1; }
+    const { image, raw, usd } = got.reply, isNew = got.isUntold;
     got.isUntold = false;
+    if (isNew) await saveAnswered(home, key, { width: ask.part.width, height: ask.part.height, words: ask.words, attempt: ask.attempt }, got.reply, true);
     try {
       if (!image) throw new NoAnswer(`The model gave no picture. It says: ${wordsIn(raw) || 'nothing'}`);
       return { ...await laidOver(ask, image, signal), usd: isNew ? usd : 0, isNew };

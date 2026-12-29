@@ -9,17 +9,17 @@ const MARK = [255, 0, 200, 255];
 /** What a picture costs, in tokens. */
 export const tokensOf = ({ height, width }: Size): number => Math.ceil(width / 28) * Math.ceil(height / 28);
 
-/** What a model saw, and where that lies: `by` pixels of it for one of the frame. */
-export interface View { readonly pixels: Pixels; readonly of: string; readonly frame: Size; readonly box: Box; readonly by: number }
+/** What a model saw, and where that lies: `by` pixels of it for one of the frame, across and down; whole pixels make them differ. */
+export interface View { readonly pixels: Pixels; readonly of: string; readonly frame: Size; readonly box: Box; readonly by: readonly [number, number] }
 export const wholeBy = ({ height, width }: Size): number => Math.min(1, EDGE / Math.max(width, height));
 export function view(from: Pixels, of: string, box: Box = whole(from), edge = EDGE, isPart = box.right - box.left < from.width || box.bottom - box.top < from.height): View {
   const pixels = onSquares(scaled(cut(from, box), edge, isPart ? 2 : 1));
-  return { pixels, of, frame: { width: from.width, height: from.height }, box, by: pixels.width / (box.right - box.left) };
+  return { pixels, of, frame: { width: from.width, height: from.height }, box, by: [pixels.width / (box.right - box.left), pixels.height / (box.bottom - box.top)] };
 }
 /** From pixels of what was seen to pixels of the frame. Null when it lies outside of what was seen: then it was meant in other pixels. */
 export function placeIn({ box: { left, top }, by, pixels: { height, width } }: View, points: readonly (readonly [number, number])[]): [number, number][] | null {
   const over = 0.03;
-  return points.every(([x, y]) => x >= -width * over && y >= -height * over && x <= width * (1 + over) && y <= height * (1 + over)) ? points.map(([x, y]) => [left + x / by, top + y / by]) : null;
+  return points.every(([x, y]) => x >= -width * over && y >= -height * over && x <= width * (1 + over) && y <= height * (1 + over)) ? points.map(([x, y]) => [left + x / by[0], top + y / by[1]]) : null;
 }
 /** A box from pixels of what was seen to the frame. */
 export function boxAt(view: View, { bottom, left, right, top }: Box): Box | null {

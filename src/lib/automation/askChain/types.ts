@@ -8,6 +8,8 @@ export interface Size { readonly width: number; readonly height: number }
 export interface Box { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 export interface Pixels extends Size { readonly data: Uint8ClampedArray<ArrayBuffer> }
 
+/** Something that was taken away, and where it was. */
+export interface Gone { readonly what: string; readonly box: Box }
 /** Where the pixels of a piece come from: copied from their place, real ones at another place, from the surroundings, by an image model, by code. */
 export type Origin = 'photo' | 'moved' | 'filled' | 'painted' | 'drawn';
 export interface Piece {
@@ -19,7 +21,7 @@ export interface Piece {
   /** The one step from a photo to here: what lies in `box` there, `scale` times as large. Null for what no photo holds. */
   readonly source: { readonly picture: string; readonly box: Box; readonly scale: number } | null;
   /** What went where this piece lies, in words: whoever does the place over must take it away again. */
-  readonly gone?: readonly string[];
+  readonly gone?: readonly Gone[];
 }
 /** A frame and what lies in it, the lowest first. */
 export interface Picture extends Size { readonly name: string; readonly stack: readonly Piece[] }

@@ -162,12 +162,10 @@ it.each([0, 1, 2, 3, 4, 5])('killed at question %i, it goes on where it was, ask
   expect(flat(recorded.end.picture!).data).toEqual(flat(again.end.picture!).data);
 });
 
-it('asks once more when an answer is late, takes nothing that comes too late, and pauses when none comes', async () => {
-  const slow = (signal: AbortSignal): Promise<ModelAnswer> => new Promise((resolve) => { signal.addEventListener('abort', () => { setTimeout(() => { resolve({ text: JSON.stringify({ do: 'stop', say: 'too late' }), usd: 1, ms: 1 }); }, 5); }); });
-  const late = await run([], { ports: { ask: listed(0, slow).ask } });
-  expect([late.end.did, late.end.usd < 0.01]).toEqual(['done', true]);
-  const never = await run([], { ports: { ask: () => new Promise(() => undefined) } });
-  expect([never.end.did, never.end.say]).toEqual(['paused', 'The model does not answer.']);
+it('pauses when no answer comes, and has sent the question once', async () => {
+  let sent = 0;
+  const never = await run([], { ports: { ask: () => { sent += 1; return new Promise(() => undefined); } } });
+  expect([never.end.did, never.end.say, sent]).toEqual(['paused', 'The model does not answer.', 1]);
 });
 
 it('pauses with what it has when the credit is used up', async () => {

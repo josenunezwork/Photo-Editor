@@ -32,10 +32,18 @@ export function jsonIn(answer: string): unknown {
 }
 
 /** Which of the pictures a place was read in: the one it names, else the first that shows all of `of`. */
-export type FindView = (on: number | null, of: string) => View | string;
+export type FindView = (on: number | null, of: string, from?: number | null) => View | string;
+/** The number of a picture, as a number or in words; undefined when something else was said, null when nothing was. */
+function numberIn(value: unknown): number | null | undefined {
+  if (value === undefined || value === null || value === '') return null;
+  const said = typeof value === 'number' ? value : typeof value === 'string' ? Number(/^\D*(\d+)\D*$/u.exec(value)?.[1] ?? NaN) : NaN;
+  return Number.isInteger(said) && said > 0 ? said : undefined;
+}
 /** Corners, or an outline, in pixels of the frame. */
 function placed(raw: Record<string, unknown>, of: string, find: FindView, points: readonly (readonly [number, number])[]): [number, number][] | string {
-  const seen = find(typeof raw.on === 'number' ? raw.on : null, of);
+  const on = numberIn(raw.on);
+  if (on === undefined) return `"on" is the number of one of the pictures you see, not ${JSON.stringify(raw.on).slice(0, 40)}.`;
+  const seen = find(on, of);
   return typeof seen === 'string' ? seen : placeIn(seen, points) ?? `That place lies outside of the picture you name, which is ${seen.pixels.width.toString()}x${seen.pixels.height.toString()} as you see it. Give pixels of the picture as you see it, and its number as "on".`;
 }
 function placedBox(raw: Record<string, unknown>, of: string, find: FindView): Box | null | string {
@@ -82,7 +90,7 @@ export function readReply(answer: string, find: FindView): Crossed<Reply> {
   const raw = unwrapped(jsonIn(answer)), back = (say: string): Crossed<never> => refused('model to step', say);
   if (!isRecord(raw)) return back('Answer with one JSON object, as the page says.');
   /** A picture that a step before this one will make lies as the one it is made of. */
-  const from0 = new Map<string, string>(), findNow: FindView = (on, of) => find(on, from0.get(of) ?? of);
+  const from0 = new Map<string, string>(), said = /\d+/u.exec(text(raw.from) || String(typeof raw.from === 'number' ? raw.from : ''))?.[0], from = said === undefined ? null : Number(said), findNow: FindView = (on, of) => find(on, from0.get(of) ?? of, from);
   const lines = Array.isArray(raw.doneWhen) ? raw.doneWhen.flatMap((one: unknown): GoalLine[] => {
     const words = isRecord(one) ? text(one.words) : text(one), kind = isRecord(one) ? KINDS.find((known) => known === text(one.kind)) : undefined;
     return words ? [{ kind: kind ?? 'look', words }] : [];
@@ -99,10 +107,10 @@ export function readReply(answer: string, find: FindView): Crossed<Reply> {
     if (step.do === 'fill' || step.do === 'paint') from0.set(step.as, from0.get(step.of) ?? step.of);
     steps.push(step);
   }
-  const say = text(last.say), from = /\d+/u.exec(text(raw.from) || String(typeof raw.from === 'number' ? raw.from : ''))?.[0];
+  const say = text(last.say);
   if ((kind === 'ask' || kind === 'stop') && !say) return back(`"${kind}" needs "say": what the person reads.`);
   return crossed({
-    doneWhen: lines.length ? lines : null, from: from === undefined ? null : Number(from), note: text(raw.note).slice(0, 300), steps, end: isEnd ? { do: kind, picture: text(last.picture) || null, say } : null,
+    doneWhen: lines.length ? lines : null, from, note: text(raw.note).slice(0, 300), steps, end: isEnd ? { do: kind, picture: text(last.picture) || null, say } : null,
     show: show.flatMap((one) => { const file = isRecord(one) ? text(one.picture) || text(one.file) : '', box = file ? placedBox(one as Record<string, unknown>, file, findNow) : null; return file && typeof box !== 'string' ? [{ file, box }] : []; }).slice(0, 2),
   });
 }
@@ -118,17 +126,28 @@ export function readMaskLook(answer: string): MaskLook | null {
 /** `at`: a place in the picture with that number, in its pixels. */
 export interface Seen { readonly see: string; readonly at: { readonly on: number; readonly box: Box } | null }
 export interface ResultLook { readonly lines: readonly (Seen & { readonly passed: boolean })[]; readonly other: Seen | null }
-const seenAt = (raw: Record<string, unknown>): Seen['at'] => { const box = boxFrom(raw.box); return box && typeof raw.on === 'number' ? { on: raw.on, box } : null; };
+const seenAt = (raw: Record<string, unknown>): Seen['at'] => { const box = boxFrom(raw.box), on = numberIn(raw.on); return box && on ? { on, box } : null; };
+/** A complaint in whatever form it came; null when there is none, undefined when there is something nobody can read. */
+function complaintIn(raw: unknown): Seen | null | undefined {
+  if (raw === null || raw === undefined || raw === false) return null;
+  if (typeof raw === 'string') { const see = complaint(raw); return see ? { see, at: null } : null; }
+  if (Array.isArray(raw)) { const all = raw.map(complaintIn), first = all.find((one) => one); return first ?? (all.includes(undefined) ? undefined : null); }
+  if (!isRecord(raw)) return undefined;
+  const own = ['see', 'issue', 'fault', 'what', 'problem', 'description'].map((name) => raw[name]).find((one) => typeof one === 'string'), see = complaint(own);
+  return see ? { see, at: seenAt(raw) } : own !== undefined || !Object.values(raw).some((one) => typeof one === 'string' && complaint(one)) ? null : undefined;
+}
 /** The faults of a hunt; an empty list when it found none, null when it did not answer that. */
 export function readHunt(answer: string): Seen[] | null {
   const raw = jsonIn(answer);
   if (!isRecord(raw) || !Array.isArray(raw.faults)) return null;
-  return (raw.faults as unknown[]).flatMap((one) => { const see = isRecord(one) ? complaint(one.see) : ''; return isRecord(one) && see && isYes(one.shows) !== false ? [{ see, at: seenAt(one) }] : []; }).slice(0, 3);
+  const all = (raw.faults as unknown[]).filter((one) => !isRecord(one) || isYes(one.shows) !== false).map(complaintIn);
+  return all.includes(undefined) ? null : all.filter((one): one is Seen => Boolean(one)).slice(0, 3);
 }
 /** A line that was not answered, or answered with a doubt, did not pass. */
 export function readResultLook(answer: string, asked: number): ResultLook | null {
   const raw = jsonIn(answer);
   if (!isRecord(raw) || !Array.isArray(raw.lines)) return null;
-  const said = raw.lines as unknown[], other: Seen = isRecord(raw.other) ? { see: complaint(raw.other.see), at: seenAt(raw.other) } : { see: complaint(raw.other), at: null };
-  return { lines: Array.from({ length: asked }, (_, n) => { const one = said[n]; return isRecord(one) ? { passed: isYes(one.is) === true, see: text(one.see).slice(0, 300), at: seenAt(one) } : { passed: false, see: 'not answered', at: null }; }), other: other.see ? other : null };
+  const said = raw.lines as unknown[], other = complaintIn(raw.other);
+  if (other === undefined) return null;
+  return { lines: Array.from({ length: asked }, (_, n) => { const one = said[n]; return isRecord(one) ? { passed: isYes(one.is) === true, see: text(one.see).slice(0, 300), at: seenAt(one) } : { passed: false, see: 'not answered', at: null }; }), other };
 }
