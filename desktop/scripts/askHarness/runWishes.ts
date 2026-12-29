@@ -2,9 +2,12 @@
  * Measures a model on wishes: it is given the wish, a small picture or the short layer list, and the page of commands; its
  * program runs in the Mac app's program box; what went wrong goes back to it at most twice; the wish's own judge decides.
  *
- *   npx vite-node desktop/scripts/askHarness/runWishes.ts -- --wishes <folder of wishes> --writer '<command>' --out <new folder>
+ *   npx vite-node desktop/scripts/askHarness/runWishes.ts -- --wishes <folder of wishes> --writer '<command>' --out <folder>
  *     [--draw 12 --lot <word>]  that many wishes by lot, the same ones for the same word
  *     [--at-once 4] [--writer-seconds 300]
+ *
+ * Every wish is written down as soon as it is judged: the same command again goes on where a run was stopped, and pays for
+ * no wish twice.
  *
  * The writer is any shell command: the task comes on its standard input, the picture's path in $ASK_PICTURE (empty when there
  * is none), and it prints a program, alone or as JSON with its own token count. It starts in a folder with a number for a
@@ -13,7 +16,7 @@
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,9 +33,8 @@ const TREE = resolve(dirname(fileURLToPath(import.meta.url)), '../../..'), KIT =
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: {
   wishes: { type: 'string' }, writer: { type: 'string' }, out: { type: 'string' }, draw: { type: 'string' }, lot: { type: 'string', default: 'lot' }, 'at-once': { type: 'string', default: '1' }, 'writer-seconds': { type: 'string', default: '300' },
 } });
-if (!args.wishes || !args.writer || !args.out) throw new Error("Usage: runWishes.ts -- --wishes <folder> --writer '<command>' --out <new folder>");
+if (!args.wishes || !args.writer || !args.out) throw new Error("Usage: runWishes.ts -- --wishes <folder> --writer '<command>' --out <folder>");
 const wishes = resolve(args.wishes), out = resolve(args.out), writer = args.writer, sha = (...texts: (string | Uint8Array)[]): string => { const hash = createHash('sha256'); for (const text of texts) hash.update(text); return hash.digest('hex').slice(0, 10); };
-if (existsSync(join(out, 'results.json'))) throw new Error(`${out} holds a run already. Give a new folder.`);
 mkdirSync(out, { recursive: true });
 
 const page = readFileSync(join(KIT, 'PAGE.md'), 'utf8');
@@ -40,6 +42,12 @@ const versions = {
   page: sha(page), commands: sha(...readdirSync(KIT).filter((name) => /(?<!\.test)\.ts$/u.test(name)).sort().map((name) => readFileSync(join(KIT, name)))),
   commit: execFileSync('git', ['-C', TREE, 'rev-parse', '--short=10', 'HEAD'], { encoding: 'utf8' }).trim(),
 };
+
+/** The run's own diary: what was measured, then a line for each wish. */
+const diary = join(out, 'rows.jsonl'), measured = JSON.stringify({ writer, wishes, lot: args.lot, page: versions.page, commands: versions.commands });
+if (!existsSync(diary)) writeFileSync(diary, `${measured}\n`);
+const [begunWith, ...judged] = readFileSync(diary, 'utf8').split('\n').filter(Boolean);
+if (begunWith !== measured) throw new Error(`${out} holds a run with another writer, page, kit or lot. Give a new folder.`);
 
 interface Row {
   id: string; number: number; verdict: 'RIGHT' | 'WRONG'; did: string; tries: number; /** Of the tries before the last: what went back to the writer. */ wentBack: string[];
@@ -82,12 +90,16 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
     } catch (error) { row.trouble = error instanceof Error ? error.message : String(error); break; }
   }
   const left = join(out, 'left', id);
+  // Only a run that was stopped between here and its line in the diary leaves one.
+  rmSync(left, { recursive: true, force: true });
   await leaveFolder(given, left, outcome?.answer ? outcome : null);
   row.did = outcome?.answer?.did ?? 'nothing';
   try {
     const { stdout } = await promisify(execFile)('python3', [join(wishes, '../lib/judge.py'), home, left], { env: { ...process.env, WISH_TREE: TREE } });
     row.verdict = stdout.trim().endsWith('RIGHT') ? 'RIGHT' : 'WRONG';
   } catch (error) { row.trouble = `The judge stopped: ${error instanceof Error ? error.message.slice(-300) : ''}`; }
+  // A writer that did not answer is no verdict on the model: the next run asks again.
+  if (!row.trouble) appendFileSync(diary, `${JSON.stringify(row)}\n`);
   console.log(`${row.verdict}  ${id}  ${row.did}, ${row.tries.toString()} ${row.tries === 1 ? 'program' : 'programs'}, ${row.tokensIn.toString()} in, ${row.tokensOut.toString()} out${row.isEstimate ? ' (estimated)' : ''}, box ${row.boxMs.toString()} ms${row.trouble ? `, ${row.trouble}` : ''}`);
   return row;
 }
@@ -96,13 +108,13 @@ try {
   const all = readdirSync(wishes).filter((id) => isFolder(join(wishes, id)) && existsSync(join(wishes, id, 'wish.json')));
   // The order is by lot, so that a number says nothing about the wish.
   const drawn = all.map((id) => ({ id, by: sha(args.lot, id) })).sort((a, b) => (a.by < b.by ? -1 : 1)).slice(0, args.draw ? Number(args.draw) : all.length);
-  const desk = mkdtempSync(join(tmpdir(), 'ask-writer-')), rows: Row[] = [], next = [...drawn.entries()];
-  console.log(`${drawn.length.toString()} wishes, page ${versions.page}, commands ${versions.commands}, writer's folders in ${desk}`);
+  const desk = mkdtempSync(join(tmpdir(), 'ask-writer-')), rows: Row[] = judged.map((line) => JSON.parse(line) as Row).filter(({ id }) => drawn.some((one) => one.id === id)), next = [...drawn.entries()].filter(([, { id }]) => !rows.some((row) => row.id === id));
+  console.log(`${drawn.length.toString()} wishes, ${rows.length.toString()} of them judged before, page ${versions.page}, commands ${versions.commands}, writer's folders in ${desk}`);
   await Promise.all(Array.from({ length: Math.max(1, Number(args['at-once'])) }, async () => { for (let one = next.shift(); one; one = next.shift()) rows.push(await runWish(one[1].id, one[0] + 1, desk)); }));
   rows.sort((a, b) => a.number - b.number);
   const right = rows.filter(({ verdict }) => verdict === 'RIGHT'), sum = (key: 'tokensIn' | 'tokensOut'): number => rows.reduce((total, row) => total + row[key], 0);
   const summary = {
-    writer, ...versions, wishes: rows.length, right: right.length, rightAtFirstTry: right.filter(({ tries }) => tries === 1).length, tokensIn: sum('tokensIn'), tokensOut: sum('tokensOut'),
+    writer, ...versions, wishes: rows.length, right: right.length, withTrouble: rows.filter(({ trouble }) => trouble).length, rightAtFirstTry: right.filter(({ tries }) => tries === 1).length, tokensIn: sum('tokensIn'), tokensOut: sum('tokensOut'),
     tokensForEachRight: right.length ? Math.round((sum('tokensIn') + sum('tokensOut')) / right.length) : null, tokensAreEstimated: rows.some(({ isEstimate }) => isEstimate),
   };
   writeFileSync(join(out, 'results.json'), JSON.stringify({ ...summary, rows }, null, 1));
