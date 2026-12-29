@@ -1318,6 +1318,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/canvas/find-cables-lazy/findCables.worker.ts',
     'src/ui/canvas/find-specks-lazy/findSpecks.worker.ts',
     'src/ui/canvas/hand/handLook.worker.ts',
+    'src/ui/canvas/hand/handLight.worker.ts',
+    'src/ui/canvas/pixelOps/photoNoiseFilter.worker.ts',
     'src/ui/canvas/pixelOps/detailUpscale.worker.ts',
     'src/ui/canvas/pixelOps/multiLayerMerge.worker.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts',
