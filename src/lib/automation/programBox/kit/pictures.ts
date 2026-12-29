@@ -59,7 +59,7 @@ export function fill(width: number, height: number, color: string): Picture {
   return picture;
 }
 
-function inkBox({ data, height, left, top, width }: Picture): Box | null {
+export function inkBox({ data, height, left, top, width }: Picture): Box | null {
   let first = width, last = -1, high = -1, low = -1;
   for (let y = 0, at = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) if (data[at]! > 0) {
     if (high < 0) high = y;

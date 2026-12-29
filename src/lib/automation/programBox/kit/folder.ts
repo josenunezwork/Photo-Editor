@@ -1,6 +1,7 @@
 /** What the kit needs of the place it runs in. The program box hands files over by name and takes results back; nothing here can reach a disk. */
 import { PROGRAM_BOX_LIMITS, type ProgramBoxFacts, type ProgramBoxOpenPicture, type ProgramBoxResultHead } from '@/lib/automation/programBox/programBox';
 
+import type { AskTool } from './photoTools';
 import type { Picture } from './pictures';
 
 export type KitResult = ProgramBoxResultHead & { readonly bytes: Uint8Array };
@@ -18,6 +19,8 @@ export interface KitFolder {
   /** Words as a picture, or null when this font is not on the Mac. */
   letters(text: string, how: Lettering): Picture | null;
   print(line: string): void;
+  /** Asks the app for what works outside of the box (photoTools.ts). Absent where nothing may leave it. */
+  readonly ask?: AskTool;
   readonly results: KitResult[];
 }
 

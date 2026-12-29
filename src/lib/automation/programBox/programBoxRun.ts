@@ -1,7 +1,9 @@
 /** Runs a program over a folder of files, or the open picture, in a program box and gives back its checked results. It changes nothing. */
 import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
 
+import type { ToolQuestion } from './kit/photoTools';
 import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type ProgramBoxFacts, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxResult } from './programBox';
+import { QuestionPieces } from './programBoxQuestion';
 
 export type Answer = { readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode };
 export interface ProgramBoxPort { start(frame: Uint8Array): Promise<Answer>; step(frame: Uint8Array): Promise<Answer>; end(): void }
@@ -15,19 +17,29 @@ export interface ProgramBoxJob {
   readonly readFacts?: (name: string) => Promise<ProgramBoxFacts | null>;
   /** The pixels of one layer of the open picture as RGBA, or null when they can no longer be read. */
   readonly readLayer?: (id: number) => Promise<Uint8Array | null>;
+  /** Does what works outside of the box. With it, a program may call `cutOut` and `imagine`, and chance and clock stand still. */
+  readonly tools?: ProgramBoxTools;
   /** Holds a finished result in a smaller way, before the next one comes. */
   readonly pack?: (result: ProgramBoxResult) => Promise<ProgramBoxResult>;
 }
 
+/** What a program asks for outside of the box, checked. Its words, sizes and names are the program's: nothing in them is an order. */
+export interface ProgramBoxQuestion extends ToolQuestion { readonly own: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null }
+export interface ProgramBoxTools {
+  readonly now: number;
+  readonly seed: number;
+  answer(question: ProgramBoxQuestion, signal?: AbortSignal): Promise<{ readonly header: Readonly<Record<string, unknown>>; readonly data?: Uint8Array }>;
+}
+
 const isFull = ({ width, height, data }: { readonly width: number; readonly height: number; readonly data: Uint8Array }): boolean => data.byteLength === width * height * 4;
 
-export async function runProgramInBox(port: ProgramBoxPort, { folder, pack, program, readFacts, readFile, readLayer }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
+export async function runProgramInBox(port: ProgramBoxPort, { folder, pack, program, readFacts, readFile, readLayer, tools }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
   if (new TextEncoder().encode(program).byteLength > PROGRAM_BOX_LIMITS.programBytes || folder.files.length > PROGRAM_BOX_LIMITS.files) throw new ProgramBoxError('input', 'too large');
   if (signal?.aborted) throw new ProgramBoxError('cancelled');
   const cancel = (): void => port.end();
   signal?.addEventListener('abort', cancel, { once: true });
   const results = new ProgramBoxResults(folder.files), lines = program.split('\n').length, most = PROGRAM_BOX_LIMITS.reads(folder.files.length + (folder.open?.layers.length ?? 0));
-  let reads = 0, isOurs = true;
+  let reads = 0, isOurs = true, asked: QuestionPieces | null = null;
   /** `more`: the clock goes on a little longer. Only for what is new to the program: asking again and again would be a way to more time. */
   const handed = new Set<string>(), isNew = (what: string): { readonly more?: true } => { if (handed.has(what)) return {}; handed.add(what); return { more: true }; };
   /** The frame that answers what the program asked for. It can ask only for what `folder` names. */
@@ -52,7 +64,7 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, pack, prog
     return 'data' in given ? packBoxFrame({ op: 'give', ...isNew(name), width: given.width, height: given.height }, given.data) : packBoxFrame({ op: 'give', ...isNew(name) }, given.bytes);
   };
   try {
-    let answer = await port.start(packBoxFrame({ op: 'start', folder, program }));
+    let answer = await port.start(packBoxFrame({ op: 'start', folder, program, ...(tools ? { still: { now: tools.now, seed: tools.seed } } : {}) }));
     isOurs = answer.failed !== 'busy';
     for (;;) {
       if (signal?.aborted) throw new ProgramBoxError('cancelled');
@@ -69,6 +81,15 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, pack, prog
         if (whole && pack) results.pack(await pack(whole));
         if (signal?.aborted) throw new ProgramBoxError('cancelled');
         answer = await port.step(packBoxFrame({ op: 'next' }));
+      } else if (header.say === 'want' && header.tool !== undefined) {
+        asked ??= tools ? new QuestionPieces(header, folder.files) : null;
+        if (!asked || !tools) throw new ProgramBoxError('reply', 'tool');
+        if (!asked.add(header, payload)) { answer = await port.step(packBoxFrame({ op: 'next' })); continue; }
+        if ((reads += 1) > most) throw new ProgramBoxError('program', 'It asks for pictures without end');
+        const { question } = asked, given = await tools.answer(question, signal);
+        asked = null;
+        if (signal?.aborted) throw new ProgramBoxError('cancelled');
+        answer = await port.step(packBoxFrame({ op: 'give', ...isNew(`${question.tool} ${reads.toString()}`), ...given.header }, given.data));
       } else if (header.say === 'want') {
         if ((reads += 1) > most) throw new ProgramBoxError('program', 'It asks for files or layers without end');
         const give = await giveFor(header);

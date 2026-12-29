@@ -7,6 +7,7 @@ import { packBoxFrame, PROGRAM_BOX_LIMITS, readBoxFrame, type ProgramBoxFacts, t
 
 import { makeCommands } from '../../../src/lib/automation/programBox/kit/commands';
 import type { KitFolder, KitResult, Lettering } from '../../../src/lib/automation/programBox/kit/folder';
+import type { AskTool } from '../../../src/lib/automation/programBox/kit/photoTools';
 import type { Picture } from '../../../src/lib/automation/programBox/kit/pictures';
 
 /** False only in the build of the attacks (codeBoxAttacks/run.mjs), which tests the walls behind this one alone. */
@@ -47,11 +48,19 @@ function reply(header: unknown, payload?: Uint8Array): void {
 
 let asking: Promise<unknown> = Promise.resolve();
 let answers = true;
+/** A question that carries pixels leaves in pieces, like a result. */
+let question: { readonly what: Record<string, unknown>; readonly bytes: Uint8Array; at: number } | null = null;
+function sendQuestion({ at, bytes, what }: NonNullable<typeof question>): void {
+  const piece = bytes.subarray(at, at + PROGRAM_BOX_LIMITS.pieceBytes);
+  question = at + piece.byteLength >= bytes.byteLength ? null : { what, bytes, at: at + piece.byteLength };
+  reply({ say: 'want', ...what, at, length: bytes.byteLength }, piece);
+}
+
 /** One question at a time: a second one before the first answer would get the first one's pixels. */
-const ask = (what: Record<string, unknown>): Promise<Given> => {
+const ask = (what: Record<string, unknown>, own?: Uint8Array): Promise<Given> => {
   const answer = asking.then(() => new Promise<Given>((resolve, refuse) => {
     if (!answers) { refuse(new Error('The program has ended')); return; }
-    whenSent = () => { answered = resolve; reply({ say: 'want', ...what }); };
+    whenSent = () => { answered = resolve; if (own) sendQuestion({ what, bytes: own, at: 0 }); else reply({ say: 'want', ...what }); };
     if (outgoing.reduce((sum, { bytes }) => sum + bytes.byteLength, 0) > PROGRAM_BOX_LIMITS.waitingBytes) sendNext(); else whenSent();
   }));
   asking = answer.catch(() => undefined);
@@ -100,10 +109,26 @@ const CUT_SHORT = `(cut off here: ${PROGRAM_BOX_LIMITS.printedLength.toString()}
 const MOST_DETAIL = 1000;
 const shortened = (text: string): string => (text.length > MOST_DETAIL ? `${text.slice(0, MOST_DETAIL - 20)} … (cut off here)` : text);
 
-function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFolder {
+const askTool: AskTool = async (what, own) => { const { header, payload } = await ask({ ...what }, own ? new Uint8Array(own.buffer, own.byteOffset, own.byteLength) : undefined); return { header, payload: evenly(payload) }; };
+
+/**
+ * Every step of a program with photo tools is remembered under what it was asked, so a program that runs again must ask the same:
+ * chance and clock stand still for one job.
+ */
+function holdStill({ now, seed }: { readonly now: number; readonly seed: number }): void {
+  let state = seed >>> 0;
+  Math.random = () => { state = (state + 0x6d2b79f5) >>> 0; let one = Math.imul(state ^ (state >>> 15), 1 | state); one = (one + Math.imul(one ^ (one >>> 7), 61 | one)) ^ one; return ((one ^ (one >>> 14)) >>> 0) / 4294967296; };
+  const Clock = Date;
+  globalThis.Date = class extends Clock {
+    constructor(...values: unknown[]) { if (values.length) super(...values as [number]); else super(now); }
+    static override now(): number { return now; }
+  } as DateConstructor;
+}
+
+function openFolder({ files, open }: ProgramBoxFolder, printed: string[], hasTools: boolean): KitFolder {
   let left = PROGRAM_BOX_LIMITS.printedLength - CUT_SHORT.length - 1, isCut = false;
   return {
-    names: files, open, results: outgoing, letters,
+    names: files, open, results: outgoing, letters, ...(hasTools ? { ask: askTool } : {}),
     read: async (name) => {
       const { header, payload } = await ask({ file: name });
       if (header.unread === true) return null;
@@ -136,7 +161,9 @@ async function start(header: Record<string, unknown>): Promise<void> {
   const printed: string[] = [];
   try {
     outgoing = [];
-    const { names, said } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed));
+    const still = header.still as { readonly now: number; readonly seed: number } | undefined;
+    if (still) holdStill(still);
+    const { names, said } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed, still !== undefined));
     if (PROGRAM_BOX_INNER_WALL) closeInnerWall();
     else Object.assign(globalThis, { post: (word: string) => (names.answer as (what: unknown) => void)({ say: word }), sendResult: (result: KitResult) => outgoing.push(result) });
     // As globals, the commands give way to a program's own names: as parameters, `const row = …` would not even start.
@@ -165,5 +192,5 @@ self.onmessage = (event: MessageEvent<{ readonly id: number; readonly rgbaBuffer
   const { header, payload } = readBoxFrame(new Uint8Array(event.data.rgbaBuffer));
   if (header.op === 'start') void start(header);
   else if (header.op === 'give' && answered) { const take = answered; answered = null; take({ header, payload: payload as Uint8Array<ArrayBuffer> }); }
-  else if (header.op === 'next') sendNext();
+  else if (header.op === 'next') { if (question) sendQuestion(question); else sendNext(); }
 };

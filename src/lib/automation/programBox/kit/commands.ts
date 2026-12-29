@@ -8,6 +8,8 @@ import { checkNames, findName, giveResult, movesOf, quoted, type KitFolder } fro
 import { blankPicture, checkedPicture, cut, fill, inRange, readColor, resize, turn, type Picture } from './pictures';
 import { row } from './layout';
 import { widen } from './ground';
+import { known, photoTools } from './photoTools';
+import { shadow, stand } from './setting';
 import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
 import * as records from './records';
 import * as own from './ownPlaces';
@@ -57,7 +59,9 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (PHOTOSHOP.test(path)) throw new Error('For a Photoshop file use await openFile(path), then doc.draw() for its picture.');
     const given = await read(path);
     if (given instanceof Uint8Array) throw new Error(`“${path}” is no picture. Read words with await readText(path).`);
-    return given;
+    // Only a file that was handed in goes to a photo tool by its name; a program's own result goes by its pixels.
+    const name = folder.ask && findName(folder.names, path);
+    return name === undefined ? given : known(given, { file: name });
   };
   const newFile = (size: { width: number; height: number }): Doc => {
     const { data, height, width } = blankPicture(size?.width, size?.height), parts = records.makeParts({ version: 1, width, height }, { width, height, imageData: { width, height, data } });
@@ -174,7 +178,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), ...own,
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
     },
   };
 }
