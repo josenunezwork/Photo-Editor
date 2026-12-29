@@ -1273,5 +1273,34 @@ describe('hotFolder.races', () => {
       expect(hotFolderOutputName('aux.txt')).toBeNull();
       expect(hotFolderOutputName('lpt1')).toBeNull();
     });
+
+    it('pauses with denied or grants-damaged and surfaces unreadable subfolders from a report listing', async () => {
+      const folder = new FakeFolder();
+      const baseDeps: HotFolderDeps = {
+        folders: { ...folder.section, entries: async () => fail('denied') },
+        isIngestable, projectDeleted: () => false,
+        addPhoto: async () => ({ kind: 'failed' }),
+        runLook: async () => 'not-turned-on',
+        photoHead: () => null, exportPhoto: async () => null, isOriginal: async () => false,
+        schedule: () => () => undefined, scheduleCheck: () => () => undefined,
+      };
+      const denied = createHotFolder(CONFIG, baseDeps);
+      await denied.start();
+      expect(denied.status()).toMatchObject({ kind: 'paused', reason: 'denied' });
+
+      const damaged = createHotFolder(CONFIG, { ...baseDeps, folders: { ...folder.section, entries: async () => fail('damaged') } });
+      await damaged.start();
+      expect(damaged.status()).toMatchObject({ kind: 'paused', reason: 'grants-damaged' });
+
+      const partial = createHotFolder(CONFIG, {
+        ...baseDeps,
+        folders: {
+          ...folder.section,
+          entries: async () => ok({ entries: [{ path: OUT, kind: 'folder', size: 0, modified: 0 }], unreadableFolders: 2, truncated: false }),
+        },
+      });
+      await partial.start();
+      expect(partial.status()).toMatchObject({ kind: 'watching', unreadableFolders: 2 });
+    });
   });
 });

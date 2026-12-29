@@ -112,7 +112,7 @@ import { dismissProjectShopReady, isAnyProjectShopReadyRunning, isProjectShopRea
 import { rememberProjectShownOrder } from './projectShownOrder';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
-import { pickFolderSource } from '@/lib/platform/folderSource';
+import { folderSourceFailureReason, pickFolderSource } from '@/lib/platform/folderSource';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import {
   editsSinceAdded,
@@ -2795,9 +2795,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
         const listed = await listGrantPhotos(folders, grantId, isIngestableFileName);
         if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
-        skippedDirectoriesAtMaxDepth = listed.skippedDirectoriesAtMaxDepth;
-        skippedImages = listed.skippedImages;
-        limitReached = listed.listingCut;
+        ({ skippedDirectoriesAtMaxDepth, unreadableDirectories, skippedImages, listingCut: limitReached } = listed);
         sources = listed.photos.map((photo) => ({
           file: new File([], photo.name, { lastModified: photo.modified }),
           folder: { grantId, path: photo.path, size: photo.size },
@@ -2861,11 +2859,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return;
       }
       await runIngest(owner, sources, preSkipped);
-    } catch {
+    } catch (error) {
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-        const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: null, stopped: false,
-          reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
-        if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.preparationFailed, 'error'));
+        const reason = folderSourceFailureReason(error, PROJECT_IMPORT_RESULT_COPY.preparationFailed);
+        const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: null, stopped: false, reason, scanLimitReached: owner.scanLimitReached });
+        if (!published) projectImportFeedback(() => actions?.showToast(reason, 'error'));
       }
     } finally {
       releaseIngest(owner);
