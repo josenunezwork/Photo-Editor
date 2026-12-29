@@ -85,8 +85,13 @@ function letters(text: string, { bold, color, font, size }: Lettering): Picture 
   return { width, height, left: 0, top: 0, data };
 }
 
+/** Whoever reads what a program printed, or its mistake, is told when that is not all. */
+const CUT_SHORT = `(cut off here: ${PROGRAM_BOX_LIMITS.printedLength.toString()} letters at most are shown. Print less for each file, or only some of them)`;
+const MOST_DETAIL = 1000;
+const shortened = (text: string): string => (text.length > MOST_DETAIL ? `${text.slice(0, MOST_DETAIL - 20)} … (cut off here)` : text);
+
 function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFolder {
-  let left = PROGRAM_BOX_LIMITS.printedLength;
+  let left = PROGRAM_BOX_LIMITS.printedLength - CUT_SHORT.length - 1, isCut = false;
   return {
     names: files, open, results: outgoing, letters,
     read: async (name) => {
@@ -96,7 +101,10 @@ function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFo
     },
     facts: async (name) => { const { header } = await ask({ facts: name }); return header.unread === true ? null : header.facts as ProgramBoxFacts; },
     readLayer: async id => (await ask({ layer: id })).payload.slice(),
-    print: (line) => { if (left > 0) { printed.push(line.slice(0, left)); left -= line.length + 1; } },
+    print: (line) => {
+      if (isCut) return;
+      if (line.length > left) { isCut = true; printed.push(line.slice(0, Math.max(0, left)), CUT_SHORT); } else { printed.push(line); left -= line.length + 1; }
+    },
   };
 }
 
@@ -133,7 +141,7 @@ async function start(header: Record<string, unknown>): Promise<void> {
     outgoing = [];
     // An answer out of turn is lost: with a question still open, the person would read "too long" instead of the mistake.
     await asking;
-    reply({ say: 'failed', line: lineOf(error), detail: (error instanceof Error ? `${error.name}: ${error.message}` : 'The program stopped').slice(0, 1000), printed: printed.join('\n') });
+    reply({ say: 'failed', line: lineOf(error), detail: shortened(error instanceof Error ? `${error.name}: ${error.message}` : 'The program stopped'), printed: printed.join('\n') });
   }
 }
 

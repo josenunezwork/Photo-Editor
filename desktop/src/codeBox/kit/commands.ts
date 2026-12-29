@@ -2,7 +2,7 @@
 import type { ProgramBoxFacts } from '../../../../src/lib/automation/generalImage/capability/programBox';
 
 import { Doc } from './kit';
-import { findName, giveResult, quoted, type KitFolder } from './folder';
+import { checkNames, findName, giveResult, movesOf, quoted, type KitFolder } from './folder';
 import { areas, blankPicture, change, checkedPicture, cut, fill, inRange, measure, readColor, resize, turn, type Picture } from './pictures';
 import { row } from './layout';
 import * as records from './records';
@@ -25,10 +25,16 @@ const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 
 export interface Answer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
 
+/** `said` is asked once, when the program has ended: it throws when the new names do not fit together. */
 export function makeCommands(folder: KitFolder): { readonly names: Record<string, unknown>; readonly said: () => Answer | null } {
   let said: Answer | null = null;
   const nameOf = (path: unknown): string => {
     const found = typeof path === 'string' ? findName(folder.names, path) : undefined;
+    if (found === undefined && typeof path === 'string') {
+      const move = movesOf(folder).find(({ name }) => findName([name], path)), inside = folder.names.filter((name) => name.toLowerCase().startsWith(`${path.replace(/\/$/u, '').toLowerCase()}/`));
+      if (move) throw new Error(`“${path}” is a new name, and new names count when the program has ended. Until then this file is “${move.from}”.`);
+      if (inside.length) throw new Error(`“${path}” is a folder. Name the files in it one by one: ${quoted(inside)}.`);
+    }
     if (found === undefined) throw new Error(`There is no file ${typeof path === 'string' ? `“${path}”` : 'without a name'}. There are: ${quoted(folder.names)}.`);
     return found;
   };
@@ -37,7 +43,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (own?.kind === 'picture') return { width: own.width, height: own.height, left: 0, top: 0, data: new Uint8ClampedArray(own.bytes) };
     if (own) return new Uint8Array(own.bytes);
     const name = nameOf(path), given = await folder.read(name);
-    if (!given) throw new Error(`“${name}” cannot be read: it is damaged, or of a kind this Mac does not open.`);
+    if (!given) throw new Error(`“${name}” cannot be read: it is damaged, larger than 480 MB (a photo: 120 million pixels), or of a kind this Mac does not open.`);
     return given;
   };
 
@@ -85,7 +91,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   };
 
   const fileFacts = async (path: string): Promise<ProgramBoxFacts> => {
-    if (typeof path === 'string' && findName(folder.results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), path)) throw new Error(`“${path}” is written when the program has ended: how many bytes it takes is not known before. fileFacts is for the given files.`);
+    if (typeof path === 'string' && findName(folder.results.flatMap((one) => (one.kind === 'layer' || one.kind === 'move' ? [] : [one.name])), path)) throw new Error(`“${path}” is written when the program has ended: how many bytes it takes is not known before. fileFacts is for the given files.`);
     const name = nameOf(path), facts = await folder.facts?.(name);
     if (!facts) throw new Error(`“${name}” cannot be read.`);
     return facts;
@@ -105,11 +111,16 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     giveResult(folder, { kind: 'file', name: path, bytes: typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content) }, /\.(?:csv|txt|json|md|png|jpe?g|webp|tiff?|ps[db]|pdf)$/iu, 'saveFile writes .csv, .txt, .json or .md, and pictures or .pdf that lay in a smart object.');
   };
   const rename = (path: string, to: string): void => {
-    const from = nameOf(path), ending = /\.[^./]+$/u.exec(from)?.[0] ?? '';
-    if (from === to) return;
-    if (folder.results.some((one) => one.kind === 'move' && one.from === from)) throw new Error(`“${from}” has a new name from this program already.`);
+    // A name in between, 'a' to 'x' and then 'x' to 'b', is one rename.
+    const between = typeof path === 'string' && !findName(folder.names, path) ? movesOf(folder).find(({ name }) => findName([name], path)) : undefined;
+    const from = between?.from ?? nameOf(path), ending = /\.[^./]+$/u.exec(from)?.[0] ?? '';
+    if (from === to && !between) return;
+    if (!between && movesOf(folder).some((one) => one.from === from)) throw new Error(`“${from}” has a new name from this program already. All renames count together when it has ended: name each file once, its old name and its last one.`);
     if (typeof to !== 'string' || !to.toLowerCase().endsWith(ending.toLowerCase())) throw new Error(`The new name must keep the ending “${ending}”.`);
-    giveResult(folder, { kind: 'move', from, name: to, bytes: new Uint8Array() }, /./u, '');
+    if (between) folder.results.splice(folder.results.indexOf(between), 1);
+    if (from === to) return;
+    try { giveResult(folder, { kind: 'move', from, name: to, bytes: new Uint8Array() }, /./u, ''); }
+    catch (error) { if (between) folder.results.push(between); throw error; }
   };
 
   const words = (text: string, { bold = false, color = '#000000', font = 'Helvetica', size }: { size?: number; color?: string; font?: string; bold?: boolean } = {}): Picture => {
@@ -142,7 +153,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   };
   const print = (...values: unknown[]): void => { folder.print(values.map(shown).join(' ')); };
   return {
-    said: () => said,
+    said: () => { checkNames(folder); return said; },
     names: {
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
