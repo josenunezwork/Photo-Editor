@@ -54,9 +54,9 @@ export const START_SECTION_COPY = Object.freeze({
 
 const MOST_LEFT_OUT_NAMED = 3;
 
-function leftOutNames(names: readonly string[]): string {
+function leftOutNames(names: readonly string[], unnamed: number = 0): string {
   const shown = names.slice(0, MOST_LEFT_OUT_NAMED).map(name => `“${shortenName(name, 28)}”`).join(', ');
-  const more = names.length - MOST_LEFT_OUT_NAMED;
+  const more = Math.max(0, names.length - MOST_LEFT_OUT_NAMED) + unnamed;
   return more > 0 ? `${shown} and ${countText(more)} more` : shown;
 }
 
@@ -68,7 +68,10 @@ export const PHOTOS_IMPORT_COPY = Object.freeze({
   tooLarge: 'Those photos are too large to import together. Choose fewer.',
   timeout: 'Photos took too long to answer. Try again.',
   failed: 'Could not import from Photos. Try again.',
-  someMissing: (count: number, missing: readonly string[]) => `${countText(count)} of ${countNoun(count + missing.length, 'picture')} came in. Left out: ${leftOutNames(missing)}.`,
+  someMissing: (count: number, missing: readonly string[], unnamed: number) => {
+    const came = `${countText(count)} of ${countNoun(count + missing.length + unnamed, 'picture')} came in.`;
+    return missing.length === 0 ? `${came} Import the others again.` : `${came} Left out: ${leftOutNames(missing, unnamed)}.`;
+  },
   noneCame: (missing: readonly string[]) => `Could not import ${leftOutNames(missing)} from Photos.`,
   editorNotReady: 'The editor is still opening. Try again in a moment.',
 });
@@ -80,7 +83,7 @@ export const PHOTOS_IMPORT_COPY = Object.freeze({
  */
 export function photosImportNotice(result: PhotosImportResult, notTaken: string = PHOTOS_IMPORT_COPY.editorNotReady): string | null {
   switch (result.status) {
-    case 'imported': return result.missing.length === 0 ? null : PHOTOS_IMPORT_COPY.someMissing(result.count, result.missing);
+    case 'imported': return result.missing.length + result.unnamed === 0 ? null : PHOTOS_IMPORT_COPY.someMissing(result.count, result.missing, result.unnamed);
     case 'none': return PHOTOS_IMPORT_COPY.noneCame(result.missing);
     case 'cancelled': case 'refused': return null;
     case 'not-taken': return notTaken;

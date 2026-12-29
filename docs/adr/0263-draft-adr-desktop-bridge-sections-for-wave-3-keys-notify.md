@@ -33,7 +33,8 @@ New error code: `timeout` (an `ai.run` or `models.segment` that ran out of time)
 | `ai.list` | `{}` | `{clis, local}` | `clis` ids `codex`, `claude`, `agy` (unique) with a printable version of at most 64 chars; at most 32 local runners `{id, label}` |
 | `ai.run` | `{runId, id, model?, prompt, images?, timeoutMs}` | `{text}` | `runId` 32 hex (minted by the page, so `ai.cancel` can name the run); `id` and `model` start with a letter or digit (never read as a CLI flag); prompt 1-24,576 chars (fits the router's 64 KB structured budget); at most 8 non-empty images, 512 MB in all; `timeoutMs` 1,000-600,000; reply at most 1,048,576 chars |
 | `ai.cancel` | `{runId}` | `null` | |
-| `photos.pick` | `{max}` | `{items: {name, bytes, width?, height?}[]}` | `max` 1-100; items at most 100, 512 MB in all; `denied`, `cancelled`, `unavailable` arrive as error codes |
+| `photos.pick` | `{max}` | `{items: {name, bytes, width?, height?}[], left?, waiting?}` | `max` 1-100; items at most 100, 512 MB in one reply; `left` names what cannot be handed over; `waiting` 1-100 counts what `photos.next` still holds; `denied`, `cancelled`, `unavailable` arrive as error codes |
+| `photos.next` | `{}` | as `photos.pick` | the rest of the last pick, until a reply has no `waiting` |
 | `login.get` | `{}` | `{openAtLogin}` | boolean |
 | `login.set` | `{openAtLogin}` | `{openAtLogin}` | boolean; the reply is the state the system now holds |
 

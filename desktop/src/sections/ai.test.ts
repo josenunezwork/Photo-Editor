@@ -376,6 +376,7 @@ function setup(mode: string, overrides: Partial<PhotosDeps> = {}) {
     tempRoot: () => tempRoot,
     timeoutMs: 5_000,
     maxFileBytes: 1024,
+    maxReplyBytes: 4096,
     ...overrides,
   };
   const section = createSection(context, deps);
@@ -383,7 +384,8 @@ function setup(mode: string, overrides: Partial<PhotosDeps> = {}) {
   const pick = async (max = 10): Promise<{ ok: true; value: DesktopPhotosReply } | { ok: false; code: string }> => {
     try { return { ok: true, value: await handler({ max }) }; } catch (error) { return { ok: false, code: (error as { desktopCode: string }).desktopCode }; }
   };
-  return { section, spawns, pick };
+  const next = section.handlers['photos.next'] as unknown as () => Promise<DesktopPhotosReply>;
+  return { section, spawns, pick, next };
 }
 
 const tempLeft = (): string[] => readdirSync(tempRoot).filter(name => name.startsWith(PHOTOS_TEMP_PREFIX));
@@ -436,6 +438,27 @@ describe('photos section with a stub helper', () => {
     expect(parseResponse('photos.pick', reply).ok).toBe(true);
     expect(await setup('oversize').pick()).toEqual({ ok: true, value: { items: [], left: ['photo-1.jpg'] } });
     expect(tempLeft()).toEqual([]);
+  });
+
+  it('hands over a pick larger than one reply in several, and removes the folder with the last', async () => {
+    const s = setup('max', { maxReplyBytes: 10 });
+    const first = await s.pick(5);
+    expect(first.ok && [first.value.items.length, first.value.waiting]).toEqual([2, 3]);
+    expect(parseResponse('photos.pick', first).ok).toBe(true);
+    const second = await s.next();
+    expect([second.items.map(i => i.name), second.waiting]).toEqual([['photo-3.jpg', 'photo-4.jpg'], 1]);
+    expect(tempLeft()).toHaveLength(1);
+    const third = await s.next();
+    expect([third.items.map(i => i.name), third.waiting]).toEqual([['photo-5.jpg'], undefined]);
+    expect(tempLeft()).toEqual([]);
+  });
+
+  it('a page that is gone leaves no pictures behind', async () => {
+    const s = setup('max', { maxReplyBytes: 10 });
+    await s.pick(5);
+    s.section.pageGone?.();
+    expect(tempLeft()).toEqual([]);
+    await expect(s.next()).rejects.toThrow();
   });
 
   it('skips an oversized file but keeps the rest', async () => {

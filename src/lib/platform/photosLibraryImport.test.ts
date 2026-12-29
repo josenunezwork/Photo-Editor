@@ -23,6 +23,23 @@ describe('importFromPhotos', () => {
     expect(drop).not.toHaveBeenCalled();
   });
 
+  it('takes a large pick in several replies and hands it on as one', async () => {
+    const pick = async () => ({ ok: true, value: { items: [item('photo-1.heic')], left: [], waiting: 2 } });
+    const next = vi.fn()
+      .mockResolvedValueOnce({ ok: true, value: { items: [item('photo-2.heic')], left: [], waiting: 1 } })
+      .mockResolvedValueOnce({ ok: true, value: { items: [item('photo-3.heic')], left: [] } });
+    const drop = vi.fn((_files: readonly File[]) => true);
+    expect(photosImportNotice(await importFromPhotos(person, { host: hostWith({ pick, next }), drop }))).toBeNull();
+    expect(drop.mock.calls.map(([files]) => files.map(file => file.name))).toEqual([['photo-1.heic', 'photo-2.heic', 'photo-3.heic']]);
+  });
+
+  it('keeps what came in and counts the rest when a later reply fails', async () => {
+    const pick = async () => ({ ok: true, value: { items: [item('photo-1.heic')], left: [], waiting: 2 } });
+    const next = async () => ({ ok: false, code: 'failed' });
+    expect(photosImportNotice(await importFromPhotos(person, { host: hostWith({ pick, next }), drop: () => true })))
+      .toBe('1 of 3 pictures came in. Import the others again.');
+  });
+
   it('still imports from an older shell, which tells of nothing left out', async () => {
     const pick = async () => ({ ok: true, value: { items: [item('photo-1.heic')] } });
     const result = await importFromPhotos(person, { host: hostWith({ pick }), drop: () => true });

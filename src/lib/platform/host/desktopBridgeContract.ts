@@ -294,6 +294,8 @@ export interface DesktopPhotosReply {
   readonly items: readonly DesktopPhotoItem[];
   /** The picked pictures that could not be handed over, by the names Photos has for them. An older shell leaves it out. */
   readonly left?: readonly string[];
+  /** Picked pictures still to come: `photos.next` hands them over. Left out when there are none. */
+  readonly waiting?: number;
 }
 
 // --- Primitive checks -------------------------------------------------------------------------
@@ -478,11 +480,12 @@ function copyPhotoItem(item: DesktopPhotoItem): DesktopPhotoItem {
 }
 
 function photosReply(input: unknown): DesktopPhotosReply | undefined {
-  if (!hasExactKeys(input, ['items'], ['left'])) return undefined;
+  if (!hasExactKeys(input, ['items'], ['left', 'waiting'])) return undefined;
   if (!arrayOf(input.items, DESKTOP_MAX_PHOTOS, isPhotoItem) || !withinTransferCap(input.items)) return undefined;
-  const { left } = input;
+  const { left, waiting } = input;
   if (left !== undefined && !arrayOf(left, DESKTOP_MAX_PHOTOS, isSafeFileName)) return undefined;
-  return { items: input.items.map(copyPhotoItem), ...(left === undefined ? {} : { left: [...left] }) };
+  if (waiting !== undefined && !isPositiveCount(waiting, DESKTOP_MAX_PHOTOS)) return undefined;
+  return { items: input.items.map(copyPhotoItem), ...(left === undefined ? {} : { left: [...left] }), ...(waiting === undefined ? {} : { waiting }) };
 }
 
 function isSegmentPoint(value: unknown, width: number, height: number): value is DesktopSegmentPoint {
@@ -1114,6 +1117,8 @@ export const DESKTOP_CHANNELS = Object.freeze({
     // `denied`, `cancelled` and `unavailable` arrive as error replies.
     response: photosReply,
   },
+  // One reply is capped, so a large pick comes in several: asked for until a reply has no `waiting`.
+  'photos.next': { section: 'photos', request: empty, response: photosReply },
   'accounts.list': { section: 'accounts', request: accountListRequest, response: accountList },
   'accounts.refresh': { section: 'accounts', request: accountListRequest, response: accountList },
   // Opens the CLI's own login in Terminal; a person's click only. Errors: `not-found`, `unavailable`.
