@@ -51,7 +51,8 @@ function applyExifOrientation(width: number, height: number, orientation: number
   return { width, height };
 }
 
-function readExifOrientation(bytes: Uint8Array, start: number, end: number): number | null {
+/** Orientation 1 to 8 of the Exif block at `start`, with or without its `Exif` heading, or null. */
+export function readExifOrientation(bytes: Uint8Array, start: number, end: number): number | null {
   const limit = Math.min(end, bytes.byteLength);
   const tiffBase = matchesBytes(bytes, start, EXIF_HEADER) ? start + EXIF_HEADER.length : start;
   if (!hasRange(bytes, tiffBase, 8, limit)) return null;

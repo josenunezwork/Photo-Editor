@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { decodeForeignImageToSrgbPixels } from './foreignImageDecode';
 import { sniffForeignImageFile } from './foreignImageFormat';
 import { decodeBlobToSrgbBitmap } from './open';
+import { turnPixelsUpright } from './turnPixelsUpright';
 import { webpOrientation } from './webpTurn';
 import { uprightImageSource } from './uprightImageSource';
 
@@ -37,10 +38,22 @@ it('reads a WebP that is stored turned upright, whatever the browser does with i
   expect([...data].filter((_, i) => i % 4 === 0)).toEqual([8, 4, 0, 9, 5, 1, 10, 6, 2, 11, 7, 3]);
   expect(asked.at(-1)).not.toContain('EXIF');
 
-  // Looks, Cull and the rest read a photo file through these two.
-  vi.stubGlobal('ImageData', class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
-  const upright = await uprightImageSource(fileOf(6)) as ImageData;
-  expect([upright.width, upright.height, upright.data[0]]).toEqual([3, 4, 8]);
+  // Looks, Cull and the rest read a photo file through these two, which turn it in one drawing: a canvas that maps whole pixels.
+  vi.stubGlobal('OffscreenCanvas', class {
+    constructor(public width: number, public height: number) {}
+    getContext() {
+      const out = new Uint8Array(12), { width: wide } = this;
+      let m = [1, 0, 0, 1, 0, 0];
+      return { setTransform: (...next: number[]) => { m = next; }, getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: out }),
+        drawImage: () => { for (let i = 0; i < 12; i += 1) { const x = i % 4 + 0.5, y = Math.floor(i / 4) + 0.5;
+          out[Math.floor(m[1]! * x + m[3]! * y + m[5]!) * wide + Math.floor(m[0]! * x + m[2]! * y + m[4]!)] = i; } } };
+    }
+  });
+  const stored = Uint8Array.from({ length: 48 }, (_, i) => i % 4 ? 0 : i / 4);
+  for (let orientation = 2; orientation <= 8; orientation += 1) {
+    const wanted = turnPixelsUpright(stored, 4, 3, orientation), got = await uprightImageSource(fileOf(orientation)) as ImageData;
+    expect([orientation, got.width, got.height, ...got.data]).toEqual([orientation, wanted.width, wanted.height, ...wanted.data.filter((_, i) => i % 4 === 0)]);
+  }
   const plain = fileOf(1);
   expect(await uprightImageSource(plain)).toBe(plain);
   const read = vi.fn(async (source: unknown) => source instanceof Blob ? { width: 4, height: 3, close: () => undefined } : source);

@@ -2,9 +2,7 @@
  * Where a WebP says it is stored turned: the one place that reads it. Small, because the workers that make looks carry it
  * (`decodeBlobToSrgbBitmap`); the decoder with the photo's profile is in `turnedWebp.ts`.
  */
-import { readExifOrientation } from './jpegXmpOrientation';
-import { readSrgbExportBitmapPixels } from './readSrgbExportBitmapPixels';
-import { turnPixelsUpright } from './turnPixelsUpright';
+import { readExifOrientation } from './fastHeaderProbe';
 
 /** Larger than any Exif block; a longer one is damage. */
 const MAX_EXIF_BYTES = 16 * 1024 * 1024;
@@ -19,8 +17,7 @@ export async function webpTurn(file: Blob): Promise<{ orientation: number; start
     if (letters(head, 0) === 'EXIF') {
       if (size > MAX_EXIF_BYTES) return null;
       const block = await read(at + 8, at + 8 + size);
-      const tiff = letters(block, 0) === 'Exif' ? 6 : 0;
-      const orientation = readExifOrientation(block, tiff, block.length);
+      const orientation = readExifOrientation(block, 0, block.length);
       return orientation !== null && orientation > 1 ? { orientation, start: at, end: at + 8 + size } : null;
     }
     at += 8 + size + (size % 2);
@@ -36,7 +33,7 @@ export function webpOrientation(bytes: Uint8Array): number {
     if (letters(bytes, at) === 'EXIF') {
       if (size > MAX_EXIF_BYTES) return 1;
       const block = bytes.subarray(at + 8, at + 8 + size);
-      return readExifOrientation(block, letters(block, 0) === 'Exif' ? 6 : 0, block.length) ?? 1;
+      return readExifOrientation(block, 0, block.length) ?? 1;
     }
     at += 8 + size + (size % 2);
   }
@@ -48,6 +45,9 @@ export function webpWithoutTurn(file: Blob, { start }: { readonly start: number 
   return new Blob([file.slice(0, start), 'NONE', file.slice(start + 4)], { type: 'image/webp' });
 }
 
+/** What Exif orientation 2 to 8 does to a stored picture, as the first four numbers of a canvas transform. */
+const TURNS = [[-1, 0, 0, 1], [-1, 0, 0, -1], [1, 0, 0, -1], [0, 1, 1, 0], [0, 1, -1, 0], [0, -1, -1, 0], [0, -1, 1, 0]] as const;
+
 /** `file` itself, or the upright sRGB pixels of a WebP stored turned; the browser converts its profile. */
 export async function uprightWebpSource(file: Blob): Promise<Blob | ImageData> {
   let head: Uint8Array;
@@ -58,7 +58,13 @@ export async function uprightWebpSource(file: Blob): Promise<Blob | ImageData> {
   if (!turn) return file;
   const bitmap = await createImageBitmap(webpWithoutTurn(file, turn), { colorSpaceConversion: 'default', premultiplyAlpha: 'none' });
   try {
-    const { data, width, height } = readSrgbExportBitmapPixels(bitmap), upright = turnPixelsUpright(data, width, height, turn.orientation);
-    return new ImageData(new Uint8ClampedArray(upright.data.buffer as ArrayBuffer), upright.width, upright.height);
+    const { width, height } = bitmap, [right, down] = turn.orientation < 5 ? [width, height] : [height, width];
+    const context = new OffscreenCanvas(right, down).getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
+    if (!context) throw new Error('An sRGB decode surface is unavailable in this browser.');
+    // A decode readback, pixel for pixel: whole quarter turns and mirrors resample nothing.
+    const [a, b, c, d] = TURNS[turn.orientation - 2]!;
+    context.setTransform(a, b, c, d, a + c < 0 ? right : 0, b + d < 0 ? down : 0);
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(0, 0, right, down);
   } finally { bitmap.close(); }
 }
