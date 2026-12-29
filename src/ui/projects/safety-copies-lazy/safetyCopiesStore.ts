@@ -12,6 +12,9 @@ import type { LibraryProject } from '@/lib/library/types';
 import { isLinkedSource } from '@/lib/library/linkedSource';
 import { rememberSafetyCopiesOn } from '@/lib/platform/safetyCopiesStart';
 import { useLibraryStore } from '@/state/libraryStore';
+// The Projects page has these two already. An `import()` would add a table of the whole module to every install.
+import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import type { BroughtBack } from './bringBackProject';
 import type { OwnThingsBack } from './ownThingsHere';
 import { SAFETY_COPIES_COPY as COPY } from './safetyCopiesCopy';
@@ -213,10 +216,9 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
   if (!await canWrite(folderNow.handle)) { set({ problem: 'permission' }); return null; }
   const { pick } = folderNow;
   const [{ copyIsWhole, openSafetyCopyFolder, sha256Hex }, { copyProject }, { readProjectBackupExtras },
-    { loadProjectDocumentSnapshot }, { snapshotToSyncArchive }, { encodeExactPngInWorker }, { hasOwnEdit }] = await Promise.all([
+    { loadProjectDocumentSnapshot }, { snapshotToSyncArchive }, { encodeExactPngInWorker }] = await Promise.all([
     loadFolder(), import('@/lib/library/safetyCopies/copyProject'), import('@/ui/projects/projectBackupDetails'),
-    import('@/lib/library/projectDocuments'), import('@/lib/library/syncArchive'), import('@/lib/export/encoderWorker'),
-    import('@/ui/projects/overview/projectOverview')]);
+    import('@/lib/library/projectDocuments'), import('@/lib/library/syncArchive'), import('@/lib/export/encoderWorker')]);
   const folder = await openSafetyCopyFolder(folderNow.handle, COPY.readMe, signal);
   if (folder.mended) set({ mended: true });
   const [{ known, damaged }, seen, deviceId] = await remembered(Promise.all([loadCopyRecords(), loadSeenFiles(), loadDeviceId()]));
@@ -474,8 +476,8 @@ async function isOnlyStarted(projectId: string): Promise<boolean> {
 
 /** Whether a photo of the project is open in this window or another one. */
 async function isOpen(projectId: string): Promise<boolean> {
-  const [{ isTiledRecoverySession, readRecoveryInventory }, { getProjectDocumentLink }, { useDocumentTabsStore }, { useEditorStore }] = await Promise.all([
-    import('@/lib/platform/lazySessionRecovery'), import('@/ui/projects/projectDocumentLinkState'), import('@/state/documentTabsStore'), import('@/state/editorStore')]);
+  const [{ isTiledRecoverySession, readRecoveryInventory }, { useDocumentTabsStore }, { useEditorStore }] = await Promise.all([
+    import('@/lib/platform/lazySessionRecovery'), import('@/state/documentTabsStore'), import('@/state/editorStore')]);
   const openHere = [...useDocumentTabsStore.getState().tabs.map(tab => tab.session?.document), useEditorStore.getState().document];
   if (openHere.some(document => document && getProjectDocumentLink(document.id)?.projectId === projectId)) return true;
   const [everywhere, waiting] = await Promise.all([readRecoveryInventory({ lockManager: null }), readRecoveryInventory()]);
