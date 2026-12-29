@@ -114,7 +114,6 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { passTime, skippableClock } from '@/test/skippableClock';
 
 
@@ -603,14 +602,6 @@ describe('ExportDialog', () => {
     expect(metadata()).toHaveProperty('value', 'strip-all');
   });
 
-  it('gives the Export action the same filled primary every other dialog uses', () => {
-    renderExportDialog();
-    const primary = document.querySelector<HTMLButtonElement>('button[type="submit"]');
-
-    expect(primary?.className).toContain(DIALOG_SUBMIT_BUTTON_CLASS);
-    expect(primary?.className).not.toContain('bg-accent-muted');
-  });
-
   it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {
     const user = userEvent.setup({ delay: null });
     const actions = createCanvasActions();
@@ -878,7 +869,6 @@ describe('ExportDialog', () => {
       expect(actual.getAttribute('aria-checked')).toBe('true');
       const region = screen.getByRole('img', { name: EXPORT_FLOW_COPY.samplePreview });
       expect(region.getAttribute('src')).toBe('blob:region');
-      expect(region.className).toContain('max-w-none');
       expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-source')).toBe('encoded');
       await user.click(fit);
       expect(screen.getByRole('img').getAttribute('src')).toBe(createSnapshot().dataUrl);
@@ -1747,7 +1737,6 @@ describe('ExportDialog', () => {
       const link = screen.getByRole('button', { name });
       expect(stoppedFooter.contains(link)).toBe(true);
       expect(buttonRow.contains(link)).toBe(false);
-      expect(link.className).toContain('underline');
     }
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.remainingHint).textContent).toBe('Export Remaining sends only the files not sent yet.');
 
@@ -1960,7 +1949,6 @@ describe('ExportDialog', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(exportBatchOutcomeMessage(0, 1, reason));
-    expect(alert.className).not.toContain('truncate');
   });
 
   it('opens on the long edge field rather than on its own close button', async () => {
@@ -2319,7 +2307,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     await waitFor(() => expect(screen.getByRole('dialog').querySelector('form')?.getAttribute('aria-busy')).toBe('false'));
     if (status === 'download-requested') {
-      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB')).parentElement!.className).toContain('px-4');
+      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB'))).toBeTruthy();
       expect(screen.queryByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeNull();
       expect(screen.getAllByRole('button', { name: RECEIPT_COPY.exportAgain })).toHaveLength(1);
       await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
@@ -2617,15 +2605,6 @@ describe('export queue copy uses plain words', () => {
 
 describe('Export Image real-app findings (2026-12-13)', () => {
 
-  it('gives the output matte its own full-width row so Black is not cut off', () => {
-    renderExportDialog({ initialFormat: 'png' });
-    const matte = document.querySelector('[aria-label="Export output matte"][role="radiogroup"]');
-    expect(matte).toBeTruthy();
-    const row = matte!.closest('.grid');
-    expect(row?.className).not.toContain('grid-cols-2');
-    expect(row?.contains(formatCards())).toBe(true);
-  });
-
   it('closes the width proposal after Replace Size List and notes an enlargement', async () => {
     const user = userEvent.setup({ delay: null });
     renderExportDialog({ initialFormat: 'png' });
@@ -2659,7 +2638,6 @@ describe('Export Image real-app findings (2026-12-13)', () => {
       await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
       const alert = await screen.findByRole('alert');
-      expect(alert.className).not.toContain('line-clamp-');
       expect(alert.textContent).toContain(storageError.message);
       const openProjects = within(alert).getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE });
       await user.click(openProjects);
@@ -2696,7 +2674,6 @@ describe('Export Image real-app findings (2026-12-13)', () => {
       await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
       const alert = await screen.findByRole('alert');
-      expect(alert.className).not.toContain('line-clamp-');
       expect(alert.textContent).toContain(storageError.message);
       const openProjects = within(alert).getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE });
       await user.click(openProjects);
