@@ -1405,7 +1405,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     chunk: 'project-method-batch', match: 'exact', path,
   })),
   // Only first-use chunks read it; unpinned it was a precached chunk of its own that nothing precached reached.
-  { chunk: 'menu-rare-upright-image-source', match: 'exact', path: 'src/lib/image/uprightImageSource.ts' },
+  { chunk: 'upright-image-source', match: 'exact', path: 'src/lib/image/uprightImageSource.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
