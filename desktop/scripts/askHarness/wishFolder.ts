@@ -108,7 +108,7 @@ async function glanceAtMany(folder: string, names: readonly string[]): Promise<G
       } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
     } else say(name, beginningOf(readFileSync(join(folder, name), 'utf8')), 'readText');
   }
-  rows.unshift(`Each picture has its number in its upper left corner. ${areOwn ? 'It is the number in the name of its file' : 'It is its place in \`files\`: picture 12 is files[11]. The person does not know these numbers: \`say\` and \`value\` give the names of the files'}. Where a picture leaves you in doubt, decide, and name it in \`say\`: nobody looks through all of them again. Number, name, size:\n${listed.join('\n')}`);
+  rows.unshift(`Each picture has its number in its upper left corner. ${areOwn ? 'It is the number in the name of its file' : 'It is its place in `files`: picture 12 is files[11]. The person does not know these numbers: `say` and `value` give the names of the files'}. Where a picture leaves you in doubt, decide, and name it in \`say\`: nobody looks through all of them again. Number, name, size:\n${listed.join('\n')}`);
   if (unseen.length) rows.push(`On no sheet, so you have not seen them: ${namesOf(unseen)}. Look at them with a program that saves a sheet of them and gives no answer.`);
   // While there is room each is shown: words that differ from file to file are what a wish is about.
   const fits = docs.reduce((sum, { words }) => sum + words.length, 0) <= MOST_WORDS / 2;
