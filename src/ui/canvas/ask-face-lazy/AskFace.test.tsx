@@ -33,6 +33,10 @@ it('pays only by a press on Send, says the price before it, and lets a file in d
   expect(run.agree).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   expect(run.agree).toHaveBeenCalledWith(0.5);
+  // Stopped after a paid reply: what it cost is still said.
+  act(() => { send({ kind: 'spent', usd: 0.04 }); send({ kind: 'done', how: 'stopped' }); });
+  expect(screen.getByRole('status').textContent).toContain('Paid so far: 4 cents.');
+  act(() => { send({ kind: 'started', who: null, files: ['a.csv', 'b.csv'] }); });
   act(() => { for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name }); send({ kind: 'did', lines: ['Both are sorted.'], doubts: [{ name: 'b.csv', why: 'One row is empty.' }] }); send({ kind: 'done', how: 'finished' }); });
   fireEvent.click(screen.getByRole('button', { name: 'Leave Out' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 1 File' })); await Promise.resolve(); });

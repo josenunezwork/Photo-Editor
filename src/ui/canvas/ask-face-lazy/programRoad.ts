@@ -73,19 +73,28 @@ export function programRoad(actions: CanvasActions): AskRoad {
 }
 
 function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, send: (event: AskFaceEvent) => void): AskRoadRun {
-  let stop = new AbortController(), last: Result | null = null, question: { readonly asked: string; readonly program: string } | null = null, answers: NonNullable<ProgramTask['answers']> = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null;
+  let stop = new AbortController(), last: Result | null = null, question: { readonly asked: string; readonly program: string } | null = null, answers: NonNullable<ProgramTask['answers']> = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false;
   const three = wish.files ? firstThree(wish.files) : null;
 
+  /** Somebody changed the photo under a result: it fits no more and cannot be kept, and the person hears that now and not at Keep. */
+  const hinder = (words: string): void => {
+    hindered = draftWords(words);
+    if (stands && isChanged()) { send({ kind: 'started', who: null }); lose(); }
+  };
+  const isChanged = (): boolean => hindered === TROUBLE.changed;
+  const lose = (): void => { last?.draft?.drop(); last = null; stands = false; send({ kind: 'done', how: 'gave up', words: TROUBLE.changed }); };
   /** Shows a finished result: the new one, or the one from before when a try after it was stopped or failed. */
   const show = (one: Result, note: string | null, isAnew: boolean): void => {
     const names = one.over?.map(({ name }) => name) ?? null;
     const says = isAnew ? programLive(send, { who: null, files: names, allFiles: null }) : live;
     last = one; hindered = null;
     one.draft?.show(true);
+    if (isChanged()) { lose(); return; }
     says?.made({ ...one.outcome, results: one.results });
     if (one.isFirstThree && wish.files) { send({ kind: 'plans', plan: { words: note ?? COPY.three, aboutUsd: 0, mostUsd: 0, gets: COPY.rest(wish.files.length - (one.over?.length ?? 0)), files: wish.files.length - (one.over?.length ?? 0) } }); return; }
     send({ kind: 'did', lines: [...(note ? [note] : []), ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts.map(why => ({ why })) });
     send({ kind: 'done', how: 'finished' });
+    stands = true;
   };
   const fail = (words: string, mine: AbortController): void => {
     if (mine !== stop) return;
@@ -95,7 +104,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   /** One turn over the open photo or over files. `write` null: the last program once more, on all of them, and no model is asked. */
   const turn = async (over: readonly File[] | null, isFirstThree: boolean, isWish: boolean): Promise<void> => {
     const mine = new AbortController(), { signal } = mine, looked = new Set<string>(), unread = new Set<string>(), { document } = useEditorStore.getState();
-    stop = mine;
+    stop = mine; stands = false;
     if (!seen || (!over && (!document || document !== seen.document))) { send({ kind: 'started', who: null }); fail(over || !seen ? TROUBLE.unavailable : TROUBLE.changed, mine); return; }
     const { look, port, writer } = seen, { ai } = getPlatformHost(), before = last;
     // In the click itself: the consent is for these words, this writer and this photo.
@@ -115,7 +124,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       const { answer, printed } = written.outcome;
       if (answer?.did === 'ask') { question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: answer.say }); return; }
       if (answer?.did === 'refuse') { fail(plainSay(answer.say), mine); return; }
-      const { results } = written.outcome, layers = results.filter((one): one is LayerResult => one.kind === 'layer'), draft = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, signal, (words) => { hindered = draftWords(words); }) : null;
+      const { results } = written.outcome, layers = results.filter((one): one is LayerResult => one.kind === 'layer'), draft = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, signal, hinder) : null;
       if (signal.aborted) { if (draft && typeof draft !== 'string') draft.drop(); return; }
       if (typeof draft === 'string') { fail(draftWords(draft), mine); return; }
       const lines = [answer ? plainSay(answer.say) : printed, ...notesOf(results), ...recordOf(over ?? [], looked, unread, results, answer?.say)].filter(Boolean);
@@ -154,7 +163,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       try { await saveResults(wanted, name => given.get(name), at => onStep(PROGRAM_BOX_COPY.saving(at, wanted.length))); } catch (error) { return error instanceof Error ? error.message : PROGRAM_BOX_COPY.notSaved; }
       return null;
     },
-    drop() { stop.abort(); stop = new AbortController(); live = null; last?.draft?.drop(); last = null; },
+    drop() { stands = false; stop.abort(); stop = new AbortController(); live = null; last?.draft?.drop(); last = null; },
   };
 }
 
