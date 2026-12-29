@@ -79,7 +79,12 @@ export function hasOwnEdit(ref: LibraryDocumentRef): boolean {
   // An Undo shelves the edit it took back: what counts is the photo as it is now, and this one is its original again.
   if (source.kind === 'handle' || source.kind === 'folder') return false;
   if (source.kind === 'snapshot' && source.tileDocumentId === ref.importedSnapshot?.tileDocumentId) return false;
+  if (source.kind === 'snapshot' && ref.editedBefore) return true;
   if (source.kind === 'snapshot' && (ref.originalHandle || ref.originalFolder) && photoReplacementEpoch(ref) === 0) return true;
+  // A photo opened by itself and then saved has no link and no version, only the revision it was saved at: 1 as opened,
+  // more once changed. An imported file, or an original put back, carries its file's hash and may have any revision.
+  if (source.kind === 'snapshot' && !ref.importedSnapshot && ref.sourceByteHash === undefined
+    && photoReplacementEpoch(ref) === 0 && (ref.revisionAtAdd ?? 1) > 1) return true;
   const versions = ref.versions ?? [];
   const replacement = readPhotoReplacement(ref);
   if (!replacement) return versions.length > 0;

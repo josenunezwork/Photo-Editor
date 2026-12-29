@@ -3,6 +3,7 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { Compositor } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { applyAskSetFullSizeToActiveDocument, ASK_SET_SUBJECT_NOT_SEPARATED } from './askSetFullSizeKeep';
 
@@ -166,6 +167,27 @@ describe('square catalogue publication', () => {
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document?.width).toBe(50);
     expect(uploads[1]!.pixels).toEqual(uploads[0]!.pixels);
+  });
+
+  it('takes saved selections along with a crop, and with a product laid anew in its frame', async () => {
+    const { document, renderer, cutout, data } = setup();
+    const { height, width } = document, saved = () => useEditorStore.getState().savedSelections[document.id]![0]!;
+    // What covers the product, so that where it lies can be read from the picture.
+    const mask = Float32Array.from({ length: width * height }, (_, at) => Number(data[at * 4]! < 128));
+    useEditorStore.getState().applySelection(createSelectionFromNormalizedMask(width, height, mask), 'replace', 'Select');
+    useEditorStore.getState().saveActiveSelection('Product');
+    useEditorStore.getState().selectNone();
+    const { bounds } = saved();
+    const cut = await applyAskSetFullSizeToActiveDocument({ ...renderer, invalidate: () => undefined } as unknown as Compositor, { label: 'Crop', geometrySize: { width, height },
+      operations: [{ kind: 'crop', leftPixels: 10, topPixels: 0, rightPixels: 0, bottomPixels: 0, aspectWidth: width - 10, aspectHeight: height }] });
+    expect(saved()).toMatchObject({ width: cut!.width, height: cut!.height, bounds: { ...bounds, x: bounds.x - 10 } });
+    useEditorStore.getState().undo();
+    const framed = await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Square', operations: [],
+      backgroundFill: { ...white, frameToShorterSide: true, frameSize: { width: 1000, height: 1000 } }, cutout });
+    const { bounds: now } = saved();
+    expect(framed!.width).toBe(1000);
+    expect(Math.abs(now.x * 2 + now.w - 1000)).toBeLessThan(40);
+    expect(Math.max(now.w, now.h)).toBeGreaterThan(780);
   });
 
   it('uses the requested pixel grid through inspection, full-size Keep and exact Undo', async () => {

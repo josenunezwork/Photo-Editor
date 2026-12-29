@@ -123,6 +123,9 @@ Only Brush, Pencil and Eraser work here. If a tool will not paint and the photo 
 **Select ▸ Saved Selections ▸ Save Selection…** keeps up to 8 per photo under a name, and they go into the project file.
 **Load Selection…** brings one back, on its own or added to, taken from or crossed with what is selected now.
 **Manage Saved Selections…** renames and deletes them.
+They go along when you turn, flip, crop, straighten or resize the photo, by hand, with Make Shop-Ready or with Ask. One that
+lies wholly outside after a crop is empty then, and so are all of them after Content-Aware Scale: a message says so, the list
+shows “Empty”, and Undo brings them back.
 
 ## From layers, and into them
 

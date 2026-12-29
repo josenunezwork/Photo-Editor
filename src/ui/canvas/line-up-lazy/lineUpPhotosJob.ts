@@ -1,4 +1,5 @@
 import { IDENTITY_HOMOGRAPHY, maxCornerDisplacement, warpRgbaHomography } from '@/lib/align/photoAlign';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { MATCH_COLOR_LUT_ID, matchColorLutTitle } from '@/lib/effect/effectName';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { linearRgbOfLab, oklabOf } from '@/lib/color/oklab';
@@ -136,7 +137,8 @@ export async function commitLineUp(session: SessionData, plan: LineUpDocumentPla
     );
     return (res as DocumentCommitWitness | undefined) ?? null;
   }
-  const witness = live.commitDocumentChange('Line Up Photos', session.source, plan.commitDocument);
+  const publish = () => live.commitDocumentChange('Line Up Photos', session.source, plan.commitDocument);
+  const witness = plan.move ? publishPointMove(plan.move, publish) : publish();
   if (witness && plan.croppedInCommit) fitToWindow?.();
   return witness;
 }

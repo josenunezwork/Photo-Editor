@@ -4,7 +4,7 @@ import { shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { flipGuides, rotateGuides90 } from '@/lib/shell/guides';
 import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
 import { addAdjustments, rebaseAdjustmentAreas, remapAdjustmentAreas, unitRectMap, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE } from '@/model/AdjustmentArea';
-import { bumpRevision, replaceLayers, type Document } from '@/model/Document';
+import { replaceLayers, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent, findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraphLimits';
@@ -166,10 +166,4 @@ export function isRepresentableAgentRecipeDocumentV1(document: Document): boolea
     }
   }
   return true;
-}
-
-/** Convenience for legacy callers that historically returned a bumped document. */
-export function bumpResizedCanvasDocumentV1(document: Document, width: number, height: number, anchor: CanvasAnchor): Document {
-  const after = buildResizedCanvasDocumentV1(document, width, height, anchor);
-  return after === document ? document : bumpRevision(after);
 }

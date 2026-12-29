@@ -6,12 +6,18 @@
 import { create } from 'zustand';
 
 import type { CopiedProject, UncopiedPhoto } from '@/lib/library/safetyCopies/copyProject';
+import type { OwnThings } from '@/lib/library/safetyCopies/ownThingsFolder';
 import type { SafetyCopy, SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import type { LibraryProject } from '@/lib/library/types';
 import { isLinkedSource } from '@/lib/library/linkedSource';
 import { rememberSafetyCopiesOn } from '@/lib/platform/safetyCopiesStart';
 import { useLibraryStore } from '@/state/libraryStore';
+// The Projects page has these two already. An `import()` would add a table of the whole module to every install.
+import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import type { BroughtBack } from './bringBackProject';
+import type { BroughtUpToDate } from './bringUpToDate';
+import type { FoundProject, FoundProjects, OwnThingsBack } from './ownThingsHere';
 import { SAFETY_COPIES_COPY as COPY } from './safetyCopiesCopy';
 import {
   loadCopiedProjects, loadCopyRecords, loadDeviceId, loadRememberedFolder, loadSeenFiles, saveCopiedAt, saveCopiedProject, saveRememberedFolder, saveSeenFiles,
@@ -32,6 +38,8 @@ const AGAIN_MS = 5 * 60_000;
 const LOOK_MS = 10 * 60_000;
 /** A button says what it does for this long at most, then the line tells how things stand. */
 const LOOKING_MS = 10_000;
+/** Looks, styles and unsaved edits change without the Library knowing; leaving the tab copies them, at most this often. */
+const LEAVE_MS = 60_000;
 /** How long Bring Back waits for a window that does not let go of the folder. */
 const OTHER_WINDOW_MS = 8_000;
 
@@ -53,17 +61,20 @@ interface SafetyCopiesState {
   readonly renewed: readonly string[];
   /** Photos whose present state has no copy, over all projects. */
   readonly uncopied: readonly UncopiedHere[];
+  /** What lies in the folder beside the projects, in words; null until a round of this visit has looked. */
+  readonly own: { readonly lines: readonly string[]; readonly leftOut: readonly string[] } | null;
 }
 
 export type UncopiedHere = UncopiedPhoto & { readonly project: string };
 
-export const useSafetyCopies = create<SafetyCopiesState>(() => ({ folder: undefined, copying: null, looking: false, problem: null, mended: false, folderLost: false, renewed: [], uncopied: [] }));
+export const useSafetyCopies = create<SafetyCopiesState>(() => ({ folder: undefined, copying: null, looking: false, problem: null, mended: false, folderLost: false, renewed: [], uncopied: [], own: null }));
 const set = useSafetyCopies.setState;
 const get = useSafetyCopies.getState;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** When the first change came that no round has taken up yet. */
 let changedAt: number | null = null;
+let roundAt = 0;
 let running: Promise<void> | null = null;
 let runAgain = false;
 let stop = new AbortController();
@@ -111,7 +122,7 @@ function follow(): void {
   // The last chance before a tab is closed; what does not finish starts over next time.
   document.addEventListener('visibilitychange', () => {
     if (!get().folder?.on) return;
-    if (document.visibilityState === 'hidden' ? changedAt !== null : get().problem !== null) copyIn(0);
+    if (document.visibilityState === 'hidden' ? changedAt !== null || Date.now() - roundAt > LEAVE_MS : get().problem !== null) copyIn(0);
   });
   try {
     windows = new BroadcastChannel(LOCK);
@@ -188,6 +199,14 @@ export async function copyNowForPerson(): Promise<void> {
   await copyNow().finally(() => { clearTimeout(timeout); set({ looking: false }); });
 }
 
+async function stampOf(project: LibraryProject, details: unknown, hash: (bytes: Uint8Array) => Promise<string>): Promise<string> {
+  const text = JSON.stringify(details);
+  const last = stamps.get(project.id);
+  const stamp = last?.project === project && last.details === text ? last.stamp : await hash(new TextEncoder().encode(JSON.stringify([project, details])));
+  stamps.set(project.id, { project, details: text, stamp });
+  return stamp;
+}
+
 /** Answers when to look again, or null when only the person can go on. */
 async function copyRound(signal: AbortSignal): Promise<number | null> {
   const folderNow = await readFolder();
@@ -220,16 +239,12 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
         const whole = row !== null && row.copyId !== null && row.uncopied.length === 0
           && await copyIsWhole(folder, { copyId: row.copyId, writeId: row.writeId, photos: row.photos }, seen);
         const { details } = await readProjectBackupExtras(project.id);
-        const detailsText = JSON.stringify(details);
-        const last = stamps.get(project.id);
-        const stamp = last?.project === project && last.details === detailsText ? last.stamp
-          : await sha256Hex(new TextEncoder().encode(JSON.stringify([project, details])));
-        stamps.set(project.id, { project, details: detailsText, stamp });
+        const stamp = await stampOf(project, details, sha256Hex);
         const isQuiet = whole && row.stamp === stamp;
         // Linked originals are looked at in every round: another app can change them without the project knowing.
         if (isQuiet && !project.documents.some(ref => isLinkedSource(ref.source))) continue;
         const next = await copyProject(folder, project, row, stamp, {
-          details, signal, deviceId, seen, remember, opens: photoOpens,
+          details, signal, deviceId, seen, remember, opens: photoOpens, isEdited: hasOwnEdit,
           countedOn: () => new Set([...byProject.values()].flatMap(other => other.projectId === project.id ? [] : Object.values(other.photos).map(photo => photo.file))),
           readSnapshot: async id => {
             const snapshot = await loadProjectDocumentSnapshot(id, Infinity);
@@ -248,11 +263,22 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
         if (failure !== 'failed') break;
       }
     }
+    if (failure === null || failure === 'failed') {
+      try {
+        const [{ copyOwnThings }, { ownThingsLines }] = await Promise.all([import('./ownThingsHere'), import('@/lib/library/safetyCopies/ownThings')]);
+        const own = await copyOwnThings(folder, deviceId, [...byProject.values()]);
+        set({ own: { lines: ownThingsLines(own), leftOut: own.leftOut } });
+      } catch (error) {
+        if (signal.aborted) return null;
+        failure = problemOf(error);
+      }
+    }
   } finally {
     // Only spares reading the files again, so a browser that has no room for it loses nothing.
     await saveSeenFiles(seen, pick).catch(() => undefined);
   }
   if (signal.aborted) return null;
+  roundAt = Date.now();
   set({ problem: failure, uncopied: uncopiedOf([...byProject.values()]) });
   if (failure === null) set({ folder: await remembered(saveCopiedAt(pick, Date.now())) });
   tellWindows();
@@ -321,16 +347,23 @@ export async function turnOffSafetyCopies(): Promise<void> {
 }
 
 /**
- * `here`: this very state is on this device. `here-other`: another state of a project that is here. `deleted`: it was here,
- * and was deleted. `earlier`: another copy in the folder went on from this one.
+ * `here`: this very state is on this device. `newer`: it went on from the state here, and may take its place. `older`: the
+ * state here went on from it. `half`: an earlier try stopped, and goes on in the project it left. `here-other`: another state of a project that is here, and neither holds the other's changes.
+ * `deleted`: it was here, and was deleted. `earlier`: another copy in the folder went on from this one.
  */
 export type FoundCopy =
-  | { readonly id: string; readonly copy: SafetyCopy; readonly photos: number; readonly missing: number; readonly state: 'away' | 'here' | 'here-other' | 'deleted' | 'earlier' }
+  | { readonly id: string; readonly copy: SafetyCopy; readonly photos: number; readonly missing: number; readonly state: 'away' | 'half' | 'here' | 'newer' | 'older' | 'here-other' | 'deleted' | 'earlier';
+    /** What differs from the project here, in words. For `half`, the name of the project it goes on in. */
+    readonly difference?: string;
+    /** For `newer`: the project it brings up to date, as it was when the two were compared. */
+    readonly updates?: UpdatedProject }
   | { readonly id: string; readonly copy: null; readonly state: 'damaged' | 'newer' | 'unread' };
+
+export interface UpdatedProject { readonly projectId: string; readonly name: string; readonly stamp: string; /** The project's own copy. */ readonly here: SafetyCopy; readonly row: CopiedProject }
 
 const contentOf = ({ manifest, photos }: SafetyCopy): string => JSON.stringify([manifest.project.name, Object.values(photos).map(photo => photo.file).sort()]);
 
-function stateOf(copy: SafetyCopy, all: readonly SafetyCopy[], known: readonly CopiedProject[], projects: readonly LibraryProject[]): Exclude<FoundCopy['state'], 'damaged' | 'newer' | 'unread'> {
+function stateOf(copy: SafetyCopy, all: readonly SafetyCopy[], known: readonly CopiedProject[], projects: readonly LibraryProject[], hash: string): 'away' | 'here' | 'here-other' | 'deleted' | 'earlier' {
   const isHere = (id: string) => projects.some(project => project.id === id && isCopied(project));
   const here = known.filter(row => isHere(row.projectId));
   // Brought back and not changed since: its own copy, once there is one, holds the same.
@@ -343,18 +376,65 @@ function stateOf(copy: SafetyCopy, all: readonly SafetyCopy[], known: readonly C
   if (here.some(row => isCopyOf(row) || (row.copyId !== null && row.copyId === copy.cameFrom?.copyId))) return 'here-other';
   const project = projects.find(entry => entry.id === copy.projectId);
   if (project && isCopied(project)) return copy.manifest.project.updatedAt === project.updatedAt ? 'here' : 'here-other';
-  if (all.some(other => other.cameFrom?.writeId === copy.writeId)) return 'earlier';
+  if (all.some(other => other.cameFrom?.writeId === copy.writeId || other.past?.includes(hash))) return 'earlier';
   return project || known.some(isCopyOf) ? 'deleted' : 'away';
 }
 
-export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ folder: SafetyCopyFolder; copies: FoundCopy[] } | null> {
-  const { findSafetyCopyFolder, isWholeCopy, photoIsThere, readSafetyCopy, safetyCopyIds } = await loadFolder();
+/** A project here whose present state is known from its own copy in the folder. */
+interface KnownHere { readonly updated: UpdatedProject; readonly hash: string; readonly past: readonly string[] }
+
+async function presentStamp(project: LibraryProject): Promise<string> {
+  const [{ sha256Hex }, { readProjectBackupExtras }] = await Promise.all([loadFolder(), import('@/ui/projects/projectBackupDetails')]);
+  return stampOf(project, (await readProjectBackupExtras(project.id)).details, sha256Hex);
+}
+
+export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ folder: SafetyCopyFolder; copies: FoundCopy[]; own: OwnThings[]; ownUnread: number; found: FoundProjects; ownUpdates: readonly string[] } | null> {
+  const [{ findSafetyCopyFolder, isWholeCopy, photoIsThere, readSafetyCopy, safetyCopyIds }, { contentHash, differenceText, relationOf }, { pairPhotos, photosToPair }, { bringBackOwnThings, findOwnThings }, { halfOf }] =
+    await Promise.all([loadFolder(), import('@/lib/library/safetyCopies/copyContent'), import('@/lib/library/safetyCopies/pairPhotos'), import('./ownThingsHere'), import('./bringBackProject')]);
+  const inUse = get().folder;
+  // What is here is compared by its own copies, so they are brought up to date first.
+  if (inUse?.on && await inUse.handle.isSameEntry(handle).catch(() => false)) await copyNow();
   const folder = await findSafetyCopyFolder(handle);
   if (!folder) return null;
   const { projects } = useLibraryStore.getState();
   const known = await loadCopiedProjects();
   const read = await Promise.all((await safetyCopyIds(folder)).map(async id => ({ id, copy: await readSafetyCopy(folder, id) })));
   const all = read.flatMap(({ copy }) => isWholeCopy(copy) ? [copy] : []);
+  const hashes = new Map(await Promise.all(all.map(async copy => [copy.id, await contentHash(copy)] as const)));
+  const factsOf = (copy: SafetyCopy) => ({ hash: hashes.get(copy.id)!, past: copy.past ?? [] });
+  const here: KnownHere[] = [];
+  for (const project of projects.filter(isCopied)) {
+    const row = known.find(entry => entry.projectId === project.id);
+    const own = row && all.find(copy => copy.id === row.copyId && copy.writeId === row.writeId);
+    // A state that is not in the folder yet is not known, and nothing may take its place.
+    if (!row || !own || row.uncopied.length > 0 || row.stamp === '' || await presentStamp(project) !== row.stamp) continue;
+    here.push({ updated: { projectId: project.id, name: project.name, stamp: row.stamp, here: own, row }, ...factsOf(own) });
+  }
+  const found = new Map<string, FoundProject>();
+  /** Which photo here each photo of the copy is, for what lies beside the projects and names them by the ids of the other computer. */
+  const noteFound = (copy: SafetyCopy, projectId: string, ours: ReturnType<typeof photosToPair>) => {
+    if (found.has(copy.projectId)) return;
+    const pairs = pairPhotos(photosToPair(copy.manifest.documents, copy.photos), ours);
+    found.set(copy.projectId, { projectId, photos: new Map([...pairs].map(([id, photo]) => [id, { id: photo.id, file: photo.file }])) });
+  };
+  const placeOf = (copy: SafetyCopy): Pick<Extract<FoundCopy, { copy: SafetyCopy }>, 'state' | 'difference' | 'updates'> => {
+    const facts = factsOf(copy);
+    const relations = here.map(entry => ({ entry, relation: relationOf(facts, entry) }));
+    const closest = (['same', 'newer', 'older', 'both'] as const).map(kind => relations.find(({ relation }) => relation === kind)).find(Boolean);
+    if (!closest) {
+      const row = known.find(({ cameFrom }) => cameFrom?.copyId === copy.id);
+      const project = projects.find(entry => entry.id === row?.projectId && isCopied(entry));
+      if (row && project) noteFound(copy, project.id, photosToPair(project.documents, row.photos));
+      return { state: stateOf(copy, all, known, projects, facts.hash) };
+    }
+    const { entry, relation } = closest;
+    const { updated } = entry;
+    noteFound(copy, updated.projectId, photosToPair(updated.here.manifest.documents, updated.here.photos));
+    if (relation === 'same') return { state: 'here' };
+    const isSuperseded = all.some(other => other.id !== copy.id && factsOf(other).past.includes(facts.hash));
+    if (relation === 'older' || isSuperseded) return { state: relation === 'older' ? 'older' : 'earlier' };
+    return { difference: differenceText(copy, updated.here), ...(relation === 'newer' ? { state: 'newer', updates: updated } : { state: 'here-other' }) };
+  };
   const copies: FoundCopy[] = [];
   for (const { id, copy } of read) {
     if (copy === null) continue;
@@ -362,10 +442,14 @@ export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ f
     const stored = Object.values(copy.photos);
     let missing = copy.manifest.excluded.length;
     for (const photo of stored) if (!await photoIsThere(folder, photo)) missing += 1;
-    copies.push({ id, copy, photos: stored.length + copy.manifest.excluded.length, missing, state: stateOf(copy, all, known, projects) });
+    const place = placeOf(copy);
+    const half = place.state === 'here' ? null : await halfOf(copy).catch(() => null);
+    copies.push({ id, copy, photos: stored.length + copy.manifest.excluded.length, missing, ...half ? { state: 'half', difference: projects.find(project => project.id === half.projectId)?.name ?? '' } : place });
   }
   copies.sort((a, b) => (b.copy?.manifest.project.updatedAt ?? 0) - (a.copy?.manifest.project.updatedAt ?? 0));
-  return { folder, copies };
+  const { things, unread } = await findOwnThings(folder, await loadDeviceId());
+  const trial = await bringBackOwnThings(folder, things, await loadDeviceId(), found, true).catch(() => null);
+  return { folder, copies, own: things, ownUnread: unread, found, ownUpdates: trial?.updated ?? [] };
 }
 
 export interface BringBackProgress { readonly name: string; readonly project: number; readonly projects: number; readonly done: number; readonly total: number }
@@ -393,15 +477,53 @@ async function withFolder<T>(signal: AbortSignal, work: () => Promise<T>): Promi
   }
 }
 
+/**
+ * The project if it is still as it was compared, with none of its photos open. Unsaved edits that wait to be restored
+ * do not count: they stay, and open on their own.
+ */
+async function projectAsCompared({ projectId, stamp }: UpdatedProject): Promise<LibraryProject | null> {
+  const project = useLibraryStore.getState().projects.find(entry => entry.id === projectId && isCopied(entry));
+  return project && await presentStamp(project) === stamp && !await isOpen(projectId) ? project : null;
+}
+
+/** Whether a photo of the project is open in this window or another one. */
+async function isOpen(projectId: string): Promise<boolean> {
+  const [{ readRecoveryInventory }, { useDocumentTabsStore }, { useEditorStore }] = await Promise.all([
+    import('@/lib/platform/lazySessionRecovery'), import('@/state/documentTabsStore'), import('@/state/editorStore')]);
+  const openHere = [...useDocumentTabsStore.getState().tabs.map(tab => tab.session?.document), useEditorStore.getState().document];
+  if (openHere.some(document => document && getProjectDocumentLink(document.id)?.projectId === projectId)) return true;
+  const [everywhere, waiting] = await Promise.all([readRecoveryInventory({ lockManager: null }), readRecoveryInventory()]);
+  if (everywhere.status !== 'read' || waiting.status !== 'read') return true;
+  // What is not waiting is open in another window.
+  const free = new Set(waiting.sessions.map(session => session.tabId));
+  return everywhere.sessions.some(session => session.projectLink?.projectId === projectId && !free.has(session.tabId));
+}
+
+export interface BroughtCopy {
+  readonly name: string;
+  /** Null when it could not be added at all. */
+  readonly back: Pick<BroughtBack, 'result' | 'known' | 'found'> | null;
+  /** The project here that took over the later state, with the photos that only it has. */
+  readonly updated: { readonly name: string; readonly onlyHere: readonly string[] } | null;
+  /** The name of the project that an earlier try had left half, and that is complete now. */
+  readonly wentOn: string | null;
+  /** Not every photo could be read, so the project here was not brought up to date. */
+  readonly unchanged: boolean;
+  /** It was to bring the project here up to date, and stands beside it. */
+  readonly beside: boolean;
+}
+
 /** Brings the chosen copies back one after the other. Stops between projects, at a full browser and when the folder does not answer. */
 export async function bringBackCopies(
-  handle: FileSystemDirectoryHandle, folder: SafetyCopyFolder, chosen: readonly SafetyCopy[], signal: AbortSignal,
-  onProgress: (progress: BringBackProgress) => void,
-): Promise<{ readonly name: string; readonly back: BroughtBack | null }[]> {
-  const { bringBackProject } = await import('./bringBackProject');
+  handle: FileSystemDirectoryHandle, folder: SafetyCopyFolder, chosen: readonly { readonly copy: SafetyCopy; readonly updates?: UpdatedProject | undefined }[],
+  own: readonly OwnThings[], foundBefore: FoundProjects, signal: AbortSignal, onProgress: (progress: BringBackProgress) => void,
+): Promise<{ readonly projects: BroughtCopy[]; readonly own: OwnThingsBack | null }> {
+  const [{ bringBackProject }, { bringUpToDate }] = await Promise.all([import('./bringBackProject'), import('./bringUpToDate')]);
   windows?.postMessage(LET_GO);
   await endRound();
-  const done: { name: string; back: BroughtBack | null }[] = [];
+  const done: BroughtCopy[] = [];
+  const found = new Map(foundBefore);
+  let ownBack: OwnThingsBack | null = null;
   await withFolder(signal, async () => {
     const inUse = await folderInUse();
     const same = inUse ? await inUse.handle.isSameEntry(handle).catch(() => false) : false;
@@ -409,18 +531,23 @@ export async function bringBackCopies(
     const belongs = same || !inUse?.on;
     const pick = same && inUse ? inUse.pick : crypto.randomUUID();
     if (!same && belongs) await rememberFolder({ handle, on: false, copiedAt: null, pick }, true);
-    for (const [index, copy] of chosen.entries()) {
+    for (const [index, { copy, updates }] of chosen.entries()) {
       if (signal.aborted) break;
       const { name } = copy.manifest.project;
+      const onPhoto = (photo: number, total: number) => onProgress({ name, project: index, projects: chosen.length, done: photo, total });
       try {
-        const back = await bringBackProject(folder, copy, (photo, total) =>
-          onProgress({ name, project: index, projects: chosen.length, done: photo, total }), signal);
+        const project = updates ? await projectAsCompared(updates) : null;
+        const updated: BroughtUpToDate | null = updates && project ? await bringUpToDate(folder, copy, updates.here, updates.row, project, onPhoto, signal) : null;
+        const back = updated ?? await bringBackProject(folder, copy, onPhoto, signal);
         if (back.known && belongs) await saveCopiedProject(back.known, pick);
-        done.push({ name, back });
+        if (!updated || updated.known) found.set(copy.projectId, back.found);
+        done.push({ name, back, updated: updated?.known && project ? { name: project.name, onlyHere: updated.onlyHere } : null,
+          wentOn: 'wentOn' in back && back.wentOn ? useLibraryStore.getState().projects.find(({ id }) => id === back.result.projectId)?.name ?? name : null, unchanged: updated?.known === null, beside: updates !== undefined && !updated });
         if (back.result.storageFull !== undefined) break;
-      } catch { done.push({ name, back: null }); }
+      } catch { done.push({ name, back: null, updated: null, wentOn: null, unchanged: false, beside: false }); }
     }
+    if (own.length > 0 && !signal.aborted) ownBack = await (await import('./ownThingsHere')).bringBackOwnThings(folder, own, await loadDeviceId(), found);
   });
   if (get().folder?.on) copyAfterChange();
-  return done;
+  return { projects: done, own: ownBack };
 }

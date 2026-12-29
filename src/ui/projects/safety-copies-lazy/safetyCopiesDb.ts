@@ -10,6 +10,7 @@ const PROJECTS = 'projects';
 /** Beside the folder in its store: this browser's own id, and the files that were read there. */
 const DEVICE = 'device';
 const SEEN = 'seen';
+const STARTED = 'started';
 const FAILED = 'What is known of the safety copies could not be read.';
 
 export interface RememberedFolder {
@@ -30,6 +31,7 @@ const isCopiedProject = (value: unknown): value is CopiedProject => isRecord(val
   && (value.copyId === null || areTexts(value.copyId))
   && (value.nextWriteId === undefined || areTexts(value.nextWriteId))
   && (value.cameFrom === undefined || (isRecord(value.cameFrom) && areTexts(value.cameFrom.copyId, value.cameFrom.writeId)))
+  && (value.past === undefined || (Array.isArray(value.past) && areTexts(...value.past as unknown[])))
   && isRecord(value.photos) && Object.values(value.photos).every(photo => isRecord(photo) && areTexts(photo.file, photo.key, photo.entry) && typeof photo.bytes === 'number')
   && Array.isArray(value.uncopied) && value.uncopied.every(photo => isRecord(photo) && areTexts(photo.id, photo.title, photo.why, photo.copy))
   && (value.replaced === undefined || (Array.isArray(value.replaced) && areTexts(...value.replaced as unknown[])));
@@ -116,3 +118,30 @@ export const loadDeviceId = (): Promise<string> => database.transact(FOLDER, 're
   await idbRequestResult(tx.objectStore(FOLDER).put(id, DEVICE), FAILED);
   return id;
 });
+
+/** The photo each entry of the copy becomes here, and the file it had: `[id here, file]` by the id in the copy. */
+export type StartedPhotos = Readonly<Record<string, readonly [string, string]>>;
+export interface StartedProject { readonly copyId: string; readonly photos: StartedPhotos }
+
+/**
+ * Projects whose bringing back began and did not end, because the app was closed or the computer stopped: from which copy
+ * each came, and which photo is which. With it the same copy goes on in the same project. Kept here and not in
+ * `localStorage`, which loses its last seconds when the browser is killed.
+ */
+const startedIn = async (tx: IDBTransaction): Promise<Record<string, StartedProject>> => {
+  const stored = await idbRequestResult<unknown>(tx.objectStore(FOLDER).get(STARTED), FAILED);
+  return isRecord(stored) ? Object.fromEntries(Object.entries(stored).filter((row): row is [string, StartedProject] =>
+    isRecord(row[1]) && areTexts(row[1].copyId) && isRecord(row[1].photos)
+    && Object.values(row[1].photos).every(photo => Array.isArray(photo) && photo.length === 2 && areTexts(...photo as unknown[])))) : {};
+};
+
+export const rememberStarted = (projectId: string, started: StartedProject): Promise<void> => database.transact(FOLDER, 'readwrite', async tx => {
+  await idbRequestResult(tx.objectStore(FOLDER).put({ ...await startedIn(tx), [projectId]: started }, STARTED), FAILED);
+});
+
+export const forgetStarted = (projectId: string): Promise<void> => database.transact(FOLDER, 'readwrite', async tx => {
+  const { [projectId]: _done, ...left } = await startedIn(tx);
+  await idbRequestResult(tx.objectStore(FOLDER).put(left, STARTED), FAILED);
+});
+
+export const loadStarted = (): Promise<Record<string, StartedProject>> => database.transact(FOLDER, 'readonly', startedIn);

@@ -8,6 +8,7 @@ import {
   noteRecoverySavepoint,
   recoveryCheckpointWitnessFromOffer,
   recoverySavepointCovers,
+  saveRecoverySession,
   saveTiledRecoverySession,
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/sessionRecovery';
@@ -17,7 +18,7 @@ import { EMPTY_SAVED_SELECTIONS, type SavedSelection } from '@/model/SavedSelect
 import { useEditorStore } from '@/state/editorStore';
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
-import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
+import { cleanUpRestoredCopy, cleanupEntryFor, createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
 
 function witness(tabId: string, checkpointId: string): RecoveryCheckpointWitness {
   return {
@@ -411,6 +412,37 @@ describe('createRecoveryDeferredCleanup', () => {
       expect(kept?.name).toBe('Newer copy');
     } finally {
       vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('removes edits brought from another computer once their new tab is saved, and leaves any other whole file', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const meta = { name: 'Mug', width: 4, height: 4, layerCount: 1, savedAt: 1 };
+      await saveRecoverySession(new Uint8Array([1]), meta, 'moved-other.tab');
+      await saveRecoverySession(new Uint8Array([1]), meta, 'old-tab');
+      const old = await loadRecoverySession('old-tab');
+      expect(cleanupEntryFor(old!)).toBeNull();
+
+      const brought = await loadRecoverySession('moved-other.tab');
+      const coordinator = createRecoveryDeferredCleanup();
+      coordinator.enqueue('restored-tab', cleanupEntryFor(brought!)!);
+      const outcomes: Promise<unknown>[] = [];
+      const run = (entry: DeferredRecoveryCleanupEntry) => {
+        outcomes.push(clearRecoveryCheckpointAfterCompletedAction(entry.tabId, cleanUpRestoredCopy, () => {}, entry.witness));
+      };
+      const tab = { id: 'restored-tab', kind: 'document', dirty: true };
+      coordinator.reconcileTabs([tab], () => false, run);
+      expect(outcomes).toHaveLength(0);
+      await expect(loadRecoverySession('moved-other.tab')).resolves.not.toBeNull();
+
+      coordinator.reconcileTabs([{ ...tab, dirty: false }], () => true, run);
+      await expect(Promise.all(outcomes)).resolves.toEqual(['cleared']);
+      await expect(loadRecoverySession('moved-other.tab')).resolves.toBeNull();
+      await expect(loadRecoverySession('old-tab')).resolves.not.toBeNull();
+    } finally {
       vi.unstubAllGlobals();
     }
   });

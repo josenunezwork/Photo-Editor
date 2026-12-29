@@ -9,6 +9,7 @@ import {
 import { createDocument } from '@/model/Document';
 import { createFullSelection } from '@/model/Selection';
 import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 
@@ -173,6 +174,23 @@ describe('exact Agent whole-document geometry command', () => {
     useEditorStore.getState().clearHistory();
     expect(fake.captures[0]!.entries[0]!.source!.data.every((value) => value === 0)).toBe(true);
     expect(fake.restoreInputs[0]!.entries[0]!.source!.data.every((value) => value === 0)).toBe(true);
+  });
+
+  it('takes the saved selections along, and back on Undo', async () => {
+    const store = useEditorStore.getState;
+    store().setDocument(fixture());
+    const { height, id, width } = store().document!;
+    store().applySelection(createSelectionFromNormalizedMask(width, height, Float32Array.from({ length: width * height }, (_, at) => Number(at === 0))), 'replace', 'Select');
+    store().saveActiveSelection('Corner');
+    store().selectNone();
+    const document = store().document!, corner = () => store().savedSelections[id]![0]!.bounds.x;
+    const outcome = await executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+      expectedDocument: document, expectedRevision: document.revision, adapter: harness().adapter, gate: gate(),
+    });
+    expect(outcome.code).toBe('committed');
+    expect(corner()).toBe(width - 1);
+    store().undo();
+    expect(corner()).toBe(0);
   });
 
   it('undoes and redoes every step when one geometry edit follows another', async () => {

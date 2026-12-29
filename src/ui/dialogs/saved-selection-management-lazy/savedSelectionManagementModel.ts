@@ -8,7 +8,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
-import { savedSelectionSizeLine } from '@/ui/dialogs/savedSelectionDialogCopy';
+import { storedSelectionSizeLine } from '@/ui/dialogs/savedSelectionDialogCopy';
 import type { SavedSelectionHold } from '@/ui/dialogs/savedSelectionReturn';
 
 export type ManagementState = ReturnType<typeof useEditorStore.getState>;
@@ -89,7 +89,7 @@ export function exactManagementClaim(claim: ManagementClaim, state: ManagementSt
 }
 export function managementRows(request: SavedSelectionDialogRequest): ManagementRow[] {
   return (request.entries.deref() ?? EMPTY_SAVED_SELECTIONS).slice(0, MAX_SAVED_SELECTIONS_PER_DOCUMENT).map((entry) => ({
-    id: entry.id, name: entry.name, summary: savedSelectionSizeLine(entry.bounds, entry.feather),
+    id: entry.id, name: entry.name, summary: storedSelectionSizeLine(entry),
   }));
 }
 export function managementNameProblem(name: string, rows: readonly ManagementRow[], selectedId: string): 'empty-name' | 'name-collision' | null {

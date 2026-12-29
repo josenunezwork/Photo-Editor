@@ -9,6 +9,7 @@ import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { frameKeepMove, publishKeepMove, type KeepMove } from './generalImageKeepMove';
 import { GENERAL_IMAGE_UPSCALE_COPY, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { rememberGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
@@ -538,6 +539,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     bytes: number;
     options?: Parameters<ReturnType<typeof useEditorStore.getState>['commitCompletedDocumentResourceCommand']>[7];
     scope: VerifiedKeepScope;
+    move?: KeepMove;
   }>) => {
     const canonical = input.scope.kind === 'canonical-region' ? input.scope
       : input.scope.kind === 'keep-local-frame' ? input.scope.canonical : undefined;
@@ -577,7 +579,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     } else if (input.scope.kind === 'whole-photo' && !isGeneralImageWholePhotoFlag(input.scope.wholePhotoScope)) {
       throw new Error('Keep refused: whole-photo scope is not authorized.');
     }
-    return useEditorStore.getState().commitCompletedDocumentResourceCommand(
+    const publish = () => useEditorStore.getState().commitCompletedDocumentResourceCommand(
       input.label,
       input.target,
       input.draft,
@@ -587,6 +589,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       input.bytes,
       input.options,
     );
+    return publishKeepMove(input.move ?? null, input.draft, publish);
   };
   const stagedCompositions = new Map<string, StagedComposition>();
   const pendingReleases = new Map<string, Set<string>>();
@@ -2335,6 +2338,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             bytes: candidate.byteLength + retainedMaskBytes + retainedPatchBytes,
             options: mutation,
             scope: keepScope,
+            move: frameKeep && !frameKeep.resizeSource ? frameKeepMove(target, frameSize, frameKeep.transform) : geometry,
           });
           const published = useEditorStore.getState();
           const command = commandPublishedForWitness(witness);

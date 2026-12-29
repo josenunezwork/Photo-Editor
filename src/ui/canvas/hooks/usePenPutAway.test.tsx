@@ -24,6 +24,7 @@ describe('a crop moves the source of Clone with the picture', () => {
       useEditorStore.getState().setCloneSource({ documentId: before.id, point: { x: 120, y: 70 } });
       publishPointMove({
         expectedDocument: before, outputSize: { w: 200, h: 100 }, mapPoint: ({ x, y }) => ({ x: x - 50, y: y - 20 }), operation: { kind: 'rotate-180' }, resourceEntries: [],
+        selectionOperation: { kind: 'rotate-180' }, moveSavedSelections: records => [...records],
       }, () => { useEditorStore.setState({ document: after, history: { ...history, undoStack: [crop], redoStack: [] } }); });
     });
     expect(sourceNow()).toEqual({ x: 70, y: 50 });
