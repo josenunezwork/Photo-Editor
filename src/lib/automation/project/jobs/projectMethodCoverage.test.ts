@@ -1072,14 +1072,14 @@ it('surfaces newer ready drafts and holds over kept photos across page states, h
   expect(afterWaiting.waiting?.destination.kind === 'review' ? afterWaiting.waiting.destination.jobId : null).not.toBe('run-v2');
 });
 
-it('leaves a photo to the later look once the result of an earlier one was kept and undone', async () => {
+it('leaves a photo to the later look once the Keep of an earlier one is undone, before or after that look was made', async () => {
   let clock = 1_000;
   const { project, database, coordinator, version, publication, sources } = await methodJobTestSetup(() => clock);
   await coordinator.runNext();
-  expect(await keepProjectMethodResults('method-job', [0, 1], { database, ...publication })).toEqual(['kept', 'kept']);
+  expect(await keepProjectMethodResults('method-job', [0, 1, 2], { database, ...publication })).toEqual(['kept', 'kept', 'kept']);
   for (const ordinal of [0, 1]) expect(await undoProjectMethodResult('method-job', ordinal, { database, ...publication })).toBe('undone');
 
-  const [again, held] = project.documents;
+  const [again, held, over] = project.documents;
   publication.readSource.mockImplementation(async (_project, id) => {
     if (id === held!.id) throw new Error('Unavailable');
     return sources.find(source => source.identity === id)!;
@@ -1087,11 +1087,14 @@ it('leaves a photo to the later look once the result of an earlier one was kept 
   const v2 = { ...version, methodId: 'light-gray' };
   clock += 1_000;
   await database.submit(await createProjectMethodSubmission({ id: 'run-v2', dedupeKey: 'run-v2', project, version: v2, proof: (await sampleTestProof(v2)).proof,
-    targets: await Promise.all([again!, held!].map(async (photo, index) =>
+    targets: await Promise.all([again!, held!, over!].map(async (photo, index) =>
       ({ documentRefId: photo.id, source: (await methodSampleWitness(photo.id, sources[index]!))! }))) }));
   await coordinator.runNext();
+  // The later look was made from the kept picture, so neither look has a result for the photo as it is now.
+  expect(await undoProjectMethodResult('method-job', 2, { database, ...publication })).toBe('undone');
   const { states, openRuns } = await readProjectPhotoLooks(project, database);
   expect(states.get(again!.id)).toBe('ready');
   expect(states.get(held!.id)).toBe('needs-check');
-  expect([again, held].map(photo => openRuns.get(photo!.id)?.map(run => run.jobId))).toEqual([['run-v2'], ['run-v2']]);
+  expect(states.has(over!.id)).toBe(false);
+  expect([again, held].map(photo => openRuns.get(photo!.id)?.map(run => run.jobId).sort())).toEqual([['method-job', 'run-v2'], ['method-job', 'run-v2']]);
 });

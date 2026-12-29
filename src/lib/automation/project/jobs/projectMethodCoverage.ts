@@ -357,7 +357,7 @@ export interface ProjectPhotoLooks {
  * Summarizes each project photo's look state across saved job ledgers. An open run result (`ready` or `needs-check`)
  * matching the photo's head as it is now is always later than an earlier Keep (a Keep changes the head), so it takes
  * precedence over `kept`. That holds for a result whose Keep was undone as well (docs/adr/draft-undonekeep.md), until a
- * later run has an open result for the photo: the person took the first one back and tried again.
+ * later run has worked on the photo: the page's Keep is that run's, and could not take this result.
  */
 export async function readProjectPhotoLooks(
   project: LibraryProject,
@@ -367,23 +367,24 @@ export async function readProjectPhotoLooks(
   const keptPhotos = new Set<string>();
   const runCreatedAt = new Map<string, number>();
   const open: { readonly id: string; readonly rank: number; readonly isUndone: boolean; readonly run: ProjectPhotoOpenRun }[] = [];
-  const newestOpenAt = new Map<string, number>();
+  const newestRunAt = new Map<string, number>();
   await visitProjectItemRanks(project, database, signal, (job, item, _target, rank) => {
     const { id: jobId, createdAt } = job;
     const { documentRefId: id } = item;
     runCreatedAt.set(jobId, createdAt);
+    if (item.startedAt !== null) newestRunAt.set(id, Math.max(newestRunAt.get(id) ?? -Infinity, createdAt));
     if (rank === LOOK_STATE_RANK.kept) keptPhotos.add(id);
     if (rank !== LOOK_STATE_RANK.ready && rank !== LOOK_STATE_RANK['needs-check']) return;
-    newestOpenAt.set(id, Math.max(newestOpenAt.get(id) ?? -Infinity, createdAt));
     open.push({ id, rank, isUndone: item.methodKeep?.state === 'undone',
       run: { jobId, createdAt, endedAt: projectMethodRunEndedAt(job), madeAt: item.endedAt ?? createdAt, ready: rank === LOOK_STATE_RANK.ready } });
   });
   const ranks = new Map<string, number>();
   const openRuns = new Map<string, ProjectPhotoOpenRun[]>();
   for (const { id, rank, isUndone, run } of open) {
-    if (isUndone && newestOpenAt.get(id)! > run.createdAt) continue;
-    ranks.set(id, Math.max(ranks.get(id) ?? 0, rank));
+    // Every open run stays listed: an answer about the photo is looked up by its run (`photoAnswers.ts`).
     openRuns.set(id, [...openRuns.get(id) ?? [], run]);
+    if (isUndone && (newestRunAt.get(id) ?? -Infinity) > run.createdAt) continue;
+    ranks.set(id, Math.max(ranks.get(id) ?? 0, rank));
   }
   const states = new Map<string, ProjectPhotoLookState>([...keptPhotos].map(id => [id, 'kept']));
   for (const [id, rank] of ranks) states.set(id, RANK_TO_LOOK_STATE[rank]!);

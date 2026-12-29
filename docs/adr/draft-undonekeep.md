@@ -15,7 +15,8 @@ stood against each other: "as before", and "the person does not want this look".
   also over a Keep of an earlier look: that is where it stood before the Keep.
 - **"Not this one" is Set Aside.** It stays the only way to say that a result is not wanted, and an undone Keep leaves
   a set-aside result set aside.
-- **A later look goes first.** Once a later run has an open result for the photo, the undone one no longer counts.
+- **A later look goes first.** Once a later run has worked on the photo, the undone result no longer counts: the page's
+  Keep belongs to the later run. A photo that run's result no longer fits is then to do.
 - **Keep takes only what is shown as ready.** An undone result is kept again only by a button that counts it.
 
 ## Consequences
