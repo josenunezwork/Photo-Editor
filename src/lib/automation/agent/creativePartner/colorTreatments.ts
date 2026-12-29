@@ -1,5 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { COLOR_RANGES, type ColorRange } from './colorRanges';
+import { readDenoiseIntentV1 } from './geometryAndNoise';
 import { repairAskSpellingV1 } from './spellingRepair';
 
 const COMP: Readonly<Record<string, ColorRange>> = { bluer: 'blues', greener: 'greens', lusher: 'greens', redder: 'reds' };
@@ -76,4 +77,29 @@ export function readColorTreatment(text: string): Readonly<{ kind: 'color-range'
     if (adjective === 'deeper') deltas[`${range}LightnessPermille`] = small ? -30 : -80;
   }
   return { kind: 'color-range', deltas };
+}
+
+/** "Brighter", "a bit more contrast", "less noise": a step said as its result, so the reply can say it again. */
+const STEP_AS_RESULT = /^(?:(?:a (?:bit|little|touch)|slightly|much) )?(?:(?:more|less) \p{L}+|\p{L}+er)$/u;
+type ReadWish<Property> = Readonly<{ text: string; properties: ReadonlyMap<Property, unknown>; looks: ReadonlyMap<string, unknown>; unknown: boolean; film: boolean; conflict: boolean; decrease: boolean; down: boolean; complaint: boolean }>;
+
+/**
+ * "Brighter, black and white" is drafted whole, so it is not named by its look alone: that would hide the other step.
+ * Null unless every wish is understood to its last word, because the draft leaves out what is not.
+ */
+export function nameLookWithSteps<Property>(wishes: readonly string[], read: (wish: string) => ReadWish<Property>, lookName: (property: Property) => string | null | undefined): string | null {
+  if (wishes.length < 2) return null;
+  const looks: string[] = [], steps: string[] = [];
+  for (const wish of wishes) {
+    if (readDenoiseIntentV1(wish)?.direction === 1) { steps.push('less noise'); continue; }
+    const said = read(wish), [property] = [...said.properties.keys()], result = said.text.replace(/^make (?:it|this) /u, '');
+    if (property === undefined || said.properties.size > 1 || said.looks.size > 0 || said.unknown || said.film || said.conflict) return null;
+    const look = lookName(property);
+    if (look && !said.decrease && !said.down && !said.complaint) looks.push(looks.length === 0 ? look : look.charAt(0).toLowerCase() + look.slice(1));
+    else if (!look && STEP_AS_RESULT.test(result)) steps.push(result);
+    else return null;
+  }
+  if (looks.length === 0 || steps.length === 0) return null;
+  const all = [...looks, ...steps];
+  return `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}`;
 }

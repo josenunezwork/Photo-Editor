@@ -43,6 +43,8 @@ export const PRODUCT_CROP_MARGIN_PERMILLE_V1 = 75;
  * in towards it. A crop, not `frame-subject`: it needs no clean backdrop, so it drafts on any photo.
  */
 export type ProductCropIntentV1 = Readonly<{ kind: 'product-crop'; shape: 'fit' | 'square' | 'tighter' }>;
+/** “Square” with no verb, as in “square, sharper”: what “make it square” does, the photo's largest square, placed on the product. */
+export type SquarePhotoIntentV1 = Readonly<{ kind: 'square-photo' }>;
 
 const CROP_TARGET = `(?:the |this |that |my |our )?(?:${SUBJECT_PRODUCT_NOUN_SOURCE}|subject|object)`;
 const CROP_PHOTO = '(?: (?:it|this|that|the (?:photo|image|picture)))?';
@@ -52,9 +54,10 @@ const PRODUCT_CROP_PATTERNS: readonly (readonly [RegExp, ProductCropIntentV1['sh
   [new RegExp(`^(?:crop${CROP_PHOTO}(?: (?:in|down|tight|close))?(?: (?:to|around|on|in on|round|to fit|to just)) ${CROP_TARGET}(?: only)?|crop (?:in )?(?:close|tight) (?:to|on|around) ${CROP_TARGET})$`, 'u'), 'fit'],
 ];
 
-export function readProductCropIntentV1(wording: string): ProductCropIntentV1 | null {
+export function readProductCropIntentV1(wording: string): ProductCropIntentV1 | SquarePhotoIntentV1 | null {
   if (typeof wording !== 'string' || wording.length > 2000) return null;
   const text = stripConversationalEdgesV1(wording);
+  if (/^square(?: format| shape)?$/u.test(text)) return Object.freeze({ kind: 'square-photo' });
   const found = PRODUCT_CROP_PATTERNS.find(([pattern]) => pattern.test(text));
   return found ? Object.freeze({ kind: 'product-crop', shape: found[1] }) : null;
 }

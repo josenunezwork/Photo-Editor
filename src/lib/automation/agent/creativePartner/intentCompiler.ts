@@ -17,7 +17,7 @@ import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollow
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackgroundProduct';
 import { COLOR_RANGES } from './colorRanges';
-import { KEEPS_A_COLOR_RE, keptColorOfV1, readColorTreatment } from './colorTreatments';
+import { KEEPS_A_COLOR_RE, keptColorOfV1, nameLookWithSteps, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointingWords';
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
@@ -1931,7 +1931,7 @@ function parseClauseAnywhere(wording: string, request: ProgramInput, singleClaus
     return one({ operation, scope: wholeScope, support: supportAt(request, operation, wholeScope) });
   }
   const productCrop = readProductCropIntentV1(wording);
-  if (productCrop) {
+  if (productCrop?.kind === 'product-crop') {
     // Reframing on the product is a crop draft like any other; with no product bounds it steps in from the centre.
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
     if (request.attempt.origin !== 'local') return one({ operation: null, scope: wholeScope, support: 'guided' });
@@ -1951,7 +1951,7 @@ function parseClauseAnywhere(wording: string, request: ProgramInput, singleClaus
     if (request.attempt.origin !== 'local' || request.keepsPhotoSizes) return one({ operation: null, scope: wholeScope, support: 'guided' });
     return one({ operation: newSize, scope: wholeScope, support: supportAt(request, newSize, wholeScope) });
   }
-  const cropIntent = readCropIntentV1(wording);
+  const cropIntent = productCrop ? { kind: 'aspect', aspectWidth: 1, aspectHeight: 1 } as const : readCropIntentV1(wording);
   if (cropIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
     if (request.attempt.origin !== 'local') return one({ operation: null, scope: wholeScope, support: 'guided' });
@@ -2184,10 +2184,10 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
       ?? (/^(?:make it )?warmer$/u.test(starting) ? 'Warmer' : starting === 'sepia' ? 'Sepia' : null);
     if (finish && label) return { kind: 'recipe', label: `${label}, with ${finish}` };
     const second = creativeAssignmentNamedTreatmentV1(words[1]!);
-    if (named?.kind === 'recipe' && second?.kind === 'recipe' && named.label !== second.label) {
-      return { kind: 'recipe', label: `${named.label} and ${second.label.charAt(0).toLowerCase()}${second.label.slice(1)}` };
-    }
+    if (named?.kind === 'recipe' && second?.kind === 'recipe' && named.label !== second.label) return { kind: 'recipe', label: `${named.label} and ${second.label.charAt(0).toLowerCase()}${second.label.slice(1)}` };
   }
+  const together = nameLookWithSteps(words, wish => { const { text, tokens } = read(wish); return { text, ...scanTokens(tokens) }; }, property => CREATIVE_ASSIGNMENT_STEPS_V1[property].label);
+  if (together) return { kind: 'recipe', label: together };
   const reading = read(wording);
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
