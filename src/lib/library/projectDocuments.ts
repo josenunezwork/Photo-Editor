@@ -1758,14 +1758,23 @@ async function deleteSnapshotAndGridDerivative(tileDocumentId: string): Promise<
   await deleteGridDerivative(tileDocumentId);
 }
 
+/** Each tile renews the lease of all those claimed with it, so hundreds at once would take minutes. */
+const RELEASED_AT_ONCE = 20;
+async function releaseTakenOut(turn: (work: () => Promise<number>) => Promise<number>, only?: ReadonlySet<string>): Promise<number> {
+  for (let freed = 0; ;) {
+    const now = await turn(() => releaseRemovedTiles(deleteSnapshotAndGridDerivative, RELEASED_AT_ONCE, only));
+    freed += now;
+    if (now < RELEASED_AT_ONCE) return freed;
+  }
+}
 /** Inside the snapshot queue only: it does not wait for its turn. */
-const releaseTakenOutNow = (only?: ReadonlySet<string>) => releaseRemovedTiles(deleteSnapshotAndGridDerivative, only);
+const releaseTakenOutNow = () => releaseTakenOut(work => work());
 /** Before a save is refused: kept grid previews are a cache, then photos taken out by Undo, whose Redo then says it is too late. */
 const ROOM_MAKERS: readonly (() => Promise<number>)[] = [() => clearGridDerivatives(), () => releaseTakenOutNow()];
 
-/** Deletes the pixels of photos that Undo took out, of all or of these. A Redo that comes later says so and changes nothing. */
+/** Deletes the pixels of photos that Undo took out, of all or of these; a photo being saved goes in between. A Redo that comes later says so and changes nothing. */
 export async function releaseTakenOutPhotos(only?: ReadonlySet<string>): Promise<number> {
-  return idbAvailable() ? enqueueSnapshotMutation(() => releaseTakenOutNow(only)) : 0;
+  return idbAvailable() ? releaseTakenOut(enqueueSnapshotMutation, only) : 0;
 }
 
 /** Tells every window that this one can still bring photos back, until the returned function is called or the window closes. */

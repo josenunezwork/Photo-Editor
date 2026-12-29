@@ -2487,8 +2487,8 @@ export async function failTileDeletion(tileDocumentId: string, fence: number, no
   return (await loadLibraryMaintenance()).failTileDeletion(tileDocumentId, fence, now);
 }
 
-export async function releaseRemovedTiles(deleteNow: (tileDocumentId: string) => Promise<void>, only?: ReadonlySet<string>): Promise<number> {
-  return (await loadLibraryMaintenance()).releaseRemovedTiles(deleteNow, only);
+export async function releaseRemovedTiles(deleteNow: (tileDocumentId: string) => Promise<void>, most: number, only?: ReadonlySet<string>): Promise<number> {
+  return (await loadLibraryMaintenance()).releaseRemovedTiles(deleteNow, most, only);
 }
 
 export async function putBackTakenOutDocuments(projectId: string, refs: readonly LibraryDocumentRef[]): Promise<ProjectMutationResult | null> {

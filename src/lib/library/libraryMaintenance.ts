@@ -818,16 +818,17 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     return deleted;
   }
 
-  /** Frees what a person took away before its time: all of it, or only these tiles. Returns how many are deleted: a caller may ask again until none is. */
+  /** Frees what a person took away before its time: all of it, or only these tiles, `most` at a time. Returns how many are deleted: a caller may ask again until fewer are. */
   async function releaseRemovedTiles(
     deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
+    most: number,
     only?: ReadonlySet<string>,
   ): Promise<number> {
     const now = Date.now();
     const claims = await port.transact((rows, store) => claimDroppedProjectTiles(
       store,
       rows,
-      new Set([...rows.maintenance.values()].filter(isRemovedByPerson).map(record => record.tileDocumentId).filter(id => !only || only.has(id))),
+      new Set([...rows.maintenance.values()].filter(isRemovedByPerson).map(record => record.tileDocumentId).filter(id => !only || only.has(id)).slice(0, most)),
       collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds),
       `taken-out:${crypto.randomUUID()}`,
       now,
