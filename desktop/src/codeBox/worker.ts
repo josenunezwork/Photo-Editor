@@ -32,8 +32,17 @@ let turn = 0;
 let answered: ((given: Given) => void) | null = null;
 let outgoing: KitResult[] = [];
 let sending: { item: KitResult; at: number } | null = null;
-/** Results that have left the box: only their names stay in it. */
+/** Results that have left the box. Of the last ones the bytes stay here, too, for a program that reads its own result again; of the others only the names. */
 const gone = new Set<KitResult>();
+function makeRoom(): void {
+  let held = 0;
+  for (let index = outgoing.length - 1; index >= 0; index -= 1) {
+    const item = outgoing[index]!;
+    if (!gone.has(item) || (held += item.bytes.byteLength) <= PROGRAM_BOX_LIMITS.waitingBytes || item.bytes.byteLength === 0) continue;
+    const left = { ...item, bytes: new Uint8Array() };
+    gone.delete(item); gone.add(left); outgoing[index] = left;
+  }
+}
 /** Said when nothing waits to leave any more: the program's next question, or that it is done. */
 let whenSent: () => void = () => undefined;
 let isOver = false;
@@ -52,7 +61,8 @@ const ask = (what: Record<string, unknown>): Promise<Given> => {
   const answer = asking.then(() => new Promise<Given>((resolve, refuse) => {
     if (!answers) { refuse(new Error('The program has ended')); return; }
     whenSent = () => { answered = resolve; reply({ say: 'want', ...what }); };
-    if (outgoing.reduce((sum, { bytes }) => sum + bytes.byteLength, 0) > PROGRAM_BOX_LIMITS.waitingBytes) sendNext(); else whenSent();
+    // What is finished leaves first: whatever ends the program from here on, the person has it.
+    sendNext();
   }));
   asking = answer.catch(() => undefined);
   return answer;
@@ -66,7 +76,7 @@ function sendNext(): void {
   const { item, at } = sending, { bytes, ...result } = item;
   const piece = bytes.subarray(at, at + PROGRAM_BOX_LIMITS.pieceBytes);
   sending = at + piece.byteLength >= bytes.byteLength ? null : { item, at: at + piece.byteLength };
-  if (!sending) { const left = { ...item, bytes: new Uint8Array() }; gone.add(left); outgoing[outgoing.indexOf(item)] = left; }
+  if (!sending) { gone.add(item); makeRoom(); }
   reply({ say: 'result', at, length: bytes.byteLength, ...(at === 0 ? { result } : {}) }, piece);
 }
 
@@ -153,10 +163,12 @@ async function start(header: Record<string, unknown>): Promise<void> {
     sendNext();
   } catch (error) {
     answers = false;
-    outgoing = [];
     // An answer out of turn is lost: with a question still open, the person would read "too long" instead of the mistake.
     await asking;
-    reply({ say: 'failed', line: lineOf(error), detail: shortened(error instanceof Error ? `${error.name}: ${error.message}` : 'The program stopped'), printed: printed.join('\n') });
+    const say = (): void => reply({ say: 'failed', line: lineOf(error), detail: shortened(error instanceof Error ? `${error.name}: ${error.message}` : 'The program stopped'), printed: printed.join('\n') });
+    // The files it finished before its mistake are the person's all the same. New names are not: they count together, or not at all.
+    whenSent = say;
+    try { sendNext(); } catch { sending = null; outgoing = []; say(); }
   }
 }
 

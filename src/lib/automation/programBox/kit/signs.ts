@@ -3,6 +3,7 @@
  * no verdict: its writer is shown it and decides, because a complete set, a hidden price or an emptied file can be wanted.
  */
 import { countNoun } from '@/lib/shell/copyFormat';
+import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 import type { Doc, Layer } from './kit';
 
@@ -40,5 +41,5 @@ export function signsInWords({ inFiles, made, same }: Signs): string {
   const copies = same.length ? [`nothing at all is changed in ${some(same.map(({ from, name }) => `${name} (from ${from})`))}. ${made > same.length
     ? 'The person has these files already. Save only what had to change, unless they asked for a complete set or for copies.'
     : 'Either what they asked for did not happen, or it needs no copy: a new name or folder is `rename`.'}`] : [];
-  return [...copies, ...inFiles].map((sign) => `${CAREFUL}${sign}`).join('\n');
+  return [...copies, ...inFiles].map((sign) => `${CAREFUL}${oneLine(sign)}`).join('\n');
 }

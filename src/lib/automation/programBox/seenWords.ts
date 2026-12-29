@@ -10,6 +10,12 @@ export function signForPerson(sign: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
+/**
+ * Words out of a person's files where a writer reads them beside ours: no line of theirs begins like one of our own (a heading,
+ * a block of code, a sign). A list for parcels may hold “Careful: contains glass.”, and that is no warning of the app.
+ */
+export const asData = (words: string): string => words.replace(/^(?=#|```|Careful: )/gmu, ' ');
+
 const MOST_LINES = 60, MOST_LETTERS = 4000;
 /** A list as a writer sees it: whole while it is short, else its beginning, and that there is more. */
 export function beginningOf(text: string): string {

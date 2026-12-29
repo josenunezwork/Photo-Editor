@@ -1,5 +1,6 @@
 /** Folders of more files than anyone reads one by one, in words: which result comes from which file, files that are alike as a group, and what was left alone. Used in the closed box and around it. */
 import { countNoun } from '@/lib/shell/copyFormat';
+import { oneLine } from './fileNames';
 import type { ProgramBoxResult } from './programBox';
 
 /** More pictures than this are shown small, forty on a sheet, each with its number. */
@@ -50,7 +51,7 @@ export function numbersFor(names: readonly string[]): { readonly of: ReadonlyMap
 }
 
 /** Names in one line, each whole; when there are very many, how many more. */
-export const namesOf = (names: readonly string[], most = 60): string => `${names.slice(0, most).join(', ')}${names.length > most ? ` and ${(names.length - most).toString()} more` : ''}`;
+export const namesOf = (names: readonly string[], most = 60): string => `${names.slice(0, most).map(oneLine).join(', ')}${names.length > most ? ` and ${(names.length - most).toString()} more` : ''}`;
 
 export function groupsOf<T>(all: readonly T[], by: (one: T) => string): [string, T[]][] {
   const groups = new Map<string, T[]>();
@@ -61,10 +62,10 @@ export function groupsOf<T>(all: readonly T[], by: (one: T) => string): [string,
 type Move = Extract<ProgramBoxResult, { kind: 'move' }>;
 /** New names and places in words: many of them by folder, or a few as an example. */
 export function movesInWords(moves: readonly Move[]): string[] {
-  if (moves.length <= MANY) return moves.map(({ from, name }) => `${from} is called ${name} now.`);
+  if (moves.length <= MANY) return moves.map(({ from, name }) => `${oneLine(from)} is called ${name} now.`);
   return groupsOf(moves, ({ from, name }) => (last(from) === last(name) ? name.split('/').slice(0, -1).join('/') : ''))
     .map(([folder, some]) => (folder ? `Now in the folder ${folder} (${some.length.toString()}): ${namesOf(some.map(({ from }) => last(from)), 400)}.`
-      : `${countNoun(some.length, 'file')} got a new name, like ${some.slice(0, 8).map(({ from, name }) => `${from} → ${name}`).join('; ')}.`));
+      : `${countNoun(some.length, 'file')} got a new name, like ${some.slice(0, 8).map(({ from, name }) => `${oneLine(from)} → ${name}`).join('; ')}.`));
 }
 
 /** The given files that results came from. */

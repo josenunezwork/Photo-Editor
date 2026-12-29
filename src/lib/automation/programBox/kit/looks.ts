@@ -5,7 +5,8 @@
  */
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
-import { beginningOf } from '@/lib/automation/programBox/seenWords';
+import { oneLine } from '@/lib/automation/programBox/fileNames';
+import { asData, beginningOf } from '@/lib/automation/programBox/seenWords';
 import { groupsOf, isList, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { OLD_WORDS, type Doc } from './kit';
 import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './many';
@@ -100,17 +101,17 @@ export async function showGiven(tools: LookTools): Promise<void> {
   };
   for (const name of names.filter((one) => PHOTO.test(one))) {
     try {
-      const photo = await readPicture(name), size = `${name}: photo, ${sizeOf(photo)}`;
+      const photo = await readPicture(name), size = `${oneLine(name)}: photo, ${sizeOf(photo)}`;
       if (name === photoAlone(names)) { const seen = withThings(photo); small.push(seen.picture); tell(`${size}${seen.words}`); } else tell(`${size}${see(photo)}`);
-    } catch { tell(`${name}: cannot be read`); }
+    } catch { tell(`${oneLine(name)}: cannot be read`); }
   }
   for (const name of names.filter((one) => !PHOTO.test(one))) {
     try {
-      if (isList(name)) { say(name, listOf(await readText(name)), 'readText'); continue; }
-      if (!PHOTOSHOP.test(name)) { tell(`${name}: ${NO_LIST}`); continue; }
+      if (isList(name)) { say(oneLine(name), listOf(await readText(name)), 'readText'); continue; }
+      if (!PHOTOSHOP.test(name)) { tell(`${oneLine(name)}: ${NO_LIST}`); continue; }
       const doc = await openFile(name), shown = drawn(doc);
-      say(`${name}${shown ? see(shown) : ''}`, doc.list(LAYERS), 'openFile and doc.list');
-    } catch (error) { tell(`${name}: ${why(error)}`); }
+      say(`${oneLine(name)}${shown ? see(shown) : ''}`, doc.list(LAYERS), 'openFile and doc.list');
+    } catch (error) { tell(`${oneLine(name)}: ${why(error)}`); }
   }
   if (small.length) savePicture(small.length > 1 ? sheetOf(small) : over(small[0]!, () => 255), sheetName(1), { quality: 88 });
 }
@@ -131,7 +132,7 @@ async function showMany({ names, openFile, print, readPicture, readText, saveFil
   const see = (picture: Picture | null, name: string, size: string): void => {
     const number = of.get(name)!;
     if (picture && small.length < MOST_SEEN) small.push({ number, picture: smallOf(picture) }); else unseen.push(name);
-    listed.push(`${number} ${name} ${size}`);
+    listed.push(`${number} ${oneLine(name)} ${size}`);
   };
   for (const name of names) {
     try {
@@ -140,8 +141,8 @@ async function showMany({ names, openFile, print, readPicture, readText, saveFil
         const doc = await openFile(name);
         docs.push({ name, layers: doc.all().map(({ kind, name: called, path }) => `${path} ${called} ${kind}`).join('\n'), words: doc.list(LAYERS) });
         see(drawn(doc), name, dimensionText(doc.width, doc.height, ''));
-      } else if (isList(name)) lists.push([name, listOf(await readText(name))]); else troubles.push(`${name}: ${NO_LIST}`);
-    } catch (error) { troubles.push(`${name}: ${PHOTO.test(name) ? 'cannot be read' : why(error)}`); }
+      } else if (isList(name)) lists.push([oneLine(name), listOf(await readText(name))]); else troubles.push(`${oneLine(name)}: ${NO_LIST}`);
+    } catch (error) { troubles.push(`${oneLine(name)}: ${PHOTO.test(name) ? 'cannot be read' : why(error)}`); }
   }
   let told = 0, letters = 0;
   while (told < listed.length && letters + listed[told]!.length < MOST_OF_MANY * 0.7) { letters += listed[told]!.length + 1; told += 1; }
@@ -153,7 +154,7 @@ async function showMany({ names, openFile, print, readPicture, readText, saveFil
   for (const [name, words] of lists) say(name, words, 'readText');
   // While there is room each is shown: words that differ from file to file are what a wish is about.
   const fits = docs.reduce((sum, { words }) => sum + words.length, 0) <= MOST_WORDS / 2;
-  for (const [, some] of groupsOf(docs, ({ layers, name }) => (fits ? name : layers))) say(some[0]!.name, `${some[0]!.words}${some.length > 1 ? `\nLayers of the same names and kinds, with words, places and looks of their own, in ${(some.length - 1).toString()} more: ${namesOf(some.slice(1).map(({ name }) => name))}` : ''}`, 'openFile and doc.list');
+  for (const [, some] of groupsOf(docs, ({ layers, name }) => (fits ? name : layers))) say(oneLine(some[0]!.name), `${some[0]!.words}${some.length > 1 ? `\nLayers of the same names and kinds, with words, places and looks of their own, in ${(some.length - 1).toString()} more: ${namesOf(some.slice(1).map(({ name }) => name))}` : ''}`, 'openFile and doc.list');
   numberedSheets(small, sheetOf).forEach((sheet, index) => { savePicture(sheet, sheetName(index + 1), { quality: 88 }); });
 }
 
@@ -262,7 +263,7 @@ export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[],
   }
   const signs = same.length || inFiles.length ? signsInWords({ same, made: rows.filter(({ layers }) => !layers).length, inFiles }).slice(0, MOST_WORDS / 2) : '';
   let left = MOST_WORDS - signs.length, told = 0;
-  for (const line of lines) { if (line.length >= left) break; tools.print(line); left -= line.length + 1; told += 1; }
+  for (const line of lines) { if (line.length >= left) break; tools.print(asData(line)); left -= line.length + 1; told += 1; }
   if (told < lines.length) tools.print(`(${(lines.length - told).toString()} more are not told of here for want of room)`);
   if (signs) tools.print(signs);
   const across = Math.max(...shown.map(({ length }) => length), 0), wide = alone ? 2 : across > 2 ? 4 : Math.max(1, across), blank = blankPicture(1, 1);

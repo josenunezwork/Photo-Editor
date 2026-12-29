@@ -10,6 +10,8 @@
 import { isRecord } from '@/lib/guards';
 import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
 
+import { nameKey, resultName } from './fileNames';
+
 export type { ProgramBoxFailureCode };
 
 export const PROGRAM_BOX_LIMITS = Object.freeze({
@@ -17,9 +19,11 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   headerBytes: 1024 * 1024,
   /** Bytes of one picture, layer or file going in, and of one result coming out. */
   itemBytes: 480 * 1024 * 1024,
-  /** Bytes of all results of one program together: as the app holds them, and in the box of those that have not left it yet. */
+  /** Bytes of the results that wait in the box. */
   resultBytes: 2 * 1024 * 1024 * 1024,
-  /** Results wait in the box until they are more than this; then they leave it before the program gets its next file. */
+  /** Bytes of all results of one program as the app holds them: large ones as files, which a page keeps on the disk. */
+  heldBytes: 8 * 1024 * 1024 * 1024,
+  /** Each result leaves the box before the program gets its next file. So much of them stays there, too, for a program that reads its own again. */
   waitingBytes: 256 * 1024 * 1024,
   /** One reply; the bridge of the shared frame carries at most 64 MiB. */
   chunkBytes: 32 * 1024 * 1024,
@@ -35,10 +39,9 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   nameLength: 120,
   sayLength: 2_000,
   printedLength: 8_000,
-  /** The clock: this long, a little more for every file or layer handed over for the first time, and never longer than `longestSeconds`. */
+  /** The clock: this long, a little more for every file or layer handed over for the first time, and always this long again after a new one. */
   seconds: 60,
   secondsPerStep: 5,
-  longestSeconds: 900,
   memoryBytes: 6 * 1024 * 1024 * 1024,
 });
 
@@ -160,12 +163,10 @@ const refuse = (detail: string): never => { throw new ProgramBoxError('result', 
 const FILE_ENDINGS = /\.(?:csv|txt|json|md|png|jpe?g|webp|tiff?|ps[db]|pdf)$/iu;
 const PICTURE_ENDINGS = /\.(?:png|jpe?g|webp|tiff?)$/iu;
 
-/** `name` or `folder/name`, at most three deep, that stays inside the folder: anything else is refused, not mended, so that a result never lands under a name nobody asked for. */
+/** The kit has given the name by the same rule, so only a program that went behind its back is refused here. */
 function resultPath(value: unknown, endings: RegExp): string {
-  const path = typeof value === 'string' ? value : '', parts = path.split('/');
-  const isPlain = (part: string): boolean => part !== '' && part === plainBoxText(part) && !/^[.\s]|[\\:<>|?*"]|[.\s]$/u.test(part);
-  if (parts.length > 3 || !parts.every(isPlain) || !endings.test(path)) return refuse(`the name ${plainBoxText(path) || 'of a file'}`);
-  return path;
+  const name = resultName(value);
+  return name !== null && endings.test(name) ? name : refuse(`the name ${plainBoxText(value) || 'of a file'}`);
 }
 
 const endingOf = (path: string): string => /\.[^./]+$/u.exec(path)?.[0].toLowerCase() ?? '';
@@ -190,7 +191,7 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
   }
   if (input.kind === 'photoshop') return { kind: 'photoshop', name: resultPath(input.name, /\.ps[db]$/iu), notes: (Array.isArray(input.notes) ? input.notes.slice(0, 50) : []).map(note => plainBoxText(note, 600)).filter(Boolean) };
   if (input.kind === 'file') return { kind: 'file', name: resultPath(input.name, FILE_ENDINGS) };
-  if (input.kind === 'move') return bytes === 0 && typeof input.from === 'string' && typeof input.name === 'string' && keepsEnding(input.from, input.name) ? { kind: 'move', from: input.from, name: resultPath(input.name, /./u) } : refuse('a new name');
+  if (input.kind === 'move') return bytes === 0 && typeof input.from === 'string' && keepsEnding(input.from, resultName(input.name) ?? '') ? { kind: 'move', from: input.from, name: resultPath(input.name, /./u) } : refuse('a new name');
   return refuse('kind');
 }
 
@@ -214,7 +215,8 @@ export class ProgramBoxResults {
   /** Of the last result, as it came: whoever packs it may have taken its bytes away. */
   private last = 0;
 
-  constructor(private readonly given: readonly string[]) {}
+  /** `takesLayers`: a picture is open. A program over files has no business on it. */
+  constructor(private readonly given: readonly string[], private readonly takesLayers = true) {}
 
   /** The result, when this was its last piece. */
   add(header: Rec, payload: Uint8Array): ProgramBoxResult | null {
@@ -223,9 +225,10 @@ export class ProgramBoxResults {
       const length = header.length;
       if (!isWhole(length, 0, PROGRAM_BOX_LIMITS.itemBytes)) return refuse('too large');
       const head = checkResultHead(header.result, length);
+      if (head.kind === 'layer' && !this.takesLayers) refuse('a layer, but no picture is open');
       if (head.kind === 'move' && (!this.given.includes(head.from) || this.done.some(one => one.kind === 'move' && one.from === head.from))) refuse('a new name for a file that was not handed in');
       this.total += length;
-      if (this.total > PROGRAM_BOX_LIMITS.resultBytes) refuse('too large together');
+      if (this.total > PROGRAM_BOX_LIMITS.heldBytes) refuse('too large together');
       this.open = { head, bytes: new Uint8Array(length), at: 0 };
     }
     const { open } = this;
@@ -251,7 +254,7 @@ export class ProgramBoxResults {
   finish(): readonly ProgramBoxResult[] {
     if (this.open) refuse('a result without its end');
     const moved = new Set(this.done.flatMap(one => (one.kind === 'move' ? [one.from] : [])));
-    const names = [...this.given.filter(name => !moved.has(name)), ...this.done.flatMap(one => (one.kind === 'layer' ? [] : [one.name]))].map(name => name.normalize('NFC').toLowerCase());
+    const names = [...this.given.filter(name => !moved.has(name)), ...this.done.flatMap(one => (one.kind === 'layer' ? [] : [one.name]))].map(nameKey);
     const twice = names.find((name, index) => names.indexOf(name) !== index);
     if (twice !== undefined) refuse(`two files called ${plainBoxText(twice)}`);
     const folders = new Set(names.flatMap(name => name.split('/').slice(0, -1).map((_, depth) => name.split('/').slice(0, depth + 1).join('/')))), both = names.find(name => folders.has(name));

@@ -8,7 +8,8 @@ import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBo
 
 import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourcesOf, touchedBy } from '@/lib/automation/programBox/manyNames';
 import type { SeenPicture } from './programTask';
-import { beginningOf, signsOf } from '@/lib/automation/programBox/seenWords';
+import { oneLine } from '@/lib/automation/programBox/fileNames';
+import { asData, beginningOf, signsOf } from '@/lib/automation/programBox/seenWords';
 
 export interface Look { readonly words: string; readonly pictures: readonly SeenPicture[] }
 type Read = (name: string) => Promise<ProgramBoxGiven | null>;
@@ -41,6 +42,9 @@ async function copyOf(bytes: Uint8Array, from: string | null, given: readonly st
   return null;
 }
 
+/** A large result is held as a file (packedPictures.ts). */
+const bytesOf = async ({ bytes, packed }: ProgramBoxResult): Promise<Uint8Array> => (packed ? new Uint8Array(await packed.file.arrayBuffer()) : bytes);
+
 /** Results compared at once. The box takes 1000 files, each result is two, and the folders have some. */
 const ROWS_AT_ONCE = 350;
 
@@ -61,11 +65,11 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
   said.push(...movesInWords(results.flatMap(one => (one.kind === 'move' ? [one] : []))));
   for (const result of results) {
     if (result.kind === 'move') continue;
-    if (result.kind === 'file') said.push(`${result.name}, new:\n${/\.(?:csv|txt|json|md)$/iu.test(result.name) ? beginningOf(new TextDecoder().decode(result.bytes)) : `${result.bytes.length.toString()} bytes, not shown here`}`);
+    if (result.kind === 'file') said.push(`${result.name}, new:\n${/\.(?:csv|txt|json|md)$/iu.test(result.name) ? asData(beginningOf(new TextDecoder().decode(await bytesOf(result)))) : `${(result.packed?.file.size ?? result.bytes.length).toString()} bytes, not shown here`}`);
     else if (result.kind === 'layer') { layerNames.push(`“${result.name}”`); layers.push({ now: hand('now', 'layer.png', pixels(result)), left: result.left, top: result.top, width: result.width, opacity: result.opacity, blendMode: result.blendMode }); }
     else {
-      const from = comesFrom(result.name), same = result.kind === 'photoshop' ? await copyOf(result.bytes, from, given, tools.readFile) : result.packed?.same ?? null;
-      rows.push({ name: result.name, from, same, now: hand('now', result.name, result.kind === 'picture' ? pixels(result) : () => Promise.resolve({ bytes: result.bytes })), before: from === null ? null : hand('before', from, () => tools.readFile(from)), ...(isLook ? { isLook } : {}), ...(result.kind === 'photoshop' && result.notes.length > 0 ? { notes: result.notes } : {}) });
+      const from = comesFrom(result.name), same = result.kind === 'photoshop' ? await copyOf(await bytesOf(result), from, given, tools.readFile) : result.packed?.same ?? null;
+      rows.push({ name: result.name, from: from && oneLine(from), same: same && oneLine(same), now: hand('now', result.name, result.kind === 'picture' ? pixels(result) : async () => ({ bytes: await bytesOf(result) })), before: from === null ? null : hand('before', from, () => tools.readFile(from)), ...(isLook ? { isLook } : {}), ...(result.kind === 'photoshop' && result.notes.length > 0 ? { notes: result.notes } : {}) });
     }
   }
   const folders = foldersOf(results, given).map(([folder, some]) => ({ folder, photos: some.map(({ from, number }) => ({ number, now: hand('sorted', from, () => tools.readFile(from)) })) }));
@@ -84,7 +88,7 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
     // The signs stand at the end of what the box tells, so what the app adds comes before them.
     words: [
       answer ? `It ran to its end. It answered ${JSON.stringify(answer)}.` : 'It ended without `answer`, so nothing it made is kept.',
-      printed ? `It printed:\n${printed}` : '',
+      printed ? `It printed:\n${asData(printed)}` : '',
       results.length > 0 ? `What came out, compared by program with what was given:\n${[...said, seen.words].filter(Boolean).join('\n')}` : 'It made no file and changed nothing.',
     ].filter(Boolean).join('\n'),
     pictures: seen.pictures,
