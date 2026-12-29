@@ -3,17 +3,53 @@ import { describe, expect, it } from 'vitest';
 import { embedJpegExportMetadata, embedJpegPixelDensity } from '@/lib/export/metadata';
 import { createOpenRasterThumbnailPixels } from '@/lib/project/openRaster';
 
-import { detectTextAndPlates } from './findPrivateDetails';
+import { detectTextAndPlatesWithSeeds } from './findPrivateDetails';
 import { extractFacesFromTileLogits } from './findPrivateFaces';
-import type { HidePrivateRegion } from './hidePrivateTypes';
+import type { HidePrivateRect, HidePrivateRegion, HidePrivateStyle } from './hidePrivateTypes';
 import {
   blockSizeForRegion,
   freshRedactionSeed,
-  renderHiddenDetailsPatch,
   renderHiddenDetailsTiles,
   renderRedactedComposite,
+  type RenderedRedactionPatch,
   type RgbaImageBuffer,
 } from './redactPixels';
+
+const detectTextAndPlates = (
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  docWidth = width,
+  docHeight = height,
+  faceRects: readonly HidePrivateRect[] = [],
+) => detectTextAndPlatesWithSeeds(rgba, width, height, docWidth, docHeight, faceRects).items;
+
+function renderHiddenDetailsPatch(
+  source: RgbaImageBuffer,
+  regions: readonly HidePrivateRegion[],
+  style: HidePrivateStyle,
+  docWidth = source.width,
+  docHeight = source.height,
+): RenderedRedactionPatch | null {
+  const tileSet = renderHiddenDetailsTiles(source, regions, style, docWidth, docHeight);
+  if (!tileSet) return null;
+  const { unionRect, tiles } = tileSet;
+  if (tiles.length === 1 && tiles[0]!.x === unionRect.x && tiles[0]!.y === unionRect.y
+    && tiles[0]!.width === unionRect.w && tiles[0]!.height === unionRect.h) {
+    return tiles[0]!;
+  }
+  const rgba = new Uint8Array(unionRect.w * unionRect.h * 4);
+  const mask = new Uint8Array(unionRect.w * unionRect.h);
+  for (const tile of tiles) {
+    const dx = tile.x - unionRect.x;
+    const dy = tile.y - unionRect.y;
+    for (let y = 0; y < tile.height; y += 1) {
+      rgba.set(tile.rgba.subarray(y * tile.width * 4, (y + 1) * tile.width * 4), ((dy + y) * unionRect.w + dx) * 4);
+      mask.set(tile.mask.subarray(y * tile.width, (y + 1) * tile.width), (dy + y) * unionRect.w + dx);
+    }
+  }
+  return { x: unionRect.x, y: unionRect.y, width: unionRect.w, height: unionRect.h, rgba, mask };
+}
 
 function makeSolidBuffer(width: number, height: number, r: number, g: number, b: number): RgbaImageBuffer {
   const data = new Uint8Array(width * height * 4);

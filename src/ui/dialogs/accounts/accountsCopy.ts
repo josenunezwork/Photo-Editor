@@ -417,10 +417,3 @@ export const HELPER_STATE_COPY = Object.freeze({
 } satisfies Record<DesktopEngineSetup['sandbox'], string>);
 
 export { SANDBOX_COPY } from './sandboxCopy';
-
-/** "Installed · Signed in", or "Not installed". Versions stay out of a person's way. */
-export function cliStatusLine(cli: { readonly installed: boolean; readonly version?: string; readonly signedIn: 'yes' | 'no' | 'unknown' }): string {
-  if (!cli.installed) return ACCOUNTS_COPY.notInstalled;
-  const state = cli.signedIn === 'yes' ? ACCOUNTS_COPY.signedIn : cli.signedIn === 'no' ? ACCOUNTS_COPY.notSignedIn : ACCOUNTS_COPY.cantTell;
-  return `${ACCOUNTS_COPY.installed} · ${state}`;
-}

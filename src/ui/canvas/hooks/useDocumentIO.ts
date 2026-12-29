@@ -4494,9 +4494,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       // single full-size raster buffer. Flattened legacy heads normalize here.
       const loading = loadProjectDocumentSnapshotHeader(tileDocumentId);
       header = await (opening ? opening.race(loading) : loading);
-    } catch {
+    } catch (error) {
       if (opening?.signal.aborted) return cancelled;
-      return { opened: false, reason: IO_COPY.openLibrary };
+      return { opened: false, reason: error instanceof projectDocuments.ProjectSnapshotCapacityError ? error.message : IO_COPY.openLibrary };
     }
 
     if (!header) {
