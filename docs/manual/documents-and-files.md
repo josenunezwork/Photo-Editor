@@ -48,8 +48,8 @@ what is needed for reading it; HEIC photos do too.
 ### Photoshop files
 
 Layers, groups, masks, clipping, blend modes and the common layer styles come in and can be changed. Text stays text if it is simple.
-Some things come in as a picture of what they looked like, among them Smart Objects, shapes and color fills. Most adjustment layers
-are left out. See-through layers get a **Legacy** blend mode, which mixes colors as Photoshop does. The message after opening lists
+Some things come in as a picture of what they looked like, among them Smart Objects, shapes and color fills. Of the adjustment
+layers, Levels, Curves, Invert, Posterize and Channel Mixer stay adjustments you can change; the others are left out. See-through layers get a **Legacy** blend mode, which mixes colors as Photoshop does. The message after opening lists
 what was changed. Colors above 8 bits become 8 bits.
 
 ## Start with an empty canvas

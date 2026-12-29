@@ -69,7 +69,7 @@ const photoshopTwins: ReadonlySet<BlendMode> = new Set([...ALWAYS.values(), ...W
 export const isPhotoshopMixing = (mode: BlendMode): boolean => mode.startsWith('legacy-') && photoshopTwins.has(mode);
 
 /** More of it is half see-through than the smoothed edge of a cutout: a shadow, a glow, a gradient. */
-function isSoft(data: ArrayLike<number>, first: number, step: number, full: number): boolean {
+export function isSoft(data: ArrayLike<number>, first: number, step: number, full: number): boolean {
   let painted = 0, soft = 0;
   for (let at = first; at < data.length; at += step) {
     const share = data[at]!;
