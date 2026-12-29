@@ -3,10 +3,10 @@ import type { ProgramBoxFacts } from '../../../../src/lib/automation/generalImag
 
 import { Doc } from './kit';
 import { findName, giveResult, quoted, type KitFolder } from './folder';
-import { areas, blankPicture, change, checkedPicture, cut, fill, inRange, measure, readColor, resize, turn, type Picture } from './pictures';
+import { blankPicture, checkedPicture, cut, fill, inRange, readColor, resize, turn, type Picture } from './pictures';
 import { row } from './layout';
 import * as records from './records';
-import { arrange, evenThings } from './things';
+import * as own from './ownPlaces';
 import { splitPsd } from './container';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
@@ -147,7 +147,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn, row, arrange, things: evenThings,
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn, row, ...own,
     },
   };
 }

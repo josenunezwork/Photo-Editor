@@ -63,7 +63,7 @@ interface Row {
 function happenedIn(error: ProgramBoxError, printed: string): string {
   const seen = printed ? ` It printed:\n${printed}` : ' It printed nothing.';
   const why = { time: 'It took too long and was stopped.', memory: 'It took too much memory and was stopped.', result: `Its result was refused: ${error.detail}.`, input: 'A file is too large for the box.' }[error.code as 'time'] ?? error.detail;
-  const hint = /SyntaxError: (?:Unexpected (?:identifier|string)|Invalid or unexpected|missing \))/u.test(why) ? ' Often an apostrophe ends a text too early: write such sentences in “…” quotes or backticks.' : /ReferenceError/u.test(why) ? ' There are only the names of the page and plain JavaScript.' : '';
+  const hint = /SyntaxError: (?:Unexpected (?:identifier|string)|Invalid or unexpected|missing \))/u.test(why) ? ' Often an apostrophe ends a text too early: write such sentences in “…” quotes or backticks.' : /before initialization/u.test(why) ? ' A variable cannot have the name of a command that is used beside it: give it another name.' : /ReferenceError/u.test(why) ? ' There are only the names of the page and plain JavaScript.' : '';
   return `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${why}${hint}${seen}`;
 }
 
@@ -92,6 +92,9 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
       if (answered.size && written.keeps !== null) outcome = answered.get(written.keeps) ?? outcome;
       if ((answered.size && written.keeps !== null) || left === 0) break;
       row.tries += 1; left -= 1;
+      // Every program stays beside its result: a miss can only be understood with it.
+      mkdirSync(join(out, 'programs', id), { recursive: true });
+      writeFileSync(join(out, 'programs', id, `${row.tries.toString()}.js`), written.program);
       const { failed, ran } = await inBox(async () => {
         const from = Date.now();
         try { return { failed: null, ran: await runProgramInBox(port, { folder: { files: filesIn(given), open: null }, program: written.program, readFile: (name) => Promise.resolve(readGiven(given, name)), readFacts: (name) => factsOf(given, name) }) }; }

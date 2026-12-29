@@ -8,7 +8,8 @@ import { joinPsd, splitPsd, type LayerRecord } from './container';
 import type { KitFolder } from './folder';
 import type { Doc } from './kit';
 import { row } from './layout';
-import { areas, change, cut, fill, measure, turn, type Picture } from './pictures';
+import { areas, change, cut, fill, measure, resize, turn, type Picture } from './pictures';
+import * as own from './ownPlaces';
 import { arrange, isScene, things } from './things';
 
 const pixels = (color: string) => { const { data, height, width } = fill(20, 10, color); return { width, height, data }; };
@@ -179,6 +180,14 @@ it('draws changed words anew only when it can draw the old ones as the file show
   }
 });
 
-it('says where a part lies when a change leaves nothing of it', () => {
-  expect(() => change(cut(fill(100, 100, '#ff0000'), { left: 60, top: 60, right: 80, bottom: 80 }), (r, g, b, _a, x, y) => [r, g, b, Math.hypot(x - 10, y - 10) < 10 ? 255 : 0])).toThrow(/x goes from 60 to 79/u);
+it('counts places in a part from its own corner, whatever was done to it, and still knows where on the canvas it came from', () => {
+  const photo = own.change(fill(100, 100, '#ffffff'), (r, g, b, _a, x, y) => (x >= 60 && x < 80 && y >= 60 && y < 80 ? [255, 0, 0] : [r, g, b])), part = own.cut(photo, { left: 60, top: 60, right: 80, bottom: 80 }), big = resize(part, { width: 40 });
+  const round = own.cut(big, { left: 0, top: 0, right: 40, bottom: 40 }, { round: 'inside' });
+  expect(own.measure(round)).toMatchObject({ box: { left: 0, top: 0, right: 40, bottom: 40 }, color: '#ff0000' });
+  expect(own.change(big, (r, g, b, _a, x, y) => [r, g, b, Math.hypot(x - 20, y - 20) < 20 ? 255 : 0])).toMatchObject({ left: 60, top: 60 });
+  expect(() => own.cut(part, { left: 60, top: 60, right: 80, bottom: 80 })).toThrow(/20 by 20/u);
+  const { data } = own.inset(photo, { left: 60, top: 60, right: 80, bottom: 80 }, { round: true, at: 'bottom left' });
+  // Red in the middle of the circle, its corner still inside, and nothing outside the circle.
+  expect([[34, 66], [16, 48], [5, 41]].map(([x, y]) => data[(y! * 100 + x!) * 4 + 1])).toEqual([0, 0, 255]);
+  expect(() => own.change(part, () => [0, 0, 0, 0])).toThrow(/x goes from 0 to 19/u);
 });

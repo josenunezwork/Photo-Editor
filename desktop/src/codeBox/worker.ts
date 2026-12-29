@@ -121,8 +121,11 @@ async function start(header: Record<string, unknown>): Promise<void> {
     const { names, said } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed));
     if (PROGRAM_BOX_INNER_WALL) closeInnerWall();
     else Object.assign(globalThis, { post: (word: string) => (names.answer as (what: unknown) => void)({ say: word }), sendResult: (result: KitResult) => outgoing.push(result) });
+    // As globals, the commands give way to a program's own names: as parameters, `const row = …` would not even start.
+    const { console: printer, ...commands } = names;
+    for (const [name, value] of Object.entries(commands)) Object.defineProperty(globalThis, name, { value, writable: false, configurable: false });
     // The engine reads the text as the body of one function, so a program cannot close the function around it.
-    await new makeFunction(...Object.keys(names), `"use strict";${String(header.program)}\n`)(...Object.values(names));
+    await new makeFunction('console', `"use strict";${String(header.program)}\n`)(printer);
     // Questions nobody waited for still get their answer before the results go; later ones are refused.
     answers = false;
     await asking;

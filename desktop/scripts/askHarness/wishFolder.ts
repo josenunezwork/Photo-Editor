@@ -1,5 +1,5 @@
 /** The files a wish is about: what the box is handed of them, the little a writer sees of them, and the folder as a program leaves it. */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import type { ProgramBoxFacts, ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
@@ -103,7 +103,8 @@ export function sheetOf(pictures: readonly Picture[], edge = OF_MANY, most = ACR
 /** A fresh copy of the wish's files with everything the program made, renamed or answered: what the judge looks at. */
 export async function leaveFolder(given: string, to: string, outcome: ProgramBoxOutcome | null): Promise<void> {
   if (existsSync(to)) throw new Error(`${to} is there already.`);
-  cpSync(given, to, { recursive: true });
+  // Real copies, also of links: a copied link would let the results be written into the wish itself.
+  cpSync(realpathSync(given), to, { recursive: true, dereference: true });
   const results = outcome?.results ?? [], place = (name: string): string => { mkdirSync(dirname(join(to, name)), { recursive: true }); return join(to, name); };
   // Two files may change names with each other, so all of them step aside first.
   const moves = results.filter((one) => one.kind === 'move');

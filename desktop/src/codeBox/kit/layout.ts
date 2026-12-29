@@ -23,6 +23,23 @@ export function row(pictures: readonly Picture[], { align = 'center', color, dow
   return out;
 }
 
+export interface Inset { readonly times?: number; readonly round?: boolean; readonly at?: string }
+/** The photo with one part of it shown again, larger, in a corner. In a circle all of the part is to be seen, with a little of what is around it. */
+export function inset(photo: Picture, cutOut: (picture: Picture, box: Box, how?: { round?: 'inside' | 'around' }) => Picture, box: Box, { at = 'top right', round = false, times = 2 }: Inset = {}): Picture {
+  const [down, across, ...more] = String(at).split(' ');
+  if (!['top', 'bottom'].includes(down!) || !['left', 'right'].includes(across!) || more.length) throw new Error(`at is 'top left', 'top right', 'bottom left' or 'bottom right', not '${String(at)}'.`);
+  inRange(times, 0.1, 50, 'times', 'It is how much larger the part is shown: 2 is twice as big.');
+  const part = cutOut(photo, box, round ? { round: 'around' } : undefined), big = resize(part, { width: Math.max(1, Math.round(part.width * times)) }), room = Math.round(Math.min(photo.width, photo.height) * 0.04);
+  if (big.width + room > photo.width || big.height + room > photo.height) throw new Error(`${times.toString()} times as big, this part is ${big.width.toString()} by ${big.height.toString()} and does not fit on the photo of ${photo.width.toString()} by ${photo.height.toString()}. Take a smaller box or fewer times.`);
+  const left = across === 'left' ? room : photo.width - big.width - room, top = down === 'top' ? room : photo.height - big.height - room, out = { ...photo, data: photo.data.slice() };
+  for (let y = 0; y < big.height; y += 1) for (let x = 0; x < big.width; x += 1) {
+    const from = (y * big.width + x) * 4, to = ((y + top) * out.width + x + left) * 4, share = big.data[from + 3]! / 255;
+    for (let channel = 0; channel < 3; channel += 1) out.data[to + channel] = big.data[from + channel]! * share + out.data[to + channel]! * (1 - share);
+    out.data[to + 3] = Math.max(out.data[to + 3]!, big.data[from + 3]!);
+  }
+  return out;
+}
+
 /** Another size for a frame, a plate or a button: its corners stay as they are, only its middle grows or shrinks. */
 export function stretchMiddle(picture: Picture, width: number, height: number): Picture {
   const oneWay = (from: Picture, to: number, isDown: boolean): Picture => {

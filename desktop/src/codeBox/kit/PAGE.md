@@ -29,13 +29,14 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `setText(text)` keeps the styles, drawn anew where the font is there · `setColor(color, {from})` text, fill, shape; `from`: which of several, or 'all'
 `setEffects(effects)` all of them, in ag-psd's words: `{...layer.effects, dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]}`; null for none
 
-**Pictures** are `{width, height, left, top, data}`, RGBA bytes. These give new ones:
+**Pictures** are `{width, height, left, top, data}`, RGBA bytes. Places in one count from its own corner, 0,0; `left top` only say where `doc.add` puts it. These give new ones:
 `fill(width, height, color)` · `words(text, {size, color, font, bold})` · `turn(picture, 90 | 180 | 270)` clockwise
 `cut(picture, {left, top, right, bottom})`; no box: trims clear edges; `cut(picture, box, {round: 'inside' | 'around'})` a circle in the box, or around all of it · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `measure(picture)` → `{box, filled, color, name, brightness}`: painted box or null, painted share 0–1, average color, its `name` ('dark gray'), 0 black–1 white. Photos differ in light: compare a thing with its surroundings, not with another photo
 `areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: boxes with `pixels color name`
 `things(photo)` → what stands on its even ground, row by row from the left, shadows left out: boxes with `number color name parts` and `picture`, it alone cut out
+`inset(photo, box, {times: 2, round: true, at: 'top right'})` the photo with that part shown again, larger, in a corner
 `arrange(photo, things)` the same things in this new order on their own ground
 `row(pictures, {gap, down, align, color})` one picture of several, side by side
 

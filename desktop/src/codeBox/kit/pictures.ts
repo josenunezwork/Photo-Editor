@@ -113,7 +113,7 @@ export function change(picture: Picture, paint: (r: number, g: number, b: number
     has ||= out.data[at + 3]! > 0;
   }
   // The usual reason: a part that was cut out keeps its place on the canvas, and the program counted from 0.
-  if (had && !has) throw new Error(`change left nothing of this picture. In it x goes from ${left.toString()} to ${(left + width - 1).toString()} and y from ${top.toString()} to ${(top + height - 1).toString()}: they are places on the canvas. For a circle use cut(picture, box, { round: 'inside' }).`);
+  if (had && !has) throw new Error(`change left nothing of this picture. In it x goes from ${left.toString()} to ${(left + width - 1).toString()} and y from ${top.toString()} to ${(top + height - 1).toString()}: places count from its own upper left corner. For a circle use cut(picture, box, { round: 'inside' }).`);
   return out;
 }
 
