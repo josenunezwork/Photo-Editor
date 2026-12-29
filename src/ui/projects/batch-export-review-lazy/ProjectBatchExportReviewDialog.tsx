@@ -35,7 +35,6 @@ import {
   addBatchExportPreset,
   applyPresetToDraft,
   batchExportPresetsCanSave,
-  checkPresetName,
   presetDiffersFromDraft,
   readBatchExportPresets,
   unreadableBatchExportPresets,
@@ -109,6 +108,7 @@ import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
 import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { useReplaceFilesQuestion } from './ReplaceFilesQuestion';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Classes and Preview Strip       — Shared classes, icons, and the small photo strip.
@@ -297,11 +297,10 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
   const changed = chosen ? presetDiffersFromDraft(chosen, draft) : false;
   if (!canSave && presets.length === 0) return null;
 
+  // Each change starts from the list as it is stored now: another window may have saved a preset since this one opened.
   const commit = (next: BatchExportPreset[]) => { setPresets(next); writeBatchExportPresets(next); onPresetsChange(next); };
   const trySave = () => {
-    const checked = checkPresetName(name, presets);
-    if (!checked.ok) { setProblem(COPY.presets.problems[checked.problem]); return; }
-    const added = addBatchExportPreset(presets, checked.name, draft);
+    const added = addBatchExportPreset(readBatchExportPresets(), name, draft);
     if (!added.ok) { setProblem(COPY.presets.problems[added.problem]); return; }
     commit(added.presets);
     setChosenId(added.preset.id);
@@ -313,7 +312,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
   const cancelDelete = () => { setConfirmingId(null); refocusDelete.current = true; };
   const confirmDelete = () => {
     if (!chosen) return;
-    commit(removeBatchExportPreset(presets, chosen.id));
+    commit(removeBatchExportPreset(readBatchExportPresets(), chosen.id));
     setChosenId(''); setConfirmingId(null);
     setStatus(COPY.presets.deleted(chosen.name));
     selectRef.current?.focus();
@@ -355,7 +354,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
               aria-label={COPY.presets.updateLabel(chosen.name)}
               className={SECONDARY}
               onClick={() => {
-                commit(updateBatchExportPreset(presets, chosen.id, draft)); setStatus(null);
+                commit(updateBatchExportPreset(readBatchExportPresets(), chosen.id, draft)); setStatus(null);
                 // Updating removes this button; the picker beside it keeps the focus.
                 selectRef.current?.focus();
               }}
@@ -610,6 +609,7 @@ export function ProjectBatchExportReviewDialog({
   const mounted = useRef(false);
   const [folderPick, setFolderPick] = useState<{ scope: BatchExportScopeOption | undefined; gap: ExportGap } | null>(null);
   const picking = folderPick !== null;
+  const replaceFiles = useReplaceFilesQuestion();
   const [folderError, setFolderError] = useState<string | null>(null);
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
   const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
@@ -1069,6 +1069,8 @@ export function ProjectBatchExportReviewDialog({
     try {
       const directory = await window.showDirectoryPicker({ mode: 'readwrite' });
       if (!mounted.current) return;
+      const agreed = await replaceFiles.ask(directory, { settings: draft, names: previewNames, ...(severalPlan ? { presetRuns: severalPlan.runs } : {}) });
+      if (!agreed || !mounted.current) return;
       if (activeScope?.id === 'kept') {
         const latestDocuments = latestKeptScope.current.documents;
         if (latestDocuments.length !== count
@@ -1077,7 +1079,7 @@ export function ProjectBatchExportReviewDialog({
           return;
         }
       }
-      submit({ kind: 'folder', directory }, auditContext);
+      submit({ kind: 'folder', directory, ...(agreed.size > 0 ? { agreed } : {}) }, auditContext);
     } catch (error) {
       if (mounted.current && !(error instanceof DOMException && error.name === 'AbortError')) setFolderError(COPY.folderError);
     } finally {
@@ -1838,6 +1840,7 @@ export function ProjectBatchExportReviewDialog({
         </div>
         ) : null}
       </div>
+      {replaceFiles.question}
     </Dialog>
   );
 }

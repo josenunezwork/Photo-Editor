@@ -1,10 +1,14 @@
 import { constants, deflateRawSync } from 'node:zlib';
+import { initializeCanvas } from 'ag-psd';
 import { zlibSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 
 import { openDecodeReason } from '@/ui/canvas/hooks/openImportCopy';
 import { PhotoshopLimitError } from '@/lib/project/photoshop';
+import { PhotoshopBackdrop, placedPixels } from '@/lib/project/photoshopMixing';
+import { unpackLayer } from '@/lib/project/photoshopUnpacking';
 import { beginPsdInflate, inflate } from '@/lib/project/psdCompressionAdapter';
+import { createRasterLayer } from '@/model/Layer';
 import { buildPng, pngChunk } from '@/test/pngFixtures';
 
 import { extractColorProfileFromBytes, inflateWithin } from './colorProfile';
@@ -56,6 +60,31 @@ describe('image files built to exhaust the editor', () => {
     expect(() => inflate(bomb)).toThrow('Exceeded memory limit');
     beginPsdInflate();
     expect(inflate(zlibSync(Uint8Array.of(1, 2, 3)))).toEqual(Uint8Array.of(1, 2, 3));
+  });
+
+  it('counts every channel of a Photoshop layer that says it is its mask: each one is unpacked', () => {
+    initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
+    const layer = (channels: number) => ({
+      left: 0, top: 0, right: 1, bottom: 1, mask: { left: 0, top: 0, right: 5, bottom: 5 },
+      rawData: { bitsPerChannel: 8, colorMode: 3, large: false, channels: Array.from({ length: channels }, () => ({ id: -2, compression: 0, data: new Uint8Array(25) })) },
+    });
+    const budget = () => ({ maxDecodedBytes: 400, outputBytes: 0, largestPixelBytes: 0, unpackedBytes: 0 });
+    expect(unpackLayer(layer(1), 'Honest', budget()).mask?.imageData?.data).toHaveLength(100);
+    expect(() => unpackLayer(layer(8), 'Hostile', budget())).toThrow(PhotoshopLimitError);
+  });
+
+  it('unpacks a Photoshop layer once to see what it covers, however many groups lie around it', () => {
+    let readings = 0;
+    const asset = { width: 2, height: 1, get data() { readings += 1; return Uint8Array.of(0, 0, 0, 255, 0, 0, 0, 0); } };
+    const [ground, over] = ['normal', 'multiply'].map((blendMode, at) => ({ ...createRasterLayer({ id: `layer-${at.toString()}`, name: 'Layer', width: 2, height: 1 }), blendMode: blendMode as 'normal' | 'multiply' }));
+    for (let group = 0; group < 5; group += 1) {
+      const backdrop = new PhotoshopBackdrop({ width: 2, height: 1 });
+      const part = placedPixels(ground!, asset);
+      backdrop.add(ground!, [part], [part]);
+      expect(backdrop.add(over!, [part], [])).toEqual({ mode: 'multiply' });
+      expect(backdrop.add(over!, [{ ...part, x: 1 }], []).loss?.code).toBe('blend-beyond-backdrop');
+    }
+    expect(readings).toBe(1);
   });
 
   it('unpacks honest data larger than one slice exactly, and refuses a cut-off stream', () => {

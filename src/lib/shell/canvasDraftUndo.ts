@@ -48,9 +48,10 @@ interface CanvasDragPort {
 
 /**
  * Transform Selection's box, an open cut-out and Refine Edge's hair brush can stand over a path the tools have not finished, so each keeps its own steps.
- * `ask-picture` is Ask's picture that waits for Keep: a step of Undo too, but no tool is at work in it (`hasLiveCanvasDraft`).
+ * `ask-picture` is Ask's picture that waits for Keep, `ask-draft` its draft and `running-job` a job at work on the photo: steps
+ * of Undo too, but no tool is at work in them (`hasLiveCanvasDraft`).
  */
-type CanvasDraftOwner = 'tools' | 'transform-selection' | 'cutout-mend' | 'hair-brush' | 'ask-picture';
+type CanvasDraftOwner = 'tools' | 'transform-selection' | 'cutout-mend' | 'hair-brush' | 'ask-picture' | 'ask-draft' | 'running-job';
 
 interface OwnedDraft {
   port: CanvasDraftPort | null;
@@ -79,7 +80,10 @@ const owned: Record<CanvasDraftOwner, OwnedDraft> = {
   'cutout-mend': { port: null, draft: null, steps: [] },
   'hair-brush': { port: null, draft: null, steps: [] },
   'ask-picture': { port: null, draft: null, steps: [] },
+  'ask-draft': { port: null, draft: null, steps: [] },
+  'running-job': { port: null, draft: null, steps: [] },
 };
+const NO_TOOL_AT_WORK: readonly OwnedDraft[] = [owned['ask-picture'], owned['ask-draft'], owned['running-job']];
 let dragPort = null as CanvasDragPort | null;
 /** Points and boxes Undo took, oldest first. A new edit or a new draft step clears them, as it clears Redo. */
 let undone: UndoneDraft[] = [];
@@ -236,7 +240,7 @@ export const refreshCanvasDraftLabels = refreshLabels;
 export function hasLiveCanvasDraft(): boolean {
   return useCanvasDraftHistoryStore.getState().draft !== null
     || (dragPort?.label() ?? null) !== null
-    || Object.values(owned).some((own) => own !== owned['ask-picture'] && (own.port ? own.port.read() : own.draft) !== null);
+    || Object.values(owned).some((own) => !NO_TOOL_AT_WORK.includes(own) && (own.port ? own.port.read() : own.draft) !== null);
 }
 
 /** Drops the drag that is live on the canvas; false when there is none, or an edit made since is newer. */

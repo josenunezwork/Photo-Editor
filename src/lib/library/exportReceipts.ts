@@ -1,0 +1,78 @@
+/**
+ * What the app wrote into which folder: for each file its name and the SHA-256 of its bytes. "Replace it" asks here
+ * whether a file it finds is its own. The folder's handle tells folders apart; nothing here is synced or sent. A lost
+ * row costs nothing: the file then counts as somebody's.
+ */
+import { exportNameKey } from '@/lib/library/batchExportNames';
+import { createIndexedDbEnvelope, idbRequestResult, type IndexedDbEnvelope } from '@/lib/platform/indexedDb';
+
+export const EXPORT_RECEIPTS_DB_NAME = 'gimpshop-export-receipts';
+const FOLDERS = 'folders';
+const FILES = 'files';
+const FAILED = 'The list of exported files could not be read.';
+
+interface FolderRow { readonly id: string; readonly name: string; readonly handle: FileSystemDirectoryHandle }
+interface FileRow {
+  readonly folder: string;
+  readonly name: string;
+  readonly sha256: string;
+  /** The planned name another file held, when this one was written beside it. */
+  readonly besideOf?: string;
+}
+
+export interface FolderReceipts {
+  /**
+   * SHA-256 of what was written under `name`. When `name` is not `planned` itself, only of a file written beside
+   * `planned`: a numbered name can also hold a copy the person chose to keep.
+   */
+  readonly marks: (name: string, planned: string) => Promise<ReadonlySet<string>>;
+  readonly record: (name: string, planned: string, sha256: string) => Promise<void>;
+}
+
+let shared = null as IndexedDbEnvelope | null;
+const database = () => shared ??= createIndexedDbEnvelope({
+  databaseName: EXPORT_RECEIPTS_DB_NAME,
+  version: 1,
+  syncOpenFailureFallback: FAILED,
+  upgrade: db => {
+    db.createObjectStore(FOLDERS, { keyPath: 'id' }).createIndex('name', 'name');
+    db.createObjectStore(FILES, { keyPath: ['folder', 'name'] });
+  },
+  messages: { unavailable: FAILED, openFailed: FAILED, blocked: FAILED, timeout: FAILED, transactionAborted: FAILED, transactionFailed: FAILED },
+});
+const ask = <T>(request: IDBRequest<T>): Promise<T> => idbRequestResult(request, FAILED);
+
+/** The receipts of one folder. Two windows can give a folder two rows; both are read. */
+export function openFolderReceipts(directory: FileSystemDirectoryHandle): FolderReceipts {
+  let known = null as Promise<string[]> | null;
+  const folderIds = () => known ??= (async () => {
+    // A transaction ends while a handle is compared, so the rows are read first.
+    const rows = await database().transact(FOLDERS, 'readonly', tx =>
+      ask<FolderRow[]>(tx.objectStore(FOLDERS).index('name').getAll(directory.name)));
+    const same = await Promise.all(rows.map(row => row.handle.isSameEntry(directory).catch(() => false)));
+    return rows.filter((_row, index) => same[index]).map(row => row.id);
+  })();
+  return {
+    async marks(name, planned) {
+      const ids = await folderIds();
+      const key = exportNameKey(name);
+      const besideOf = exportNameKey(planned);
+      if (ids.length === 0) return new Set();
+      const rows = await database().transact(FILES, 'readonly', tx =>
+        Promise.all(ids.map(id => ask<FileRow | undefined>(tx.objectStore(FILES).get([id, key])))));
+      return new Set(rows.flatMap(row => (row && (key === besideOf || row.besideOf === besideOf) ? [row.sha256] : [])));
+    },
+    async record(name, planned, sha256) {
+      const ids = await folderIds();
+      const folder = ids[0] ?? crypto.randomUUID();
+      const key = exportNameKey(name);
+      const besideOf = exportNameKey(planned);
+      await database().transact([FOLDERS, FILES], 'readwrite', async tx => {
+        if (ids.length === 0) await ask(tx.objectStore(FOLDERS).put({ id: folder, name: directory.name, handle: directory } satisfies FolderRow));
+        for (const id of ids.slice(1)) await ask(tx.objectStore(FILES).delete([id, key]));
+        await ask(tx.objectStore(FILES).put({ folder, name: key, sha256, ...(key === besideOf ? {} : { besideOf }) } satisfies FileRow));
+      });
+      if (ids.length === 0) ids.push(folder);
+    },
+  };
+}

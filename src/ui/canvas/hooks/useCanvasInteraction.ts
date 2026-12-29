@@ -412,7 +412,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     document,
     inlineTextEdit,
     moveGuide,
-    openImageInDocumentTab,
+    openImageInDocumentTab, handleCanvasDrop,
     presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,
@@ -681,9 +681,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     openImage: async (file: File, mode: 'open' | 'place', options: { recordRecent: false }) => {
       await openImageInDocumentTab(file, mode, { ...options, pasted: true });
     },
+    ...(handleCanvasDrop ? { openPastedFiles: (files: File[]) => handleCanvasDrop(files, []) } : {}),
     showError: (error: unknown) => showToast(clipboardPasteErrorMessage(error, true), 'error'),
     showNoImage: () => showToast(CLIPBOARD_COPY.noImage, 'info'),
-  }), [containerRef, interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
+  }), [containerRef, interactionRef, openImageInDocumentTab, handleCanvasDrop, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 
   const canvasPointerCoordinatePorts = useMemo(() => ({

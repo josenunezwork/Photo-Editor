@@ -4,7 +4,7 @@ import { TriangleAlert, type LucideIcon } from 'lucide-react';
 
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { Dialog } from './Dialog';
-import { CONFIRMATION_FAILED, ConfirmDialogRefusal } from './confirmDialogCopy';
+import { CONFIRMATION_FAILED, refusedChangeWords } from './confirmDialogCopy';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -120,7 +120,7 @@ export function ConfirmDialog({
       if (thisVisit === visit.current) onOpenChange(false);
     } catch (error) {
       if (thisVisit !== visit.current) return;
-      setError(error instanceof ConfirmDialogRefusal ? error.message : failureMessage);
+      setError(refusedChangeWords(error, failureMessage));
       const button = confirmButtonRef.current;
       const active = document.activeElement;
       const dialog = button?.closest('[role="alertdialog"]');

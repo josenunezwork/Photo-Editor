@@ -80,11 +80,13 @@ export function softPatchShare(alpha: Float32Array, size: Size): number {
 export function outlineRenderHolds(input: {
   readonly cutoutMethod: string; readonly framedBySourceBounds: boolean; readonly speck: () => boolean;
   readonly output: Size; readonly outputAlpha: Float32Array;
+  /** The outline before it was drawn at full size, at the output's scale: a line drawn over a doubtful patch does not settle the doubt. */
+  readonly undrawn?: { readonly alpha: Float32Array; readonly size: Size } | null;
 }): string[] {
   const holds: string[] = [];
   if (input.cutoutMethod === 'none' || input.cutoutMethod === 'alpha-input') return holds;
   if (input.framedBySourceBounds && input.speck()) holds.push('outline-speck-sets-framing');
-  const soft = softPatchShare(input.outputAlpha, input.output);
+  const soft = Math.max(softPatchShare(input.outputAlpha, input.output), input.undrawn ? softPatchShare(input.undrawn.alpha, input.undrawn.size) : 0);
   if (soft > SOFT_SHARE) holds.push(`outline-soft-patch(share=${soft.toFixed(4)},limit=${SOFT_SHARE})`);
   return holds;
 }

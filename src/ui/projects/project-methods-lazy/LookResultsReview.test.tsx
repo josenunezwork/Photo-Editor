@@ -791,6 +791,11 @@ it('agrees with the project waiting line and look coverage about the undone and 
   expect(projectMethodWaiting(job, rows)?.label).toBe(PROJECT_CARD_COPY.ready(1));
   // After an update of the editor Keep refuses this draft, so the look waits and nothing is offered to keep.
   expect(projectMethodWaiting(job, rows, [{ methodId: job.plan.recipeId, name: 'Shop', stale: true }])?.destination).toEqual({ kind: 'stale-look', methodId: job.plan.recipeId });
+  // Tried again and saved: the newer version runs, but Keep still refuses what the earlier one left here.
+  const { contentDigest } = JSON.parse(job.plan.projectMethod!.versionJson) as { contentDigest: string };
+  const tried = { methodId: job.plan.recipeId, name: 'Shop', stale: false, contentDigest: 'f'.repeat(64) };
+  expect(projectMethodWaiting(job, rows, [{ ...tried, outdatedDigests: [contentDigest] }])).toBeNull();
+  expect(projectMethodWaiting(job, rows, [tried])?.readyCount).toBe(1);
   expect(coverage.get('look')).toEqual({ prepared: 1, kept: 1, total: 3, newPhotoIds: [] });
   const footer = renderReview();
   await screen.findByRole('region', { name: COPY.readySection(1) });

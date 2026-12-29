@@ -30,7 +30,12 @@ export type BatchExportConflictPolicy = 'keep-both' | 'replace' | 'skip';
 
 export type BatchExportDestination =
   | { readonly kind: 'downloads' }
-  | { readonly kind: 'folder'; readonly directory: FileSystemDirectoryHandle }
+  | {
+    readonly kind: 'folder';
+    readonly directory: FileSystemDirectoryHandle;
+    /** Files without a receipt the person agreed to replace after seeing their names: path key → SHA-256 as seen. */
+    readonly agreed?: ReadonlyMap<string, string>;
+  }
   | { readonly kind: 'zip' };
 
 export const INDIVIDUAL_BATCH_EXPORT_LIMIT = 2;
