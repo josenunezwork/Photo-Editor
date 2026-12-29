@@ -3,7 +3,7 @@
 // os.tmpdir() is touched, and no reply ever carries an absolute path.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch as fsWatch, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch as fsWatch, writeFileSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -28,13 +28,14 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 vi.mock('electron', () => ({ dialog: { showOpenDialog: vi.fn() }, shell: { showItemInFolder: vi.fn() } }));
 
-import { createGrantStore, FolderError, type GrantStore } from '../folderGrants';
+import { createGrantStore, FolderError, GRANTS_FILE_NAME, type GrantStore } from '../folderGrants';
 import { createRoute, type AppWindowLike, type InvokeEventLike } from '../ipcRouter';
 import {
   createFoldersSection,
   ensureParents,
   foldersSmoke,
   listEntries,
+  listEntriesReport,
   openForRead,
   readInside,
   relativeWatchName,
@@ -165,6 +166,110 @@ describe('entries', () => {
     // Only the exact path is excluded: a nested folder of the same name, or one differing in case, is walked.
     expect(await listEntries(grant, 3, 10, 'gimpshop output')).toHaveLength(10);
     expect(await listEntries(grant, 3, 10, 'nested/GIMPshop output')).toHaveLength(10);
+  });
+
+  it('answers denied for an unreadable root folder instead of 0 files', async () => {
+    writeFileSync(nodePath.join(root, 'photo.jpg'), 'p');
+    const grant = await grantRecord();
+    const { section, window } = makeSection();
+    const route = createRoute({ getWindow: () => window, sections: { names: ['window', 'folders'], sections: new Map([['folders', section]]) } });
+    const frame = { url: 'gimpshop://app/index.html', parent: null };
+    (window.webContents as { mainFrame: unknown }).mainFrame = frame;
+    const event: InvokeEventLike = { sender: window.webContents, senderFrame: frame };
+
+    chmodSync(root, 0o000);
+    try {
+      expect(await codeOf(listEntriesReport(grant, 2, 100))).toBe('denied');
+      expect(await route('folders.entries', event, { grantId: grant.id, maxDepth: 2, maxFiles: 100 })).toEqual({ ok: false, code: 'denied' });
+      expect(await route('folders.entries', event, { grantId: grant.id, maxDepth: 2, maxFiles: 100, report: true })).toEqual({ ok: false, code: 'denied' });
+    } finally {
+      chmodSync(root, 0o700);
+    }
+    // Restored permissions list the photo again.
+    expect(await route('folders.entries', event, { grantId: grant.id, maxDepth: 2, maxFiles: 100, report: true }))
+      .toEqual({ ok: true, value: { entries: [expect.objectContaining({ path: 'photo.jpg', kind: 'file' })], unreadableFolders: 0, truncated: false } });
+  });
+
+  it('counts unreadable subfolders below the root and reports exact vs cut at maxFiles', async () => {
+    mkdirSync(nodePath.join(root, 'locked'));
+    mkdirSync(nodePath.join(root, 'open'));
+    writeFileSync(nodePath.join(root, 'locked', 'hidden.jpg'), 'h');
+    writeFileSync(nodePath.join(root, 'open', 'visible.jpg'), 'v');
+    writeFileSync(nodePath.join(root, 'top.jpg'), 't');
+    const grant = await grantRecord();
+    const { section, window } = makeSection();
+    const route = createRoute({ getWindow: () => window, sections: { names: ['window', 'folders'], sections: new Map([['folders', section]]) } });
+    const frame = { url: 'gimpshop://app/index.html', parent: null };
+    (window.webContents as { mainFrame: unknown }).mainFrame = frame;
+    const event: InvokeEventLike = { sender: window.webContents, senderFrame: frame };
+
+    chmodSync(nodePath.join(root, 'locked'), 0o000);
+    try {
+      // 4 entries total: locked, open, top.jpg, open/visible.jpg.
+      const exact = await route('folders.entries', event, { grantId: grant.id, maxDepth: 2, maxFiles: 4, report: true });
+      expect(exact).toEqual({
+        ok: true,
+        value: {
+          entries: [
+            expect.objectContaining({ path: 'locked', kind: 'folder' }),
+            expect.objectContaining({ path: 'open', kind: 'folder' }),
+            expect.objectContaining({ path: 'top.jpg', kind: 'file' }),
+            expect.objectContaining({ path: 'open/visible.jpg', kind: 'file' }),
+          ],
+          unreadableFolders: 1,
+          truncated: false,
+        },
+      });
+      // Cap of 3 leaves open/visible.jpg unseen -> truncated: true.
+      const cut = await route('folders.entries', event, { grantId: grant.id, maxDepth: 2, maxFiles: 3, report: true });
+      expect(cut).toEqual({
+        ok: true,
+        value: {
+          entries: [
+            expect.objectContaining({ path: 'locked', kind: 'folder' }),
+            expect.objectContaining({ path: 'open', kind: 'folder' }),
+            expect.objectContaining({ path: 'top.jpg', kind: 'file' }),
+          ],
+          unreadableFolders: 1,
+          truncated: true,
+        },
+      });
+    } finally {
+      chmodSync(nodePath.join(root, 'locked'), 0o700);
+    }
+    // Symlinks and excluded folder contents never falsely mark the walk truncated at an exact cap.
+    mkdirSync(nodePath.join(root, 'GIMPshop output'));
+    writeFileSync(nodePath.join(root, 'GIMPshop output', 'done.jpg'), 'd');
+    symlinkSync(nodePath.join(root, 'top.jpg'), nodePath.join(root, 'alias.jpg'));
+    // Root has: GIMPshop output (excluded), locked, open, top.jpg + locked/hidden.jpg + open/visible.jpg = 6 entries.
+    const exactWithExclude = await listEntriesReport(grant, 2, 6, 'GIMPshop output');
+    expect(exactWithExclude.entries).toHaveLength(6);
+    expect(exactWithExclude.truncated).toBe(false);
+    expect(exactWithExclude.unreadableFolders).toBe(0);
+  });
+
+  it('reports a damaged linked-folders list instead of answering no linked folders', async () => {
+    const grantsFile = nodePath.join(base, 'userData', GRANTS_FILE_NAME);
+    writeFileSync(grantsFile, '{"version":1,"grants":[{"id":"broken"');
+    const damagedStore = createGrantStore({
+      userDataPath: nodePath.join(base, 'userData'),
+      homeDir: nodePath.join(base, 'home'),
+      engineDataPath: nodePath.join(base, 'home', 'engine'),
+    });
+    const { section, window } = makeSection({ store: damagedStore });
+    const route = createRoute({ getWindow: () => window, sections: { names: ['window', 'folders'], sections: new Map([['folders', section]]) } });
+    const frame = { url: 'gimpshop://app/index.html', parent: null };
+    (window.webContents as { mainFrame: unknown }).mainFrame = frame;
+    const event: InvokeEventLike = { sender: window.webContents, senderFrame: frame };
+
+    expect(await route('folders.grants', event, {})).toEqual({ ok: false, code: 'damaged' });
+    expect(await route('folders.entries', event, { grantId: 'a'.repeat(32), maxDepth: 2, maxFiles: 10, report: true }))
+      .toEqual({ ok: false, code: 'damaged' });
+    // Picking a folder moves the damaged file aside and restores a valid grants list.
+    const picked = await route('folders.pick', event, {}) as { ok: true; value: { id: string; name: string } };
+    expect(picked.ok).toBe(true);
+    expect(await route('folders.grants', event, {})).toEqual({ ok: true, value: [picked.value] });
+    expect(readdirSync(nodePath.join(base, 'userData')).some(name => name.startsWith(`${GRANTS_FILE_NAME}.corrupt-`))).toBe(true);
   });
 });
 

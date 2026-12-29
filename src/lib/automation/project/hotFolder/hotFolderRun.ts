@@ -1,5 +1,5 @@
 import { type HotFolderConfig, type HotFolderDeps, type HotFolder, active, listeners, type StorageLike, type Pending, type HotFolderWritten, type HotFolderStatus, type HotFolderRunResult, type HotFolderReshotAnswer, type HotFolderPauseReason, type HotFolderAddResult } from '@/lib/automation/project/hotFolder/hotFolder';
-import type { DESKTOP_MAX_PATH_LENGTH as CONTRACT_MAX_PATH, DESKTOP_MAX_FILES as CONTRACT_MAX_FILES, DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
+import type { DESKTOP_MAX_PATH_LENGTH as CONTRACT_MAX_PATH, DESKTOP_MAX_FILES as CONTRACT_MAX_FILES, DesktopErrorCode, DesktopFolderEntriesReport } from '@/lib/platform/host/desktopBridgeContract';
 import { type HotFolderLedger, emptyHotFolderLedger, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, hotFolderOutputMarks, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { APP_SHORT_NAME } from '@/lib/brand';
@@ -102,6 +102,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let seen = new Map<string, Pending>();
   /** Re-shot files whose last answer was `ask`, by path; kept between passes until the file goes or is answered. */
   let asking = new Set<string>();
+  let unreadableFolders = 0;
   // Files whose Replace was refused, not tried again until the person answers (`recheck`).
   let refusedReplace = new Set<string>();
   // Photos whose writes are held while a move that is not a Keep changes them (`holdWhile`).
@@ -123,7 +124,11 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       }
     }
     const unreadable = Object.keys(ledger.unreadable ?? {}).length;
-    return { queued, done, failed, notStarted, removed, waiting, asking: asking.size, ...(unreadable ? { unreadable } : {}) };
+    return {
+      queued, done, failed, notStarted, removed, waiting, asking: asking.size,
+      ...(unreadable ? { unreadable } : {}),
+      ...(unreadableFolders > 0 ? { unreadableFolders } : {}),
+    };
   };
   const status = (): HotFolderStatus => {
     if (!started) return { kind: 'off' };
@@ -161,7 +166,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return running;
   };
   const deletedMeanwhile = () => !stillWatching() && (deps.projectDeleted() || pauseReason === 'project-deleted');
-  const reasonFor = (code: DesktopErrorCode): HotFolderPauseReason => (code === 'gone' ? 'gone' : 'failed');
+  const reasonFor = (code: DesktopErrorCode): HotFolderPauseReason => (
+    code === 'gone' ? 'gone' : code === 'denied' ? 'denied' : code === 'damaged' ? 'grants-damaged' : 'failed'
+  );
 
   const later = (ms: number) => {
     if (!running) return;
@@ -284,14 +291,20 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const passBody = async () => {
     if (!stillWatching()) return;
     // The output subfolder is listed as itself but never walked, so its files neither count against the cap nor cost reads.
-    const listed = await folders.entries({ grantId, maxDepth: HOT_FOLDER_MAX_DEPTH, maxFiles: DESKTOP_MAX_FILES, exclude: sub });
+    let listed = await folders.entries({ grantId, maxDepth: HOT_FOLDER_MAX_DEPTH, maxFiles: DESKTOP_MAX_FILES, exclude: sub, report: true });
+    if (!listed.ok && listed.code === 'bad-request') {
+      listed = await folders.entries({ grantId, maxDepth: HOT_FOLDER_MAX_DEPTH, maxFiles: DESKTOP_MAX_FILES, exclude: sub });
+    }
     if (!stillWatching()) return;
     if (!listed.ok) { await pauseFor(reasonFor(listed.code)); return; }
-    // A full reply may be cut short; the hot folder never works from a partial listing.
-    if (listed.value.length >= DESKTOP_MAX_FILES) { await pauseFor('too-many'); return; }
-    const hasOutputFolder = listed.value.some(entry => entry.kind === 'folder' && entry.path === sub);
+    const entries = Array.isArray(listed.value) ? listed.value : (listed.value as DesktopFolderEntriesReport).entries;
+    const truncated = Array.isArray(listed.value) ? entries.length >= DESKTOP_MAX_FILES : (listed.value as DesktopFolderEntriesReport).truncated;
+    unreadableFolders = Array.isArray(listed.value) ? 0 : (listed.value as DesktopFolderEntriesReport).unreadableFolders;
+    // A cut listing leaves files unseen; the hot folder never works from a partial listing.
+    if (truncated) { await pauseFor('too-many'); return; }
+    const hasOutputFolder = entries.some(entry => entry.kind === 'folder' && entry.path === sub);
 
-    const candidates = listed.value.filter(entry => entry.kind === 'file'
+    const candidates = entries.filter(entry => entry.kind === 'file'
       && isHotFolderCandidate(entry.path, sub, deps.isIngestable)
       && isNewToHotFolderLedger(ledger, entry.path, entry.size, entry.modified));
     const ready: typeof candidates = [];

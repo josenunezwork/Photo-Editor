@@ -149,6 +149,8 @@ export async function writeFileAtomic(file: string, text: string): Promise<void>
 
 export interface GrantStore {
   list(): Promise<readonly DesktopFolderGrant[]>;
+  /** True when the stored grants file was damaged and failed closed, until a valid save moves it aside. */
+  damaged?(): Promise<boolean>;
   /** The stored record, or `not-found`. */
   get(id: string): Promise<FolderGrantRecord>;
   /** Grants `path` (resolved to its realpath); the same folder twice returns the same grant. */
@@ -199,6 +201,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
 
   return {
     list: () => serial(async () => (await load()).map(grant => ({ id: grant.id, name: grant.name }))),
+    damaged: () => serial(async () => { await load(); return corrupt; }),
     get: id => serial(async () => {
       const grant = isGrantId(id) ? (await load()).find(entry => entry.id === id) : undefined;
       if (grant === undefined) throw new FolderError('not-found');
