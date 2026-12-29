@@ -10,16 +10,17 @@ const WORKER_PIXEL_THRESHOLD = 1024 * 1024;
 export async function prepareSavedSelectionMove(plan: PointMovePlan, records: readonly SavedSelection[] | undefined): Promise<void> {
   const { expectedDocument: { width: w, height: h }, outputSize, selectionOperation: operation } = plan;
   if (!records?.length || typeof Worker !== 'function' || Math.max(w * h, outputSize.w * outputSize.h) <= WORKER_PIXEL_THRESHOLD) return;
-  const worker = new Worker(new URL('./savedSelectionMove.worker.ts', import.meta.url), { type: 'module' });
+  let worker: Worker | null = null;
   try {
+    const started = worker = new Worker(new URL('./savedSelectionMove.worker.ts', import.meta.url), { type: 'module' });
     const moved = await new Promise<SavedSelection[] | null>((resolve) => {
-      worker.onmessage = ({ data }: MessageEvent<SavedSelection[]>) => resolve(data);
-      worker.onerror = (event) => { event.preventDefault(); resolve(null); };
-      worker.onmessageerror = () => resolve(null);
-      worker.postMessage({ records, from: { w, h }, operation });
+      started.onmessage = ({ data }: MessageEvent<SavedSelection[]>) => resolve(data);
+      started.onerror = (event) => { event.preventDefault(); resolve(null); };
+      started.onmessageerror = () => resolve(null);
+      started.postMessage({ records, from: { w, h }, operation });
     });
     if (moved) holdMovedSavedSelections(plan, records, moved);
   } catch { /* The commit works it out itself. */ } finally {
-    worker.terminate();
+    worker?.terminate();
   }
 }
