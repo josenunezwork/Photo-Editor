@@ -1,7 +1,8 @@
 // Random mixes of every kind of project change, each taken back one step at a time against real storage.
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadProjectStrict, loadTileMaintenanceRecords, mutateProject, saveProject } from '@/lib/library/libraryDb';
+import { loadProjectStrict, loadTileMaintenanceRecords, mutateProject, removeProjectDocumentsWithTileIntegrity, saveProject } from '@/lib/library/libraryDb';
+import { releaseTakenOutPhotos } from '@/lib/library/projectDocuments';
 import { projectPhotoLockKey, syncOpenProjectPhotoLocks } from '@/lib/library/projectPhotoOpenLock';
 import { saveProjectProductListMatches } from '@/lib/library/organization-lazy/productListMatch';
 import { renameProjectPhotos } from '@/lib/library/projectPhotoNames';
@@ -291,6 +292,38 @@ describe('photos added to a project', () => {
     expect(await ids('parts')).toBe('a,x,y,z,shot');
     await redo('parts');
     expect(await ids('parts')).toBe('a,x,y,z,shot,w');
+  });
+
+  const waiting = async () => (await loadTileMaintenanceRecords()).length;
+
+  it('keep their pixels while Redo can bring them back, and give the room back when it no longer can', async () => {
+    await start('room');
+    await store().addDocumentsToProject('room', [added('x', 10), added('y', 10)]);
+    await undo('room');
+    expect(await waiting()).toBe(2);
+    await redo('room');
+    await undo('room');
+    expect(await waiting()).toBe(2);
+    await store().setDocumentRating('room', 'a', 5);
+    await vi.waitFor(async () => expect(await waiting()).toBe(0));
+  });
+
+  it('come back all or not at all once another window has freed some, and it is said', async () => {
+    await start('late');
+    await store().addDocumentsToProject('late', [added('x', 10), added('y', 10)]);
+    await undo('late');
+    expect(await releaseTakenOutPhotos(new Set(['tile-x']))).toBe(1);
+    expect(await redo('late')).toContain('Too late');
+    expect(await ids('late')).toBe('a');
+  });
+
+  it('take their pixels along when the project is deleted for good, whichever window took them out', async () => {
+    await start('trash', [photo('a'), photo('x')]);
+    await removeProjectDocumentsWithTileIntegrity('trash', ['x'], 6, Date.now(), undefined, 86_400_000);
+    expect(await waiting()).toBe(1);
+    await store().deleteProject('trash');
+    await store().permanentlyDeleteProject('trash');
+    expect(await waiting()).toBe(0);
   });
 
   it('stay while one of them is open in the editor, whose work may not be saved', async () => {

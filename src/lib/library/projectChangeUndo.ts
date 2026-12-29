@@ -25,8 +25,8 @@ export interface ProjectChange {
   readonly field: ProjectChangeField;
   readonly changes: readonly { readonly id: string; readonly before: ProjectChangeValue; readonly after: ProjectChangeValue }[];
   readonly cannot?: ProjectStepWithoutUndo;
-  /** On photos that Undo took out: what Redo needs to bring them back, held as long as Redo offers it. */
-  readonly takenOut?: { readonly refs: readonly LibraryDocumentRef[]; readonly until: number };
+  /** On photos that Undo took out: what Redo needs to bring them back. `letGo` when Redo no longer offers it: their pixels go, unless they are `back`. */
+  readonly takenOut?: { readonly refs: readonly LibraryDocumentRef[]; readonly letGo: (back?: boolean) => void };
   /** How a change stored outside the project row takes itself back and repeats itself. */
   readonly kept?: {
     /** The action's name for Edit, when the field alone does not say it. */

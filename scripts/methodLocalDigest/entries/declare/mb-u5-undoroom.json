@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-undoroom",
+  "files": [
+    "src/lib/library/projectDocuments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "projectDocuments.ts only decides when the stored pixels of photos that Undo took out are deleted: when Redo is gone, before a save is refused for space, on Delete for good and on Erase. No raster is read, encoded, hashed or written differently, and a photo a project still holds is never released, so no saved Look can come out differently."
+}

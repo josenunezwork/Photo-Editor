@@ -2487,6 +2487,14 @@ export async function failTileDeletion(tileDocumentId: string, fence: number, no
   return (await loadLibraryMaintenance()).failTileDeletion(tileDocumentId, fence, now);
 }
 
+export async function releaseRemovedTiles(deleteNow: (tileDocumentId: string) => Promise<void>, most: number, only?: ReadonlySet<string>): Promise<number> {
+  return (await loadLibraryMaintenance()).releaseRemovedTiles(deleteNow, most, only);
+}
+
+export async function putBackTakenOutDocuments(projectId: string, refs: readonly LibraryDocumentRef[]): Promise<ProjectMutationResult | null> {
+  return (await loadLibraryMaintenance()).putBackTakenOutDocuments(projectId, refs, Date.now());
+}
+
 /** A deleted project's leftovers wait to be removed (`projectLeftovers.ts`), which only the full check finishes. */
 const isProjectRemoval = (value: unknown) => isRecord(value) && Array.isArray(value.id) && value.id[0] === 'project-removal-v1';
 
