@@ -2607,6 +2607,9 @@ export class Compositor {
     }
 
     this.pendingDirty = null;
+    // From here to `finishComposite` no picture is finished: a drawing the graphics card refuses half-way has already
+    // cleared an accumulator, and the next composite must not hand that one out.
+    this.cachedDocumentId = null;
 
     if (!this.accumulatorA || !this.accumulatorB) {
       throw new Error('Composite targets were not initialized.');
@@ -2745,6 +2748,12 @@ export class Compositor {
         targetPrefixLen = splitIdx;
       }
     }
+
+    // The starting picture is chosen; the drawing below overwrites both accumulators, so no entry list names them now.
+    this.cachedRootScopeKey = null;
+    this.cachedRootEntryKeys = null;
+    this.penultimateComposite = null;
+    this.penultimateEntryKeys = null;
 
     if (startIndex === 0) {
       read.bind();
