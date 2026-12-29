@@ -8,7 +8,7 @@ import { projectImportResult } from './projectImportResult';
 import type { ProjectImportResults } from './useProjectImportResults';
 
 afterEach(cleanup);
-const photo = (id: string): LibraryDocumentRef => ({ id, title: id, width: 8, height: 8, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'placeholder' } });
+const photo = (id: string): LibraryDocumentRef => ({ id, title: id, width: 8, height: 8, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: id } });
 const hold = (...ids: string[]) => act(() => useLibraryStore.setState({ projects: [{ id: 'p', name: 'Shelf', createdAt: 1, updatedAt: 1, documents: ids.map(photo) }] }));
 
 it('counts the photos of the import that the project holds now, through Undo and Redo', () => {
