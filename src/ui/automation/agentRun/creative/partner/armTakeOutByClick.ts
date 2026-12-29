@@ -66,11 +66,25 @@ function choosePhotoLayer(): void {
   if (photos.length === 1) setActiveLayer(photos[0]!.id);
 }
 
+/** Whether two places share any pixel: scans only their shared bounds and stops at the first hit. */
+function selectionsTouch(a: Selection, b: Selection): boolean {
+  if (!a.bounds || !b.bounds || a.width !== b.width || a.height !== b.height) return false;
+  const x0 = Math.max(a.bounds.x, b.bounds.x), y0 = Math.max(a.bounds.y, b.bounds.y);
+  const x1 = Math.min(a.bounds.x + a.bounds.w, b.bounds.x + b.bounds.w);
+  const y1 = Math.min(a.bounds.y + a.bounds.h, b.bounds.y + b.bounds.h);
+  if (x0 >= x1 || y0 >= y1) return false;
+  for (let y = y0; y < y1; y += 1) {
+    const row = y * a.width;
+    for (let x = x0; x < x1; x += 1) if (a.data[row + x]! > 0 && b.data[row + x]! > 0) return true;
+  }
+  return false;
+}
+
 /**
  * The next click on the photo takes out the whole thing under it, filled from what lies around it: one step of Undo, with
- * the open selection left as it is. `before` is the place an earlier click for the same thing filled; it is filled again
- * with this one, so that nothing of the thing is copied back. A drag says itself what goes: nothing is looked for, and no
- * finder is asked about.
+ * the open selection left as it is. `before` is the place an earlier click for the same thing filled; when this one touches
+ * it, it is filled again with this one, so that nothing of the thing is copied back. A drag says itself what goes: nothing
+ * is looked for, and no finder is asked about.
  */
 export function armTakeOutByClick(actions: CanvasActions, before: Selection | null, onStage: (stage: TakeOutStage) => void, onTaken: (step: Command, place: Selection) => void, onEnded: () => void): (() => void) | null {
   let search: AbortController | null = null;
@@ -95,7 +109,7 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
       const { withSoftRim } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
       const faded = painted ? found : await fadeAround(port, document, withSoftRim(found), own.signal);
       if (own.signal.aborted) return;
-      const place = (before && combineSelectionsOwned(before, faded, 'add', document.width, document.height)) ?? faded;
+      const place = (before && selectionsTouch(before, faded) ? combineSelectionsOwned(before, faded, 'add', document.width, document.height) : null) ?? faded;
       const last = newest();
       await actions.contentAwareFill({ clicked: place, signal: own.signal }).catch(() => undefined);
       const step = newest();

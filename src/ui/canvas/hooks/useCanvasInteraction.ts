@@ -446,7 +446,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const circleItRingRef = useRef<CircleItRingPortV1 | undefined>(circleItRing);
   circleItRingRef.current = circleItRing;
   const pendingAsyncCommitRef = useRef<PendingAsyncTileCommit | null>(null);
-  const askSpotPressRef = useRef<{ pointerId: number; document: EditorDocument; start: LocalPoint; mark: LocalPoint; dragged: boolean; trail: LocalPoint[] } | null>(null);
+  const askSpotPressRef = useRef<{ pointerId: number; document: EditorDocument; start: LocalPoint; mark: LocalPoint; dragged: boolean; trail: LocalPoint[]; end?: CanvasInteractionPorts['endAskStroke'] } | null>(null);
   const paintFrameFlushPortRef = useRef<PaintFrameFlushPort>({
     dirtyRef,
     schedulePaintFrameFlush,
@@ -4560,6 +4560,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, () => !releasingStrokeRef.current && liveStrokePointerId() !== null), [cancelLiveStroke, cloneRef, convolveRef, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
+    if (askSpotPressRef.current) { askSpotPressRef.current = null; ports.endAskStroke?.(null); }
     quickSelect.cancel();
     selectedPixels.cancel();
     if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
@@ -5253,11 +5254,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (activeTool === 'heal' && !event.altKey && !sourceArmed && ports.askSpotPointActive?.()) {
         if (event.isPrimary && event.button === 0 && !askSpotPressRef.current) {
-          askSpotPressRef.current = { pointerId: event.pointerId, document, start: point, mark: docPoint, dragged: false, trail: [docPoint] };
+          askSpotPressRef.current = { pointerId: event.pointerId, document, start: point, mark: docPoint, dragged: false, trail: [docPoint], end: ports.endAskStroke };
           event.currentTarget.setPointerCapture(event.pointerId);
         }
-        event.preventDefault();
-        return;
+        event.preventDefault(); return;
       }
 
       if (event.altKey || sourceArmed) {
@@ -7076,6 +7076,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing && askSpotPressRef.current) { const { end } = askSpotPressRef.current; askSpotPressRef.current = null; end?.(null); event.preventDefault(); return; }
       // Keys on Hub tiles and panes reach this listener outside editable controls.
       if (editorSurfaceKeysSuspended() || isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
         return;

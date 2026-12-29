@@ -55,4 +55,41 @@ describe('taking out what a click guessed, without the object finder', () => {
     expect(look).not.toHaveBeenCalled();
     release?.();
   });
+
+  it('joins the earlier place only when the new stroke or click touches it, and still joins a click for what is left beside it', async () => {
+    const places: Selection[] = [], port = { renderer: { captureCompositeSampleAsync: async () => null }, redraw: () => undefined } as unknown as AskClickCanvasPort;
+    const contentAwareFill = vi.fn(async (options?: { clicked?: Selection }) => { places.push(options!.clicked!); });
+    useEditorStore.getState().updateToolOptions({ brushSize: 6 });
+    useEditorStore.setState(({ viewport }) => ({ viewport: { ...viewport, zoom: 4 } }));
+    const run = async (before: Selection | null, act: () => void) => {
+      const count = places.length;
+      const release = armTakeOutByClick({ contentAwareFill } as unknown as CanvasActions, before, () => undefined, () => undefined, () => undefined);
+      act();
+      await vi.waitFor(() => expect(places.length).toBe(count + 1));
+      release?.();
+      return places.at(-1)!;
+    };
+
+    const first = await run(null, () => askSpotStroke()!.end([{ x: 20, y: 20 }, { x: 20, y: 40 }], port));
+
+    // A second stroke far away fills only the second place, leaving the first untouched.
+    const farStroke = await run(first, () => askSpotStroke()!.end([{ x: 80, y: 55 }, { x: 80, y: 70 }], port));
+    expect([farStroke.data[30 * 100 + 20], farStroke.data[62 * 100 + 80]! > 0.5]).toEqual([0, true]);
+
+    // A second stroke touching the first fills both together.
+    const touchingStroke = await run(first, () => askSpotStroke()!.end([{ x: 20, y: 38 }, { x: 20, y: 55 }], port));
+    expect([touchingStroke.data[22 * 100 + 20]! > 0.5, touchingStroke.data[52 * 100 + 20]! > 0.5]).toEqual([true, true]);
+
+    // A click on another thing far away fills only that thing, not the first place.
+    guess.thing = rasterizeRectangle({ x: 75, y: 55, w: 10, h: 12 }, { width: 100, height: 80 });
+    const farClick = await run(first, () => markAskSpot({ x: 80, y: 60 }, port));
+    expect([farClick.data[30 * 100 + 20], farClick.data[60 * 100 + 80]! > 0.5]).toEqual([0, true]);
+
+    // A click for what is left (round spot) right beside the earlier place still joins it.
+    guess.thing = null;
+    const besideY = first.bounds!.y + first.bounds!.h + 1;
+    expect(first.data[besideY * 100 + 20]).toBe(0);
+    const restClick = await run(first, () => markAskSpot({ x: 20, y: besideY }, port));
+    expect([restClick.data[22 * 100 + 20]! > 0.5, restClick.data[besideY * 100 + 20]! > 0.5]).toEqual([true, true]);
+  });
 });
