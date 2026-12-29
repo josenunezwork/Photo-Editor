@@ -138,7 +138,7 @@ import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectH
 import { hasMeasuredCanvas, viewportToSave } from '@/state/slices/viewportSlice';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
-import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
+import { documentsSharePublishedLineage, editorDocumentSessionsEqual, settleReleasedStroke, useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type {
@@ -3144,6 +3144,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     onRefusal?: (reason: string) => void,
     onOutcome?: ProjectSaveOutcomeObserver,
   ): Promise<boolean> => {
+    settleReleasedStroke();
     const compositor = compositorRef.current;
     const savingTabId = activeDocumentTabIdRef.current;
     const initialDocument = useEditorStore.getState().document;
@@ -3646,6 +3647,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       if (useEditorStore.getState().document !== upgrading) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.changed, 'error');
     }
+    settleReleasedStroke();
     const compositor = compositorRef.current;
     const initial = useEditorStore.getState();
     const sourceDocument = initial.document;

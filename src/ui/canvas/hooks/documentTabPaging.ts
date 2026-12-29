@@ -362,8 +362,9 @@ export function armDeferredPagingSlot(slot: DeferredPagingSlot, ports: DeferredP
     const tabs = ports.tabs();
     if (hasUnpagedInactiveTab(renderer, tabs)) await ports.preparePaging();
     else if (tabs.some(tab => tab.memoryBytes !== residentTabBytes(renderer, tab))) await ports.refreshBytes();
-  }, () => ports.isEditActive() || ports.isTabBusy() || ports.hasDeferredWork() || copyIsMissing()
-    || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft()
+    // The pending stroke first: `isEditActive` would finish it and hold the page for it.
+  }, () => hasPendingRasterCommit() || ports.isEditActive() || ports.isTabBusy() || ports.hasDeferredWork() || copyIsMissing()
+    || hasActiveMaskPropertiesDraft()
     || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()));
   entry.cancel = handle.cancel;
   slot.active = entry;

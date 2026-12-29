@@ -5,7 +5,7 @@ import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopy
 import { EXPORT_FAILED_COPY } from '@/lib/export/exportFailedCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import type { NotificationPolicy } from '@/lib/platform/notifications';
-import { useEditorStore } from '@/state/editorStore';
+import { settleReleasedStroke, useEditorStore } from '@/state/editorStore';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
@@ -88,6 +88,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
     };
     let runningCopy = null as { document: EditorDocument; epoch: number; scale: ClipboardImageScale | undefined; scope: ClipboardCopyScope | undefined; done: Promise<void> } | null;
     const captureRequest = (request: InteractiveExportRequest): InteractiveExportRequest => {
+      settleReleasedStroke();
       const { document, documentReplacementEpoch } = useEditorStore.getState();
       return request.sourceExpectation || !document ? request : {
         ...request,
@@ -143,6 +144,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         try { await exportComposite({ format: 'png', quality: 1 }); } catch { /* The export action reports failure. */ }
       },
       copyCompositeToClipboard: (scale, scope) => {
+        settleReleasedStroke();
         const { document, documentReplacementEpoch } = useEditorStore.getState();
         if (!document) return Promise.resolve();
         // Holding the keys down repeats the press; a second read of the same picture would add nothing.

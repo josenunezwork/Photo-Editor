@@ -71,7 +71,7 @@ import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePar
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAskQuestionV1, describeCreativeAssignmentGraphSummaryV1, describeNearestOnDeviceV1, isNearestToolReplyV1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
-import { useEditorStore } from '@/state/editorStore';
+import { settleReleasedStroke, useEditorStore } from '@/state/editorStore';
 import { layerCommandLine } from '@/lib/command/layerNames';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { AskDecisionSlot } from './AskDecisionSlot';
@@ -363,6 +363,7 @@ export function AskExperience(props: AskExperienceProps) {
     && (view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial');
   const submit = () => {
     if (!canSubmit) return;
+    settleReleasedStroke();
     if (projectRequestReady && props.projectRequest) { props.projectRequest.submit(draft.text); closeOptions(); return; }
     if (!setReviewOpen && !taskWorkspaceActive && isAskKeepConfirmation(draft.text)) {
       if (displayedFrame?.attempt.origin === 'local' && keepControl.canKeep && activeAskArea.toolMode === 'idle') {

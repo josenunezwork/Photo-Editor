@@ -1543,8 +1543,13 @@ export function flushPendingRasterCommit(): void {
   landLayerPropertyDraft();
 }
 
-/** The stroke half alone: a preview tick settles a stroke without ending its own drag. */
-function settleReleasedStroke(): void {
+/**
+ * The stroke half alone: a preview tick settles a stroke without ending its own drag. Also for whoever is asked to keep, send
+ * or leave the photo: a stroke is finished up to seconds after it is let go (a heal on 24 MP: 3 s), and until then the layer
+ * may hold half of it and the document none. Call it before reading the document, and only for a wish of the person or a
+ * program: it holds the page while it works, so background work waits on `hasPendingRasterCommit` instead.
+ */
+export function settleReleasedStroke(): void {
   const flush = pendingRasterCommitFlush;
   if (!flush || flushingPendingRasterCommit || isHistoryTransactionBusy()) {
     return;
