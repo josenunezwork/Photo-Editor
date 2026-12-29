@@ -602,7 +602,8 @@ export function layerContextMenuItems(
     { label: maskCreateOptions[3]!.label, action: 'mask-selection-inverted', disabled: maskCreateOptions[3]!.disabled, disabledReason: maskCreateOptions[3]!.disabledReason },
     ...(['replace', 'add', 'subtract', 'intersect'] as const).map(mode => ({
       label: mode === 'replace' ? MASK_COMMAND_COPY.selection : MASK_COMMAND_COPY[mode], action: 'mask-select-' + mode,
-      disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask,
+      disabled: !layer.hasMask || (!hasSelection && (mode === 'subtract' || mode === 'intersect')),
+      disabledReason: !layer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noSelection,
     })),
     { label: MASK_COMMAND_COPY.copy, action: 'mask-copy', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
     { label: MASK_COMMAND_COPY.paste, action: 'mask-paste', disabled: locked || !hasMaskClipboard,

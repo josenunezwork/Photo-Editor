@@ -30,7 +30,7 @@ import {
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
-import { startingExportSettings, writeProjectExportSettings } from '@/lib/library/projectExportSettings';
+import { startingExportSettings, writeProjectExportSettings, type ChangedPreset } from '@/lib/library/projectExportSettings';
 import {
   addBatchExportPreset,
   applyPresetToDraft,
@@ -39,8 +39,6 @@ import {
   readBatchExportPresets,
   unreadableBatchExportPresets,
   removeBatchExportPreset,
-  readRememberedSeveralPresetIds,
-  resolveRememberedSeveralPresets,
   updateBatchExportPreset,
   writeBatchExportPresets,
   writeRememberedSeveralPresetIds,
@@ -101,6 +99,8 @@ import { BatchExportAiMark } from './BatchExportAiMark';
 import { ExportFileSizeField } from './ExportFileSizeField';
 import { ExportFolderTemplateField } from './ExportFolderTemplateField';
 import { ExportSecondSize } from './ExportSecondSize';
+import { ChangedPresetsNote, LastUsedExportOffer } from './ExportStartNotes';
+import { projectExportStart } from './projectExportStart';
 import { exportEdgeOf, isTwoSizeExport, startingSecondEdge, twoSizePresets, writtenEdge } from './twoSizeExport';
 import { ExportSeveralPresets } from './ExportSeveralPresets';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
@@ -231,9 +231,10 @@ function folderTemplateProblemFor(
   return null;
 }
 
-/** This project's remembered several-preset ticks that still name at least two saved presets. */
-function rememberedSeveralIds(projectId: string | undefined, saved: readonly BatchExportPreset[]): string[] {
-  return projectId ? resolveRememberedSeveralPresets(saved, readRememberedSeveralPresetIds(projectId)).map(preset => preset.id) : [];
+/** This project's remembered several-preset ticks, and what is different about those presets since its last export. */
+function rememberedSeveral(projectId: string | undefined): { readonly ids: string[]; readonly changed: readonly ChangedPreset[] } {
+  const start = projectId ? projectExportStart(projectId) : null;
+  return { ids: start?.presets.map(preset => preset.id) ?? [], changed: start?.changed ?? [] };
 }
 
 /**
@@ -635,8 +636,9 @@ export function ProjectBatchExportReviewDialog({
   // preset row, which also drops ticks for presets no longer saved.
   const [savedPresets, setSavedPresets] = useState<readonly BatchExportPreset[]>(() => readBatchExportPresets());
   const [severalIds, setSeveralIds] = useState<string[]>(() =>
-    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, savedPresets),
+    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveral(projectId).ids,
   );
+  const [changedPresets, setChangedPresets] = useState<readonly ChangedPreset[]>(() => lookOnlyMode || resume ? [] : rememberedSeveral(projectId).changed);
   const [typedSecondEdge, setSecondEdge] = useState<number | null>(() => startingSecondEdge(resume, projectId));
   const secondEdge = typedSecondEdge === null ? null : writtenEdge(typedSecondEdge, draft);
   const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
@@ -807,9 +809,9 @@ export function ProjectBatchExportReviewDialog({
       setConflictTouched(false);
       const saved = readBatchExportPresets();
       setSavedPresets(saved);
-      setSeveralIds(
-        lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, saved),
-      );
+      const several = rememberedSeveral(projectId);
+      setSeveralIds(lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : several.ids);
+      setChangedPresets(lookOnlyMode || resume ? [] : several.changed);
       setSecondEdge(startingSecondEdge(resume, projectId));
     }
   }, [initialSettings, interruptedDestination, lookOnlyMode, open, projectId, resume, resumedSeveral]);
@@ -1057,7 +1059,7 @@ export function ProjectBatchExportReviewDialog({
 
   const remember = (settings: BatchExportSettings): BatchExportSettings => {
     if (!projectId) return writeRememberedBatchExportSettings(settings);
-    writeProjectExportSettings(projectId, settings);
+    writeProjectExportSettings(projectId, { settings });
     return normalizeBatchExportSettings(settings);
   };
 
@@ -1084,7 +1086,10 @@ export function ProjectBatchExportReviewDialog({
     if (lookOnly) {
       remember(rememberLookExportChoices(draft, startingExportSettings(projectId)));
     } else if (projectId) {
-      writeRememberedSeveralPresetIds(projectId, presetRuns?.map(run => run.presetId) ?? []);
+      const ran = new Set(presetRuns?.map(run => run.presetId));
+      writeRememberedSeveralPresetIds(projectId, [...ran]);
+      // As this window showed them: another one may have changed a preset meanwhile, and the next press must notice.
+      writeProjectExportSettings(projectId, { presets: savedPresets.filter(preset => ran.has(preset.id)) });
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     const leftOut = resume || (interruptedDestination !== undefined && !scopeOptions?.length) ? null : exportLeftOutText(drawnGap.notInExport);
@@ -1311,6 +1316,8 @@ export function ProjectBatchExportReviewDialog({
         <div className="grid min-w-0 gap-2">
           <ExportPreviewStrip photos={activeDocuments} />
         </div>
+        <ChangedPresetsNote changed={changedPresets} several={severalActive} />
+        {projectId && !lookOnlyMode && !resume && !initialSettings ? <LastUsedExportOffer onUse={setDraft} projectId={projectId} /> : null}
         <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-photos`}>{COPY.groups.photos}</span>
         {folderError ? <p role="alert" className="text-secondary">{folderError}</p> : null}

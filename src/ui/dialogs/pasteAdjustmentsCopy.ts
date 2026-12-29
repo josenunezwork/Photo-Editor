@@ -20,6 +20,7 @@ export const PASTE_ADJUSTMENTS_COPY = {
   noPhotos: 'Tick at least one photo',
   nothingToCopy: 'There are no adjustments on this photo to copy',
   nothingToCopyOnLayer: 'There are no adjustments on this layer to copy',
+  putOnNeedsProject: 'Words and placed pictures go to the other photos of a project. Add this photo to one first',
   noProjectPhotos: 'Open another photo, or add this one to a project, first',
   undoAll: 'Undo All',
   undo: 'Undo',

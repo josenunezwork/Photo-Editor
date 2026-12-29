@@ -9,12 +9,7 @@ import {
 } from '@/lib/library/batchExportNamePlanner';
 import type { ExportWrittenNames } from '@/lib/library/exportRecord/exportChanged';
 import { parseFolderTemplate, parseNameTemplate } from '@/lib/library/batchExportNameTemplate';
-import {
-  readBatchExportPresets,
-  readRememberedSeveralPresetIds,
-  resolveRememberedSeveralPresets,
-  type BatchExportPreset,
-} from '@/lib/library/batchExportPresets';
+import type { BatchExportPreset } from '@/lib/library/batchExportPresets';
 import {
   altTextTemplateNeedsLook,
   DEFAULT_BATCH_EXPORT_SETTINGS,
@@ -24,7 +19,6 @@ import {
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
-import { readProjectExportSettings } from '@/lib/library/projectExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_STATUS_BAND_COPY as COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
@@ -35,6 +29,7 @@ import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exp
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
 import { exportGap } from './export-record/exportGap';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
+import { projectExportStart } from './projectExportStart';
 import { exportEdgeOf, secondEdgeOf, twoSizePresets, writtenEdge } from './twoSizeExport';
 
 /**
@@ -56,18 +51,19 @@ export function catalogueExportSettings(remembered: BatchExportSettings = readRe
  * band names. One that went out before, nobody knows how, gets null: then the press opens the window.
  */
 export function catalogueOwnExportSettings(projectId: string, first = false): BatchExportSettings | null {
-  const own = readProjectExportSettings(projectId) ?? (first ? DEFAULT_BATCH_EXPORT_SETTINGS : null);
+  const own = projectExportStart(projectId).settings ?? (first ? DEFAULT_BATCH_EXPORT_SETTINGS : null);
   return own && catalogueExportSettings(own);
 }
 
 /**
- * What this project's last export ran with when it was more than one: its two sizes, or its several presets that are
- * still saved (at least two, in list order). Two sizes that have become the same are one export.
+ * What this project's last export ran with when it was more than one: its two sizes, or its several presets (in list
+ * order). Two sizes that have become the same are one export. Null when a preset is no longer what the project went out
+ * with: then the press opens the window, which says what is different.
  */
-export function catalogueExportPresets(projectId: string): readonly BatchExportPreset[] {
-  const ids = readRememberedSeveralPresetIds(projectId);
-  const secondEdge = secondEdgeOf(ids);
-  if (secondEdge === null) return resolveRememberedSeveralPresets(readBatchExportPresets(), ids);
+export function catalogueExportPresets(projectId: string): readonly BatchExportPreset[] | null {
+  const { secondEdge, presets, changed } = projectExportStart(projectId);
+  if (changed.length > 0) return null;
+  if (secondEdge === null) return presets;
   const settings = catalogueOwnExportSettings(projectId);
   if (!settings) return [];
   const edge = writtenEdge(secondEdge, settings);
@@ -127,7 +123,7 @@ export function catalogueExportLeftOut({ documents, project, decisions: { lookSt
 /** The band's words for what one press would send, or null when it opens the window. */
 export function catalogueProjectExportSummary(projectId: string, count: number, first = false): string | null {
   const presets = catalogueExportPresets(projectId);
-  const settings = catalogueOwnExportSettings(projectId, first) ?? presets[0]?.settings;
+  const settings = presets && (catalogueOwnExportSettings(projectId, first) ?? presets[0]?.settings);
   return settings ? catalogueExportSummary(settings, count, presets) : null;
 }
 
@@ -227,6 +223,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
     ...(fixKinds?.size ? { fixKinds } : {}),
   });
   const activePresets = request.presets ?? (request.projectId ? catalogueExportPresets(request.projectId) : []);
+  if (!activePresets) return null;
   if (activePresets.length >= MIN_PRESET_BATCH) {
     const folders = presetFolderNames(activePresets.map(preset => preset.name));
     const twoSizes = isTwoSizes(activePresets);
@@ -276,4 +273,6 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
   };
 }
 
-export { settleOldExportSettings } from '@/lib/library/projectExportSettings';
+export { LastUsedExportOffer } from './ExportStartNotes';
+export { lastUsedElsewhere } from './projectExportStart';
+export { watchProjectExportSettings, writeProjectExportSettings } from '@/lib/library/projectExportSettings';

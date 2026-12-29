@@ -17,6 +17,17 @@ describe('set requests as a shop owner words them', () => {
   });
 
   it.each([
+    ['clean up all photos', 'enhance'], ['fix these photos', 'enhance'], ['make all photos better', 'enhance'], ['clean them up', 'enhance'],
+    ['fix the lighting of all photos', 'fix the lighting'], ['remove the color cast from all photos', 'fix the colors'],
+  ])('measures each photo for %s and leaves the image engine nothing', (words, each) => {
+    expect(read(words)).toMatchObject({ directAdjustmentWords: each, engineStepWords: null, backgroundFill: null, toneMatch: 'none' });
+  });
+
+  it.each(['fix the zipper on all photos', 'clean up all photos and add a hat', 'clean up the background of all photos'])('never takes %s for a wish about light and color', words => {
+    expect(read(words)).toMatchObject({ directAdjustmentWords: null, engineStepWords: expect.any(String) });
+  });
+
+  it.each([
     'match the tone of the first one', 'match the colors of the first photo', 'match the first one', 'make them all look like the first one',
   ])('reads %s as a match to that photo', words => {
     const intent = read(words);
