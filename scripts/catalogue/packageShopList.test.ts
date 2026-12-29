@@ -14,7 +14,9 @@ import { packageCatalogueRelease, parseCataloguePackageArgs, type PackagedFileEn
 import { hash } from './identity';
 
 const { saved } = vi.hoisted(() => ({ saved: [] as Blob[] }));
-vi.mock('@/lib/export/exportFormats', () => ({ downloadBlob: (blob: Blob) => { saved.push(blob); } }));
+vi.mock('@/lib/export/exportFormats', async importOriginal => ({ ...await importOriginal<object>(), downloadBlob: (blob: Blob) => { saved.push(blob); } }));
+// The release code loads it, a package never uses it, and it refuses to load beside jsdom.
+vi.mock('esbuild', () => ({ build: undefined, transform: undefined }));
 
 const LIST = [
   'Handle,Title,Variant SKU,Image Src,Image Position,Image Alt Text,Variant Image,Status',
