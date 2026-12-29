@@ -215,3 +215,18 @@ it('runs a held command key once, and lets Undo go on', () => {
   hold('z', 'KeyZ');
   expect(documentUndo).toHaveBeenCalledTimes(3);
 });
+
+it('leaves Control with Command to the Mac', () => {
+  const openMergeDown = vi.fn();
+  useEditorStore.setState({ hubOpen: false });
+  function Host() {
+    useGlobalKeymap(null, {
+      openMergeDown, toggleCommandPalette: vi.fn(), openExport: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <button type="button">Canvas</button>;
+  }
+  render(<Host />);
+  const canvas = screen.getByRole('button', { name: 'Canvas' });
+  for (const [key, code] of [['e', 'KeyE'], ['f', 'KeyF'], ['m', 'KeyM']]) expect(fireEvent.keyDown(canvas, { key, code, metaKey: true, ctrlKey: true })).toBe(true);
+  expect(openMergeDown).not.toHaveBeenCalled();
+});

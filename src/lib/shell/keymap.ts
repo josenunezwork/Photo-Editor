@@ -943,6 +943,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
     const stopHeldToolKey = listenForHeldToolKey();
     window.addEventListener('blur', clearBeforeEffectsPeek);
     const onKey = (event: KeyboardEvent) => {
+      // The two together are the Mac's own: full screen, Minimize, Look Up. No key of the app has both.
+      if (event.metaKey && event.ctrlKey) return;
       const command = event.metaKey || event.ctrlKey;
       // One press is one edit: held a moment too long, Merge Down took one layer after another. The browser gets no repeat either.
       if (event.repeat && command && event.code !== '' && heldCommandRef.current === event.code) {
