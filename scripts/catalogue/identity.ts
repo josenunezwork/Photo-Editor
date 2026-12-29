@@ -70,6 +70,7 @@ export const CPU_SEPARATION_SOURCES = [
   'src/lib/image/tiffIcc.ts',
   'src/lib/image/cmykIccTable.ts',
   'src/lib/image/turnedWebp.ts',
+  'src/lib/image/webpTurn.ts',
   'src/lib/image/turnPixelsUpright.ts',
   'src/lib/export/convertPhotos/cameraData.ts',
   'src/lib/platform/archiveLimits.ts',

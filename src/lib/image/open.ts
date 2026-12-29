@@ -15,7 +15,7 @@ import { afterImagePaint } from './afterImagePaint';
 import { createImageDecodeSession, decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type DeepDecodedPixels, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
-import { uprightImageSource } from './uprightImageSource';
+import { uprightWebpSource } from './webpTurn';
 import { decodeForeignImageSurface, toBrowserDecodableImageFile, type ForeignImageSurface } from './foreignImageFormat';
 import type { Rgba8Pixels } from '@/lib/export/pngWriter';
 
@@ -414,7 +414,7 @@ export async function decodeBlobToSrgbBitmap(blob: Blob, content?: Uint8Array): 
     throw new Error('This browser cannot decode archived image layers.');
   }
 
-  const source = await uprightImageSource(blob);
+  const source = await uprightWebpSource(blob);
   if ('data' in source) return createImageBitmap(source, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const bytes = content ?? new Uint8Array(await blob.arrayBuffer());
   // JPEG and WebP use the browser decoder; only a PNG needs the exact-alpha codec chunk.

@@ -14,7 +14,7 @@ import type { HandPhoto } from '@/lib/hand/snapPath';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 import { decodeTiff, readTiffDimensions } from '@/lib/image/tiffDecoder';
-import { webpOrientation } from '@/lib/image/turnedWebp';
+import { webpOrientation } from '@/lib/image/webpTurn';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { loadColourWasm } from '../marketplaceBatch/colourWasm';
 import { applyOrientation, COLOUR_WASM_SHA256, decodeSource, releaseReplacedRaster } from '../marketplaceBatch/decode';

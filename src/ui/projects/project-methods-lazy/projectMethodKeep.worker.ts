@@ -130,7 +130,9 @@ async function loadLinkedSource(renderer: Compositor, linked: { readonly handle:
   // The file's own bytes: a photo stored turned reaches the decoder below as another file, and would never match there.
   if ('handle' in linked && await sha256Bytes(new Uint8Array(await file.arrayBuffer())) !== expected.originalByteDigest) return null;
   // A result made while such a file was still read as it is stored lies the other way: it must be made again.
-  const size = await probeImageMetadataDimensionsFast(await toBrowserDecodableImageFile(file));
+  const upright = await toBrowserDecodableImageFile(file), size = await probeImageMetadataDimensionsFast(upright);
+  // Looks still read a JPEG that is turned by its XMP alone as it is stored; the editor turns it, so the two would not fit.
+  if (upright !== file && upright.type === 'image/jpeg') return null;
   if (size && (size.width !== expected.width || size.height !== expected.height)) return null;
   const { decodeToDocument } = await import('@/lib/image/open');
   const { document: before } = await decodeToDocument(file, renderer.resources,

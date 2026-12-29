@@ -15,7 +15,7 @@ import { PNG } from 'pngjs';
 
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
-import { webpOrientation } from '@/lib/image/turnedWebp';
+import { webpOrientation } from '@/lib/image/webpTurn';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';

@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-joinkk-2",
+  "files": [
+    "src/lib/image/fastHeaderProbe.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Its own copy of readExifOrientation is gone; it calls the one in jpegXmpOrientation.ts, which reads the same tag, types and limits (jpegXmpOrientation.test.ts, fastHeaderProbe tests)."
+}
