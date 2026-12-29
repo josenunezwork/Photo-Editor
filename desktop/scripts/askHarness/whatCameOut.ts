@@ -66,7 +66,7 @@ function layersThatDiffer(before: string, after: string): string {
   const left = before.split('\n'), fresh: string[] = [];
   for (const line of after.split('\n')) { const at = left.indexOf(line); if (at < 0) fresh.push(`+ ${line}`); else left.splice(at, 1); }
   const lines = [...left.map((line) => `- ${line}`), ...fresh];
-  return lines.length ? `\n${lines.slice(0, MOST_LINES).join('\n')}${lines.length > MOST_LINES ? `\n(${(lines.length - MOST_LINES).toString()} more lines; doc.list gives all)` : ''}` : ' no layer changed';
+  return lines.length ? `\n${lines.slice(0, MOST_LINES).join('\n')}${lines.length > MOST_LINES ? `\n(${(lines.length - MOST_LINES).toString()} more lines; doc.list gives all)` : ''}` : before === after ? ' no layer changed' : ` the same layers in another order, now:\n${after.split('\n').slice(0, MOST_LINES).join('\n')}`;
 }
 
 const SHOW = { show: ['place', 'text', 'fonts', 'color', 'look', 'effects'] } as const;
