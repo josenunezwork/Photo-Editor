@@ -465,6 +465,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/PhotoSheetParts.tsx',
     'src/ui/dialogs/photoPress.ts',
   ],
+  // The fill itself, where it runs on the page: a healing stroke's surface, and the specks Ask cleans.
+  'menu-rare-fill-texture': ['src/lib/fill/textureFill.ts', 'src/lib/fill/textureFillWasm.ts'],
   // Fills small marks from what is round them: for Find Specks and Touch Up Portrait.
   'menu-rare-fill-specks': [
     'src/lib/specks/speckPatches.ts',

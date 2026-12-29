@@ -356,7 +356,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   // Offers a download, so it needs the network anyway.
   'menu-rare-model-offer': ['src/ui/projects/away/ObjectModelAskLine.tsx'],
-  'menu-rare-approved-mask': ['src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'],
   'menu-rare-designs': ['src/lib/design/designCatalog.ts', 'src/lib/design/designColorSets.ts', 'src/ui/designs/DesignColorStrip.tsx', 'src/ui/designs/DesignDrawing.tsx', 'src/ui/designs/DesignPickerDialog.tsx', 'src/ui/designs/createDesignDocument.ts', 'src/ui/designs/designSamplePhotos.ts'],
   // Runs in the decode worker, so it stays apart from the collage window, which would bring the whole editor into the worker.
   'menu-rare-collage-decode': ['src/lib/image/collageDecode.ts', 'src/lib/image/collagePhotoSize.ts'],
@@ -454,7 +453,6 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/shell/awayTitlePrefix.ts',
   'src/lib/shell/canvasDraftPresence.ts',
   'src/lib/shell/modelQuestion.ts',
-  'src/lib/shell/runProgressTitle.ts',
   'src/lib/shell/shopReadyState.ts',
   'src/model/sizeLineIdentity.ts',
   'src/state/historyRecordingStore.ts',
@@ -466,6 +464,9 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/ui/canvas/hooks/fileOpenRefusal.ts',
   'src/ui/canvas/hooks/graphicsCaughtUp.ts',
   'src/ui/canvas/selectionRefinementCopy.ts',
+  'src/ui/canvas/hooks/toolPressBlock.ts',
+  'src/ui/canvas/hooks/toolPressBlockCopy.ts',
+  'src/ui/canvas/lockRefusal.ts',
   'src/ui/canvas/toolCanvas.ts',
   'src/ui/canvas/trimCopy.ts',
   'src/ui/layout/menuBar/personCommands.ts',
@@ -632,7 +633,6 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/pictureRest.ts',
   'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/toolOptionControls.ts',
-  'src/lib/text/fontPresence.ts',
   'src/model/Histogram.ts',
   'src/tools/paint/brush.ts',
   'src/tools/paint/quickMaskStroke.ts',

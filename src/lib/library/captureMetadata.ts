@@ -10,9 +10,10 @@
  * Every file a user drops is hostile until proven otherwise, so this module is
  * written to the same discipline as `src/lib/image/encodedDimensions.ts`:
  *
- *   • **Bounded input.** Only the first {@link MAX_CAPTURE_SCAN_BYTES} of the file
- *     are ever read; EXIF lives in the first APP1 segment, so a legitimate photo
- *     never needs more.
+ *   • **Bounded input.** The first {@link MAX_CAPTURE_SCAN_BYTES} of the file are
+ *     read; a JPEG keeps its EXIF in the first APP1 segment and never needs more.
+ *     A longer TIFF may keep a directory behind its pixels, so at most two further
+ *     pieces of that size are read, one around each directory.
  *   • **Bounded work.** The JPEG marker walk is capped at
  *     {@link MAX_JPEG_SEGMENTS} segments and each IFD at {@link MAX_IFD_ENTRIES}
  *     entries. Both loops advance monotonically, so neither can spin.
@@ -53,7 +54,7 @@
 import type { LibraryCaptureMetadata } from './types';
 
 /**
- * Longest encoded prefix inspected. EXIF sits in the first APP1 segment, whose
+ * Longest piece of a file inspected at once. EXIF sits in the first APP1 segment, whose
  * payload is itself capped at 64 KiB by the JPEG segment-length field, so this
  * comfortably covers a legitimate file while bounding a hostile one.
  */
@@ -137,18 +138,60 @@ interface CaptureDraft {
 }
 
 /**
- * Reads capture metadata from a file, inspecting at most
- * {@link MAX_CAPTURE_SCAN_BYTES}. Returns `null` when the file is not a
+ * Reads capture metadata from a file, inspecting its first
+ * {@link MAX_CAPTURE_SCAN_BYTES} and, for a longer TIFF, a piece of the same size
+ * around each of its two directories. Returns `null` when the file is not a
  * JPEG/TIFF, carries no EXIF, or carries nothing this module extracts. Never
  * throws — a metadata failure must never cost the user the photo.
  */
 export async function readCaptureMetadata(file: Blob): Promise<LibraryCaptureMetadata | null> {
   try {
     const head = file.size > MAX_CAPTURE_SCAN_BYTES ? file.slice(0, MAX_CAPTURE_SCAN_BYTES) : file;
-    return parseCaptureMetadata(new Uint8Array(await head.arrayBuffer()));
+    const bytes = new Uint8Array(await head.arrayBuffer());
+    return head !== file && isTiffHeader(bytes, 0)
+      ? await readLongTiffCaptureMetadata(file, bytes)
+      : parseCaptureMetadata(bytes);
   } catch {
     return null;
   }
+}
+
+/**
+ * A TIFF longer than the scanned prefix. macOS and libtiff write the main
+ * directory after the pixels, and macOS leaves the Exif directory at the front:
+ * each is looked up on its own, or the time of the last edit would pass for the
+ * time the photo was taken.
+ */
+async function readLongTiffCaptureMetadata(file: Blob, head: Uint8Array): Promise<LibraryCaptureMetadata | null> {
+  const cursor = openTiffCursor(head, { start: 0, end: head.length });
+  if (!cursor) {
+    return null;
+  }
+
+  const draft = emptyDraft();
+  const mainOffset = readUint32(cursor, 4);
+  if (!readIfd(await cursorAroundIfd(file, cursor, mainOffset), mainOffset, draft)) {
+    return null;
+  }
+
+  if (draft.exifIfdOffset !== null) {
+    readIfd(await cursorAroundIfd(file, cursor, draft.exifIfdOffset), draft.exifIfdOffset, draft);
+  }
+
+  return finalize(draft);
+}
+
+/** `head` itself, or a cursor over the piece of the file around a directory outside it. */
+async function cursorAroundIfd(file: Blob, head: TiffCursor, ifdOffset: number): Promise<TiffCursor> {
+  const half = MAX_CAPTURE_SCAN_BYTES / 2;
+  if (ifdOffset <= half) {
+    return head;
+  }
+
+  const from = ifdOffset - half;
+  const bytes = new Uint8Array(await file.slice(from, from + MAX_CAPTURE_SCAN_BYTES).arrayBuffer());
+  // Offsets stay relative to the file: the TIFF header lies `from` bytes before this piece.
+  return { ...head, bytes, start: -from, end: bytes.length };
 }
 
 /**
@@ -259,33 +302,13 @@ function hasExifHeader(bytes: Uint8Array, start: number, end: number): boolean {
  * points at, collecting only the tags this module extracts.
  */
 function readTiffCaptureMetadata(bytes: Uint8Array, stream: TiffStream): LibraryCaptureMetadata | null {
-  const { start, end } = stream;
+  const cursor = openTiffCursor(bytes, stream);
 
-  if (end - start < 8) {
+  if (!cursor) {
     return null;
   }
 
-  const order = ((bytes[start] ?? 0) << 8) | (bytes[start + 1] ?? 0);
-
-  if (order !== TIFF_LITTLE_ENDIAN && order !== TIFF_BIG_ENDIAN) {
-    return null;
-  }
-
-  const cursor: TiffCursor = { bytes, start, end, littleEndian: order === TIFF_LITTLE_ENDIAN };
-
-  if (readUint16(cursor, 2) !== TIFF_MAGIC) {
-    return null;
-  }
-
-  const draft: CaptureDraft = {
-    make: null,
-    model: null,
-    orientation: null,
-    dateTimeOriginal: null,
-    dateTimeDigitized: null,
-    dateTime: null,
-    exifIfdOffset: null,
-  };
+  const draft = emptyDraft();
 
   if (!readIfd(cursor, readUint32(cursor, 4), draft)) {
     return null;
@@ -298,6 +321,35 @@ function readTiffCaptureMetadata(bytes: Uint8Array, stream: TiffStream): Library
   }
 
   return finalize(draft);
+}
+
+/** A cursor over a stream that opens with a whole TIFF header, else `null`. */
+function openTiffCursor(bytes: Uint8Array, { start, end }: TiffStream): TiffCursor | null {
+  if (end - start < 8) {
+    return null;
+  }
+
+  const order = ((bytes[start] ?? 0) << 8) | (bytes[start + 1] ?? 0);
+
+  if (order !== TIFF_LITTLE_ENDIAN && order !== TIFF_BIG_ENDIAN) {
+    return null;
+  }
+
+  const cursor: TiffCursor = { bytes, start, end, littleEndian: order === TIFF_LITTLE_ENDIAN };
+
+  return readUint16(cursor, 2) === TIFF_MAGIC ? cursor : null;
+}
+
+function emptyDraft(): CaptureDraft {
+  return {
+    make: null,
+    model: null,
+    orientation: null,
+    dateTimeOriginal: null,
+    dateTimeDigitized: null,
+    dateTime: null,
+    exifIfdOffset: null,
+  };
 }
 
 /**

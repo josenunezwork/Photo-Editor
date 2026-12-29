@@ -579,6 +579,8 @@ export function commitInlineTextPlacement(edit: InlineTextEditState, text: TextC
   try { before.addTextLayer({ ...options, ...(edit.readable ? { readable: edit.readable } : {}), name: textLayerNameFromContent(text.content), position: { x, y } }); }
   catch { return 'publication-unconfirmed'; }
   const after = useEditorStore.getState();
+  // Refused with its reason shown; nothing is in doubt.
+  if (after.document === before.document) return 'target-unavailable';
   const layer = after.document?.layers.find(candidate => candidate.id === after.activeLayerId);
   if (layer) carryReadableInk(edit.layerId, layer.id);
   return layer?.text?.content === text.content && !before.document?.layers.some(candidate => candidate.id === layer.id)
