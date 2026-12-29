@@ -175,7 +175,7 @@ src/
 **Loose files in `src/lib`, on purpose.** The unpinned editor-algorithm group is
 `autoEnhance.ts`, `cropToSelection.ts`, `dimensions.ts`, `flattenImage.ts`, `homography.ts`,
 `matchColor.ts`, `medianCut.ts`, `multiLayerMerge.ts`, `patchMatch.ts`, `pixelOutput.ts`,
-`poisson.ts`, `seamCarving.ts`, and `stampVisible.ts`, plus their co-located tests. They stay in
+`seamCarving.ts`, and `stampVisible.ts`, plus their co-located tests. They stay in
 Rollup's caller-owned chunks, including the eager editor graph. `vite.config.ts` retains 22 exact
 manual-chunk pins: 21 whole-layer filter modules plus their registry, above the `src/lib/pixelOps/`
 prefix pin; first-match routing makes that order binding. Those pins describe source routing, not

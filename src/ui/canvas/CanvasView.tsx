@@ -230,7 +230,7 @@ import { photoFrameTarget } from './photoFrameTarget';
 import { textMoveMarks } from './textMoveMarks';
 import { drawPhotoFrames } from './overlay/photoFramePainter';
 import { usePhotoFrames } from './hooks/usePhotoFrames';
-import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
+import { shouldPublishCanvasSizeDuringRecovery, sourceDocumentDraftBlocksTransientDocument, sourceRasterEditSessionBlocksTransientDocument } from './transientDocumentLifecycle';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
@@ -430,7 +430,6 @@ import { showCutoutMend, useBackgroundReplacement } from './hooks/useBackgroundR
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
-import { sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument } from './pixelOps/spatialContentAwareFill';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { NotificationCenterHost } from './overlay/NotificationCenterHost';
@@ -517,7 +516,7 @@ import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 //   4. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
 //   5. Mutation fences                          — Cancellation checks fail closed before raster work begins.
 //   6. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX (export and merge families: hooks/useCompositeExport.ts, hooks/useLayerMergeActions.ts).
-// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, recoverySessionDismissal.test.ts, pixelOps/spatialContentAwareFill.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, recoverySessionDismissal.test.ts, transientDocumentLifecycle.test.ts.
 // 2026-09-15 (ADR 0068 §2 addendum): the bottom-right view bar is overlay/CanvasViewBar.tsx and
 // the corner's four seat insets are overlay/canvasCornerSeats.ts, which also declares
 // CANVAS_PEEK_INSET_VARIABLE (re-exported here). A chmod-000 probe of this file failed 52 suites —
