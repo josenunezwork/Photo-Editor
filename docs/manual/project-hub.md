@@ -190,7 +190,7 @@ logo on the open photo as its own layer. Kits stay on this device; **Save to Fil
 | Deleting a project | **Recently deleted** on the Projects screen, then **Restore** |
 | Removing a photo from a project | Not possible. Your file on the computer is still there: add it again |
 
-An archived project is only out of the way: **Archived** on the Projects screen brings it back.
+Restoring a version keeps the photo's current name and any Keep forever pin, and leaves the photo alone if that version's stored picture is no longer on this device. An archived project is only out of the way: **Archived** on the Projects screen brings it back.
 
 ## Back up a project, or move it to another Mac
 

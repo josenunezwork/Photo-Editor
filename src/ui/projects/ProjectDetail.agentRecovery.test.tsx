@@ -21,7 +21,13 @@ vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null, PlaceholderDownloadButton: () => null, ProjectCardSyncBadge: () => null,
 }));
 vi.mock('@/lib/library/projectDocuments', async (original) => ({
-  ...(await original<typeof import('@/lib/library/projectDocuments')>()), snapshotBytesForRefs: vi.fn(async () => 0),
+  ...(await original<typeof import('@/lib/library/projectDocuments')>()),
+  snapshotBytesForRefs: vi.fn(async () => 0),
+  loadProjectDocumentFittedComposite: vi.fn(async () => ({
+    pixels: { width: 1, height: 1, data: new Uint8Array([12, 34, 56, 255]) },
+    sourceWidth: 1,
+    sourceHeight: 1,
+  })),
 }));
 vi.mock('@/lib/library/storageUsage', async (original) => ({
   ...(await original<typeof import('@/lib/library/storageUsage')>()), estimateBrowserStorage: vi.fn(async () => null),
@@ -91,6 +97,49 @@ describe('Project Detail saved recovery', () => {
     expect(saved.versions).toHaveLength(1);
     expect(saved.versions![0]).toMatchObject({ tileDocumentId: 'head', estimatedBytes: 80, revisionAtSave: 3 });
     expect(useLibraryStore.getState().projects[0].documents[0]).toEqual(saved);
+  });
+
+  it('refuses restoring a version whose stored picture is missing and leaves the photo unchanged', async () => {
+    const projectDocuments = await import('@/lib/library/projectDocuments');
+    vi.mocked(projectDocuments.loadProjectDocumentFittedComposite).mockResolvedValueOnce(null);
+    const user = userEvent.setup();
+    mount();
+    const description = projectVersionDescription(project.documents[0].versions![0], 1, 1);
+    if (screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }).getAttribute('aria-expanded') !== 'true') {
+      await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
+    }
+    await user.click(screen.getByRole('button', { name: 'Versions of Portrait (1)' }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(description) }));
+    await user.click(within(screen.getByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(PROJECT_DETAIL_COPY.restoreVersionPictureMissing));
+    expect(await loadProjectStrict(project.id)).toEqual(project);
+  });
+
+  it('shows the Versions button for a linked photo that still holds a stored edit after Undo of a Keep', async () => {
+    const linkedHandle = { kind: 'file', name: 'portrait.jpg' } as FileSystemFileHandle;
+    const linkedProject: LibraryProject = {
+      ...project,
+      documents: [{
+        ...project.documents[0],
+        source: { kind: 'handle', handle: linkedHandle },
+      }],
+    };
+    await saveProject(linkedProject);
+    useLibraryStore.setState({ projects: [linkedProject] });
+    const user = userEvent.setup();
+    mount();
+    const description = projectVersionDescription(linkedProject.documents[0].versions![0], 1, 1);
+    if (screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }).getAttribute('aria-expanded') !== 'true') {
+      await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
+    }
+    await user.click(screen.getByRole('button', { name: 'Versions of Portrait (1)' }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(description) }));
+    await user.click(within(screen.getByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).toBeNull());
+    const saved = (await loadProjectStrict(project.id))!.documents[0];
+    expect(saved.source).toEqual({ kind: 'snapshot', tileDocumentId: 'older-tile', fidelity: 'editable' });
+    expect(saved.originalHandle).toBeDefined();
+    expect(saved.versions).toEqual([]);
   });
 
   it('requires confirmation before deleting the saved project and navigates back only after deletion', async () => {

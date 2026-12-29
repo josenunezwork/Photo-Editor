@@ -5,6 +5,7 @@ import {
   type CapacitySafeVersionResultV1,
   type ProjectMutationResult,
 } from '@/lib/library/libraryDb';
+import { isVersionShelfFull } from '@/lib/library/libraryVersionActions';
 import type { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -177,8 +178,7 @@ export async function mintAgentRunLibraryTargetRestorePointV1(
   // 3. Refuse at the cap BEFORE any capacity readback, exactly like the live
   //    arm: a target already holding MAX_DOCUMENT_VERSIONS unpinned versions never reaches a write.
   const versionCount = ref.versions?.length ?? 0;
-  const unpinnedCount = (ref.versions ?? []).filter((version) => !version.pinned).length;
-  if (unpinnedCount >= MAX_DOCUMENT_VERSIONS) return refusedTarget('version-slots-full');
+  if (isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS)) return refusedTarget('version-slots-full');
 
   // 4. The editable-capacity gate. `offer-flattened` refuses here too: a
   //    rollout that silently flattened an editable source would destroy the
@@ -268,7 +268,7 @@ export async function mintAgentRunRestorePointV1(
 
   // 3. Never evict a version the operator saved by hand. Refuse BEFORE any
   //    capture or write, so `pushVersion` is provably never called at the cap.
-  if ((ref.versions ?? []).filter((version) => !version.pinned).length >= MAX_DOCUMENT_VERSIONS) {
+  if (isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS)) {
     return refused('version-slots-full');
   }
 
