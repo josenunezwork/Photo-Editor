@@ -25,7 +25,6 @@ value src/automationRuntime/AutomationBridge.tsx -> src/ui/automation/shared/aut
 value src/automationRuntime/AutomationBridge.tsx -> src/ui/automation/shared/automationProjectCommands.ts
 value src/automationRuntime/AutomationBridge.tsx -> src/ui/canvas/CanvasActionsContext.tsx
 value src/automationRuntime/AutomationBridge.tsx -> src/ui/projects/projectDocumentLinkage.ts
-value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/lib/automation/project/jobs/adaptiveCanary.ts
 value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/lib/automation/project/jobs/runner.ts
 value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/automation/applyRecordedSteps/projectAutomationModel.ts
 value src/automationRuntime/AutomationJobCoordinatorProvider.tsx -> src/ui/canvas/CanvasActionsContext.tsx

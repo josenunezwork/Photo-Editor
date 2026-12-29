@@ -4,18 +4,21 @@ import { AutomationJobsDatabase } from './database';
 import {
   INTERACTIVE_RUN_CHECKPOINT_VERSION,
   MAX_INTERACTIVE_RUN_CHECKPOINT_BYTES,
-  buildInteractiveRunCheckpointV1,
-  buildInteractiveRunJournalProjectionV1,
   deriveInteractiveRunMutationAccountingV1,
   parseInteractiveRunCheckpointV1,
   serializeInteractiveRunCheckpointV1,
-  type BuildInteractiveRunJournalProjectionV1Input,
   type InteractiveRunJournalProjectionV1,
 } from './interactiveRunCheckpoint';
+import {
+  buildTestInteractiveRunCheckpointV1,
+  signTestInteractiveRunJournalProjectionV1,
+  type TestInteractiveRunCheckpointInput,
+  type TestInteractiveRunJournalProjectionInput,
+} from './interactiveRunCheckpointTestFixtures';
 
 const digest = (digit: string): string => digit.repeat(64);
 
-function receiptInput(overrides: Partial<BuildInteractiveRunJournalProjectionV1Input> = {}): BuildInteractiveRunJournalProjectionV1Input {
+function receiptInput(overrides: Partial<TestInteractiveRunJournalProjectionInput> = {}): TestInteractiveRunJournalProjectionInput {
   return {
     sequence: 0,
     turn: 1,
@@ -32,17 +35,15 @@ function receiptInput(overrides: Partial<BuildInteractiveRunJournalProjectionV1I
   };
 }
 
-async function receipt(overrides: Partial<BuildInteractiveRunJournalProjectionV1Input> = {}): Promise<InteractiveRunJournalProjectionV1> {
-  const value = await buildInteractiveRunJournalProjectionV1(receiptInput(overrides));
-  expect(value).not.toBeNull();
-  return value!;
+async function receipt(overrides: Partial<TestInteractiveRunJournalProjectionInput> = {}): Promise<InteractiveRunJournalProjectionV1> {
+  return signTestInteractiveRunJournalProjectionV1(receiptInput(overrides));
 }
 
 async function checkpoint(
   journal: readonly InteractiveRunJournalProjectionV1[] = [],
-  overrides: Record<string, unknown> = {},
+  overrides: Partial<TestInteractiveRunCheckpointInput> = {},
 ) {
-  return buildInteractiveRunCheckpointV1({
+  return buildTestInteractiveRunCheckpointV1({
     digests: { plan: digest('1'), source: digest('2'), catalog: digest('3'), engine: digest('4') },
     cursor: { nextTurn: journal.length === 0 ? 1 : 2, nextPlanStep: 0 },
     counters: {
@@ -167,9 +168,9 @@ describe('durable interactive Agent Run checkpoint', () => {
       reloadPhase: 'recovery-required',
       counters: { turns: 1, mutationAuthorityConsumed: 1, visualObservations: 0, externalEffectsInitiated: 0 },
     })).resolves.toBeNull();
-    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ sideEffect: 'none', settlement: 'proven-settled' }))).resolves.toBeNull();
-    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ sideEffect: 'mutation', settlement: 'not-applicable' }))).resolves.toBeNull();
-    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ sideEffect: 'none', outcome: 'uncertain', errorCode: 'unknown' }))).resolves.toBeNull();
+    await expect(checkpoint([await receipt({ sideEffect: 'none', settlement: 'proven-settled' })])).resolves.toBeNull();
+    await expect(checkpoint([await receipt({ sideEffect: 'mutation', settlement: 'not-applicable' })])).resolves.toBeNull();
+    await expect(checkpoint([await receipt({ sideEffect: 'none', outcome: 'uncertain', errorCode: 'unknown' })])).resolves.toBeNull();
   });
 
   it('rejects forged receipt/checkpoint digests and non-contiguous mutation revisions', async () => {
@@ -215,40 +216,41 @@ describe('durable interactive Agent Run checkpoint', () => {
   });
 
   it('rejects getters, custom prototypes, sparse arrays, unknown reload phases, and authority markers', async () => {
-    let invoked = false;
-    const accessor = Object.defineProperty({}, 'digests', { enumerable: true, get: () => { invoked = true; return {}; } });
-    await expect(buildInteractiveRunCheckpointV1(accessor)).resolves.toBeNull();
-    expect(invoked).toBe(false);
-    await expect(buildInteractiveRunCheckpointV1(Object.assign(Object.create({}), {
-      digests: {}, cursor: {}, counters: {}, reloadPhase: 'needs-source-reopen', journal: [],
-    }))).resolves.toBeNull();
-    const sparse = Array(2); sparse[0] = await receipt();
-    await expect(checkpoint(sparse)).resolves.toBeNull();
     const valid = await checkpoint();
+    let invoked = false;
+    const accessor = Object.defineProperty({ ...valid }, 'digests', { enumerable: true, get: () => { invoked = true; return valid!.digests; } });
+    await expect(parseInteractiveRunCheckpointV1(accessor)).resolves.toBeNull();
+    expect(invoked).toBe(false);
+    await expect(parseInteractiveRunCheckpointV1(Object.assign(Object.create({}), valid))).resolves.toBeNull();
+    const sparse = Array(2) as InteractiveRunJournalProjectionV1[]; sparse[0] = await receipt();
+    await expect(parseInteractiveRunCheckpointV1({ ...valid, journal: sparse })).resolves.toBeNull();
     await expect(parseInteractiveRunCheckpointV1({ ...valid, reload: { ...valid!.reload, phase: 'ready-to-execute' } })).resolves.toBeNull();
     await expect(parseInteractiveRunCheckpointV1({ ...valid, reload: { ...valid!.reload, executionAuthority: 'granted' } })).resolves.toBeNull();
   });
 
   it('enforces receipt, turn, mutation, observation, external-effect, and byte budgets', async () => {
     // ADR 0025 raises the turn and visual cost ceilings; journal sequence remains 48.
-    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ sequence: 48 }))).resolves.toBeNull();
-    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ turn: 33 }))).resolves.toBeNull();
+    await expect(checkpoint([await receipt({ sequence: 48 })])).resolves.toBeNull();
+    await expect(checkpoint([await receipt({ turn: 33 })], {
+      cursor: { nextTurn: 33, nextPlanStep: 0 },
+      counters: { turns: 33, mutationAuthorityConsumed: 0, visualObservations: 0, externalEffectsInitiated: 0 },
+    })).resolves.toBeNull();
     const valid = await checkpoint();
-    await expect(buildInteractiveRunCheckpointV1({
+    await expect(buildTestInteractiveRunCheckpointV1({
       digests: valid!.digests,
       cursor: { nextTurn: 1, nextPlanStep: 0 },
       counters: { turns: 0, mutationAuthorityConsumed: 9, visualObservations: 0, externalEffectsInitiated: 0 },
       reloadPhase: 'needs-source-reopen',
       journal: [],
     })).resolves.toBeNull();
-    await expect(buildInteractiveRunCheckpointV1({
+    await expect(buildTestInteractiveRunCheckpointV1({
       digests: valid!.digests,
       cursor: { nextTurn: 1, nextPlanStep: 0 },
       counters: { turns: 0, mutationAuthorityConsumed: 0, visualObservations: 25, externalEffectsInitiated: 0 },
       reloadPhase: 'needs-source-reopen',
       journal: [],
     })).resolves.toBeNull();
-    await expect(buildInteractiveRunCheckpointV1({
+    await expect(buildTestInteractiveRunCheckpointV1({
       digests: valid!.digests,
       cursor: { nextTurn: 1, nextPlanStep: 0 },
       counters: { turns: 0, mutationAuthorityConsumed: 0, visualObservations: 0, externalEffectsInitiated: 9 },

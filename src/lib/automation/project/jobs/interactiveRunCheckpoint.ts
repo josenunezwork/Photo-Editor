@@ -94,33 +94,6 @@ export interface InteractiveRunCheckpointV1 {
   readonly checkpointDigest: string;
 }
 
-export interface BuildInteractiveRunJournalProjectionV1Input {
-  readonly sequence: number;
-  readonly turn: number;
-  readonly kind: InteractiveRunJournalProjectionV1['kind'];
-  readonly operationCode: string;
-  readonly outcome: InteractiveRunJournalProjectionV1['outcome'];
-  readonly sideEffect: InteractiveRunJournalProjectionV1['sideEffect'];
-  readonly revisionBefore: number;
-  readonly revisionAfter: number;
-  readonly summaryCode: string;
-  readonly errorCode: string | null;
-  readonly settlement: InteractiveRunMutationSettlementClass;
-}
-
-export interface BuildInteractiveRunCheckpointV1Input {
-  readonly digests: InteractiveRunCheckpointV1['digests'];
-  readonly cursor: Readonly<{ readonly nextTurn: number; readonly nextPlanStep: number }>;
-  readonly counters: Readonly<{
-    readonly turns: number;
-    readonly mutationAuthorityConsumed: number;
-    readonly visualObservations: number;
-    readonly externalEffectsInitiated: number;
-  }>;
-  readonly reloadPhase: InteractiveRunReloadPhase;
-  readonly journal: readonly InteractiveRunJournalProjectionV1[];
-}
-
 const HASH = /^[a-f0-9]{64}$/;
 const CODE = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const RELOAD_PHASES: readonly InteractiveRunReloadPhase[] = Object.freeze([
@@ -172,17 +145,15 @@ const CHECKPOINT_KEYS = Object.freeze([
 const CHECKPOINT_WITHOUT_DIGEST_KEYS = Object.freeze(CHECKPOINT_KEYS.slice(0, -1));
 const DIGEST_KEYS = Object.freeze(['plan', 'source', 'catalog', 'engine']);
 const CURSOR_KEYS = Object.freeze(['nextTurn', 'nextPlanStep', 'nextJournalSequence']);
-const BUILD_CURSOR_KEYS = Object.freeze(['nextTurn', 'nextPlanStep']);
 const COUNTER_KEYS = Object.freeze([
   'turns', 'mutationAuthorityConsumed', 'provenMutations', 'visualObservations', 'externalEffectsInitiated',
-]);
-const BUILD_COUNTER_KEYS = Object.freeze([
-  'turns', 'mutationAuthorityConsumed', 'visualObservations', 'externalEffectsInitiated',
 ]);
 const SETTLEMENT_KEYS = Object.freeze(['proofClass', 'settledMutations', 'lastKnownRevision', 'proofDigest']);
 const RELOAD_KEYS = Object.freeze(['phase', 'executionAuthority', 'uncertainQuarantine']);
 
 const RECEIPT_BUDGET = Object.freeze({ maxDepth: 3, maxNodes: 32, maxStringCodeUnits: 512, maxUtf8Bytes: 2_048 });
+// Read-only for persisted legacy checkpoints: the writer was removed. If a writer ever returns,
+// raise `maxNodes` (512 caps a 48-step journal at step 38).
 const CHECKPOINT_BUDGET = Object.freeze({
   maxDepth: 6,
   maxNodes: 512,
@@ -296,19 +267,6 @@ async function parseReceipt(value: unknown): Promise<Readonly<InteractiveRunJour
   const claimedDigest = hash(input.receiptDigest);
   if (!parsed || !claimedDigest || await receiptDigest(parsed) !== claimedDigest) return null;
   return freeze({ ...parsed, receiptDigest: claimedDigest });
-}
-
-/** Builds one identity-free, integrity-bound journal projection. */
-export async function buildInteractiveRunJournalProjectionV1(
-  value: unknown,
-): Promise<Readonly<InteractiveRunJournalProjectionV1> | null> {
-  try {
-    const parsed = readReceiptWithoutDigest(value);
-    if (!parsed) return null;
-    return freeze({ ...parsed, receiptDigest: await receiptDigest(parsed) });
-  } catch {
-    return null;
-  }
 }
 
 interface ParsedCheckpointBody {
@@ -491,77 +449,6 @@ async function parseCheckpointBody(value: unknown): Promise<ParsedCheckpointBody
 
 async function checkpointDigest(body: ParsedCheckpointBody): Promise<string> {
   return digestCanonicalJson(body, CHECKPOINT_BUDGET, { domain: 'gimpshop/interactive-run-checkpoint/v1' });
-}
-
-/**
- * Builds a durable metadata checkpoint. Counts and proof class are derived or
- * cross-checked; the result explicitly carries no reload execution authority.
- */
-export async function buildInteractiveRunCheckpointV1(
-  value: unknown,
-): Promise<Readonly<InteractiveRunCheckpointV1> | null> {
-  try {
-    const input = readExactDataRecord(value, { required: ['digests', 'cursor', 'counters', 'reloadPhase', 'journal'] });
-    if (!input) return null;
-    const digests = readExactDataRecord(input.digests, { required: DIGEST_KEYS });
-    const cursor = readExactDataRecord(input.cursor, { required: BUILD_CURSOR_KEYS });
-    const counters = readExactDataRecord(input.counters, { required: BUILD_COUNTER_KEYS });
-    const journal = readDenseDataArray(input.journal, MAX_AGENT_JOURNAL_ENTRIES);
-    const phase = member(input.reloadPhase, RELOAD_PHASES);
-    if (!digests || !cursor || !counters || !journal || !phase) return null;
-    const parsedJournal: Readonly<InteractiveRunJournalProjectionV1>[] = [];
-    for (let index = 0; index < journal.length; index += 1) {
-      const parsed = await parseReceipt(journal[index]);
-      if (!parsed) return null;
-      parsedJournal.push(parsed);
-    }
-    const mutationAccounting = deriveInteractiveRunMutationAccountingV1(
-      parsedJournal,
-    );
-    if (!mutationAccounting) return null;
-    let uncertain = false;
-    for (let index = 0; index < parsedJournal.length; index += 1) {
-      const entry = parsedJournal[index]!;
-      if (entry.settlement === 'outcome-uncertain') uncertain = true;
-    }
-    const proofDigest = await checkpointProofDigest(parsedJournal);
-    const lastEntry = parsedJournal[parsedJournal.length - 1];
-    const mutationReceiptCount = parsedJournal.filter((entry) => entry.sideEffect === 'mutation').length;
-    const bodyCandidate = {
-      version: INTERACTIVE_RUN_CHECKPOINT_VERSION,
-      kind: INTERACTIVE_RUN_CHECKPOINT_KIND,
-      digests,
-      cursor: { nextTurn: cursor.nextTurn, nextPlanStep: cursor.nextPlanStep, nextJournalSequence: parsedJournal.length },
-      counters: {
-        turns: counters.turns,
-        mutationAuthorityConsumed: counters.mutationAuthorityConsumed,
-        provenMutations: mutationAccounting.provenMutationReceipts,
-        visualObservations: counters.visualObservations,
-        externalEffectsInitiated: counters.externalEffectsInitiated,
-      },
-      mutationSettlement: {
-        proofClass: uncertain ? 'mutation-outcome-uncertain' : mutationReceiptCount > 0 ? 'revision-chain-proven' : 'no-mutation-recorded',
-        settledMutations: mutationAccounting.provenMutationReceipts,
-        lastKnownRevision: lastEntry?.revisionAfter ?? null,
-        proofDigest,
-      },
-      reload: { phase, executionAuthority: 'none', uncertainQuarantine: uncertain },
-      journal: parsedJournal,
-    };
-    return await finishCheckpoint(bodyCandidate);
-  } catch {
-    return null;
-  }
-}
-
-async function finishCheckpoint(value: unknown): Promise<Readonly<InteractiveRunCheckpointV1> | null> {
-  const body = await parseCheckpointBody(value);
-  if (!body) return null;
-  const digest = await checkpointDigest(body);
-  const checkpoint = freeze({ ...body, checkpointDigest: digest });
-  if (!safeMetadata(checkpoint)) return null;
-  try { canonicalStableJson(checkpoint, CHECKPOINT_BUDGET); } catch { return null; }
-  return checkpoint;
 }
 
 /** Parses and integrity-checks an untrusted persisted checkpoint. */
