@@ -9,7 +9,7 @@ import { lensPlace } from './AskFaceOnPhoto';
 import { AskFaceTable } from './AskFaceTable';
 
 let send: (event: AskFaceEvent) => void = () => undefined;
-const run = { agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn(() => Promise.resolve(null)), drop: vi.fn() };
+const run = { agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn() };
 const begin = vi.fn((_wish: unknown, to: typeof send) => { send = to; return run; });
 const road: AskRoad = { sends: () => Promise.resolve({ short: 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
 const file = (name: string) => new File([new Uint8Array(4)], name, { type: 'text/csv' });
@@ -33,9 +33,19 @@ it('pays only by a press on Send, says the price before it, and lets a file in d
   expect(run.agree).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   expect(run.agree).toHaveBeenCalledWith(0.5);
+  // Stopped after a paid reply: what it cost is still said.
+  act(() => { send({ kind: 'spent', usd: 0.04 }); send({ kind: 'done', how: 'stopped' }); });
+  expect(screen.getByRole('status').textContent).toContain('Paid so far: 4 cents.');
+  act(() => { send({ kind: 'started', who: null, files: ['a.csv', 'b.csv'] }); });
   act(() => { for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name }); send({ kind: 'did', lines: ['Both are sorted.'], doubts: [{ name: 'b.csv', why: 'One row is empty.' }] }); send({ kind: 'done', how: 'finished' }); });
   fireEvent.click(screen.getByRole('button', { name: 'Leave Out' }));
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 1 File' })); await Promise.resolve(); });
+  // Refused, as when the disk is full: it is said, and the result stays.
+  run.keep.mockResolvedValueOnce('There is no room left on this Mac.');
+  const save = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 1 File' })); await Promise.resolve(); });
+  await save();
+  expect(screen.getByRole('alert').textContent).toBe('There is no room left on this Mac.');
+  expect(onClose).not.toHaveBeenCalled();
+  await save();
   expect(run.keep.mock.calls[0]).toEqual([['b.csv'], expect.any(Function)]);
   expect(onClose).toHaveBeenCalledWith(true);
   expect(container).toBeTruthy();

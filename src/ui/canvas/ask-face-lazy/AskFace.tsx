@@ -79,7 +79,7 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
     again(); setShowsSent(false); setAbout(files ? null : openId);
     run.current = road.begin(said, send);
   };
-  const still = (words: string) => { if (words.trim() === '' || !run.current) return; const said = words.trim(); again(); run.current.still(said); };
+  const still = (words: string, agreedUsd = 0) => { if (words.trim() === '' || !run.current) return; const said = words.trim(); again(); run.current.still(said, agreedUsd); };
   const agree = () => { if (!plan) return; send({ kind: 'agreed' }); run.current?.agree(plan.mostUsd); };
   const keep = async () => {
     if (!run.current || saving !== null) return;
@@ -107,7 +107,7 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
     {isDone && !hasTable && !open[0] ? <AskLivePlaces documentId={about} isOver places={live.places} /> : null}
     {isDone && !closes && !hasTable && open[0] ? <>
       {open[0].box ? <AskFaceLights documentId={about} named={false} places={[{ box: open[0].box, name: '' }]} /> : null}
-      <AskFaceLens bottom={height} documentId={about} doubt={open[0]} onFine={() => setAnswered(all => new Set([...all, open[0]!.at]))} onMend={() => still(`${COPY.mend}: ${open[0]!.why}`)} />
+      <AskFaceLens bottom={height} documentId={about} doubt={open[0]} onFine={() => setAnswered(all => new Set([...all, open[0]!.at]))} onMend={() => still(`${COPY.mend}: ${open[0]!.why}`, open[0]!.mendUsd)} />
     </> : null}
     <section aria-label={COPY.name} className="absolute z-[9] flex -translate-x-1/2 flex-col gap-2 rounded-dialog bg-panel p-3 text-primary shadow-xl outline-none" data-ask-draft-bar="true" data-ask-face={phase} data-automation-workspace-host="true" ref={root} tabIndex={-1}
       style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: phase === 'works' ? 480 : 640 } as CSSProperties}>
@@ -142,7 +142,7 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
       ) : null}
       {phase === 'plans' && plan?.files !== undefined ? field(COPY.still, COPY.send, () => still(reply)) : null}
       {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}</> : null}
-      {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}</p><button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></div> : null}
+      {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}{now.spentUsd > 0 ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now.spentUsd)}</span> : null}</p><button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></div> : null}
       {isDone && closes ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{COPY.notKept}</p><button className={BUTTON_SECONDARY} onClick={() => onClose(false)} type="button">{COPY.throwAway}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(false)} type="button">{COPY.back}</button></div> : null}
       {isDone && !closes ? <>
         <div className="flex items-center gap-2">
@@ -154,7 +154,7 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
         {field(COPY.still, COPY.send, () => still(reply))}
         {trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null}
         {now.spentUsd > 0 || reply.trim() !== '' || live.text !== '' ? <div className={`${SMALL} flex items-start gap-3 text-secondary`}>
-          <p className="numeric flex-1">{[now.spentUsd > 0 ? COPY.paid(now.spentUsd) : '', reply.trim() === '' ? '' : COPY.goesAlong].filter(Boolean).join(' ')}</p>
+          <p className="numeric flex-1">{[now.spentUsd > 0 ? COPY.paid(now.spentUsd) : '', reply.trim() === '' ? '' : `${COPY.goesAlong} ${COPY.priceFirst}`].filter(Boolean).join(' ')}</p>
           {live.text === '' ? null : <details className="max-w-full open:w-full"><summary className="focus-ring cursor-pointer rounded text-right hover:text-primary">{COPY.program}</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-inset p-2 font-mono text-[11px] [overflow-wrap:anywhere]">{live.text}</pre></details>}
         </div> : null}
       </> : null}

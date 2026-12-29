@@ -10,7 +10,7 @@ Ask had a panel, a program window, a live view and cards for steps. A person had
 - It was chosen against a sheet beside the photo, as clickable pages, by a helper who saw only pictures (85 percent sure): one sentence is quicker to read than a list of ticks, and three hundred files need the whole canvas.
 - The view knows no program and no model. It calls an `AskRoad` and shows its events (`src/lib/automation/askFace/askFace.ts`): those of the live view, and `plans`, `spent` and `did`. `askRoads.ts` is the one place where a road is plugged in; today that is the program box.
 - Nothing is paid before a press on Send under the price. The keyboard never stands on that button by itself, so a held Enter buys nothing. What would cost more than was agreed comes back as a new plan.
-- “Still wrong?”, an answer, “Mend This” and leaving a thing out are one call, `still(words)`.
+- “Still wrong?”, an answer, “Fix This” and leaving a thing out are one call, `still(words, agreedUsd)`: the price that stood on the pressed button, 0 under plain words, so what costs more is shown as a plan first.
 - What is in doubt is answered before Keep leads. Until then the button reads “Keep Anyway”. A file that is left out is not saved.
 
 ## Consequences

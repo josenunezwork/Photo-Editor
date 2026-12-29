@@ -40,6 +40,10 @@ function WhenNear({ box, picture, ...rest }: { readonly box: string; /** Another
   return <span className={box} ref={ref}>{isNear ? <InTurn key={picture} {...rest} /> : null}</span>;
 }
 
+export function AskFaceCaption({ children }: { readonly children: string }) {
+  return <figcaption aria-hidden="true" className="absolute left-1.5 top-1.5 rounded-[4px] bg-black/60 px-1.5 text-[11px] leading-[14px] text-white">{children}</figcaption>;
+}
+
 /** The files as a light table over the canvas: what waits is dim, what is in hand is lit, what is done has a tick. In doubt stands first, large, before and now. */
 export function AskFaceTable({ bottom, doubts, left, onAnswer, sources, tiles }: {
   readonly tiles: readonly AskLiveTile[]; readonly sources: ReadonlyMap<string, AskLivePicture>; /** Only those still to be answered. */ readonly doubts: readonly AskFaceDoubt[];
@@ -62,7 +66,7 @@ export function AskFaceTable({ bottom, doubts, left, onAnswer, sources, tiles }:
               return (
                 <li className="flex flex-col gap-2 rounded-panel bg-panel p-2.5 text-[13px] leading-[18px] text-primary" key={`${name} ${String(index)}`}>
                   <div className="grid grid-cols-2 gap-1">
-                    {[given, made].map((load, at) => load ? <figure className="relative" key={at}><WhenNear box="block aspect-square w-full overflow-hidden rounded-inner bg-inset" className="h-full w-full object-contain" isAsked label={at === 0 ? COPY.before : COPY.now} load={load} picture="asked" /><figcaption aria-hidden="true" className="absolute left-1.5 top-1.5 rounded-[4px] bg-black/60 px-1.5 text-[11px] leading-[14px] text-white">{at === 0 ? COPY.before : COPY.now}</figcaption></figure> : null)}
+                    {[given, made].map((load, at) => load ? <figure className="relative" key={at}><WhenNear box="block aspect-square w-full overflow-hidden rounded-inner bg-inset" className="h-full w-full object-contain" isAsked label={at === 0 ? COPY.before : COPY.now} load={load} picture="asked" /><AskFaceCaption>{at === 0 ? COPY.before : COPY.now}</AskFaceCaption></figure> : null)}
                   </div>
                   <p className="flex-1 [overflow-wrap:anywhere]">{doubt.why} <span className="text-secondary">{name}</span></p>
                   <div className="flex gap-2"><button className={BUTTON_SECONDARY} data-ask-face-first={index === 0 || undefined} onClick={() => onAnswer(index, true)} type="button">{COPY.fine}</button>{doubt.name === undefined ? null : <button className={BUTTON_SECONDARY} onClick={() => onAnswer(index, false)} type="button">{COPY.leaveOut}</button>}</div>
