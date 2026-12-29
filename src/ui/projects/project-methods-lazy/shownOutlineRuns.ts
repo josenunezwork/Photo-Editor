@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { usePhotosBeingRedone } from '@/ui/projects/photosBeingRedone';
+import { usePhotosBeingRedone } from '@/state/photosBeingRedone';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import type { ReviewStillHeld } from './projectMethodReviewResolve';
 import { projectMethodReasonText } from './projectMethodsCopy';

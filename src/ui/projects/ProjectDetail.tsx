@@ -53,7 +53,7 @@ import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
 import { useUnsavedProjectPhotoIds } from './useUnsavedProjectPhotoIds';
-import { usePhotosBeingRedone } from './photosBeingRedone';
+import { usePhotosBeingRedone } from '@/state/photosBeingRedone';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
