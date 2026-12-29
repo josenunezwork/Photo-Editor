@@ -79,7 +79,7 @@ export function AskTakeOutByClick({ messageKey, things, words, answers, onChange
     changed.current?.();
   }) : undefined), [last, taken]);
   const undo = () => { if (isNewestStep && !openTextEditRefusesUndo()) useEditorStore.getState().undo(); };
-  const asks = useModelQuestion()?.model === 'fill';
+  const question = useModelQuestion(), asks = (question?.model === 'fill' || question?.model === 'large-fill') && question.stage !== 'downloading';
   const asksFinder = useAskAreaFinderQuestion() === 'ask';
   const waits = next !== null, busy = waits && (stage === 'looking' || stage === 'filling');
   return <div className="grid min-w-0 gap-2" data-ask-take-out={waits ? stage : 'rests'}>
