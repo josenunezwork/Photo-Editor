@@ -220,7 +220,8 @@ and edits you have not saved yet. The window lists them, and **What stays on thi
 **Bring Back Projects…** in the same window adds the projects and these things again, also on another Mac or after the browser's
 data was cleared. Nothing newer here is written over. A project that you changed on the other computer only is marked **Newer than
 here**: it takes the place of the one here, which goes to **Recently Deleted**. If it was changed on both, both stay, and the list
-says what differs. Unsaved edits wait under **Recovery Copies…**. A deleted project's copy stays in the folder until you delete it
+says what differs. If the app closes while a project is coming back, bring it back again: the half one then goes to
+**Recently Deleted**. Unsaved edits wait under **Recovery Copies…**. A deleted project's copy stays in the folder until you delete it
 there. Browsers that cannot write into a folder, such as Safari and Firefox, need **Back Up Project** from time to time.
 
 **Storage** also shows how much the projects take, and can ask the browser not to clear them.

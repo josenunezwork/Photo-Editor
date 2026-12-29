@@ -15,6 +15,8 @@ A person who gave a computer away lost, without a word, their looks, styles, pre
   newer. What the person deleted here does not come back. Unsaved edits wait in Recovery Copies and change no photo.
 - A project whose copy went on from exactly the state here takes its place when the person presses Bring Back. The older one
   goes to Recently Deleted, and only after the newer one is whole here and while none of its photos is open. If both changed, both stay.
+- If the app is closed while a project is being brought back, a half project is left. Once the same copy has come back whole, that half
+  goes to Recently Deleted by itself. The app notes which project it began from which copy, and forgets the note when it is whole.
 
 ## What still may not
 - No key, consent, permission, folder access, account, run, conversation or export history is written into the folder.
