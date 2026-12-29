@@ -130,6 +130,9 @@ export const QUICK_EXPORT_PRESETS: readonly QuickExportPreset[] = [
 const MAX_FILES = 8;
 const PRESETS_KEY = 'gimpshop:export-quick-presets:v1';
 const LAST_KEY = 'gimpshop:export-last-used:v1';
+/** Last used of the see-through photos and of the others, for the Export window (`lastExportFiles.ts`). */
+const LAST_OF_KIND_KEYS = { seeThrough: 'gimpshop:export-last-used-see-through:v1', ordinary: 'gimpshop:export-last-used-ordinary:v1' };
+const kindKey = (seeThrough: boolean): string => LAST_OF_KIND_KEYS[seeThrough ? 'seeThrough' : 'ordinary'];
 
 interface ExportMetadataOwner {
   readonly documentId: string;
@@ -255,6 +258,7 @@ export function clearRequestedExportPreset(): void { requestedPreset = null; }
 
 /** How this photo itself went out last. */
 export const lastExportOf = (documentId: string): QuickExportPreset | null => parsePreset(lastOfPhoto.get(documentId)?.preset ?? ofSizes.exports?.read(documentId));
+export const lastExportOfKind = (seeThrough: boolean): QuickExportPreset | null => parsePreset(read(kindKey(seeThrough)));
 /** How this photo went out last, else how the last photo did, by itself. */
 export function loadLastExportPreset(documentId?: string | null): QuickExportPreset | null {
   const last = parsePreset(read(LAST_KEY));
@@ -274,7 +278,7 @@ export function saveLastExportPreset(
   preset: QuickExportPreset,
   authored?: AuthoredExportMetadata,
   documentId?: string | null,
-  options?: { readonly rememberSize?: boolean },
+  options?: { readonly rememberSize?: boolean; readonly seeThrough?: boolean },
 ): boolean {
   const settings = parsePreset(preset);
   if (!settings) return false;
@@ -282,6 +286,7 @@ export function saveLastExportPreset(
   try { values = normalizeExportMetadata(authored?.values); }
   catch { return false; }
   if (!write(LAST_KEY, settings)) return false;
+  if (options?.seeThrough !== undefined) write(kindKey(options.seeThrough), { ...settings, withSizes: undefined });
   lastAuthoredMetadata = authored && values ? { ...authored, values } : undefined;
   if (documentId) {
     lastOfPhoto.set(documentId, { preset: settings, authored: lastAuthoredMetadata });
