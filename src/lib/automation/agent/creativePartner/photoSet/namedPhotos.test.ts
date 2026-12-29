@@ -12,7 +12,8 @@ describe('photos a wish names', () => {
   it('asks too where no name says which photos are meant, unless the person chose them', () => {
     expect(readNamedPhotos('all the lamps on a white background', photos)).toMatchObject({ things: 'lamps', ids: [], total: 5 });
     expect(readNamedPhotos('all the lamps on a white background', photos, { chosen: true })).toBeNull();
-    expect(readNamedPhotos('all the mugs on white', photos.slice(0, 2))).toBeNull();
+    expect(readNamedPhotos('all the mugs on white', photos.slice(0, 2))?.ids).toEqual(['0', '1']);
+    expect(readNamedPhotos('all the mugs on white', photos.slice(0, 1))).toBeNull();
   });
   it.each(['put them all on a white background', 'all the photos a bit brighter', 'make them all a lot brighter', 'all of them on white', 'every product on a white background', 'make all the backgrounds white', 'lift all the shadows',
     'remove the background', 'crop them all square', 'all a little warmer', 'make the whites whiter', 'sharper, all of them', 'only the dark ones brighter', 'make the colors stronger'])('asks nothing for "%s"', words => {

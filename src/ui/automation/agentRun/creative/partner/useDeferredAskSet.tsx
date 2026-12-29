@@ -16,13 +16,17 @@ import type { useAskSetController } from './useAskSetController';
 
 export interface AskWhichQuestion { readonly named: NamedPhotos; readonly projectId: string; readonly intent: AskSetCompiledIntent; readonly onReply: AskSetReplyHandler }
 
-/** The photos a wish covers by the set's own rule, when its words name only some of them and this device can do the wish. */
+/** The photos a wish names among those it covers by the set's own rule, where this device can do the wish. */
 function whichPhotosAreMeant(text: string, remembered: Parameters<typeof resolveAskSetTargets>[0]['remembered']): Omit<AskWhichQuestion, 'onReply'> | null {
-  const facts = readAskSetBindingFacts(), { project, photos, scope } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts, via: 'typed', remembered });
+  const read = (said: string) => readAskSetRequest(said, { hasOpenDocument: false, availableSetCount: 2 });
+  const facts = readAskSetBindingFacts(), words = read(text)?.scope ?? 'auto';
+  const { project, photos, scope } = resolveAskSetTargets({ words, onDevice: true, facts, via: 'typed', remembered });
   if (!project || scope === 'tabs') return null;
-  const named = readNamedPhotos(text, photos.map(({ id, title }) => ({ id, name: title })), { chosen: scope === 'selection', besidePhoto: facts.shown.kind === 'photo' && !facts.hubOpen });
-  const intent = named?.said.map(said => readAskSetRequest(said, { hasOpenDocument: false, availableSetCount: Math.max(2, photos.length) })).find(read => read && read.engineStepWords === null);
-  return named && intent ? { named, projectId: project.id, intent: { ...intent, originalText: text } } : null;
+  const among = (refs: typeof photos, chosen: boolean) => readNamedPhotos(text, refs.map(({ id, title }) => ({ id, name: title })), { chosen, besidePhoto: facts.shown.kind === 'photo' && !facts.hubOpen });
+  // "All the lamps" while the mugs of the last wish are still selected: the lamps are looked for in the whole project.
+  const inChosen = among(photos, scope === 'selection'), named = inChosen ?? (scope === 'selection' ? among(project.documents.filter(ref => ref.source.kind !== 'placeholder'), true) : null);
+  const intent = named?.said.map(read).find(found => found && found.engineStepWords === null);
+  return named && intent ? { named, projectId: project.id, intent: { ...intent, originalText: text, scope: inChosen ? words : 'project' } } : null;
 }
 
 const loadRuntime = () => import('./AskSetRuntime');
@@ -83,7 +87,7 @@ export function useDeferredAskSet(options: {
     const onReply = reply ?? which.onReply;
     if (answer === 'stop') { setWhich(null); onReply(WHICH_PHOTOS_COPY.stopped, false); return; }
     if (answer === 'named') { selectProjectReviewPhotos(which.projectId, [...which.named.ids]); controllerRef.current?.forgetScope(); }
-    startSetDraft({ ...which.intent, scope: answer === 'named' ? 'selection' : 'auto' }, onReply);
+    startSetDraft(answer === 'named' ? { ...which.intent, scope: 'selection' } : which.intent, onReply);
   }, [startSetDraft, which]);
   /**
    * Hears what is said in the box first: an answer to the question which photos are meant, or a wish that names some of
@@ -97,6 +101,7 @@ export function useDeferredAskSet(options: {
     const question = whichPhotosAreMeant(text, controllerRef.current?.rememberedScope() ?? null);
     if (!question) return false;
     const onReply = record();
+    if (question.named.ids.length === question.named.total) { startSetDraft(question.intent, onReply); return true; }
     setWhich({ ...question, onReply });
     onReply(WHICH_PHOTOS_COPY.question(question.named), false);
     return true;

@@ -42,7 +42,7 @@ const isNamed = (title: string, things: readonly string[]): boolean => {
   return things.every(thing => said.has(single(thing)));
 };
 
-/** The photos a wish names, where that is neither all of them nor none meant; null where the wish names no things. */
+/** The photos a wish names, which may be all of them; null where the wish names no things. */
 export function readNamedPhotos(text: string, photos: readonly { readonly id: string; readonly name: string }[], { chosen = false, besidePhoto = false }: {
   /** The person selected these photos themselves: a name nobody finds is then no reason to ask. */
   readonly chosen?: boolean;
@@ -54,7 +54,7 @@ export function readNamedPhotos(text: string, photos: readonly { readonly id: st
       const words = nameAfter(text, match.index + match[0].length), head = words.at(-1);
       if (!head || NO_THING.test(single(head))) continue;
       const named = photos.filter(({ name }) => isNamed(name, words));
-      if (named.length === photos.length && !except) return null;
+      if (named.length === photos.length && !except && (besidePhoto || photos.length < 2)) return null;
       if (named.length === 0 && (!sure || chosen || besidePhoto)) continue;
       const ids = (except && named.length > 0 ? photos.filter(photo => !named.includes(photo)) : named).map(({ id }) => id);
       const last = text.slice(match.index).toLowerCase().indexOf(head.toLowerCase(), match[0].length) + head.length;
