@@ -15,22 +15,22 @@
 import type { ShowNotification } from './notifications';
 import type { STORAGE_FULL_LEAD } from './storageFullCopy';
 
-export const LOCAL_STORAGE_COPY_DATABASE = 'gimpshop-local-storage-copy';
+export const STORAGE_DIARY_DATABASE = 'gimpshop-local-storage-copy';
 const TABLE = 'changes';
 const LAST = 'gimpshop.lastChange';
 /** The one record that is no change: a start has found the number, so it has been on the disk. */
 const SEEN = 'seen';
-const DIARY_ERASED_EVENT = 'gimpshop:copies-erased';
+const DIARY_ERASED_EVENT = 'gimpshop:diary-erased';
 /** Held by every open window. The first one after a start has it alone, and only that one puts anything back. */
 const OPEN_LOCK = 'gimpshop-local-storage-copy';
 /** Chromium spaces its writes out when there are many, to about a minute. */
 const KEPT_MS = 60 * 60 * 1000;
-/** Changes held in memory while the disk refuses them. */
-const MOST_WAITING = 200;
+/** Characters, some 4 to 8 MB. localStorage itself holds 5 million. */
+const MOST_KEPT = 4_000_000;
 
 type Text = string | null;
-/** `key` null: the workspace was erased. `before` is what the change replaced. */
-interface Change { readonly number: number; readonly at: number; readonly key: string | null; readonly before: Text; readonly text: Text }
+/** `key` null: the workspace was erased. `before` is what the change replaced; undefined when the change before it was cut. */
+interface Change { readonly number: number; readonly at: number; readonly key: string | null; readonly before: Text | undefined; readonly text: Text }
 
 /** Keys never kept: a provider key typed for one visit, tokens, tests of free space, and this module's own number. */
 const isKept = (key: string): boolean => /^gimpshop[:.]/.test(key) && !/^gimpshop\.(?:lastChange|storageProbe)|ApiKey|token|secret|workspace-erase/i.test(key);
@@ -76,7 +76,7 @@ function textMadeAgain(key: string, known: readonly Text[], lost: Text, now: Tex
   } catch { return now; }
 }
 
-export interface StorageCopyPorts {
+export interface StorageDiaryPorts {
   readonly storage: Storage;
   readonly indexedDb: IDBFactory;
   readonly locks?: LockManager;
@@ -86,7 +86,9 @@ export interface StorageCopyPorts {
   readonly restMs?: number;
 }
 
-export interface StorageCopy {
+export interface StorageDiary {
+  /** The one way in: changes localStorage, null takes the key away, and writes it down. Throws what the browser throws. */
+  write(key: string, text: string | null): void;
   /** Resolves when everything written so far is on the disk; false when it could not be. */
   settled(): Promise<boolean>;
   stop(): void;
@@ -94,7 +96,7 @@ export interface StorageCopy {
 
 function openDiary(factory: IDBFactory): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = factory.open(LOCAL_STORAGE_COPY_DATABASE, 1);
+    const request = factory.open(STORAGE_DIARY_DATABASE, 1);
     request.onupgradeneeded = () => { request.result.createObjectStore(TABLE, { autoIncrement: true }); };
     request.onerror = () => reject(request.error ?? new Error('The diary could not be opened.'));
     request.onsuccess = () => { const db = request.result; db.onversionchange = () => db.close(); resolve(db); };
@@ -112,13 +114,36 @@ function inTransaction(db: IDBDatabase, work: (table: IDBObjectStore) => void): 
 
 /** Two windows store theirs in any order; the numbers have the order they were written in. */
 const changesIn = (records: readonly unknown[]): Change[] => (records as (Change | typeof SEEN)[]).filter(record => record !== SEEN).sort((a, b) => a.number - b.number);
+/** With 100 for what each one costs beside its texts, so that very many small ones have a limit too. */
+const sizeOf = (changes: readonly Change[]): number => changes.reduce((sum, { before, text }) => sum + 100 + (before?.length ?? 0) + (text?.length ?? 0), 0);
+/**
+ * Over the limit the oldest changes go, but never the last one of a key: that alone is what a crash would take. The next
+ * change of a cut key forgets what it replaced, since the disk may have stopped before that.
+ */
+function trimmed(changes: readonly Change[]): Change[] {
+  let over = sizeOf(changes) - MOST_KEPT;
+  const lasts = new Set(new Map(changes.map(change => [change.key, change])).values());
+  const cut = new Set<string | null>();
+  return changes.flatMap(change => {
+    const isCut = over > 0;
+    over -= sizeOf([change]);
+    if (isCut) cut.add(change.key);
+    if (isCut && !lasts.has(change)) return [];
+    return cut.delete(change.key) ? [{ ...change, before: undefined }] : [change];
+  });
+}
+function rewrite(table: IDBObjectStore, changes: readonly Change[], isSeen: boolean): void {
+  table.clear();
+  if (isSeen) table.put(SEEN, SEEN);
+  for (const change of trimmed(changes)) table.add(change);
+}
 const lastIn = (storage: Storage): number => Number(storage.getItem(LAST) ?? 0) || 0;
 
 /**
  * For "Erase local workspace", before the keys go: the diary then holds nothing but that everything was erased. A browser
  * killed before localStorage reached the disk starts with the erased values again, and erases them again.
  */
-export async function eraseLocalStorageCopy(indexedDb: IDBFactory, storage: Storage): Promise<void> {
+export async function eraseStorageDiary(indexedDb: IDBFactory, storage: Storage): Promise<void> {
   const reached = lastIn(storage);
   const db = await openDiary(indexedDb);
   try {
@@ -137,7 +162,7 @@ export async function eraseLocalStorageCopy(indexedDb: IDBFactory, storage: Stor
 }
 
 /** Makes the changes again that the last end of the browser took, then keeps the diary until `stop`. */
-export async function startLocalStorageCopy({ storage, indexedDb, locks, onFull, restMs = 50 }: StorageCopyPorts): Promise<StorageCopy> {
+export async function startStorageDiary({ storage, indexedDb, locks, onFull, restMs = 50 }: StorageDiaryPorts): Promise<StorageDiary> {
   const proto = Object.getPrototypeOf(storage) as Storage;
   const { setItem, removeItem } = proto;
   let database: IDBDatabase | null = null;
@@ -169,7 +194,8 @@ export async function startLocalStorageCopy({ storage, indexedDb, locks, onFull,
   globalThis.addEventListener?.(DIARY_ERASED_EVENT, event => { last = (event as CustomEvent<number>).detail; erase = 'done'; });
 
   const mark = (number: number) => { last = number; try { setItem.call(storage, LAST, String(number)); } catch { /* Full: the next start finds the change already made. */ } };
-  const nextNumber = () => Math.max(last, lastIn(storage)) + 1;
+  /** Not below the clock, so that a diary that could not be read at the start holds no higher ones. */
+  const nextNumber = () => Math.max(last, lastIn(storage), Date.now()) + 1;
   const show = (key: string, text: Text) => {
     const oldValue = storage.getItem(key);
     if (text === null) removeItem.call(storage, key); else setItem.call(storage, key, text);
@@ -186,12 +212,10 @@ export async function startLocalStorageCopy({ storage, indexedDb, locks, onFull,
       const arrived = !isSeen && changes.length < all.result.length ? Infinity : lastIn(storage);
       const at = Date.now();
       let lost = changes.filter(({ number }) => number > arrived);
-      table.clear();
-      if (isSeen) table.put(SEEN, SEEN);
       // An older version's window may be open, and then what this reads has not reached the disk either.
       const there = arrived === Infinity ? [] : changes.filter(change => change.number <= arrived && change.at > at - KEPT_MS);
-      for (const change of there) table.add(change);
-      last = Math.max(0, ...changes.map(({ number }) => number));
+      rewrite(table, there, isSeen);
+      last = changes.at(-1)?.number ?? 0;
       let unmade = Infinity;
       const erased = lost.map(({ key }) => key).lastIndexOf(null);
       if (erased >= 0) {
@@ -206,7 +230,7 @@ export async function startLocalStorageCopy({ storage, indexedDb, locks, onFull,
         const now = storage.getItem(key);
         const reached = erased < 0 && there.filter(change => change.key === key).at(-1);
         // A key that is not there had not arrived yet. Without a number it may have been erased, and stays gone.
-        const known = [before, ...(reached ? [reached.text] : []), ...(isSeen ? [null] : [])];
+        const known = [before === undefined ? now : before, ...(reached ? [reached.text] : []), ...(isSeen ? [null] : [])];
         const text = textMadeAgain(key, known, wanted, now);
         if (text === now) continue;
         // Full: the change stays in the diary, and the next start tries again.
@@ -220,37 +244,47 @@ export async function startLocalStorageCopy({ storage, indexedDb, locks, onFull,
     };
   });
 
-  if (!locks) await putBack();
+  // What cannot be read stays for the next start. Nobody is told yet: a change it then refuses is.
+  const begin = () => putBack().catch(() => undefined);
+  if (!locks) await begin();
   else {
     // While any window is open the browser runs, and what it holds in memory is what was written last.
     await new Promise<void>((resolve, reject) => {
       const hold = () => { void locks.request(OPEN_LOCK, { mode: 'shared' }, () => { resolve(); return new Promise<never>(() => { /* Until the page goes. */ }); }).catch(reject); };
       // Asked for before the first lock goes, so that no window comes between and takes a number in memory for one on the disk.
-      void locks.request(OPEN_LOCK, { ifAvailable: true }, async lock => { if (lock) await putBack(); hold(); }).catch(reject);
+      void locks.request(OPEN_LOCK, { ifAvailable: true }, async lock => { if (lock) await begin(); hold(); }).catch(reject);
     });
   }
 
   let running: Promise<boolean> | null = null;
   let full = false;
   let rested: Promise<void> = Promise.resolve();
+  /** Characters this window added since it last looked how large the diary is. Its first change looks. */
+  let added = MOST_KEPT;
   const store = async (): Promise<boolean> => {
     while (waiting.length && !stopped) {
       await rested;
       const batch = waiting; waiting = [];
-      const write = () => transact(table => {
+      added += sizeOf(batch);
+      const isLarge = added > MOST_KEPT;
+      const put = () => transact(table => {
         for (const change of batch) if (erase !== 'running') table.add(change);
         table.openCursor().onsuccess = ({ target }) => {
           const cursor = (target as IDBRequest<IDBCursorWithValue | null>).result;
-          if (cursor && (cursor.value as Change).at < Date.now() - KEPT_MS) { cursor.delete(); cursor.continue(); }
+          if (cursor && (cursor.value as Change).at < Date.now() - KEPT_MS) { cursor.delete(); cursor.continue(); return; }
+          if (!isLarge) return;
+          const all = table.getAll();
+          all.onsuccess = () => { const changes = changesIn(all.result); if (sizeOf(changes) > MOST_KEPT) rewrite(table, changes, changes.length < all.result.length); };
         };
       });
       try {
         // The browser may have closed the database; a second try opens it again.
-        await write().catch(write);
+        await put().catch(put);
         full = false;
+        if (isLarge) added = 0;
       } catch {
         if (stopped || erase !== 'no') return false;
-        waiting = [...batch, ...waiting].slice(-MOST_WAITING);
+        waiting = trimmed([...batch, ...waiting]);
         if (!full) { full = true; onFull(); }
         return false;
       } finally { rested = new Promise(resolve => { setTimeout(resolve, restMs); }); }
@@ -263,11 +297,12 @@ export async function startLocalStorageCopy({ storage, indexedDb, locks, onFull,
     refused.add(key);
     setTimeout(() => { if (refused.has(key) && !stopped) { full = true; onFull(); } }, 0);
   };
-  const changing = (target: Storage, key: string, write: () => void, text: Text) => {
+  const write = (key: string, text: Text, target = storage) => {
+    const change = () => { if (text === null) removeItem.call(target, key); else setItem.call(target, key, text); };
     if (target === storage && erase === 'done' && text !== null) erase = 'no';
-    if (target !== storage || stopped || erase !== 'no' || !isKept(key)) { write(); return; }
+    if (target !== storage || stopped || erase !== 'no' || !isKept(key)) { change(); return; }
     const before = storage.getItem(key);
-    try { write(); } catch (error) { if ((error as Error | null)?.name === 'QuotaExceededError') tellRefused(key); throw error; }
+    try { change(); } catch (error) { if ((error as Error | null)?.name === 'QuotaExceededError') tellRefused(key); throw error; }
     refused.delete(key);
     if (before === text) return;
     const number = nextNumber();
@@ -277,12 +312,12 @@ export async function startLocalStorageCopy({ storage, indexedDb, locks, onFull,
     running ??= store().finally(() => { running = null; });
   };
   if (!stopped) {
-    const keptSet = proto.setItem = function (this: Storage, key: string, value: string) { changing(this, String(key), () => { setItem.call(this, key, value); }, String(value)); };
-    const keptRemove = proto.removeItem = function (this: Storage, key: string) { changing(this, String(key), () => { removeItem.call(this, key); }, null); };
+    const keptSet = proto.setItem = function (this: Storage, key: string, value: string) { write(String(key), String(value), this); };
+    const keptRemove = proto.removeItem = function (this: Storage, key: string) { write(String(key), null, this); };
     // A window told of an erase has put its refusal over these; that one stays, and these then only pass on.
     unhook = () => { if (proto.setItem === keptSet) proto.setItem = setItem; if (proto.removeItem === keptRemove) proto.removeItem = removeItem; };
   }
-  return { settled: async () => { while (running) if (!await running) return false; return !waiting.length; }, stop };
+  return { write: (key, text) => { write(key, text); }, settled: async () => { while (running) if (!await running) return false; return !waiting.length; }, stop };
 }
 
 /** The type keeps it equal to the other storage sentences; the value would bring the editor's core into this small file. */
@@ -298,6 +333,6 @@ function tellFull(): void {
 }
 
 /** Kept for as long as the page is open. The editor's shell shows the words of the event. */
-export async function keepLocalStorageCopied(): Promise<void> {
-  await startLocalStorageCopy({ storage: window.localStorage, indexedDb: window.indexedDB, locks: navigator.locks, onFull: tellFull });
+export async function keepStorageDiary(): Promise<void> {
+  await startStorageDiary({ storage: window.localStorage, indexedDb: window.indexedDB, locks: navigator.locks, onFull: tellFull });
 }

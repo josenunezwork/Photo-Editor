@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import type { StorageFullNotice } from '@/lib/platform/localStorageCopy';
+import type { StorageFullNotice } from '@/lib/platform/storageDiary';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-/** Shows that a look, a preset or a choice could not be put on the disk. `localStorageCopy.ts`, which loads later, writes all of it. */
+/** Shows that a look, a preset or a choice could not be put on the disk. `storageDiary.ts`, which loads later, writes all of it. */
 export function useStorageFullNotice(): void {
   const actions = useOptionalCanvasActions();
   useEffect(() => {

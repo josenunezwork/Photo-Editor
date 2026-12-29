@@ -99,7 +99,7 @@ void bootPlatformHost(mount);
 if (import.meta.env.DEV || import.meta.env.VITE_GIMPSHOP_DRIVER === 'true') void import('./driver/installDriver').then((m) => m.installDriver());
 
 // Without it the app keeps working; a killed browser then loses what was saved in its last seconds.
-void import('./lib/platform/localStorageCopy').then(m => m.keepLocalStorageCopied()).catch(() => undefined);
+void import('./lib/platform/storageDiary').then(m => m.keepStorageDiary()).catch(() => undefined);
 
 scheduleSafetyCopies(async () => (await import('./ui/projects/safety-copies-lazy/safetyCopiesStore')).loadSafetyCopies());
 

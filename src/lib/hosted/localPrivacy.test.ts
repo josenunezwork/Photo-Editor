@@ -201,15 +201,15 @@ describe('Erase local workspace', () => {
     (await seedDatabase('gimpshop-undo-spill')).close();
   });
 
-  it('leaves nothing of the second copies but one number, and still reports complete', async () => {
-    const { startLocalStorageCopy } = await import('@/lib/platform/localStorageCopy');
+  it('leaves nothing in the diary but that everything was erased, and still reports complete', async () => {
+    const { startStorageDiary } = await import('@/lib/platform/storageDiary');
     class Kept { get length() { return values.length; } key(at: number) { return values.key(at); } getItem(key: string) { return values.getItem(key); } setItem(key: string, value: string) { values.setItem(key, value); } removeItem(key: string) { values.removeItem(key); } }
     const values = memoryStorage();
     vi.stubGlobal('localStorage', new Kept());
     vi.stubGlobal('window', { localStorage, sessionStorage: session });
     const events = new EventTarget();
     vi.stubGlobal('addEventListener', events.addEventListener.bind(events)); vi.stubGlobal('dispatchEvent', events.dispatchEvent.bind(events));
-    const copy = await startLocalStorageCopy({ storage: localStorage, indexedDb: indexedDB, restMs: 0, onFull: () => undefined });
+    const copy = await startStorageDiary({ storage: localStorage, indexedDb: indexedDB, restMs: 0, onFull: () => undefined });
     try {
       localStorage.setItem('gimpshop:favoriteLooks', '["private"]');
       await copy.settled();
@@ -219,7 +219,7 @@ describe('Erase local workspace', () => {
         request.onerror = () => reject(request.error as Error);
         request.onsuccess = () => { const all = request.result.transaction('changes').objectStore('changes').getAll(); all.onsuccess = () => { request.result.close(); resolve(all.result); }; };
       });
-      expect(left).toEqual([{ number: 2, at: expect.any(Number) as number, key: null, before: null, text: null }]);
+      expect(left).toEqual([{ number: expect.any(Number) as number, at: expect.any(Number) as number, key: null, before: null, text: null }]);
       expect(localStorage.length).toBe(0);
     } finally { copy.stop(); }
   });

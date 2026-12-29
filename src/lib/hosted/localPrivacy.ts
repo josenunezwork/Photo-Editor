@@ -10,7 +10,7 @@ import {
 import { clearProviderKeys } from '@/lib/library/providerKeyStore';
 import { isRemovedByPerson } from '@/lib/library/tileIntegrity';
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
-import { eraseLocalStorageCopy, LOCAL_STORAGE_COPY_DATABASE } from '@/lib/platform/localStorageCopy';
+import { eraseStorageDiary, STORAGE_DIARY_DATABASE } from '@/lib/platform/storageDiary';
 import { localStoreNamed, localStoresOf, type ErasedLibraryTable, type LocalStore, type LocalStoreKind } from '@/lib/platform/localStores';
 import { tellOtherWindowsOfErase } from '@/lib/platform/openWindows';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
@@ -135,7 +135,7 @@ async function eraseStore(store: LocalStore, others: OtherWindows): Promise<bool
 /**
  * Erases every store `localStores.ts` does not mark as kept, after the editor has been unmounted. It touches only
  * GIMPshop's own names, never another app's data on this origin or a file outside the browser's storage. It never
- * rejects, and it reports complete only when a second look finds nothing left but the number `eraseLocalStorageCopy` leaves.
+ * rejects, and it reports complete only when a second look finds nothing left but the number `eraseStorageDiary` leaves.
  */
 export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResult> {
   globalThis.dispatchEvent?.(new Event(WORKSPACE_ERASE_EVENT));
@@ -145,12 +145,12 @@ export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResu
       try { if (!clearOwnedKeys(read())) throw new Error('A key came back.'); } catch { remaining.add(localStoresOf('key')[0]!.label); }
     }
   };
-  // The copies first: another window that writes from now on finds the number this leaves, and takes its write back.
-  // They read the numbers of the keys before those go. Copies that cannot be emptied are deleted with the rest.
-  const emptying = (async () => eraseLocalStorageCopy(indexedDB, window.localStorage))().then(() => true, () => false);
+  // The diary first: it then says that everything was erased, also to a start after a crash.
+  // It reads the last number before the keys go. A diary that cannot be emptied is deleted with the rest.
+  const emptying = (async () => eraseStorageDiary(indexedDB, window.localStorage))().then(() => true, () => false);
   clearKeys();
-  const copiesErased = await emptying;
-  const isErased = (store: LocalStore) => copiesErased && store.name === LOCAL_STORAGE_COPY_DATABASE;
+  const diaryErased = await emptying;
+  const isErased = (store: LocalStore) => diaryErased && store.name === STORAGE_DIARY_DATABASE;
   const others = await otherWindows().catch(() => ({ open: true, pageOwners: [] }));
   if (others.open) {
     remaining.add(OTHER_WINDOWS);

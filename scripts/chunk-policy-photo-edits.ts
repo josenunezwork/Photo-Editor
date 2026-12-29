@@ -487,8 +487,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/projects/safety-copies-lazy/safetyCopiesStore.ts',
   ],
   // The second copy of what localStorage holds. Every start asks for it once the first screen is on its way.
-  'menu-rare-storage-copy': [
-    'src/lib/platform/localStorageCopy.ts',
+  'menu-rare-storage-diary': [
+    'src/lib/platform/storageDiary.ts',
   ],
   // Picks the best, dark or soft photos of a project. The review and the automation bridge ask for it, both on demand.
   'menu-rare-photo-triage': [
