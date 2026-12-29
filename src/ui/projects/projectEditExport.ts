@@ -4,13 +4,22 @@ import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryD
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { readLinkedFile } from '@/lib/library/linkedSource';
+import { isLinkedFileUnproven, readLinkedFile } from '@/lib/library/linkedSource';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from './projectEditorSession';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
+/** A photo edited before the app kept fingerprints gets one from the first file that passed for its own. */
+async function keepFirstFingerprint(ref: LibraryDocumentRef, file: File, isDated: boolean): Promise<void> {
+  if (!isLinkedFileUnproven(ref)) return;
+  await import('./replaced-files-lazy/keepLinkedFileFacts').then(({ keepFingerprint }) => keepFingerprint(ref, file, isDated)).catch(() => undefined);
+}
+
 export async function readProjectExportOriginal(handle: FileSystemFileHandle, ref: LibraryDocumentRef): Promise<File> {
   const read = await readLinkedFile({ kind: 'handle', handle }, { mustBe: ref, prompt: true });
-  if (read.ok) return read.file;
+  if (read.ok) {
+    await keepFirstFingerprint(ref, read.file, true);
+    return read.file;
+  }
   if (read.reason === 'denied') throw new Error(COPY.exportReadDenied);
   throw 'error' in read ? read.error : new Error(COPY.exportReadDenied);
 }
@@ -37,7 +46,10 @@ export function projectExportOriginalSource(ref: LibraryDocumentRef): ProjectExp
 export async function readProjectExportOriginalSource(source: ProjectExportOriginalSource, ref: LibraryDocumentRef): Promise<File> {
   if (source.kind === 'handle') return readProjectExportOriginal(source.handle, ref);
   const read = await readLinkedFile(source, { mustBe: ref, prompt: true });
-  if (read.ok) return read.file;
+  if (read.ok) {
+    await keepFirstFingerprint(ref, read.file, false);
+    return read.file;
+  }
   if (read.reason === 'missing' || read.reason === 'replaced') throw read.error;
   throw new Error(COPY.exportReadDenied);
 }

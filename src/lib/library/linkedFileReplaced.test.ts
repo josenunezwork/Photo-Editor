@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { sha256Blob } from '@/lib/automation/core/digest';
-import { linkedFileFacts, readLinkedFile } from './linkedSource';
+import { isLinkedFileUnproven, linkedFileFacts, readLinkedFile } from './linkedSource';
 import type { LibraryDocumentRef } from './types';
 
 const digest = vi.hoisted(() => ({ reads: 0 }));
@@ -59,5 +59,19 @@ describe('a linked file that is no longer the one the photo was added from', () 
     expect(linkedFileFacts(edited)?.hash).toBe(sourceByteHash);
     const replaced = { ...edited, replacedSource: { tileDocumentId: 'edit', archivedVersionId: 'v', priorVersionIds: ['v'] } };
     expect(linkedFileFacts(replaced)).toBeUndefined();
+  });
+
+  it('is told by its date for a photo edited before the hash was kept, and by what was first seen when it is older', async () => {
+    let now = fileOf('a red mug', 50);
+    const { source, sourceByteHash: _hash, ...ref } = await linked(now, () => now, 'hash');
+    const edited: LibraryDocumentRef = { ...ref, addedAt: 60, source: { kind: 'snapshot', tileDocumentId: 'edit' }, originalHandle: (source as { handle: FileSystemFileHandle }).handle };
+    const use = (photo: LibraryDocumentRef) => readLinkedFile(source, { mustBe: photo, prompt: false });
+    expect((await use(edited)).ok).toBe(true);
+    expect(isLinkedFileUnproven(edited)).toBe(true);
+    now = fileOf('a blue mug', 70);
+    expect(await use(edited)).toMatchObject({ reason: 'replaced' });
+    now = fileOf('a blue mug', 40);
+    expect((await use(edited)).ok).toBe(true);
+    expect(await use({ ...edited, linkedFile: { size: 9, modified: 50 } })).toMatchObject({ reason: 'replaced' });
   });
 });

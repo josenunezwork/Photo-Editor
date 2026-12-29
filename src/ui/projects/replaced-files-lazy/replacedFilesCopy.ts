@@ -37,6 +37,7 @@ export const REPLACED_FILES_COPY = {
   refused: {
     changed: 'The photo or its file changed meanwhile',
     open: 'Is open in the editor. Close it first',
+    busy: 'Another window is still at work on these files. Try again in a moment',
     kind: 'This kind of file cannot be read here',
     unreadable: 'Its file could not be read',
   },
@@ -44,10 +45,12 @@ export const REPLACED_FILES_COPY = {
     leftOut: (count: number) => `${photos(count)} will not be exported: ${count === 1 ? 'its file was' : 'their files were'} replaced after ${count === 1 ? 'it was' : 'they were'} added.`,
     earlier: (count: number) => `${countNoun(count, 'edited photo')} ${count === 1 ? 'goes' : 'go'} out as edited before ${count === 1 ? 'its file was' : 'their files were'} replaced.`,
     say: 'Say what the files are on the project page.',
+    unproven: (count: number) => `${countNoun(count, 'photo')} from an earlier version: nobody can check whether ${count === 1 ? 'its file is still its own' : 'their files are still their own'}. Look at ${count === 1 ? 'it' : 'them'} if you copied new files over the old ones.`,
     show: 'Show',
     hide: 'Hide',
     leftOutGroup: 'Not exported',
     earlierGroup: 'Exported as edited before',
+    unprovenGroup: 'Could not be checked',
   },
   undoFailed: 'The change could not be undone.',
 } as const;

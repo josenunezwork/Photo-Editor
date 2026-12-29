@@ -21,6 +21,7 @@ import { PROJECT_OVERVIEW_COPY, PROJECT_STAGE_LABELS } from '@/ui/projects/overv
 import { ProjectStageBar } from '@/ui/projects/overview/ProjectStageBar';
 import { GHOST, SECONDARY, SECTION_HEADING, TOOLBAR_GHOST } from '@/ui/projects/projectButtonStyles';
 import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
+import { keepLinkedFileFacts } from '@/ui/projects/replaced-files-lazy/keepLinkedFileFacts';
 import { useReplacedPhotos } from '@/ui/projects/replaced-files-lazy/useReplacedPhotos';
 import { missingLinkedPhotos, projectHealth, type ProjectHealthIssue } from './projectHealth';
 import { PROJECT_OVERVIEW_STRIP_COPY as COPY, projectHealthWords, sinceVisitParts } from './projectOverviewStripCopy';
@@ -108,7 +109,9 @@ function StageButton({ label, meaning, count, pressed, onPress }: {
 export default function ProjectOverviewStrip({ project, overview, receipt, jobs, storage, away, shown, onShow, exportRefusal, onExportPending, onOpenRun }: ProjectOverviewStripProps) {
   const since = useSinceVisit(project, away);
   const unreadable = useMissingLinked(project);
-  const replaced = useReplacedPhotos(project.documents, `${project.id}:${receipt?.id ?? ''}`);
+  const { id: projectId } = project;
+  const look = useMemo(() => ({ onFirstLook: (seen: Parameters<typeof keepLinkedFileFacts>[1]) => { void keepLinkedFileFacts(projectId, seen).catch(() => undefined); } }), [projectId]);
+  const replaced = useReplacedPhotos(project.documents, `${project.id}:${receipt?.id ?? ''}`, look);
   const [asked, setAsked] = useState<readonly LibraryDocumentRef[] | null>(null);
   const unsaved = useUnsavedPhotos(project);
   const issues = projectHealth({ overview, receipt, jobs, storage, unreadable, replaced, unsaved });

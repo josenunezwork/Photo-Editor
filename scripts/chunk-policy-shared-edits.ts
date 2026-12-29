@@ -18,7 +18,7 @@ export const SHARED_EDIT_SOURCE_PATHS = {
   'menu-rare-replaced-files': ['src/ui/projects/replaced-files-lazy/ReplacedFilesDialog.tsx', 'src/ui/projects/replaced-files-lazy/settleReplacedFiles.ts'],
   // By itself: the project page and the export window look for replaced files without the window that asks about them.
   'menu-rare-replaced-files-scan': ['src/ui/projects/replaced-files-lazy/replacedFiles.ts', 'src/ui/projects/replaced-files-lazy/replacedFilesCopy.ts',
-    'src/ui/projects/replaced-files-lazy/useReplacedPhotos.ts'],
+    'src/ui/projects/replaced-files-lazy/useReplacedPhotos.ts', 'src/ui/projects/replaced-files-lazy/keepLinkedFileFacts.ts', 'src/lib/library/linkedFolderDates.ts'],
   // Uses the group above, and the finder's code that is stored for offline use as well.
   'menu-rare-all-photos': ['src/ui/projects/all-photos-lazy/AllPhotosDialog.tsx', 'src/ui/projects/all-photos-lazy/allPhotosCopy.ts',
     'src/ui/projects/all-photos-lazy/allPhotosEdit.ts', 'src/ui/projects/all-photos-lazy/allPhotosSearch.ts'],

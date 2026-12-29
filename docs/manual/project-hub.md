@@ -236,6 +236,7 @@ Firefox, need **Back Up Project** from time to time.
 | *Permission to read the file was denied* | The browser asks again after a restart. Allow it, or open the project from the same folder |
 | *This photo's saved copy is no longer on this device* | The browser's storage was cleared, or the file moved. Add the file again |
 | *The files for “…” were replaced after they were added* | Click **Say What They Are…** and choose for each photo: the same product, or another photo. Until then no edit goes onto it, and an unedited one is not exported |
+| *Photos from an earlier version: nobody can check whether their files are still their own* | The export of originals says it once. Look at these photos if you copied new files over the old ones |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |
 | *Could not add* under **Watch Folder** | Make room or repair the file, then press **Pause** and **Resume**: these photos are tried again |
 

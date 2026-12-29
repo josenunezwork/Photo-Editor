@@ -3,6 +3,7 @@ import { clsx } from 'clsx';
 import { RefreshCw } from 'lucide-react';
 
 import { compareThumbnailsLookDifferent } from '@/lib/library/organization-lazy/projectImportUpgradeVisual';
+import type { FolderDates } from '@/lib/library/linkedFolderDates';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { operationNotificationPolicy, shownEverywhere } from '@/lib/platform/notifications';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -13,7 +14,6 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_R
 import { PhotoRefused } from '@/ui/projects/give-edit-lazy/giveEdit';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
-import type { datesInFolder } from './replacedFiles';
 import { REPLACED_FILES_COPY as COPY } from './replacedFilesCopy';
 import { readFileNow, settleReplacedFiles, type FileNow, type ReplacedFileAnswer } from './settleReplacedFiles';
 
@@ -22,7 +22,7 @@ const GROUPS = ['different', 'uncompared', 'alike'] as const;
 const READ_AT_ONCE = 3;
 const NOTICE_MS = 30_000;
 
-async function readAndCompare(ref: LibraryDocumentRef, folders: Map<string, ReturnType<typeof datesInFolder>>): Promise<Read> {
+async function readAndCompare(ref: LibraryDocumentRef, folders: Map<string, Promise<FolderDates>>): Promise<Read> {
   try {
     const now = await readFileNow(ref, folders);
     const nowId = `${ref.id}:now`;
@@ -76,7 +76,7 @@ export function ReplacedFilesDialog({ onClose, photos, project }: { onClose: () 
 
   useEffect(() => {
     let isOpen = true, next = 0;
-    const folders = new Map<string, ReturnType<typeof datesInFolder>>();
+    const folders = new Map<string, Promise<FolderDates>>();
     void Promise.all(Array.from({ length: READ_AT_ONCE }, async () => {
       while (isOpen && next < photos.length) {
         const photo = photos[next++]!;

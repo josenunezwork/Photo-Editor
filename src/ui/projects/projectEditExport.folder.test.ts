@@ -116,7 +116,7 @@ async function mainOriginals(ref: LibraryDocumentRef, original: (ref: LibraryDoc
 }
 
 function handleFor(bytes: string) {
-  return { kind: 'file', name: `${bytes}.jpg`, queryPermission: async () => 'granted', getFile: async () => new File([bytes], `${bytes}.jpg`, { type: 'image/jpeg' }) } as unknown as FileSystemFileHandle;
+  return { kind: 'file', name: `${bytes}.jpg`, queryPermission: async () => 'granted', getFile: async () => new File([bytes], `${bytes}.jpg`, { type: 'image/jpeg', lastModified: 0 }) } as unknown as FileSystemFileHandle;
 }
 
 describe('handle photos are unchanged', () => {

@@ -55,7 +55,7 @@ function originalVersion(ref: LibraryDocumentRef): LibraryDocumentVersion | unde
  * Puts one stored version in front and archives the head it replaces, in one write. The photo keeps the name it has
  * now. False, writing nothing, when the head or the version is not the one expected.
  */
-async function swapHead(projectId: string, createdAt: number, refId: string, from: string, to: string): Promise<boolean> {
+export async function swapHead(projectId: string, createdAt: number, refId: string, from: string, to: string): Promise<boolean> {
   const thumbnail = pixelsToLibraryThumbnail((await loadProjectDocumentFittedComposite(to, 192).catch(() => null))?.pixels ?? null);
   const written = await mutateProjectTileReferences(projectId, fresh => {
     const ref = fresh.documents.find(item => item.id === refId);

@@ -4,7 +4,7 @@ import { mimeForName } from '@/lib/platform/desktopFileOpen';
 import { askReadPermission } from '@/lib/platform/fsAccess';
 import { beginOpening } from '@/lib/platform/openingWait';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
-import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryDocumentRef, LibraryDocumentSource, LinkedFileFacts } from '@/lib/library/types';
+import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryDocumentRef, LibraryDocumentSource, LinkedFileDate, LinkedFileFacts } from '@/lib/library/types';
 
 /** A project photo's linked original held as a browser file handle. */
 export type LinkedSource = LibraryDocumentHandleSource;
@@ -65,26 +65,52 @@ export function linkedFileFacts(ref: LibraryDocumentRef): LinkedFileFacts | unde
   return linkedFile ?? (hash === undefined ? undefined : { hash });
 }
 
+/**
+ * True for the rare photo without an edit whose record holds nothing of its file (an Undo of an edit once dropped it). Its
+ * file is read as it is; the project page and the export name it instead. Once the app noted a size and date, it is refused too.
+ */
+export const isLinkedFileTakenAsIs = (ref: LibraryDocumentRef): boolean => ref.source.kind !== 'snapshot' && linkedFileFacts(ref) === undefined;
+
 /** What reading a file's bytes said, so that a file whose date alone changed is read once. */
 const readBefore = new Map<string, boolean>();
-const readKey = ({ hash }: LinkedFileFacts, size: number, modified: number): string => `${hash}:${size.toString()}:${modified.toString()}`;
+type KnownFile = LinkedFileFacts & { readonly hash: string };
+const readKey = ({ hash }: KnownFile, size: number, modified?: number): string => `${hash}:${size.toString()}:${modified?.toString() ?? ''}`;
 
-/** True when this file was compared by its bytes before, so asking again costs nothing. */
-export const wasLinkedFileRead = (facts: LinkedFileFacts, file: File): boolean => readBefore.has(readKey(facts, file.size, file.lastModified));
+/** True when this file was compared by its bytes before, or a file of its size was refused where a read has no date. */
+export const wasLinkedFileRead = (facts: KnownFile, { size, modified }: LinkedFileDate): boolean =>
+  readBefore.has(readKey(facts, size, modified)) || readBefore.has(readKey(facts, size));
+
+/**
+ * What size and date say of a photo's file when its bytes were never recorded. A file dated after the photo was added is
+ * another one; an older date proves nothing, so such a photo is named before an export (see `isLinkedFileUnproven`).
+ */
+export function fitsByDate(ref: LibraryDocumentRef, size: number, modified?: number): boolean {
+  const facts = linkedFileFacts(ref);
+  const { another } = facts ?? {};
+  if (another?.size === size && (modified === undefined || another.modified === modified)) return false;
+  if (facts?.size !== undefined) return facts.size === size && (modified === undefined || facts.modified === modified);
+  return !(modified !== undefined && modified > ref.addedAt && photoReplacementEpoch(ref) === 0);
+}
+
+/** True for a photo with a linked file, or a kept one, that nothing on record can tell from another file. */
+export function isLinkedFileUnproven(ref: LibraryDocumentRef): boolean {
+  const isLinked = isAnyLinkedSource(ref.source) || ((ref.originalHandle || ref.originalFolder) !== undefined && photoReplacementEpoch(ref) === 0);
+  return isLinked && linkedFileFacts(ref)?.hash === undefined;
+}
 
 /**
  * True when `file` holds the bytes `facts` tells of. Size and date answer first, the bytes are read only when those leave
  * it open. `modified` is the file's own date; a folder read has none.
  */
-export async function isSameLinkedFile(facts: LinkedFileFacts, file: Blob, modified?: number): Promise<boolean> {
+export async function isSameLinkedFile(facts: KnownFile, file: Blob, modified?: number): Promise<boolean> {
   const { hash, size, modified: known } = facts;
   if (size !== undefined && size !== file.size) return false;
   if (size !== undefined && known !== undefined && known === modified) return true;
-  const key = modified === undefined ? null : readKey(facts, file.size, modified);
-  const said = key === null ? undefined : readBefore.get(key);
+  const key = readKey(facts, file.size, modified);
+  const said = modified === undefined ? undefined : readBefore.get(key);
   if (said !== undefined) return said;
   const isSame = await sha256Blob(file) === hash;
-  if (key !== null) readBefore.set(key, isSame);
+  if (modified !== undefined || !isSame) readBefore.set(key, isSame);
   return isSame;
 }
 
@@ -195,15 +221,20 @@ async function readFolderLinkedFile(source: LibraryDocumentFolderSource, options
 export async function readLinkedFile(source: LibraryDocumentSource, options: ReadLinkedFileOptions): Promise<LinkedReadResult> {
   const read = await readAnyLinkedFile(source, options);
   if (!read.ok || options.mustBe === 'whatever-is-there') return read;
-  const error = await replacedFileError(options.mustBe, read.file, source.kind === 'folder');
+  const error = await replacedFileError(options.mustBe, read.file, source);
   return error ? { ok: false, reason: 'replaced', error } : read;
 }
 
-/** Why `file` may not stand for the photo, or null. For a caller that had to open the file itself. */
-export async function replacedFileError(ref: LibraryDocumentRef, file: File, datedNow = false): Promise<DOMException | null> {
+/** Why `file`, read from `source`, may not stand for the photo, or null. For a caller that had to open the file itself. */
+export async function replacedFileError(ref: LibraryDocumentRef, file: File, source: LibraryDocumentSource = ref.source): Promise<DOMException | null> {
   const facts = linkedFileFacts(ref);
-  if (!facts || await isSameLinkedFile(facts, file, datedNow ? undefined : file.lastModified)) return null;
-  return new DOMException(facts.another ? FILE_GONE : REPLACED_FILE, REPLACED_FILE_ERROR);
+  const modified = source.kind === 'folder' ? undefined : file.lastModified;
+  if (facts?.hash === undefined) {
+    if (!isLinkedFileUnproven(ref) || isLinkedFileTakenAsIs(ref)) return null;
+    const dated = source.kind === 'folder' ? (await (await import('./linkedFolderDates')).dateInFolder(source))?.modified : modified;
+    if (fitsByDate(ref, file.size, dated)) return null;
+  } else if (await isSameLinkedFile({ ...facts, hash: facts.hash }, file, modified)) return null;
+  return new DOMException(facts?.another ? FILE_GONE : REPLACED_FILE, REPLACED_FILE_ERROR);
 }
 
 async function readAnyLinkedFile(source: LibraryDocumentSource, options: ReadLinkedFileOptions): Promise<LinkedReadResult> {

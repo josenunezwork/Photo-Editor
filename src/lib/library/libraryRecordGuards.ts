@@ -206,7 +206,7 @@ function isValidLinkedFile(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
   const { hash, size, modified, another } = value as Partial<Record<string, unknown>>;
   const isFact = (fact: unknown) => fact === undefined || Number.isFinite(fact);
-  return isValidSourceByteHash(hash) && isFact(size) && isFact(modified)
+  return (hash === undefined || isValidSourceByteHash(hash)) && isFact(size) && isFact(modified)
     && (another === undefined || (isRecord(another) && Number.isFinite(another.size) && Number.isFinite(another.modified)));
 }
 
