@@ -678,7 +678,9 @@ export async function readPhotoshopHandleSummary(
       useImageData: true,
     });
   } catch (error) {
-    throw readPsdFailure(error);
+    // Such a file still opens as one picture.
+    if (!isCmykMode(header.colorMode)) throw readPsdFailure(error);
+    psd = { width: header.width, height: header.height };
   }
   if (isCmykMode(header.colorMode)) psd.imageData = decodeCmykComposite(bytes, header, maxDecodedBytes);
 

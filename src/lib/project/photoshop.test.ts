@@ -1937,12 +1937,14 @@ describe('PSD files that are not RGB', () => {
     expect(Array.from(layerAssets[document.layers[0]!.id]!.data)).toEqual([194, 194, 194, 255, 200, 90, 40, 255, 194, 194, 194, 255]);
   });
 
-  it('opens a CMYK file as one picture when its layers cannot be read', () => {
+  it('opens a CMYK file as one picture when its layers cannot be read', async () => {
     const bytes = inMode(4, [200, 200, 200, 255], [250, 90, 40, 255]);
     bytes[Buffer.from(bytes).indexOf('8BIMnorm')] = 0;
     const { document, warnings } = parsePhotoshopBuffer(bytes);
     expect(document.layers).toHaveLength(1);
     expect(warnings.find(({ code }) => code === 'cmyk-composite-only')?.loses).toBe('part');
+    const file = { arrayBuffer: () => Promise.resolve(bytes.buffer), name: 'print.psd', size: bytes.length } as unknown as File;
+    expect(await readPhotoshopHandleSummary(file)).toMatchObject({ layerCount: 1, width: 3 });
   });
 
   it('refuses Multichannel in plain words', () => {
