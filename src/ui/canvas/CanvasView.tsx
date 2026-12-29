@@ -5047,13 +5047,14 @@ export function CanvasView() {
       lastViewportActivityAt: lastViewportActivityAtRef.current,
       gestureActive: canvasInteractionState.panRef.current !== null
         || pinchRef.current !== null
-        || photoEditIsActive(false, true)
+        // Also for an open text: its session is refused while it is open, and Cancel would start no other autosave.
+        || sourceDocumentEditIsActive()
         || hasPendingRasterCommit()
         || hasActiveMaskPropertiesDraft()
         || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
     });
     return deferMs;
-  }, [canvasInteractionState.panRef, pinchRef, photoEditIsActive]);
+  }, [canvasInteractionState.panRef, pinchRef, sourceDocumentEditIsActive]);
   const autosaveRetryPortRef = useRef({ deferMs: autosaveDeferMs, write: autosaveRecovery });
   autosaveRetryPortRef.current = { deferMs: autosaveDeferMs, write: autosaveRecovery };
   const [autosaveStorageRetry] = useState(() => createRecoveryStorageRetry({

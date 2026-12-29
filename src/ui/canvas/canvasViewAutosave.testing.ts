@@ -12,7 +12,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 
 import { restoreContextFromCheckpoint } from './contextRestoreApply';
-import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextRestoreStoreBusy } from './contextRestorePlan';
+import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextRestoreStoreBusy } from './contextRestorePlan';
 import type { useRecoveryCopies } from './hooks/useRecoveryCopies';
 import { createLostCardSessionHolder } from './lostCardSession';
 import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
@@ -30,9 +30,10 @@ function cut(from: string, to: string): string {
 const portsText = cut('useRecoveryCopies(', '\n  });');
 const autosaveText = cut('const autosaveRecovery = useCallback(', '\n  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive')
   .replaceAll("import('./hooks/documentTabPaging')", 'loadPaging()');
+const deferText = cut('const autosaveDeferMs = useCallback(', '\n  }, [canvasInteractionState.panRef, pinchRef');
 const fill = (text: string, scope: object): unknown => new Function(...Object.keys(scope), text)(...Object.values(scope));
 
-export function mountCanvasViewAutosave({ tabId, newCompositor, strokeIsActive = () => false }: { tabId: string; newCompositor: () => object; strokeIsActive?: () => boolean }) {
+export function mountCanvasViewAutosave({ tabId, newCompositor, strokeIsActive = () => false, textIsOpen = () => false }: { tabId: string; newCompositor: () => object; strokeIsActive?: () => boolean; textIsOpen?: () => boolean }) {
   const store = () => useEditorStore.getState();
   const tabsRef = { current: [] as DocumentTabSession[] }, activeTabRef = { current: tabId };
   const heldSession = createLostCardSessionHolder(), cleanup = createRecoveryDeferredCleanup();
@@ -49,7 +50,9 @@ export function mountCanvasViewAutosave({ tabId, newCompositor, strokeIsActive =
     tabTransitionRef: { current: false }, activeDocumentTabIdRef: activeTabRef, useEditorStore, useDocumentTabsStore,
     contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextRestoreStoreBusy, resourceCheckpointSignature, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES: 1,
     loadPaging: () => Promise.resolve({ copyPhotosLeftLoaded: later, acquireDocumentResourceVisit: () => Promise.resolve(nothing), hydrateDocumentResources: later, pageOtherDocuments: later }),
-    syncLiveDocumentTab: syncTab, hasActiveMaskPropertiesDraft: no, hasPendingRasterCommit: no, sourceDocumentEditIsActive: strokeIsActive, photoEditIsActive: strokeIsActive,
+    syncLiveDocumentTab: syncTab, hasActiveMaskPropertiesDraft: no, hasPendingRasterCommit: no, sourceDocumentEditIsActive: () => strokeIsActive() || textIsOpen(),
+    // The copy on the device may be written while a text is open.
+    photoEditIsActive: (_goingToAnotherPhoto: boolean, forCopy = false) => strokeIsActive() || (!forCopy && textIsOpen()), contextCheckpointDeferMs,
     isAskUserTyping: no, yieldToAskInput: later, graphicsCaughtUp: later, forgetContextReopenSources: nothing, pruneContextReopenSources: nothing, pruneSavedRevertFiles: nothing,
     canvasInteractionState: { panRef: { current: null } }, pinchRef: { current: null }, lastViewportActivityAtRef: { current: 0 }, refreshPagedTabBytes: later, showToast: nothing,
     deferredRecoveryCleanupRef: { current: cleanup }, runDeferredRecoveryCleanup: (entry: DeferredRecoveryCleanupEntry) => { void cleanupRecoveryCheckpoint(entry.tabId, entry.witness); },
@@ -73,6 +76,7 @@ export function mountCanvasViewAutosave({ tabId, newCompositor, strokeIsActive =
   return {
     activeTabRef, cleanup, haltedRef, heldSession, loseDisplay, syncTab, tabsRef,
     ports: fill(portsText, scope) as Ports,
+    autosaveDeferMs: fill(deferText, scope) as () => number,
     autosaveWith: (writeCopies: WriteCopies) => fill(autosaveText, { ...scope, writeCopies }) as () => Promise<{ ok: boolean }>,
   };
 }
