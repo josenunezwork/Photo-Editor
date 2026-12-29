@@ -644,8 +644,17 @@ describe('automation recipes', () => {
       const saved = new Map<string, string>();
       Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value), removeItem: (key: string) => saved.delete(key) } });
       expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'saved' });
+      const [[key]] = [...saved] as [[string, string]];
+      const newer = '{"id":"newer","steps":[{"type":"a-newer-step"}]}';
+      saved.set(key, `[${newer}]`);
+      expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'saved' });
+      expect(saved.get(key)).toContain(newer);
+      expect(loadCustomAutomationRecipes()).toEqual([recipe]);
+      saved.set(key, '{"version":2}');
+      expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'rolled-back' });
+      expect(saved.get(key)).toBe('{"version":2}');
       let firstWrite = true;
-      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => 'prior', setItem: () => { if (firstWrite) { firstWrite = false; throw new Error('quota'); } }, removeItem: () => undefined } });
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => '[]', setItem: () => { if (firstWrite) { firstWrite = false; throw new Error('quota'); } }, removeItem: () => undefined } });
       expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'rolled-back' });
       Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => { throw new Error('initial read'); }, setItem: () => { throw new Error('must not write'); }, removeItem: () => { throw new Error('must not remove'); } } });
       expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'uncertain' });
