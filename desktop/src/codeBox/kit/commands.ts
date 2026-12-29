@@ -4,6 +4,7 @@ import { findName, giveResult, quoted, type KitFolder } from './folder';
 import { areas, blankPicture, change, checkedPicture, cut, fill, inRange, measure, readColor, resize, turn, type Picture } from './pictures';
 import * as records from './records';
 import { splitPsd } from './container';
+import { startsAsPhotoshopFile } from '../../../../src/lib/automation/generalImage/capability/programBox';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
 /** Reading takes a moment. Whoever forgets to wait for it is told so, instead of finding nothing in it. */
@@ -67,7 +68,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     const given = await read(path);
     if (!(given instanceof Uint8Array)) { const doc = newFile(given); doc.add(given, { name: 'Background' }); return doc; }
     if (!PHOTOSHOP.test(path)) throw new Error(`“${path}” is no picture. Read words with await readText(path).`);
-    if (new TextDecoder('latin1').decode(given.subarray(0, 4)) !== '8BPS') throw new Error(`“${path}” is no Photoshop file, whatever its name says.`);
+    if (!startsAsPhotoshopFile(given)) throw new Error(`“${path}” is no Photoshop file, whatever its name says.`);
     const doc = new Doc(splitPsd(given), path, folder);
     const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(given, { useImageData: true, skipThumbnail: true }).imageData : undefined;
     // A file without layers is its finished picture, which Photoshop calls Background too.
