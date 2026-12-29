@@ -92,6 +92,7 @@ const stub = () => document.querySelector<HTMLElement>('[data-look-stub]');
 describe('Project page: Ask drafts on the grid', () => {
 
   it('the suggested look hands a change to Ask, not to Looks, in a build without provider transports', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
     const openHubProjectAsk = vi.spyOn(useAgentWorkspaceStore.getState(), 'openHubProjectAsk').mockReturnValue(true);
     act(() => { useEditorStore.setState({ hubOpen: true }); useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'project-1' }); });
     renderDetail(threePhotos());
@@ -99,6 +100,7 @@ describe('Project page: Ask drafts on the grid', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stub Ask' }));
     expect(openHubProjectAsk).toHaveBeenCalledWith('project-1');
     openHubProjectAsk.mockRestore();
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
   });
 
   it('a late click on Done does not keep a draft that has just come back, and Done itself closes at once', async () => {
