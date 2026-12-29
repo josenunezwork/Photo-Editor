@@ -5278,7 +5278,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           actionLabel={archive.receipt.requestStatus === 'ready' ? PROJECT_ARCHIVE_RECEIPT_COPY.request
             : archive.receipt.requestStatus === 'uncertain' ? PROJECT_ARCHIVE_RECEIPT_COPY.retry : PROJECT_ARCHIVE_RECEIPT_COPY.again}
           receipt={archive.receipt}
-          onAction={() => { if (archive.receipt) archive.request(archive.receipt); }}
+          onAction={() => { if (archive.receipt) void archive.request(archive.receipt); }}
           onOpenChange={open => { if (!open) archive.close(); }}
           open
           title={archive.receipt.includedCount === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle

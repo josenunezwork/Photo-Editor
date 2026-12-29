@@ -304,7 +304,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     let lastDownloadName = null as string | null;
     const teed = tee.deps;
     const runDeps: ProjectExportDeps = teed.download
-      ? { ...teed, download: (file: File, fileName: string) => { teed.download?.(file, fileName); lastDownloadName = fileName; } }
+      ? { ...teed, download: async (file: File, fileName: string) => { await teed.download?.(file, fileName); lastDownloadName = fileName; } }
       : teed;
     // A ZIP saved by this run (not held for a later archive) lands in Downloads under the project's name.
     if (deps.delivery?.kind === 'zip' && !recordHold) lastDownloadName = `${batchExportBaseName(targetName)}.zip`;
