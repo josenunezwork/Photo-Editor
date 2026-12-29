@@ -1,7 +1,7 @@
 /** What is shown of a finished picture to the one who looks at it: the whole of it, small, and close pairs, before and now, of the places that count. They are cut as the jobs in steps cut theirs. */
-import { blank, whole, within } from '../askChain/picture';
-import { places, roomy, view } from '../askChain/shown';
-import type { Box, Pixels } from '../askChain/types';
+import { blank, whole, within } from '@/lib/automation/askChain/picture';
+import { places, roomy, view } from '@/lib/automation/askChain/shown';
+import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 import { changedIn, closeEdge, groundOf, isPartlyClear, signsOf, type Sign } from './signs';
 

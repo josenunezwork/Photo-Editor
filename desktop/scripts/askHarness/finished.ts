@@ -6,7 +6,7 @@ import type { Finished } from '@/lib/automation/askLook/look';
 import type { ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 
 import type { Picture } from '../../src/codeBox/kit/pictures';
-import { pictureOf, sourceOf } from './whatCameOut';
+import { difference, pictureOf, sourceOf } from './whatCameOut';
 import { asPicture, drawn, filesIn, openHere, PHOTO, readGiven, sheetOf, smaller } from './wishFolder';
 
 /** More than these are not looked at one by one; that is said, never passed over. */
@@ -19,7 +19,8 @@ async function givenPicture(folder: string, name: string): Promise<Picture | nul
   try { return drawn(await openHere(name, () => readFileSync(join(folder, name)))); } catch { return null; }
 }
 
-export async function* finishedOf(folder: string, results: readonly ProgramBoxResult[]): AsyncGenerator<Finished> {
+/** `from`, `change`: the given file it comes from, and what our program measured between the two. */
+export async function* finishedOf(folder: string, results: readonly ProgramBoxResult[]): AsyncGenerator<Finished & { readonly from: string | null; readonly change: string }> {
   const names = filesIn(folder), sheet: Picture[] = [];
   let made = 0;
   for (const result of results) {
@@ -29,6 +30,6 @@ export async function* finishedOf(folder: string, results: readonly ProgramBoxRe
     if (!after) continue;
     if (!sheet.length) for (const name of names) { const one = sheet.length < ON_SHEET ? await givenPicture(folder, name) : null; if (one) sheet.push(smaller(one, EDGE)); }
     const known = [result.kind === 'photoshop' ? `What a program read in the file:${words}` : '', ...(result.kind === 'photoshop' ? result.notes : [])].filter(Boolean).join('\n');
-    yield { name: result.name, now: after, before, given: sheet.length > 1 || !before ? (sheet.length ? sheetOf(sheet, EDGE) : null) : null, known };
+    yield { from: source, change: before ? difference(before, after).words : `${after.width.toString()}x${after.height.toString()}`, name: result.name, now: after, before, given: sheet.length > 1 || !before ? (sheet.length ? sheetOf(sheet, EDGE) : null) : null, known };
   }
 }

@@ -1,6 +1,7 @@
 /** Somebody who did not make it looks at a finished picture before it reaches the person: small and whole, then close where it changed. */
-import { view } from '../askChain/shown';
-import type { ModelAsk, Pixels } from '../askChain/types';
+import { view } from '@/lib/automation/askChain/shown';
+import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
+import { isRecord } from '@/lib/guards';
 
 import { closePlaces, type Close, type Place } from './pairs';
 
@@ -52,7 +53,6 @@ export function questionFor(wish: string, { before, given, known, name, now }: F
   };
 }
 
-const isRecord = (one: unknown): one is Record<string, unknown> => typeof one === 'object' && one !== null && !Array.isArray(one);
 /** Null when the answer is not one: then nobody has looked, and that is said. */
 export function readLook(answer: string, places: readonly Place[]): Doubt[] | null {
   let raw: unknown;

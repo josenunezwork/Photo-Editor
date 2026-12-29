@@ -1,5 +1,5 @@
 /** What a “Done” rests on: what was made of which file, what was left alone, who looked, and the places that are still in doubt, close. Data and words; how it is shown is for others. */
-import type { Pixels } from '../askChain/types';
+import type { Pixels } from '@/lib/automation/askChain/types';
 
 import type { Looked } from './look';
 
@@ -33,7 +33,8 @@ export function doubtsOf(looks: readonly Looked[]): StillInDoubt[] {
 export function doneNote({ given, looks, made, madeAnew, opened, pictures }: {
   readonly given: readonly string[]; readonly made: readonly MadeFile[]; readonly opened: ReadonlySet<string>; readonly looks: readonly Looked[]; /** Names of all finished pictures, looked at or not. */ readonly pictures: readonly string[]; readonly madeAnew: boolean;
 }): DoneNote {
-  const used = new Set(made.map(({ from }) => from)), left = given.filter((name) => !used.has(name)).map((name): LeftAlone => ({ name, why: opened.has(name) ? 'looked' : 'unopened' }));
+  // A collage comes from several: which of the opened files are in it is not known, so none of them is called left alone.
+  const isFromSeveral = made.some(({ from, name }) => from === null && pictures.includes(name)), used = new Set(made.map(({ from }) => from)), left = given.filter((name) => !used.has(name) && !(isFromSeveral && opened.has(name))).map((name): LeftAlone => ({ name, why: opened.has(name) ? 'looked' : 'unopened' }));
   const doubts = doubtsOf(looks), seen = new Set(looks.flatMap(({ doubts: found, name }) => (found ? [name] : []))), unseen = pictures.filter((name) => !seen.has(name)), kept = (why: LeftAlone['why']): string[] => left.filter((one) => one.why === why).map(({ name }) => name);
   const words = [
     ...[...new Set(doubts.map(({ name }) => name))].map((name) => `Please look at ${name}: ${doubts.find((one) => one.name === name)!.why}`),

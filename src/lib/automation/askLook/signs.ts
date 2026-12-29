@@ -3,10 +3,10 @@
  * the old color beside it, the old ground on the rim of a cut-out, a strip along a side. A sign is no verdict: it says
  * where to look. What the given picture shows at the same place already is no sign.
  */
-import { stepsTo } from '../askChain/maskReport';
-import { apart, boxOf } from '../askChain/picture';
-import { places } from '../askChain/shown';
-import type { Box, Pixels } from '../askChain/types';
+import { stepsTo } from '@/lib/automation/askChain/maskReport';
+import { apart, boxOf } from '@/lib/automation/askChain/picture';
+import { places } from '@/lib/automation/askChain/shown';
+import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 export type SignKind = 'edge' | 'rest' | 'rim' | 'strip';
 export interface Sign { readonly kind: SignKind; readonly box: Box; /** What was measured, for the one who looks. */ readonly words: string }
@@ -80,7 +80,7 @@ function rests(before: Pixels, after: Pixels, changed: Uint8Array): Sign[] {
     else if (near[p]! >= beyond) { kept[binOf(after.data, p * 4)]! += 1; left += 1; }
   }
   if (all < 24) return [];
-  const isOld = (bin: number): boolean => went[bin]! > all * 0.004 && went[bin]! > came[bin]! * 6 && kept[bin]! <= left * 0.0005, is = new Uint8Array(changed.length);
+  const isOld = (bin: number): boolean => went[bin]! > all * 0.004 && went[bin]! > came[bin]! * 6 && kept[bin]! <= Math.max(left * 0.0005, went[bin]!), is = new Uint8Array(changed.length);
   let count = 0;
   for (let p = 0; p < changed.length; p += 1) if ((changed[p] || near[p]! < beyond) && isOld(binOf(after.data, p * 4))) is[p] = 1;
   // Only what hangs together with the change: the same color farther off is another thing's.
