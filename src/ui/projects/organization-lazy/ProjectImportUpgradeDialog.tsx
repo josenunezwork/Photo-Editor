@@ -24,15 +24,11 @@ import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectImportResultDialogProps } from './ProjectImportResultDialog';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
-import type { ImportUpgradeMatchPair } from '@/lib/library/organization-lazy/projectImportUpgradeMatch';
-
-const isSameSizeLookAlike = (pair: ImportUpgradeMatchPair): boolean =>
-  pair.sizeChange === 'same' && !pair.looksDifferent && !pair.comparisonUnavailable && !pair.matchedAsCopy;
 
 /**
  * Confirms which incoming stem matches should replace existing project photos
- * as new versions. Smaller, reshaped and same-size files start unticked with an explicit
- * warning, and the current photo remains restorable in Versions.
+ * as new versions. Nothing starts ticked: all pairs share a name, and only the person can see whether the new file is
+ * the same product. The current photo remains restorable in Versions.
  */
 export function ProjectImportUpgradeDialog({ result, review, workflow }: ProjectImportResultDialogProps) {
   const pairs = useMemo(
@@ -54,7 +50,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => (
     result.upgrade?.phase === 'replacing'
       ? result.upgrade.selectedIds
-      : new Set(pairs.filter(pair => pair.defaultSelected).map(pair => pair.existingId))
+      : new Set()
   ));
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const closeTooltip = useQuietCloseTooltip(true);
@@ -68,14 +64,8 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
     () => selectedPairs.filter(pair => pair.hasEdits).length,
     [selectedPairs],
   );
-  const safePairIds = useMemo(
-    () => pairs.filter(pair => pair.defaultSelected).map(pair => pair.existingId),
-    [pairs],
-  );
-
-  // Never ticked beforehand: the person ticks them, one by one or together after looking at them.
-  const sameSizePairIds = useMemo(
-    () => pairs.filter(isSameSizeLookAlike).map(pair => pair.existingId),
+  const lookAlikeIds = useMemo(
+    () => pairs.filter(pair => pair.isLookAlike).map(pair => pair.existingId),
     [pairs],
   );
 
@@ -141,22 +131,15 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                   {COPY.keptSeparateNote}
                 </span>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={replacing !== null || safePairIds.length === 0}
-                    className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-                    onClick={() => setSelectedIds(new Set(safePairIds))}
-                  >
-                    {COPY.selectAll}
-                  </button>
-                  {sameSizePairIds.length > 0 ? (
+                  {lookAlikeIds.length > 0 ? (
                     <button
                       type="button"
+                      data-import-upgrade-select-alike
                       disabled={replacing !== null}
                       className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-                      onClick={() => setSelectedIds(current => new Set([...current, ...sameSizePairIds]))}
+                      onClick={() => setSelectedIds(current => new Set([...current, ...lookAlikeIds]))}
                     >
-                      {COPY.selectSameSize(sameSizePairIds.length)}
+                      {COPY.selectLookAlikes(lookAlikeIds.length)}
                     </button>
                   ) : null}
                   <button
@@ -171,11 +154,9 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
               </div>
             ) : null}
 
-            {sameSizePairIds.length > 0 ? (
-              <p data-import-upgrade-same-size className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary">
-                {COPY.sameSizeNote}
-              </p>
-            ) : null}
+            <p data-import-upgrade-look className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary">
+              {COPY.lookNote}
+            </p>
             <ul className="mt-3 space-y-2.5" data-import-upgrade-list>
               {pairs.map(pair => {
                 const checked = activeSelectedIds.has(pair.existingId);

@@ -434,7 +434,7 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
           <span className="min-w-0 flex-1 text-primary">{upgrade.noticeText}</span>
           <button
             aria-disabled={shown !== null}
-            className={upgrade.pairs.some(pair => pair.defaultSelected)
+            className={upgrade.pairs.some(pair => pair.isLookAlike)
               ? 'btn btn-solid focus-ring mo-press inline-flex h-7 items-center rounded border border-action-border bg-action px-2.5 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
               : 'btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11'}
             data-project-import-upgrade-open
