@@ -12,7 +12,7 @@ const ON_A_SHEET = 40, SMALL = 192;
 /** Ten sheets, about 20,000 tokens: what is beyond them is said, never silent. */
 export const MOST_SEEN = ON_A_SHEET * 10;
 
-export interface Numbered { readonly number: number; readonly picture: Picture }
+export interface Numbered { readonly number: number | string; readonly picture: Picture }
 
 /** Small enough to keep by the hundred. */
 export const smallOf = (picture: Picture): Picture => resize(picture, { width: Math.min(SMALL, picture.width), height: Math.min(SMALL, picture.height) });
@@ -28,6 +28,13 @@ export function numberedSheets(all: readonly Numbered[], sheetOf: (pictures: rea
     return numbered(cell, [{ left: 0, right: 0, top: 0, number }], 1, 3);
   });
   return Array.from({ length: Math.ceil(cells.length / ON_A_SHEET) }, (_, sheet) => sheetOf(cells.slice(sheet * ON_A_SHEET, (sheet + 1) * ON_A_SHEET), SMALL, 5));
+}
+
+/** What each picture is called on a sheet: the number in its own name, which the person knows, too; its place in `files` when names have none or share one. */
+export function numbersFor(names: readonly string[], isPicture: (name: string) => boolean): { readonly of: ReadonlyMap<string, string>; readonly areOwn: boolean } {
+  const pictures = names.filter(isPicture), own = pictures.map((name) => /(\d{1,5})\D*$/u.exec(name.split('/').at(-1)!.replace(/\.[^.]*$/u, ''))?.[1] ?? '');
+  const areOwn = own.every(Boolean) && new Set(own.map(Number)).size === own.length;
+  return { areOwn, of: new Map(pictures.map((name, index) => [name, areOwn ? own[index]! : (names.indexOf(name) + 1).toString()])) };
 }
 
 /** Names in one line, each whole; when there are very many, how many more. */

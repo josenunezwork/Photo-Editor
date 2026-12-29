@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 
 import { blankPicture, cut, resize, type Box, type Picture } from '../../src/codeBox/kit/pictures';
-import { groupsOf, MANY, MOST_SEEN, movesInWords, namesOf, numberedSheets, smallOf, spread, type Numbered } from './manyFiles';
-import { asPicture, beginningOf, drawn, filesIn, openHere, readGiven, sheetOf, smaller, sourceOf } from './wishFolder';
+import { groupsOf, MANY, MOST_SEEN, movesInWords, namesOf, numberedSheets, numbersFor, smallOf, spread, type Numbered } from './manyFiles';
+import { asPicture, beginningOf, drawn, filesIn, isPicture, openHere, readGiven, sheetOf, smaller, sourceOf } from './wishFolder';
 
 export interface CameOut { readonly words: string; readonly pictures: readonly Picture[] }
 
@@ -96,10 +96,10 @@ async function foldersSeen(results: readonly ProgramBoxResult[], folder: string,
   if (moves.length <= MANY || moves.length > MOST_SEEN) return [];
   const sheets: { name: string; picture: Picture }[] = [];
   for (const [name, some] of groupsOf(moves, ({ to }) => to)) {
-    const cells: Numbered[] = [];
+    const cells: Numbered[] = [], { of } = numbersFor(given, isPicture);
     for (const { from } of some) {
       const photo = readGiven(folder, from);
-      if (photo && 'data' in photo) cells.push({ number: given.indexOf(from) + 1, picture: smallOf(asPicture(photo.width, photo.height, photo.data)) });
+      if (photo && 'data' in photo) cells.push({ number: of.get(from)!, picture: smallOf(asPicture(photo.width, photo.height, photo.data)) });
     }
     sheets.push(...numberedSheets(cells, sheetOf).map((picture) => ({ name, picture })));
   }

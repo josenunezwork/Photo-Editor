@@ -5,7 +5,7 @@ Write the body of an async JavaScript function with these names; import nothing.
 **Files**
 `files` → names, like 'old/b.jpg' · `await fileFacts(name)` → `{bytes, taken, width, height, kind}` as shown; `taken` '2026-03-09 14:05:33' by the camera, or null
 `await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readPicture(name)` a photo, upright → picture · `await readText(name)`
-`await doubles(files)` → groups of names of the same photo in other sizes or saved again, the largest first; photos that only look alike are in none
+`await doubles(files)` → groups of names, the largest photo first: one and the same photo, smaller or saved again. Only for a person who wants to be rid of doubles
 `newFile({width, height})` → empty doc · `doc.saveCopy(name)` · `savePicture(picture, name, {quality: 90})` .png .jpg .webp .tif · `saveFile(text, name)` .csv .txt .json
 `rename(name, newName)` 'folder/name' puts it in a folder. All renames count together at the end: names may swap
 `answer({say, value, did})` once, at the end. `say`: a sentence to the person. `value`: the bare answer to a question. `did`: 'done', 'ask' (only the person knows: ask in `say`) or 'refuse' (wrong or impossible: `say` why). Never guess what files cannot show, never help to deceive; then change nothing. What the person did not name stays as it was: size, ground, shadows, other layers. A thing that looks unlike its name is still the one they mean.
