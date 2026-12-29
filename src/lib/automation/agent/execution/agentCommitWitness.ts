@@ -1,12 +1,12 @@
 import type { Document } from '@/model/Document';
 import { commandPublishedForDocument, type DocumentCommitWitness } from '@/state/editorStore';
-import type { Command, HistoryState } from '@/state/history';
+import { retainedUndoStackAfterSinglePush, type Command, type HistoryState } from '@/state/history';
 
 /**
  * Local-only proof for an agent mutation.  A store receipt alone is not an
  * authority: verify that the published model is the exact planned model
  * (apart from the store-owned revision increment) and that history appended
- * exactly one fresh, labelled command after an optionally trimmed prefix.
+ * exactly one fresh, labelled command with the retention History itself planned.
  */
 export function isExactAgentCommitWitnessV1(input: Readonly<{
   witness: DocumentCommitWitness | null | undefined;
@@ -24,11 +24,8 @@ export function isExactAgentCommitWitnessV1(input: Readonly<{
     // The editor's local-only weak-map is the final authority tying the exact
     // published Document object to the command that created it. A same-label
     // command substituted at the same revision cannot satisfy this proof.
-    if (!newest || newest !== commandPublishedForDocument(input.published) || input.historyBefore.undoStack.includes(newest) || !commandHasExactLabel(newest, input.label)) return false;
-    const retained = input.historyAfter.undoStack.slice(0, -1);
-    if (retained.length > input.historyBefore.undoStack.length) return false;
-    const suffix = input.historyBefore.undoStack.slice(input.historyBefore.undoStack.length - retained.length);
-    return retained.every((command, index) => command === suffix[index]);
+    if (!newest || newest !== commandPublishedForDocument(input.published) || !commandHasExactLabel(newest, input.label)) return false;
+    return retainedUndoStackAfterSinglePush(input.historyBefore, input.historyAfter, newest) !== null;
   } catch { return false; }
 }
 

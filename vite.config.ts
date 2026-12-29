@@ -2333,9 +2333,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'marketplace-color-difference', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentImageInspectionSample' },
-  // Only inspection requests and exact agent resource commands fetch these implementations.
+  // Only inspection requests fetch this implementation.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentImageInspection.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentExactResourceCommand.ts' },
   // CR7c — the inverted inspection twin. cr7's first lane landed the module with
   // no consumer and no pin, because the two cannot be separated: the budget gate
   // fails a dead pin, and an unpinned member of this directory forms its own

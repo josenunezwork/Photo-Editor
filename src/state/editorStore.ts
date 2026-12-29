@@ -1654,10 +1654,16 @@ function settleRasterEditsBeforeDocumentIsReplaced(): void {
 }
 
 let isMaskPropertiesDraftActive: () => boolean = () => false;
+let settlePendingEditsForUndoImpl: () => boolean = () => true;
 
 /** True while a Mask Properties slider previews live; autosave waits for it rather than ending the drag. */
 export function hasActiveMaskPropertiesDraft(): boolean {
   return isMaskPropertiesDraftActive();
+}
+
+/** Settles an open stroke, slider, or mask draft into History before reading the newest step to undo. */
+export function settlePendingEditsForUndo(): boolean {
+  return settlePendingEditsForUndoImpl();
 }
 
 export function registerPendingRasterCommit(flush: () => void): () => void {
@@ -4532,6 +4538,44 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return outcome;
   };
 
+  const commitPendingDraftsForUndo = (): boolean => {
+    const maskDraft = activeMaskPropertiesDraft;
+    if (maskDraft) {
+      const committed = get().commitMaskPropertiesDraft(maskDraft.token);
+      if (committed.status !== 'committed' && committed.status !== 'unchanged') return false;
+      if (activeMaskPropertiesDraft || committed.undoReady !== true) return false;
+    }
+    const opacityDraft = get().opacityDraft;
+    if (opacityDraft) {
+      const committed = get().commitLayerOpacityChange(opacityDraft.token);
+      if (committed.status !== 'committed' && committed.status !== 'unchanged') return false;
+      if (get().opacityDraft || committed.undoReady !== true) return false;
+    }
+    const draft = get().effectDraft;
+    if (draft) {
+      const committed = get().commitEffectParamChange(draft.token);
+      if (committed.status !== 'committed' && committed.status !== 'unchanged') return false;
+      if (get().effectDraft) return false;
+      if (committed.status === 'committed' ? !effectCommitIsCurrent(draft.token)
+        : effectDraftRefusal(draft.token).undoReady !== true) return false;
+    }
+    sanitizeTombstonedHistory();
+    if (draft && effectDraftRefusal(draft.token).undoReady !== true) return false;
+    if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) return false;
+    if (maskDraft && maskDraftRefusal(maskDraft.token).undoReady !== true) return false;
+    return true;
+  };
+  settlePendingEditsForUndoImpl = () => {
+    try {
+      assertHistoryTransactionIdle();
+      settleRasterEditsBeforeHistoryMoves();
+      assertDocumentMutationAllowed();
+    } catch {
+      return false;
+    }
+    return commitPendingDraftsForUndo();
+  };
+
   const undoExpectedCommandAfterPendingEdits = (expectedCommand: Command, allowHydration: boolean,
     refusePendingEdits: boolean): ExpectedCommandUndoOutcome => {
     settleRasterEditsBeforeHistoryMoves();
@@ -4540,48 +4584,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     } catch {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
-    const maskDraft = activeMaskPropertiesDraft;
-    if (maskDraft) {
-      const committed = get().commitMaskPropertiesDraft(maskDraft.token);
-      if (committed.status !== 'committed' && committed.status !== 'unchanged') {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-      if (activeMaskPropertiesDraft || committed.undoReady !== true) {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-    }
-    const opacityDraft = get().opacityDraft;
-    if (opacityDraft) {
-      const committed = get().commitLayerOpacityChange(opacityDraft.token);
-      if (committed.status !== 'committed' && committed.status !== 'unchanged') {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-      if (get().opacityDraft || committed.undoReady !== true) {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-    }
-    const draft = get().effectDraft;
-    if (draft) {
-      const committed = get().commitEffectParamChange(draft.token);
-      if (committed.status !== 'committed' && committed.status !== 'unchanged') {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-      if (get().effectDraft) {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-      if (committed.status === 'committed' ? !effectCommitIsCurrent(draft.token)
-        : effectDraftRefusal(draft.token).undoReady !== true) {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-    }
-    sanitizeTombstonedHistory();
-    if (draft && effectDraftRefusal(draft.token).undoReady !== true) {
-      return Object.freeze({ code: 'refused', reason: 'unavailable' });
-    }
-    if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) {
-      return Object.freeze({ code: 'refused', reason: 'unavailable' });
-    }
-    if (maskDraft && maskDraftRefusal(maskDraft.token).undoReady !== true) {
+    if (!commitPendingDraftsForUndo()) {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
     const documentBefore = get().document;
@@ -6115,30 +6118,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (replay) assertIsolatedHistoryReplay(replay, get().history.undoStack.at(-1));
       settleRasterEditsBeforeHistoryMoves(replay !== undefined);
       assertDocumentMutationAllowed(replay?.token);
-      const maskDraft = activeMaskPropertiesDraft;
-      if (maskDraft) {
-        const result = get().commitMaskPropertiesDraft(maskDraft.token);
-        if (result.status !== 'committed' && result.status !== 'unchanged') return;
-        if (activeMaskPropertiesDraft || result.undoReady !== true) return;
-      }
-      const opacityDraft = get().opacityDraft;
-      if (opacityDraft) {
-        const result = get().commitLayerOpacityChange(opacityDraft.token);
-        if (result.status !== 'committed' && result.status !== 'unchanged') return;
-        if (get().opacityDraft || result.undoReady !== true) return;
-      }
-      const draft = get().effectDraft;
-      if (draft) {
-        const result = get().commitEffectParamChange(draft.token);
-        if (result.status !== 'committed' && result.status !== 'unchanged') return;
-        if (get().effectDraft) return;
-        if (result.status === 'committed' ? !effectCommitIsCurrent(draft.token)
-          : effectDraftRefusal(draft.token).undoReady !== true) return;
-      }
-      sanitizeTombstonedHistory();
-      if (draft && effectDraftRefusal(draft.token).undoReady !== true) return;
-      if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) return;
-      if (maskDraft && maskDraftRefusal(maskDraft.token).undoReady !== true) return;
+      if (!commitPendingDraftsForUndo()) return;
       if (request === 'press' && historyReplayQueue.queueBehindLoading('undo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;

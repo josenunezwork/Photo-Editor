@@ -1,10 +1,42 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 import { AGENT_RUN_ID_PATTERN, AGENT_TOOL_NAMES, MAX_AGENT_MUTATIONS } from '@/lib/automation/agent/agentRunProtocol';
-import type {
-  AgentRunRollbackMutationV1,
-  AgentRunRollbackRefusalCodeV1,
-  AgentRunRollbackRunContextV1,
-} from './agentRunRollback';
+
+export type AgentRunRollbackRefusalCodeV1 =
+  | 'no-proven-mutations'
+  | 'document-identity-changed'
+  | 'document-epoch-changed'
+  | 'document-generation-changed'
+  | 'revision-mismatch'
+  | 'history-shallower-than-run'
+  | 'foreign-commands-after-run'
+  | 'journal-not-contiguous'
+  | 'run-not-terminal'
+  | 'run-fence-unproven'
+  | 'ledger-malformed'
+  | 'checkpoint-index-out-of-range'
+  | 'rewind-target-is-current'
+  | 'checkpoint-ledger-foreign-session'
+  | 'checkpoint-ledger-unproven';
+
+export interface AgentRunRollbackMutationV1 {
+  readonly actionId: string;
+  readonly revisionBefore: number;
+  readonly revisionAfter: number;
+  readonly tool: string;
+  readonly sideEffect: 'mutation';
+}
+
+export interface AgentRunRollbackDocumentFenceV1 {
+  readonly documentId: string;
+  readonly epoch: number;
+  readonly generation: number;
+}
+
+export interface AgentRunRollbackRunContextV1 {
+  readonly fence: AgentRunRollbackDocumentFenceV1;
+  readonly firstMutationActionId: string;
+  readonly lastMutationActionId: string;
+}
 
 /**
  * The persisted checkpoint ledger for one finished Interactive Agent Run: the

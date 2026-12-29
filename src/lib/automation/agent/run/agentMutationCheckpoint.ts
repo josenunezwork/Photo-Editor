@@ -1,12 +1,9 @@
 import type { Document } from '@/model/Document';
-import type { Command, HistoryState } from '@/state/history';
-import { automationExecutionGate, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import { retainedUndoStackAfterSinglePush, type Command, type HistoryState } from '@/state/history';
 
 /**
- * In-memory proof that the immediately preceding agent mutation can still be
- * reversed through the editor's ordinary undo path. This is deliberately not
- * serializable: document and command object identity are the proof.
+ * In-memory proof that one confirmed agent mutation landed as a single History step.
+ * Deliberately not serializable: document and command object identity are the proof.
  */
 export interface AgentMutationCheckpoint {
   /**
@@ -20,22 +17,6 @@ export interface AgentMutationCheckpoint {
 export interface AgentMutationCheckpointState {
   readonly document: Document | null;
   readonly history: HistoryState;
-  readonly undo: () => void;
-}
-
-export interface AgentMutationCheckpointRuntime {
-  readonly getState: () => AgentMutationCheckpointState;
-  /** Defaults to the browser-safe shared Web Lock gate. */
-  readonly executionGate?: Pick<AutomationExecutionGate, 'runExclusive'>;
-  /**
-   * Optional run-liveness proof. It is evaluated only after the lock is held
-   * and immediately before native undo, closing the queued Stop race.
-   */
-  readonly assertActive?: () => boolean;
-  /** Abort while queued; native undo is still guarded again inside the lock. */
-  readonly signal?: AbortSignal;
-  /** Local-only witness after native undo has proved the exact predecessor. */
-  readonly onCheckedDocumentSuccessor?: (successor: Document) => void;
 }
 
 export type AgentMutationCheckpointCapture =
@@ -52,69 +33,15 @@ export type AgentMutationCheckpointCaptureFailure =
   | 'top-history-command-missing'
   | 'invalid-action-digest';
 
-/** A deliberately small receipt that may cross a provider/UI boundary safely. */
-export type AgentMutationRevertReceipt =
-  | {
-    readonly outcome: 'reverted';
-    readonly actionDigest: string;
-    /** Restored document revision; safe numeric receipt metadata only. */
-    readonly revisionAfter: number;
-    readonly requiresVisualReview: true;
-  }
-  | {
-    readonly outcome: 'not-reverted';
-    readonly reason: AgentMutationRevertFailure;
-    readonly requiresVisualReview: true;
-  };
-
-export type AgentMutationRevertFailure =
-  | 'already-reverted'
-  | 'checkpoint-no-longer-current'
-  | 'history-no-longer-current'
-  | 'run-no-longer-active'
-  | 'execution-lock-unavailable'
-  | 'undo-threw-or-state-uncertain'
-  | 'undo-postcondition-failed';
-
-type CheckpointStatus = 'active' | 'reverting' | 'reverted' | 'uncertain';
-
-const checkpointStatus = new WeakMap<AgentMutationCheckpoint, CheckpointStatus>();
 interface CheckpointProof {
-  readonly actionDigest: string;
   readonly beforeDocument: Document;
   readonly afterDocument: Document;
-  readonly documentMode: 'model' | 'resource';
   readonly command: Command;
-  /** Immutable identity witnesses for the one command transition we observed. */
-  readonly beforeUndoStack: readonly Command[];
+  /** Immutable identity witness for the one command transition we observed. */
   readonly afterUndoStack: readonly Command[];
 }
 
 const checkpointProof = new WeakMap<AgentMutationCheckpoint, CheckpointProof>();
-const consumedSuccessorDirections = new WeakMap<AgentMutationCheckpoint, ReadonlySet<'forward' | 'revert'>>();
-const publicationBoundCheckpoints = new WeakSet<AgentMutationCheckpoint>();
-
-/**
- * Consumes the native checkpoint's private proof for one Autopilot settlement.
- * The caller supplies document identities only; live store and command proof
- * remain local to this module.
- */
-export function consumeAgentMutationCheckpointSuccessorV1(
-  checkpoint: AgentMutationCheckpoint | null,
-  input: Readonly<{ beforeDocument: Document; afterDocument: Document; direction: 'forward' | 'revert'; expectedActionDigest?: string }>,
-): boolean {
-  if (!checkpoint || !publicationBoundCheckpoints.has(checkpoint) || consumedSuccessorDirections.get(checkpoint)?.has(input.direction)) return false;
-  const proof = checkpointProof.get(checkpoint);
-  const live = useEditorStore.getState();
-  if (!proof || live.document !== input.afterDocument || input.direction === 'forward' && input.expectedActionDigest !== proof.actionDigest) return false;
-  if (input.direction === 'forward') {
-    if (checkpointStatus.get(checkpoint) !== 'active' || input.beforeDocument !== proof.beforeDocument || input.afterDocument !== proof.afterDocument
-      || !isCheckpointHistoryCurrent(live.history, proof) || commandPublishedForDocument(input.afterDocument) !== proof.command) return false;
-  } else if (checkpointStatus.get(checkpoint) !== 'reverted' || input.beforeDocument !== proof.afterDocument
-    || !isUndoDocumentProven(input.afterDocument, proof) || !isExactUndoPostcondition(live.history, proof)) return false;
-  consumedSuccessorDirections.set(checkpoint, new Set([...(consumedSuccessorDirections.get(checkpoint) ?? []), input.direction]));
-  return true;
-}
 
 /**
  * Narrow local-only successor proof for another in-process safety primitive.
@@ -127,7 +54,7 @@ export function verifyAgentMutationCheckpointTransition(
   afterDocument: Document,
   history: HistoryState,
 ): boolean {
-  if (!checkpoint || checkpointStatus.get(checkpoint) !== 'active') return false;
+  if (!checkpoint) return false;
   const proof = checkpointProof.get(checkpoint);
   return Boolean(proof
     && proof.beforeDocument === beforeDocument
@@ -142,7 +69,7 @@ export function verifyAgentMutationCheckpointTransition(
  * the same synchronous observation as the after document.
  */
 export function captureAgentMutationCheckpoint(input: {
- readonly beforeDocument: Document;
+  readonly beforeDocument: Document;
   readonly afterDocument: Document;
   /** State observed immediately before the confirmed agent commit. */
   readonly beforeHistory: HistoryState;
@@ -175,8 +102,7 @@ export function captureAgentMutationCheckpoint(input: {
   if (command !== input.expectedCommand) {
     return { ok: false, reason: 'expected-command-mismatch' };
   }
-  const retainedUndoStack = retainedUndoStackAfterSinglePush(input.beforeHistory, input.state.history, command);
-  if (retainedUndoStack === null) {
+  if (retainedUndoStackAfterSinglePush(input.beforeHistory, input.state.history, command) === null) {
     return { ok: false, reason: 'history-transition-invalid' };
   }
 
@@ -184,206 +110,31 @@ export function captureAgentMutationCheckpoint(input: {
   // disclosure impossible. All meaningful state stays in the WeakMap below.
   const checkpoint = Object.freeze(Object.create(null)) as AgentMutationCheckpoint;
   const proof: CheckpointProof = Object.freeze({
-    actionDigest: input.actionDigest,
     beforeDocument: input.beforeDocument,
     afterDocument: input.afterDocument,
-    documentMode: documentsMatchExceptRevisionByIdentity(input.beforeDocument, input.afterDocument)
-      ? 'resource'
-      : 'model',
     command,
-    // History retention may evict only oldest entries. Preserve the retained
-    // suffix, which is precisely what native undo must restore.
-    beforeUndoStack: Object.freeze([...retainedUndoStack]),
     afterUndoStack: Object.freeze([...input.state.history.undoStack]),
   });
-  checkpointStatus.set(checkpoint, 'active');
   checkpointProof.set(checkpoint, proof);
   return { ok: true, checkpoint };
-}
-
-/** Captures the same proof only after the editor's private publication map binds it to its command. */
-export function capturePublishedAgentMutationCheckpointV1(input: Parameters<typeof captureAgentMutationCheckpoint>[0]): AgentMutationCheckpointCapture {
-  if (commandPublishedForDocument(input.afterDocument) !== input.expectedCommand) return { ok: false, reason: 'expected-command-mismatch' };
-  const captured = captureAgentMutationCheckpoint(input);
-  if (captured.ok) publicationBoundCheckpoints.add(captured.checkpoint);
-  return captured;
-}
-
-/**
- * Reverts exactly one checkpointed mutation via the store's ordinary undo.
- * Any error after invoking undo is terminal for this checkpoint: retrying an
- * uncertain undo could accidentally reverse a later human edit.
- */
-export async function revertAgentMutationCheckpoint(
-  checkpoint: AgentMutationCheckpoint,
-  runtime: AgentMutationCheckpointRuntime,
-): Promise<AgentMutationRevertReceipt> {
-  if (checkpointStatus.get(checkpoint) !== 'active') {
-    return notReverted('already-reverted');
-  }
-
-  checkpointStatus.set(checkpoint, 'reverting');
-  const gate = runtime.executionGate ?? automationExecutionGate;
-  try {
-    return await gate.runExclusive(() => revertWhileExclusive(checkpoint, runtime), { signal: runtime.signal });
-  } catch {
-    // The gate can reject before the callback. In either case the handle is no
-    // longer retryable; a callback failure is intentionally reported as an
-    // uncertain mutation rather than inviting a second undo.
-    const status = checkpointStatus.get(checkpoint);
-    checkpointStatus.set(checkpoint, 'uncertain');
-    return notReverted(runtime.signal?.aborted === true ? 'run-no-longer-active' : status === 'reverting' ? 'execution-lock-unavailable' : 'undo-threw-or-state-uncertain');
-  }
-}
-
-function revertWhileExclusive(
-  checkpoint: AgentMutationCheckpoint,
-  runtime: AgentMutationCheckpointRuntime,
-): AgentMutationRevertReceipt {
-  if (checkpointStatus.get(checkpoint) !== 'reverting') {
-    return notReverted('already-reverted');
-  }
-  const proof = checkpointProof.get(checkpoint);
-  if (!proof) {
-    checkpointStatus.set(checkpoint, 'uncertain');
-    return notReverted('checkpoint-no-longer-current');
-  }
-  const beforeUndo = runtime.getState();
-  if (beforeUndo.document !== proof.afterDocument) {
-    checkpointStatus.set(checkpoint, 'uncertain');
-    return notReverted('checkpoint-no-longer-current');
-  }
-  if (!isCheckpointHistoryCurrent(beforeUndo.history, proof)) {
-    checkpointStatus.set(checkpoint, 'uncertain');
-    return notReverted('history-no-longer-current');
-  }
-  if (runtime.assertActive && !runtime.assertActive()) {
-    checkpointStatus.set(checkpoint, 'uncertain');
-    return notReverted('run-no-longer-active');
-  }
-
-  try {
-    // Native store undo owns resource retention/movement between stacks. Do
-    // not call command.undo directly, or a resource command would remain in
-    // undo and become corruptible by a later redo/trim.
-    beforeUndo.undo();
-  } catch {
-    checkpointStatus.set(checkpoint, 'uncertain');
-    return notReverted('undo-threw-or-state-uncertain');
-  }
-
-  const afterUndo = runtime.getState();
-  if (!isUndoDocumentProven(afterUndo.document, proof) || !isExactUndoPostcondition(afterUndo.history, proof)) {
-    checkpointStatus.set(checkpoint, 'uncertain');
-    return notReverted('undo-postcondition-failed');
-  }
-
-  checkpointStatus.set(checkpoint, 'reverted');
-  try { runtime.onCheckedDocumentSuccessor?.(afterUndo.document); } catch { /* undo proof remains durable */ }
-  return {
-    outcome: 'reverted',
-    actionDigest: proof.actionDigest,
-    revisionAfter: afterUndo.document.revision,
-    requiresVisualReview: true,
-  };
 }
 
 function topUndoCommand(history: HistoryState): Command | null {
   return history.undoStack[history.undoStack.length - 1] ?? null;
 }
 
-function topRedoCommand(history: HistoryState): Command | null {
-  return history.redoStack[history.redoStack.length - 1] ?? null;
-}
-
-function retainedUndoStackAfterSinglePush(
-  before: HistoryState,
-  after: HistoryState,
-  expectedCommand: Command,
-): readonly Command[] | null {
-  if (after.undoStack.length < 1 || after.redoStack.length !== 0 || topUndoCommand(after) !== expectedCommand) {
-    return null;
-  }
-  const retained = after.undoStack.slice(0, -1);
-  // pushCommand only trims from the oldest side (for max depth or memory),
-  // then appends the newest command. Any other stack rewrite is fail-closed.
-  if (retained.length > before.undoStack.length) return null;
-  const beforeSuffix = before.undoStack.slice(before.undoStack.length - retained.length);
-  return sameCommandSequence(retained, beforeSuffix) ? retained : null;
-}
-
-/**
- * A stack can be reconstructed by unrelated store work, so compare its command
- * identities rather than its array identity. This detects both a new command
- * above the checkpoint and a replaced command below it before native undo runs.
- */
 function isCheckpointHistoryCurrent(history: HistoryState, checkpoint: CheckpointProof): boolean {
   return history.redoStack.length === 0
     && sameCommandSequence(history.undoStack, checkpoint.afterUndoStack)
     && topUndoCommand(history) === checkpoint.command;
 }
 
-function isExactUndoPostcondition(history: HistoryState, checkpoint: CheckpointProof): boolean {
-  return sameCommandSequence(history.undoStack, checkpoint.beforeUndoStack)
-    && history.redoStack.length === 1
-    && topRedoCommand(history) === checkpoint.command;
-}
-
 function sameCommandSequence(left: readonly Command[], right: readonly Command[]): boolean {
   return left.length === right.length && left.every((command, index) => command === right[index]);
-}
-
-function isUndoDocumentProven(document: Document | null, proof: CheckpointProof): document is Document {
-  if (proof.documentMode === 'model') {
-    return document === proof.beforeDocument;
-  }
-  // A completed document-resource command restores the exact pre-commit
-  // document object. A resource-only command instead bumps the current
-  // document on undo. Both forms have already been fenced by the exact
-  // command/history witnesses above; accepting either proof keeps us from
-  // inferring an undo revision convention that the command itself did not
-  // promise. In particular, never accept a same-id/revision clone here.
-  return document === proof.beforeDocument || (document !== null
-    && document.revision === proof.afterDocument.revision + 1
-    && documentsMatchExceptRevisionByIdentity(proof.beforeDocument, document));
-}
-
-/**
- * Resource commands restore GPU/resource bytes out of model and deliberately
- * bump the document revision on both redo and undo. They may therefore never
- * return the old document object. The surrounding model must otherwise be the
- * exact same own-property graph by reference; structural commands use model
- * mode and retain the stronger object-identity requirement above.
- */
-function documentsMatchExceptRevisionByIdentity(left: Document, right: Document): boolean {
-  const leftKeys = Reflect.ownKeys(left).filter((key) => key !== 'revision');
-  const rightKeys = Reflect.ownKeys(right).filter((key) => key !== 'revision');
-  if (leftKeys.length !== rightKeys.length || !hasOwnDataProperty(left, 'revision') || !hasOwnDataProperty(right, 'revision')) {
-    return false;
-  }
-  for (const key of leftKeys) {
-    if (!rightKeys.includes(key)) return false;
-    const leftDescriptor = Object.getOwnPropertyDescriptor(left, key);
-    const rightDescriptor = Object.getOwnPropertyDescriptor(right, key);
-    if (!leftDescriptor || !rightDescriptor || !('value' in leftDescriptor) || !('value' in rightDescriptor)
-      || leftDescriptor.value !== rightDescriptor.value) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function hasOwnDataProperty(value: object, key: PropertyKey): boolean {
-  const descriptor = Object.getOwnPropertyDescriptor(value, key);
-  return descriptor !== undefined && 'value' in descriptor;
 }
 
 function isSafeActionDigest(value: string): boolean {
   // A digest is safe to hand to a provider because it cannot encode document
   // names, paths, or history labels. Require a conventional hash-like token.
   return /^[a-f0-9]{64}$/.test(value);
-}
-
-function notReverted(reason: AgentMutationRevertFailure): AgentMutationRevertReceipt {
-  return { outcome: 'not-reverted', reason, requiresVisualReview: true };
 }
