@@ -30,7 +30,7 @@ import { CheckLines, DestinationPane } from './DestinationPane';
 
 const STARTER_IDS = Object.keys(DESTINATION_STARTERS) as DestinationStarterId[];
 const NO_ACCESS: ReadonlyMap<string, PhotoAccess> = new Map();
-type Editing = { readonly id: string | null; readonly draft: DestinationDraft };
+type Editing = { readonly id: string | null; readonly from?: ProjectDestination; readonly draft: DestinationDraft };
 
 export interface DestinationsWindowProps extends ProjectDeliverablesProps {
   readonly deliveries: readonly DestinationDelivery[];
@@ -146,7 +146,7 @@ export function DestinationsWindow({
       recipe: { ...editing.draft.recipe, nameTemplate: editing.draft.recipe.nameTemplate.trim() }, createdAt: before?.createdAt ?? now, updatedAt: now,
     };
     setSaving(true);
-    const saved = await projectDeliveryStore().saveDestination(destination).catch(() => false);
+    const saved = await projectDeliveryStore().saveDestination(destination, editing.from).catch(() => false);
     if (!mounted.current) return;
     setSaving(false);
     setSaveError(!saved);
@@ -236,7 +236,7 @@ export function DestinationsWindow({
                 onSkipSmall={skip => setSkipSmall(current => { const next = new Set(current); if (skip) next.add(one.delivery.destination.id); else next.delete(one.delivery.destination.id); return next; })}
                 again={again === one.delivery.destination.id} onAgain={on => setAgain(on ? one.delivery.destination.id : null)}
                 selectedIds={selectedIds} onChoose={(ids, choice) => { projectDeliveryStore().choose(key, one.delivery.destination.id, ids, choice).catch(() => setRunError(COPY.choiceFailed)); }}
-                onShow={onShowPhotos} onEdit={() => setEditing({ id: one.delivery.destination.id, draft: { name: one.delivery.destination.name, recipe: one.delivery.destination.recipe } })} />
+                onShow={onShowPhotos} onEdit={() => setEditing({ id: one.delivery.destination.id, from: one.delivery.destination, draft: { name: one.delivery.destination.name, recipe: one.delivery.destination.recipe } })} />
                 : <div className="min-h-0 overflow-y-auto pr-1" data-destinations-overview="true">
                   <table className="w-full text-left text-[12px]">
                     <thead><tr className="text-[11px] text-muted">
