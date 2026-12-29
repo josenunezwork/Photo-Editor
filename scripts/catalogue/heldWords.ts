@@ -1,5 +1,5 @@
 /** What happened to each held photo of a release, for the person or program that reads the end of the run and not the report. */
-import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { LIFESTYLE_SOURCE_HOLD, LOOSE_PIECE_HOLD } from './lifestyleSource';
 import type { ReleasePersonReading } from './releasePersonCheck';
 
 interface HeldRow {
@@ -20,6 +20,7 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^paid-outline-/u, 'The online outline did not finish for this photo.'],
   [/^room-scene:ground-not-plain/u, 'The background is not plain, and the product could not be told from it.'],
   [/^(?:room-scene|busy-scene)/u, 'It shows a scene or a person, not one product on a plain ground.'],
+  [/^loose-piece/u, 'Beside the product lies something small: a shadow, a logo or a loose part.'],
   [/more-than-one-product|multi-product|incomplete-pair/u, 'There is more than one product in it.'],
   [/enlargement|too-small/u, 'The product is too small in the photo for this size.'],
   [/^logo-uncertain/u, 'Something like a logo is in it, and it is not one that the photos of this folder share.'],
@@ -47,6 +48,7 @@ const LABELS: readonly (readonly [RegExp, string])[] = [
   [/^paid-outline-/u, 'Online outline did not finish'],
   [/^room-scene:ground-not-plain/u, 'Background is not plain'],
   [/^(?:room-scene|busy-scene)/u, 'Scene or person, not one product'],
+  [/^loose-piece/u, 'Something small beside the product'],
   [/more-than-one-product|multi-product|incomplete-pair/u, 'More than one product in photo'],
   [/enlargement|too-small/u, 'Product too small for output size'],
   [/^logo-uncertain/u, 'Something like a logo in photo'],
@@ -64,7 +66,8 @@ const LABELS: readonly (readonly [RegExp, string])[] = [
   [/^qualification:framing/u, 'Framing check failed'],
 ];
 
-export function heldLabels({ draft, personCheck, reasons }: HeldRow): string[] {
+export function heldLabels({ draft, personCheck, reasons: every }: HeldRow): string[] {
+  const reasons = every.includes(LOOSE_PIECE_HOLD) ? every.filter((reason) => reason !== 'more-than-one-product') : every;
   if (personCheck?.verdict === 'person' && personCheck.samSeesPerson === undefined && draft && reasons.every((reason) => reason === LIFESTYLE_SOURCE_HOLD)) {
     return ['Flagged as a person (unconfirmed)'];
   }

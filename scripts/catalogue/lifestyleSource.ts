@@ -10,14 +10,20 @@ export const LIFESTYLE_SOURCE_ACTION = 'Not a product shot. Keep the original as
  * It shares the `room-scene:` family, so such a photo is still never sent for a paid outline, and only its words differ.
  */
 export const GROUND_NOT_PLAIN_HOLD = 'room-scene:ground-not-plain';
-export type SceneHoldReason = typeof LIFESTYLE_SOURCE_HOLD | typeof GROUND_NOT_PLAIN_HOLD;
+/** The outline has a second piece, and it is too small to be called a second product. */
+export const LOOSE_PIECE_HOLD = 'loose-piece';
+/** Two products side by side measured 0.98; a pen's shadow and a shop's logo 0.020 to 0.028. */
+const LOOSE_PIECE_SHARE = 0.15;
+export type CatalogueHoldReason = typeof LIFESTYLE_SOURCE_HOLD | typeof GROUND_NOT_PLAIN_HOLD | typeof LOOSE_PIECE_HOLD;
+
+export const isLoosePiece = (secondPieceShare: number | undefined): boolean => secondPieceShare !== undefined && secondPieceShare > 0 && secondPieceShare < LOOSE_PIECE_SHARE;
 
 /** Only a person or an animal makes a held photo a lifestyle photo; a ground of two colors does not. */
 export function sceneHoldReason(
   busyScene: BusySubjectSceneEvidence | null | undefined,
   hasPerson: boolean,
   measuredFrameContact: number | null,
-): SceneHoldReason | undefined {
+): CatalogueHoldReason | undefined {
   if (busyScene?.studioBorder) return undefined;
   if (hasPerson) return LIFESTYLE_SOURCE_HOLD;
   return busyScene?.variedBackdrop === true

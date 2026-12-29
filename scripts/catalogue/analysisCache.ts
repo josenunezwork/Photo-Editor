@@ -5,7 +5,7 @@ import type { StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import type { SourceObjectEnvelope } from '@/lib/marketplace/qualification';
 import type { SourceSubjectEvidence } from '@/lib/marketplace/subject';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
-import type { SceneHoldReason } from './lifestyleSource';
+import type { CatalogueHoldReason } from './lifestyleSource';
 
 export interface CachedRenderAnalysis {
   readonly width: number;
@@ -19,7 +19,7 @@ export interface CachedRenderAnalysis {
   readonly sourceEnvelope: SourceObjectEnvelope | null;
   readonly segmentationStatus: 'ok' | 'uncertain';
   readonly segmentationReason: string | null;
-  readonly holdReason?: SceneHoldReason;
+  readonly holdReason?: CatalogueHoldReason;
   readonly sourceBorderContact: number;
   readonly subjectContrast: SourceSubjectEvidence['contrast'];
 }

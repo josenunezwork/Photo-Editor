@@ -2,7 +2,7 @@ import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { BusySubjectSceneEvidence, SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import type { MaskSanity } from '@/lib/marketplace/maskSanity';
 import type { SourceSubjectEvidence } from '@/lib/marketplace/subject';
-import { GROUND_NOT_PLAIN_HOLD, sceneHoldReason, type SceneHoldReason } from './lifestyleSource';
+import { GROUND_NOT_PLAIN_HOLD, sceneHoldReason, type CatalogueHoldReason } from './lifestyleSource';
 
 /** A plausible silhouette and white output cannot qualify an unreviewed image estimate. */
 export function reviewCatalogueSegmentation(input: {
@@ -16,7 +16,7 @@ export function reviewCatalogueSegmentation(input: {
   readonly refusalReason?: SubjectCutoutRefusalReason | null;
   readonly busyScene?: BusySubjectSceneEvidence | null;
   readonly hasPerson?: boolean;
-}): { segmentationStatus: 'ok' | 'uncertain'; segmentationReason: string | null; holdReason?: SceneHoldReason } {
+}): { segmentationStatus: 'ok' | 'uncertain'; segmentationReason: string | null; holdReason?: CatalogueHoldReason } {
   let reason: string | null = null;
   if (input.refusalReason === 'more-than-one-product') reason = 'needs-a-check:more-than-one-product';
   else if (input.method === 'none') reason = 'no-qualified-subject-matte';

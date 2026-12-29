@@ -11,6 +11,7 @@ import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath, verifyBat
 import { fileHeaderLongEdge, folderCanvasEdge, headerLongEdge, skippedEntries } from './auditSet';
 import { folderOf, isCatalogueSourceFileName, NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
 import { canonical, hash } from './identity';
+import { LOOSE_PIECE_HOLD } from './lifestyleSource';
 import type { Options } from './args';
 import type { ImageRow } from './report';
 import { assertNewBrandMarkSavePath, readBrandMarkFile } from './methodBrandMarkFile';
@@ -421,6 +422,7 @@ function holdGroupsOf(row: ReleaseRow, method: MethodRunRow | undefined): string
   const route = (method?.execution as { subjectAdmission?: { route?: unknown } } | undefined)?.subjectAdmission?.route;
   if (groups.includes('room-scene') && route === 'busy-scene') return ['room-scene'];
   if (groups.includes('source-too-small')) return ['source-too-small'];
+  if (groups.includes(LOOSE_PIECE_HOLD)) return groups.filter(group => group !== 'more-than-one-product');
   return groups;
 }
 
