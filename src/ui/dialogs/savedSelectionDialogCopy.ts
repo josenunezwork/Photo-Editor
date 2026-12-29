@@ -63,7 +63,6 @@ export const SAVED_SELECTION_LOAD_FAILURE = 'That stored selection could not be 
 
 export const SAVED_SELECTION_STORED_HEADING = 'Stored selections';
 export const SAVED_SELECTION_REPLACES_LABEL = 'Replaces';
-export const SAVED_SELECTION_SAVES_AS_LABEL = 'Saves as';
 export const SAVED_SELECTION_REPLACE_WARNING =
   'The selection stored there now is replaced. Undo restores it.';
 
@@ -71,8 +70,6 @@ export const SAVED_SELECTION_REPLACE_WARNING =
 export function savedSelectionCapacityLabel(storedCount: number): string {
   return `${storedCount.toString()} of ${MAX_SAVED_SELECTIONS_PER_DOCUMENT.toString()} stored`;
 }
-
-export const SAVED_SELECTION_STORED_LABEL = 'Stored selection';
 
 /** Why the ordinal is worth reading: it is the handle a goal addresses. */
 export function savedSelectionSlotAddressLine(slot: number): string {

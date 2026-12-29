@@ -9,13 +9,13 @@ import {
   FILTERS2_WASM_SHA256,
   cannyRgbaWasm,
   dehazeRgbaWasm,
-  expandPlaneWasm,
+  expandPlaneWasmInto,
   filters2WasmCallCount,
   gaussianBlurPlaneWasm,
   laplacian3x3Wasm,
   loadFilters2Wasm,
   pyramidAccumBandWasm,
-  reducePlaneWasm,
+  reducePlaneWasmInto,
   resetFilters2WasmForTests,
   setFilters2WasmEnabled,
 } from './filters2Wasm';
@@ -545,7 +545,7 @@ describe('filters2.wasm loader, guards, and session determinism', () => {
     const frames = [syntheticImage(32, 32, 'opaque', 1), syntheticImage(32, 32, 'opaque', 2)];
     const before = filters2WasmCallCount();
     setFilters2WasmEnabled(false);
-    expect(reducePlaneWasm(new Float32Array(16), 4, 4)).toBeNull();
+    expect(reducePlaneWasmInto(new Float32Array(16), 4, 4, new Float32Array(4))).toBe(false);
     const out = focusStack(frames);
     expect(filters2WasmCallCount()).toBe(before);
     expect(out.data).toHaveLength(32 * 32 * 4);
@@ -555,8 +555,8 @@ describe('filters2.wasm loader, guards, and session determinism', () => {
     const tiny = new Float32Array(1);
     const over = FILTERS2_WASM_MAX_PIXELS + 1;
     expect(gaussianBlurPlaneWasm(tiny, over, 1, new Float32Array([1]))).toBeNull();
-    expect(reducePlaneWasm(tiny, over, 1)).toBeNull();
-    expect(expandPlaneWasm(tiny, 1, 1, over, 1)).toBeNull();
+    expect(reducePlaneWasmInto(tiny, over, 1, tiny)).toBe(false);
+    expect(expandPlaneWasmInto(tiny, 1, 1, over, 1, tiny)).toBe(false);
     expect(laplacian3x3Wasm(tiny, over, 1)).toBeNull();
     expect(pyramidAccumBandWasm(new Float32Array(0), new Float32Array(0), new Float32Array(0), null)).toBe(false);
     expect(dehazeRgbaWasm(new Uint8ClampedArray(4), over, 1, 7, 0.95, 0.1, 12)).toBeNull();
@@ -591,7 +591,7 @@ describe('filters2.wasm loader, guards, and session determinism', () => {
     resetFilters2WasmForTests(source, null);
     expect(await loadFilters2Wasm()).toBe(false);
     const plane = syntheticPlane(16, 16, 7);
-    expect(reducePlaneWasm(plane.data, 16, 16)).toBeNull();
+    expect(reducePlaneWasmInto(plane.data, 16, 16, new Float32Array(64))).toBe(false);
     const out = reducePlane(plane);
     expect(filters2WasmCallCount()).toBe(0);
     expect(maxFloatDiff(out.data, jsOnly(() => reducePlane(plane)).data)).toBe(0);
