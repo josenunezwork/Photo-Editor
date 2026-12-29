@@ -49,8 +49,13 @@ export interface PicturesInQuestion {
   readonly reservations: readonly unknown[];
   /** Those a project other than `exceptProjectId` uses. */
   readonly usedElsewhere: Set<string>;
-  readonly projectIds: readonly string[];
+  /** Left out for new pictures. */
+  readonly projectIds?: readonly string[];
 }
+
+/** The browser storage in which every project was seen to have its list. Whatever writes a project writes its list with it, so
+ *  an import asks this once, not for each photo. Only new pictures go by it: nothing is given up for deletion on memory. */
+const allListed = new WeakSet<IDBFactory>();
 
 export async function readPicturesInQuestion(
   tx: IDBTransaction,
@@ -58,14 +63,20 @@ export async function readPicturesInQuestion(
   pictures: ReadonlySet<string>,
   exceptProjectId: string | undefined,
   picturesOfRow: (row: unknown) => ReadonlySet<string>,
+  newPictures: boolean,
 ): Promise<PicturesInQuestion> {
   const lists = listsOf(tx);
-  const [projectIds, listed] = await Promise.all([projectKeys(projects), ask(lists.getAllKeys())]);
-  const known = new Set(listed);
-  for (const id of projectIds) {
-    if (known.has(id)) continue;
-    const used = picturesOfRow(await ask<unknown>(projects.get(id)));
-    if (tx.mode === 'readwrite') await ask(lists.put({ id, pictures: [...used] }));
+  let projectIds: readonly string[] | undefined;
+  if (!newPictures || !allListed.has(globalThis.indexedDB)) {
+    const [ids, listed] = await Promise.all([projectKeys(projects), ask(lists.getAllKeys())]);
+    projectIds = ids;
+    const known = new Set(listed);
+    const unlisted = ids.filter(id => !known.has(id));
+    for (const id of unlisted) {
+      const used = picturesOfRow(await ask<unknown>(projects.get(id)));
+      if (tx.mode === 'readwrite') await ask(lists.put({ id, pictures: [...used] }));
+    }
+    if (!unlisted.length) allListed.add(globalThis.indexedDB);
   }
   const usedElsewhere = new Set<string>();
   const byPicture = lists.index(PICTURE_INDEX);

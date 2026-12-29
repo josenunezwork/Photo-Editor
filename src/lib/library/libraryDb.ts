@@ -569,7 +569,7 @@ function storedRowPictures(row: unknown): Set<string> {
   return ids;
 }
 
-async function readProjectPart(tx: IDBTransaction, { projectId, pictures }: ProjectPart) {
+async function readProjectPart(tx: IDBTransaction, { projectId, pictures }: ProjectPart, newPictures = false) {
   const store = tx.objectStore(PROJECTS_STORE);
   const [row, companions]: [unknown, unknown[]] = projectId === undefined ? [undefined, []] : await Promise.all([
     idbRequestResult<unknown>(store.get(projectId), 'Failed to read the Library project.'),
@@ -577,7 +577,7 @@ async function readProjectPart(tx: IDBTransaction, { projectId, pictures }: Proj
     idbRequestResult<unknown[]>(store.getAll(IDBKeyRange.lowerBound([])), 'Failed to read Library companion rows.'),
   ]);
   const asked = pictures ? pictures(isStoredLibraryProject(row) ? row : undefined) : storedRowPictures(row);
-  const { reservations, ...found } = await readPicturesInQuestion(tx, store, asked, projectId, storedRowPictures);
+  const { reservations, ...found } = await readPicturesInQuestion(tx, store, asked, projectId, storedRowPictures, newPictures);
   return { ...found, values: [...(row === undefined ? [] : [row]), ...companions, ...reservations] };
 }
 
@@ -669,7 +669,7 @@ function transactTileProvisioning<T>(tileDocumentIds: readonly string[],
   work: (rows: Pick<ProjectRows, 'values' | 'maintenance'> & { readonly referenced: ReadonlySet<string> }, store: IDBObjectStore) => T): Promise<T> {
   requireIdb('maintain Library snapshot reservations');
   return libraryDb.transact([PROJECTS_STORE, PROJECT_PICTURES_STORE], 'readwrite', async tx => {
-    const { values, usedElsewhere } = await readProjectPart(tx, { pictures: () => new Set(tileDocumentIds) });
+    const { values, usedElsewhere } = await readProjectPart(tx, { pictures: () => new Set(tileDocumentIds) }, true);
     return work({ values, maintenance: classifyProjectRows(values).maintenance, referenced: usedElsewhere }, tx.objectStore(PROJECTS_STORE));
   });
 }

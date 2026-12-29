@@ -20,6 +20,12 @@ async function lists<T>(work: (store: IDBObjectStore) => IDBRequest<T>): Promise
   } finally { db.close(); }
 }
 
+/** The same storage, met by a page that has read nothing yet. */
+function nextPage() {
+  const here = globalThis.indexedDB;
+  vi.stubGlobal('indexedDB', { open: here.open.bind(here), deleteDatabase: here.deleteDatabase.bind(here) });
+}
+
 beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -39,14 +45,28 @@ it('reserves, saves and removes a picture without reading the other projects', a
   expect((await loadTileMaintenanceRecords()).map(row => row.tileDocumentId)).toEqual(['second-3']);
 });
 
+it('looks once whether every project has its list, not once for each photo', async () => {
+  for (let index = 0; index < 3; index += 1) await saveProject(project(`p${index}`, photo('a', `picture-${index}`)));
+  nextPage();
+  const getAllKeys = vi.spyOn(IDBObjectStore.prototype, 'getAllKeys');
+  await reserveTileProvisioning('first');
+  expect(getAllKeys).toHaveBeenCalled();
+  getAllKeys.mockClear();
+  for (let index = 0; index < 5; index += 1) await reserveTileProvisioning(`photo-${index}`);
+  expect(getAllKeys).not.toHaveBeenCalled();
+  await expect(reserveTileProvisioning('picture-2')).rejects.toThrow('already referenced');
+});
+
 it('protects the picture of a project saved before the lists existed', async () => {
   await saveProject(project('old', photo('a', 'shared')));
   await saveProject(project('copy', photo('a', 'shared'), photo('b', 'own')));
   await lists(store => store.clear());
+  nextPage();
   await expect(reserveTileProvisioning('shared')).rejects.toThrow('already referenced');
   await lists(store => store.clear());
   await removeProjectDocument('copy', 'a', 2);
   expect(await loadTileMaintenanceRecords()).toEqual([]);
+  nextPage();
   await expect(reserveTileProvisioning('own')).rejects.toThrow('already referenced');
 });
 
