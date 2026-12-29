@@ -163,7 +163,6 @@
     "scripts/codemod-parent-imports.ts",
     "scripts/compositor-page-only.ts",
     "scripts/configure-hosted-runtime.ts",
-    "scripts/convert-photos-worker-pass.ts",
     "scripts/dataMerge/cli.mjs",
     "scripts/dataMerge/core.checks.mjs",
     "scripts/dataMerge/core.mjs",

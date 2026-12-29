@@ -105,7 +105,6 @@ import { stripShaderComments } from './scripts/strip-shader-comments';
 import { isSharedLazyWasmSource, JSQUASH_IMPORT_META_URL_POLYFILL } from './scripts/shared-lazy-wasm-sources';
 import { workerBuildGate } from './scripts/worker-build-gate';
 import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
-import { convertPhotosWorkerPass } from './scripts/convert-photos-worker-pass';
 import {
   exportJpegEncoderPath,
   exportJpegEncoderPlugin,
@@ -3035,7 +3034,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [stripShaderComments(), exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), convertPhotosWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState), buildCache(import.meta.dirname)],
+    plugins: () => [stripShaderComments(), exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState), buildCache(import.meta.dirname)],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently
