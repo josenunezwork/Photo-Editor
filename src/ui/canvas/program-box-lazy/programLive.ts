@@ -3,10 +3,11 @@ import type { AskLiveBox, AskLiveEvent } from '@/lib/automation/askLive/askLiveE
 import { programPlan } from '@/lib/automation/askLive/programSteps';
 import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 import type { WishJob } from '@/lib/automation/program/writeProgram';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 const COPY = {
-  plans: 'Working out the steps', plansAgain: 'Working out another way', works: 'Working on your photo', worksFiles: (count: number) => (count === 1 ? 'Working on your file' : `Working on ${String(count)} files`), tries: 'Trying it on your photo', triesFiles: (count: number) => (count === 1 ? 'Trying it on your file' : `Trying it on ${String(count)} files`), triesThree: (all: number) => `Trying it on the first three of ${String(all)}`,
+  plans: 'Working out the steps', plansAgain: 'Working out another way', works: 'Working on your photo', worksFiles: (count: number) => (count === 1 ? 'Working on your file' : `Working on ${countNoun(count, 'file')}`), tries: 'Trying it on your photo', triesFiles: (count: number) => (count === 1 ? 'Trying it on your file' : `Trying it on ${countNoun(count, 'file')}`), triesThree: (all: number) => `Trying it on the first three of ${String(all)}`,
   checks: (who: string) => `${who} looks at the result`, wentWrong: 'That did not work. Trying another way.', noProgram: 'No whole answer came. Asking again.', again: 'Not right yet. Doing it again.', onceMore: (who: string) => `Asks ${who} once more`, looked: 'It looked closer first. Now it writes the change.',
 } as const;
 

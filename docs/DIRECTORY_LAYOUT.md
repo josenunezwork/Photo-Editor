@@ -113,6 +113,7 @@ src/
         run/          # conversations, checkpoints, history, receipts, replay, retries, and continuation
         selection/    # color-range and saved-selection proposals and brief bindings
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
+      askLive/        # what a person sees while Ask works: one stream of events, and the plan read out of a program
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
       core/           # shared parsers, canonical data/digests, budgets, witnesses
