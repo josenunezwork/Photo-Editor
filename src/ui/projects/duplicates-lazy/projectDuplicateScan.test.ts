@@ -48,7 +48,7 @@ it('does not take a 16-bit photo and its 8-bit copy for equal, although their st
   vi.stubGlobal('indexedDB', new IDBFactory());
   const layer = createRasterLayer({ name: 'Photo', width: 2, height: 2 });
   const document = createDocument({ name: 'Photo', width: 2, height: 2, layers: [layer] });
-  const picture = { width: 2, height: 2, data: new Uint8ClampedArray(16).fill(90) }, deep = { width: 4, height: 2, data: new Uint8ClampedArray(32).fill(7) };
+  const picture = { width: 2, height: 2, data: new Uint8Array(16).fill(90) }, deep = { width: 4, height: 2, data: new Uint8Array(32).fill(7) };
   const store = async (id: string, bitDepth?: 16): Promise<LibraryDocumentRef> => {
     const { tileDocumentId } = await saveProjectDocumentSnapshotDetailed({ document: { ...document, ...(bitDepth ? { bitDepth } : {}) }, fidelity: 'editable', composite: picture,
       readLayerPixels: () => picture, readLayerDeepPixels: () => bitDepth ? deep : null, readMaskPixels: () => null });
