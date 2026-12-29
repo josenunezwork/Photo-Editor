@@ -560,6 +560,19 @@ describe('hot folder: a look not allowed to start by itself', () => {
     expect(h.hot.pendingKeptIds()).toEqual(new Set(['doc1', 'doc2']));
     expect(h.added).toEqual(['a.jpg', 'b.jpg']);
   });
+
+  it('writes the kept results of the photos the person ran by hand, while another still waits', async () => {
+    const h = harness();
+    h.deps.runLook = async () => ({ alreadyRun: ['doc1'] });
+    h.folder.put('a.jpg', 'a');
+    h.folder.put('b.jpg', 'b');
+    await h.hot.start();
+    await h.tick();
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ done: 1, waiting: 1 });
+    expect(h.folder.files.has(`${OUT}/a.png`)).toBe(true);
+  });
 });
 
 describe('hot folder: a file that comes back with new contents', () => {
