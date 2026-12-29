@@ -494,3 +494,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2176 | [CMYK TIFFs through their profile, and WebP by its Exif orientation](2176-cmyk-tiffs-through-their-profile-and-webp-by-its-exif.md) |
 | 2177 | [A see-through photo opens the Export window on PNG](2177-a-see-through-photo-opens-the-export-window-on-png.md) |
 | 2178 | [Command-Z in a project and on the Projects screen takes back the last thing done, or says why not](2178-command-z-in-a-project-and-on-the-projects-screen-takes-back.md) |
+| 2179 | [Draft ADR: A Photoshop file never opens with other colors than its own finished picture](2179-draft-adr-a-photoshop-file-never-opens-with-other-colors.md) |

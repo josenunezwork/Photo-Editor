@@ -67,13 +67,15 @@ export function unsupportedOpenFileMessage(file: Pick<File, 'name' | 'type'>): s
 export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed. Your photo is unchanged. Choose the image again.';
 
 export const OPEN_IN_TAB_LABEL = 'Open in a Tab';
+/** Beside a Photoshop file that came in as its finished picture. */
+export const OPEN_WITH_LAYERS_LABEL = 'Open with Layers';
 
 export function placeLayeredRefusalMessage(name: string): string {
   return `${quotedFileName(name)} has its own layers, so it can’t be placed as one. Your photo is unchanged.`;
 }
 
 /** A decode failure the decoder explains plainly, where the generic "check it opens elsewhere" advice is wrong. */
-export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'too-large' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download';
+export type OpenDecodeReason = 'tiff-layout' | 'color-mode' | 'raw' | 'too-large' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download';
 
 /**
  * Matched by `name`, `code` and message, never `instanceof`: importing a decoder here would pull it into
@@ -99,6 +101,7 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
       if (hasProjectFileExtension(fileName)) return 'large-download';
     }
     if (at.name === 'PhotoshopLimitError') return 'too-large';
+    if (at.name === 'PhotoshopColorModeError') return 'color-mode';
   }
   return fileName !== undefined && hasUndecodedRawExtension(fileName) ? 'raw' : null;
 }
@@ -115,12 +118,13 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
     return `${subject} was not opened because ${DOWNLOADED_KINDS[reason as keyof typeof DOWNLOADED_KINDS]} need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
   }
   if (reason === 'too-large') return `${subject} is larger than this app can open. Export a smaller copy and open that.`;
+  if (reason === 'color-mode') return `${subject} uses a color mode this app can’t read. Save it as RGB in the program it came from.`;
   return reason === 'tiff-layout'
     ? `${subject} is a rare kind of TIFF. Save it as a standard TIFF, PNG or JPEG and open that.`
     : `${subject} is a camera RAW this app can’t read yet. Convert it to JPEG, PNG or TIFF.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download' | 'xcf' | 'drawing' | 'layered' | 'oversized' | 'svg';
+export type OpenFailureReason = 'unsupported' | 'color-mode' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download' | 'xcf' | 'drawing' | 'layered' | 'oversized' | 'svg';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -129,6 +133,7 @@ export interface OpenBatchFailure {
 
 const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   unsupported: 'file type not supported',
+  'color-mode': 'color mode not supported: save it as RGB',
   damaged: 'may be damaged',
   empty: 'empty, 0 bytes',
   'not-image': 'not an image',
