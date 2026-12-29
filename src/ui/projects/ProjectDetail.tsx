@@ -51,7 +51,7 @@ import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/proj
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
-import { ProjectEditSaveDialog, SaveOriginalFileButton, useOriginalFileConsent } from './ProjectEditDialogs';
+import { ORIGINAL_FILE_COPY, ProjectEditSaveDialog, SaveOriginalFileButton, useOriginalFileConsent } from './ProjectEditDialogs';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile, projectExportOriginalSource } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
@@ -2270,7 +2270,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       const file = await projectEditExportFile(project.id, ref, 'originals', actions, resolveProjectDocumentFile, { includeUntouchedOriginal: true });
       if (file) downloadBlob(file, file.name);
     } catch {
-      actions.showToast(PROJECT_DETAIL_COPY.exportFailed, 'error');
+      actions.showToast(ORIGINAL_FILE_COPY.failed, 'error');
     } finally {
       setWorking(false);
     }

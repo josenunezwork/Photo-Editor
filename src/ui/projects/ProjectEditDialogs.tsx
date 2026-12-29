@@ -58,10 +58,11 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
   </Dialog>;
 }
 
-const ORIGINAL_FILE_COPY = {
+export const ORIGINAL_FILE_COPY = {
   save: 'Save Original File',
   title: 'Save the original file?',
   meaning: 'This saves a copy of the linked file, without edits made here. Everything written in the file stays in it, which can include the place, camera, owner and date. Export leaves these out.',
+  failed: 'The original file could not be read, so nothing was saved. It may have been moved or deleted, or access to it was not allowed.',
 };
 
 /** The photo card's own way to the untouched linked file; Export never hands it out. */
