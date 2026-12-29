@@ -1681,6 +1681,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The agentic build's object selector (samSelectionClient.ts, local-segmentation) reads it too, and must not load Ask's
   // chunk for one address: there Rollup leaves it in a small shared chunk.
   { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'hosted'], path: 'src/lib/security/imageWorkerOrigin.ts' },
+  // Orphans of several late chunks that share no other: together they are one small leaf, fetched in the background.
+  ...([
+    'src/ui/automation/applyRecordedSteps/recordedStepsSource.ts',
+    'src/ui/automation/jobs/automationJobEarliestStartTime.ts',
+    'src/ui/canvas/hooks/documentIoContracts.ts',
+    'src/ui/dialogs/accounts/AccountsDialogWait.tsx',
+    'src/ui/dialogs/usePhotoSheetPreviewHold.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-shared-leaf', match: 'exact', path })),
   // A precache orphan whose only importer is the provenance inspector.
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/pixelProvenanceCopy.ts' },
   // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open. They left the
