@@ -173,9 +173,14 @@ describe('reverting', () => {
     await run();
     expect(store().document).toBe(document);
     showToast.mockReset();
-    await revertToSaved({ compositorRef: { current: compositor }, showToast, editorReady: () => true, editIsActive: () => false,
-      deferHeavyWork: async (_label, work) => { await work(); }, follow: { projectId: 'project', photoId: 'ref', quiet: true,
+    let ownWork = false;
+    const follow = (startsWhileWaiting: boolean) => revertToSaved({ compositorRef: { current: compositor }, showToast, editorReady: () => true, editIsActive: () => false,
+      deferHeavyWork: async (_label, work) => { ownWork = startsWhileWaiting; await work(); }, follow: { projectId: 'project', photoId: 'ref', quiet: true, holdsOwnWork: () => ownWork,
         link: (now, { id, createdAt }, photo) => { rememberProjectDocumentLink(now.id, projectDocumentLink(id, photo, now.revision, createdAt), false); } } });
+    await follow(true);
+    expect(store().document).toBe(document);
+    ownWork = false;
+    await follow(false);
     expect(io.loadedVersion).toBe('head-0');
     expect(store().document!.layers[0]!.name).toBe('Saved layer');
     expect(getProjectDocumentLink(document.id)?.head?.tileDocumentId).toBe('head-0');

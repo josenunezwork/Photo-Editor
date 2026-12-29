@@ -3,14 +3,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { followProjectPhotos, rememberOpenPhotoKeep } from './openPhotoFollowsProject';
+import { followProjectPhotos } from './openPhotoFollowsProject';
+import { findOwnWork, rememberOpenPhotoKeep, type OwnWork } from './openPhotoOwnWork';
 import { recordProjectCollectionSave } from './projectCollectionSaveState';
 import { getProjectDocumentLink, projectPhotoIsStale } from './projectDocumentLinkState';
 import { clearProjectDocumentLinks, projectDocumentLink, recordProjectDocumentCommit, rememberProjectDocumentLink } from './projectDocumentLinkage';
 
-const canvas = vi.hoisted(() => ({ revertToSaved: vi.fn(async () => {}), switchDocumentTab: vi.fn(async () => {}) }));
+const canvas = vi.hoisted(() => ({ revertToSaved: vi.fn(async () => {}), switchDocumentTab: vi.fn(async () => {}), holdsCanvasWork: vi.fn(() => false) }));
+const crop = vi.hoisted(() => ({ isPutAway: false }));
+vi.mock('@/ui/canvas/hooks/useCropPutAway', () => ({ cropIsPutAway: () => crop.isPutAway }));
 vi.mock('@/ui/canvas/CanvasActionsContext', async actual => ({
   ...await actual<typeof import('@/ui/canvas/CanvasActionsContext')>(), peekPublishedCanvasActions: () => canvas,
 }));
@@ -39,6 +42,7 @@ function keep(versions: readonly string[]) {
 }
 
 let openedRevision = 0;
+let endStroke = () => {};
 beforeEach(() => {
   store().setDocument(createBlankDocument(2, 1), { dirty: false });
   const document = store().document!;
@@ -47,8 +51,11 @@ beforeEach(() => {
   useDocumentTabsStore.setState({ tabs: [{ id: 'tab', kind: 'document', dirty: false, session: null }] as never, activeTabId: 'tab' });
   rememberProjectDocumentLink(document.id, projectDocumentLink('project', ref, openedRevision, 1));
   canvas.revertToSaved.mockClear();
+  canvas.holdsCanvasWork.mockReturnValue(false);
+  crop.isPutAway = false;
 });
 afterEach(() => {
+  endStroke();
   clearProjectDocumentLinks();
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useLibraryStore.setState({ projects: [] });
@@ -117,4 +124,51 @@ it('follows from a saved copy only while the project still holds that version', 
   show('other', 7, ['saved']);
   await undoneInProject();
   expect(canvas.revertToSaved).toHaveBeenCalledOnce();
+});
+
+it('goes on to the version the project shows when a save lies under the Keep', async () => {
+  edit('Saved');
+  const saved = show('saved', store().document!.revision, ['opened']);
+  recordProjectDocumentCommit(store().document!, saved.project, saved.ref);
+  keep(['opened', 'saved']);
+  const original = show('opened', openedRevision, ['saved', 'kept']);
+  await undoneInProject();
+  expect(behind(original)).toBe(true);
+  expect(canvas.revertToSaved).toHaveBeenCalledOnce();
+});
+
+/** Saves the open photo to the project, which then shows a newer version of it. */
+function saveThenMove(fidelity: 'editable' | 'flattened' = 'editable') {
+  recordProjectCollectionSave(store().document!, { projectId: 'project', projectName: 'Shop', refId: 'photo', tileDocumentId: 'saved', fidelity, savedAt: 1 });
+  return show('other', 7, ['saved']);
+}
+
+/** One way to be busy for each kind; a new kind does not compile until it is shown here to keep the photo. */
+const BUSY: Record<OwnWork, () => ReturnType<typeof show>> = {
+  unsavedChange: () => { const moved = saveThenMove(); edit('Mine'); return moved; },
+  layerNotInProject: () => saveThenMove('flattened'),
+  redoStep: () => { edit('First'); const saved = store().document!; edit('Second'); store().undo(); expect(store().document!.layers[0]!.name).toBe(saved.layers[0]!.name); return saveThenMove(); },
+  openSetting: () => { const moved = saveThenMove(); endStroke = registerPendingRasterCommit(() => {}); return moved; },
+  canvasWork: () => { canvas.holdsCanvasWork.mockReturnValue(true); return saveThenMove(); },
+  cropPutAway: () => { crop.isPutAway = true; return saveThenMove(); },
+};
+
+it.each(Object.keys(BUSY) as OwnWork[])('leaves the photo as it is and behind its project: %s', async kind => {
+  const moved = BUSY[kind]();
+  const { document, history } = store();
+  expect(findOwnWork({ tabId: 'tab', document: document!, project: moved.project, photo: moved.ref })).toBe(kind);
+  await undoneInProject();
+  expect(store().document).toBe(document);
+  expect(store().history).toBe(history);
+  expect(canvas.revertToSaved).not.toHaveBeenCalled();
+  expect(behind(moved)).toBe(true);
+});
+
+it('keeps a Keep too while a tool is open on the photo', async () => {
+  keep(['opened']);
+  const kept = store().document;
+  canvas.holdsCanvasWork.mockReturnValue(true);
+  show('opened', openedRevision, ['kept']);
+  await undoneInProject();
+  expect(store().document).toBe(kept);
 });

@@ -458,6 +458,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   saveCurrentDocument?: () => Promise<boolean>;
   /** File ▸ Revert to Saved. Human-only: it never enters the automation action interface. */
   revertToSaved?: (follow?: import('@/ui/canvas/hooks/revertToSaved').FollowedProjectPhoto) => Promise<void>;
+  /** The canvas holds work that is not in History yet: an open tool, a stroke, a preview, a cut-out being mended. */
+  holdsCanvasWork?: () => boolean;
   leaveEditorForProjectHub?: (options?: import('@/lib/shell/projectHub').OpenProjectHubOptions) => Promise<void>;
   /** Read-only observations for this document visit; neither establishes disk arrival. */
   readProjectSaveDestination: (tabId?: string) => Readonly<ProjectSaveDestination>;
