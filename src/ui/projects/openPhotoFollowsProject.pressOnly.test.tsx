@@ -24,6 +24,12 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async actual => ({
   ...await actual<typeof import('@/ui/canvas/CanvasActionsContext')>(), peekPublishedCanvasActions: () => canvas,
 }));
 
+// jsdom has no Web Locks. The automation looks for them once, as it loads, and writes to a project only under one.
+vi.hoisted(() => {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+    request: async (_name: string, ...rest: unknown[]) => (rest.at(-1) as (lock: object) => unknown)({}) } });
+});
+
 const store = () => useEditorStore.getState();
 const reload = { name: PROJECT_LINKED_COPY.reloadLatest };
 let stopRefresh = () => {};
