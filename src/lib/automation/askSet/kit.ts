@@ -28,7 +28,7 @@ const cutOut = async () => {
   const p = {...await readPicture('${CUT}'), left: told__.left, top: told__.top};
   return own__.turn ? tilt__(p, own__.turn) : p;
 };
-const evenLight = (p) => told__.light.every((v) => v === 1) ? p : {...change(p, (r, g, b, a) => [r * told__.light[0], g * told__.light[1], b * told__.light[2], a]), left: p.left, top: p.top};
+const evenLight = (p) => (placed__.lit = true, told__.light.every((v) => v === 1) ? p : {...change(p, (r, g, b, a) => [r * told__.light[0], g * told__.light[1], b * told__.light[2], a]), left: p.left, top: p.top});
 const tilt__ = (p, degrees) => {
   const a = degrees * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), w = Math.ceil(Math.abs(p.width * c) + Math.abs(p.height * s)) + 2, h = Math.ceil(Math.abs(p.width * s) + Math.abs(p.height * c)) + 2, out = blank__(w, h, p.left, p.top);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {

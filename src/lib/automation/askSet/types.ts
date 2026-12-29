@@ -18,7 +18,7 @@ export interface SetFacts {
   readonly isEven: boolean;
   /** How much darker than the ground it gets beside the product, 0 to 1, and on which side: -1 left to 1 right. */
   readonly shadow: { readonly strength: number; readonly side: number };
-  /** The tint of the light, read from a ground that is close to gray; null on a colored or uneven one. */
+  /** The tint of the light on the product: of a ground that is close to gray, in a result of what its photo's ground leaves over. Null when the photo does not show it. */
   readonly tint: { readonly warm: number; readonly green: number } | null;
 }
 

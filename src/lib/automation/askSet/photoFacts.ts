@@ -7,7 +7,7 @@ import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLoca
 import { isTextPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
 
 import { luma, measureSetPhoto, tintOf } from './measure';
-import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, Size } from './types';
+import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
 
 const SOLID = 128;
 /** Loose bits smaller than this share of the product, and further than this from its largest part, are none of it. */
@@ -108,14 +108,17 @@ const PAPER = 238, MOST = 1.35, LEAST = 0.8;
 const COLORED = 0.17, DARK = 95;
 /** Less tint than this is taken away without asking where it comes from. */
 const FAINT = 0.03;
+/** Light tints the product too. When the lightest of the product has not half of the tint around it, the paper itself has that color, and the product is right as it is. */
+function isColoredPaper(backdrop: Rgb, lights: Rgb): boolean {
+  const { green, warm } = tintOf(backdrop), own = tintOf(lights), size = Math.hypot(warm, green * 2);
+  return size > FAINT && own.warm * warm + own.green * green * 4 < size * size / 2;
+}
 /** What each channel is multiplied by so that the light is neutral, and a light paper as light as the others'; nothing of the product gets lost in white. */
 export function evenLightOf(backdrop: Rgb, isPlain: boolean, lights: Rgb): Rgb {
   if (!isPlain || Math.min(...backdrop) < DARK) return [1, 1, 1];
   const { green, warm } = tintOf(backdrop);
   if (Math.hypot(warm, green * 2) > COLORED) return [1, 1, 1];
-  const level = luma(backdrop), wanted = Math.max(level, Math.min(PAPER, level * MOST)), own = tintOf(lights), size = Math.hypot(warm, green * 2);
-  // Light tints the product too. When the lightest of the product has not half of the tint, the paper itself has that color, and the product is right as it is.
-  const isPaper = size > FAINT && own.warm * warm + own.green * green * 4 < size * size / 2;
+  const level = luma(backdrop), wanted = Math.max(level, Math.min(PAPER, level * MOST)), isPaper = isColoredPaper(backdrop, lights);
   const by = backdrop.map((v) => Math.min(MOST, Math.max(LEAST, wanted / (isPaper ? level : v)))), room = Math.min(1, ...by.map((k, c) => 252 / Math.max(1, lights[c]! * k)));
   // All three by the same share less, so that the tint stays gone.
   const out = by.map((k) => Math.round(Math.max(k * Math.max(room, 1 / Math.max(...by)), LEAST) * 1000) / 1000) as unknown as Rgb;
@@ -141,12 +144,12 @@ export function widerBox(box: Box, { height, width }: Size, part: Box, found: Ui
 }
 const inBox = (cover: Uint8Array, size: Size, given: Box | undefined): Uint8Array => { if (!given) return cover; const box = roomAround(given, size), { width } = size; return cover.map((v, p) => { const x = p % width, y = (p - x) / width; return x >= box.left && x < box.right && y >= box.top && y < box.bottom ? v : 0; }); };
 
-export interface KnownPhoto { readonly facts: PhotoFacts; readonly cover: Uint8Array; readonly product: (Pixels & { readonly left: number; readonly top: number }) | null; readonly light: Rgb }
+export interface KnownPhoto { readonly facts: PhotoFacts; readonly cover: Uint8Array; readonly product: (Pixels & { readonly left: number; readonly top: number }) | null; readonly light: Rgb; /** The tint that is left when `light` is applied; null when the photo does not show the color of its light. */ readonly left: SetFacts['tint'] }
 
 function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Array, looked?: Box, isClosed = false): KnownPhoto {
   const { height, width } = photo, bytes = ({ data, height: h, width: w }: Pixels): { width: number; height: number; data: Uint8Array } => ({ width: w, height: h, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
   const small = scaled(photo, 640), { cover: clean, pieces } = withoutBits(inBox(raw, photo, looked), width), box = boxOf(clean, width, SOLID), facts = measureSetPhoto(photo, clean, null, small), cover = withoutFalseHoles(clean, photo, facts?.isEven ? facts.ground : null, isClosed);
-  const none = (not: NotForSet): KnownPhoto => ({ facts: { name, print, width, height, facts: null, product: null, not, sides: [] }, cover, product: null, light: [1, 1, 1] });
+  const none = (not: NotForSet): KnownPhoto => ({ facts: { name, print, width, height, facts: null, product: null, not, sides: [] }, cover, product: null, light: [1, 1, 1], left: null });
   if (!box) return none('nothing');
   const wide = box.right - box.left, tall = box.bottom - box.top, part = cutCover(cover, width, box);
   let solid = 0, unsure = 0, sum = 0;
@@ -157,9 +160,9 @@ function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Array, lo
   if (solid < width * height * 0.002) return none('nothing');
   const sides = cutOff(cover, photo), rim = Math.min(1, 6 * (wide + tall) / solid);
   const not: NotForSet | null = isTextPhoto(bytes(scaled(small, 320))) ? 'text' : solid > width * height * FILLS ? 'fills' : sides.length ? 'cut' : unsure / solid > UNSURE + rim * 0.5 ? 'unsure' : null;
-  const light = facts ? evenLightOf(facts.ground, facts.isEven || facts.tint !== null, lightestOf(photo, cover)) : [1, 1, 1] as const, wider = { left: Math.max(0, box.left - 3), top: Math.max(0, box.top - 3), right: Math.min(width, box.right + 3), bottom: Math.min(height, box.bottom + 3) };
+  const lights = lightestOf(photo, cover), light = facts ? evenLightOf(facts.ground, facts.isEven || facts.tint !== null, lights) : [1, 1, 1] as const, own = facts?.tint && !isColoredPaper(facts.ground, lights) ? facts.tint : null, wider = { left: Math.max(0, box.left - 3), top: Math.max(0, box.top - 3), right: Math.min(width, box.right + 3), bottom: Math.min(height, box.bottom + 3) };
   const product = lifted({ name, box: wider, cover, from: () => photo });
-  return { cover, light, product: { ...product, left: wider.left, top: wider.top }, facts: { name, print, width, height, sides, not, facts, product: { width: wide, height: tall, brightness: sum / solid / 255, stands: solid / (wide * tall), pieces } } };
+  return { cover, light, left: own && facts ? tintOf(facts.ground.map((v, c) => v * light[c]!) as unknown as Rgb) : null, product: { ...product, left: wider.left, top: wider.top }, facts: { name, print, width, height, sides, not, facts: facts && { ...facts, tint: own }, product: { width: wide, height: tall, brightness: sum / solid / 255, stands: solid / (wide * tall), pieces } } };
 }
 
 /** What stands out from one plain ground, found by the color of the ground and not by a model: thin parts, light things and flat ones that a model misses. Null on any other ground. */

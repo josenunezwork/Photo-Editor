@@ -105,7 +105,9 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
         const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, kept = `${name.replace(/\.[^.]*$/u, '')}.${hash(known.facts.print, program, JSON.stringify(own), lies ? 'lies' : '').slice(0, 8)}.jpg`;
         const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
         await saveHandImage(join(files, kept), made.width, made.height, picture.data, { quality: 92 });
-        return { made: { name, kept, facts: cover && measureSetPhoto(picture, cover, place) }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };
+        // The new ground says nothing of the light on the product: that is what the photo's own ground leaves over.
+        const facts = cover && measureSetPhoto(picture, cover, place), tint = isRecord(placed) && placed.lit === true ? known.left : known.facts.facts?.tint ?? null;
+        return { made: { name, kept, facts: facts && { ...facts, tint } }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
         if (isOfMac(error)) return { made: null, why: 'this Mac was too busy for it', isProgram: false, isMac: true };
