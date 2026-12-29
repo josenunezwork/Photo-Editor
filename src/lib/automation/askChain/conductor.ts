@@ -2,6 +2,8 @@
  * Does a hard job in steps. The one place that decides: a model proposes a step, this admits it, has it done, measures
  * what came out and keeps it as a new state, or sends back why not. "Finished" is a proposal, too: others look.
  */
+import { dimensionText } from '@/lib/shell/copyFormat';
+
 import { asCover, boxIn, filledInto, holeFor, isShadow, maskFor } from './joints';
 import { reportOn, stepsTo, underOf } from './maskReport';
 import { apart, boxOf, cut, cutCover, flat, pieceOf, printOf, whole, within } from './picture';
@@ -37,7 +39,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
   /** The one way to a model. An answer that comes too late is asked for once more; one that comes after that, or after Stop, is not taken. */
   const ask = async (one: ModelAsk): Promise<string> => {
     const large = one.pictures.find(({ height, width }) => Math.max(width, height) > MOST_EDGE);
-    if (large) throw new Error(`A picture of ${large.width.toString()}x${large.height.toString()} was about to go to a model.`);
+    if (large) throw new Error(`A picture of ${dimensionText(large.width, large.height, '')} was about to go to a model.`);
     for (let again = 0; ; again += 1) {
       signal.throwIfAborted();
       const late = AbortSignal.timeout(limits.askMs), either = AbortSignal.any([signal, late]);
@@ -45,7 +47,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
         const answer = await Promise.race([ports.ask(one, either), new Promise<never>((_, reject) => { either.addEventListener('abort', () => { reject(either.reason as Error); }, { once: true }); })]);
         signal.throwIfAborted();
         usd += answer.usd;
-        await store.note({ asked: one.for, model: one.model, pictures: one.pictures.map(({ height, width }) => `${width.toString()}x${height.toString()}`), tokens: Math.round((one.page.length + one.words.length) / 4) + one.pictures.reduce((sum, each) => sum + tokensOf(each), 0), usd: answer.usd, ms: answer.ms, answer: answer.text });
+        await store.note({ asked: one.for, model: one.model, pictures: one.pictures.map(({ height, width }) => `${dimensionText(width, height, '')}`), tokens: Math.round((one.page.length + one.words.length) / 4) + one.pictures.reduce((sum, each) => sum + tokensOf(each), 0), usd: answer.usd, ms: answer.ms, answer: answer.text });
         return answer.text;
       } catch (error) {
         if (signal.aborted || !late.aborted) throw error;
@@ -158,7 +160,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
         if (area.right - area.left < 16 || area.bottom - area.top < 16) return;
         const one = view(pixels, picture.name, area);
         seen.push(one);
-        captions.push(`Picture ${seen.length.toString()}: ${picture.name}, ${box ? `closer: ${told(area, pixels)} of it` : 'whole'}, ${one.pixels.width.toString()}x${one.pixels.height.toString()}.`);
+        captions.push(`Picture ${seen.length.toString()}: ${picture.name}, ${box ? `closer: ${told(area, pixels)} of it` : 'whole'}, ${dimensionText(one.pixels.width, one.pixels.height, '')}.`);
       };
       const find: FindView = (on, of) => {
         const picture = last.pictures.get(of);

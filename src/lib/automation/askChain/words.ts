@@ -1,4 +1,6 @@
 /** What the models read. The page comes first and never changes within a job, so that it is read from the cache. */
+import { dimensionText } from '@/lib/shell/copyFormat';
+
 import { told, wholeBy } from './shown';
 import type { GoalLine, Mask, State } from './types';
 
@@ -41,7 +43,7 @@ export const goalWords = (goals: readonly GoalLine[]): string => goals.map(({ ki
 /** The list of states, newest last, and what each holds. */
 export const statesWords = (states: readonly State[]): string => states.map((state) => {
   const { did, facts, masks, note, number, parent, pictures } = state;
-  return `s${number.toString()}${parent === null ? '' : ` from s${parent.toString()}`}: ${did}${note ? ` (${note})` : ''}${facts.length ? `\n   ${facts.join('\n   ')}` : ''}\n   pictures: ${[...pictures.values()].map((one) => `${one.name} (shown ${Math.round(one.width * wholeBy(one)).toString()}x${Math.round(one.height * wholeBy(one)).toString()}, really ${one.width.toString()}x${one.height.toString()})`).join(', ')}; masks: ${[...masks.values()].map(({ name, seen }) => `${name}${seen === 'right' ? '' : ' (wrong)'}`).join(', ') || 'none'}`;
+  return `s${number.toString()}${parent === null ? '' : ` from s${parent.toString()}`}: ${did}${note ? ` (${note})` : ''}${facts.length ? `\n   ${facts.join('\n   ')}` : ''}\n   pictures: ${[...pictures.values()].map((one) => `${one.name} (shown ${dimensionText(Math.round(one.width * wholeBy(one)), Math.round(one.height * wholeBy(one)), '')}, really ${dimensionText(one.width, one.height, '')})`).join(', ')}; masks: ${[...masks.values()].map(({ name, seen }) => `${name}${seen === 'right' ? '' : ' (wrong)'}`).join(', ') || 'none'}`;
 }).join('\n');
 
 /** A list or a text goes whole as far as this, and what is left out is said: who does not know that there is more takes the part for all. */

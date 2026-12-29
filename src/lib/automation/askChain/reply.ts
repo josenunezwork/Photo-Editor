@@ -1,5 +1,6 @@
 /** Reads what a model answered. Whatever does not have the asked form is a sentence back to it, never a guess. */
 import { isRecord } from '@/lib/guards';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { placeIn, type View } from './shown';
 import { crossed, refused, type Box, type Crossed, type GoalLine, type Step } from './types';
@@ -36,7 +37,7 @@ export type FindView = (on: number | null, of: string) => View | string;
 /** Corners, or an outline, in pixels of the frame. */
 function placed(raw: Record<string, unknown>, of: string, find: FindView, points: readonly (readonly [number, number])[]): [number, number][] | string {
   const seen = find(typeof raw.on === 'number' ? raw.on : null, of);
-  return typeof seen === 'string' ? seen : placeIn(seen, points) ?? `That place lies outside of the picture you name, which is ${seen.pixels.width.toString()}x${seen.pixels.height.toString()} as you see it. Give pixels of the picture as you see it, and its number as "on".`;
+  return typeof seen === 'string' ? seen : placeIn(seen, points) ?? `That place lies outside of the picture you name, which is ${dimensionText(seen.pixels.width, seen.pixels.height, '')} as you see it. Give pixels of the picture as you see it, and its number as "on".`;
 }
 function placedBox(raw: Record<string, unknown>, of: string, find: FindView): Box | null | string {
   if (raw.box === undefined || raw.box === null) return null;
