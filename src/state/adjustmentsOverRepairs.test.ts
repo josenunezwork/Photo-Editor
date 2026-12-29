@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { getPreset } from '@/engine/ops/presets';
+import { lookSeenOn } from '@/lib/effect/lookOnLayer';
+import { putLookOn } from '@/lib/effect/putLookOn';
 import { REPAIR_LAYER_NAMES } from '@/lib/layer/repairLayers';
 import { replaceLayers } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
@@ -39,6 +42,20 @@ describe('an adjustment on a photo with repairs over it', () => {
     store().undo();
     expect(store().document!.layers).toEqual(restored.layers);
     expect(store().selectedLayerIds).toEqual([photo.id]);
+  });
+
+  it('puts a look over the repairs, finds it there again, and changes it for the next look', () => {
+    const { photo, group } = openRestored();
+    for (const id of ['vintage', 'sepia']) {
+      expect(putLookOn(getPreset(id)!)).toBe('');
+      const after = store().document!;
+      expect(names()).toEqual([photo.name, 'Restore Old Photo', REPAIR_LAYER_NAMES.dust, REPAIR_LAYER_NAMES.lines, 'Yellowing', getPreset(id)!.label]);
+      expect(after.layers.at(-1)!.parentId).toBe(group.id);
+      expect(after.activeLayerId).toBe(photo.id);
+      expect(lookSeenOn(after, photo.id)?.preset.id).toBe(id);
+    }
+    expect(putLookOn(null, 1, 'Take off')).toBe('');
+    expect(names()).toHaveLength(5);
   });
 
   it('goes above a filled place that lies over the group, also as an adjustment layer', () => {
