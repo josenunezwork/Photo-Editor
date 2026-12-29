@@ -604,9 +604,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Checks whether an opened OpenRaster file matches its saved finished picture.
   'menu-rare-openraster-check': [
     'src/ui/canvas/hooks/openRasterLooksDifferent.ts',
-    'src/ui/canvas/hooks/openRasterPixelDiff.ts',
     'src/ui/canvas/hooks/openRasterLooksDifferent.worker.ts',
   ],
+  // Puts a Photoshop file on screen and holds its layers against its finished picture, with the measure OpenRaster uses too.
+  'menu-rare-photoshop-layers': ['src/ui/canvas/hooks/openRasterPixelDiff.ts', 'src/ui/canvas/hooks/photoshopLayersOnScreen.ts'],
   // Pure worker-safe choice and cleanup math for the cut-out object finder: dynamically loaded by subjectCutout.worker.
   'menu-rare-ask-object-finder': [
     'src/ui/canvas/cutout-finder/subjectObjectCutoutChoice.ts',
@@ -645,5 +646,25 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Strip-wise composite readback shared by heavy preview windows so none pulls in menu-rare-seen-photo.
   'menu-rare-read-strips': [
     'src/ui/canvas/readCompositeStrips.ts',
+  ],
+  // Quiet status line shown only when a disk-backed Undo/Redo takes over half a second or queues an older step.
+  'menu-rare-history-replay-notice': [
+    'src/ui/layout/HistoryReplayNotice.tsx',
+    'src/ui/layout/historyReplaySentence.ts',
+  ],
+  // The crash copy of words being typed on the photo: loaded with the first open text, or with a restored photo.
+  'menu-rare-typed-words': [
+    'src/ui/canvas/hooks/inlineTextDraftFollow.ts',
+    'src/ui/canvas/hooks/inlineTextDraftRestore.ts',
+    'src/ui/canvas/hooks/inlineTextDraftStore.ts',
+  ],
+  // Judges a stroke that changed nothing, and says when its layer is empty.
+  'menu-rare-empty-layer': [
+    'src/ui/canvas/hooks/emptyLayerStroke.ts',
+  ],
+  // Saving a photo whose layers together are too large to hold: only Macs with 16 GB or more do.
+  'menu-rare-stream-save': [
+    'src/lib/library/streamProjectDocument.ts',
+    'src/ui/canvas/hooks/streamPhotoAtSave.ts',
   ],
 } as const;

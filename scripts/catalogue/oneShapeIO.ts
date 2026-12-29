@@ -19,6 +19,9 @@ import { withdrawPictures } from './withdrawPictures';
 /** Raise when a change to the picture or the verdict makes earlier results stale. */
 const ONE_SHAPE_VERSION = 'one-shape-v2';
 const JPEG_QUALITY = 95;
+/** What a "pass" stands for: other commands hold some of these photos for things this one does not look at. */
+const CHECKED = 'Where the product is, its size and the backdrop. The margin is kept on the side the product fills first, so a wide product is not as high as a tall one. '
+  + 'Not looked at: light, color, sharpness, logos or people.';
 
 export interface OneShapeOptions {
   readonly policy: ConsistencyPolicy;
@@ -60,7 +63,7 @@ export async function oneShapeCatalogue(inputPath: string, outPath: string, { po
   if (!files.length) throw new Error('No PNG, JPEG or WebP photos found in the input folder');
   const out = await batchOutputRoot(outPath, input);
   const settings = { '--width': policy.width, '--height': policy.height, '--margin': policy.margin, '--format': format };
-  return withContinuedBatch<Row, { images: number; pass: number; look: number; held: number; skippedFiles: number; out: string }>(
+  return withContinuedBatch<Row, { images: number; pass: number; look: number; held: number; skippedFiles: number; out: string; checked: string }>(
     out, { stage: 'catalogue-one-shape', input }, settings, continuing, async (journal, run) => withRunRecord(out, {
       tool: 'catalogue:one-shape', version: ONE_SHAPE_VERSION, kind: 'make', settings, details: ['manifest.json', 'triage.html'],
       photos: await photoDigests(files.map(({ path }) => ({ key: path, path: join(input, path) }))),
@@ -108,7 +111,7 @@ export async function oneShapeCatalogue(inputPath: string, outPath: string, { po
         run.judge(triage);
         await writeBatchTriage(out, 'One Shape', triage, { providerRequests: 0, providerSpend: 0, omitHostPeakRss: true });
         const count = (verdict: string) => rows.filter(row => row.verdict === verdict).length;
-        return { images: rows.length, pass: count('pass'), look: count('look'), held: count('held'), skippedFiles: skipped.length, out };
+        return { images: rows.length, pass: count('pass'), look: count('look'), held: count('held'), skippedFiles: skipped.length, out, checked: CHECKED };
       } finally {
         await Promise.all(workers.map(worker => worker.close()));
       }

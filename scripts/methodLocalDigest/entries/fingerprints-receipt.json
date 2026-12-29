@@ -1,15 +1,68 @@
 {
-  "base": "c1d4afb5f273a5f05778836e0656743cc6e2c2eacabc7e7dbcfcfdb5aac79f50",
-  "result": "b084fc8ca785d203647bb162ae91f00ba7d648b6c247c875cf5da0df498cc0f0",
+  "base": "1daeb3150046a055aa594cdd119a24a9fc8629e40d62028b2bbf3ecd0b1758a8",
+  "result": "d9c61a8a1814a02286dd54880140392d2b5a788f3aba0b1e452182129e721153",
   "declarations": [
     {
-      "lane": "mb-u5-ncolor",
+      "lane": "mb-u5-exportcolor-2",
       "files": [
-        "src/lib/image/colorProfile.ts",
-        "src/lib/image/open.ts"
+        "scripts/marketplaceBatch/decode.ts",
+        "src/lib/image/colorProfile.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "The command line turns a WebP by its Exif orientation, as the editor now does, and a CMYK TIFF's profile is named as applied, because it is. Every other file is read as before."
+    },
+    {
+      "lane": "mb-u5-exportcolor-export",
+      "files": [
+        "src/lib/image/jpegXmpOrientation.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the sentence shown on opening a photo with a damaged color profile changes, through the summary's version, which no decoder or guard reads. Pixels, profile name and color space are read as before."
+      "reason": "readExifOrientation is exported for the WebP reader; its body and every caller in the file are unchanged."
+    },
+    {
+      "lane": "mb-u5-exportcolor",
+      "files": [
+        "src/lib/image/foreignImageDecode.ts",
+        "src/lib/image/foreignImageFormat.ts",
+        "src/lib/image/tiffDecoder.ts",
+        "src/lib/image/tiffIcc.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "A CMYK TIFF is converted through its embedded profile instead of the plain ink formula, and a WebP whose Exif block says it is stored turned is read upright. Every other file is read as before."
+    },
+    {
+      "lane": "mb-u5-joinkk-2",
+      "files": [
+        "src/lib/image/fastHeaderProbe.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Its own copy of readExifOrientation is gone; it calls the one in jpegXmpOrientation.ts, which reads the same tag, types and limits (jpegXmpOrientation.test.ts, fastHeaderProbe tests)."
+    },
+    {
+      "lane": "mb-u5-joinkk",
+      "files": [
+        "src/lib/image/open.ts",
+        "src/lib/library/projectPhotoBrandRaster.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "A look now reads a WebP whose Exif block says it is stored turned upright, as the tile already shows it; decodeBlobToSrgbBitmap hands every other file to the same decoder as before (turnedWebp.test.ts). Keep compares the digest of the linked file itself, so such a file is no longer taken for a changed one."
+    },
+    {
+      "lane": "mb-u5-oneyes",
+      "files": [
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only sample trials read it: a sample whose outline the person showed is now tried with that outline, as the run (projectMethodPhotoPrepare) already does. A photo without a shown outline takes the same path as before, and no run code changed."
+    },
+    {
+      "lane": "mb-u5-undoroom",
+      "files": [
+        "src/lib/library/projectDocuments.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "projectDocuments.ts only decides when the stored pixels of photos that Undo took out are deleted: when Redo is gone, before a save is refused for space, on Delete for good and on Erase. No raster is read, encoded, hashed or written differently, and a photo a project still holds is never released, so no saved Look can come out differently."
     }
   ]
 }

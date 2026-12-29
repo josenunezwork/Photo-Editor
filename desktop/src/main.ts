@@ -28,6 +28,7 @@ import {
   type LoadedSections,
 } from './ipcRouter';
 import { APP_MENU_NAME, createAppMenu } from './appMenu';
+import { APP_SHORT_NAME } from './brand';
 import { batchProofRequest, createBatchCommand } from './batch/command';
 import { electronBatchDeps } from './batch/electron';
 import { readClipboardPicture } from './clipboardPicture';
@@ -149,7 +150,7 @@ export function openSettingsScript(): string {
 
 /** The event the page answers by storing its recovery copies (the same string as in src/lib/platform/keepUnsavedEdits.ts). */
 export const KEEP_EDITS_EVENT = 'gimpshop-desktop-keep-edits';
-const KEEP_EDITS_WAIT_MS = 10_000;
+export const KEEP_EDITS_WAIT_MS = 10_000;
 
 /** A fixed script, no input: true once the page has stored a copy of every unsaved edit. */
 export function keepEditsScript(): string {
@@ -159,10 +160,44 @@ export function keepEditsScript(): string {
 /** The window events the page's run presence listens for (the same strings as in src/automationRuntime/AutomationJobCoordinatorProvider.tsx). */
 export const QUIT_ANSWERED_EVENT = 'gimpshop-desktop-quit-answered';
 export const QUIT_WITHDRAWN_EVENT = 'gimpshop-desktop-quit-withdrawn';
+/** Longest wait for the page to hear that Quit Anyway was chosen; past this the quit goes ahead so a hung page cannot stall it. */
+export const ANSWER_PAGE_WAIT_MS = 2_000;
 
 /** A fixed script, no input: tells the page the work sheet's Quit Anyway was chosen, or taken back. */
 export function quitAnswerScript(answered: boolean): string {
   return `window.dispatchEvent(new Event('${answered ? QUIT_ANSWERED_EVENT : QUIT_WITHDRAWN_EVENT}')); true`;
+}
+
+export interface PageScriptWindowLike {
+  isDestroyed(): boolean;
+  readonly webContents: {
+    isCrashed?(): boolean;
+    executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>;
+  };
+}
+
+/**
+ * Runs a fixed script in the app window, settling with `fallback` if the window is gone, crashed, rejects,
+ * or does not answer within `waitMs`. Always clears its timer and catches a late rejection.
+ */
+export async function runPageScriptWithin<T>(
+  target: PageScriptWindowLike | null,
+  script: string,
+  waitMs: number,
+  fallback: T,
+  map: (value: unknown) => T,
+): Promise<T> {
+  if (target === null || target.isDestroyed() || target.webContents.isCrashed?.() === true) return fallback;
+  let timer = undefined as ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => { timer = setTimeout(() => resolve(fallback), waitMs); });
+  try {
+    return await Promise.race([
+      target.webContents.executeJavaScript(script, true).then(map, () => fallback),
+      late,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const openRouter = createOpenPathRouter();
@@ -204,6 +239,8 @@ export function createUnloadGuard(deps: {
   reason?: () => AliveReason | null;
   /** Tells the page the work sheet was answered (true) or that the quit was cancelled (false). */
   answerPage?: (answered: boolean) => Promise<unknown>;
+  /** Longest wait for `answerPage` before going on to `quit()`; defaults to `ANSWER_PAGE_WAIT_MS` (2 s). */
+  answerPageWaitMs?: number;
   quit?: () => void;
 }): {
   beforeQuit: (event?: { preventDefault: () => void }) => void;
@@ -214,25 +251,56 @@ export function createUnloadGuard(deps: {
   let quitting = false;
   let closing = false;
   let workQuitConfirmed = false;
+  let answering = false;
   let keeping = false;
   let agreed = null as UnloadKind | null;
+  let attempt = 0;
+  const answerWaitMs = deps.answerPageWaitMs ?? ANSWER_PAGE_WAIT_MS;
   const reason = (): AliveReason | null => deps.reason?.() ?? null;
+  const answerWithin = (answerPage: (answered: boolean) => Promise<unknown>, answered: boolean): Promise<void> => new Promise<void>((resolve) => {
+    let settled = false;
+    let timer = undefined as ReturnType<typeof setTimeout> | undefined;
+    const done = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(done, answerWaitMs);
+    try {
+      void Promise.resolve(answerPage(answered)).then(done, done);
+    } catch {
+      done();
+    }
+  });
   const stay = (): void => {
+    attempt += 1;
     quitting = false;
-    if (workQuitConfirmed) void deps.answerPage?.(false).catch(() => undefined);
+    answering = false;
+    const hadWork = workQuitConfirmed;
     workQuitConfirmed = false;
+    if (hadWork && deps.answerPage) void answerWithin(deps.answerPage, false);
   };
   return {
     beforeQuit: (event) => {
       if (quitting) return;
+      if (answering) { event?.preventDefault(); return; }
       if (reason() === 'work' && !workQuitConfirmed) {
         if (!deps.confirm('quit', 'work')) { event?.preventDefault(); return; }
         workQuitConfirmed = true;
         const { answerPage, quit } = deps;
         if (answerPage && quit) {
-          // The page hears the answer before any window is asked to unload; the second quit skips this sheet.
+          // The page hears the answer before any window is asked to unload, within ANSWER_PAGE_WAIT_MS so a hung
+          // page cannot stall Quit Anyway. Calling `quit()` then still gives unsaved edits (`will-prevent-unload`
+          // and `keepEdits`) their chance before the process exits.
           event?.preventDefault();
-          void answerPage(true).catch(() => undefined).then(() => { quit(); });
+          answering = true;
+          const myAttempt = ++attempt;
+          void answerWithin(answerPage, true).then(() => {
+            if (attempt !== myAttempt) return;
+            answering = false;
+            if (workQuitConfirmed && !quitting) quit();
+          });
           return;
         }
       }
@@ -364,6 +432,111 @@ export async function stopSectionsWithin(
 export function showHiddenWindow(window: { isDestroyed(): boolean; isVisible(): boolean; show(): void } | null): void {
   if (window === null || window.isDestroyed() || window.isVisible()) return;
   window.show();
+}
+
+/** Asked when the page stops responding: the window would otherwise sit frozen with nothing to press. */
+export const HUNG_PAGE_SHEET = {
+  type: 'warning' as const,
+  message: `${APP_SHORT_NAME} isn’t responding`,
+  detail: 'You can keep waiting, or open it again. Edits it had kept a copy of are offered to you.',
+  buttons: ['Wait', 'Open Again'],
+  defaultId: 0,
+  cancelId: 0,
+};
+
+const REOPEN_FALLBACK_MS = 500;
+
+export interface HungPageWindowLike {
+  isDestroyed(): boolean;
+  isVisible(): boolean;
+  show(): void;
+  readonly webContents: {
+    isCrashed(): boolean;
+    reload(): void;
+    forcefullyCrashRenderer(): void;
+    once(event: 'render-process-gone', listener: () => void): unknown;
+    removeListener?(event: 'render-process-gone', listener: () => void): unknown;
+  };
+}
+
+/**
+ * Handles Electron's `unresponsive` / `responsive` events on the app window. Asks "Wait" or "Open Again"
+ * (default Wait, never stacked, skipped during `--smoke` or a quit). Choosing "Open Again" while still hung
+ * kills the wedged renderer process and reloads once it exits so a fresh page opens and offers recovery copies.
+ */
+export function createHungPageHandler(deps: {
+  getWindow: () => HungPageWindowLike | null;
+  isSmoke: boolean;
+  isQuitting: () => boolean;
+  ask: (target: HungPageWindowLike, options: typeof HUNG_PAGE_SHEET) => Promise<{ readonly response: number }>;
+  clearMenu: () => void;
+  fallbackReloadMs?: number;
+}): {
+  onUnresponsive: () => void;
+  onResponsive: () => void;
+  /** True once when `render-process-gone` was caused by "Open Again", so a crash sheet does not ask twice. */
+  consumeReopening: () => boolean;
+} {
+  let hung = false;
+  let asking = false;
+  let reopening = false;
+  const fallbackMs = deps.fallbackReloadMs ?? REOPEN_FALLBACK_MS;
+
+  const reopen = (target: HungPageWindowLike): void => {
+    if (target.isDestroyed()) return;
+    deps.clearMenu();
+    if (!hung || target.webContents.isCrashed()) {
+      target.webContents.reload();
+      return;
+    }
+    reopening = true;
+    let reloaded = false;
+    let fallback = undefined as ReturnType<typeof setTimeout> | undefined;
+    const reloadOnce = (): void => {
+      if (reloaded) return;
+      reloaded = true;
+      reopening = false;
+      clearTimeout(fallback);
+      target.webContents.removeListener?.('render-process-gone', reloadOnce);
+      if (!target.isDestroyed()) target.webContents.reload();
+    };
+    target.webContents.once('render-process-gone', reloadOnce);
+    fallback = setTimeout(() => {
+      reopening = false;
+      reloadOnce();
+    }, fallbackMs);
+    try {
+      target.webContents.forcefullyCrashRenderer();
+    } catch {
+      reopening = false;
+      reloadOnce();
+    }
+  };
+
+  return {
+    onUnresponsive: () => {
+      hung = true;
+      if (deps.isSmoke || deps.isQuitting() || asking) return;
+      const target = deps.getWindow();
+      if (target === null || target.isDestroyed() || target.webContents.isCrashed()) return;
+      asking = true;
+      showHiddenWindow(target);
+      void deps.ask(target, HUNG_PAGE_SHEET).then(
+        ({ response }) => {
+          asking = false;
+          if (target.isDestroyed() || deps.isQuitting()) return;
+          if (response === 1) reopen(target);
+        },
+        () => { asking = false; },
+      );
+    },
+    onResponsive: () => { hung = false; },
+    consumeReopening: () => {
+      if (!reopening) return false;
+      reopening = false;
+      return true;
+    },
+  };
 }
 
 function sweepSmokeFolders(): void {
@@ -521,21 +694,13 @@ async function run(): Promise<void> {
   const unloadGuard = createUnloadGuard({
     reason: keptAliveBy,
     answerPage: async (answered) => {
-      const target = window;
-      if (target === null || target.isDestroyed()) return;
-      await target.webContents.executeJavaScript(quitAnswerScript(answered), true);
+      await runPageScriptWithin(window, quitAnswerScript(answered), ANSWER_PAGE_WAIT_MS, undefined, () => undefined);
     },
     quit: () => app.quit(),
     close: () => window?.close(),
-    keepEdits: async () => {
-      const target = window;
-      if (isSmoke || target === null || target.isDestroyed()) return false;
-      let timer = undefined as ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), KEEP_EDITS_WAIT_MS); });
-      try {
-        return await Promise.race([target.webContents.executeJavaScript(keepEditsScript(), true).then(kept => kept === true), late]);
-      } finally { clearTimeout(timer); }
-    },
+    keepEdits: async () => (
+      isSmoke ? false : runPageScriptWithin(window, keepEditsScript(), KEEP_EDITS_WAIT_MS, false, kept => kept === true)
+    ),
     confirm: (kind, reason, kept) => {
       // Nobody answers a sheet in a smoke run, and a sheet stops this process, its time limit included.
       if (isSmoke) return true;
@@ -653,6 +818,15 @@ async function run(): Promise<void> {
     }).catch(() => undefined);
   });
   window.webContents.on('will-prevent-unload', event => unloadGuard.willPreventUnload(event));
+  const hungPage = createHungPageHandler({
+    getWindow: () => window,
+    isSmoke,
+    isQuitting: unloadGuard.isQuitting,
+    ask: (target, options) => dialog.showMessageBox(target as BrowserWindow, options),
+    clearMenu: () => appMenu.clear(),
+  });
+  window.on('unresponsive', () => hungPage.onUnresponsive());
+  window.on('responsive', () => hungPage.onResponsive());
   if (isSmoke) {
     const win = window;
     win.webContents.once('did-finish-load', () => {

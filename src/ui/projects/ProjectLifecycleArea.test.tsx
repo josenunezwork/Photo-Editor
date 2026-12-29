@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { ReactElement } from 'react';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { useLibraryStore } from '@/state/libraryStore';
+import { clearProjectChanges, newestLibraryChange, recordNewest } from '@/state/projectUndoStack';
+import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useEditorStore } from '@/state/editorStore';
 import { ProjectDeletionNotice, ProjectLifecycleList } from './ProjectLifecycleArea';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 afterEach(cleanup);
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: CanvasActionsProvider });
 const project = { id: 'deleted', name: 'Campaign', documents: [], createdAt: 1, updatedAt: 1, deletedAt: 1 };
 it('keeps permanent removal behind its irreversible confirmation', async () => {
   const remove = vi.fn(async () => {});
@@ -20,17 +26,21 @@ it('keeps permanent removal behind its irreversible confirmation', async () => {
   fireEvent.click(screen.getByRole('button', { name: COPY.permanentConfirm }));
   await waitFor(() => expect(remove).toHaveBeenCalledWith(project.id, project.deletedAt));
 });
+const DONE = { status: 'done' as const, restored: 1, changedSince: 0, missing: 0 };
+const offer = ({ id, createdAt }: LibraryProject, field: 'archivedAt' | 'deletedAt') => { recordNewest({ projectId: id, createdAt, field, changes: [{ id, before: null, after: 2 }] }); };
+beforeEach(() => clearProjectChanges());
 it('offers immediate Undo and Cmd+Z without taking text-field Undo', async () => {
-  const restore = vi.fn(async () => {});
+  const restore = vi.fn(async (_step: ProjectChange) => DONE);
   useEditorStore.setState({ hubOpen: true });
-  useLibraryStore.setState({ projects: [project], lastDeletedProjectId: project.id, restoreDeletedProject: restore });
+  useLibraryStore.setState({ projects: [project], undoProjectChange: restore });
+  offer(project, 'deletedAt');
   render(<><ProjectDeletionNotice /><input aria-label="Notes" /></>);
   expect(screen.getByRole('status').textContent).toBe(COPY.deletedNotice(project.name));
   expect(screen.getByRole('status').textContent).not.toContain('·');
   fireEvent.keyDown(screen.getByLabelText('Notes'), { key: 'z', metaKey: true });
   expect(restore).not.toHaveBeenCalled();
   fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
-  await waitFor(() => expect(restore).toHaveBeenCalledWith(project.id));
+  await waitFor(() => expect(restore.mock.calls.map(([step]) => step.projectId)).toEqual([project.id]));
 });
 it('unarchives a project from the Archived view', async () => {
   const archive = vi.fn(async () => {});
@@ -40,34 +50,36 @@ it('unarchives a project from the Archived view', async () => {
   await waitFor(() => expect(archive).toHaveBeenCalledWith(project.id, false));
 });
 it('names the archived project, Undo unarchives it, and Cmd+Z follows the same rules', async () => {
-  const archive = vi.fn(async () => {});
-  const restore = vi.fn(async () => {});
+  const undo = vi.fn(async (_step: ProjectChange) => DONE);
   useEditorStore.setState({ hubOpen: true });
   const archived = { ...project, id: 'archived', name: 'Spring line', deletedAt: undefined, archivedAt: 2 };
-  useLibraryStore.setState({ projects: [archived], lastDeletedProjectId: null, lastArchivedProjectId: archived.id, archiveProject: archive, restoreDeletedProject: restore });
+  useLibraryStore.setState({ projects: [archived], undoProjectChange: undo });
+  offer(archived, 'archivedAt');
   render(<><ProjectDeletionNotice /><input aria-label="Notes" /></>);
   expect(screen.getByRole('status').textContent).toBe(COPY.archivedNotice('Spring line'));
   expect(document.querySelector('[data-project-lifecycle-notice="archived"]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
-  await waitFor(() => expect(archive).toHaveBeenCalledWith('archived', false));
+  await waitFor(() => expect(newestLibraryChange()).toBeNull());
+  expect(undo.mock.calls.map(([step]) => step.projectId)).toEqual(['archived']);
+  act(() => offer(archived, 'archivedAt'));
   fireEvent.keyDown(screen.getByLabelText('Notes'), { key: 'z', metaKey: true });
-  expect(archive).toHaveBeenCalledTimes(1);
+  expect(undo).toHaveBeenCalledTimes(1);
   fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
-  await waitFor(() => expect(archive).toHaveBeenCalledTimes(2));
-  expect(restore).not.toHaveBeenCalled();
+  await waitFor(() => expect(undo).toHaveBeenCalledTimes(2));
 });
 it('shows nothing once the archived project is back, deleted, or gone, and only the most recent action', () => {
   useEditorStore.setState({ hubOpen: true });
   const base = { ...project, id: 'a', name: 'Spring line', deletedAt: undefined };
   for (const projects of [[base], [{ ...base, archivedAt: 2, deletedAt: 3 }], []]) {
-    useLibraryStore.setState({ projects, lastDeletedProjectId: null, lastArchivedProjectId: 'a' });
+    useLibraryStore.setState({ projects });
+    offer(base, 'archivedAt');
     const view = render(<ProjectDeletionNotice />);
     expect(screen.queryByRole('status')).toBeNull();
     view.unmount();
   }
-  // Deleted wins when the store still names both (it never should).
-  useLibraryStore.setState({ projects: [{ ...base, id: 'd', name: 'Gone', deletedAt: 4 }, { ...base, archivedAt: 2 }],
-    lastDeletedProjectId: 'd', lastArchivedProjectId: 'a' });
+  useLibraryStore.setState({ projects: [{ ...base, id: 'd', name: 'Gone', deletedAt: 4 }, { ...base, archivedAt: 2 }] });
+  offer(base, 'archivedAt');
+  offer({ ...base, id: 'd' }, 'deletedAt');
   render(<ProjectDeletionNotice />);
   expect(screen.getAllByRole('status')).toHaveLength(1);
   expect(screen.getByRole('status').textContent).toBe(COPY.deletedNotice('Gone'));
@@ -76,7 +88,8 @@ it('Dismiss closes the Undo bar without touching the project, and moves focus on
   const archive = vi.fn(async () => {});
   useEditorStore.setState({ hubOpen: true });
   const archived = { ...project, id: 'a', name: 'Spring line', deletedAt: undefined, archivedAt: 2 };
-  useLibraryStore.setState({ projects: [archived], hubProjectId: null, lastDeletedProjectId: null, lastArchivedProjectId: 'a', archiveProject: archive });
+  useLibraryStore.setState({ projects: [archived], hubProjectId: null, archiveProject: archive });
+  offer(archived, 'archivedAt');
   render(<><ProjectDeletionNotice floating /><button data-project-card="next" tabIndex={0}>Next</button></>);
   const dismiss = screen.getByRole('button', { name: COPY.dismissUndo });
   dismiss.focus();

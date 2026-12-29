@@ -70,19 +70,6 @@ export interface EffectComparisonGeometry {
   visibleDocumentRect: EffectComparisonRect;
 }
 
-export interface EffectComparisonCaptureKeyInput {
-  backdropGeneration: number;
-  canvasSize: CanvasSize;
-  contentGeneration: number;
-  documentId: string;
-  documentRevision: number;
-  drawingBuffer: {
-    height: number;
-    width: number;
-  };
-  viewport: Viewport;
-}
-
 export interface EffectComparisonBeforeCaptureKeyInput {
   backdropGeneration: number;
   canvasSize: CanvasSize;
@@ -515,34 +502,6 @@ export function effectComparisonVisibleGeometry(
     split: safeSplit,
     visibleDocumentRect,
   };
-}
-
-/**
- * Stable key for the expensive Before capture. Split is intentionally absent:
- * moving the divider must re-present cached pixels, not recomposite them.
- */
-export function effectComparisonCaptureKey(input: EffectComparisonCaptureKeyInput): string {
-  return JSON.stringify({
-    version: CAPTURE_KEY_VERSION,
-    documentId: input.documentId,
-    documentRevision: finiteNumber(input.documentRevision),
-    contentGeneration: finiteNumber(input.contentGeneration),
-    viewport: {
-      zoom: finiteNumber(input.viewport.zoom, 1),
-      panX: finiteNumber(input.viewport.panX),
-      panY: finiteNumber(input.viewport.panY),
-    },
-    canvas: {
-      width: finiteNumber(input.canvasSize.width),
-      height: finiteNumber(input.canvasSize.height),
-      dpr: finiteNumber(input.canvasSize.dpr, 1),
-    },
-    drawingBuffer: {
-      width: nonNegativeInteger(input.drawingBuffer.width),
-      height: nonNegativeInteger(input.drawingBuffer.height),
-    },
-    backdropGeneration: finiteNumber(input.backdropGeneration),
-  });
 }
 
 /** Opaque handle used by the standalone instant-session contract. */

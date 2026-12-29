@@ -883,6 +883,11 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     setSamplesSearched({ version: look, ids: found.triedIds });
     setMessage(COPY.samplesFound(found.passed, found.triedIds.size));
   };
+  /** Samples whose outline the person just checked, with the ones that passed before. */
+  const tryOutlinedSamples = (ids: readonly string[]) => {
+    setManualSamples([...ids]);
+    if (view === 'proof' && version) void tryVersion(version, ids, readSource, engineSpend, keptPassing.filter(({ refId }) => ids.includes(refId)), []);
+  };
   /** After a sample swap: tries only the newcomers and keeps the results that already arrived. */
   const tryNewSamples = () => {
     if (version) void tryVersion(version, samples, readSource, engineSpend, keptTrials);
@@ -1105,6 +1110,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     keptTrials,
     newSampleCount,
     pinSamples,
+    tryOutlinedSamples,
     continueFromSamples,
     trySubstitute,
     tryNewSamples,

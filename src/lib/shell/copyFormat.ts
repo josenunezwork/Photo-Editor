@@ -113,8 +113,3 @@ export function shortenName(name: string, max: number = 20): string {
 
   return characters.slice(0, head).join('').trimEnd() + '…' + (tail > 0 ? characters.slice(-tail).join('').trimStart() : '');
 }
-
-/** A shared standalone label, joined after a verb such as “Edited” or “Opened”. */
-export function sentenceFragment(label: string): string {
-  return label.charAt(0).toLocaleLowerCase() + label.slice(1);
-}

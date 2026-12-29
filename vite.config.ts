@@ -1156,15 +1156,20 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAiMark.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopRoom.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustments.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopSpecialLayers.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopShownLayers.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopColorModes.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopFillLayer.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopMixing.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopMaskExport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopOnePicture.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopReadingLoss.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopStoredPicture.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopUnpacking.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
@@ -1387,6 +1392,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // sat inside the Jobs dialog's first-use closure although only the method run and the hub read them.
     chunk: 'project-method-batch', match: 'exact', path,
   })),
+  // Only first-use chunks read it; unpinned it was a precached chunk of its own that nothing precached reached.
+  { chunk: 'upright-image-source', match: 'exact', path: 'src/lib/image/uprightImageSource.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
@@ -1507,14 +1514,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The project page's catalogue surfaces open through `import()` and are built on the Look dialog's review, run and
   // proposal code. Unpinned, each became an install-precached chunk that statically imports this first-use root.
   ...[
-    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'deliveryStep.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
+    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'deliveryStep.ts', 'catalogueCheckStripCopy.ts',
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'findPassingSamples.ts', 'catalogueKeepAllReady.ts',
     'keepUndoStep.ts', 'keepUndoStepCopy.ts', 'takeBackKeep.ts',
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
     // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
     'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
-    'CatalogueNeedYouRuns.tsx',
+    'CatalogueNeedYouRuns.tsx', 'FoundOutlinesLine.tsx', 'useSampleOutlines.tsx',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   // The first row, the look-through and Details' spot-check counts: reached through `import()` from the project page.
   // The hooks, the walk order and the copy they share stay unpinned: the page imports them statically.
@@ -1613,7 +1620,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // w-precachetrim: each group below is read only by the first-use chunk it is pinned to; unpinned, Rollup gave each an
   // install-precached `assets/` chunk that is useless offline without that chunk (7.3 kB gzip of precache on main).
   ...([
-    'src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts',
     'src/lib/automation/project/context/contextForgetStore.ts',
     'src/lib/automation/project/context/shadowNoteScore.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'project-methods', match: 'exact', path })),
@@ -1664,6 +1670,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The agentic build's object selector (samSelectionClient.ts, local-segmentation) reads it too, and must not load Ask's
   // chunk for one address: there Rollup leaves it in a small shared chunk.
   { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'hosted'], path: 'src/lib/security/imageWorkerOrigin.ts' },
+  // Orphans of several late chunks that share no other: together they are one small leaf, fetched in the background.
+  ...([
+    'src/ui/automation/applyRecordedSteps/recordedStepsSource.ts',
+    'src/ui/automation/jobs/automationJobEarliestStartTime.ts',
+    'src/ui/canvas/hooks/documentIoContracts.ts',
+    'src/ui/dialogs/accounts/AccountsDialogWait.tsx',
+    'src/ui/dialogs/usePhotoSheetPreviewHold.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-shared-leaf', match: 'exact', path })),
   // A precache orphan whose only importer is the provenance inspector.
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/pixelProvenanceCopy.ts' },
   // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open. They left the
@@ -2569,7 +2583,7 @@ export function emittedChunkFileName(chunkName: string): string {
   // `lazyEditorChrome.ts` keeps the chunk name the worker closure guard and the startup budget look up.
   if (chunkName === 'lazyEditorChrome') return 'assets/lazyEditorSurfaces-[hash].js';
   if (chunkName === 'project-photo-prep') return 'project-methods-lazy/[name]-[hash].js';
-  if (chunkName === 'project-record') return 'project-methods-lazy/[name]-[hash].js';
+  if (chunkName === 'project-record' || chunkName === 'upright-image-source') return 'project-methods-lazy/[name]-[hash].js';
   // Brand Kits opens from the hub's button through `import()`; it is brand setup for project methods, not editing.
   if (chunkName === 'brand-kits') return 'project-methods-lazy/[name]-[hash].js';
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO

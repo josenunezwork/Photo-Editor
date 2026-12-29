@@ -1,7 +1,8 @@
 import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { readLinkedFile } from '@/lib/library/linkedSource';
-import { pickFolderSource } from '@/lib/platform/folderSource';
+import { beginFolderReading } from '@/lib/library/photosArriving';
+import { FolderSourceError, listFolderEntriesWithReport, pickFolderSource, problemForFolderCode } from '@/lib/platform/folderSource';
 import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -49,21 +50,21 @@ export async function listGrantPhotos(folders: PlatformFoldersSection, grantId: 
   /** The shell stopped at its cap, so names past it were never listed. */
   readonly listingCut: boolean;
   readonly skippedDirectoriesAtMaxDepth: number;
+  /** Subfolders below the granted folder that could not be listed. */
+  readonly unreadableDirectories: number;
 }> {
   // The shell counts 0 = the folder's own children; the browser scan counts 1.
   const hostDepth = Math.min(GRANT_MAX_DEPTH, Math.max(0, PROJECT_DIRECTORY_SCAN_MAX_DEPTH - 1));
   const [listed, { skippedFolderImageReason }] = await Promise.all([
-    folders.entries({ grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED }),
+    listFolderEntriesWithReport(folders, { grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED }),
     import('@/lib/library/bulkIngestSummary'),
   ]);
-  if (!listed.ok) throw new Error(`folder listing failed (${listed.code})`);
+  if (!listed.ok) throw new FolderSourceError(problemForFolderCode(listed.code));
   const photos: { path: string; name: string; modified: number; size: number }[] = [];
   const skippedImages: { name: string; reason: string }[] = [];
-  // The cap counts every name (folders and non-photos too) and a longer reply is refused, so a
-  // full reply is a cut one: count it truncated however few photos it held, as the browser scan does.
-  let listingCut = folderScanWasTruncated(listed.value.length, GRANT_MAX_LISTED);
+  let listingCut = listed.value.truncated;
   let skippedDirectoriesAtMaxDepth = 0;
-  for (const entry of listed.value) {
+  for (const entry of listed.value.entries) {
     if (entry.kind === 'folder') {
       if (entry.path.split('/').length - 1 === hostDepth) skippedDirectoriesAtMaxDepth += 1;
       continue;
@@ -80,7 +81,7 @@ export async function listGrantPhotos(folders: PlatformFoldersSection, grantId: 
       listingCut = true;
     }
   }
-  return { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth };
+  return { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth, unreadableDirectories: listed.value.unreadableFolders };
 }
 
 /**
@@ -95,9 +96,9 @@ async function pickGrantedFolderAsProject(
   if (!source?.record) return 'cancelled';
   const folderSource = source.record;
   const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
-  const { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
+  const { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth, unreadableDirectories } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
   const limitReached = listingCut;
-  const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth });
+  const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth, unreadableDirectories });
   if (photos.length === 0) {
     // A cut listing with no photos in it is not an empty folder: the limit note says why.
     const reason = limitReached ? null : skippedImages.length > 0
@@ -192,7 +193,7 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
     const { entries, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories } = await scanOpenableFilesInDirectory(directory, accept, {
       maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
       maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
-    });
+    }).finally(beginFolderReading());
     const limitReached = folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
     const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth, unreadableDirectories });
     if (entries.length === 0) {
@@ -231,8 +232,13 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
       },
     });
     return 'requested';
-  } catch {
-    projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'));
+  } catch (error) {
+    const message = error instanceof FolderSourceError && error.problem === 'denied'
+      ? PROJECTS_SECTION_COPY.importFolderDenied
+      : error instanceof FolderSourceError && error.problem === 'damaged'
+        ? PROJECTS_SECTION_COPY.importFolderGrantsDamaged
+        : PROJECTS_SECTION_COPY.importFolderFailed;
+    projectImportFeedback(() => deps.showToast(message, 'error'));
     return 'failed';
   } finally {
     pickingFolder = false;

@@ -37,8 +37,6 @@ import { projectBatchActionPolicyErrors } from '@/lib/automation/project/project
 import { createDetachedProjectMissionScopeV1, type ProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 import { canonicalProjectMissionScopeV1Json } from '@/lib/automation/project/validateProjectMissionScope';
 import { parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
-import { fingerprintAdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
-import { buildAdaptiveSubmissionFromCanary, type AdaptiveCanaryResult } from '@/lib/automation/project/jobs/adaptiveCanary';
 
 export type ProjectAutomationSourceFidelity =
   'handle' | 'placeholder' | 'snapshot';
@@ -763,50 +761,6 @@ export function projectAutomationSubmission(
     undefined,
     undefined,
   );
-}
-
-/**
- * Product-facing local review builder for Project L. Call this only from the
- * explicit Review & Queue action after the canary has been selected. It
- * creates the process-local one-use activation alongside the detached audit
- * envelope; no provider text, pixel data, or goal string is accepted.
- */
-export async function projectAutomationAdaptiveSubmission(
-  plan: ProjectAutomationPlan,
-  invocationId: string | undefined,
-  canaryResult: AdaptiveCanaryResult,
-  project: LibraryProject,
-  envelopeInput: AdaptiveGoalEnvelopeV1,
-  reviewedAt: number = Date.now(),
-): Promise<ProjectAutomationSubmission> {
-  // Snapshot every authority-bearing UI field before the WebCrypto await.
-  // Later work builds only from this detached review, never live component
-  // arrays/recipes that can be changed by a re-render or hostile caller.
-  const reviewedPlan = JSON.parse(JSON.stringify(plan)) as ProjectAutomationPlan;
-  const reviewedProject = { id: project.id, updatedAt: project.updatedAt };
-  const envelope = parseAdaptiveGoalEnvelopeV1(envelopeInput);
-  // The only boundary that can turn display evidence into queue authority.
-  // It consumes the private canary binding; plain projections and clones have
-  // no entry in the canary module's WeakMap and fail closed.
-  if (!envelope || reviewedProject.id !== reviewedPlan.projectId || reviewedProject.updatedAt !== reviewedPlan.projectUpdatedAt
-    || reviewedPlan.documentRefIds.length > envelope.maxTargets
-    || !reviewedPlan.recipe.steps.some((step) => step.type === 'export')
-    || reviewedPlan.recipe.steps.some((step) => step.type !== 'export' && step.type !== 'operator-note')) {
-    throw new Error('Review a bounded export-only Adaptive Batch Treatment with a selected canary.');
-  }
-  const fingerprint = await fingerprintAdaptiveGoalEnvelopeV1(envelope);
-  if (project.id !== reviewedProject.id || project.updatedAt !== reviewedProject.updatedAt) {
-    throw new Error('The project changed while the Adaptive Batch Treatment was being approved.');
-  }
-  const adaptiveEnvelope = { envelope, fingerprint, reviewedAt };
-  const sealed = buildAdaptiveSubmissionFromCanary(canaryResult, project, adaptiveEnvelope, (canarySource) => {
-    const base = createProjectAutomationSubmission(reviewedPlan, invocationId, canarySource, undefined, undefined, undefined);
-    const planFingerprint = projectAutomationPlanFingerprint({ ...base, adaptiveEnvelope });
-    const dedupeKey = projectAutomationDedupeKey(boundedInvocationId(invocationId), planFingerprint);
-    return { ...base, adaptiveEnvelope, planFingerprint, dedupeKey, idempotencyKey: dedupeKey };
-  });
-  if (!sealed) throw new Error('Review a bounded export-only Adaptive Batch Treatment with a selected canary.');
-  return sealed;
 }
 
 /**

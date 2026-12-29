@@ -15,6 +15,7 @@ import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { PROJECT_STATUS_BAND_COPY } from './projectStatusBandCopy';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './needYouCopy';
+import { FoundOutlinesLine } from './FoundOutlinesLine';
 import { NeedYouRow, type NeedYouRowProps } from './NeedYouRow';
 import { resolveNeedYouReason, type NeedYouGroup } from './needYouGroups';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
@@ -219,7 +220,10 @@ export function CatalogueNeedYou({
     if (!onOpenInAsk) { setMessage({ text: COPY.needYouAskUnavailable, alert: true }); return; }
     onOpenInAsk(photo.id);
   };
+  const outlineRows = useMemo(() => photos.flatMap(({ ref, reason }) => { const row = reason === 'cropped-at-edge' ? undefined : byRef.get(ref.id)?.row; return row ? [row] : []; }), [byRef, photos]);
   return <div data-catalogue-need-you={jobId}>
+    {earlier || queue.live ? null : <FoundOutlinesLine held={outlineRows} jobId={jobId} key={jobId} onShow={rows => showProduct.open(rows[0]!, rows)} project={project}
+      waiting={choosing !== null || waitReason !== null || showProduct.dialog !== null} />}
     <NeedYouRow openKey={jobId} held={photos} earlier={earlier} renderTile={renderTile} onFixWithAsk={fixWithAsk}
       onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')}
       applying={choosing !== null} decisionsDisabledReason={decisionsDisabledReason}

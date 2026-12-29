@@ -14,7 +14,6 @@ import { useEditorStore } from '@/state/editorStore';
 import {
   SAVED_SELECTION_REPLACE_WARNING,
   SAVED_SELECTION_STORED_HEADING,
-  SAVED_SELECTION_STORED_LABEL,
   savedSelectionCapacityLabel,
 } from './savedSelectionDialogCopy';
 
@@ -227,7 +226,7 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     // Read-only: the list is not a second control that can change the store.
     expect(screen.queryByRole('button', { name: /^Slot /u })).toBeNull();
     // And no stray "Stored selection" readout naming a row the user never picked.
-    expect(screen.queryByText(SAVED_SELECTION_STORED_LABEL)).toBeNull();
+    expect(screen.queryByText('Stored selection')).toBeNull();
   });
 
   it('names the colliding selection a save would replace, moves its slot into Details, and calls the action Replace', () => {
