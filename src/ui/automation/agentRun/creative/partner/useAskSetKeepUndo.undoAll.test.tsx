@@ -539,6 +539,23 @@ describe('One Undo for a whole Keep All', () => {
       expect(newest()).toBe(before);
     });
 
+    it.each(['open', 'closed'] as const)('takes back only the photos named while the set is %s, and the next Undo takes the rest', async set => {
+      await installLibraryWrites();
+      const { hook } = mountController();
+      const before = await rate(1);
+      await draftAndKeepSix(hook);
+      const step = newest()!, kept = heads();
+      expect(step.kept?.asked).toBeTruthy();
+      if (set === 'closed') hook.unmount();
+      await act(async () => { await undoProjectGridChange(step, false, new Set(['photo-2', 'photo-5'])); });
+      expect(heads()).toEqual(kept.map((head, at) => at === 1 || at === 4 ? `tile-${at + 1}` : head));
+      expect(newest()).toBe(step);
+      expect(await step.kept!.still!()).toEqual(['photo-1', 'photo-3', 'photo-4', 'photo-6']);
+      await act(async () => { await undoProjectGridChange(step); });
+      expect(heads()).toEqual(['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
+      expect(newest()).toBe(before);
+    });
+
     it.each(['open', 'closed'] as const)('Stop while the set is %s leaves the rest of the Keep for the next Undo', async set => {
       await installLibraryWrites({ onBeforeMutate: index => { if (index === 2) stopCatalogueKeepAll(SCOPE.id); } });
       const { hook } = mountController();

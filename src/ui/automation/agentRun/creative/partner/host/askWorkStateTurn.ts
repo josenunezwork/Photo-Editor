@@ -8,6 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { getProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import { readProjectWorkState, type ProjectWorkState, type ProjectWorkStep } from '@/ui/projects/projectWorkState';
+import { ASK_WORK_UNDOING } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { askKeepReceipt } from './askDocumentConversations';
 import { placeOfNamedStep, projectChangesOf, type AskWorkWords } from './askWorkState';
 
@@ -173,8 +174,14 @@ function answerPhotoQuestion(question: WorkQuestion): string {
   }
 }
 
+/** The page's Undo says "Keep undone. …" of any Keep; here the person's own words name it. */
+function saidOf(step: ProjectWorkStep, line: string): string {
+  const named = step.asked ? line.replace(/\bKeep(?= (?:is |was not )?undone)/u, stepName(step)) : line;
+  return named === line ? `${stepName(step)}: ${line}` : named;
+}
+
 /** Takes work back through the Undo of the page, one press for each step, and says what that Undo said. */
-async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState): Promise<string> {
+async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState, progress: (line: string) => void): Promise<string> {
   const menu = getProjectUndoMenu(), { steps } = state;
   if (!menu || menu.projectId !== state.projectId || menu.busy) return COPY.notHere;
   const heard: string[] = [], answer = (message: string) => { heard.push(message); };
@@ -183,7 +190,7 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState): Promis
   const can = steps.filter(step => step.canUndo), newest = can[0];
   if (wish.kind === 'less') return newest ? COPY.less(stepName(newest)) : COPY.nothingToUndo;
   const isPlain = wish.steps === 1 && wish.photos === 'all' && wish.except === null;
-  if (!newest || isPlain && newest !== steps[0]) { await menu.undo({ answer }); return heard.join(' ') || COPY.nothingToUndo; }
+  if (!newest || isPlain && newest !== steps[0]) { progress(ASK_WORK_UNDOING); await menu.undo({ answer }); return heard.join(' ') || COPY.nothingToUndo; }
   let count = 1;
   if (typeof wish.steps === 'number') count = Math.min(wish.steps, can.length);
   else if (wish.steps === 'all') count = can.length;
@@ -195,7 +202,9 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState): Promis
     const at = placeOfNamedStep(wish.steps, can), step = can[at];
     if (!step) return `Nothing was undone. ${sentence([COPY.noneNamed(wish.steps.said.replace(/^(?:the|that) /u, '')), `The newest is ${stepOn(newest)}.`])}`;
     if (at > 0) return COPY.under(stepOn(step), list(can.slice(0, at).map(stepOn)), at + 1);
-    if (step.asked && splitWishes(step.asked).length > 1) return COPY.oneStep(stepName(step));
+    // "Brighter and warmer" was one Keep: Undo cannot take only the warmth out of it.
+    const { steps: named } = wish;
+    if (step.asked && splitWishes(step.asked).some(part => findNamedStep(named, [{ label: '', words: [part] }]) < 0)) return COPY.oneStep(stepName(step));
   }
   let only: ReadonlySet<string> | undefined;
   if (wish.photos !== 'all' || wish.except !== null) {
@@ -207,20 +216,21 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState): Promis
     only = new Set(chosen);
   }
   const said: string[] = [];
+  progress(ASK_WORK_UNDOING);
   for (let taken = 0; taken < count;) {
     const before = projectChangesOf(state.projectId)[0];
     heard.length = 0;
     await menu.undo({ answer, ...(only && !before?.cannot ? { only } : {}) });
     const stands = projectChangesOf(state.projectId)[0] === before;
-    if (!before?.cannot) { said.push(`${stepName(can[taken]!)}: ${heard.join(' ') || COPY.failed}`); taken += 1; }
+    if (!before?.cannot) { said.push(saidOf(can[taken]!, heard.join(' ') || COPY.failed)); taken += 1; }
     // A step that stands, or an answer that never came, ends it: the next press would take back something nobody named.
     if (stands || !heard.length) break;
   }
-  return sentence([...said, only ? `${titlesOf(state, [...only])}.` : '', typeof wish.steps === 'number' && wish.steps > can.length ? COPY.onlySoMany(can.length) : '']);
+  return sentence([...said, only ? `${only.size === 1 ? 'Photo' : 'Photos'}: ${titlesOf(state, [...only])}.` : '', typeof wish.steps === 'number' && wish.steps > can.length ? COPY.onlySoMany(can.length) : '']);
 }
 
 /** Ask's answer to words that `readAskWorkWords` took. It sends nothing and asks no model. */
-export async function answerAskWorkWords(words: AskWorkWords): Promise<string> {
+export async function answerAskWorkWords(words: AskWorkWords, progress: (line: string) => void): Promise<string> {
   const { place } = words;
   const refId = place.documentId ? getProjectDocumentLink(place.documentId)?.refId ?? null : null;
   if ('question' in words && place.documentId !== null) {
@@ -230,5 +240,5 @@ export async function answerAskWorkWords(words: AskWorkWords): Promise<string> {
   }
   const state = place.projectId === null ? null : await readProjectWorkState(place.projectId);
   if (!state) return COPY.noProject;
-  return 'question' in words ? answerWorkQuestion(words.question, state, place.drafts, refId) : takeWorkBack(words.takeBack, state);
+  return 'question' in words ? answerWorkQuestion(words.question, state, place.drafts, refId) : takeWorkBack(words.takeBack, state, progress);
 }

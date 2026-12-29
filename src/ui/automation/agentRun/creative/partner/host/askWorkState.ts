@@ -53,8 +53,8 @@ export function readAskWorkWords(text: string, place: AskWorkPlace): AskWorkWord
   if (!takeBack) return null;
   const steps = projectChangesOf(projectId).map(change => ({ name: projectChangeName(change), asked: change.kept?.asked ?? null }));
   if (takeBack.kind === 'less') return steps[0]?.asked ? { place, takeBack } : null;
-  // "Bring back the panels" may be a command of the app: only "undo" and "revert" speak of a step whatever they name.
-  if (takeBack.kind === 'undo' && typeof takeBack.steps === 'object' && placeOfNamedStep(takeBack.steps, steps) < 0 && !/\b(?:undo|revert)\b/iu.test(text)) return null;
+  // "Bring back the panels" may be a command of the app: only "undo", "revert" and "only the … back" speak of a step whatever they name.
+  if (takeBack.kind === 'undo' && typeof takeBack.steps === 'object' && placeOfNamedStep(takeBack.steps, steps) < 0 && !takeBack.only && !/\b(?:undo|revert)\b/iu.test(text)) return null;
   return { place, takeBack };
 }
 
@@ -63,7 +63,7 @@ export function readAskWorkWords(text: string, place: AskWorkPlace): AskWorkWord
 export function answerAskWork(words: AskWorkWords | null, record: () => (reply: string, drafted: boolean) => void, isMounted: () => boolean): boolean {
   if (!words) return false;
   const answer = record();
-  void import('./askWorkStateTurn').then(turn => turn.answerAskWorkWords(words))
+  void import('./askWorkStateTurn').then(turn => turn.answerAskWorkWords(words, line => { if (isMounted()) answer(line, false); }))
     .then(line => { if (isMounted()) answer(line, false); }, () => { if (isMounted()) answer(ASK_TAKE_BACK_COPY.undoFailed, false); });
   return true;
 }
