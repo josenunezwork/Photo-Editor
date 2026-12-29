@@ -273,7 +273,7 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     // On >6 MP photos, keep full-resolution edge settling, thrown-shade removal, openings, and strands,
     // reading only the tight bounding crop via `ports.part()` (as `joinLooks` does) instead of all 24 MP.
     if (width * height > WHOLE && (small.width !== width || small.height !== height) && ports.part) {
-      const alphaSmall = (isSeed && withoutThrownShade(outlined, small.width, small.height, small)?.alpha) || outlined;
+      const alphaSmall = withoutThrownShade(outlined, small.width, small.height, small)?.alpha || outlined;
       const useOutline = trustedOutline && holds(trustedOutline, outlined, alphaSmall, small.width, small.height) ? null : trustedOutline;
       const { line, trusted } = outlineLine(alphaSmall, small.width, small.height, small, useOutline);
       const mended = settleSubjectEdge(alphaSmall, small, line, trusted);
@@ -319,7 +319,7 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     const drawn = small.width === width && small.height === height ? outlined : closer ? enlarged(closer, small.width, small.height, width, height) : await ports.refine(outlined, { width: small.width, height: small.height });
     // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
     if (drawn?.length !== width * height) return null;
-    const alpha = (isSeed && withoutThrownShade(drawn, width, height, small)?.alpha) || drawn;
+    const alpha = withoutThrownShade(drawn, width, height, small)?.alpha || drawn;
     const last = await drawnAnew(alpha, width, height, small, ports.full, trustedOutline && holds(trustedOutline, drawn, alpha, width, height) ? null : trustedOutline);
     return last ? withoutShadeDrawnIn(last.alpha, alpha, drawn, width, height, small) : alpha;
   };

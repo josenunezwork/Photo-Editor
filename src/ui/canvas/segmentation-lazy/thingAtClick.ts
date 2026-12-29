@@ -194,10 +194,11 @@ export async function findThingAtClick(
     const ask = () => runThingUnderClickWorker(x / width, y / height, withLarger, w, h, { ...portsOf(w, h, activeSignal), ...(told || w !== width ? { preview } : {}) }, activeSignal, told);
     return ask().catch(() => (activeSignal.aborted ? null : ask())).catch(() => null);
   };
-  /** Refines the wider reading on demand when the person clicks the same spot a second time. */
-  const lazyLarger = (): LargerReading => async (expandSignal) => {
+  /** Refines the wider reading on demand when the person clicks the same spot a second time; rejects candidates that do not genuinely enclose and enlarge `baseThing`. */
+  const lazyLarger = (baseThing: Selection): LargerReading => async (expandSignal) => {
     const found = await look(undefined, width, height, true, expandSignal);
-    return selectionOfAsync(width, height, found?.larger, expandSignal);
+    const resolved = await selectionOfAsync(width, height, found?.larger, expandSignal);
+    return resolved && enclosesLarger(compareOnGrid(resolved, baseThing)) ? resolved : null;
   };
   const seen = photoForFinder(compositor, photo, edge => sample(edge, true)), closer = (outline: ObjectOutline) => closerByFinder(seen, outline, { x, y }, signal).catch(() => null);
   // The finder is waited for however long it takes to start: with another look shown first, the same click gave one thing on a rested finder and another on one just started.
@@ -208,7 +209,7 @@ export async function findThingAtClick(
     // Request only `thing` on click 1; refine `larger` lazily on click 2 so click 1 never allocates or settles a second 24 MP mask.
     const found = await look(undefined, width, height, false);
     thing = await selectionOfAsync(width, height, found?.thing, signal);
-    larger = found?.hasLarger ? lazyLarger() : null;
+    larger = found?.hasLarger && thing ? lazyLarger(thing) : null;
     if (thing) show(thing, larger);
   }
   if (outline) {
@@ -221,7 +222,7 @@ export async function findThingAtClick(
       const fine = await look({ marked: draft.drawn, own, close: near ?? draft.drawn });
       marked = fine?.thing ?? null;
       thing = await selectionOfAsync(width, height, marked, signal) ?? shown;
-      larger = plain?.hasLarger ? lazyLarger() : null;
+      larger = plain?.hasLarger ? lazyLarger(thing) : null;
       show(thing, larger);
       // One cushion, where color and edge tell the sofa: only then is the finder asked whether there is more of it.
       const all = own && fine?.inLarger && !signal.aborted ? await wholeByFinder(seen, outline, own, signal).catch(() => null) : null;

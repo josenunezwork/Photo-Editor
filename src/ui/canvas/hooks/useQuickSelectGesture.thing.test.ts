@@ -152,3 +152,40 @@ it('does not expand after panning to a different document point, and allows Shif
   act(() => { result.current.cancel(); });
   expect(findThing).toHaveBeenCalledOnce();
 });
+
+it('leaves click 1 selection and History untouched when lazy larger resolves null on click 2', async () => {
+  const resolveLarger = vi.fn(async () => null);
+  const findThing = vi.fn<QuickSelectGesturePorts['findThing']>((_, __, show) => {
+    show(row(3), resolveLarger);
+    return Promise.resolve();
+  });
+  const ports = { source: () => null, preview: vi.fn(), failed: vi.fn(), prepareThing: () => Promise.resolve(), findThing };
+  const { result } = renderHook(({ on }) => useQuickSelectGesture(on, { current: ports }), { initialProps: { on: true } });
+  const place = Object.assign(document.createElement('canvas'), { setPointerCapture: () => undefined, hasPointerCapture: () => false });
+  const at = (clientX: number) => ({ pointerId: 1, clientX, clientY: 2, shiftKey: false, currentTarget: place }) as unknown as PointerEvent<HTMLCanvasElement>;
+
+  act(() => {
+    result.current.begin(at(2), { x: 2, y: 2 }, { size: 2, subtract: false });
+    result.current.end(at(2), false);
+  });
+  await act(async () => {
+    await vi.waitFor(() => { expect(useEditorStore.getState().document?.selection?.bounds?.h).toBe(3); });
+  });
+  const selAfterClick1 = useEditorStore.getState().document?.selection?.id;
+
+  // Click 2 at the same spot invokes lazy larger, gets null, and neither shrinks selection nor runs a brush stroke.
+  act(() => {
+    result.current.begin(at(2), { x: 2, y: 2 }, { size: 2, subtract: false });
+    result.current.end(at(2), false);
+  });
+  await act(async () => {
+    await vi.waitFor(() => { expect(resolveLarger).toHaveBeenCalledOnce(); });
+  });
+  expect(useEditorStore.getState().document?.selection?.id).toBe(selAfterClick1);
+  expect(useEditorStore.getState().document?.selection?.bounds?.h).toBe(3);
+  expect(runSpy).toHaveBeenCalledTimes(1);
+
+  // One Undo still clears click 1 directly (no extra History step was pushed by the rejected click 2).
+  act(() => { useEditorStore.getState().undo(); });
+  expect(useEditorStore.getState().document?.selection?.bounds ?? null).toBeNull();
+});

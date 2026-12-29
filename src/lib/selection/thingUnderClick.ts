@@ -253,7 +253,7 @@ export function relaxGrid(
 let cachedGrid: PreparedClickGrid | null = null;
 
 function photoStamp({ width, height, data, key }: ClickGridPhoto): string {
-  if (key) return `${width}x${height}:${key}`;
+  if (key) return `${width}:${height}:${key}`;
   // Hash every pixel (never stride-skipping) so local edits anywhere in the photo invalidate the grid cache.
   let h1 = Math.imul(width, 2654435761) >>> 0, h2 = Math.imul(height, 2246822519) >>> 0;
   if ((data.byteOffset & 3) === 0 && (data.byteLength & 3) === 0) {
@@ -270,7 +270,7 @@ function photoStamp({ width, height, data, key }: ClickGridPhoto): string {
       h2 = (Math.imul(h2, 2246822519) ^ (v + (i >>> 2))) >>> 0;
     }
   }
-  return `${width}x${height}:${h1.toString(36)}:${h2.toString(36)}`;
+  return `${width}:${height}:${h1.toString(36)}:${h2.toString(36)}`;
 }
 
 /** Shared 320 px grid preparation cached per photo content key so `thingUnderClick` and `clickThingCandidate` downsample once. */

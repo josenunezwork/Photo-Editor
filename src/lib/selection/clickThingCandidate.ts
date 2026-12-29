@@ -244,8 +244,8 @@ function buildLocalGroundModel(maps: CachedPhotoMaps, on: Uint8Array, minX: numb
   }
   return {
     count: gSamples.length,
-    dist(L: number, A: number, B: number): { dist: number; shadeDist: number; hueDist: number; darker: boolean } {
-      let dist = Infinity, shadeDist = Infinity, hueDist = Infinity, darker = false;
+    dist(L: number, A: number, B: number): { dist: number; shadeDist: number; hueDist: number } {
+      let dist = Infinity, shadeDist = Infinity, hueDist = Infinity;
       for (let k = 0; k < K; k += 1) {
         if (!gCounts[k]) continue;
         const gL = gMeans[k * 3]!, gA = gMeans[k * 3 + 1]!, gB = gMeans[k * 3 + 2]!;
@@ -257,10 +257,10 @@ function buildLocalGroundModel(maps: CachedPhotoMaps, on: Uint8Array, minX: numb
           const hd = Math.hypot(A - gA * sc, B - gB * sc);
           if (hd < hueDist) hueDist = hd;
           const sd = hd + Math.max(0, L - gL) * 1.5;
-          if (sd < shadeDist) { shadeDist = sd; darker = L < gL - 4; }
+          if (sd < shadeDist) shadeDist = sd;
         }
       }
-      return { dist, shadeDist, hueDist, darker };
+      return { dist, shadeDist, hueDist };
     },
   };
 }
@@ -336,31 +336,31 @@ function solveRayClosedContour(maps: CachedPhotoMaps, x: number, y: number): { s
   const rInner = smoothRays(rayPass.first);
   const rOuter = smoothRays(rayPass.outer);
 
-  let maxRadius = 0;
-  for (let k = 0; k < RAYS; k += 1) maxRadius = Math.max(maxRadius, rOuter[k]!);
-  if (maxRadius < 6) return null;
-  const pad = Math.round(Math.max(18, maxRadius * 1.38));
-  const x0 = Math.max(1, cx - pad), x1 = Math.min(w - 2, cx + pad);
-  const y0 = Math.max(1, cy - pad), y1 = Math.min(h - 2, cy + pad);
-  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, bn = bw * bh;
   const edgeSrc = relaxed ? coarseEdge : edge;
   const quiet = Math.max(3.2, strongEdge * (relaxed ? 0.55 : 0.72));
-  const across = new Float32Array(bn), down = new Float32Array(bn);
   const bond = (i: number, j: number): number => {
     const e = Math.max(edgeSrc[i]!, edgeSrc[j]!);
     const d = labDist(labL, labA, labB, i, j);
     const s = Math.max(e, d * 0.75);
     return sharp[i] || sharp[j] ? Math.exp(-((s / (quiet * 0.6)) ** 2)) * 0.1 + 0.0015 : Math.exp(-((s / quiet) ** 2)) + 0.004;
   };
-  for (let ly = 0; ly < bh; ly += 1) {
-    for (let lx = 0; lx < bw; lx += 1) {
-      const li = ly * bw + lx, gi = (y0 + ly) * w + x0 + lx;
-      if (lx < bw - 1) across[li] = bond(gi, gi + 1);
-      if (ly < bh - 1) down[li] = bond(gi, gi + w);
-    }
-  }
 
-  const solveHull = (radii: Float32Array, minOnEdge: number): Uint8Array | null => {
+  const solveHull = (radii: Float32Array, minOnEdge: number, baseMaxR = 0): Uint8Array | null => {
+    let hullMax = baseMaxR;
+    for (let k = 0; k < RAYS; k += 1) hullMax = Math.max(hullMax, radii[k]!);
+    if (hullMax < 6) return null;
+    const pad = Math.round(Math.max(18, hullMax * 1.38));
+    const x0 = Math.max(1, cx - pad), x1 = Math.min(w - 2, cx + pad);
+    const y0 = Math.max(1, cy - pad), y1 = Math.min(h - 2, cy + pad);
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, bn = bw * bh;
+    const across = new Float32Array(bn), down = new Float32Array(bn);
+    for (let ly = 0; ly < bh; ly += 1) {
+      for (let lx = 0; lx < bw; lx += 1) {
+        const li = ly * bw + lx, gi = (y0 + ly) * w + x0 + lx;
+        if (lx < bw - 1) across[li] = bond(gi, gi + 1);
+        if (ly < bh - 1) down[li] = bond(gi, gi + w);
+      }
+    }
     const word = new Float32Array(bn), share = new Float32Array(bn);
     for (let ly = 0; ly < bh; ly += 1) {
       const gy = y0 + ly;
@@ -399,9 +399,39 @@ function solveRayClosedContour(maps: CachedPhotoMaps, x: number, y: number): { s
     return oe >= minOnEdge ? comp : null;
   };
 
+  let maxOuter = 0;
+  for (let k = 0; k < RAYS; k += 1) maxOuter = Math.max(maxOuter, rOuter[k]!);
+  if (maxOuter < 6) return null;
   const minOE = relaxed ? 0.62 : 0.78;
-  const inner = solveHull(rInner, minOE);
-  const outer = solveHull(rOuter, minOE);
+  const inner = solveHull(rInner, minOE, maxOuter);
+  let outer = solveHull(rOuter, minOE, maxOuter);
+  // If `inner` is a tiny interior detail (e.g. latte art inside a cup) and `outer` also stayed inside the interior swirls,
+  // probe one stronger enclosing shell further out (within 24% of the shorter side) and promote or offer it.
+  if (inner) {
+    let aIn0 = 0, aOut0 = 0;
+    for (let i = 0; i < n; i += 1) { aIn0 += inner[i]!; if (outer) aOut0 += outer[i]!; }
+    if (aIn0 < n * 0.006 && aOut0 <= aIn0 * 2.5) {
+      const cap = Math.min(maxR, Math.min(w, h) * 0.24);
+      const rawWide = new Float32Array(RAYS);
+      const thresh = relaxed ? Math.max(2.6, strongEdge * 0.48) : strongEdge * 1.15;
+      for (let k = 0; k < RAYS; k += 1) {
+        const ang = (k / RAYS) * Math.PI * 2, dx = Math.cos(ang), dy = Math.sin(ang);
+        let bestR = rOuter[k]!, bestV = 0;
+        for (let r = Math.max(6, Math.round(rOuter[k]!) + 4); r < cap; r += 1) {
+          const gx = Math.round(cx + dx * r), gy = Math.round(cy + dy * r);
+          if (gx < RIM || gy < RIM || gx >= w - RIM || gy >= h - RIM) break;
+          const i = gy * w + gx, v = edgeSrc[i]!;
+          if (((sharp[i] === 1 && v >= thresh * 0.85) || v >= thresh) && v >= bestV * 0.92) {
+            bestR = r; bestV = Math.max(bestV, v);
+          }
+        }
+        rawWide[k] = bestR;
+      }
+      const rWide = smoothRays(rawWide);
+      const wider = solveHull(rWide, minOE);
+      if (wider) outer = wider;
+    }
+  }
   const primary = inner ?? outer;
   if (!primary) return null;
 
@@ -572,9 +602,7 @@ function recoverThinExtensions(
 /**
  * Local targeted refinements on a click seed:
  * 1. Protect non-ground interior regions (e.g. candle wax on pink fur) from false hole opening.
- * 2. Recover narrow elongated extensions (spoon handles, watch straps, lamp arms).
- * 3. Close small enclosed bright specular rim notches along the perimeter.
- * 4. Trim thin soft drop shadows on any side where the outer edge is soft and the inner wall is sharp.
+ * 2. Recover narrow elongated extensions (lamp arms, thin handles, straps).
  */
 function refineSeedLocally(
   maps: CachedPhotoMaps,
@@ -583,7 +611,7 @@ function refineSeedLocally(
   x: number,
   y: number,
 ): { seed: Uint8Array; holes: Uint8Array | null; onEdge: number } {
-  const { w, h, labL, labA, labB, edge, sharp, strongEdge } = maps;
+  const { w, h, labL, labA, labB } = maps;
   const n = w * h;
   const cx = Math.max(0, Math.min(w - 1, Math.floor(x * w)));
   const cy = Math.max(0, Math.min(h - 1, Math.floor(y * h)));
@@ -604,126 +632,39 @@ function refineSeedLocally(
   const ground = buildLocalGroundModel(maps, on, minX, maxX, minY, maxY);
 
   // 1) False-hole guard: reject holes whose color/hue does not match the actual outside ground.
-  let holes = holesIn ? holesIn.slice() : null;
-  if (holes && ground.count >= 20) {
+  let holes = holesIn;
+  let holesChanged = false;
+  if (holesIn && ground.count >= 20) {
     const seen = new Uint8Array(n);
+    let nextHoles: Uint8Array | null = null;
     let keptAny = false;
     for (let start = 0; start < n; start += 1) {
-      if (!holes[start] || seen[start]) continue;
+      if (!holesIn[start] || seen[start]) continue;
       const cells = [start]; seen[start] = 1;
       let sL = 0, sA = 0, sB = 0;
       for (let k = 0; k < cells.length; k += 1) {
         const i = cells[k]!, gx = i % w;
         sL += labL[i]!; sA += labA[i]!; sB += labB[i]!;
         for (const j of [gx > 0 ? i - 1 : -1, gx < w - 1 ? i + 1 : -1, i - w, i + w]) {
-          if (j >= 0 && j < n && holes[j] && !seen[j]) { seen[j] = 1; cells.push(j); }
+          if (j >= 0 && j < n && holesIn[j] && !seen[j]) { seen[j] = 1; cells.push(j); }
         }
       }
       const inv = 1 / cells.length;
       const { dist, hueDist } = ground.dist(sL * inv, sA * inv, sB * inv);
       if (dist > 18 && hueDist > 11) {
-        for (const i of cells) { holes[i] = 0; on[i] = 1; }
+        nextHoles ??= holesIn.slice();
+        holesChanged = true;
+        for (const i of cells) { nextHoles[i] = 0; on[i] = 1; }
       } else keptAny = true;
     }
-    if (!keptAny) holes = null;
+    if (holesChanged) holes = keptAny ? nextHoles : null;
   }
 
   // 2) Thin-extension follower (skips large already-sound objects).
   const grown = recoverThinExtensions(maps, on, ground, minX, maxX, minY, maxY, area0, holes);
+  if (grown === on && !holesChanged) return { seed: seedIn, holes: holesIn, onEdge: multiScaleOnEdge(on, maps) };
 
-  // 3) Close small bright specular rim notches (guarded against border wrap / OOB indexing).
-  let objLumSum = 0, objLumCnt = 0;
-  for (let i = 0; i < n; i += 1) if (grown[i]) { objLumSum += labL[i]!; objLumCnt += 1; }
-  const objMeanL = objLumSum / Math.max(1, objLumCnt);
-  const closedNotch = squareMost(squareMost(grown, w, h, 4, 1), w, h, 4, 0);
-  const notchSeen = new Uint8Array(n);
-  for (let gy = 1; gy < h - 1; gy += 1) {
-    for (let gx = 1; gx < w - 1; gx += 1) {
-      const start = gy * w + gx;
-      if (!closedNotch[start] || grown[start] || holes?.[start] || notchSeen[start]) continue;
-      const cells = [start]; notchSeen[start] = 1;
-      let onBorder = false;
-      for (let k = 0; k < cells.length; k += 1) {
-        const p = cells[k]!, px = p % w, py = (p - px) / w;
-        if (px === 0 || py === 0 || px === w - 1 || py === h - 1) onBorder = true;
-        for (const [j, ok] of [[p - 1, px > 0], [p + 1, px < w - 1], [p - w, py > 0], [p + w, py < h - 1]] as const) {
-          if (ok && closedNotch[j] && !grown[j] && !holes?.[j] && !notchSeen[j]) { notchSeen[j] = 1; cells.push(j); }
-        }
-      }
-      if (onBorder || cells.length < 6 || cells.length > area0 * 0.025) continue;
-      let notchL = 0;
-      for (const p of cells) notchL += labL[p]!;
-      if (notchL / cells.length < Math.max(68, objMeanL + 12)) continue;
-      const inC = new Set(cells);
-      let touchIn = 0, touchOut = 0, sharpOut = 0;
-      for (const p of cells) {
-        const px = p % w, py = (p - px) / w;
-        for (const [nb, ok] of [[p - 1, px > 0], [p + 1, px < w - 1], [p - w, py > 0], [p + w, py < h - 1]] as const) {
-          if (!ok || inC.has(nb)) continue;
-          if (grown[nb]) touchIn += 1;
-          else { touchOut += 1; if (sharp[p] || sharp[nb] || edge[p]! >= strongEdge) sharpOut += 1; }
-        }
-      }
-      if (touchIn >= touchOut * 1.2 && (touchOut === 0 || sharpOut >= touchOut * 0.78)) {
-        for (const p of cells) grown[p] = 1;
-      }
-    }
-  }
-
-  // 4) Trim thin soft drop shadows on any side (strict: soft outer edge, very sharp inner wall, darker ground hue).
-  let curArea = 0;
-  for (let i = 0; i < n; i += 1) curArea += grown[i]!;
-  const trimmed = grown.slice();
-  if (ground.count >= 20 && area0 < n * 0.22) {
-    const core = squareMost(grown, w, h, 5, 0);
-    const rimStrip = new Uint8Array(n);
-    for (let i = 0; i < n; i += 1) {
-      if (!grown[i] || core[i]) continue;
-      const { shadeDist, darker } = ground.dist(labL[i]!, labA[i]!, labB[i]!);
-      if (darker && shadeDist <= 3.5) rimStrip[i] = 1;
-    }
-    const seen = new Uint8Array(n);
-    for (let start = 0; start < n; start += 1) {
-      if (!rimStrip[start] || seen[start]) continue;
-      const cells = [start]; seen[start] = 1;
-      for (let k = 0; k < cells.length; k += 1) {
-        const i = cells[k]!, gx = i % w;
-        for (const j of [gx > 0 ? i - 1 : -1, gx < w - 1 ? i + 1 : -1, i - w, i + w]) {
-          if (j >= 0 && j < n && rimStrip[j] && !seen[j]) { seen[j] = 1; cells.push(j); }
-        }
-      }
-      if (cells.length < 14 || cells.length > curArea * 0.1 || cells.includes(click)) continue;
-      const inC = new Set(cells);
-      let outSum = 0, outCnt = 0, inSum = 0, inCnt = 0;
-      for (const i of cells) {
-        const gx = i % w, gy = (i - gx) / w;
-        if (gx <= 2 || gy <= 2 || gx >= w - 3 || gy >= h - 3) continue;
-        for (const by of [-1, 1, -w, w]) {
-          const nb = i + by;
-          if (inC.has(nb)) continue;
-          const st = Math.max(edge[i]!, edge[nb]!);
-          if (grown[nb]) { inSum += st; inCnt += 1; } else { outSum += st; outCnt += 1; }
-        }
-      }
-      if (outCnt >= 8 && inCnt >= 8 && outSum / outCnt < strongEdge * 0.65 && inSum / inCnt >= Math.max(strongEdge * 1.7, (outSum / outCnt) * 2.2)) {
-        for (const i of cells) trimmed[i] = 0;
-        const kept = joinedTo(click, trimmed, w, h);
-        let keptArea = 0;
-        for (let k = 0; k < n; k += 1) keptArea += kept[k]!;
-        if (curArea - keptArea > cells.length * 1.15) {
-          for (const i of cells) trimmed[i] = 1;
-        } else {
-          curArea = keptArea;
-        }
-      }
-    }
-  }
-
-  let changed = false;
-  for (let i = 0; i < n; i += 1) if ((trimmed[i]! > 0) !== (on[i]! > 0)) { changed = true; break; }
-  if (!changed && holes === holesIn) return { seed: seedIn, holes: holesIn, onEdge: multiScaleOnEdge(on, maps) };
-
-  const finalOn = joinedTo(click, trimmed, w, h);
+  const finalOn = joinedTo(click, grown, w, h);
   let finalArea = 0;
   for (let i = 0; i < n; i += 1) finalArea += finalOn[i]!;
   if (finalArea < area0 * 0.85 || finalArea > n * 0.55) {
