@@ -1,8 +1,7 @@
 // Pinned command-palette commands. Mirrors recentCommands but favorites are an
 // explicit, user-curated set (toggled with a star) rather than usage-evicted.
 
-import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
-import { withRowsOfOtherWindows } from './savedColors';
+import { listJsonKeepingUnreadable, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 
 export const MAX_FAVORITE_COMMANDS = 24;
 export const FAVORITE_COMMANDS_STORAGE_KEY = 'gimpshop.favoriteCommands.v1';

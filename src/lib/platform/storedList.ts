@@ -77,6 +77,22 @@ export function listJsonKeepingUnreadable(rows: readonly unknown[], raw: string 
   return `[${[...rows.map(row => { const json = JSON.stringify(row); return known.get(json) ?? json; }), ...unreadable].join(',')}]`;
 }
 
+/**
+ * `next` with the rows another window stored since this one last read or wrote the list (`seen`, by id). Each keeps its
+ * place behind the row it is stored after, so it stays put however often this window saves.
+ */
+export function withRowsOfOtherWindows<Row>(next: readonly Row[], stored: readonly Row[], seen: readonly string[], idOf: (row: Row) => string): Row[] {
+  const merged = [...next];
+  let at = 0;
+  for (const row of stored) {
+    const id = idOf(row);
+    const place = merged.findIndex((entry) => idOf(entry) === id);
+    if (place >= 0) at = place + 1;
+    else if (!seen.includes(id)) merged.splice(at++, 0, row);
+  }
+  return merged;
+}
+
 /** Rows with an id, kept as one JSON array under `key`. Every open window reads and writes the same list. */
 export interface StoredList<Row extends { readonly id: string }> {
   readonly key: string;

@@ -1,3 +1,5 @@
+import { listJsonKeepingUnreadable, withRowsOfOtherWindows } from '@/lib/platform/storedList';
+
 /** The fonts used last and the ones kept, as CSS font lists. They stay on this device. */
 export interface FontShelf {
   readonly favorites: readonly string[];
@@ -22,9 +24,13 @@ function stored(name: keyof FontShelf): string[] {
 }
 
 function keep(name: keyof FontShelf, values: readonly string[]): void {
-  shelf = { ...getFontShelf(), [name]: values.slice(0, LIMITS[name]) };
+  const seen = getFontShelf();
+  shelf = { ...seen, [name]: values.slice(0, LIMITS[name]) };
   try {
-    window.localStorage.setItem(KEYS[name], JSON.stringify(shelf[name]));
+    const raw = window.localStorage.getItem(KEYS[name]);
+    const merged = withRowsOfOtherWindows(shelf[name], stored(name), seen[name], String).slice(0, LIMITS[name]);
+    window.localStorage.setItem(KEYS[name], listJsonKeepingUnreadable(merged, raw, entry => typeof entry === 'string' ? entry : null));
+    shelf = { ...shelf, [name]: merged };
   } catch {
     // Kept until the tab closes.
   }

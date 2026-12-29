@@ -50,6 +50,7 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-safety-copies', holds: 'the folder for safety copies and what was copied there; the folder itself stays', label: 'the link to the safety copies folder' },
   { kind: 'indexeddb', name: 'gimpshop-export-receipts', holds: 'names and checksums of exported files and access to their folders; the files themselves stay', label: 'the list of exported files' },
   { kind: 'indexeddb', name: 'gimpshop-project-deliveries', holds: 'export destinations, folder access and what each was sent', label: 'export destinations' },
+  { kind: 'indexeddb', name: 'gimpshop-local-storage-copy', holds: 'a second copy of the preferences, presets and talks below, put back after a crash', label: 'preferences and Ask conversations' },
 
   // Rows inside `gimpshop-library` that are not part of a saved project.
   { kind: 'library-table', name: 'recentAssets', holds: 'recent photos: small previews and file access', label: 'recents' },

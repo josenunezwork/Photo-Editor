@@ -1942,6 +1942,12 @@ function ServiceWorkerUpdateBanner() {
   useEffect(() => registerServiceWorkerUpdateReload(requestReload), [requestReload]);
 
   useEffect(() => {
+    const tell = (event: Event) => actionsRef.current?.showToast((event as CustomEvent<string>).detail, 'error', undefined, undefined, { subject: { kind: 'application', key: 'storage-full' }, ending: { kind: 'dismissed' }, replaceKey: 'storage-full' });
+    window.addEventListener('gimpshop:settings-not-stored', tell);
+    return () => window.removeEventListener('gimpshop:settings-not-stored', tell);
+  }, []);
+
+  useEffect(() => {
     if (!updateReady || noticeDismissed || raised.current || !actions) return;
     raised.current = true;
     // A toast's own dismissal must not bring it back when a second worker waits.

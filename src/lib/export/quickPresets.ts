@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { isRecord } from '@/lib/guards';
+import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
 import { normalizeExportMetadata, type ExportMetadata } from './metadata';
 import type { ExportFormat } from './exportFormats';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
@@ -239,7 +240,8 @@ export function loadQuickExportPresets(): QuickExportPreset[] {
 export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
   const parsed = parseQuickPreset(preset);
   if (!parsed || !QUICK_EXPORT_PRESETS.some(value => value.id === parsed.id)) return false;
-  return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === parsed.id ? parsed : value));
+  const presets = loadQuickExportPresets().map(value => value.id === parsed.id ? parsed : value);
+  try { localStorage.setItem(PRESETS_KEY, listJsonKeepingUnreadable(presets, localStorage.getItem(PRESETS_KEY), parseQuickPreset)); return true; } catch { return false; }
 }
 
 let requestedPreset: { documentId: string; preset: string | QuickExportPreset } | null = null;

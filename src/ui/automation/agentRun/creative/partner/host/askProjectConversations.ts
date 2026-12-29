@@ -3,8 +3,7 @@ import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automati
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { isRecord } from '@/lib/guards';
-import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
-import { withRowsOfOtherWindows } from '@/lib/shell/savedColors';
+import { listJsonKeepingUnreadable, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
 
 const PREFIX = 'gimpshop:ask-project-conversation:v1:';

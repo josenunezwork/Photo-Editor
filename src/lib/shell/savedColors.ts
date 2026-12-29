@@ -1,6 +1,6 @@
 import { APP_SLUG } from '@/lib/brand';
 import { hexToRgba, normalizeHexColor, rgbToHsv } from '@/lib/color/color';
-import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
+import { listJsonKeepingUnreadable, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 import { countNoun } from './copyFormat';
 
 export const MAX_SAVED_COLORS = 24;
@@ -139,22 +139,6 @@ function savedColorSortKey(color: string): { neutral: number; primary: number; s
   }
 
   return { neutral, primary: hsv.h, secondary: 1 - hsv.s };
-}
-
-/**
- * `next` with the rows another window stored since this one last read or wrote the list (`seen`, by id). Each keeps its
- * place behind the row it is stored after, so it stays put however often this window saves.
- */
-export function withRowsOfOtherWindows<Row>(next: readonly Row[], stored: readonly Row[], seen: readonly string[], idOf: (row: Row) => string): Row[] {
-  const merged = [...next];
-  let at = 0;
-  for (const row of stored) {
-    const id = idOf(row);
-    const place = merged.findIndex((entry) => idOf(entry) === id);
-    if (place >= 0) at = place + 1;
-    else if (!seen.includes(id)) merged.splice(at++, 0, row);
-  }
-  return merged;
 }
 
 const readableColor = (entry: unknown): string | null => typeof entry === 'string' ? normalizeHexColor(entry) : null;

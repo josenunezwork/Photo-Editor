@@ -22,6 +22,7 @@ const nodes = [{ type: 'vignette' as const, params: { amount: -0.3, feather: 0.5
 export const colorOf = (mark: string): string => `#${[...mark].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 0xffffff, 7).toString(16).padStart(6, '0')}`;
 const png = 'data:image/png;base64,iVBORw0KGgo=';
 const raw = (key: string) => localStorage.getItem(key) ?? '';
+const keysOf = (start: string) => Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at)!).filter(key => key.startsWith(start));
 
 /** Rows that go through the shared list: looks, layer styles and text styles, as `presetSlices.ts` saves them. */
 function sharedList(key: string, file: string, load: () => Promise<import('./storedList').StoredList<{ id: string }>>, row: (id: string) => object): StoreRow {
@@ -158,12 +159,12 @@ export const STORE_ROWS: readonly StoreRow[] = [
   {
     key: 'gimpshop.projectContextNotes.v1:', files: ['src/lib/automation/project/context/contextNotesStore.ts'], single: true,
     open: async () => { const m = await import('@/lib/automation/project/context/contextNotesStore'); return { save: mark => m.recordContextNote(project.id, { jobId: 'job', ordinal: ordinalOf(mark), holdReason: 'edge-disagreement', wouldApply: 'none', why: { sentence: mark, evidence: { outcome: 'kept', reason: 'edge-disagreement', photos: 1, runs: 1 } } }, 1) }; },
-    has: async mark => Object.keys(localStorage).some(key => key.startsWith('gimpshop.projectContextNotes.v1:') && raw(key).includes(`"${mark}"`)),
+    has: async mark => keysOf('gimpshop.projectContextNotes.v1:').some(key => raw(key).includes(`"${mark}"`)),
   },
   {
     key: 'gimpshop.projectMethodReview.holds.v1:', files: ['src/ui/projects/projectMethodReviewHolds.ts'], single: true,
     open: async () => { const m = await import('@/ui/projects/projectMethodReviewHolds'); return { save: mark => m.setHold(project, 'job', ordinalOf(mark), mark, true) }; },
-    has: async mark => Object.keys(localStorage).some(key => key.startsWith('gimpshop.projectMethodReview.holds.v1:') && raw(key).includes(`"${mark}"`)),
+    has: async mark => keysOf('gimpshop.projectMethodReview.holds.v1:').some(key => raw(key).includes(`"${mark}"`)),
   },
 ];
 
