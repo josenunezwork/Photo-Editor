@@ -8,6 +8,8 @@
  * stored, which reads as empty here and is never overwritten.
  */
 
+import { storeText } from '@/lib/platform/storedList';
+
 const ENVELOPE_VERSION = 1;
 const WRITE_SHRINK_RETRIES = 3;
 
@@ -125,13 +127,10 @@ export function createLocalRecordList<T extends { readonly at: number }>(options
         if (!rest) return false;
       }
       for (let attempt = 0; ; attempt += 1) {
-        try {
-          target.setItem(key, JSON.stringify({ ...rest.envelope, version: ENVELOPE_VERSION, [field]: [...kept, ...rest.rows] }));
-          break;
-        } catch {
-          if (keepAll || attempt >= WRITE_SHRINK_RETRIES || kept.length <= 1) return false;
-          kept = kept.slice(0, Math.max(1, Math.floor(kept.length / 2)));
-        }
+        // A list the person made: the caller tells a refusal.
+        if (storeText(key, JSON.stringify({ ...rest.envelope, version: ENVELOPE_VERSION, [field]: [...kept, ...rest.rows] }), keepAll, target)) break;
+        if (keepAll || attempt >= WRITE_SHRINK_RETRIES || kept.length <= 1) return false;
+        kept = kept.slice(0, Math.max(1, Math.floor(kept.length / 2)));
       }
       for (const listener of [...listeners]) listener();
       return true;

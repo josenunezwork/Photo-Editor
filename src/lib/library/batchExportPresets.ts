@@ -1,5 +1,5 @@
 import { localStorageOrNull } from './localRecordList';
-import { listJsonKeepingUnreadable, unreadableRowTexts } from '@/lib/platform/storedList';
+import { listJsonKeepingUnreadable, storeText, unreadableRowTexts } from '@/lib/platform/storedList';
 import { normalizeBatchExportSettings, type BatchExportSettings } from './batchExportSettings';
 
 /** Additive key: the remembered-settings key and its format are untouched. */
@@ -104,9 +104,8 @@ export function writeBatchExportPresets(
   if (!storage) return false;
   try {
     const clean = parsePresets(presets.map(preset => ({ ...preset, settings: presetSettings(preset.settings) })));
-    storage.setItem(BATCH_EXPORT_PRESETS_STORAGE_KEY,
-      listJsonKeepingUnreadable(clean, storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY), row => parsePresets([row])[0] ?? null));
-    return true;
+    return storeText(BATCH_EXPORT_PRESETS_STORAGE_KEY,
+      listJsonKeepingUnreadable(clean, storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY), row => parsePresets([row])[0] ?? null), true, storage);
   } catch {
     return false;
   }
@@ -127,11 +126,7 @@ export const BATCH_EXPORT_PRESETS_PROBE_KEY = 'gimpshop.storageProbe.batchExport
 export function batchExportPresetsCanSave(): boolean {
   const storage = localStorageOrNull();
   if (!storage) return false;
-  try {
-    storage.setItem(BATCH_EXPORT_PRESETS_PROBE_KEY, '1');
-  } catch {
-    return false;
-  }
+  if (!storeText(BATCH_EXPORT_PRESETS_PROBE_KEY, '1', true, storage)) return false;
   try {
     storage.removeItem(BATCH_EXPORT_PRESETS_PROBE_KEY);
   } catch {
@@ -227,8 +222,7 @@ export function writeRememberedSeveralPresetIds(
     entries = entries.filter(([id]) => id !== projectId);
     const kept = parseSeveralPresetIds(ids);
     if (kept.length > 0) entries.push([projectId, kept]);
-    storage.setItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY, JSON.stringify(entries.slice(-MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS)));
-    return true;
+    return storeText(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY, JSON.stringify(entries.slice(-MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS)), true, storage);
   } catch {
     return false;
   }

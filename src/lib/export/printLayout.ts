@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { CM, defaultExportPaper, EXPORT_PAPERS, PRINT_PPI, type ExportPaper } from './quickPresets';
 
 export type PrintPaperId = ExportPaper;
@@ -79,13 +80,7 @@ export function loadLastPrintChoice(language?: string): PrintLastUsed {
 /** Saves the person's print choice on this device. Returns false without throwing if storage is blocked. */
 export function saveLastPrintChoice(choice: PrintLastUsed): boolean {
   const parsed = parsePrintLastUsed(choice);
-  if (!parsed) return false;
-  try {
-    localStorage.setItem(PRINT_LAST_USED_STORAGE_KEY, JSON.stringify(parsed));
-    return true;
-  } catch {
-    return false;
-  }
+  return parsed !== null && storeText(PRINT_LAST_USED_STORAGE_KEY, JSON.stringify(parsed));
 }
 
 /** At fewer pixels to the inch a size is one for screens, whatever inches it comes to. */

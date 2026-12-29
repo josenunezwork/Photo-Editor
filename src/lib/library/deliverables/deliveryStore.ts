@@ -5,6 +5,7 @@
  * Every row is keyed under its project, and read and checked on its own: a row this build cannot read is skipped and
  * left where it is. Nothing here is synced, archived or sent.
  */
+import { storeText } from '@/lib/platform/storedList';
 import { createIndexedDbEnvelope, idbRequestResult, type IndexedDbEnvelope } from '@/lib/platform/indexedDb';
 import { MAX_PROJECT_DESTINATIONS, isStoredId, isStoredTimestamp, parseDestination, type DestinationProjectKey, type ProjectDestination } from './destination';
 import { parseDeliveryChoiceRow, parseDeliveryRow, type DeliveryChoiceRow, type DeliveryRow } from './deliveryState';
@@ -218,10 +219,8 @@ function pendingRemovals(): DestinationProjectKey[] {
 }
 
 function writePendingRemovals(list: readonly DestinationProjectKey[]): void {
-  try {
-    if (list.length === 0) globalThis.localStorage.removeItem(PENDING_DELIVERY_REMOVALS_KEY);
-    else globalThis.localStorage.setItem(PENDING_DELIVERY_REMOVALS_KEY, JSON.stringify(list.slice(-MAX_PENDING_REMOVALS)));
-  } catch { /* Storage refused too: the rows hold no pictures or names of files, and stay until the workspace is erased. */ }
+  // Refused too: the rows hold no pictures or names of files, and stay until the workspace is erased.
+  storeText(PENDING_DELIVERY_REMOVALS_KEY, list.length ? JSON.stringify(list.slice(-MAX_PENDING_REMOVALS)) : null);
 }
 
 export async function drainPendingDeliveryRemovals(store: DeliveryStore): Promise<void> {
