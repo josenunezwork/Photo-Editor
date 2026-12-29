@@ -23,7 +23,7 @@
 // A refusal never carries a path or an error text: an unreadable, oversized, special or unsupported file
 // is skipped, and the queue and the reply stay within the contract's counts and byte cap.
 
-import { constants as fsConstants, mkdtempSync, rmSync, writeFileSync, readdirSync, statSync, realpathSync } from 'node:fs';
+import { constants as fsConstants, mkdtempSync, rmSync, writeFileSync, statSync, realpathSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -37,6 +37,7 @@ import {
   type DesktopNamedFile,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
+import { sweepStaleTempFolders } from '../staleTempFolders';
 import { hasOpenableExtension } from '../openableFiles';
 import { createOpenedPaths } from '../openedPaths';
 import { APP_SHORT_NAME } from '../brand';
@@ -51,7 +52,6 @@ export const MAX_OPENED_FILE_BYTES = DESKTOP_MAX_TRANSFER_BYTES;
 
 /** The prefix of every drag-out folder (the stale-folder sweep touches only this prefix). */
 export const DRAG_OUT_PREFIX = 'gimpshop-dragout-';
-const STALE_DRAG_OUT_MS = 60 * 60_000;
 
 export interface FilesDeps {
   /** Subscribes to the paths main hands over; returns an unsubscribe. */
@@ -311,17 +311,6 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
     return realpathSync(file);
   };
 
-  const sweepStale = (): void => {
-    try {
-      const root = deps.tempRoot();
-      for (const name of readdirSync(root)) {
-        if (!name.startsWith(DRAG_OUT_PREFIX)) continue;
-        const path = nodePath.join(root, name);
-        if (Date.now() - statSync(path).mtimeMs > STALE_DRAG_OUT_MS) rmSync(path, { recursive: true, force: true });
-      }
-    } catch { /* A sweep that fails leaves a few files in the temp folder. */ }
-  };
-
   return {
     handlers: {
       'files.takeOpened': () => {
@@ -375,7 +364,7 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
       },
     },
     start: () => {
-      sweepStale();
+      sweepStaleTempFolders(deps.tempRoot(), DRAG_OUT_PREFIX);
       try { stopDownloads = deps.onDownload(item => { savedDownloads.track(item); }); } catch { stopDownloads = null; }
       const stopPaths = deps.onOpenPaths((paths) => { chain = chain.then(() => accept(paths)).catch(() => undefined); });
       const stopPictures = deps.onOpenPicture((picture) => {
