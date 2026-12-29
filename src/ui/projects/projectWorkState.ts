@@ -10,6 +10,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { projectStepRunning } from '@/state/projectLongStep';
 import { newestTakenBackChange, projectChangesNewestFirst } from '@/state/projectUndoStack';
+import { hasOwnEdit } from './overview/projectOverview';
 import { projectUnsavedPhotoIds } from './projectEditorSession';
 import { loadHoldsWithAsides } from './projectMethodReviewHolds';
 import { resolveProjectWaitingReview } from './projectWaitingModel';
@@ -85,7 +86,7 @@ export async function readProjectWorkState(projectId: string): Promise<ProjectWo
   const taken = newestTakenBackChange(id, createdAt), here = new Set(documents.map(ref => ref.id));
   return {
     projectId: id, name: project.name,
-    photos: documents.map(ref => ({ id: ref.id, title: ref.title, hasSavedEdit: (ref.versions?.length ?? 0) > 0 || (ref.revisionAtAdd ?? 0) > 0 })),
+    photos: documents.map(ref => ({ id: ref.id, title: ref.title, hasSavedEdit: hasOwnEdit(ref) })),
     selectedIds: projectPhotoSelection(id).filter(photo => here.has(photo)),
     steps: await Promise.all(projectChangesNewestFirst(id, createdAt).map(workStep)),
     redo: taken ? projectChangeName(taken) : null,
