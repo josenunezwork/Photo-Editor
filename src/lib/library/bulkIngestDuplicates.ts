@@ -503,7 +503,7 @@ async function reconcileSidewaysHandle(
         ? { ...doc, width: fix.meta.width, height: fix.meta.height, thumbnail }
         : doc)),
     };
-  }));
+  }, 'not-the-person'));
   if (typeof gated !== 'string' && gated.status === 'changed') notifyPhotoRecordReconciled(projectId, fix.docId);
 }
 
@@ -704,7 +704,7 @@ export async function reconcileHandleLayerCount(projectId: string, fix: HandleLa
       updatedAt: Math.max(now, project.updatedAt + 1),
       documents: project.documents.map((doc) => (doc.id === fix.docId ? { ...doc, layerCount } : doc)),
     };
-  }));
+  }, 'not-the-person'));
   if (typeof gated !== 'string' && gated.status === 'changed') notifyPhotoRecordReconciled(projectId, fix.docId);
 }
 

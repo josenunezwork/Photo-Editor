@@ -1018,14 +1018,14 @@ describe('projectImportUpgradeActions', () => {
     });
 
     // Clear Product Details on ex-clear, Match to a Product List on ex-match, and update productFamily on both.
-    const cleared = await clearProjectProductDetails('proj-product-compose', ['ex-clear']);
+    const cleared = await clearProjectProductDetails('proj-product-compose', ['ex-clear'], 'not-the-person');
     expect(cleared.result.status).toBe('changed');
     const matched = await saveProjectProductListMatches('proj-product-compose', 40, [
       {
         photoId: 'ex-match',
         product: { sku: '3706D-TN', title: '4C Horizontal Mailbox - Tan', imagePosition: 2 },
       },
-    ]);
+    ], 'not-the-person');
     expect(matched.result.status).toBe('changed');
     const familyUpdated = await useLibraryStore.getState().setDocumentsProductFamily('proj-product-compose', [
       { refId: 'ex-clear', productFamily: { kind: 'loose' } },

@@ -17,7 +17,7 @@ const keysOf = (id: string, createdAt: number) => [
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
   localStorage.clear();
-  useLibraryStore.setState({ projects: [], lastDeletedProjectId: null, lastArchivedProjectId: null, hubProjectId: null });
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
 });
 
 it('removes the project\'s own Holds, set-asides and watched-folder keys at the permanent delete, and nothing else', async () => {

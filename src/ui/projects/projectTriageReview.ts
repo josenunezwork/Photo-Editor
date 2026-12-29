@@ -1,5 +1,6 @@
 import { photoMeasurementSourceKey, photoMeasurementFileKey } from '@/lib/library/photoMeasurementCache';
 import { loadProjectStrict, mutateProject } from '@/lib/library/libraryDb';
+import type { ProjectWriteStep } from '@/lib/library/projectChangeUndo';
 import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { readProjectPhotoEvidence } from './projectPhotoSubjectEvidence';
 import { PHOTO_TRIAGE_COPY, triageProjectPhotos, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
@@ -113,8 +114,8 @@ async function compareReviewedPhotos(view: ProjectTriageView, stop: AbortControl
 }
 
 /** Null when the review was closed or replaced before the write. */
-export async function writeTriageFlags(view: ProjectTriageView) {
+export async function writeTriageFlags(view: ProjectTriageView, step: ProjectWriteStep) {
   const { offer } = view;
   if (!offer || useProjectTriageStore.getState().view?.token !== view.token) return null;
-  return mutateProject(view.projectId, current => applyTriageFlagChange(current, offer));
+  return mutateProject(view.projectId, current => applyTriageFlagChange(current, offer), step);
 }

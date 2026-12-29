@@ -79,6 +79,7 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from './types';
+import type { ProjectWriteStep } from './projectChangeUndo';
 import {
   TILE_DELETE_LEASE_MS,
   TILE_EXPLICIT_DELETE_GRACE_MS,
@@ -1137,10 +1138,13 @@ export async function saveProject(project: LibraryProject, nameReservation?: Pro
  * transactions for the `projects` store across every connection/tab, so the
  * read and write intentionally live in one transaction and intentionally do
  * not rely on this module's process-local Promise queue.
+ *
+ * `_step` is for the compiler alone: no write goes in without saying how Undo learns of it.
  */
 export async function mutateProject(
   id: string,
   transform: (project: LibraryProject) => LibraryProject | null,
+  _step: ProjectWriteStep,
   expectedIncarnation?: string,
   notifyPeers = true,
 ): Promise<ProjectMutationResult> {
@@ -1265,10 +1269,9 @@ export async function appendProjectDocument(
   projectId: string,
   ref: LibraryDocumentRef,
   updatedAt: number,
-  // Kept for signature stability; the tile bookkeeping below no longer reads a clock.
-  _now = Date.now(),
+  step: ProjectWriteStep,
 ): Promise<ProjectMutationResult> {
-  return appendProjectDocuments(projectId, [ref], updatedAt);
+  return appendProjectDocuments(projectId, [ref], updatedAt, step);
 }
 
 /**
@@ -1281,6 +1284,7 @@ export async function appendProjectDocuments(
   projectId: string,
   refs: readonly LibraryDocumentRef[],
   updatedAt: number,
+  _step: ProjectWriteStep,
 ): Promise<ProjectMutationResult> {
   requireIdb('add documents to the Library project');
   return withTileIntegrityLock(() => libraryDb.transact(PROJECT_ROW_STORES, 'readwrite', async (tx) => {
@@ -2448,8 +2452,9 @@ export async function removeProjectDocumentsWithTileIntegrity(
   updatedAt: number,
   now = Date.now(),
   guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+  pixelsStay?: boolean,
 ): Promise<ProjectBatchRemovalResult> {
-  return (await loadLibraryMaintenance()).removeProjectDocumentsWithTileIntegrity(projectId, documentIds, updatedAt, now, guards);
+  return (await loadLibraryMaintenance()).removeProjectDocumentsWithTileIntegrity(projectId, documentIds, updatedAt, now, guards, pixelsStay);
 }
 
 /**

@@ -11,12 +11,17 @@ import { Trash2 } from '@/ui/icons/startupIcons';
 import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import type { NotificationPolicy } from '@/lib/platform/notifications';
+import { inProjectTurn, newestLibraryChange, projectChangeUndone, useNewestLibraryChange } from '@/state/projectUndoStack';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { Spot } from '@/ui/primitives/Spot';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { formatBytes } from '@/lib/document/documentStats';
 import { PROJECT_PERMANENT_DELETE_FACTS } from './projectDeleteCopy';
 import { projectSizeText } from './projectDetailCopy';
+import { UNDO_CARD, undoCard, undoProjectGridChange } from './projectGridUndo';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
 import { DANGER_GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
@@ -25,17 +30,59 @@ import { PROJECT_COLOR_HEX } from './projectColor';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
 /**
- * The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. On the
- * Hub it floats over the foot of the list, so archiving one project never moves the next one under the pointer.
+ * ⌘Z of the project list: the newest change to a project itself, whichever project. While that is an Archive or a move
+ * to Recently deleted, a bar names it, with Undo. On the Hub it floats over the foot of the list, so archiving one
+ * project never moves the next one under the pointer.
  */
 export function ProjectLifecycleNotice({ floating = false }: { floating?: boolean }) {
-  const deletedId = useLibraryStore(state => state.lastDeletedProjectId);
-  const archivedId = useLibraryStore(state => state.lastArchivedProjectId);
-  const deleted = useLibraryStore(state => state.projects.find(item => item.id === deletedId && item.deletedAt !== undefined));
-  const archived = useLibraryStore(state => state.projects.find(item => item.id === archivedId && item.archivedAt !== undefined && item.deletedAt === undefined));
-  const notice = deleted ? { kind: 'deleted' as const, project: deleted } : archived ? { kind: 'archived' as const, project: archived } : null;
-  if (!notice) return null;
-  return <LifecycleUndoBar key={`${notice.kind}:${notice.project.id}`} floating={floating} kind={notice.kind} project={notice.project} />;
+  const actions = useCanvasActions();
+  const newest = useNewestLibraryChange();
+  const kind = newest?.field === 'deletedAt' ? 'deleted' : newest?.field === 'archivedAt' ? 'archived' : null;
+  const project = useLibraryStore(state => state.projects.find(item => item.id === newest?.projectId));
+  // A set archived together has a notice of its own. Nothing to say once the project came back or moved on some other way, or when the step was bringing it back.
+  const shown = kind !== null && !newest!.kept && project?.[newest!.field as 'archivedAt' | 'deletedAt'] !== undefined && (kind === 'deleted' || project.deletedAt === undefined);
+  const undo = useLibraryUndo((message, policy = UNDO_CARD, failed = false) => actions?.showToast(message, failed ? 'error' : 'info', undefined, undefined, policy));
+  if (!shown || !newest) return null;
+  return <LifecycleUndoBar key={`${kind}:${project!.id}`} floating={floating} kind={kind!} project={project!} undo={() => undo(newest)} />;
+}
+
+/** Listens for ⌘Z on the list and returns the bar's own Undo, which takes back the change it was shown for and throws when it fails. */
+function useLibraryUndo(say: (message: string, policy?: NotificationPolicy, failed?: boolean) => void): (asked: ProjectChange) => Promise<void> {
+  const tell = useRef(say);
+  tell.current = say;
+  // Leaving the Hub (or opening it from the editor) withdraws the offer, like opening a project.
+  useEffect(() => useEditorStore.subscribe((state, before) => {
+    if (state.hubOpen !== before.hubOpen && useLibraryStore.getState().hubProjectId === null) useLibraryStore.getState().clearLifecycleUndo();
+  }), []);
+  useEffect(() => {
+    // Bubble phase, after every surface's own handler: one that handled Cmd+Z marks it
+    // defaultPrevented. Acts only on the hub's project list, never on a surface that owns Undo.
+    const keydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey)
+        || event.key.toLowerCase() !== 'z' || !useEditorStore.getState().hubOpen || useLibraryStore.getState().hubProjectId !== null
+        || ownsUndo(event.target) || document.querySelector(OPEN_MODAL)) return;
+      event.preventDefault();
+      const newest = newestLibraryChange();
+      if (!newest) { tell.current(COPY.nothingToUndo); return; }
+      void takeBackInLibrary(newest).then(message => { if (message) tell.current(message, undoCard(newest)); }, () => tell.current(COPY.failure, UNDO_CARD, true));
+    };
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, []);
+  return async asked => {
+    const message = await takeBackInLibrary(asked);
+    if (message) tell.current(message, undoCard(asked));
+  };
+}
+
+/** Null when another press took it back first. The name tells which project it was: the list shows many. */
+export function takeBackInLibrary(change: ProjectChange): Promise<string | null> {
+  return inProjectTurn(change.projectId, async () => {
+    if (projectChangeUndone(change)) return null;
+    const message = await undoProjectGridChange(change, true);
+    const name = useLibraryStore.getState().projects.find(project => project.id === change.projectId)?.name;
+    return name === undefined || change.kept ? message : COPY.undoneIn(name, message);
+  });
 }
 
 /** Kept for existing importers: the delete bar is now the lifecycle bar. */
@@ -54,18 +101,14 @@ function refocusIfLost(control: HTMLElement | null | undefined) {
   if (document.activeElement === null || document.activeElement === document.body) control?.focus();
 }
 
-function LifecycleUndoBar({ floating, kind, project }: { floating: boolean; kind: 'archived' | 'deleted'; project: LibraryProject }) {
+function LifecycleUndoBar({ floating, kind, project, undo: takeBack }: { floating: boolean; kind: 'archived' | 'deleted'; project: LibraryProject; undo: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const undoButton = useRef<HTMLButtonElement>(null);
   const undo = async () => {
     if (busy) return;
     setBusy(true); setError(false);
-    try {
-      const library = useLibraryStore.getState();
-      if (kind === 'deleted') await library.restoreDeletedProject(project.id);
-      else await library.archiveProject(project.id, false);
-    }
+    try { await takeBack(); }
     catch { setError(true); refocusIfLost(undoButton.current); }
     finally { setBusy(false); }
   };
@@ -80,22 +123,6 @@ function LifecycleUndoBar({ floating, kind, project }: { floating: boolean; kind
       ownerDocument.querySelector<HTMLElement>('button[data-project-card][tabindex="0"], [data-project-scope] button[aria-current="page"], [data-project-create]')?.focus();
     });
   };
-  // Leaving the hub (or opening it from the editor) withdraws the offer, like opening a project.
-  useEffect(() => useEditorStore.subscribe((state, before) => {
-    if (state.hubOpen !== before.hubOpen) useLibraryStore.getState().clearLifecycleUndo();
-  }), []);
-  useEffect(() => {
-    // Bubble phase, after every surface's own handler: one that handled Cmd+Z marks it
-    // defaultPrevented. Acts only on the hub's project list, never on a surface that owns Undo.
-    const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey)
-        || event.key.toLowerCase() !== 'z' || !useEditorStore.getState().hubOpen || useLibraryStore.getState().hubProjectId !== null
-        || ownsUndo(event.target) || document.querySelector(OPEN_MODAL)) return;
-      event.preventDefault(); void undo();
-    };
-    window.addEventListener('keydown', keydown);
-    return () => window.removeEventListener('keydown', keydown);
-  });
   const bar = <div className={`flex flex-wrap items-center gap-2 ${floating
     ? 'floating-material pointer-events-auto min-w-0 max-w-full rounded-floating py-1.5 pl-4 pr-1.5 shadow-floating animate-fade-in' : 'border-b border-border bg-panel-raised px-4 py-2'}`}
     data-project-deleted-notice={kind === 'deleted' ? true : undefined} data-project-lifecycle-notice={kind}>
