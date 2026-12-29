@@ -898,6 +898,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
 }
 
 async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
+  if (await lstat(join(resolve(options.out), 'release-run.json')).catch(() => null)) console.error('Going on with this release: what is finished is checked first, which can take a minute.');
   const { input, out, sources, skipped, invocation, spec, listings, lastNumber, binding, existed, frame: size, limit, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
   const frame: ReleaseFrame = { ...size, fill: 1 - 2 * spec.framing.margin, limit };
   const smaller = options.noSmaller ? {} : { allowSmaller: true };
