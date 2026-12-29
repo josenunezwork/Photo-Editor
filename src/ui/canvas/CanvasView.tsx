@@ -7799,7 +7799,7 @@ export function CanvasView() {
     foregroundColor,
     inlineTextEdit,
     moveGuide,
-    openImageInDocumentTab: openPastedImageInDocumentTab,
+    openImageInDocumentTab: openPastedImageInDocumentTab, handleCanvasDrop,
     presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,

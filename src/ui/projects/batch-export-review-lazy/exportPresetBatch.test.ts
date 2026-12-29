@@ -1,6 +1,7 @@
 import { unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { sha256Text } from '@/lib/automation/core/digest';
 import * as encoding from '@/lib/export/exportFormats';
 import { runControlledProjectExport } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
@@ -18,6 +19,8 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import * as conversion from './convertBatchExportFile';
 import { mergePresetOutcomes, presetFolderNames, runPresetSequence, type PresetExportRun } from './exportPresetBatch';
 import { resumedSecondEdge, twoSizePresets } from './twoSizeExport';
+
+vi.mock('@/lib/library/knownOriginals', () => ({ loadKnownOriginals: async () => ({ has: async () => false }) }));
 
 /** Three synthetic photos; no photo data is read. */
 const photos: LibraryDocumentRef[] = Array.from({ length: 3 }, (_, index) => ({
@@ -67,7 +70,7 @@ function memoryDirectory(): MemoryDirectory {
         files.set(name, new Blob([]));
       }
       return {
-        getFile: async () => new File([files.get(name) ?? ''], name),
+        getFile: async () => new File([files.get(name) ?? ''], name, { lastModified: 1 }),
         createWritable: async () => {
           let pending = new Blob([]);
           return {
@@ -185,14 +188,17 @@ describe('several presets into a folder', () => {
 
   it('applies replace and skip conflict policies inside every preset subfolder', async () => {
     mockConversion();
-    // Replace overwrites existing files in both preset subfolders while leaving unrelated files alone.
+    // Replace writes over what the person agreed to in one preset's subfolder; the file in the other's stays, by name.
     const replaceRoot = memoryDirectory();
     await replaceRoot.handle.getDirectoryHandle('Site', { create: true });
     await replaceRoot.handle.getDirectoryHandle('Marketplace', { create: true });
     replaceRoot.dirs.get('Site')!.files.set('SKU-0.jpg', new Blob(['old-site']));
     replaceRoot.dirs.get('Site')!.files.set('notes.txt', new Blob(['keep-me']));
     replaceRoot.dirs.get('Marketplace')!.files.set('Photo 0.png', new Blob(['old-market']));
-    const replaceInput = exportInput({ kind: 'folder', directory: replaceRoot.handle }, {
+    const agreed = new Map([['Site/SKU-0.jpg', await sha256Text('old-site')]]);
+    const onFilesStayed = vi.fn();
+    const replaceInput = exportInput({ kind: 'folder', directory: replaceRoot.handle, agreed }, {
+      onFilesStayed,
       presetRuns: [
         presetRun('Site', { ...site, conflictPolicy: 'replace' }, 'Site'),
         presetRun('Marketplace', { ...marketplace, conflictPolicy: 'replace' }, 'Marketplace'),
@@ -204,7 +210,9 @@ describe('several presets into a folder', () => {
     expect(replacedSite['SKU-0.jpg']).toBe('photo-0|jpeg|2048|2048|');
     expect(replacedSite['notes.txt']).toBe('keep-me');
     expect(Object.keys(replacedSite)).not.toContain('SKU-0 (2).jpg');
-    expect((await bytesOf(replaceRoot.dirs.get('Marketplace')!.files))['Photo 0.png']).toBe('photo-0|png|square|1600|white');
+    const market = await bytesOf(replaceRoot.dirs.get('Marketplace')!.files);
+    expect([market['Photo 0.png'], market['Photo 0 (2).png']]).toEqual(['old-market', 'photo-0|png|square|1600|white']);
+    expect(onFilesStayed.mock.calls).toEqual([[COPY.filesStayed(['Marketplace/Photo 0.png'])]]);
 
     // Skip leaves existing photos and an existing export-list.csv untouched, reports the skipped photo as failed, and writes the rest.
     const skipRoot = memoryDirectory();

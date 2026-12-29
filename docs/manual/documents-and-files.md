@@ -15,7 +15,7 @@ out again, see [Save and export](saving-and-export.md).
 Your original file is never changed. You work on a copy in the app until you save or export.
 
 **While a photo is open,** a picture you drop or paste becomes a new layer in it. Hold ⌥ while you drop it, and it opens in
-a tab of its own. Project files and several pictures at once always open as tabs. You can open or drop another photo while
+a tab of its own. Project files and several pictures at once, dropped or pasted, always open as tabs. You can open or drop another photo while
 one is still loading; each one opens in order.
 
 ## Which files open
