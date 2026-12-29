@@ -383,16 +383,20 @@ export async function runProjectsDestinationsExport(input: RunProjectsDestinatio
     });
     if (!run) continue;
 
-    await input.runExport({
-      project: entry.project,
-      scope: run.review.scope,
-      refs: run.review.documents,
-      names: run.review.names,
-      settings: run.review.settings,
-      destination: run.review.destination,
-      ...(run.review.presetRuns ? { presetRuns: run.review.presetRuns } : {}),
-      ...run.review.parts,
-    });
+    // One project's failure is its own line in the report; the projects after it still go out.
+    let failed = false;
+    try {
+      await input.runExport({
+        project: entry.project,
+        scope: run.review.scope,
+        refs: run.review.documents,
+        names: run.review.names,
+        settings: run.review.settings,
+        destination: run.review.destination,
+        ...(run.review.presetRuns ? { presetRuns: run.review.presetRuns } : {}),
+        ...run.review.parts,
+      });
+    } catch { failed = true; }
 
     const settled = captured ?? unreachedReport(
       entry, to.kind, to.kind === 'folder' ? entry.folderName : undefined,
@@ -409,7 +413,7 @@ export async function runProjectsDestinationsExport(input: RunProjectsDestinatio
       stopped = true;
       input.onProjectSettled?.(entry.project.id, exported, 'stopped');
     } else {
-      input.onProjectSettled?.(entry.project.id, exported, 'done');
+      input.onProjectSettled?.(entry.project.id, exported, failed ? 'failed' : 'done');
     }
   }
 

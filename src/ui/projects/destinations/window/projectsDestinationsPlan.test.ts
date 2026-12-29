@@ -182,4 +182,35 @@ describe('multi-project Export to Destinations', () => {
     expect(report.stopped).toBe(true);
     expect(report.projectReports[1]!.report.sections[0]!.rows[0]).toMatchObject({ outcome: 'not-reached' });
   });
+
+  it('names a project whose export breaks and still exports the next one', async () => {
+    const alder = makeProject('p-alder', 'Alder', [photo('a1', 'IMG_0001')]);
+    const birch = makeProject('p-birch', 'Birch', [photo('b1', 'IMG_0001')]);
+    const plan = await planProjectDeliveries([alder, birch], {
+      readDeliveries: async project => deliveriesOf(destination(project.id, `${project.id}-email`, 'Email')),
+      readDecisions: async () => NO_PHOTO_DECISIONS,
+      readAccess: async () => new Map(),
+      readFileTimes: async () => new Map(),
+      unsavedIdsOf: () => new Set(),
+      signal: new AbortController().signal,
+    });
+    const settled: string[] = [];
+    const report = await runProjectsDestinationsExport({
+      plan,
+      to: { kind: 'folder', directory: fakeDirectory('Handover').handle },
+      conflictPolicy: 'keep-both',
+      store: { record: async () => undefined },
+      isStopped: () => false,
+      onProjectSettled: (id, _exported, status) => { settled.push(`${id} ${status}`); },
+      runExport: async exportInput => {
+        if (exportInput.project.id === 'p-alder') throw new Error('The drive went away.');
+        exportInput.onPartsSettled?.([{
+          index: 0, delivered: ['b1'], names: new Map([['b1', 'IMG_0001.jpg']]), problems: new Map(), overCap: new Set(),
+        }]);
+      },
+    });
+    expect(settled).toEqual(['p-alder failed', 'p-birch done']);
+    expect(report.projectReports[0]!.report.sections[0]!.rows[0]).toMatchObject({ outcome: 'problem' });
+    expect(combinedExportedCount(report)).toBe(1);
+  });
 });
