@@ -389,7 +389,7 @@ describe('ephemeral engine follow-up chain', () => {
     const calls = vi.mocked(worker.propose).mock.calls.length;
     await session.send('smaller');
     expect(worker.propose).toHaveBeenCalledTimes(calls);
-    expect(session.snapshot().notice).toBe(FOLLOWUP_LIMIT_COPY.passes);
+    expect(session.snapshot()).toMatchObject({ notice: FOLLOWUP_LIMIT_COPY.passes, failureCause: 'limit' });
     await controller.keep('human');
     await controller.start(input);
     await session.send('smaller');
