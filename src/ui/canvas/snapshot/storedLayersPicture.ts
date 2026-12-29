@@ -1,5 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
+import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { remapImportedDocumentIds, type Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from './snapshotEncode';
@@ -43,4 +44,25 @@ export async function drawStoredLayers(compositor: Compositor, document: Documen
     for (const id of ids) compositor.disposeLayerResource(id);
     compositor.invalidate();
   }
+}
+
+/**
+ * The open photo as a save would store its picture now; with `tileDocumentId`, that stored version as its own layers
+ * show it. Null when the version is one flat picture or keeps 16 bits.
+ */
+export async function readStoredPicture(compositor: Compositor, document: Document, tileDocumentId?: string): Promise<PixelBuffer | null> {
+  if (tileDocumentId === undefined) {
+    return drawStoredLayers(compositor, document, {
+      layer: async (layer) => await compositor.readLayerPixelsSrgbAsync(layer) ?? compositor.readLayerPixelsSrgb(layer),
+      mask: async (layer) => await compositor.readMaskPixelsSrgbAsync(layer) ?? compositor.readMaskPixelsSrgb(layer),
+    });
+  }
+  const { loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotResource } = await loadProjectDocuments();
+  const header = await loadProjectDocumentSnapshotHeader(tileDocumentId);
+  if (!header || header.fidelity !== 'editable' || header.layerDeepResourceIds?.size) return null;
+  const read = (ids: ReadonlyMap<string, string>) => async (layer: Layer) => {
+    const id = ids.get(layer.id);
+    return id === undefined ? null : loadProjectDocumentSnapshotResource(tileDocumentId, id);
+  };
+  return drawStoredLayers(compositor, header.document, { layer: read(header.layerSourceResourceIds), mask: read(header.layerMaskResourceIds) });
 }
