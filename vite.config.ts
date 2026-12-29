@@ -1156,6 +1156,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAiMark.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopRoom.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },

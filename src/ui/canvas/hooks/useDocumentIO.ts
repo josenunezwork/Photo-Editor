@@ -119,7 +119,7 @@ import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredE
 import { LayeredExportPreflightRefusal } from './layeredExportRefusal';
 import { hasPendingOpeningTurn, inOpeningTurn, showOpenFailure, startScreenShows, tabsAreBusy, untilTabsAreIdle } from './openingTurn';
 import { readDroppedFiles } from './readDroppedFiles';
-import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
+import { reviewedLayeredExportLimitBytes, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recentFiles';
@@ -1158,7 +1158,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const photoshop = await loadPhotoshop();
 
       if (file.size > photoshop.MAX_PHOTOSHOP_FILE_BYTES) {
-        throw new FileOpenRefusal(IO_COPY.largePhotoshop);
+        throw new FileOpenRefusal(IO_COPY.largePhotoshop(photoshop.MAX_PHOTOSHOP_FILE_BYTES));
       }
 
       const content = await file.arrayBuffer();
@@ -3812,7 +3812,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         encoded = { data: result.archive, fileName, mimeType: OPEN_RASTER_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: openRaster.openRasterWarningSummary(result.warnings) };
       }
       assertSource();
-      if (reviewed && (encoded.data instanceof Blob ? encoded.data.size : encoded.data.byteLength) > MAX_REVIEWED_LAYERED_EXPORT_BYTES) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.tooLarge, 'error');
+      if (reviewed && (encoded.data instanceof Blob ? encoded.data.size : encoded.data.byteLength) > reviewedLayeredExportLimitBytes()) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.tooLarge(reviewedLayeredExportLimitBytes()), 'error');
       const blob = encoded.data instanceof Blob ? encoded.data : new Blob([uint8ArrayToArrayBuffer(encoded.data)], { type: encoded.mimeType });
       const details: LayeredExportDetails = Object.freeze({
         documentId: sourceDocument.id, documentName: sourceDocument.name, documentRevision: sourceDocument.revision,
