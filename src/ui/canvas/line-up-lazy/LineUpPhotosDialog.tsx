@@ -340,8 +340,8 @@ function LineUpPhotosSheet() {
                       <Checkbox checked={showCompare} data-line-up-toggle="compare" label="Show sliding compare line" onChange={(e) => setShowCompare(e.target.checked)} />
                       <Checkbox checked={cropToShared && canCrop} data-line-up-toggle="crop"
                         description={canCrop && plan.sharedCrop ? `${plan.sharedCrop.width} × ${plan.sharedCrop.height} px` : undefined}
-                        disabled={!canCrop} disabledReason="Already shares the full frame" label="Crop to what both share" onChange={(e) => setCropToShared(e.target.checked)} />
-                      <Checkbox checked={matchColor} data-line-up-toggle="match-color" description="Matches light and color to the still photo"
+                        disabled={!canCrop} disabledReason="Already shares the full frame" label={session && session.layers.length > 2 ? 'Crop to what all share' : 'Crop to what both share'} onChange={(e) => setCropToShared(e.target.checked)} />
+                      <Checkbox checked={matchColor} data-line-up-toggle="match-color" description="Matches the still photo. A thing in another color keeps its own."
                         label="Match light and color" onChange={(e) => setMatchColor(e.target.checked)} />
                     </div>
                   ) : null}

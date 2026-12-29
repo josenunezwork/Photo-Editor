@@ -169,7 +169,8 @@ mask and styles, use **File ▸ Replace Contents…**.
 
 **Layer ▸ Groups & Merge ▸ Line Up Photos…** turns, moves, scales and tilts two or more chosen photos of the same place so what did not
 change sits together, with a sliding line to compare them, an optional crop to what they share, optional light and color
-matching, and manual point pairs when too little matches on its own.
+matching, and manual point pairs when too little matches on its own. One product in up to eight colors lines up too, and each keeps its
+own color when you match the light.
 
 **Photographic Merge…**, under **Layer tools** (or the individual commands under **Layer ▸ Groups & Merge**), lines up photos of the
 same view automatically—from a tripod or by hand—and joins them into one layer: **Exposure Fusion** (two to eight shots)
