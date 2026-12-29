@@ -143,7 +143,7 @@ async function openGrantedInTabs(grantId: string, paths: readonly string[], deps
     const path = paths[next];
     next += 1;
     try {
-      const read = await readLinkedFile({ kind: 'folder', grantId, path }, { prompt: false });
+      const read = await readLinkedFile({ kind: 'folder', grantId, path }, { mustBe: 'whatever-is-there', prompt: false });
       if (read.ok) files.push(read.file);
       else unreadable += 1;
     } catch {

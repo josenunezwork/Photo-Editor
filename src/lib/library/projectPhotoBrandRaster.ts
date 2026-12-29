@@ -65,7 +65,7 @@ export async function decodeProjectPhotoForBrandMarks(ref: Pick<LibraryDocumentR
   if (ref.source.kind === 'handle') {
     try {
       // A file the caller already verified skips the check, as it always has.
-      const read = await readLinkedFile(ref.source, { prompt: false, permission: verifiedFile ? null : queryGranted, opened: verifiedFile });
+      const read = await readLinkedFile(ref.source, { mustBe: 'whatever-is-there', prompt: false, permission: verifiedFile ? null : queryGranted, opened: verifiedFile });
       if (!read.ok) return null;
       const { file } = read;
       const probed = await probeImageMetadataDimensionsFast(file).catch(() => null);

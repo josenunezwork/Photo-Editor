@@ -103,7 +103,7 @@ async function compareReviewedPhotos(view: ProjectTriageView, stop: AbortControl
     for (const { source, fileKey } of files) {
       if (stop.signal.aborted) return;
       // No read check here: the photo's file is compared, never shown, and a failed read refuses the change.
-      const read = await readLinkedFile(source, { prompt: false, permission: null }).catch(() => null);
+      const read = await readLinkedFile(source, { mustBe: 'whatever-is-there', prompt: false, permission: null }).catch(() => null);
       answered();
       if (read?.ok && photoMeasurementFileKey(read.file) === fileKey) continue;
       refused ??= read?.ok ? 'changed' : 'unread';

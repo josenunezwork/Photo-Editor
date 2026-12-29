@@ -12,8 +12,8 @@ export type ProjectHealthIssue =
   | { readonly kind: 'not-here'; readonly count: number }
   /** The linked file was moved, renamed or deleted. */
   | { readonly kind: 'unreadable'; readonly count: number; readonly firstTitle: string }
-  /** Another app wrote the linked file after it was added: the tile is the old picture, an export takes the new one. */
-  | { readonly kind: 'changed-outside'; readonly count: number; readonly firstTitle: string }
+  /** Another file lies under the photo's name than the one it was added from. */
+  | { readonly kind: 'replaced'; readonly count: number; readonly firstTitle: string }
   | { readonly kind: 'export-short'; readonly missed: number; readonly total: number }
   | { readonly kind: 'run-failed'; readonly jobId: string }
   /** A look run paused because its results have no room left. */
@@ -27,17 +27,19 @@ export interface ProjectHealthInput {
   /** This project's look runs, in any order. */
   readonly jobs: readonly AutomationJobRecord[];
   readonly storage: BrowserStorageEstimate | null;
-  readonly linked: LinkedPhotosCheck;
+  readonly unreadable: readonly Pick<LibraryDocumentRef, 'id' | 'title'>[];
+  /** Photos whose file was replaced; see `findReplacedPhotos`. */
+  readonly replaced: readonly Pick<LibraryDocumentRef, 'id' | 'title'>[];
   readonly unsaved: ReadonlySet<string>;
 }
 
-export function projectHealth({ overview, receipt, jobs, storage, linked, unsaved }: ProjectHealthInput): readonly ProjectHealthIssue[] {
+export function projectHealth({ overview, receipt, jobs, storage, unreadable, replaced, unsaved }: ProjectHealthInput): readonly ProjectHealthIssue[] {
   const issues: ProjectHealthIssue[] = [];
   const { ids, lastExport } = overview;
-  const missing = linked.missing.filter(ref => ids.chosen.has(ref.id));
+  const missing = unreadable.filter(ref => ids.chosen.has(ref.id));
   if (missing.length > 0) issues.push({ kind: 'unreadable', count: missing.length, firstTitle: missing[0]!.title });
-  const changed = linked.changed.filter(ref => ids.chosen.has(ref.id));
-  if (changed.length > 0) issues.push({ kind: 'changed-outside', count: changed.length, firstTitle: changed[0]!.title });
+  // Also a photo that is left out: its next edit would go onto the other file.
+  if (replaced.length > 0) issues.push({ kind: 'replaced', count: replaced.length, firstTitle: replaced[0]!.title });
   if (ids.blocked.size > 0) issues.push({ kind: 'not-here', count: ids.blocked.size });
   // Only while something is still undelivered: a later export of those photos settles it.
   if (receipt && pendingToDeliver(overview) > 0 && (lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped')) {
@@ -54,33 +56,24 @@ export function projectHealth({ overview, receipt, jobs, storage, linked, unsave
   return issues;
 }
 
-export interface LinkedPhotosCheck {
-  readonly missing: readonly Pick<LibraryDocumentRef, 'id' | 'title'>[];
-  readonly changed: readonly Pick<LibraryDocumentRef, 'id' | 'title'>[];
-}
-
-export const NO_LINKED_TROUBLE: LinkedPhotosCheck = { missing: [], changed: [] };
-
-/** Linked files opened at once while looking for missing or changed ones. */
+/** Linked files opened at once while looking for missing ones. */
 const PARALLEL = 4;
 
 /**
- * Linked photos whose file is gone, or was written after it was added. Never asks for permission, and a file it may not look at is not called missing.
+ * Linked photos whose file is gone. Never asks for permission, and a file it may not look at is not called missing.
  * Files in a desktop folder grant are left out: reading one there loads all its bytes.
  */
-export async function checkLinkedPhotos(documents: readonly LibraryDocumentRef[], signal: AbortSignal,
-  read: typeof readLinkedFile = readLinkedFile): Promise<LinkedPhotosCheck> {
+export async function missingLinkedPhotos(documents: readonly LibraryDocumentRef[], signal: AbortSignal,
+  read: typeof readLinkedFile = readLinkedFile): Promise<readonly LibraryDocumentRef[]> {
   const linked = documents.filter(ref => isLinkedSource(ref.source));
-  const missing = new Set<string>(), changed = new Set<string>();
+  const missing = new Set<string>();
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(PARALLEL, linked.length) }, async () => {
     while (next < linked.length && !signal.aborted) {
       const ref = linked[next++]!;
-      const result = await read(ref.source, { prompt: false }).catch(() => null);
+      const result = await read(ref.source, { mustBe: 'whatever-is-there', prompt: false }).catch(() => null);
       if (result && !result.ok && result.reason === 'missing') missing.add(ref.id);
-      if (result?.ok && result.file.lastModified > ref.addedAt) changed.add(ref.id);
     }
   }));
-  return signal.aborted ? NO_LINKED_TROUBLE
-    : { missing: linked.filter(ref => missing.has(ref.id)), changed: linked.filter(ref => changed.has(ref.id)) };
+  return signal.aborted ? [] : linked.filter(ref => missing.has(ref.id));
 }

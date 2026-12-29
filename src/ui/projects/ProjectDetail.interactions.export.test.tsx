@@ -516,7 +516,9 @@ describe('Project Detail reviewed selection export', () => {
       ...versionedDocument(), id, title: id + '.png',
       revisionAtAdd: id === 'kept' ? 2 : 1,
       source: { kind: 'snapshot', tileDocumentId: id === 'kept' ? 'kept-output' : `input-${id}` },
-      ...(id === 'original' ? { originalHandle: { kind: 'file', name: 'old-original.png', getFile: readOldOriginal } as unknown as FileSystemFileHandle } : {}),
+      ...(id === 'original' ? { originalHandle: { kind: 'file', name: 'old-original.png',
+        // The project page looks at its size and date; nobody may read it.
+        getFile: async () => ({ name: 'old-original.png', size: 1, lastModified: Date.now(), arrayBuffer: readOldOriginal, slice: readOldOriginal, stream: readOldOriginal }) } as unknown as FileSystemFileHandle } : {}),
       versions: id === 'kept' ? [{ id: 'prior', tileDocumentId: 'input-kept', savedAt: 1, estimatedBytes: 64, revisionAtSave: 1 }] : [],
     }));
     const shown = project('reviewed-catalogue', docs);

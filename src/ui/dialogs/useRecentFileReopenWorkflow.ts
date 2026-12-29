@@ -127,7 +127,7 @@ export function useRecentFileReopenWorkflow({
           opening.end();
         }
       } else {
-        const read = await readLinkedFile(link, { prompt: false });
+        const read = await readLinkedFile(link, { mustBe: 'whatever-is-there', prompt: false });
         if (!isCurrent()) return;
         if (!read.ok) {
           setAttempt({ entry: target.entry, phase: read.reason === 'missing' ? 'not-found' : 'read-failed' });

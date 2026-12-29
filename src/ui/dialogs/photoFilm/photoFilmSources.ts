@@ -67,7 +67,7 @@ async function resolvePhotoBlob(
     if (photo.projectRef) {
       const { source, title } = photo.projectRef;
       if (source.kind === 'handle' || source.kind === 'folder') {
-        const read = await readLinkedFile(source, { prompt: true, stillWanted: () => !signal.aborted });
+        const read = await readLinkedFile(source, { mustBe: photo.projectRef, prompt: true, stillWanted: () => !signal.aborted });
         if (!read.ok || signal.aborted) return null;
         try {
           return (await preparePhotoFile(read.file, signal)).file;

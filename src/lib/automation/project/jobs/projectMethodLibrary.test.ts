@@ -2174,7 +2174,7 @@ describe('projectMethodLibrary.undoLinkedOriginal', () => {
   });
 });
 
-it('undoes a kept Look after the photo was opened (lastOpenedAt and openCount are not edits)', async () => {
+it('undoes a kept Look after the photo was opened and its file noted (lastOpenedAt, openCount and linkedFile are not edits)', async () => {
   const s = await setup();
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
   const openedAt = Date.now() + 5_000;
@@ -2183,7 +2183,7 @@ it('undoes a kept Look after the photo was opened (lastOpenedAt and openCount ar
     lastOpenedAt: openedAt,
     openCount: (project.openCount ?? 0) + 1,
     documents: project.documents.map((ref, i) => i === 0
-      ? { ...ref, lastOpenedAt: openedAt, openCount: (ref.openCount ?? 0) + 1 }
+      ? { ...ref, lastOpenedAt: openedAt, openCount: (ref.openCount ?? 0) + 1, linkedFile: { size: 1, modified: 1 } }
       : ref),
   }), 'not-the-person');
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');

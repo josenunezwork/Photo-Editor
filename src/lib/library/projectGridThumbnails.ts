@@ -17,7 +17,7 @@ async function grantedOnly(handle: FileSystemFileHandle): Promise<boolean> {
 /** Reads an already-granted linked original without prompting or decoding on the UI thread. */
 async function readGrantedLinkedFile(ref: LibraryDocumentRef): Promise<File | null> {
   if (!isAnyLinkedSource(ref.source)) return null;
-  const read = await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly });
+  const read = await readLinkedFile(ref.source, { mustBe: 'whatever-is-there', prompt: false, permission: grantedOnly });
   if (!read.ok) {
     if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
     return null;

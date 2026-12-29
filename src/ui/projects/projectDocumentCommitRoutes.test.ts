@@ -80,6 +80,11 @@ it('classifies each direct project head writer reachable from the editor', () =>
     // Back to Original puts a stored version, or the linked file, in front. It writes nothing from an open document, so
     // there is no receipt to publish: an open tab keeps its own, and says that the photo changed.
     'ui/projects/photosBackToOriginal.ts',
+    // Writes only what tells a linked file from another one (size, date, SHA-256), never a head or a picture.
+    'ui/projects/replaced-files-lazy/keepLinkedFileFacts.ts',
+    // Answers about a replaced file: under the photo's write lock and only while the head is the one shown. A stored version
+    // is put in front as in Back to Original, and an open tab keeps its own receipt and says that the photo changed.
+    'ui/projects/replaced-files-lazy/settleReplacedFiles.ts',
     'ui/projects/saveProjectEdit.ts',
     // Saves documents made off screen and refuses a photo open in any tab, so no editor document has a receipt to publish.
     'ui/projects/shop-ready-lazy/projectShopReadyRun.ts',

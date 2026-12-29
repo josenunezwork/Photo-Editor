@@ -113,6 +113,8 @@ export interface IngestSource {
    * shell when this photo's turn comes and released after it, so a large folder never sits in memory.
    */
   folder?: { readonly grantId: string; readonly path: string; readonly size?: number };
+  /** The file's own date, where `file` does not carry it. */
+  modified?: number;
   /** The id for the new photo, when the caller already named it (a project backup's groups name their photos). */
   refId?: string;
   /** Fields of the photo's record no other option names; every named one wins over it. */
@@ -594,13 +596,14 @@ async function ingestAsFolder(
   if (folder.size !== undefined && folder.size > FOLDER_IMPORT_MAX_TRANSFER_BYTES) {
     return INGEST_SKIP_REASONS.exceedsImportLimit;
   }
-  const read = await readLinkedFile(link, { prompt: false });
+  const read = await readLinkedFile(link, { mustBe: 'whatever-is-there', prompt: false });
   if (!read.ok) {
     if (read.reason === 'missing') return 'no longer in the folder';
     if (read.reason === 'denied' || read.reason === 'no-access') return INGEST_SKIP_REASONS.permissionDenied;
     return INGEST_SKIP_REASONS.damagedOrUnreadable;
   }
-  return ingestOne({ ...source, file: read.file }, existingIndex, readCurrentDocuments, decodeWorker, hashScope, setUpright, setLayerCount, isEdited, link);
+  // The listing carries the file's own date; the file just read is dated now.
+  return ingestOne({ ...source, file: read.file, modified: source.file.lastModified }, existingIndex, readCurrentDocuments, decodeWorker, hashScope, setUpright, setLayerCount, isEdited, link);
 }
 
 /**
@@ -662,7 +665,7 @@ async function ingestAsLink(
     ...(source.product !== undefined ? { product: source.product } : {}),
     ...(source.productFamily !== undefined ? { productFamily: source.productFamily } : {}),
     ...(capture ? { capture } : {}),
-    ...(sourceByteHash !== undefined ? { sourceByteHash } : {}),
+    ...(sourceByteHash !== undefined ? { sourceByteHash, linkedFile: { hash: sourceByteHash, size: file.size, modified: source.modified ?? file.lastModified } } : {}),
   };
 
   return { ref };
