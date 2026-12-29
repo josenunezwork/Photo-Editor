@@ -69,8 +69,8 @@ describe('catalogueExportLeftOut', () => {
 describe('two customers on one device', () => {
   it('exports a project again with its own names and copyright, never with those of the project exported last', () => {
     const elm: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'prefix-seq', customPrefix: 'ELM', fileCopyright: 'Elm' };
-    const again = (projectId: string) => catalogueQuickExport({
-      projectId, documents: photos, namingUniverse: photos, projectName: 'P', scope: 'All photos', lookStates: new Map(),
+    const again = (projectId: string, first = false) => catalogueQuickExport({
+      projectId, first, documents: photos, namingUniverse: photos, projectName: 'P', scope: 'All photos', lookStates: new Map(),
     });
     writeProjectExportSettings('elm', elm);
     writeProjectExportSettings('birch', { ...elm, customPrefix: 'BIRCH', fileCopyright: 'Birch' });
@@ -78,6 +78,7 @@ describe('two customers on one device', () => {
     expect(again('elm')?.settings.fileCopyright).toBe('Elm');
     // A project that only went to its destinations has no settings of its own: the window opens instead.
     expect(again('cedar')).toBeNull();
+    expect(again('cedar', true)?.settings).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
     localStorage.clear();
   });
 });

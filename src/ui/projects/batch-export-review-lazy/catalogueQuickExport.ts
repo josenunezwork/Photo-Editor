@@ -17,6 +17,7 @@ import {
 } from '@/lib/library/batchExportPresets';
 import {
   altTextTemplateNeedsLook,
+  DEFAULT_BATCH_EXPORT_SETTINGS,
   INDIVIDUAL_BATCH_EXPORT_LIMIT,
   parseAltTextTemplate,
   readRememberedBatchExportSettings,
@@ -50,9 +51,12 @@ export function catalogueExportSettings(remembered: BatchExportSettings = readRe
   return { ...rest, sourceChoice: 'edited' };
 }
 
-/** The band's settings for this project, or null when it has none of its own: then one press opens the window. */
-export function catalogueOwnExportSettings(projectId: string): BatchExportSettings | null {
-  const own = readProjectExportSettings(projectId);
+/**
+ * The band's settings for this project. A `first` export without any of its own goes with the app's plain ones, which the
+ * band names. One that went out before, nobody knows how, gets null: then the press opens the window.
+ */
+export function catalogueOwnExportSettings(projectId: string, first = false): BatchExportSettings | null {
+  const own = readProjectExportSettings(projectId) ?? (first ? DEFAULT_BATCH_EXPORT_SETTINGS : null);
   return own && catalogueExportSettings(own);
 }
 
@@ -120,14 +124,16 @@ export function catalogueExportLeftOut({ documents, project, decisions: { lookSt
     ? notInExport.filter(photo => photo.why === 'need-you' || photo.why === 'ready-not-kept') : notInExport);
 }
 
-/** The band's words for this project's own last export, or null when it has none. */
-export function catalogueProjectExportSummary(projectId: string, count: number): string | null {
+/** The band's words for what one press would send, or null when it opens the window. */
+export function catalogueProjectExportSummary(projectId: string, count: number, first = false): string | null {
   const presets = catalogueExportPresets(projectId);
-  const settings = catalogueOwnExportSettings(projectId) ?? presets[0]?.settings;
+  const settings = catalogueOwnExportSettings(projectId, first) ?? presets[0]?.settings;
   return settings ? catalogueExportSummary(settings, count, presets) : null;
 }
 
 export interface CatalogueQuickExportRequest {
+  /** The project never went out before. */
+  readonly first?: boolean;
   readonly documents: readonly LibraryDocumentRef[];
   /** Every exportable photo of the project, in page order, so names match what the dialog would plan. */
   readonly namingUniverse: readonly LibraryDocumentRef[];
@@ -253,7 +259,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
       ...(auditContext ? { auditContext } : {}),
     };
   }
-  const settings = request.settings ?? (request.projectId ? catalogueOwnExportSettings(request.projectId) : catalogueExportSettings());
+  const settings = request.settings ?? (request.projectId ? catalogueOwnExportSettings(request.projectId, request.first) : catalogueExportSettings());
   if (!settings) return null;
   const names = planSingleQuickExportNames(
     exportable, namingUniverse, projectName, settings, preserveCatalogueSequence, request.lastExportedNames,

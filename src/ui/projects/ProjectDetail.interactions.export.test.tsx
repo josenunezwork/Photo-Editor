@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import * as batchExportSettings from '@/lib/library/batchExportSettings';
 import * as batchExportNamePlanner from '@/lib/library/batchExportNamePlanner';
+import { writeProjectExportSettings } from '@/lib/library/projectExportSettings';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -142,7 +143,7 @@ describe('Project Detail export naming snapshot', () => {
     };
     const shown = project('export-catalogue', [placeholder, ...universe].reverse());
     writeProjectGridView(shown.id, { sort: 'title' });
-    batchExportSettings.writeRememberedBatchExportSettings({
+    writeProjectExportSettings(shown.id, {
       ...batchExportSettings.DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku',
     });
     useLibraryStore.setState({ projects: [shown], hubProjectId: shown.id });
@@ -161,7 +162,7 @@ describe('Project Detail export naming snapshot', () => {
     async route => {
       const { shown, catalogueOrder } = catalogue();
       const user = userEvent.setup();
-      batchExportSettings.writeRememberedBatchExportSettings({
+      writeProjectExportSettings(shown.id, {
         ...batchExportSettings.DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku', includeExportListCsv: true,
       });
       const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);

@@ -3355,7 +3355,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       documents: quickExportDocuments, project: project.documents, decisions: photoDecisions, changedOnly: quickExportKind === 'export-changed',
     }) : null, [photoDecisions, photoLookSnapshot.status, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
-  const quickExportSummary = quickExportCode && quickExportKind ? quickExportCode.catalogueProjectExportSummary(project.id, quickExportDocuments.length) : null;
+  const quickExportFirst = quickExportKind === 'export' && stageModel.stage !== 'delivered';
+  const quickExportSummary = quickExportCode && quickExportKind ? quickExportCode.catalogueProjectExportSummary(project.id, quickExportDocuments.length, quickExportFirst) : null;
   const quickExport = quickExportSummary !== null && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
     summary: [quickExportLeftOut, quickExportSummary].filter(Boolean).join(' · '),
@@ -3382,6 +3383,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (photoLookSnapshot.status !== 'ready' || project.documents.some(ref => unsaved.has(ref.id) && (ref.flag !== 'reject' || quickExportDocuments.includes(ref)))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
       projectId: project.id,
+      first: quickExportFirst,
       documents: quickExportDocuments,
       namingUniverse: exportableProjectDocuments,
       projectName: project.name,
