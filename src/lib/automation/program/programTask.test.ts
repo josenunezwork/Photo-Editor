@@ -26,7 +26,7 @@ it('tells a wish only of the commands its files call for, and of all when a prog
   // Each line the table names is there once: a page that changed must not quietly tell every wish all of it.
   for (const [begins] of LINES) expect(page.split('\n').filter((line) => line.startsWith(begins)), begins).toHaveLength(1);
   const photos = told('mug.jpg: photo, 1600 × 1200'), photoshop = told('shop.psd:\nLogo, picture'), everything = told('“mug.jpg” is open, 1600 × 1200: `await openFile()`');
-  expect(photos).toContain('`things(photo)`'); expect(photos).not.toMatch(/\*\*A (?:doc|layer)\*\*|saveCopy\('/u);
+  expect(photos).toContain('`things(photo)`'); expect(photos).toContain('`doc.add(picture'); expect(photos).not.toMatch(/\*\*A layer\*\*|doc\.find|saveCopy\('/u);
   expect(photoshop).toContain('**A layer**'); expect(photoshop).not.toMatch(/`things\(photo\)`|all\.jpg/u);
   for (const both of [everything, told('mug.jpg: photo', 'Give me a Photoshop file with two layers'), told('a.csv:\n1;2'), told('mug.jpg: photo', 'Blue', [{ program: 'x', happened: 'It stopped: TypeError', pictures: [] }])]) expect(both).toContain(page.trim());
 });

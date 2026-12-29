@@ -12,9 +12,14 @@ import type { ProgramTask } from './programTask';
 
 type Need = 'photoshop' | 'photos';
 /** By the headings of the page. */
-const SECTIONS: readonly (readonly [heading: string, need: Need])[] = [['**A doc**', 'photoshop'], ['**A layer**', 'photoshop']];
-/** By the command a line begins with. None of these was used in 245 programs for Photoshop files (29 December 2026). */
+const SECTIONS: readonly (readonly [heading: string, need: Need])[] = [['**A layer**', 'photoshop']];
+/**
+ * By the command a line begins with. None of those for photos was used in 245 programs for Photoshop files (29 December 2026).
+ * `doc.add` and `doc.draw` stay for photos, too: there is no other way to lay one picture on another, and without them Haiku
+ * wrote a new price over the old one pixel by pixel, and wrong.
+ */
 export const LINES: readonly (readonly [begins: string, need: Need])[] = [
+  ['`doc.width`', 'photoshop'], ['`doc.find(', 'photoshop'], ['`doc.list(', 'photoshop'],
   ['`widen(', 'photos'], ['`areas(', 'photos'], ['`things(', 'photos'], ['`inset(', 'photos'], ['`arrange(', 'photos'], ['`await doubles(', 'photos'],
 ];
 const EXAMPLES: Readonly<Record<Need, RegExp>> = { photoshop: /^const doc = await openFile\([\s\S]*?(?=^\/\/ or$)/mu, photos: /^const small = \[\];[\s\S]*?(?=^```$)/mu };
