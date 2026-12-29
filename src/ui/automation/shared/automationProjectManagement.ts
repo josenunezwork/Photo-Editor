@@ -13,7 +13,8 @@ import { parseProjectManagementRequest, projectPhotoSourceKind, type ProjectPhot
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { inProjectTurn, recordedWrite, retireProjectChange } from '@/state/projectUndoStack';
-import { releasedStrokeFinished, useEditorStore } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
+import { releasedStrokeFinished } from '@/state/releasedStroke';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoDateError } from '@/ui/projects/projectPhotoQueryModel';

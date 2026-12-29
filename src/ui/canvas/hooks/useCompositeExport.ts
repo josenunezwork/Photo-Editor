@@ -5,7 +5,8 @@ import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopy
 import { EXPORT_FAILED_COPY } from '@/lib/export/exportFailedCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import type { NotificationPolicy } from '@/lib/platform/notifications';
-import { hasPendingRasterCommit, releasedStrokeFinished, useEditorStore } from '@/state/editorStore';
+import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { releasedStrokeFinished } from '@/state/releasedStroke';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';

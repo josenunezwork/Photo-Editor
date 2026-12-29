@@ -1562,21 +1562,6 @@ export function hasPendingRasterCommit(): boolean {
   return pendingRasterCommitFlush !== null;
 }
 
-const RELEASED_STROKE_WAIT_MS = 20_000;
-
-/**
- * Resolves once a stroke that was let go is finished. Until then its layer may hold half of it and the document none. A
- * heal goes on for seconds on a large photo, and its last pass is the one that makes it good: `flushPendingRasterCommit`
- * skips that pass for good. So whoever is asked to keep, send or leave the photo waits here first and reads the document after.
- */
-export async function releasedStrokeFinished(): Promise<void> {
-  const deadline = Date.now() + RELEASED_STROKE_WAIT_MS;
-  while (hasPendingRasterCommit()) {
-    if (Date.now() >= deadline) { settleReleasedStroke(); return; }
-    await new Promise<void>((resolve) => { setTimeout(resolve, LIVE_RASTER_GESTURE_POLL_MS); });
-  }
-}
-
 /**
  * Why a stroke still in progress is ending early. `command`: the person's own command, run now
  * (Undo, Delete layer, Merge); the stroke goes silently, as with Escape. `arrival`: something that

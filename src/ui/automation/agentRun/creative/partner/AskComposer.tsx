@@ -10,7 +10,8 @@ import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacte
 import { AskTip } from './AskTip';
 import { AskSendButton, launchAskSendGlyph, type AskSendHeld } from './AskSendButton';
 import type { AskWordsSendKind } from './askSendKind';
-import { hasPendingRasterCommit, releasedStrokeFinished, useEditorStore } from '@/state/editorStore';
+import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { releasedStrokeFinished } from '@/state/releasedStroke';
 import { canvasDraftPresent, useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { EnergyEdge, useEnergyLive } from '@/ui/primitives/energyEdge';
 import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/energy';
