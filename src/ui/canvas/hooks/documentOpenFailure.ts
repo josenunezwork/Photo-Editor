@@ -1,5 +1,3 @@
-import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
-import { graphicsMemorySentence } from '@/state/graphicsMemoryNotice';
 import { PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { FileOpenRefusal } from './fileOpenRefusal';
@@ -88,7 +86,6 @@ export function fileOpenFailure(error: unknown, fallback: string, fileName?: str
   if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
   if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
-  if (error instanceof TextureRefusedError) return graphicsMemorySentence('other');
   const decodeReason = openDecodeReason(error, fileName);
   return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : graphicsMemoryNotice(error, 'other')?.message ?? fallback;
 }
