@@ -1,5 +1,6 @@
 import type { DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { textFontsAreThere } from '@/lib/text/fontPresence';
 import { measureTextPixelsV1, pointTextGrowthEligibleV1 } from '@/lib/text/pointTextSourcePlan';
 import { layerUnitMap, rebaseAdjustmentAreas } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
@@ -36,7 +37,8 @@ export function isSameUniformTextPlan(layer: Layer, plan: UniformTextScalePlan):
 /**
  * The text set again at the scaled type size, so enlarged words stay sharp instead of stretching the pixels they were
  * drawn at. `nextOffset` is where the layer's own top-left corner lands. Null when this text can only be stretched.
- * `rendered` says a canvas draws the text, so its ink must be measurable.
+ * `rendered` says a canvas draws the text, so its ink must be measurable and its fonts on this device: drawn in another
+ * font, the words would change their look, and Undo would draw them so too.
  */
 export function planUniformTextScale(
   layer: Layer,
@@ -49,6 +51,9 @@ export function planUniformTextScale(
     return null;
   }
   if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(nextOffset.x) || !Number.isFinite(nextOffset.y)) {
+    return null;
+  }
+  if (rendered && !textFontsAreThere(layer.text)) {
     return null;
   }
   const sourceSize = layerSourceSize(layer);

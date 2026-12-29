@@ -67,6 +67,13 @@ describe('transient document lifecycle contracts', () => {
     expect(sourceDocumentDraftBlocksTransientDocument({ move: false, transform: false, opacityDraft: false, effectDraft: true })).toBe(true);
   });
 
+  it('does not hold the recovery copy back while text is open, only what changes the photo', () => {
+    const none = { move: false, transform: false, opacityDraft: false, effectDraft: false };
+    expect(sourceDocumentDraftBlocksTransientDocument({ ...none, openText: true })).toBe(true);
+    expect(sourceDocumentDraftBlocksTransientDocument({ ...none, openText: true }, true)).toBe(false);
+    expect(sourceDocumentDraftBlocksTransientDocument({ ...none, openText: true, move: true }, true)).toBe(true);
+  });
+
   it('routes Creative Studio capture through the same complete source-edit fence', () => {
     const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
     const start = source.indexOf('const readCreativeStudioEnvironment');

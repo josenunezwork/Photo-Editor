@@ -1428,16 +1428,17 @@ export function CanvasView() {
     editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit,
     onStyleRefused: refuseInlineTextStyle, onUndoPlaced: () => undoPlacedWordsRef.current(), readUnder: readUnderNewText, words: wordsInShape,
   });
-  const sourceDocumentDraftIsActive = useCallback((): boolean => {
+  const sourceDocumentDraftIsActive = useCallback((forCopy = false): boolean => {
     const state = useEditorStore.getState();
-    return inlineTextEditRef.current !== null || sourceDocumentDraftBlocksTransientDocument({
+    return sourceDocumentDraftBlocksTransientDocument({
+      openText: inlineTextEditRef.current !== null,
       move: moveRef.current !== null,
       transform: interactionRef.current?.type === 'transform',
       opacityDraft: state.opacityDraft !== null,
       effectDraft: state.effectDraft !== null,
-    });
+    }, forCopy);
   }, [interactionRef, moveRef]);
-  const photoEditIsActive = useCallback((goingToAnotherPhoto: boolean): boolean => (
+  const photoEditIsActive = useCallback((goingToAnotherPhoto: boolean, forCopy = false): boolean => (
     sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
     || healStrokeRef.current !== null
     || convolveRef.current !== null
@@ -1451,7 +1452,7 @@ export function CanvasView() {
     || (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current)
       && !(goingToAnotherPhoto && draftWaitsForItsPhoto(interactionRef.current)))
     || moveRef.current !== null
-    || sourceDocumentDraftIsActive()
+    || sourceDocumentDraftIsActive(forCopy)
   ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
   const sourceDocumentEditIsActive = useCallback((): boolean => photoEditIsActive(false), [photoEditIsActive]);
 
@@ -4837,7 +4838,7 @@ export function CanvasView() {
     activeDocumentTabIdRef, compositorRef, documentTabsRef, tabTransitionRef, lastViewportActivityAtRef, syncLiveDocumentTab, refreshPagedTabBytes, showToast,
     rendererIsWhole: () => !!compositorRef.current && !compositorRef.current.isContextLost() && !renderHaltedRef.current && !contextRestorePendingRef.current,
     viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
-    editIsHeld: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
+    editIsHeld: () => photoEditIsActive(false, true) || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
     // A session resumed from an older checkpoint would overwrite the copy, or clear it. Without one a reload brings the copy back.
     beforeLanding: (document) => {
       const held = resourceCheckpointRef.current;
@@ -5066,13 +5067,13 @@ export function CanvasView() {
       lastViewportActivityAt: lastViewportActivityAtRef.current,
       gestureActive: canvasInteractionState.panRef.current !== null
         || pinchRef.current !== null
-        || sourceDocumentEditIsActive()
+        || photoEditIsActive(false, true)
         || hasPendingRasterCommit()
         || hasActiveMaskPropertiesDraft()
         || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
     });
     return deferMs;
-  }, [canvasInteractionState.panRef, pinchRef, sourceDocumentEditIsActive]);
+  }, [canvasInteractionState.panRef, pinchRef, photoEditIsActive]);
   const autosaveRetryPortRef = useRef({ deferMs: autosaveDeferMs, write: autosaveRecovery });
   autosaveRetryPortRef.current = { deferMs: autosaveDeferMs, write: autosaveRecovery };
   const [autosaveStorageRetry] = useState(() => createRecoveryStorageRetry({

@@ -7208,6 +7208,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (autoReadable) layer = layerWithReadableText(layer, autoReadable);
       if (get().document !== before || get().history !== beforeState.history
         || get().documentReplacementEpoch !== beforeState.documentReplacementEpoch || get().resourceBridge !== beforeState.resourceBridge) return;
+      if (Math.max(layer.sourceSize.w, layer.sourceSize.h) > (beforeState.resourceBridge?.maxTextureSize ?? Infinity)) { tellRefusedEdit(TEXT_SOURCE_GROWTH_REFUSAL); return; }
       const index = insertionIndexForWords(before, layer.parentId);
       if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return;
 
