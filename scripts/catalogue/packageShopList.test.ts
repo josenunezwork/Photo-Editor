@@ -48,7 +48,7 @@ it('writes byte for byte the list that the app saves for the same photos', async
   expect(code).toBe(2);
 
   render(createElement(ShopListDialog, { projectName: 'Set', onClose: () => undefined, documents: SOURCES.map(title => ({ id: title, title }) as LibraryDocumentRef),
-    section: { destinationId: 'shop', name: 'Shop', recipe: '', rows: SOURCES.map(source => ({ photo: source, photoId: source, outcome: 'exported', file: source.replace('.jpg', '.png') })) } }));
+    section: { destinationId: 'shop', name: 'Shop', recipe: '', rows: SOURCES.map(source => ({ photo: source, photoId: source, outcome: 'exported' as const, file: source.replace('.jpg', '.png') })) } }));
   const shop = new Uint8Array(await readFile(join(root, 'shop.csv'))).buffer;
   fireEvent.change(document.querySelector('[data-shop-list-file]')!, { target: { files: [{ name: 'shop.csv', size: shop.byteLength, arrayBuffer: () => Promise.resolve(shop) }] } });
   await waitFor(() => { expect(screen.getByText('shop.csv')).toBeTruthy(); });
