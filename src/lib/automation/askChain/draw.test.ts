@@ -126,3 +126,10 @@ it('gives a later drawing only its own words, so that the wish is not done twice
   const done = await run([DRAW, { do: 'draw', of: 'clear', words: 'Take the scratch away.', as: 'clean' }], [said(true, false), said(true, false)]);
   expect(done.sent.map(({ words }) => [words.includes('Take the spoon away'), words.includes('Do only this')])).toEqual([[true, false], [false, true]]);
 });
+
+it('gives nothing back as a box when the ground around it is another one than before', async () => {
+  const over = (color: readonly number[]) => ({ part }: PaintAsk): Promise<Painted> => { const patch = blank(part.width, part.height), by = part.width / W; for (let p = 0; p < part.width * part.height; p += 1) { const x = p % part.width / by, y = Math.floor(p / part.width) / by; if (x >= 50 && x < 250 && y >= 50 && y < 140) patch.data.set([...color, 255], p * 4); } return Promise.resolve({ ...answer({ part } as PaintAsk), patch }); };
+  // Nothing stands out for the cut-out model, so all there is of the mug is its box.
+  const go = async (color: readonly number[]): Promise<number> => { const { end } = await run([DRAW, FINISH], [{ places: [{ see: 'the wall is new', wanted: true, but: [{ what: 'the mug', box: [262, 100, 330, 185] }] }] }], { paint: over(color), cutout: (part) => Promise.resolve(new Uint8Array(part.width * part.height)) }); return flat(end.picture!).data[(105 * W + 215) * 4 + 1]!; };
+  expect([await go([10, 200, 10]), await go([205, 185, 150])]).toEqual([200, 90]);
+});

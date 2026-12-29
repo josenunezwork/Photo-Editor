@@ -44,7 +44,7 @@ const FOR_STEPS = 0.95;
 /** What one painted picture costs at most. */
 const MOST_PAINT = 0.1;
 interface Wrong { readonly say: string; readonly at: Box | null }
-const SHADOW_REACH = 0.1, MOST_FILLED = 0.6, MOST_ROUGH = 0.12, SMALL = 0.004, MOST_APART = 60, OWN = 3, FADE = 32, PLAIN = 2, GHOST = 0.06, MOST_PLACES = 10, MOST_SEEN = 4, MOST_TRIES = 2, MOST_PROGRAMS = 4, MOST_SIDE = 12_000, MOST_AREA = 60_000_000, MOST_LAYERS = 80, MOST_OVER_KEPT = 0.01, MOST_OFF = 16;
+const SHADOW_REACH = 0.1, MOST_FILLED = 0.6, MOST_ROUGH = 0.12, SMALL = 0.004, MOST_APART = 60, OWN = 3, FADE = 32, PLAIN = 2, GHOST = 0.06, MOST_PLACES = 10, MOST_SEEN = 4, MOST_TRIES = 2, MOST_PROGRAMS = 4, MOST_SIDE = 12_000, MOST_AREA = 60_000_000, MOST_LAYERS = 80, MOST_OVER_KEPT = 0.01, MOST_OFF = 16, /** Past this the ground around a thing is another one than before. */ MOST_GROUND = 20;
 /** Not a fault: a program only wanted to see something. */
 const LOOKED = 'program looked';
 
@@ -320,6 +320,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
       for (let y = own.top; y < own.bottom; y += 1) for (let x = own.left; x < own.right; x += 1) if (found[(y - room.top) * wide + x - room.left]! >= 128) hit += 1;
       // What does not stand out is given back as a box with a soft edge.
       const isFound = found.length === wide * (room.bottom - room.top) && hit > (own.right - own.left) * (own.bottom - own.top) * 0.2, over = isFound ? room : own;
+      if (!isFound && groundApart(was, after, own) > MOST_GROUND) continue;
       for (let y = over.top; y < over.bottom; y += 1) for (let x = over.left; x < over.right; x += 1) { const p = (y * size.width + x) * 4 + 3, stay = isFound ? found[(y - room.top) * wide + x - room.left]! / 255 : Math.min(1, (Math.min(x - own.left, y - own.top, own.right - 1 - x, own.bottom - 1 - y) + 1) / 10); patch.data[p] = Math.round(patch.data[p]! * (1 - stay)); }
       stayed.push(`${told({ left: own.left + box.left, top: own.top + box.top, right: own.right + box.left, bottom: own.bottom + box.top }, photo)} ${what}`.trim());
     }
@@ -515,6 +516,13 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
     throw error;
   }
   return end('limit', 'It did not come out right within its limits.');
+}
+
+/** How much the picture changed along the sides of a box, for most of them: a box close around a thing runs through it here and there. */
+function groundApart(was: Pixels, now: Pixels, { bottom, left, right, top }: Box): number {
+  const all: number[] = [];
+  for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += y < top + 4 || y >= bottom - 4 || x < left + 3 || x >= right - 4 ? 1 : Math.max(1, right - 4 - x)) { const at = (y * was.width + x) * 4; all.push(Math.max(...[0, 1, 2].map((c) => Math.abs(was.data[at + c]! - now.data[at + c]!)))); }
+  return all.sort((one, other) => one - other)[all.length >> 1] ?? 0;
 }
 
 /** An image model gets no clear pixels: an empty place has the average color of the rest. */

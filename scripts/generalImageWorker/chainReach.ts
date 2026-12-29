@@ -75,11 +75,21 @@ export function fadeOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, width
   return meant((p) => (hole[p] ? (fine[p]! < SMOOTH ? 1 : 0) : fade[p]!), width, height, by);
 }
 
+/** So much darker or lighter a few pixels on, and another thing begins. */
+const EDGE_OF = 26;
+/** How far each pixel is from the hole on one and the same surface: no way leads over the edge of a thing. */
+function stepsWithin(now: Uint8Array, hole: Uint8Array, width: number, height: number, most: number): Uint16Array {
+  const soft = meant((p) => light(now, p), width, height, 1), steps = new Uint16Array(hole.length).fill(most), front: number[] = [], isEdge = (p: number): boolean => { const x = p % width, y = (p - x) / width; return Math.abs(soft[y * width + Math.min(width - 1, x + 2)]! - soft[y * width + Math.max(0, x - 2)]!) > EDGE_OF || Math.abs(soft[Math.min(height - 1, y + 2) * width + x]! - soft[Math.max(0, y - 2) * width + x]!) > EDGE_OF; };
+  hole.forEach((is, p) => { if (is) { steps[p] = 0; front.push(p); } });
+  for (let n = 0; n < front.length; n += 1) { const p = front[n]!, x = p % width, next = steps[p]! + 1; if (next >= most || (next > 1 && isEdge(p))) continue; for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < hole.length && steps[q]! > next) { steps[q] = next; front.push(q); } }
+  return steps;
+}
+
 /** From here on a step in light is seen; so much another thing is no light any more; and over how much of the long edge a step is spread. */
 const STEP = 2, OTHER = 22, SPREAD = 28;
-/** Where the light around the hole is another one than before, the hole would end in a step, also on a ground with a grain and close to an edge that went. The new light is carried on past it and falls off slowly; where nothing changed around the hole, nothing is laid on. */
+/** Where the light around the hole is another one than before, the hole would end in a step, also on a ground with a grain and close to an edge that went. The new light is carried on past it and falls off slowly; where nothing changed around the hole, nothing is laid on. Nor on another thing: light ends at its edge. */
 export function easedOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, width: number, height: number): Float32Array {
-  const far = Math.max(12, Math.round(Math.max(width, height) / SPREAD)), by = Math.max(4, Math.round(far / 4)), steps = stepsTo((p) => hole[p] !== 0, width, height, far + 1), out = new Float32Array(hole.length), near = changeOf(now, was, width, height, 1), there = meant((p) => (hole[p] || near[p]! > OTHER ? 0 : 1), width, height, by);
+  const far = Math.max(12, Math.round(Math.max(width, height) / SPREAD)), by = Math.max(4, Math.round(far / 4)), steps = stepsWithin(now, hole, width, height, far + 1), out = new Float32Array(hole.length), near = changeOf(now, was, width, height, 1), there = meant((p) => (hole[p] || near[p]! > OTHER ? 0 : 1), width, height, by);
   const change = new Float32Array(hole.length);
   for (let c = 0; c < 3; c += 1) meant((p) => (hole[p] || near[p]! > OTHER ? 0 : now[p * 4 + c]! - was[p * 4 + c]!), width, height, by).forEach((sum, p) => { if (there[p]!) change[p] = Math.max(change[p]!, Math.abs(sum / there[p]!)); });
   for (let p = 0; p < out.length; p += 1) if (hole[p] ? there[p]! > 0 : steps[p]! <= far && near[p]! <= OTHER) out[p] = Math.min(1, Math.max(0, (change[p]! - STEP / 2) / STEP)) * (0.5 + 0.5 * Math.cos(Math.PI * steps[p]! / (far + 1)));
