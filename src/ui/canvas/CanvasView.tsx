@@ -5111,7 +5111,7 @@ export function CanvasView() {
       }
       void autosaveRecovery();
     };
-    timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current?.tabs, document.id));
+    timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current, document.id));
 
     return () => window.clearTimeout(timer);
   // A photo change ends the autosave it finds running, also one that comes back to this photo: `documentTabsBusy` arms the next.
