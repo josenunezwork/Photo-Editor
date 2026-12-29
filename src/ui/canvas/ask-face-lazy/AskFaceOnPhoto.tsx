@@ -49,7 +49,7 @@ export function lensPlace(box: AskLiveBox, photo: { readonly width: number }, { 
 export function AskFaceLens({ bottom, documentId, doubt, onFine, onMend }: { readonly documentId: string | null; readonly doubt: AskFaceDoubt; /** What the bar takes below. */ readonly bottom: number; readonly onFine: () => void; readonly onMend: () => void }) {
   const viewport = useEditorStore(state => state.viewport), size = useEditorStore(state => state.canvasSize), photo = useEditorStore(state => (state.document?.id === documentId ? state.document : null));
   if (!photo) return null;
-  const height = doubt.picture ? 340 : 112, at = doubt.box ? lensPlace(doubt.box, photo, viewport, { width: size.width, height: size.height - bottom }, height) : { left: size.width - LENS - 12, top: GAP, line: null };
+  const height = doubt.before ? 396 : doubt.picture ? 340 : 112, at = doubt.box ? lensPlace(doubt.box, photo, viewport, { width: size.width, height: size.height - bottom }, height) : { left: size.width - LENS - 12, top: GAP, line: null };
   return <>
     {at.line ? <div aria-hidden="true" className="pointer-events-none absolute z-[8] h-0.5" style={{ background: 'var(--door)', left: at.line.left, width: at.line.width, top: at.line.top }} /> : null}
     <section aria-label={doubt.why} className="mo-reveal absolute z-[9] flex flex-col gap-2 rounded-panel bg-panel p-2.5 text-[13px] leading-[18px] text-primary shadow-xl" data-ask-face-doubt="true" style={{ left: at.left, top: at.top, width: LENS }}>
