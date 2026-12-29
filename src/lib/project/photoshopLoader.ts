@@ -13,9 +13,9 @@ export class PhotoshopSupportUnavailableError extends Error {
 export function createPhotoshopLoader(importModule: () => Promise<PhotoshopModule>) {
   return async (): Promise<PhotoshopModule> => {
     try {
-      const [module, { withAiMark }] = await Promise.all([importModule(), import('./photoshopAiMark')]);
+      const [module, { withAiMark }, { withWorkingRoom }] = await Promise.all([importModule(), import('./photoshopAiMark'), import('./photoshopRoom')]);
       if (!module) throw new TypeError('Photoshop module preload returned no module.');
-      return withAiMark(module);
+      return withWorkingRoom(withAiMark(module));
     } catch (error) {
       throw new PhotoshopSupportUnavailableError(error);
     }

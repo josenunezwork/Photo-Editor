@@ -105,11 +105,6 @@ export function judgeTextInk(box: TextInkRect, read: ReadPixels, light: string, 
     veil: { dark: veilNeeded(behind, inks.dark, gapFor(inks.dark)), light: veilNeeded(behind, inks.light, gapFor(inks.light)) }, shade };
 }
 
-export function readableTextInk(box: TextInkRect, read: ReadPixels, light: string, dark: string): string | null {
-  const verdict = judgeTextInk(box, read, light, dark, LARGE_LETTERS_GAP);
-  return verdict && (verdict.dark ? dark : light);
-}
-
 export interface TextInkSample {
   readonly width: number;
   readonly height: number;

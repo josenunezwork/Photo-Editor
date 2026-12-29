@@ -1,6 +1,6 @@
 import { WaitLine } from '@/ui/primitives/Waiting';
 import { SkeletonLabelBar, SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
-import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
+import { PROJECT_HUB_COPY } from './projectHubCopy';
 
 export function ProjectsLoading() {
   return (
@@ -16,7 +16,7 @@ export function ProjectsLoading() {
               grid — so the wait now has the shape of what it becomes. The grid
               takes the list's inset and its column count from its own width,
               so no tile reaches past the content's right edge. */}
-          <WaitLine className="mb-2" long={PROJECTS_SECTION_COPY.loadingLong} status={PROJECTS_SECTION_COPY.loading} />
+          <WaitLine className="mb-2" long={PROJECT_HUB_COPY.loadingLong} status={PROJECT_HUB_COPY.loading} />
           <div
             className="wait-quiet grid gap-x-5 gap-y-6"
             style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(184px, 100%), 1fr))' }}

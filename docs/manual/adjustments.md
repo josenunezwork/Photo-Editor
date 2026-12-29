@@ -126,7 +126,7 @@ Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are
 - **The order matters.** Contrast before color gives another photo than color before contrast.
 - The **histogram** in the panel shows how the tones are spread. A tall edge at the far left or right means detail is lost
   there.
-- Photo filters in **Filter** (rows ending in **…**) change the pixels for good, unlike everything on this page. See
+- Photo filters in **Filter** (those with **Apply Filter**, plus **Equalize**) change the pixels for good, unlike everything on this page. See
   [Filters](filters.md#two-kinds).
 
 ## If something does not work

@@ -28,10 +28,6 @@ function write(value: FirstRunHintState): void {
   }
 }
 
-export function firstRunHintState(): FirstRunHintState {
-  return read() ?? 'done';
-}
-
 /** Arms the hint once, from the project count the Library loaded with (archived and deleted included). */
 export function noteLibraryHydrated(totalProjectCount: number): void {
   if (read() !== null) return;

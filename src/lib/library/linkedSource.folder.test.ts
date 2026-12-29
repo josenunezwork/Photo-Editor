@@ -38,7 +38,7 @@ afterEach(() => installPlatformHost(webPlatformHost));
 describe('readLinkedFile on a folder ref', () => {
   it('reads through folders.read once and returns the bytes as a File', async () => {
     const { counts, reads } = fakeFolders({ bytes: new Uint8Array([9, 8, 7, 6]) });
-    const read = await readLinkedFile(SOURCE, { prompt: true });
+    const read = await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: true });
     expect(counts).toEqual({ read: 1, grants: 0, other: 0 });
     expect(reads).toEqual([{ grantId: GRANT, path: 'shoots/day 1/shelf.jpg' }]);
     expect(read.ok).toBe(true);
@@ -49,41 +49,43 @@ describe('readLinkedFile on a folder ref', () => {
 
   it('is unavailable on the web, where there is no folders section', async () => {
     expect(webPlatformHost.folders).toBeNull();
-    expect(await readLinkedFile(SOURCE, { prompt: true })).toEqual({ ok: false, reason: 'unavailable' });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: true })).toEqual({ ok: false, reason: 'unavailable' });
   });
 
   it('answers missing for a gone file and no-access for a forgotten grant', async () => {
     const gone = fakeFolders({ code: 'not-found' });
-    const missing = await readLinkedFile(SOURCE, { prompt: false });
+    const missing = await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false });
     expect(missing).toMatchObject({ ok: false, reason: 'missing' });
     expect(gone.counts).toEqual({ read: 1, grants: 1, other: 0 });
     expect('error' in missing && missing.error).toBeInstanceOf(DOMException);
 
     fakeFolders({ code: 'not-found', grants: [] });
-    expect(await readLinkedFile(SOURCE, { prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
     fakeFolders({ code: 'gone' });
-    expect(await readLinkedFile(SOURCE, { prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
     fakeFolders({ code: 'denied' });
-    expect(await readLinkedFile(SOURCE, { prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
+    fakeFolders({ code: 'damaged' });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
   });
 
   it('rejects other shell failures', async () => {
     fakeFolders({ code: 'too-large' });
-    await expect(readLinkedFile(SOURCE, { prompt: false })).rejects.toBeInstanceOf(FolderLinkedReadError);
+    await expect(readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false })).rejects.toBeInstanceOf(FolderLinkedReadError);
   });
 
   it('honours stillWanted and opened without reading', async () => {
     const { counts } = fakeFolders({});
-    expect(await readLinkedFile(SOURCE, { prompt: true, stillWanted: () => false })).toEqual({ ok: false, reason: 'cancelled' });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: true, stillWanted: () => false })).toEqual({ ok: false, reason: 'cancelled' });
     const opened = new File(['x'], 'shelf.jpg');
-    expect(await readLinkedFile(SOURCE, { prompt: true, opened })).toEqual({ ok: true, file: opened });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: true, opened })).toEqual({ ok: true, file: opened });
     expect(counts.read).toBe(0);
   });
 
   it('refuses an already-opened file once the grant is forgotten, without reading', async () => {
     const { counts } = fakeFolders({ grants: [] });
     const opened = new File(['x'], 'shelf.jpg');
-    expect(await readLinkedFile(SOURCE, { prompt: false, opened })).toEqual({ ok: false, reason: 'denied' });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false, opened })).toEqual({ ok: false, reason: 'denied' });
     expect(counts.read).toBe(0);
     expect(counts.grants).toBe(1);
   });
@@ -92,15 +94,15 @@ describe('readLinkedFile on a folder ref', () => {
     const { counts } = fakeFolders({});
     const folders = (await import('@/lib/platform/host/platformHost')).getPlatformHost().folders!;
     installPlatformHost({ ...webPlatformHost, folders: { ...folders, grants: async () => ({ ok: false as const, code: 'failed' as const }) } });
-    expect(await readLinkedFile(SOURCE, { prompt: false, opened: new File(['x'], 'shelf.jpg') })).toEqual({ ok: false, reason: 'denied' });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false, opened: new File(['x'], 'shelf.jpg') })).toEqual({ ok: false, reason: 'denied' });
     expect(counts.read).toBe(0);
   });
 
   it('types the File from its extension, like a handle getFile()', async () => {
     fakeFolders({});
-    const read = await readLinkedFile({ kind: 'folder', grantId: GRANT, path: 'shoots/a.jpg' }, { prompt: false });
+    const read = await readLinkedFile({ kind: 'folder', grantId: GRANT, path: 'shoots/a.jpg' }, { mustBe: 'whatever-is-there', prompt: false });
     expect(read.ok && read.file.type).toBe('image/jpeg');
-    const png = await readLinkedFile({ kind: 'folder', grantId: GRANT, path: 'b.PNG' }, { prompt: false });
+    const png = await readLinkedFile({ kind: 'folder', grantId: GRANT, path: 'b.PNG' }, { mustBe: 'whatever-is-there', prompt: false });
     expect(png.ok && png.file.type).toBe('image/png');
   });
 

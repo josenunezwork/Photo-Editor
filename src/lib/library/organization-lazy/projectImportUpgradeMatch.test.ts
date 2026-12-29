@@ -77,32 +77,27 @@ describe('normalizePhotoUpgradeStem', () => {
 });
 
 describe('classifyImportUpgradeDimensions', () => {
-  it('ticks larger or equal same-shape files and unticks smaller or reshaped files with a warning', () => {
+  it('warns of smaller and reshaped files, not of larger or equal ones of the same shape', () => {
     expect(classifyImportUpgradeDimensions(320, 320, 1200, 1200)).toEqual({
       sizeChange: 'larger',
       warning: null,
-      defaultSelected: true,
     });
     // Rounded thumbnail aspect (320 x 213 vs 1000 x 667) is the same shape.
     expect(classifyImportUpgradeDimensions(320, 213, 1000, 667)).toEqual({
       sizeChange: 'larger',
       warning: null,
-      defaultSelected: true,
     });
     expect(classifyImportUpgradeDimensions(1000, 1000, 320, 320)).toEqual({
       sizeChange: 'smaller',
       warning: 'smaller',
-      defaultSelected: false,
     });
     expect(classifyImportUpgradeDimensions(320, 320, 1200, 900)).toEqual({
       sizeChange: 'larger',
       warning: 'different-shape',
-      defaultSelected: false,
     });
     expect(classifyImportUpgradeDimensions(1000, 1000, 400, 300)).toEqual({
       sizeChange: 'smaller',
       warning: 'smaller-and-different-shape',
-      defaultSelected: false,
     });
   });
 });
@@ -134,7 +129,7 @@ describe('findImportUpgradeMatches', () => {
       evaluateVisualMismatches: async candidates => new Map(candidates.map(pair => [pair.existingId, false])),
     });
 
-    expect(matches.map(pair => [pair.existingId, pair.incomingId, pair.stem, pair.matchedAsCopy, pair.defaultSelected])).toEqual([
+    expect(matches.map(pair => [pair.existingId, pair.incomingId, pair.stem, pair.matchedAsCopy, pair.isLookAlike])).toEqual([
       ['ex-1', 'in-1', '61362gy', true, false],
       ['ex-2', 'in-2', '62362tn', false, true],
     ]);
@@ -193,16 +188,16 @@ describe('findImportUpgradeMatches', () => {
     expect(pairs.map(pair => ({
       existingId: pair.existingId,
       matchedAsCopy: pair.matchedAsCopy,
-      defaultSelected: pair.defaultSelected,
+      isLookAlike: pair.isLookAlike,
     }))).toEqual([
-      { existingId: 'ex-exact', matchedAsCopy: false, defaultSelected: true },
-      { existingId: 'ex-paren', matchedAsCopy: true, defaultSelected: false },
-      { existingId: 'ex-dash', matchedAsCopy: true, defaultSelected: false },
-      { existingId: 'ex-space', matchedAsCopy: true, defaultSelected: false },
+      { existingId: 'ex-exact', matchedAsCopy: false, isLookAlike: true },
+      { existingId: 'ex-paren', matchedAsCopy: true, isLookAlike: false },
+      { existingId: 'ex-dash', matchedAsCopy: true, isLookAlike: false },
+      { existingId: 'ex-space', matchedAsCopy: true, isLookAlike: false },
     ]);
   });
 
-  it('does not offer a replace match when the incoming file has the same name and pixel size', async () => {
+  it('offers a new file of the same name and pixel size as one that looks alike', async () => {
     const existing = [
       makePhoto('ex-same', 'SKU-550', 1000, 1000),
       makePhoto('ex-larger', 'SKU-551', 320, 320),
@@ -218,10 +213,10 @@ describe('findImportUpgradeMatches', () => {
       evaluateVisualMismatches: async candidates => new Map(candidates.map(pair => [pair.existingId, false])),
     });
 
-    expect(pairs.map(pair => pair.existingId)).toEqual(['ex-larger']);
+    expect(pairs.map(pair => [pair.existingId, pair.isLookAlike])).toEqual([['ex-same', true], ['ex-larger', true]]);
   });
 
-  it('lists visually different pictures unticked by default while keeping matching pictures ticked', async () => {
+  it('tells pictures that look different from those that look alike', async () => {
     const existing = [
       makePhoto('ex-same-pic', 'SKU-601', 320, 320),
       makePhoto('ex-diff-pic', 'SKU-602', 320, 320),
@@ -243,10 +238,10 @@ describe('findImportUpgradeMatches', () => {
     expect(pairs.map(pair => ({
       existingId: pair.existingId,
       looksDifferent: pair.looksDifferent,
-      defaultSelected: pair.defaultSelected,
+      isLookAlike: pair.isLookAlike,
     }))).toEqual([
-      { existingId: 'ex-same-pic', looksDifferent: false, defaultSelected: true },
-      { existingId: 'ex-diff-pic', looksDifferent: true, defaultSelected: false },
+      { existingId: 'ex-same-pic', looksDifferent: false, isLookAlike: true },
+      { existingId: 'ex-diff-pic', looksDifferent: true, isLookAlike: false },
     ]);
   });
 
@@ -352,20 +347,20 @@ describe('findImportUpgradeMatches', () => {
       existingId: pair.existingId,
       looksDifferent: pair.looksDifferent,
       comparisonUnavailable: pair.comparisonUnavailable,
-      defaultSelected: pair.defaultSelected,
+      isLookAlike: pair.isLookAlike,
     }))).toEqual([
-      { existingId: 'ex-pass', looksDifferent: false, comparisonUnavailable: false, defaultSelected: true },
-      { existingId: 'ex-diff', looksDifferent: true, comparisonUnavailable: false, defaultSelected: false },
-      { existingId: 'ex-missing-verdict', looksDifferent: false, comparisonUnavailable: true, defaultSelected: false },
+      { existingId: 'ex-pass', looksDifferent: false, comparisonUnavailable: false, isLookAlike: true },
+      { existingId: 'ex-diff', looksDifferent: true, comparisonUnavailable: false, isLookAlike: false },
+      { existingId: 'ex-missing-verdict', looksDifferent: false, comparisonUnavailable: true, isLookAlike: false },
     ]);
 
-    // When no visual evaluator runs at all, no pair may default to ticked.
+    // When no visual evaluator runs at all, no pair looks alike.
     const uncomparedPairs = await findImportUpgradeMatches({
       documents: [...existing, ...incoming],
       priorDocumentIds: new Set(existing.map(doc => doc.id)),
       written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
     });
-    expect(uncomparedPairs.every(pair => pair.defaultSelected === false && pair.comparisonUnavailable === true)).toBe(true);
+    expect(uncomparedPairs.every(pair => pair.isLookAlike === false && pair.comparisonUnavailable === true)).toBe(true);
   });
 
   it('pairs handle-linked photos with .hif and .jpe extensions and skips folder-linked photos', async () => {
@@ -409,21 +404,21 @@ describe('findImportUpgradeMatches', () => {
       incomingId: pair.incomingId,
       stem: pair.stem,
       incomingFileName: pair.incomingFileName,
-      defaultSelected: pair.defaultSelected,
+      isLookAlike: pair.isLookAlike,
     }))).toEqual([
       {
         existingId: 'ex-handle-hif',
         incomingId: 'in-handle-hif',
         stem: 'sku-4001',
         incomingFileName: 'SKU-4001.HIF',
-        defaultSelected: true,
+        isLookAlike: true,
       },
       {
         existingId: 'ex-handle-jpe',
         incomingId: 'in-handle-jpe',
         stem: 'sku-4002',
         incomingFileName: 'SKU-4002.jpe',
-        defaultSelected: true,
+        isLookAlike: true,
       },
     ]);
   });

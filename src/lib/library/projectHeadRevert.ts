@@ -91,7 +91,7 @@ export async function projectRevertLinkVerifiedFile(
     : { kind: 'folder', grantId: receipt.folder.grantId, path: receipt.folder.path };
   try {
     const { readLinkedFile } = await import('@/lib/library/linkedSource');
-    const read = await readLinkedFile(source, { prompt: false });
+    const read = await readLinkedFile(source, { mustBe: 'whatever-is-there', prompt: false });
     if (!read.ok) return { ok: false };
     if (receipt.beforeFileSize !== undefined && read.file.size !== receipt.beforeFileSize) return { ok: false };
     if (receipt.beforeSourceByteHash === undefined) {
@@ -205,11 +205,12 @@ export function planLinkedHeadAgain(project: LibraryProject, refId: string, vers
   const target = project.documents.find(item => item.id === refId);
   const version = target?.versions?.find(item => item.id === versionId);
   if (!target || !version) return null;
-  const { source, sourceByteHash: _hash, importedSnapshot: _imported, ...rest } = target;
+  const { source, sourceByteHash: hash, importedSnapshot: _imported, ...rest } = target;
   const original = source.kind === 'handle' ? { originalHandle: source.handle }
     : source.kind === 'folder' ? { originalFolder: { grantId: source.grantId, path: source.path } } : null;
   if (!original) return null;
   const again: LibraryDocumentRef = {
+    ...(hash === undefined ? {} : { linkedFile: { hash } }),
     ...rest,
     ...original,
     source: { kind: 'snapshot', tileDocumentId: version.tileDocumentId, fidelity: version.fidelity },

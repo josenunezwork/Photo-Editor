@@ -56,11 +56,11 @@ it('re-reads a peer project and catches missed messages on visibility without ch
   stop = subscribeLibraryProjectRefresh();
   const editor = useEditorStore.getState();
   const tabs = useDocumentTabsStore.getState();
-  await db.mutateProject(project.id, current => ({ ...current, name: 'Peer name' }));
+  await db.mutateProject(project.id, current => ({ ...current, name: 'Peer name' }), 'not-the-person');
   hint({ ...projectChanged, name: 'Untrusted wire name' });
   await vi.waitFor(() => expect(useLibraryStore.getState().projects[0].name).toBe('Peer name'));
 
-  await db.mutateProject(project.id, current => ({ ...current, name: 'Newer durable name' }));
+  await db.mutateProject(project.id, current => ({ ...current, name: 'Newer durable name' }), 'not-the-person');
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   document.dispatchEvent(new Event('visibilitychange'));
   await vi.waitFor(() => expect(useLibraryStore.getState().projects[0].name).toBe('Newer durable name'));

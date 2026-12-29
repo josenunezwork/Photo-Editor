@@ -5,6 +5,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { clearProjectChanges, newestProjectChange, recordNewest } from '@/state/projectUndoStack';
 import { followProjectPhotos } from './openPhotoFollowsProject';
 import { findOwnWork, rememberOpenPhotoKeep, type OwnWork } from './openPhotoOwnWork';
 import { recordProjectCollectionSave } from './projectCollectionSaveState';
@@ -58,7 +59,8 @@ afterEach(() => {
   endStroke();
   clearProjectDocumentLinks();
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
-  useLibraryStore.setState({ projects: [] });
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
+  clearProjectChanges('project');
   store().setDocument(null);
 });
 
@@ -171,4 +173,25 @@ it('keeps a Keep too while a tool is open on the photo', async () => {
   show('opened', openedRevision, ['kept']);
   await undoneInProject();
   expect(store().document).toBe(kept);
+});
+
+it('is no step of the project\u2019s Undo: the next one takes back what the person did there', async () => {
+  useLibraryStore.setState({ hubProjectId: 'project' });
+  canvas.revertToSaved.mockImplementationOnce(async () => { edit('Reverted'); });
+  show('other', 7, ['opened']);
+  const pressed = recordNewest({ projectId: 'project', createdAt: 1, field: 'picture', changes: [{ id: 'photo', before: 'opened', after: 'other' }] });
+  await undoneInProject();
+  expect(store().document!.layers[0]!.name).toBe('Reverted');
+  expect(newestProjectChange('project', 1)).toBe(pressed);
+  edit('Mine');
+  expect(newestProjectChange('project', 1)?.cannot).toBe('edited');
+});
+
+it('lets go of the step the Keep\u2019s own edit made in the project\u2019s Undo', async () => {
+  useLibraryStore.setState({ hubProjectId: 'project' });
+  keep(['opened']);
+  expect(newestProjectChange('project', 1)?.cannot).toBe('edited');
+  show('opened', openedRevision, ['kept']);
+  await undoneInProject();
+  expect(newestProjectChange('project', 1)).toBeNull();
 });

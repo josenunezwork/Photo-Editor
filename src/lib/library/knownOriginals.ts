@@ -59,7 +59,7 @@ export function knownOriginals(
         if (same === false && !(strict && linked)) continue;
         // A person's own opened file is only compared by its place: it is not needed to tell a renamed folder.
         if (!linked) continue;
-        const original = await readLinkedFile(source, { prompt: false }).catch(() => null);
+        const original = await readLinkedFile(source, { mustBe: 'whatever-is-there', prompt: false }).catch(() => null);
         if (!original?.ok || await hasSameBytes(found.file, original.file)) return true;
       }
       return strict && !everyProjectRead;

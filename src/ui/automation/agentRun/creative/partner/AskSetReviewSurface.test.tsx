@@ -505,7 +505,7 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
     expect(await readSavedProjectMethods(project.id)).toEqual({ methods: [] });
     fireEvent.change(screen.getByRole('textbox', { name: LOOK_COPY.name }), { target: { value: 'Shop white' } });
     if (scenario === 'changed in storage') {
-      await mutateProject(project.id, current => ({ ...current, updatedAt: current.updatedAt + 1 }), undefined, false);
+      await mutateProject(project.id, current => ({ ...current, updatedAt: current.updatedAt + 1 }), 'not-the-person', undefined, false);
     }
     fireEvent.click(accept);
     if (scenario === 'changed in storage') {

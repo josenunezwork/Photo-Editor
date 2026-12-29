@@ -28,6 +28,7 @@ import type { CanvasActions, InlineTextPreview, InlineTextStyleScope } from '@/u
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { textLayerGoneMessage } from '@/ui/canvas/textEditCopy';
 
+import type { followInlineText as FollowInlineText } from './inlineTextDraftFollow';
 import type { InlineTextEditState } from './interactionTypes';
 import type { useWordsInShape } from './useWordsInShape';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
@@ -413,6 +414,7 @@ export function useInlineTextStylePublication({ edit, inputRef, publish }: {
 /**
  * Edit ▸ Undo and the History panel step the draft too. Undoing the document instead would replace the
  * one the draft must commit against, and the words could then not be applied.
+ * While open, the draft is also kept in local crash-recovery storage and cleared when editing ends.
  */
 export function useInlineTextHistoryPublication({ edit, sessionRef, showToast, stepHistory }: {
   edit: InlineTextEditState | null;
@@ -430,6 +432,14 @@ export function useInlineTextHistoryPublication({ edit, sessionRef, showToast, s
     ? publishCanvasDraftHistory({ stepLabel: 'Text edit', canUndo, canRedo, step: stepHistory,
       refuseDocumentUndo: () => { inlineTextDraftAdmission({ hasInlineTextDraft: () => true, showToast }).admitEdit(); } })
     : undefined, [canRedo, canUndo, open, showToast, stepHistory]);
+
+  // The crash copy and the missing-font line load with the first open text; start-up carries neither.
+  const followerRef = useRef<Promise<ReturnType<typeof FollowInlineText>> | null>(null);
+  useEffect(() => {
+    if (!edit && !followerRef.current) return;
+    followerRef.current ??= import('./inlineTextDraftFollow').then(({ followInlineText }) => followInlineText(sessionRef));
+    void followerRef.current.then((follow) => { follow(edit, showToast); }).catch(() => { followerRef.current = null; });
+  }, [edit, sessionRef, showToast]);
 }
 
 /**

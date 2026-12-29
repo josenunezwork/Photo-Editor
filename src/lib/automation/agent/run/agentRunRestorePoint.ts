@@ -26,9 +26,8 @@ import { arrowText } from '@/lib/shell/copyFormat';
  * Ids and integers only: no title, no project name, no run label, no pixels,
  * no paths. The reopen surface resolves display text from the live Library
  * ref at press time; storing a second copy of user text here could only go
- * stale. The run-history database is LOCAL-ONLY (see
- * `agentRunHistoryStore.ts`), and the Library version history it points into
- * is itself LOCAL-ONLY by allowlist (`src/lib/library/types.ts`).
+ * stale. The Library version history it points into is LOCAL-ONLY by
+ * allowlist (`src/lib/library/types.ts`).
  *
  * This module is DOM-free, React-free, store-free, and I/O-free.
  */

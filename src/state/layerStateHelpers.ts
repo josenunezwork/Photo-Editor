@@ -699,59 +699,6 @@ export function reorderLayerSet(
   return unchanged ? document : replaceLayers(document, reordered, document.activeLayerId);
 }
 
-export function moveLayerOneStep(document: Document, layerId: string, direction: -1 | 1): Document {
-  const layer = findLayerById(document.layers, layerId);
-
-  if (!layer) {
-    return document;
-  }
-
-  const siblings = document.layers.filter((candidate) => candidate.parentId === layer.parentId);
-  const siblingIndex = siblings.findIndex((candidate) => candidate.id === layerId);
-  const targetSibling = siblings[siblingIndex + direction];
-
-  if (!targetSibling) {
-    return document;
-  }
-
-  const nextLayers = [...document.layers];
-  const fromIndex = nextLayers.findIndex((candidate) => candidate.id === layerId);
-  const toIndex = nextLayers.findIndex((candidate) => candidate.id === targetSibling.id);
-  const [removed] = nextLayers.splice(fromIndex, 1);
-
-  if (!removed) {
-    return document;
-  }
-
-  nextLayers.splice(toIndex, 0, removed);
-  return replaceLayers(document, nextLayers, layerId);
-}
-
-export function moveLayerToSiblingBoundary(document: Document, layerId: string, direction: -1 | 1): Document {
-  const layer = findLayerById(document.layers, layerId);
-
-  if (!layer) {
-    return document;
-  }
-
-  const siblings = document.layers.filter((candidate) => candidate.parentId === layer.parentId);
-  const targetSibling = direction > 0 ? siblings[siblings.length - 1] : siblings[0];
-
-  if (!targetSibling || targetSibling.id === layerId) {
-    return document;
-  }
-
-  const nextLayers = document.layers.filter((candidate) => candidate.id !== layerId);
-  const targetIndex = nextLayers.findIndex((candidate) => candidate.id === targetSibling.id);
-
-  if (targetIndex < 0) {
-    return document;
-  }
-
-  nextLayers.splice(direction > 0 ? targetIndex + 1 : targetIndex, 0, layer);
-  return replaceLayers(document, nextLayers, layerId);
-}
-
 export function moveLayerSetOneStep(
   document: Document,
   layerIds: readonly string[],

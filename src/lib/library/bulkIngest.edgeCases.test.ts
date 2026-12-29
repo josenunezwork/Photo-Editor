@@ -57,11 +57,11 @@ function makeStoredProject(id = 'proj-1', documents: LibraryDocumentRef[] = []):
 function realProjectDeps(): IngestDeps {
   return {
     addDocumentToProject: async (projectId, ref) => {
-      const result = await appendProjectDocument(projectId, ref, Date.now());
+      const result = await appendProjectDocument(projectId, ref, Date.now(), 'not-the-person');
       if (result.status !== 'changed') throw new Error('missing project');
     },
     addDocumentsToProject: async (projectId, refs) => {
-      const result = await appendProjectDocuments(projectId, refs, Date.now());
+      const result = await appendProjectDocuments(projectId, refs, Date.now(), 'not-the-person');
       if (result.status !== 'changed') throw new Error('missing project');
     },
   };

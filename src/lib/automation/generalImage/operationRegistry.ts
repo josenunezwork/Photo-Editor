@@ -279,21 +279,6 @@ export function generalImageSceneAllowlist(
   return resolveGeneralImageTypedFamilyAllowlist(scene?.enabledTypedFamilies);
 }
 
-export const GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY: Readonly<Record<GeneralImageOperationKind, GeneralImageTypedCoverageFamily>> = Object.freeze({
-  frame: 'framing',
-  straighten: 'framing',
-  'remove-mark': 'mark-removal',
-  upscale: 'upscale',
-  'remove-corner-mark': 'old-badge',
-  'replace-logo': 'old-badge',
-  'replace-background': 'cutout',
-  'adjust-tone-colour': 'masked-exposure',
-  'recolor-surface': 'color-variant',
-  'ground-composite': 'composite',
-  'cutout-background': 'cutout',
-  'masked-tone': 'masked-exposure',
-});
-
 type ParameterValue<P> = P extends { enum: readonly (infer V)[] } ? V
   : P extends { type: 'boolean' } ? boolean : number;
 export type GeneralImageOperation = {
@@ -546,14 +531,6 @@ export function isMeasuredGlassPaneCount(value: unknown): value is number {
 
 export function isGeneralImageOperationKind(value: unknown): value is GeneralImageOperationKind {
   return kinds.some(kind => kind === value);
-}
-
-export function generalImageAdmissibleOperationKinds(
-  scene: GeneralImageOperationScene,
-  _goal: string,
-  _allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
-): readonly GeneralImageOperationKind[] {
-  return kinds.filter(kind => generalImageOperationAvailable(kind, scene));
 }
 
 export function generalImageOperationReplyAllowed(

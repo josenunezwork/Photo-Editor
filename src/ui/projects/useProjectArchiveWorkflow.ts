@@ -158,7 +158,7 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
         loadSnapshot: tileDocumentId => current() ? loadProjectDocumentSnapshot(tileDocumentId, Infinity) : Promise.resolve(null),
         resolveHandleFile: async ref => {
           if (!current()) return null;
-          const read = await readLinkedFile(ref.source, { prompt: true, stillWanted: current });
+          const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true, stillWanted: current });
           if (read.ok) return read.file;
           if ('error' in read) throw read.error;
           return null;

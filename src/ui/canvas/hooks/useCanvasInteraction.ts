@@ -1610,7 +1610,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     showToast(refusal.message, 'info', refusal.action);
   }, [showToast]);
 
-  const selectionLimit = useSelectionLimitNotice(showToast);
+  const selectionLimit = useSelectionLimitNotice(showToast, compositorRef);
 
   /** True when the layer or a group it is in is locked. Says so, with the button that unlocks it. */
   const refuseLocked = useCallback((layer: Layer): boolean => {

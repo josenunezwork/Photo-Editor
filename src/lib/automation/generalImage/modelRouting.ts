@@ -50,13 +50,6 @@ export function generalImageRouteProvider(
   return policy[route].provider ?? policy.plannerProvider;
 }
 
-export function generalImageRouteAdapterRevision(
-  policy: Pick<GeneralImageModelRoutingPolicy, 'plannerAdapterRevision' | GeneralImageModelRoute>,
-  route: GeneralImageModelRoute,
-): GeneralImagePlannerAdapterRevision {
-  return policy[route].adapterRevision ?? policy.plannerAdapterRevision;
-}
-
 /** Ensures a receipt's provider matches the route's bound provider (required when the route names one explicitly). */
 export function receiptMatchesRouteProvider(
   receipt: Pick<GeneralImageModelReceipt, 'provider'>,

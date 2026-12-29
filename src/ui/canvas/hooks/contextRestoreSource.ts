@@ -35,6 +35,8 @@ export interface PreparedReopenLayers {
   readonly readSelections?: () => Promise<{ readonly saved: readonly SavedSelection[]; readonly select: (document: EditorDocument) => EditorDocument }>;
   /** What the reader said of a PSD, a layered TIFF or an OpenRaster file, for work that has to know whether everything in it came. */
   readonly report?: { /** Per channel in the file; 8 were read. */ readonly bits: number; readonly warnings: readonly { readonly layerId?: string; readonly loses?: ReadingLoss }[] };
+  /** The picture a Photoshop file was saved with, to hold its layers against. Reading its `data` unpacks it. */
+  readonly finishedPicture?: Readonly<{ width: number; height: number; data: Uint8Array }> | null;
   readonly close: () => void;
 }
 
@@ -152,7 +154,7 @@ async function prepareOpenRaster(file: File, maxTextureSize: number): Promise<Pr
 }
 
 /** A PSD or a layered TIFF, read the way `openPhotoshop` reads it. Each layer is unpacked when its pixels are read; nothing to close. */
-async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize: number): Promise<PreparedContextReopen> {
+async function preparePhotoshop({ file, isOnePicture, layeredTiff }: Extract<ContextReopenSource, { kind: 'photoshop' }>, maxTextureSize: number): Promise<PreparedContextReopen> {
   let project: import('@/lib/project/photoshop').ParsedPhotoshopDocument;
   if (layeredTiff) {
     const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
@@ -162,7 +164,9 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
   } else {
     const photoshop = await loadPhotoshop();
     project = photoshop.parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
+    if (isOnePicture) project = photoshop.photoshopAsOnePicture(project);
   }
+  const { canCompareLayers, compositeAsset } = project;
   return { ...preparedLayers(project.document, project.document.layers.map((model): PreparedReopenLayer => {
     const asset = model.type === 'raster' ? project.layerAssets[model.id] : undefined;
     const mask = project.maskAssets[model.id];
@@ -173,7 +177,7 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
         : mask ? { kind: 'clear' } : null,
       mask: mask ? { width: mask.width, height: mask.height, data: mask.data } : null,
     };
-  }), maxTextureSize), report: { bits: project.header.bitsPerChannel, warnings: project.warnings } };
+  }), maxTextureSize), finishedPicture: canCompareLayers ? compositeAsset : null, report: { bits: project.header.bitsPerChannel, warnings: project.warnings } };
 }
 
 /**
@@ -199,7 +203,7 @@ export async function prepareContextReopen(
   }
   if (source.kind === 'project') return prepareProject(source.file, options.maxTextureSize);
   if (source.kind === 'openraster') return prepareOpenRaster(source.file, options.maxTextureSize);
-  if (source.kind === 'photoshop') return preparePhotoshop(source.file, source.layeredTiff, options.maxTextureSize);
+  if (source.kind === 'photoshop') return preparePhotoshop(source, options.maxTextureSize);
   const { openImageFile } = await import('@/lib/image/open');
   const opened = await openImageFile(
     source.file,

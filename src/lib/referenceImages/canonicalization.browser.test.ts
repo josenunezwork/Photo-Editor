@@ -7,7 +7,7 @@ import {
 } from './testFixtures';
 
 describe('generated-reference browser pixel canonicalization', () => {
-  it('stores only fresh PNG pixels and strips a valid non-text PLTE sentinel', async () => {
+  it('gives back only fresh PNG pixels and strips a valid non-text PLTE sentinel', async () => {
     const source = pngWithPaletteSentinelFixture();
     const sourceBytes = [...new Uint8Array(await source.arrayBuffer())];
     expect(new TextDecoder().decode(new Uint8Array(sourceBytes)))
@@ -21,72 +21,10 @@ describe('generated-reference browser pixel canonicalization', () => {
         // Keep the import browser-native; Vitest otherwise rewrites a dynamic
         // import inside this serialized callback into an SSR-only helper.
         const module = await (0, eval)(
-          'import("/src/lib/referenceImages/index.ts")',
-        ) as typeof import('./index');
+          'import("/src/lib/referenceImages/encodedImage.ts")',
+        ) as typeof import('./encodedImage');
         const sourceBlob = new Blob([Uint8Array.from(bytes)], { type: 'image/png' });
-        const databaseName = `canonical-browser-${crypto.randomUUID()}`;
-        const repository = new module.GeneratedReferenceRepository({ databaseName });
-        const binding = {
-          schemaVersion: 1 as const,
-          capability: 'image-edit' as const,
-          provider: 'openai',
-          model: 'gpt-image-1',
-          promptSha256: 'a'.repeat(64),
-          sources: [{
-            role: 'source-image' as const,
-            sha256: 'b'.repeat(64),
-            mime: 'image/png' as const,
-            byteLength: sourceBlob.size,
-          }],
-          output: {
-            schemaVersion: 1 as const,
-            mime: 'image/png' as const,
-            width: 2,
-            height: 2,
-            quality: 'auto' as const,
-            style: 'auto' as const,
-            background: 'auto' as const,
-            colorSpace: 'srgb' as const,
-            seed: null,
-          },
-        };
-        await repository.prepareReceipt({
-          id: 'receipt-browser',
-          idempotencyKey: 'action-browser',
-          candidateId: 'candidate-browser',
-          projectId: 'project-browser',
-          binding,
-        });
-        const claim = await repository.claimDispatch('receipt-browser', Date.now() + 60_000);
-        if (claim.status !== 'claimed') throw new Error('Browser receipt was not claimed.');
-        const correlated = await repository.recordProviderRequestId(
-          'receipt-browser',
-          claim.attemptToken,
-          'provider-request-browser',
-        );
-        const staged = await repository.stageSucceeded({
-          receiptId: 'receipt-browser',
-          attemptToken: claim.attemptToken,
-          blob: sourceBlob,
-          mime: 'image/png',
-          candidate: {
-            id: 'candidate-browser',
-            projectId: 'project-browser',
-            displayName: 'Browser canonical reference',
-            expiresAt: null,
-            provenance: {
-              schemaVersion: 1,
-              receiptId: correlated.id,
-              requestFingerprint: correlated.requestFingerprint,
-              providerRequestId: correlated.providerRequestId,
-              binding: correlated.binding,
-              generatedAt: Date.now(),
-              canonicalization: module.GENERATED_REFERENCE_CANONICALIZATION,
-            },
-          },
-        });
-        const stored = await repository.getObject(staged.object.sha256);
-        if (!stored) throw new Error('Canonical browser object was not persisted.');
+        const stored = await module.validateEncodedImage(sourceBlob, 'image/png');
 
         const pixels = async (blob: Blob) => {
           const bitmap = await createImageBitmap(blob);
@@ -109,7 +47,6 @@ describe('generated-reference browser pixel canonicalization', () => {
         const decodedText = new TextDecoder().decode(storedBytes);
         const sourcePixels = await pixels(sourceBlob);
         const storedPixels = await pixels(stored.blob);
-        indexedDB.deleteDatabase(databaseName);
         return {
           sourcePixels,
           storedPixels,

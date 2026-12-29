@@ -5,10 +5,9 @@ import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '@/lib
 import { APPROVED_REMOTE_MODEL_ARTIFACTS, REMOTE_MODEL_ROOT } from './remote-model-artifacts';
 import { isEntryModule } from './lib/isEntryModule';
 
-// Every provider host the repo defines an endpoint constant for — api.anthropic.com
-// (anthropicNodeTransport.ts) is node-only today, so naming it here cannot fail a
-// current build; it is listed so the guard is not blind if that responder ever
-// reaches a browser chunk.
+// Every provider host, api.anthropic.com too: nothing here calls it, so naming it
+// cannot fail a current build; it is listed so the guard is not blind if a
+// transport for it ever reaches a browser chunk.
 const PROVIDER_BROWSER_TRANSPORT = /(?:https?:)?\/\/(?:api\.openai\.com|generativelanguage\.googleapis\.com|api\.anthropic\.com)(?:\/[^\s"']*)?|\b(?:api\.openai\.com|generativelanguage\.googleapis\.com|api\.anthropic\.com)\b/i;
 // ADR 0046. A *user-supplied* key is permitted in the agentic artifact; a key
 // compiled into the bundle is forbidden in EVERY mode, because anyone who can

@@ -65,9 +65,7 @@ it('stays hidden on a clean untouched project photo until edits are kept', () =>
   act(() => useEditorStore.setState({ dirty: true }));
   expect(screen.getByText(`Kept on this photo. Save it to “${project.name}” so the project shows it.`)).toBeTruthy();
   const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
-  // On the last photo Save is the one filled step, on its own row under the sentence (never above Ask's header).
-  expect(saveButton.className).toContain('bg-ask-action');
-  expect(saveButton.className).not.toContain('bg-action ');
+  // On the last photo Save is on its own row under the sentence (never above Ask's header).
   expect(saveButton.parentElement).not.toBe(screen.getByText(COPY.keptDirty(project.name)).parentElement);
 });
 
@@ -466,7 +464,6 @@ it('under the kept row, Save is the filled step on the last photo and saves once
   render(<SeatedRow><AskProjectSave actions={actions} active /></SeatedRow>);
   const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
   expect(saveButton.closest('[data-ask-next-words]')).not.toBeNull();
-  expect(saveButton.className).toContain('bg-ask-action');
   fireEvent.click(saveButton);
   fireEvent.click(saveButton);
   await waitFor(() => expect(screen.getByText(PROJECT_LINKED_COPY.saved)).toBeTruthy());

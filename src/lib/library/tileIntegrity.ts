@@ -12,6 +12,8 @@ export const TILE_INTEGRITY_LOCK_NAME = PROCESS_RESOURCE_NAMES.tileIntegrity;
 export const TILE_PROVISIONING_GRACE_MS = 24 * 60 * 60 * 1000;
 export const TILE_REPAIR_ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 export const TILE_EXPLICIT_DELETE_GRACE_MS = 60 * 1000;
+/** Photos taken out by Undo: their pixels go when Redo does (`takenOut.letGo`), and after a day at the latest. */
+export const TILE_UNDO_GRACE_MS = 24 * 60 * 60 * 1000;
 export const TILE_DELETE_LEASE_MS = 2 * 60 * 1000;
 export const TILE_RETRY_BASE_MS = 60 * 1000;
 export const TILE_RETRY_MAX_MS = 60 * 60 * 1000;
@@ -40,6 +42,10 @@ export interface TileMaintenanceRecord {
   leaseOwner?: string;
   expiresAt?: number;
 }
+
+/** A photo or project a person took away: no project holds these pixels, and only a Redo still open could ask for them. */
+export const isRemovedByPerson = ({ phase, reason }: TileMaintenanceRecord): boolean =>
+  phase !== 'provisioning' && (reason === 'document-remove' || reason === 'project-delete');
 
 export function tileMaintenanceId(tileDocumentId: string): string {
   if (typeof tileDocumentId !== 'string' || tileDocumentId.length === 0) {

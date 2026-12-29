@@ -31,6 +31,7 @@ import { dialog, shell } from 'electron';
 import {
   DESKTOP_MAX_TRANSFER_BYTES,
   isSafeRelativePath,
+  type DesktopFolderEntriesReport,
   type DesktopFolderEntry,
   type DesktopFolderGrant,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
@@ -85,23 +86,44 @@ export function relativeWatchName(name: string | null): string | null {
 
 // --- File operations (exported for tests) -----------------------------------------------------
 
-export async function listEntries(
+const isPermissionError = (error: unknown): boolean => {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === 'EACCES' || code === 'EPERM';
+};
+
+/**
+ * Breadth-first `lstat` walk inside `grant`, never following symlinks. A permission refusal on the
+ * granted folder itself throws `denied` rather than returning an empty listing; unreadable subfolders
+ * below it are counted in `unreadableFolders`, and hitting `maxFiles` with at least one more valid
+ * entry left unseen sets `truncated: true`.
+ */
+export async function listEntriesReport(
   grant: FolderGrantRecord,
   maxDepth: number,
   maxFiles: number,
   exclude?: string,
-): Promise<DesktopFolderEntry[]> {
+): Promise<DesktopFolderEntriesReport> {
   const root = await liveRoot(grant);
   const entries: DesktopFolderEntry[] = [];
+  let unreadableFolders = 0;
+  let truncated = false;
   // Breadth first, so a cap keeps the shallow entries. Depth 0 = the root's own children.
   let level: string[] = [''];
-  for (let depth = 0; depth <= maxDepth && level.length > 0; depth += 1) {
+  for (let depth = 0; depth <= maxDepth && level.length > 0 && !truncated; depth += 1) {
     const next: string[] = [];
     for (const folder of level) {
       let names: string[];
       try {
         names = (await nodeFs.readdir(folder === '' ? root : nodePath.join(root, ...folder.split('/')))).sort();
-      } catch {
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (folder === '') {
+          if (code === 'EACCES' || code === 'EPERM') throw new FolderError('denied');
+          if (code === 'ENOENT' || code === 'ENOTDIR') throw new FolderError('not-found');
+          throw new FolderError('failed');
+        }
+        // A subfolder that vanished mid-walk is gone, not unreadable; permission refusals and read errors count.
+        if (code !== 'ENOENT') unreadableFolders += 1;
         continue;
       }
       for (const name of names) {
@@ -117,16 +139,29 @@ export async function listEntries(
         if (stat.isSymbolicLink()) continue;
         const kind = stat.isDirectory() ? 'folder' : stat.isFile() ? 'file' : null;
         if (kind === null) continue;
+        if (entries.length >= maxFiles) {
+          truncated = true;
+          break;
+        }
         entries.push({ path: relative, kind, size: kind === 'file' ? stat.size : 0, modified: Math.max(0, Math.floor(stat.mtimeMs)) });
-        if (entries.length >= maxFiles) return entries;
         // The excluded path is listed as itself (so a caller can still see it exists) but never walked,
         // so nothing inside it is read or counted.
         if (kind === 'folder' && relative !== exclude) next.push(relative);
       }
+      if (truncated) break;
     }
     level = next;
   }
-  return entries;
+  return { entries, unreadableFolders, truncated };
+}
+
+export async function listEntries(
+  grant: FolderGrantRecord,
+  maxDepth: number,
+  maxFiles: number,
+  exclude?: string,
+): Promise<DesktopFolderEntry[]> {
+  return [...(await listEntriesReport(grant, maxDepth, maxFiles, exclude)).entries];
 }
 
 /**
@@ -139,7 +174,7 @@ export async function openForRead(absolute: string): Promise<nodeFs.FileHandle> 
     return await nodeFs.open(absolute, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    throw new FolderError(code === 'ELOOP' ? 'denied' : code === 'ENOENT' ? 'not-found' : 'failed');
+    throw new FolderError(code === 'ELOOP' || code === 'EACCES' || code === 'EPERM' ? 'denied' : code === 'ENOENT' ? 'not-found' : 'failed');
   }
 }
 
@@ -371,11 +406,16 @@ export async function ensureParents(grant: FolderGrantRecord, relative: string):
   }
 }
 
-/** Resolves when the grant's root is still the granted folder; otherwise `gone`. */
+/** Resolves when the grant's root is still the granted folder; `denied` on permission refusal, otherwise `gone`. */
 export async function rootOrGone(grant: FolderGrantRecord): Promise<void> {
   try {
     await liveRoot(grant);
   } catch {
+    try {
+      await nodeFs.realpath(grant.root);
+    } catch (error) {
+      if (isPermissionError(error)) throw new FolderError('denied');
+    }
     throw new FolderError('gone');
   }
 }
@@ -441,7 +481,16 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
     window.once('closed', closeAll);
   };
 
-  const grantFor = (id: string): Promise<FolderGrantRecord> => deps.store.get(id);
+  const grantFor = async (id: string): Promise<FolderGrantRecord> => {
+    try {
+      return await deps.store.get(id);
+    } catch (error) {
+      if (error instanceof FolderError && error.desktopCode === 'not-found' && await deps.store.damaged?.()) {
+        throw new FolderError('damaged');
+      }
+      throw error;
+    }
+  };
 
   /**
    * Runs `op` on a known grant. A root that no longer resolves to the granted folder, before the op or
@@ -469,8 +518,15 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
         if (result.canceled || chosen === undefined) throw new FolderError('cancelled');
         return deps.store.add(chosen);
       },
-      'folders.grants': () => deps.store.list(),
-      'folders.entries': request => onGrant(request.grantId, grant => listEntries(grant, request.maxDepth, request.maxFiles, request.exclude)),
+      'folders.grants': async () => {
+        const grants = await deps.store.list();
+        if (await deps.store.damaged?.()) throw new FolderError('damaged');
+        return grants;
+      },
+      'folders.entries': request => onGrant(request.grantId, async (grant) => {
+        const report = await listEntriesReport(grant, request.maxDepth, request.maxFiles, request.exclude);
+        return request.report === true ? report : report.entries;
+      }),
       'folders.read': request => onGrant(request.grantId, grant => readInside(grant, request.path, deps.maxReadBytes)),
       'folders.write': request => onGrant(request.grantId, async (grant) => {
         if (request.createParents === true) await ensureParents(grant, request.path);
@@ -496,8 +552,8 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
             if (state.pending.size < WATCH_MAX_PENDING) state.pending.add(relative);
             if (state.timer === null) state.timer = setTimer(() => flush(grantId), WATCH_WINDOW_MS);
           });
-        } catch {
-          throw new FolderError('failed');
+        } catch (error) {
+          throw new FolderError(isPermissionError(error) ? 'denied' : 'failed');
         }
         watcher.on('error', () => closeWatch(grantId));
         watches.set(grantId, { watcher, name, pending: new Set(), timer: null });

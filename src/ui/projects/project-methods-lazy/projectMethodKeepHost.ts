@@ -322,7 +322,7 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
   const readFolderSourceFile = async ({ ordinal }: ProjectMethodKeepWork) => {
     const ref = refs.get(ordinal);
     if (!ref || ref.source.kind !== 'folder' || signal?.aborted) return null;
-    const read = await readLinkedFile(ref.source, { prompt: false });
+    const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: false });
     return read.ok ? read.file : null;
   };
   const pool = createProjectMethodKeepPool(work, limits, signal, makeWorker, stageSnapshots ? (index, result) => {

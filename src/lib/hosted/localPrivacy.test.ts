@@ -3,7 +3,7 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { eraseLocalWorkspaceData } from '@/lib/hosted/localPrivacy';
-import { loadProjectsStrict, openCreativeExampleDatabaseV1, saveProject } from '@/lib/library/libraryDb';
+import { loadProjectsStrict, loadTileMaintenanceRecords, openCreativeExampleDatabaseV1, removeProjectDocumentsWithTileIntegrity, saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { localStoresOf } from '@/lib/platform/localStores';
 import { createFakeOpfs, type FakeOpfs } from '@/test/fakeOpfs';
@@ -113,6 +113,18 @@ describe('Erase local workspace', () => {
     for (const storage of [localStorage, session]) {
       expect(Array.from({ length: storage.length }, (_, index) => storage.key(index))).toEqual(['another-app']);
     }
+  });
+
+  it('deletes the pixels of photos taken out of a project by Undo, and is not complete while one is left', async () => {
+    const { IndexedDbTileStore } = await import('@/lib/platform/tileStore');
+    const deleted = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument').mockRejectedValueOnce(new Error('Busy.')).mockResolvedValue(undefined);
+    await saveProject(project('p', [{ ...photo('out', 'x.jpg'), source: { kind: 'snapshot', tileDocumentId: 'tile-out' } }]));
+    await removeProjectDocumentsWithTileIntegrity('p', ['out'], 30, Date.now(), undefined, 86_400_000);
+
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false, remaining: ['photos taken out of projects'] });
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: true });
+    expect(deleted).toHaveBeenLastCalledWith('tile-out');
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
 
   it('names a database another tab holds open, a file in use and a table that refused, and erases the rest', async () => {

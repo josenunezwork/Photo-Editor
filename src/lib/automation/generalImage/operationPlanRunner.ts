@@ -102,16 +102,9 @@ export interface GeneralImageRetainedOperationRaster {
 const BACKGROUND_MATCH_TOLERANCE = 8;
 const RESIDUAL_TILT_DEGREES = 1;
 
-let retainedFrameMirrorReached = 0;
-/** How often a retained frame replayed its mirror (test probe; 0 for every frame without one). */
-export function retainedFrameMirrorCount(): number {
-  return retainedFrameMirrorReached;
-}
-
 export function renderRetainedOperationFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): RgbaImage {
   if (frame.mirror) {
     if (!validGeneralImageFrameMirror(frame)) throw new Error('This framing cannot be mirrored.');
-    retainedFrameMirrorReached += 1;
     // The same exact index flip as the draft, on whatever grid Keep reads, before the frame renders.
     const flipped = { width: source.width, height: source.height, data: mirrorGeneralImageFrameRgba(source, frame.mirror, frame.transform.source) };
     const { mirror: _mirror, ...unmirrored } = frame;

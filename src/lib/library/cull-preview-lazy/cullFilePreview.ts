@@ -1,3 +1,4 @@
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
@@ -46,10 +47,13 @@ async function decodeCullFilePreview(file: File, display?: DisplaySize, signal?:
     return pixels ? { width: pixels.width, height: pixels.height, data: pixels.data, previewKind: 'saved-composite' } : null;
   }
   signal?.throwIfAborted();
-  const scale = display ? Math.min(1, display.maxEdge / Math.max(display.width, display.height)) : 1;
-  const bitmap = await createImageBitmap(file, display ? {
-    resizeWidth: Math.max(1, Math.round(display.width * scale)),
-    resizeHeight: Math.max(1, Math.round(display.height * scale)),
+  const source = await uprightImageSource(file);
+  // A project may still hold the size of a turned WebP as it is stored, from before it was read upright.
+  const size = 'data' in source ? source : display;
+  const scale = display && size ? Math.min(1, display.maxEdge / Math.max(size.width, size.height)) : 1;
+  const bitmap = await createImageBitmap(source, display && size ? {
+    resizeWidth: Math.max(1, Math.round(size.width * scale)),
+    resizeHeight: Math.max(1, Math.round(size.height * scale)),
     resizeQuality: 'high',
   } : {});
   try {

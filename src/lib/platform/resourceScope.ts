@@ -14,6 +14,7 @@ export const PROCESS_RESOURCE_NAMES = {
   replacedFiles: 'gimpshop-replaced-files-v1',
   openWindow: 'gimpshop-open-window-v1',
   workspaceErase: 'gimpshop-workspace-erase-v1',
+  redoPhotos: 'gimpshop-redo-photos-v1',
 } as const;
 
 type ProcessResourceName = typeof PROCESS_RESOURCE_NAMES[keyof typeof PROCESS_RESOURCE_NAMES];

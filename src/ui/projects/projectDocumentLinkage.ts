@@ -1,7 +1,9 @@
+import { photoProject } from '@/lib/export/photoProject';
 import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 import { observeProjectAskPhotoMemory } from './projectAskPhotoHistory';
+import { followPhotoEdits } from './photoEditedStep';
 import { projectPhotoLockKey, syncOpenProjectPhotoLocks } from '@/lib/library/projectPhotoOpenLock';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from './projectCollectionSaveState';
@@ -12,6 +14,13 @@ import { detachedProjectPhotos, getProjectDocumentLink, observeLocalProjectWrite
   useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
 
 export { getProjectDocumentLink, projectPhotoIsStale, type ProjectDocumentLink } from './projectDocumentLinkState';
+
+// A photo can stay open after its project was deleted for good: its export settings then no longer go under that project.
+photoProject.of = documentId => {
+  const link = links.get(documentId);
+  return link && useLibraryStore.getState().projects.some(({ id, createdAt }) => id === link.projectId
+    && (link.projectCreatedAt === undefined || createdAt === link.projectCreatedAt)) ? link.projectId : undefined;
+};
 
 let observingPhotoHistory = false;
 /** The link a photo had before a save gave it a newer one: an Undo of that save goes back to it, and to no older one. */
@@ -57,6 +66,7 @@ export function rememberProjectDocumentLink(documentId: string, link: ProjectDoc
     });
     useEditorStore.subscribe((state, previous) => {
       if (state.document?.id !== previous.document?.id) syncPhotoPresence();
+      followPhotoEdits(state, previous);
     });
     observingPhotoHistory = true;
   }

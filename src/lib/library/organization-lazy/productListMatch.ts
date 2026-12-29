@@ -7,7 +7,7 @@ import {
   mutateProject,
   type ProjectMutationResult,
 } from '@/lib/library/libraryDb';
-import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import type { ProjectChange, ProjectWriteStep } from '@/lib/library/projectChangeUndo';
 import type {
   LibraryDocumentProductMetadata,
   LibraryDocumentRef,
@@ -1002,6 +1002,7 @@ export async function saveProjectProductListMatches(
   projectId: string,
   createdAt: number,
   assignments: readonly ProductListAssignment[],
+  step: ProjectWriteStep,
 ): Promise<{ result: ProjectMutationResult; receipt: ProductListSaveReceipt | null }> {
   if (assignments.length === 0) {
     return { result: { status: 'missing' }, receipt: null };
@@ -1040,7 +1041,7 @@ export async function saveProjectProductListMatches(
       updatedAt: Math.max(Date.now(), project.updatedAt + 1),
       documents: nextDocuments,
     };
-  });
+  }, step);
 
   return {
     result,
@@ -1054,6 +1055,7 @@ export async function saveProjectProductListMatches(
 export async function clearProjectProductDetails(
   projectId: string,
   photoIds: readonly string[],
+  step: ProjectWriteStep,
 ): Promise<{ result: ProjectMutationResult; receipt: ProductListSaveReceipt | null }> {
   if (photoIds.length === 0) {
     return { result: { status: 'missing' }, receipt: null };
@@ -1082,7 +1084,7 @@ export async function clearProjectProductDetails(
       updatedAt: Math.max(Date.now(), project.updatedAt + 1),
       documents: nextDocuments,
     };
-  });
+  }, step);
 
   return {
     result,

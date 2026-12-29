@@ -113,17 +113,6 @@ export function measureGeneralImageDetailTiles(reference: Uint8Array, candidate:
   return { tile, gridWidth, gridHeight, measured, ratio, correlation, referenceEnergy, candidateEnergy };
 }
 
-export function summarizeGeneralImageDetailTiles(tiles: GeneralImageDetailTiles): GeneralImageDetailRetention {
-  let tilesMeasured = 0, lossTiles = 0, reference = 0, retained = 0;
-  for (let cell = 0; cell < tiles.measured.length; cell++) {
-    if (!tiles.measured[cell]) continue;
-    tilesMeasured++;
-    if (tiles.ratio[cell]! < GENERAL_IMAGE_DETAIL_LOSS_RATIO) lossTiles++;
-    reference += tiles.referenceEnergy[cell]!; retained += Math.min(tiles.referenceEnergy[cell]!, tiles.candidateEnergy[cell]!);
-  }
-  return Object.freeze({ tilesMeasured, retainedPercent: tilesMeasured === 0 ? 100 : Math.round(100 * retained / reference), lossTiles });
-}
-
 export function measureGeneralImageDetailRetention(reference: Uint8Array, candidate: Uint8Array, width: number, height: number): GeneralImageDetailRetention {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || reference.length !== width * height * 4 || candidate.length !== reference.length) throw new Error('Detail retention dimensions are invalid.');
   const tile = GENERAL_IMAGE_DETAIL_TILE, gridWidth = Math.ceil(width / tile), gridHeight = Math.ceil(height / tile), cells = gridWidth * gridHeight;

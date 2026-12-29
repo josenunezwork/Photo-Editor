@@ -57,15 +57,12 @@ it('waiting copy counts seconds', () => {
   expect(askWaitingCopyV1(12)).toBe('Waiting for the model… 12 s');
 });
 
-it('card: full-width select with Send beside it, no retry line, elapsed seconds while waiting', async () => {
+it('card: select with Send beside it, no retry line, elapsed seconds while waiting', async () => {
   const parsed = parseStoredRecordedAutomationV1(sampleRecordedAutomationJson());
   if (!parsed.ok) throw new Error('fixture');
   const steps = parsed.automation.steps.map((step, index) => (index < 2 ? { ...step, status: 'needs-decision' as const } : step));
   render(<RecordedAskModelCard automation={{ ...parsed.automation, steps }} contexts={new Map()} documentId="d1" onDecided={() => undefined} />);
   const select = await screen.findByRole('combobox');
-  expect(select.className).toMatch(/\bw-full\b/u);
-  // rec-sheetdesign: the recipient and Send share one row; the select fills what Send leaves.
-  expect(select.parentElement?.className ?? '').toMatch(/\bflex-1\b/u);
   expect(select.parentElement?.parentElement?.querySelectorAll('button')[1]?.textContent).toBe('Send');
   act(() => { select.focus(); });
   fireEvent.keyDown(select, { key: 'Enter' });

@@ -44,7 +44,7 @@ async function main() {
     process.stderr.write(`Warning: ${checked.unsupported.length} unsupported image file(s) (${extensions}) will fail; catalogue:tone supports PNG and JPEG only.\n`);
   }
   const renderer = await startRenderer();
-  try { const summary = await runCatalogueTone(runOptions, renderer); process.stdout.write(JSON.stringify({ count: summary.count, succeeded: summary.succeeded, ...('look' in summary ? { look: summary.look } : {}), held: summary.held, failed: summary.failed, ...(summary.photos ? { photos: summary.photos } : {}), ...(summary.comparableViews ? { comparableViews: summary.comparableViews } : {}) }) + '\n'); if (summary.failed) process.exitCode = 1; else if (summary.held || ('look' in summary && summary.look)) process.exitCode = 2; }
+  try { const summary = await runCatalogueTone(runOptions, renderer); process.stdout.write(JSON.stringify({ count: summary.count, succeeded: summary.succeeded, ...('look' in summary ? { look: summary.look } : {}), held: summary.held, failed: summary.failed, ...(summary.photos ? { photos: summary.photos } : {}), ...(summary.comparableViews ? { comparableViews: summary.comparableViews } : {}), checked: summary.checked }) + '\n'); if (summary.failed) process.exitCode = 1; else if (summary.held || ('look' in summary && summary.look)) process.exitCode = 2; }
   finally { await renderer.close(); }
 }
 main().catch(error => { process.stderr.write(`${formatErrorMessage(error)}\n`); process.exitCode = 1; });

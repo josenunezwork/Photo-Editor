@@ -61,6 +61,8 @@ export const DESKTOP_ERROR_CODES = Object.freeze([
   'too-large', 'not-configured', 'port-busy', 'failed',
   // A grant whose folder was moved, deleted or replaced: offer "pick the folder again".
   'gone',
+  // The saved list of linked folders is damaged and could not be read.
+  'damaged',
   // An `ai.run` or `models.segment` that ran out of time.
   'timeout',
 ] as const);
@@ -76,6 +78,12 @@ export type DesktopEngineState = (typeof DESKTOP_ENGINE_STATES)[number];
 export interface DesktopCapabilities { readonly version: typeof DESKTOP_BRIDGE_VERSION; readonly sections: readonly DesktopSection[] }
 export interface DesktopFolderGrant { readonly id: string; readonly name: string }
 export interface DesktopFolderEntry { readonly path: string; readonly kind: 'file' | 'folder'; readonly size: number; readonly modified: number }
+/** Returned by `folders.entries` when `report: true` is asked: includes skipped unreadable subfolders and whether the cap cut the walk. */
+export interface DesktopFolderEntriesReport {
+  readonly entries: readonly DesktopFolderEntry[];
+  readonly unreadableFolders: number;
+  readonly truncated: boolean;
+}
 export interface DesktopEngineStatus { readonly state: DesktopEngineState }
 
 /** What the preload exposes as `globalThis[DESKTOP_BRIDGE_GLOBAL]`, frozen. */
@@ -792,28 +800,46 @@ export const DESKTOP_CHANNELS = Object.freeze({
     section: 'folders',
     // Optional `exclude`: a safe relative path (such as a watched folder's output subfolder) that
     // is neither walked nor counted against `maxFiles`.
+    // Optional `report: true`: asks for `{ entries, unreadableFolders, truncated }` instead of a bare array.
     request: (input: unknown): {
       readonly grantId: string;
       readonly maxDepth: number;
       readonly maxFiles: number;
       readonly exclude?: string;
+      readonly report?: true;
     } | undefined => {
-      if (!hasExactKeys(input, ['grantId', 'maxDepth', 'maxFiles'], ['exclude'])) return undefined;
+      if (!hasExactKeys(input, ['grantId', 'maxDepth', 'maxFiles'], ['exclude', 'report'])) return undefined;
       if (!isGrantId(input.grantId) || !isCount(input.maxDepth, DESKTOP_MAX_DEPTH) || !isPositiveCount(input.maxFiles, DESKTOP_MAX_FILES)) {
         return undefined;
       }
-      if (!Object.prototype.hasOwnProperty.call(input, 'exclude')) {
-        return { grantId: input.grantId, maxDepth: input.maxDepth, maxFiles: input.maxFiles };
-      }
-      return isSafeRelativePath(input.exclude)
-        ? { grantId: input.grantId, maxDepth: input.maxDepth, maxFiles: input.maxFiles, exclude: input.exclude }
-        : undefined;
+      const hasExclude = Object.prototype.hasOwnProperty.call(input, 'exclude');
+      const hasReport = Object.prototype.hasOwnProperty.call(input, 'report');
+      if (hasExclude && !isSafeRelativePath(input.exclude)) return undefined;
+      if (hasReport && input.report !== true) return undefined;
+      return {
+        grantId: input.grantId,
+        maxDepth: input.maxDepth,
+        maxFiles: input.maxFiles,
+        ...(hasExclude ? { exclude: input.exclude as string } : {}),
+        ...(hasReport ? { report: true as const } : {}),
+      };
     },
-    response: (input: unknown): readonly DesktopFolderEntry[] | undefined => (
-      arrayOf(input, DESKTOP_MAX_FILES, isEntry)
-        ? input.map(entry => ({ path: entry.path, kind: entry.kind, size: entry.size, modified: entry.modified }))
-        : undefined
-    ),
+    response: (input: unknown): readonly DesktopFolderEntry[] | DesktopFolderEntriesReport | undefined => {
+      if (arrayOf(input, DESKTOP_MAX_FILES, isEntry)) {
+        return input.map(entry => ({ path: entry.path, kind: entry.kind, size: entry.size, modified: entry.modified }));
+      }
+      if (hasExactKeys(input, ['entries', 'unreadableFolders', 'truncated'])
+        && arrayOf(input.entries, DESKTOP_MAX_FILES, isEntry)
+        && isCount(input.unreadableFolders, Number.MAX_SAFE_INTEGER)
+        && typeof input.truncated === 'boolean') {
+        return {
+          entries: input.entries.map(entry => ({ path: entry.path, kind: entry.kind, size: entry.size, modified: entry.modified })),
+          unreadableFolders: input.unreadableFolders,
+          truncated: input.truncated,
+        };
+      }
+      return undefined;
+    },
   },
   'folders.read': {
     section: 'folders',

@@ -15,6 +15,7 @@ import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ImageToneAdjustment, ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { readLinkedFile } from '@/lib/library/linkedSource';
+import { projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -160,7 +161,7 @@ export function useAskSetSourceReads(needs: AskSetSourceReadsNeeds) {
               tileDocumentId: ref.source.tileDocumentId,
             };
           }
-          const read = await readLinkedFile(ref.source, { prompt: true });
+          const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
           if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.noteSaveFailed);
           const file = read.file;
           const stampDigest = askSetStampNeedsDigest(ref.source)
@@ -679,16 +680,17 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           note: draftNote(internal),
         }));
         settleTilePrepared(entry.id, ctx, true);
-      } catch {
+      } catch (error) {
         if (signal.aborted) return 'aborted';
         internal.prepFailed = true;
-        internal.errorNote = ASK_SET_COPY.previewFailed;
+        const note = projectLinkedFailureMessage(error, ASK_SET_COPY.previewFailed);
+        internal.errorNote = note;
         patchTile(entry.id, prev => ({
           ...prev,
           status: 'error',
           checked: false,
           prepRetry: true,
-          note: ASK_SET_COPY.previewFailed,
+          note,
         }));
         return 'failed';
       }

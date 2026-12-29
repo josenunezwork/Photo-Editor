@@ -457,9 +457,3 @@ export function measureProductReview(
   }
   return facts;
 }
-
-export function productReviewDoubts(facts: readonly ProductReviewFact[]): readonly Doubt[] {
-  return facts.filter(fact => fact.concern).map(({ concern: _concern, ...fact }) => ({
-    ...fact, from: 'measured', gating: false,
-  }));
-}
