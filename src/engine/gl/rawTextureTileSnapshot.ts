@@ -44,6 +44,7 @@ export {
   type RawTextureTileStorage,
   type StrokeCoverageReader,
 } from './rasterTileRects';
+import { readPixelsThroughBuffer } from './readPixelsThroughBuffer';
 import { isStillThere, rememberedParameter } from './rememberedGlState';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -581,7 +582,7 @@ function tryCapturePackedAtlas(
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, acquired.atlasFramebuffer);
     const atlasData = viewScratch(storage, acquired.scratchBuffer, atlasArea * ch);
-    gl.readPixels(0, 0, atlasWidth, atlasHeight, readFormat, readType, atlasData);
+    readPixelsThroughBuffer(gl, 0, 0, atlasWidth, atlasHeight, readFormat, readType, atlasData);
 
     const atlasStride = atlasWidth * ch;
     const out: RawTextureTileSnapshot[] = new Array(rects.length);
@@ -717,7 +718,7 @@ export function captureRawTextureTilePair(
           renderHalfPackedPairToAtlas(gl, packer, beforeTexture, afterTexture, rects, placements, packedAtlasW, atlasHeight);
           gl.bindFramebuffer(gl.FRAMEBUFFER, packer.atlasFramebuffer);
           const pairBuffer = new ArrayBuffer(packedBytes);
-          gl.readPixels(0, 0, packedAtlasW, pairHeight, gl.RGBA_INTEGER, gl.UNSIGNED_INT, new Uint32Array(pairBuffer));
+          readPixelsThroughBuffer(gl, 0, 0, packedAtlasW, pairHeight, gl.RGBA_INTEGER, gl.UNSIGNED_INT, new Uint32Array(pairBuffer));
           return unpackHalfPackedPairBuffer(pairBuffer, role, rects, placements, packedAtlasW, atlasHeight);
         }
       } else if (exceedsHalfBounds && rects.length > 1) {
@@ -797,7 +798,7 @@ export function captureRawTextureTilePair(
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, acquired.atlasFramebuffer);
           const atlasData = viewScratch(storage, acquired.scratchBuffer, pairArea * ch);
-          gl.readPixels(0, 0, atlasWidth, pairHeight, readFormat, readType, atlasData);
+          readPixelsThroughBuffer(gl, 0, 0, atlasWidth, pairHeight, readFormat, readType, atlasData);
 
           const atlasStride = atlasWidth * ch;
           const beforeOut: RawTextureTileSnapshot[] = new Array(rects.length);
@@ -1253,7 +1254,7 @@ export function captureRawTextureTiles(
           renderHalfPackedPairToAtlas(gl, packer, texture, null, rects, placements, packedAtlasW, atlasHeight);
           gl.bindFramebuffer(gl.FRAMEBUFFER, packer.atlasFramebuffer);
           const singleBuffer = new ArrayBuffer(packedBytes);
-          gl.readPixels(0, 0, packedAtlasW, atlasHeight, gl.RGBA_INTEGER, gl.UNSIGNED_INT, new Uint32Array(singleBuffer));
+          readPixelsThroughBuffer(gl, 0, 0, packedAtlasW, atlasHeight, gl.RGBA_INTEGER, gl.UNSIGNED_INT, new Uint32Array(singleBuffer));
           return unpackHalfPackedSingleBuffer(singleBuffer, role, rects, placements, packedAtlasW);
         }
       } else if (exceedsHalfBounds && rects.length > 1) {
@@ -1281,7 +1282,7 @@ export function captureRawTextureTiles(
       if (rects.length > 1 && unionArea === tileArea && unionBytes <= MAX_COALESCED_TILE_READBACK_BYTES) {
         // Zero-waste contiguous block/row readback directly from the source framebuffer.
         const unionData = allocate(storage, unionArea * ch);
-        gl.readPixels(minX, minGlY, unionWidth, unionHeight, readFormat, readType, unionData);
+        readPixelsThroughBuffer(gl, minX, minGlY, unionWidth, unionHeight, readFormat, readType, unionData);
         const unionStride = unionWidth * ch;
         for (const rect of rects) {
           const glY = rawTileGlY(texture.height, rect.y, rect.height);
@@ -1306,7 +1307,7 @@ export function captureRawTextureTiles(
       for (const rect of rects) {
         const glY = rawTileGlY(texture.height, rect.y, rect.height);
         const data = allocate(storage, rect.width * rect.height * ch);
-        gl.readPixels(rect.x, glY, rect.width, rect.height, readFormat, readType, data);
+        readPixelsThroughBuffer(gl, rect.x, glY, rect.width, rect.height, readFormat, readType, data);
         result.push({ role, storage, x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data });
       }
     }
