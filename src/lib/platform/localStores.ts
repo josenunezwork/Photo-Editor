@@ -51,8 +51,7 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-safety-copies', holds: 'the folder for safety copies and what was copied there; the folder itself stays', label: 'the link to the safety copies folder' },
   { kind: 'indexeddb', name: 'gimpshop-export-receipts', holds: 'names and checksums of exported files and access to their folders; the files themselves stay', label: 'the list of exported files' },
   { kind: 'indexeddb', name: 'gimpshop-project-deliveries', holds: 'export destinations, folder access and what each was sent', label: 'export destinations' },
-  // The next version opens it. A window still on this version must erase it too, or the next start puts erased values back.
-  { kind: 'indexeddb', name: 'gimpshop-local-storage-copy', holds: 'preferences, presets and talks as last saved, put back after a crash', label: 'preferences and Ask conversations', retired: true },
+  { kind: 'indexeddb', name: 'gimpshop-local-storage-copy', holds: 'a diary of the last changes to the preferences, presets and talks below, made again after a crash; erase leaves one entry in it, that everything was erased', label: 'preferences and Ask conversations' },
 
   // Rows inside `gimpshop-library` that are not part of a saved project.
   { kind: 'library-table', name: 'recentAssets', holds: 'recent photos: small previews and file access', label: 'recents' },

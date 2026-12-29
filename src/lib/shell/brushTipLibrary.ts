@@ -1,3 +1,4 @@
+import { withRowsOfOtherWindows } from '@/lib/platform/storedList';
 import { MAX_BRUSH_TIP_EDGE } from '@/tools/paint/brushTip';
 
 export const MAX_CUSTOM_BRUSH_TIPS = 24;
@@ -32,13 +33,19 @@ function normalizeStoredBrushTips(values: readonly unknown[]): StoredBrushTip[] 
   return tips;
 }
 
+/** The tips as this window last read or stored them, which tells its own deletions from another window's new tips. */
+let seenTipIds: readonly string[] = [];
+
 export function loadBrushTipLibrary(storage: BrushTipStorage | null = browserStorage()): StoredBrushTip[] {
+  seenTipIds = [];
   if (!storage) return [];
   try {
     const raw = storage.getItem(BRUSH_TIP_LIBRARY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? normalizeStoredBrushTips(parsed) : [];
+    const tips = Array.isArray(parsed) ? normalizeStoredBrushTips(parsed) : [];
+    seenTipIds = tips.map(tip => tip.id);
+    return tips;
   } catch {
     return [];
   }
@@ -50,7 +57,10 @@ export function persistBrushTipLibrary(tips: readonly StoredBrushTip[], storage:
     // Rows this version cannot read stay stored, and a value that is no list is not written over: a newer version made them.
     const stored = JSON.parse(storage.getItem(BRUSH_TIP_LIBRARY_STORAGE_KEY) ?? '[]') as unknown;
     if (!Array.isArray(stored)) return false;
-    storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, JSON.stringify([...normalizeStoredBrushTips(tips), ...stored.filter((row) => !isStoredBrushTip(row))]));
+    const next = normalizeStoredBrushTips(tips);
+    const merged = withRowsOfOtherWindows(next, normalizeStoredBrushTips(stored), seenTipIds, tip => tip.id);
+    storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, JSON.stringify([...merged, ...stored.filter((row) => !isStoredBrushTip(row))]));
+    seenTipIds = next.map(tip => tip.id);
     return true;
   } catch {
     return false;

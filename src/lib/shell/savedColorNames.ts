@@ -37,7 +37,9 @@ export function nameSavedColor(color: string, name: string): boolean {
   const hex = normalizeHexColor(color);
   if (!hex) return false;
   const text = name.trim().slice(0, MAX_COLOR_NAME_LENGTH);
-  const others = Object.entries(savedColorNames()).filter(([entry]) => entry !== hex);
+  // The names as stored now, with what another window named; those of this visit when nothing can be read.
+  const stored = loadNames();
+  const others = Object.entries(Object.keys(stored).length ? stored : savedColorNames()).filter(([entry]) => entry !== hex);
   names = Object.fromEntries(text ? [...others, [hex, text]].slice(-MAX_NAMES) : others);
   listeners.forEach((listener) => listener());
   try {

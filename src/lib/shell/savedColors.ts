@@ -1,5 +1,6 @@
 import { APP_SLUG } from '@/lib/brand';
 import { hexToRgba, normalizeHexColor, rgbToHsv } from '@/lib/color/color';
+import { listJsonKeepingUnreadable, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 import { countNoun } from './copyFormat';
 
 export const MAX_SAVED_COLORS = 24;
@@ -140,22 +141,30 @@ function savedColorSortKey(color: string): { neutral: number; primary: number; s
   return { neutral, primary: hsv.h, secondary: 1 - hsv.s };
 }
 
-/** The `localStorage` getter itself throws when site data is blocked, so it is read inside the try. */
-export function loadSavedColors(): string[] {
-  try {
-    const raw = readStorage()?.getItem(SAVED_COLORS_KEY);
-    if (!raw) {
-      return [];
-    }
+const readableColor = (entry: unknown): string | null => typeof entry === 'string' ? normalizeHexColor(entry) : null;
 
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? normalizeSavedColors(parsed.filter((entry): entry is string => typeof entry === 'string')) : [];
-  } catch {
-    return [];
-  }
+function storedColors(raw: string | null | undefined): string[] {
+  const parsed: unknown = raw ? JSON.parse(raw) : [];
+  return Array.isArray(parsed) ? parsed.map(readableColor).filter((color) => color !== null) : [];
 }
 
-/** Throws when storage refuses the write; callers report the save as unconfirmed rather than lose it silently. */
+/** The palette as this window last read or stored it, which tells its own deletions from another window's additions. */
+let seenColors: readonly string[] = [];
+
+/** The `localStorage` getter itself throws when site data is blocked, so it is read inside the try. */
+export function loadSavedColors(): string[] {
+  let colors: string[] = [];
+  try {
+    colors = normalizeSavedColors(storedColors(readStorage()?.getItem(SAVED_COLORS_KEY)));
+  } catch { /* Blocked or damaged storage reads as an empty palette. */ }
+  seenColors = colors;
+  return colors;
+}
+
+/**
+ * Throws when storage refuses the write or holds something other than a list; callers report the save as unconfirmed
+ * rather than lose it silently. Entries this version cannot read stay stored.
+ */
 export function persistSavedColors(colors: readonly string[]): void {
   const storage = readStorage();
 
@@ -163,5 +172,9 @@ export function persistSavedColors(colors: readonly string[]): void {
     return;
   }
 
-  storage.setItem(SAVED_COLORS_KEY, JSON.stringify(normalizeSavedColors(colors)));
+  const raw = storage.getItem(SAVED_COLORS_KEY);
+  const next = normalizeSavedColors(colors);
+  const merged = normalizeSavedColors(withRowsOfOtherWindows(next, storedColors(raw), seenColors, String));
+  storage.setItem(SAVED_COLORS_KEY, listJsonKeepingUnreadable(merged, raw, readableColor));
+  seenColors = next;
 }
