@@ -1,0 +1,6 @@
+{
+  "lane": "mb-u5-nopen",
+  "files": ["src/lib/image/pngDecoder.ts"],
+  "kind": "identity-change",
+  "reason": "A PNG with bytes left behind its IEND chunk, as screenshot croppers write them, was refused as damaged and is now read up to IEND, so a Look or a batch makes a result where it held the photo before. Every PNG that ends at IEND takes the same steps and gives the same pixels. The strict reader of the app's own files (decodeRgba8Png) still refuses such bytes."
+}
