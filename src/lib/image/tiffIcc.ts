@@ -5,9 +5,9 @@
  * Adobe RGB (1998), ProPhoto RGB, Display P3, linear sRGB) plus grey `kTRC` profiles, and converts
  * decoded samples to 8-bit sRGB with relative colorimetric intent: TRC to linear, the profile's
  * D50 colorants to PCS XYZ, the Bradford-adapted XYZ(D50) -> linear sRGB matrix, clip, sRGB encode.
- * That is what LittleCMS and skcms do for these profiles. LUT-based (A2B*) data, Lab PCS and
- * CMYK/other colour spaces are not converted: the decoder keeps its untagged reading and reports a
- * warning. Why a pure transform and not the browser's colour management: docs/adr/0243-draft-adr-tiff-colour-profiles-and-float-samples-in-the.md.
+ * That is what LittleCMS and skcms do for these profiles. A CMYK profile is a table and has its own
+ * reader (`cmykIccTable.ts`). Other LUT-based (A2B*) data, Lab PCS and colour spaces are not converted:
+ * the decoder keeps its untagged reading and reports a warning. Why a pure transform and not the browser's colour management: docs/adr/0243-draft-adr-tiff-colour-profiles-and-float-samples-in-the.md.
  *
  * A profile that is sRGB to within half an 8-bit level is reported as `srgb` and not applied, so
  * TIFFs tagged sRGB decode byte-identically to the untagged reading.
@@ -41,7 +41,7 @@ export class IccProfileError extends Error {
 }
 
 /** Bradford-adapted XYZ (D50, the ICC PCS) to linear sRGB (D65). */
-const XYZ_D50_TO_LINEAR_SRGB = [
+export const XYZ_D50_TO_LINEAR_SRGB = [
   3.1338561, -1.6168667, -0.4906146,
   -0.9787684, 1.9161415, 0.0334540,
   0.0719453, -0.2289914, 1.4052427,
@@ -53,15 +53,11 @@ function ascii(bytes: Uint8Array, at: number): string {
   return String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
 }
 
-/** Parses an embedded profile. Throws IccProfileError for anything it cannot convert. */
-export function parseIccProfile(bytes: Uint8Array): ParsedIccProfile {
+/** The color space, connection space and tags of a profile. Throws IccProfileError when it is not one or is damaged. */
+export function readIccTags(bytes: Uint8Array): { space: string; pcs: string; tag: (sig: string) => Uint8Array | undefined } {
   if (bytes.length < 132) throw new IccProfileError('The embedded color profile is too short.');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (ascii(bytes, 36) !== 'acsp') throw new IccProfileError('The embedded color profile is not an ICC profile.');
-  const space = ascii(bytes, 16);
-  if (space !== 'RGB ' && space !== 'GRAY') throw new IccProfileError(`Color profiles for '${space.trim()}' data are not applied.`);
-  const pcs = ascii(bytes, 20);
-  if (pcs !== 'XYZ ') throw new IccProfileError(`Color profiles with a '${pcs.trim()}' connection space (only XYZ) are not supported.`);
   const count = view.getUint32(128);
   if (count > MAX_TAGS || 132 + count * 12 > bytes.length) throw new IccProfileError('The embedded color profile tag table is malformed.');
   const tags = new Map<string, Uint8Array>();
@@ -72,8 +68,16 @@ export function parseIccProfile(bytes: Uint8Array): ParsedIccProfile {
     if (offset + size > bytes.length || size < 8) throw new IccProfileError('An embedded color profile tag lies outside the profile.');
     tags.set(ascii(bytes, at), bytes.subarray(offset, offset + size));
   }
+  return { space: ascii(bytes, 16), pcs: ascii(bytes, 20), tag: (sig) => tags.get(sig) };
+}
+
+/** Parses an embedded profile. Throws IccProfileError for anything it cannot convert. */
+export function parseIccProfile(bytes: Uint8Array): ParsedIccProfile {
+  const { space, pcs, tag: find } = readIccTags(bytes);
+  if (space !== 'RGB ' && space !== 'GRAY') throw new IccProfileError(`Color profiles for '${space.trim()}' data are not applied.`);
+  if (pcs !== 'XYZ ') throw new IccProfileError(`Color profiles with a '${pcs.trim()}' connection space (only XYZ) are not supported.`);
   const tag = (sig: string): Uint8Array => {
-    const data = tags.get(sig);
+    const data = find(sig);
     if (!data) throw new IccProfileError(`The embedded color profile has no '${sig}' tag (only matrix/TRC profiles are applied).`);
     return data;
   };
@@ -297,7 +301,7 @@ export function tiffProfileChannels(photometric: number): 'rgb' | 'grey' | 'othe
  */
 export function resolveTiffProfile(
   iccBytes: Uint8Array | null, channels: 'rgb' | 'grey' | 'other',
-): { status: TiffColourProfile; profile: ParsedIccProfile | null; warning?: string } {
+): { status: TiffColourProfile; profile: ParsedIccProfile | null; warning?: string; cmyk?: undefined } {
   if (!iccBytes || iccBytes.length === 0) return { status: 'none', profile: null };
   let profile: ParsedIccProfile;
   try {
