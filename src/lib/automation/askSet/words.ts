@@ -22,11 +22,11 @@ Wrong is: a part of the product is missing, or was made clear; something is stil
 Not wrong: another size or place than before, the old ground and the old shadow gone, a new shadow, a slightly other light.
 Compare left and right part by part before you answer. Answer with JSON alone, one entry for each number: [{"n": 1, "ok": true}, {"n": 2, "ok": false, "see": "the strap is missing", "bad": 3}]. "see": in three to eight words what is wrong. "bad": 1 hardly anybody sees it, 2 one sees it, 3 it cannot be used.`;
 
-export const OWN_PAGE = `A shop's photos were made into one set by one program: each product cut out and put on the same ground, in the same place and size. One photo did not come out right. You see the photo, and beside it what came out, when something did. The program stays as it is; you may give this one photo a small change of its own, or leave it alone.
+export const OWN_PAGE = `A shop's photos were made into one set by one program: each product cut out and put on the same ground, in the same place and size. One photo did not come out right. You see the photo, and beside it what came out, when something did. What is whole in the photo and broken, ragged or missing in what came out is a fault of the cut, and can be mended here. The program stays as it is; you may give this one photo a small change of its own, or leave it alone.
 Answer with JSON alone, with only what is needed:
 "box": [left, top, right, bottom], in pixels of the photo as you see it: the product and all that belongs to it, with a little room around. It is then looked for only there. Give it when something beside the product came along, or a part of it is missing
 "even": true, when behind the whole product there is one plain color: it is then cut out along that color, which keeps thin and light parts that got lost
-"solid": true, when a light part inside the product came out clear, though nothing in it is open: a cloth, a box, a card, a book. Not for a ring, a basket or a handle
+"solid": true, when a light or shining part of the product came out clear or broken, though nothing in it is open: a cloth, a box, a card, a book, a jar. Not for a ring, a basket or a handle
 "turn": degrees clockwise, -15 to 15, when the product leans though it should be upright
 "size": 0.7 to 1.3, when it looks much smaller or larger than it should beside the others
 "lower": -0.1 to 0.1, a share of the picture, when it hangs too high or too low

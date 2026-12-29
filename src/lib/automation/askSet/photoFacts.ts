@@ -57,6 +57,8 @@ export function withoutBits(cover: Uint8Array, width: number): { readonly cover:
 const OTHER = 14;
 /** So far from the color of the ground, whatever its brightness, and it is no shadow. */
 const HUE = 8;
+/** No shadow is brighter than its ground, and no even ground so much brighter in one place. */
+const BRIGHTER = 60;
 /** Gaps up to this share of the photo are closed when nothing in the product is open. */
 const GAP = 0.02;
 /** Fills what is no opening. `ground`: the color around the product, when it is one color. `isClosed`: somebody has seen that nothing in the product is open. */
@@ -78,7 +80,7 @@ export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb 
     const light = Math.max(1, luma(ground)), isOther = (p: number): boolean => {
       if (small[p]! >= SOLID || isBeside(p)) return false;
       const rgb = [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!] as const, k = luma(rgb) / light;
-      return Math.max(...rgb.map((v, c) => Math.abs(v - k * ground[c]!))) > HUE * Math.max(1, k);
+      return luma(rgb) > light + BRIGHTER || Math.max(...rgb.map((v, c) => Math.abs(v - k * ground[c]!))) > HUE * Math.max(1, k);
     };
     const thick = 3, deep = stepsTo((p) => !isOther(p), wide, high, thick + 1), whole = stepsTo((p) => deep[p]! > thick, wide, high, thick + 1), found: number[] = [];
     for (let p = 0; p < small.length; p += 1) if (whole[p]! <= thick && isOther(p)) found.push(p);
@@ -171,10 +173,11 @@ function onEvenGround({ data, height, width }: Pixels): Uint8Array | null {
   return busy ? null : evidence.alpha;
 }
 
-/** `raw`: the mask of the model. `looked`: a box around the product; `even`: go by the color of the ground. When the model is not sure, the ground is tried by itself. */
+/** `raw`: the mask of the model. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, or when what lies around its cut is not even though the ground is: then it cut into the product. */
 export function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { box, even, solid }: Pick<Own, 'box' | 'even' | 'solid'> = {}): KnownPhoto {
-  const byModel = even ? null : knowOne(name, print, photo, raw, box, solid);
-  if (byModel && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing') return byModel;
-  const cover = onEvenGround(photo), byGround = cover && knowOne(name, print, photo, cover, box, solid);
-  return byGround && (byGround.facts.not === null || !byModel) ? byGround : byModel ?? knowOne(name, print, photo, raw, box, solid);
+  const byModel = even ? null : knowOne(name, print, photo, raw, box, solid), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
+  if (isSure && byModel.facts.facts?.isEven !== false) return byModel;
+  const cover = onEvenGround(photo), byGround = cover && knowOne(name, print, photo, cover, box, solid), isWhole = byGround !== null && byGround.facts.not === null;
+  if (isSure) return isWhole && byGround.facts.facts?.isEven ? byGround : byModel;
+  return byGround && (isWhole || !byModel) ? byGround : byModel ?? knowOne(name, print, photo, raw, box, solid);
 }
