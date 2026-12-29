@@ -524,7 +524,6 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   return { kind: 'planned', expectedDocument: before, expectedDocumentId: before.id, expectedRevision: before.revision, operation, outputSize: output, mapPoint: map, after, selectionOperation, selectionPlan, moveSavedSelections, resourceEntries, predictedRetainedBytes: retained };
 }
 
-/** Applies an already-admitted selection result only while the exact plan source is current. */
 /**
  * The move of a step that draws the photo anew inside a frame: `center` of the photo lies in the middle of `output`, at
  * `scale` and turned by `angle` (radians). Null when the picture stays where it was.
@@ -551,6 +550,7 @@ export function planPhotoPlacement(before: Document, { angle = 0, center, output
   };
 }
 
+/** Applies an already-admitted selection result only while the exact plan source is current. */
 export function materializeDocumentGeometryPlan(
   plan: DocumentGeometryPlan,
   current: Document,

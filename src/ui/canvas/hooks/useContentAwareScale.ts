@@ -1,6 +1,6 @@
 import { useCallback, type MutableRefObject } from 'react';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
-import { publishUnevenMove } from '@/lib/document/canvasPointMoves';
+import { publishUnevenMove } from '@/lib/document/unevenMove';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { aiMadeIn } from '@/lib/layer/aiMade';

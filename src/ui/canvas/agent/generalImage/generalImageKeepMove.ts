@@ -1,6 +1,7 @@
 import type { GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
-import { publishPointMove, publishUnevenMove, type PointMovePlan } from '@/lib/document/canvasPointMoves';
+import { publishPointMove, type PointMovePlan } from '@/lib/document/canvasPointMoves';
 import { planPhotoPlacement } from '@/lib/document/documentGeometry';
+import { publishUnevenMove } from '@/lib/document/unevenMove';
 import type { Document } from '@/model/Document';
 
 type Frame = Readonly<{ width: number; height: number }>;

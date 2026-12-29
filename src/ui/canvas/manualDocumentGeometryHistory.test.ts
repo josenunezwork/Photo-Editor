@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { materializeDocumentGeometryPlan, planDocumentGeometry, planPhotoPlacement } from '@/lib/document/documentGeometry';
-import { holdMovedSavedSelections, publishPointMove, publishUnevenMove } from '@/lib/document/canvasPointMoves';
+import { holdMovedSavedSelections, publishPointMove } from '@/lib/document/canvasPointMoves';
+import { publishUnevenMove } from '@/lib/document/unevenMove';
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';

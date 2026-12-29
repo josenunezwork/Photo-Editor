@@ -18,7 +18,7 @@ it.each([
   // The transform is written at half size, as a draft on a small copy writes it.
   const transform: GeneralImageFrameTransform = { source: { width: 100, height: 60 }, output: { width: 75, height: 90 }, ...laid };
   const data = Uint8Array.from({ length: 200 * 120 * 4 }, (_, at) => (at % 4 === 3 || onSpot(at >> 2) ? 255 : 0));
-  const picture = renderGeneralImageFrame({ ...photo, data: new Uint8ClampedArray(data) }, output, transform, null);
+  const picture = renderGeneralImageFrame({ ...photo, data }, output, transform, null);
   let x = 0, y = 0, count = 0;
   for (let at = 0; at < output.width * output.height; at += 1) if (picture[at * 4]! > 128) { x += at % output.width + 0.5; y += Math.floor(at / output.width) + 0.5; count += 1; }
   const mask = Float32Array.from({ length: 200 * 120 }, (_, at) => Number(onSpot(at)));

@@ -1,5 +1,5 @@
 import type { Point, Size } from '@/model/types';
-import { withoutCoverage, type SavedSelection } from '@/model/SavedSelection';
+import type { SavedSelection } from '@/model/SavedSelection';
 import type { Command } from '@/state/history';
 
 import type { DocumentGeometryPlan } from './documentGeometry';
@@ -56,12 +56,9 @@ export function publishPointMove<Result>(
   }
 }
 
-/**
- * Runs the synchronous commit of a step after which no point of the photo has one known place, such as Content-Aware
- * Scale: no saved selection can go along, so each keeps its name and covers nothing until Undo.
- */
-export function publishUnevenMove<Result>(to: Size, publish: () => Result): Result {
-  publishingSelections = (records) => records.map((record) => withoutCoverage(record, to.w, to.h));
+/** `publish`, a synchronous commit, with `move` for the photo's saved selections and no move of its points. */
+export function publishSavedSelectionMove<Result>(move: NonNullable<typeof publishingSelections>, publish: () => Result): Result {
+  publishingSelections = move;
   try {
     return publish();
   } finally {
