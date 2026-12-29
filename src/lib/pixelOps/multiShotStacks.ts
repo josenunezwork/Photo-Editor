@@ -428,6 +428,8 @@ export function stackDenoise(
 export interface PhotographicMergeRunResult {
   readonly image: RgbaImage;
   readonly notice?: string;
+  /** Number of source shots actually combined (may be `< images.length` when stray shots are excluded). */
+  readonly keptCount?: number;
 }
 
 /**
@@ -439,6 +441,8 @@ export function runPhotographicMerge(
   images: readonly RgbaImage[],
   opts: {
     readonly align?: boolean;
+    readonly strength?: number;
+    readonly layerNames?: readonly string[];
     readonly onProgress?: (fraction: number, step: string) => void;
     readonly releaseInput?: (index: number) => void;
   } = {},
@@ -450,6 +454,7 @@ export function runPhotographicMerge(
 
   if (opts.align !== false) {
     const aligned = alignForPhotographicMerge(kind, images, {
+      layerNames: opts.layerNames,
       onProgress: opts.onProgress ? (f, step) => opts.onProgress!(f * 0.72, step) : undefined,
       releaseInput: opts.releaseInput,
     });
@@ -463,8 +468,12 @@ export function runPhotographicMerge(
   }
 
   let image: RgbaImage;
+  let keptCount: number | undefined;
   if (kind === 'exposure-fusion') {
-    image = fuseExposures(frames);
+    if (opts.align !== false) keptCount = frames.length;
+    image = frames.length === 1
+      ? { width: frames[0]!.width, height: frames[0]!.height, data: new Uint8ClampedArray(frames[0]!.data) }
+      : fuseExposures(frames, opts.strength !== undefined ? { strength: opts.strength } : undefined);
   } else if (kind === 'focus-stack') {
     image = focusStack(frames);
   } else if (kind === 'take-people-away') {
@@ -477,5 +486,9 @@ export function runPhotographicMerge(
       sharpnessScores: denoiseSharpness,
     });
   }
-  return notices.length > 0 ? { image, notice: notices.join(' ') } : { image };
+  return {
+    image,
+    ...(notices.length > 0 ? { notice: notices.join(' ') } : {}),
+    ...(keptCount !== undefined ? { keptCount } : {}),
+  };
 }

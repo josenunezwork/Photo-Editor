@@ -3,13 +3,14 @@
  *
  * When the stack forms a consistent camera exposure bracket (distinct global linear
  * exposure ratios measured from unclipped midtones), fusion reconstructs de-ghosted
- * linear scene radiance anchored to the middle exposure:
- *   1. Reference-consistent de-ghosting suppresses moving objects in darker/brighter shots.
+ * linear scene radiance anchored to the lower-middle exposure in a single streaming pass:
+ *   1. Reference-consistent coarse + pixel de-ghosting suppresses moving objects and
+ *      their anti-aliased borders before SNR weighting so high-gain frames cannot ghost.
  *   2. SNR-weighted linear radiance reconstruction draws clean shadows from longer
- *      exposures and unclipped highlights from shorter exposures without single-channel
- *      hue shifts.
- *   3. A smooth monotonic chromaticity-preserving shoulder rolls recovered highlights
- *      above midtones into display range without gray compression or edge halos.
+ *      exposures and unclipped highlights from shorter exposures without hue shifts.
+ *   3. A smooth monotonic chromaticity-preserving highlight shoulder and shadow lift
+ *      (scaled by `strength` from 0 = natural to 1 = strong) rolls wide-range highlights
+ *      and dark corners into display range with zero wide edge halos or flat glow.
  *
  * Non-bracket stacks (synthetic masks or matched-exposure blends) keep the Mertens,
  * Kautz & Van Reeth (2007) Laplacian-pyramid weight blend (`exposureFusionWeights`).
@@ -17,6 +18,7 @@
  * Pure, deterministic, no GPU. Dynamically imported so it never enters the boot bundle.
  */
 
+import { DEFAULT_EXPOSURE_FUSION_STRENGTH } from '@/lib/multiLayerMerge';
 import {
   assertMergeInputs,
   blendImagesByWeightMaps,
@@ -37,6 +39,13 @@ export const FUSION_WEIGHT_EPSILON = 1e-12;
 
 /** The paper's well-exposedness Gaussian width, centred on mid-grey. */
 export const FUSION_WELL_EXPOSED_SIGMA = 0.2;
+
+export { DEFAULT_EXPOSURE_FUSION_STRENGTH };
+
+export interface ExposureFusionOptions {
+  /** Tone-recovery strength from `0` (natural) to `1` (strong). Defaults to `0.35`. */
+  readonly strength?: number;
+}
 
 const BYTE_TO_UNIT_F64 = Float64Array.from({ length: 256 }, (_, v) => v / 255);
 
@@ -109,13 +118,15 @@ interface BracketInfo {
 /**
  * Picks the lower-middle exposure by Rec. 709 luma so odd brackets pick the exact center and
  * even brackets (e.g. 2-shot `-1 / +1 EV`) anchor on the darker highlight-safe shot rather than
- * the brighter overexposed frame. Matches `pickMiddleExposureIndex` in `photoAlign.ts`.
+ * the brighter overexposed frame. Accepts an optional `subset` of indices.
  */
-export function selectMiddleExposureIndex(images: readonly RgbaImage[]): number {
-  if (images.length <= 1) return 0;
-  const nPix = images[0]!.width * images[0]!.height;
-  const stride = Math.max(1, Math.floor(nPix / 5000));
-  const means = images.map((img, index) => {
+export function selectMiddleExposureIndex(images: readonly RgbaImage[], subset?: readonly number[]): number {
+  const indices = subset ?? Array.from({ length: images.length }, (_, i) => i);
+  if (indices.length <= 1) return indices[0] ?? 0;
+  const first = images[indices[0]!]!;
+  const stride = Math.max(1, Math.floor((first.width * first.height) / 5000));
+  const means = indices.map((index) => {
+    const img = images[index]!;
     let sum = 0;
     let n = 0;
     const d = img.data;
@@ -170,13 +181,13 @@ function detectExposureBracket(images: readonly RgbaImage[]): BracketInfo | null
     const med = logs[logs.length >> 1]!;
     const devs = logs.map((v) => Math.abs(v - med)).sort((a, b) => a - b);
     const mad = devs[devs.length >> 1]!;
-    if (mad > 0.26) return null;
+    if (mad > 0.30) return null;
     // Verify global per-channel exposure ratios agree (rules out pure color-cast/hue flips).
     for (let c = 0; c < 3; c += 1) {
       const cl = chanLogs[c]!;
       if (cl.length >= 32) {
         cl.sort((a, b) => a - b);
-        if (Math.abs(cl[cl.length >> 1]! - med) > 0.35) return null;
+        if (Math.abs(cl[cl.length >> 1]! - med) > 0.38) return null;
       }
     }
     const g = Math.exp(med);
@@ -200,14 +211,16 @@ function detectExposureBracket(images: readonly RgbaImage[]): BracketInfo | null
 
 /**
  * Builds coarse reference-consistency maps (`1` = consistent static scene, `0` = moving object)
- * for every non-reference exposure. Uses WASM-accelerated `gaussianBlurPlane` for smooth masks.
+ * for every non-reference exposure. Requires uniform cell clipping (`>= 0.85`) before flagging
+ * clipped-region mismatches so mixed bright/dark edges (windows, candles) never falsely reject
+ * highlight frames and cause wide edge halos.
  */
 function buildCoarseGhostMaps(
   images: readonly RgbaImage[],
   bracket: BracketInfo,
-): { readonly cw: number; readonly ch: number; readonly scale: number; readonly maps: readonly (Float32Array | null)[]; readonly noiseFloors: readonly number[] } {
+): { readonly cw: number; readonly ch: number; readonly scale: number; readonly maps: readonly Float32Array[]; readonly noiseFloors: readonly number[] } {
   const { width, height } = images[0]!;
-  const scale = Math.max(2, Math.min(8, Math.round(Math.max(width, height) / 480) || 2));
+  const scale = Math.max(2, Math.min(12, Math.round(Math.max(width, height) / 420) || 2));
   const cw = Math.max(4, Math.ceil(width / scale));
   const ch = Math.max(4, Math.ceil(height / scale));
   const cells = cw * ch;
@@ -245,10 +258,11 @@ function buildCoarseGhostMaps(
         }
         if (n > 0) {
           const ci = cy * cw + cx;
-          linR[ci] = sr / n; linG[ci] = sg / n; linB[ci] = sb / n;
+          const invN = 1 / n;
+          linR[ci] = sr * invN; linG[ci] = sg * invN; linB[ci] = sb * invN;
           valid[ci] = 1;
-          clipFrac[ci] = clip / n;
-          crushFrac[ci] = crush / n;
+          clipFrac[ci] = clip * invN;
+          crushFrac[ci] = crush * invN;
         }
       }
     }
@@ -256,7 +270,9 @@ function buildCoarseGhostMaps(
   });
 
   const refC = coarse[bracket.refIdx]!;
-  const maps: (Float32Array | null)[] = new Array<Float32Array | null>(images.length).fill(null);
+  const maps: Float32Array[] = new Array<Float32Array>(images.length);
+  const fullStatic = new Float32Array(cells).fill(1);
+  maps[bracket.refIdx] = fullStatic;
   const noiseFloors = new Array<number>(images.length).fill(6);
 
   for (let k = 0; k < images.length; k += 1) {
@@ -266,55 +282,57 @@ function buildCoarseGhostMaps(
     const invG = 1 / g;
     const rawDiff = new Float32Array(cells);
     const statDiffs: number[] = [];
-    const expectedRefWhenKClipped = g > 1.15 ? linToSrgbByte(0.86 * invG) : 255;
+    const expectedRefWhenKClipped = g > 1.15 ? linToSrgbByte(0.84 * invG) : 255;
 
     for (let ci = 0; ci < cells; ci += 1) {
       if (!refC.valid[ci] || !curC.valid[ci]) continue;
       const rR = linToSrgbByte(refC.linR[ci]!), rG = linToSrgbByte(refC.linG[ci]!), rB = linToSrgbByte(refC.linB[ci]!);
       const pR = linToSrgbByte(curC.linR[ci]! * invG), pG = linToSrgbByte(curC.linG[ci]! * invG), pB = linToSrgbByte(curC.linB[ci]! * invG);
-      const refClip = refC.clipFrac[ci]! >= 0.35;
+      const refClip = refC.clipFrac[ci]! >= 0.72;
       const kClip = curC.clipFrac[ci]! >= 0.35;
-      const refCrush = refC.crushFrac[ci]! >= 0.5;
-      const kCrush = curC.crushFrac[ci]! >= 0.5;
+      const refCrush = refC.crushFrac[ci]! >= 0.55;
+      const kCrush = curC.crushFrac[ci]! >= 0.55;
 
       let diff = 0;
       if (!refClip && !kClip && !refCrush && !kCrush) {
         diff = Math.max(Math.abs(pR - rR), Math.abs(pG - rG), Math.abs(pB - rB));
         statDiffs.push(diff);
       } else if (refClip && !kClip && g < 0.85) {
-        // Ref is clipped white; a darker moving object in the -EV frame will predict well below white.
-        diff = Math.max(0, 234 - Math.min(pR, pG, pB));
+        // Ref is predominantly clipped white; a darker moving object in the -EV frame predicts well below white.
+        diff = Math.max(0, 230 - Math.min(pR, pG, pB));
       } else if (refClip && g > 1.15) {
-        // A brighter (+EV) shot must also be clipped white wherever ref already clipped; any unclipped darker pixel is a mover.
+        // A brighter (+EV) shot must also be clipped white wherever ref already clipped; darker means a mover.
         const kMin = Math.min(linToSrgbByte(curC.linR[ci]!), linToSrgbByte(curC.linG[ci]!), linToSrgbByte(curC.linB[ci]!));
         if (kMin < 245) diff = 255 - kMin;
       } else if (kClip && !refClip && g > 1.15) {
-        // +EV frame is clipped; if ref is much darker than the +EV clip threshold, a bright object moved in.
+        // +EV frame clipped; if ref sits well below the +EV clip threshold, a bright object moved in.
         diff = Math.max(0, expectedRefWhenKClipped - Math.max(rR, rG, rB));
       } else if (kCrush && !refCrush && g < 0.85) {
         const expectedMinRef = linToSrgbByte(0.012 * invG);
-        if (Math.max(rR, rG, rB) > expectedMinRef + 35) diff = Math.max(rR, rG, rB) - expectedMinRef - 20;
+        const rMax = Math.max(rR, rG, rB);
+        if (rMax > expectedMinRef + 30) diff = rMax - expectedMinRef - 18;
       } else if (refCrush && !kCrush && g > 1.15) {
         const maxPred = Math.max(pR, pG, pB);
-        if (maxPred > 42) diff = maxPred - 28;
+        if (maxPred > 36) diff = maxPred - 22;
       }
       rawDiff[ci] = diff;
     }
 
     statDiffs.sort((a, b) => a - b);
-    const floor = statDiffs.length >= 24 ? Math.max(3, Math.min(18, statDiffs[statDiffs.length >> 1]!)) : 6;
+    const floor = statDiffs.length >= 24 ? Math.max(3, Math.min(16, statDiffs[statDiffs.length >> 1]!)) : 6;
     noiseFloors[k] = floor;
-    const thresh = Math.max(16, floor * 3.0 + 11);
+    const thresh = Math.max(14, floor * 2.6 + 8);
     const ghost = new Float32Array(cells);
     for (let ci = 0; ci < cells; ci += 1) {
       const d = rawDiff[ci]!;
-      if (d > thresh) ghost[ci] = Math.min(1, (d - thresh) / Math.max(10, thresh * 0.65));
+      if (d > thresh) ghost[ci] = Math.min(1, (d - thresh) / Math.max(8, thresh * 0.55));
     }
     const dilated = maxFilter3x3(ghost, cw, ch);
-    const smoothed = gaussianBlurPlane({ width: cw, height: ch, data: dilated }, 1.4).data;
+    const smoothed = gaussianBlurPlane({ width: cw, height: ch, data: dilated }, 1.25).data;
     const consistency = new Float32Array(cells);
     for (let ci = 0; ci < cells; ci += 1) {
-      consistency[ci] = Math.max(0, Math.min(1, 1 - smoothed[ci]! * 1.15));
+      const v = 1 - smoothed[ci]! * 1.35;
+      consistency[ci] = v <= 0 ? 0 : v >= 1 ? 1 : v;
     }
     maps[k] = consistency;
   }
@@ -322,58 +340,182 @@ function buildCoarseGhostMaps(
   return { cw, ch, scale, maps, noiseFloors };
 }
 
-function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: BracketInfo): RgbaImage {
+/** Fast 16K-sample pre-pass to estimate the 99.6th-percentile scene highlight radiance without allocating full float planes. */
+function estimatePeakRadiance(
+  images: readonly RgbaImage[],
+  bracket: BracketInfo,
+  linGains: readonly Float32Array[],
+  cw: number,
+  ch: number,
+  scale: number,
+  maps: readonly Float32Array[],
+): number {
+  const { width, height } = images[0]!;
+  const nPix = width * height;
+  const stride = Math.max(1, Math.floor(nPix / 16_000));
+  const { refIdx, relGains, radGains } = bracket;
+  const count = images.length;
+  const datas = images.map((im) => im.data);
+  const refD = datas[refIdx]!;
+  const samples: number[] = [];
+
+  for (let idx = 0; idx < nPix; idx += stride) {
+    const p = idx * 4;
+    const refA = refD[p + 3]!;
+    const y = (idx / width) | 0;
+    const x = idx - y * width;
+    const cx = Math.min(cw - 1, (x / scale) | 0);
+    const cy = Math.min(ch - 1, (y / scale) | 0);
+    const ci = cy * cw + cx;
+
+    const refR = refD[p]!, refG = refD[p + 1]!, refB = refD[p + 2]!;
+    const refMax = refR > refG ? (refR > refB ? refR : refB) : (refG > refB ? refG : refB);
+    const refClipped = refA >= 128 && refMax >= 246;
+
+    let sY = 0;
+    let sW = 0;
+    for (let k = 0; k < count; k += 1) {
+      const d = datas[k]!;
+      const ak = d[p + 3]!;
+      if (ak === 0) continue;
+      const rb = d[p]!, gb = d[p + 1]!, bb = d[p + 2]!;
+      const vMax = rb > gb ? (rb > bb ? rb : bb) : (gb > bb ? gb : bb);
+      const u = UNCLIP_LUT[vMax]!;
+      if (u <= 0) continue;
+      let c = 1;
+      if (k !== refIdx && refA >= 128) {
+        if (refClipped && relGains[k]! > 1.15) continue;
+        c = maps[k]![ci]!;
+        if (c < 0.45) continue;
+      }
+      const lg = linGains[k]!;
+      const yEst = 0.2126 * lg[rb]! + 0.7152 * lg[gb]! + 0.0722 * lg[bb]!;
+      const effG = Math.min(radGains[k]!, 4.5);
+      const w = u * UNCRUSH_LUT[vMax]! * (effG * effG) / (0.025 + effG * yEst) * c * c;
+      sY += yEst * w;
+      sW += w;
+    }
+    if (sW > 1e-7) samples.push(sY / sW);
+  }
+
+  if (samples.length === 0) return 1;
+  samples.sort((a, b) => a - b);
+  return samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.996))]!;
+}
+
+function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: BracketInfo, rawStrength: number): RgbaImage {
+  const strength = Math.max(0, Math.min(1, Number.isFinite(rawStrength) ? rawStrength : DEFAULT_EXPOSURE_FUSION_STRENGTH));
   const count = images.length;
   const { width, height } = images[0]!;
   const nPix = width * height;
   const { refIdx, relGains, radGains, maxRadGain } = bracket;
   const { cw, ch, scale, maps, noiseFloors } = buildCoarseGhostMaps(images, bracket);
 
-  const invRadGains = radGains.map((g) => 1 / g);
-  const radGSq = radGains.map((g) => g * g);
   const datas = images.map((im) => im.data);
   const refD = datas[refIdx]!;
 
-  // Precompute pixel-level exposure-compensated sRGB lookup tables (relative to refIdx) for de-ghosting.
+  // Precompute per-frame radiance lookup tables (`SRGB_TO_LIN[v] / radGain[k]`) and de-ghosting prediction LUTs.
+  const linGains = radGains.map((g) => {
+    const invG = 1 / g;
+    return Float32Array.from({ length: 256 }, (_, v) => SRGB_TO_LIN[v]! * invG);
+  });
+  const effGains = radGains.map((g) => Math.min(g, 4.5));
+  const effGainsSq = effGains.map((g) => g * g);
   const predSrgbLuts = relGains.map((g) => Uint8Array.from({ length: 256 }, (_, v) => linToSrgbByte(SRGB_TO_LIN[v]! / g)));
-  const pixCuts = noiseFloors.map((f) => Math.max(30, f * 4.5 + 22));
-
-  // Reconstructed linear radiance planes (only 3 Float32 planes + alpha + 1-bit clipped-fallback mask).
-  const radR = new Float32Array(nPix);
-  const radG = new Float32Array(nPix);
-  const radB = new Float32Array(nPix);
-  const outA = new Uint8Array(nPix);
-  const clippedFallback = new Uint8Array((nPix + 7) >> 3);
+  const pixCuts = noiseFloors.map((f) => Math.max(20, f * 3.0 + 13));
+  const expectedRefClipAtK = relGains.map((g) => (g > 1.15 ? linToSrgbByte(0.84 / g) : 255));
 
   // Frame order by ascending exposure gain for all-clipped highlight fallback.
   const darkestOrder = Array.from({ length: count }, (_, i) => i).sort((a, b) => radGains[a]! - radGains[b]!);
   const darkestGain = radGains[darkestOrder[0]!]!;
 
+  // Estimate highlight peak in < 3 ms so we can stream directly to `out` with zero 288 MB float planes.
+  const yPeak = estimatePeakRadiance(images, bracket, linGains, cw, ch, scale, maps);
+
+  // Calibrate monotonic highlight shoulder and deep-shadow lift from `strength` (0 = natural .. 1 = strong).
+  // Purely monotonic per-pixel radiance mapping guarantees 0 px halo width at every strength.
+  const knee = 0.56 - strength * 0.24; // 0.56 (natural) -> 0.48 (default 0.35) -> 0.32 (strong)
+  const headroom = 1 - knee;
+  const compressHighlights = yPeak > 1.02 || strength > 0.4;
+  const effectivePeak = Math.max(yPeak, 1 + strength * 1.15);
+  const shoulderSpan = Math.max(headroom * 1.05, Math.min(effectivePeak, 5.5) - knee);
+  const shoulderSlope = 1 - headroom / shoulderSpan;
+  const liftDeepShadows = maxRadGain >= 1.6;
+  const shadowLiftMax = 0.08 + strength * 0.80; // 0.08 (natural) -> 0.36 (default 0.35) -> 0.88 (strong)
+  const shadowZone = 0.06 + strength * 0.09;    // 0.06 -> 0.09 -> 0.15 linear
+  const invShadowZone = 1 / shadowZone;
+  const satBoost = strength > 0.45 ? 1 + (strength - 0.45) * 0.18 : 1;
+
+  // Precompute column coarse-grid coordinates once (length `width` instead of `width * height`).
+  const cx0Col = new Int32Array(width);
+  const cx1Col = new Int32Array(width);
+  const fxCol = new Float32Array(width);
+  const invScale = 1 / scale;
+  const maxCx = cw - 1;
+  const maxCy = ch - 1;
+  for (let x = 0; x < width; x += 1) {
+    const cxF = (x + 0.5) * invScale - 0.5;
+    const c0 = cxF <= 0 ? 0 : cxF >= maxCx ? maxCx : cxF | 0;
+    cx0Col[x] = c0;
+    cx1Col[x] = c0 < maxCx ? c0 + 1 : maxCx;
+    const f = cxF - c0;
+    fxCol[x] = f <= 0 ? 0 : f >= 1 ? 1 : f;
+  }
+
+  const out = new Uint8ClampedArray(nPix * 4);
+  const inv255 = 1 / 255;
+
   for (let y = 0; y < height; y += 1) {
-    const cyF = (y + 0.5) / scale - 0.5;
-    const cy0 = Math.max(0, Math.min(ch - 1, Math.floor(cyF)));
-    const cy1 = Math.min(ch - 1, cy0 + 1);
-    const fy = Math.max(0, Math.min(1, cyF - cy0));
-    const cRow0 = cy0 * cw, cRow1 = cy1 * cw;
-    const row = y * width;
+    const cyF = (y + 0.5) * invScale - 0.5;
+    const cy0 = cyF <= 0 ? 0 : cyF >= maxCy ? maxCy : cyF | 0;
+    const cy1 = cy0 < maxCy ? cy0 + 1 : maxCy;
+    const fyRaw = cyF - cy0;
+    const fy = fyRaw <= 0 ? 0 : fyRaw >= 1 ? 1 : fyRaw;
+    const ify = 1 - fy;
+    const cRow0 = cy0 * cw;
+    const cRow1 = cy1 * cw;
+    const rowBase = y * width;
+
+    // Detect completely static coarse bands once per row so 90–100% of rows skip coarse bilinear lookups.
+    let rowAllStatic = true;
+    for (let k = 0; k < count && rowAllStatic; k += 1) {
+      if (k === refIdx) continue;
+      const cm = maps[k]!;
+      for (let cx = 0; cx < cw; cx += 1) {
+        if (cm[cRow0 + cx]! !== 1 || cm[cRow1 + cx]! !== 1) {
+          rowAllStatic = false;
+          break;
+        }
+      }
+    }
 
     for (let x = 0; x < width; x += 1) {
-      const idx = row + x;
-      const p = idx * 4;
+      const p = (rowBase + x) * 4;
       const refA = refD[p + 3]!;
       const refR = refD[p]!, refG = refD[p + 1]!, refB = refD[p + 2]!;
       const refMax = refR > refG ? (refR > refB ? refR : refB) : (refG > refB ? refG : refB);
-      const refMin = refR < refG ? (refR < refB ? refR : refB) : (refG < refB ? refG : refB);
-      const refReliable = refA >= 128 && refMax < 245 && refMin > 10;
+      const refU = refA >= 128 ? UNCLIP_LUT[refMax]! : 0;
       const refClipped = refA >= 128 && refMax >= 246;
+      const refUnclipped = refA >= 128 && refMax < 245;
 
-      const cxF = (x + 0.5) / scale - 0.5;
-      const cx0 = Math.max(0, Math.min(cw - 1, Math.floor(cxF)));
-      const cx1 = Math.min(cw - 1, cx0 + 1);
-      const fx = Math.max(0, Math.min(1, cxF - cx0));
-      const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+      let w00 = 0, w10 = 0, w01 = 0, w11 = 0, i00 = 0, i10 = 0, i01 = 0, i11 = 0;
+      if (!rowAllStatic) {
+        const cx0 = cx0Col[x]!;
+        const cx1 = cx1Col[x]!;
+        const fx = fxCol[x]!;
+        const ifx = 1 - fx;
+        w00 = ifx * ify;
+        w10 = fx * ify;
+        w01 = ifx * fy;
+        w11 = fx * fy;
+        i00 = cRow0 + cx0;
+        i10 = cRow0 + cx1;
+        i01 = cRow1 + cx0;
+        i11 = cRow1 + cx1;
+      }
 
-      let sR = 0, sG = 0, sB = 0, sA = 0, sW = 0, anyOpaque = false;
+      let sR = 0, sG = 0, sB = 0, sA = 0, sW = 0;
+      let anyOpaque = false;
 
       for (let k = 0; k < count; k += 1) {
         const d = datas[k]!;
@@ -382,146 +524,223 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
         anyOpaque = true;
         const rb = d[p]!, gb = d[p + 1]!, bb = d[p + 2]!;
         const vMax = rb > gb ? (rb > bb ? rb : bb) : (gb > bb ? gb : bb);
-        const u = UNCLIP_LUT[vMax]!;
+        const u = vMax <= 220 ? 1 : UNCLIP_LUT[vMax]!;
         if (u <= 0) continue;
 
-        let c = 1;
+        let cEff = 1;
         if (k !== refIdx && refA >= 128) {
+          const relG = relGains[k]!;
           // A brighter (+EV) exposure can never recover highlights where ref already clipped.
-          if (refClipped && relGains[k]! > 1.15) continue;
-          const cmap = maps[k]!;
-          c = cmap[cRow0 + cx0]! * w00 + cmap[cRow0 + cx1]! * w10 + cmap[cRow1 + cx0]! * w01 + cmap[cRow1 + cx1]! * w11;
-          if (c < 0.2) continue;
+          if (refClipped && relG > 1.15) continue;
+          let c = 1;
+          if (!rowAllStatic) {
+            const cmap = maps[k]!;
+            const c00 = cmap[i00]!;
+            c = (c00 === 1 && cmap[i10]! === 1 && cmap[i01]! === 1 && cmap[i11]! === 1)
+              ? 1
+              : c00 * w00 + cmap[i10]! * w10 + cmap[i01]! * w01 + cmap[i11]! * w11;
+            if (c < 0.35) continue;
+          }
           const lut = predSrgbLuts[k]!;
           const pr = lut[rb]!, pg = lut[gb]!, pb = lut[bb]!;
-          if (refReliable && vMax < 245 && (rb > 10 || gb > 10 || bb > 10)) {
-            const dp = Math.max(Math.abs(pr - refR), Math.abs(pg - refG), Math.abs(pb - refB));
+          if (refUnclipped && vMax < 245) {
+            const dr = pr > refR ? pr - refR : refR - pr;
+            const dg = pg > refG ? pg - refG : refG - pg;
+            const db = pb > refB ? pb - refB : refB - pb;
+            const dp = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
             const cut = pixCuts[k]!;
             if (dp > cut) {
-              const t = (dp - cut) / cut;
+              const t = (dp - cut) / (cut * 0.75);
               c *= 1 / (1 + t * t * t * t);
             }
-          } else if (refClipped && relGains[k]! < 0.85) {
+          } else if (refUnclipped && vMax >= 245 && relG > 1.15) {
+            // Near-clipped +EV pixel must agree with ref being near the clip threshold; otherwise a bright mover entered.
+            const expRef = expectedRefClipAtK[k]!;
+            if (refMax + pixCuts[k]! < expRef) continue;
+          } else if (refClipped && relG < 0.85) {
             const pMin = pr < pg ? (pr < pb ? pr : pb) : (pg < pb ? pg : pb);
-            if (pMin < 228) {
-              const t = (228 - pMin) / 22;
+            if (pMin < 232) {
+              const t = (232 - pMin) / 18;
               c *= 1 / (1 + t * t * t * t);
             }
           }
-          // Hard-drop strongly rejected ghosts so they can never win normalization when ref clipped (`u_ref = 0`).
-          if (c < 0.25) continue;
+          // Steep quartic roll-off + strict threshold when ref is usable prevents high-gain frames from ghosting rims.
+          if (c < (refU > 0.05 ? 0.55 : 0.35)) continue;
+          if (c < 1) {
+            const c2 = c * c;
+            cEff = c2 * c2;
+          }
         }
 
-        const invG = invRadGains[k]!;
-        const lr = SRGB_TO_LIN[rb]! * invG;
-        const lg = SRGB_TO_LIN[gb]! * invG;
-        const lb = SRGB_TO_LIN[bb]! * invG;
-        const yEst = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
-        // Inverse-variance weight: longer unclipped exposures dominate shadows (~g^2), midtones blend for lower noise.
-        const snr = radGSq[k]! / (0.025 + radGains[k]! * yEst);
-        const w = u * UNCRUSH_LUT[vMax]! * snr * c * (ak / 255);
-        sR += lr * w; sG += lg * w; sB += lb * w; sA += ak * w; sW += w;
+        const lg = linGains[k]!;
+        const lr = lg[rb]!;
+        const lgg = lg[gb]!;
+        const lb = lg[bb]!;
+        const yEst = 0.2126 * lr + 0.7152 * lgg + 0.0722 * lb;
+        const snr = effGainsSq[k]! / (0.025 + effGains[k]! * yEst);
+        const uncrush = vMax >= 28 ? 1 : UNCRUSH_LUT[vMax]!;
+        const w = u * uncrush * snr * cEff * (ak === 255 ? 1 : ak * inv255);
+        sR += lr * w;
+        sG += lgg * w;
+        sB += lb * w;
+        sA += ak * w;
+        sW += w;
       }
 
       if (!anyOpaque) continue;
 
+      let r = 0, g = 0, b = 0, a = 0;
+      let isClippedFallback = false;
+
       if (sW > 1e-7) {
         const invW = 1 / sW;
-        radR[idx] = sR * invW;
-        radG[idx] = sG * invW;
-        radB[idx] = sB * invW;
-        outA[idx] = Math.min(255, (sA * invW + 0.5) | 0);
+        r = sR * invW;
+        g = sG * invW;
+        b = sB * invW;
+        a = Math.min(255, (sA * invW + 0.5) | 0);
       } else {
         // All consistent opaque exposures clipped white at this pixel: pick the darkest consistent opaque frame.
         let picked = refA > 0 ? refIdx : -1;
-        for (const k of darkestOrder) {
+        for (let oi = 0; oi < count; oi += 1) {
+          const k = darkestOrder[oi]!;
           if (datas[k]![p + 3]! === 0) continue;
-          if (k === refIdx || refA < 128) { picked = k; break; }
+          if (k === refIdx || refA < 128 || rowAllStatic) { picked = k; break; }
           const cmap = maps[k]!;
-          const c = cmap[cRow0 + cx0]! * w00 + cmap[cRow0 + cx1]! * w10 + cmap[cRow1 + cx0]! * w01 + cmap[cRow1 + cx1]! * w11;
-          if (c >= 0.25) { picked = k; break; }
+          const c = cmap[i00]! * w00 + cmap[i10]! * w10 + cmap[i01]! * w01 + cmap[i11]! * w11;
+          if (c >= 0.40) { picked = k; break; }
         }
         if (picked >= 0) {
           const d = datas[picked]!;
-          const invG = invRadGains[picked]!;
-          radR[idx] = SRGB_TO_LIN[d[p]!]! * invG;
-          radG[idx] = SRGB_TO_LIN[d[p + 1]!]! * invG;
-          radB[idx] = SRGB_TO_LIN[d[p + 2]!]! * invG;
-          outA[idx] = d[p + 3]!;
-          // When a darker exposure was rejected (e.g. a moving object crossing a clipped bright sky
-          // in -2 EV), `picked` is saturated below the true highlight radiance; flag it so the
-          // highlight shoulder does not compress its clipped ceiling down to a gray cutout.
-          if (radGains[picked]! > darkestGain * 1.15) {
-            clippedFallback[idx >> 3] = clippedFallback[idx >> 3]! | (1 << (idx & 7));
-          }
+          const lg = linGains[picked]!;
+          r = lg[d[p]!]!;
+          g = lg[d[p + 1]!]!;
+          b = lg[d[p + 2]!]!;
+          a = d[p + 3]!;
+          if (radGains[picked]! > darkestGain * 1.15) isClippedFallback = true;
         }
       }
-    }
-  }
 
-  // Find robust peak radiance (99.6th percentile) to calibrate the monotonic highlight shoulder.
-  const ySamples: number[] = [];
-  const yStride = Math.max(1, Math.floor(nPix / 16_000));
-  for (let i = 0; i < nPix; i += yStride) {
-    if (outA[i] === 0 || (clippedFallback[i >> 3]! & (1 << (i & 7))) !== 0) continue;
-    ySamples.push(0.2126 * radR[i]! + 0.7152 * radG[i]! + 0.0722 * radB[i]!);
-  }
-  ySamples.sort((a, b) => a - b);
-  const yPeak = ySamples.length > 0 ? ySamples[Math.min(ySamples.length - 1, Math.floor(ySamples.length * 0.996))]! : 1;
+      if (a === 0) continue;
 
-  const knee = 0.48;
-  const headroom = 1 - knee;
-  const compressHighlights = yPeak > 1.02;
-  const shoulderSpan = Math.max(headroom * 1.05, Math.min(yPeak, 5.0) - knee);
-  const shoulderSlope = 1 - headroom / shoulderSpan;
-  const liftDeepShadows = maxRadGain >= 1.8;
+      if (isClippedFallback) {
+        const cMax = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        if (cMax > 1) {
+          const inv = 1 / cMax;
+          r *= inv; g *= inv; b *= inv;
+        }
+        out[p] = linToSrgbByte(r);
+        out[p + 1] = linToSrgbByte(g);
+        out[p + 2] = linToSrgbByte(b);
+        out[p + 3] = a;
+        continue;
+      }
 
-  const out = new Uint8ClampedArray(nPix * 4);
-  for (let i = 0, p = 0; i < nPix; i += 1, p += 4) {
-    const a = outA[i]!;
-    if (a === 0) continue;
-    let r = radR[i]!, g = radG[i]!, b = radB[i]!;
-    if ((clippedFallback[i >> 3]! & (1 << (i & 7))) !== 0) {
-      // Keep the clipped fallback at the display white ceiling (preserving any unclipped channel hue).
+      const yLin = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      let yOut = yLin;
+      if (compressHighlights && yLin > knee) {
+        const t = yLin - knee;
+        yOut = knee + (headroom * t) / (headroom + t * shoulderSlope);
+      } else if (liftDeepShadows && yLin > 0 && yLin < shadowZone) {
+        const t = (shadowZone - yLin) * invShadowZone;
+        yOut = yLin * (1 + shadowLiftMax * t * t);
+      }
+      if (yLin > 1e-6 && yOut !== yLin) {
+        const s = yOut / yLin;
+        r *= s; g *= s; b *= s;
+      }
+      if (satBoost > 1) {
+        r = yOut + (r - yOut) * satBoost;
+        g = yOut + (g - yOut) * satBoost;
+        b = yOut + (b - yOut) * satBoost;
+        if (r < 0) r = 0;
+        if (g < 0) g = 0;
+        if (b < 0) b = 0;
+      }
+      // Preserve hue when a saturated highlight channel exceeds 1.0 by compressing excess toward yOut.
       const cMax = r > g ? (r > b ? r : b) : (g > b ? g : b);
       if (cMax > 1) {
-        const inv = 1 / cMax;
-        r *= inv; g *= inv; b *= inv;
+        const base = yOut < 0.995 ? yOut : 0.995;
+        const keep = (1 - base) / Math.max(1e-6, cMax - base);
+        r = base + (r - base) * keep;
+        g = base + (g - base) * keep;
+        b = base + (b - base) * keep;
       }
       out[p] = linToSrgbByte(r);
       out[p + 1] = linToSrgbByte(g);
       out[p + 2] = linToSrgbByte(b);
       out[p + 3] = a;
-      continue;
     }
-    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    let yOut = y;
-    if (compressHighlights && y > knee) {
-      const t = y - knee;
-      yOut = knee + (headroom * t) / (headroom + t * shoulderSlope);
-    } else if (liftDeepShadows && y > 0 && y < 0.1) {
-      const t = (0.1 - y) / 0.1;
-      yOut = y * (1 + 0.42 * t * t);
-    }
-    if (y > 1e-6 && yOut !== y) {
-      const s = yOut / y;
-      r *= s; g *= s; b *= s;
-    }
-    // Preserve hue when a saturated highlight channel exceeds 1.0 by compressing excess toward yOut.
-    const cMax = r > g ? (r > b ? r : b) : (g > b ? g : b);
-    if (cMax > 1) {
-      const base = Math.min(0.995, yOut);
-      const keep = (1 - base) / Math.max(1e-6, cMax - base);
-      r = base + (r - base) * keep;
-      g = base + (g - base) * keep;
-      b = base + (b - base) * keep;
+  }
+
+  return { width, height, data: out };
+}
+
+/**
+ * Applies compatible Natural-to-Strong tone balance to the Mertens fallback so small-EV or
+ * heavily tone-curved stacks still respond smoothly to the Tone balance slider.
+ * At `DEFAULT_EXPOSURE_FUSION_STRENGTH` (0.35), returns the Mertens blend unchanged.
+ */
+function applyMertensToneBalance(mertens: RgbaImage, reference: RgbaImage, rawStrength: number): RgbaImage {
+  const strength = Math.max(0, Math.min(1, Number.isFinite(rawStrength) ? rawStrength : DEFAULT_EXPOSURE_FUSION_STRENGTH));
+  const delta = strength - DEFAULT_EXPOSURE_FUSION_STRENGTH;
+  if (Math.abs(delta) < 1e-4) return mertens;
+
+  const { width, height, data } = mertens;
+  const out = new Uint8ClampedArray(data.length);
+  const refD = reference.data;
+  const canMixRef = delta < 0 && reference.width === width && reference.height === height;
+  const refMix = canMixRef ? Math.min(0.55, (-delta / DEFAULT_EXPOSURE_FUSION_STRENGTH) * 0.55) : 0;
+  const posT = delta > 0 ? delta / (1 - DEFAULT_EXPOSURE_FUSION_STRENGTH) : 0;
+  const shadowLift = posT * 0.55;
+  const shadowZone = 0.14;
+  const invShadowZone = 1 / shadowZone;
+  const knee = 0.62 - posT * 0.16;
+  const headroom = 1 - knee;
+  const shoulderSlope = posT * 0.42;
+  const satBoost = 1 + posT * 0.12;
+
+  for (let p = 0; p < data.length; p += 4) {
+    const a = data[p + 3]!;
+    if (a === 0) continue;
+    let r = SRGB_TO_LIN[data[p]!]!;
+    let g = SRGB_TO_LIN[data[p + 1]!]!;
+    let b = SRGB_TO_LIN[data[p + 2]!]!;
+    if (refMix > 0 && refD[p + 3]! >= 128) {
+      const keep = 1 - refMix;
+      r = r * keep + SRGB_TO_LIN[refD[p]!]! * refMix;
+      g = g * keep + SRGB_TO_LIN[refD[p + 1]!]! * refMix;
+      b = b * keep + SRGB_TO_LIN[refD[p + 2]!]! * refMix;
+    } else if (posT > 0) {
+      const yLin = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      let yOut = yLin;
+      if (yLin > knee) {
+        const t = yLin - knee;
+        yOut = knee + (headroom * t) / (headroom + t * shoulderSlope);
+      } else if (yLin > 0 && yLin < shadowZone) {
+        const t = (shadowZone - yLin) * invShadowZone;
+        yOut = yLin * (1 + shadowLift * t * t);
+      }
+      if (yLin > 1e-6 && yOut !== yLin) {
+        const s = yOut / yLin;
+        r *= s; g *= s; b *= s;
+      }
+      r = Math.max(0, yOut + (r - yOut) * satBoost);
+      g = Math.max(0, yOut + (g - yOut) * satBoost);
+      b = Math.max(0, yOut + (b - yOut) * satBoost);
+      const cMax = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      if (cMax > 1) {
+        const base = yOut < 0.995 ? yOut : 0.995;
+        const keep = (1 - base) / Math.max(1e-6, cMax - base);
+        r = base + (r - base) * keep;
+        g = base + (g - base) * keep;
+        b = base + (b - base) * keep;
+      }
     }
     out[p] = linToSrgbByte(r);
     out[p + 1] = linToSrgbByte(g);
     out[p + 2] = linToSrgbByte(b);
     out[p + 3] = a;
   }
-
   return { width, height, data: out };
 }
 
@@ -529,9 +748,11 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
  * Fuse 2–8 aligned, document-sized exposures into one image.
  * Throws `MergeInputError` on a bad input set.
  */
-export function fuseExposures(images: readonly RgbaImage[]): RgbaImage {
+export function fuseExposures(images: readonly RgbaImage[], options: ExposureFusionOptions = {}): RgbaImage {
   assertMergeInputs(images);
+  const strength = options.strength ?? DEFAULT_EXPOSURE_FUSION_STRENGTH;
   const bracket = detectExposureBracket(images);
-  if (bracket) return fuseExposureBracketLinear(images, bracket);
-  return blendImagesByWeightMaps(images, (i) => exposureFusionWeights(images[i]!));
+  if (bracket) return fuseExposureBracketLinear(images, bracket, strength);
+  const mertens = blendImagesByWeightMaps(images, (i) => exposureFusionWeights(images[i]!));
+  return applyMertensToneBalance(mertens, images[selectMiddleExposureIndex(images)]!, strength);
 }

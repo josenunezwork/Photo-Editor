@@ -920,7 +920,9 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
 
 /** Exposure Fusion and Focus Stack, stored in the background like the window that offers them. */
 const MERGE_PYRAMID_SOURCES: readonly string[] = [
+  'src/lib/align/exposureBracketAlign.ts',
   'src/lib/align/focusStackAlign.ts',
+  'src/lib/align/ngfSimilarityAlign.ts',
   'src/lib/pixelOps/exposureFusion.ts',
   'src/lib/pixelOps/filters2Wasm.ts',
   'src/lib/pixelOps/focusStack.ts',

@@ -274,4 +274,61 @@ describe('fuseExposures', () => {
     expect(moverSpotG).toBeGreaterThanOrEqual(250);
     expect(moverSpotB).toBeGreaterThanOrEqual(250);
   });
+
+  it('scales shadow lift and highlight roll-off monotonically from natural (0) to strong (1)', () => {
+    const w = 96;
+    const h = 64;
+    const linToSrgb = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      const s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    const render = (gain: number): RgbaImage => makeImage((x, y) => {
+      // Specular sun peak (lin 3.2), bright window (lin 1.15), midtone wall (lin 0.2), deep shadow (lin 0.035).
+      const lum = y < 4 ? 3.2 : y < 22 ? 1.15 : y < 44 ? 0.18 + (x / w) * 0.05 : 0.035;
+      return [linToSrgb(lum * gain), linToSrgb(lum * 0.98 * gain), linToSrgb(lum * 0.95 * gain), 255];
+    }, w, h);
+
+    const stack = [render(0.25), render(1.0), render(4.0)];
+    const natural = fuseExposures(stack, { strength: 0 });
+    const strong = fuseExposures(stack, { strength: 1 });
+
+    const [natShadow] = sampleRgb(natural, 48, 54);
+    const [strShadow] = sampleRgb(strong, 48, 54);
+    const [natHigh] = sampleRgb(natural, 48, 12);
+    const [strHigh] = sampleRgb(strong, 48, 12);
+    // Strong opens deep shadows further and rolls bright highlights further into readable tones.
+    expect(strShadow).toBeGreaterThan(natShadow + 4);
+    expect(strHigh).toBeLessThan(natHigh);
+    expect(strHigh).toBeGreaterThan(175);
+  });
+
+  it('applies monotonic tone balance on small-EV stacks that fall back to Mertens blending', () => {
+    const w = 64;
+    const h = 48;
+    const linToSrgb = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      const s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    // ±0.2 EV spread (< 0.45 EV threshold): uses Mertens fallback.
+    const render = (gain: number): RgbaImage => makeImage((x, y) => {
+      const lum = y < 16 ? 0.82 : y < 32 ? 0.25 + (x / w) * 0.05 : 0.04;
+      return [linToSrgb(lum * gain), linToSrgb(lum * 0.96 * gain), linToSrgb(lum * 0.92 * gain), 255];
+    }, w, h);
+    const smallEv = [render(0.87), render(1.0), render(1.15)];
+    const def = fuseExposures(smallEv);
+    const mid = fuseExposures(smallEv, { strength: 0.35 });
+    const nat = fuseExposures(smallEv, { strength: 0 });
+    const strong = fuseExposures(smallEv, { strength: 1 });
+
+    expect(Array.from(mid.data)).toEqual(Array.from(def.data));
+    // Strong lifts shadows and compresses highlights relative to default and natural.
+    expect(sampleRgb(strong, 32, 40)[0]).toBeGreaterThan(sampleRgb(def, 32, 40)[0] + 4);
+    expect(sampleRgb(strong, 32, 8)[0]).toBeLessThan(sampleRgb(def, 32, 8)[0] - 2);
+    // Natural shifts distinctly from Strong.
+    let diff = 0;
+    for (let i = 0; i < nat.data.length; i += 4) diff += Math.abs(strong.data[i]! - nat.data[i]!);
+    expect(diff).toBeGreaterThan(2000);
+  });
 });
