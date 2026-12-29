@@ -28,11 +28,25 @@ export function roughness({ data, height, width }: Pixels, roles: Roles): number
   return count ? sum / count : 0;
 }
 
-/** Whether a thing that is not itself what goes reaches to the edge of a hole or into it. */
-export function touchesOther(hole: Uint8Array, stands: Uint8Array, width: number): boolean {
+/** The things that reach to the edge of a hole or into it and are not themselves what goes; null when there is none. */
+export function beside(hole: Uint8Array, stands: Uint8Array, width: number): Uint8Array | null {
   const { at, count } = patches(stands, width), all = new Uint32Array(count + 1), inside = new Uint32Array(count + 1), near = new Uint32Array(count + 1), far = stepsTo((p) => hole[p] === 1, width, hole.length / width, NEAR + 1);
   at.forEach((n, p) => { if (!n) return; all[n]! += 1; if (hole[p]) inside[n]! += 1; if (far[p]! <= NEAR) near[n]! += 1; });
-  return all.some((size, n) => n > 0 && inside[n]! < size / 2 && near[n]! > 40);
+  const isBeside = Array.from(all, (size, n) => n > 0 && inside[n]! < size / 2 && near[n]! > 40);
+  return isBeside.some(Boolean) ? at.reduce((out, n, p) => { if (isBeside[n]) out[p] = 255; return out; }, new Uint8Array(hole.length)) : null;
+}
+
+const TILE = 8;
+/** How far the light of the ground next to a hole lies apart, of 255, from tile to tile: past 60 (wood in one light 26 to 31, across a shadow 108 to 134) the edge of a shadow or of a board runs into the hole, and a fill does not know how it goes on. */
+export function lightApart({ data, height, width }: Pixels, roles: Roles): number {
+  const far = stepsTo((p) => roles[p] === 1, width, height, 41), tiles: number[] = [];
+  for (let top = 0; top + TILE <= height; top += TILE) for (let left = 0; left + TILE <= width; left += TILE) {
+    let sum = 0, isGround = true;
+    for (let y = top; y < top + TILE && isGround; y += 1) for (let x = left; x < left + TILE; x += 1) { const p = y * width + x; if (roles[p] || far[p]! > 40) { isGround = false; break; } sum += data[p * 4]! * 0.3 + data[p * 4 + 1]! * 0.59 + data[p * 4 + 2]! * 0.11; }
+    if (isGround) tiles.push(sum / TILE / TILE);
+  }
+  tiles.sort((one, other) => one - other);
+  return tiles.length < 10 ? 0 : tiles[Math.floor(tiles.length * 0.9)]! - tiles[Math.floor(tiles.length * 0.1)]!;
 }
 
 /**

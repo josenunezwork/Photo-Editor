@@ -212,3 +212,19 @@ describe('never paid twice', () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+describe('a hole that was drawn too small', () => {
+  const half = hole.map((is, p) => (is && p % W < 170 ? 1 : 0)), rest = (p: number): boolean => { const x = p % W, y = Math.floor(p / W); return x >= 176 && isThing(x + 0.5, y + 0.5) && Math.hypot((x - 170) / 34, (y - 120) / 26) < 0.9; };
+  const clear = ({ patch }: Painted, where: (p: number) => boolean): number => { let sum = 0, all = 0; for (let p = 0; p < W * H; p += 1) if (where(p)) { all += 1; if (patch.data[p * 4 + 3]! < 255) sum += 1; } return sum / all; };
+  it('takes the rest of the thing with it, and never what is kept', async () => {
+    const send = answers(truth), got = await paint(send)(ask({ hole: half }), on), keep = Uint8Array.from(half, (_, p) => (rest(p) ? 1 : 0)), held = await paint(send)(ask({ hole: half, keep }), on);
+    expect(clear(got, rest)).toBe(0);
+    expect(held.patch.data.some((value, at) => (at & 3) === 3 && value > 0 && keep[at >> 2] === 1)).toBe(false);
+    // Far from the thing nothing changes, although the whole reply is another file.
+    expect(clear(got, (p) => p % W < 100 || p % W > 240)).toBe(1);
+  });
+  it('stays with the hole when the model drew another picture', async () => {
+    const other: Scene = (x, y) => (x > 60 ? [60, 160, 70] : wall(x, y)), got = await paint(answers(draw(other)))(ask({ hole: half }), on).catch(() => null);
+    expect(got === null || clear(got, (p) => !half[p]) === 1).toBe(true);
+  });
+});

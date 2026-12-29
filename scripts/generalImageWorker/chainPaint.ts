@@ -1,6 +1,6 @@
 /**
  * The only way from a job in steps to an image model. Two promises: the same question is never paid twice, and what comes
- * back lies where it belongs and changes nothing outside of the hole.
+ * back lies where it belongs and changes nothing outside of the hole and of what goes on from it (`chainReach.ts`).
  *
  * In the folder, per question: `<key>.json` (asked, then answered) and `<key>.reply` (one line that describes it, the
  * picture, the raw body). The reply file is one file so that it is there whole, with its cost, or not at all.
@@ -15,6 +15,7 @@ import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { blendZoneEdgeMembrane } from './composePaidCarrierResult';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
+import { reachOf } from './chainReach';
 import { createGeminiFrameMapping, GEMINI_FRAME_LIMITS, GEMINI_REGISTRATION_LIMITS, geminiPasteWeights, mapGeminiFullFrame, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiCarrierRegistrationResult } from './geminiFrameMapping';
 import { decodeGeminiJpeg, readGeminiJpegGeometry } from './geminiJpegDecode';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
@@ -182,7 +183,7 @@ function shiftOver(hole: Uint8Array, width: number, height: number, { scaleX, sc
 }
 
 /** Free, and the same again from the same reply. */
-async function laidOver({ hole, part }: PaintAsk, image: NonNullable<Reply['image']>, signal: AbortSignal): Promise<Pick<Painted, 'patch' | 'placed' | 'shift'>> {
+async function laidOver({ hole: asked, keep, part }: PaintAsk, image: NonNullable<Reply['image']>, signal: AbortSignal): Promise<Pick<Painted, 'patch' | 'placed' | 'shift'>> {
   const { height, width } = part, source = bytesOf(part);
   let reply = await decoded(image, signal);
   if (Math.abs(reply.width / reply.height / (width / height) - 1) > MOST_OFF_SHAPE) throw new Error(`The reply has another shape: ${reply.width.toString()}x${reply.height.toString()} for a part of ${width.toString()}x${height.toString()}.`);
@@ -192,13 +193,16 @@ async function laidOver({ hole, part }: PaintAsk, image: NonNullable<Reply['imag
   if (!mapping) throw new Error(`The reply is too small: ${reply.width.toString()}x${reply.height.toString()} for a part of ${width.toString()}x${height.toString()}.`);
 
   const mask = new Uint8Array(source.length);
-  hole.forEach((is, p) => { if (is) mask[p * 4 + 3] = 255; });
+  asked.forEach((is, p) => { if (is) mask[p * 4 + 3] = 255; });
   // The reply went through one change of size and back; what it is held against goes through the same, or softness reads as a shift.
   const reference = reply.width === width && reply.height === height ? source : mapGeminiFullFrame(prepareGeminiFullFrame(source, mapping), mapping);
   const found = registerGeminiCarrierFrame({ candidate: reply.data, candidateWidth: reply.width, candidateHeight: reply.height, reference, mask, targetWidth: width, targetHeight: height, mapping, requireFarAgreement: true });
   // `anchorCount` only says that there were points. When no place suits them the reply comes back as it lay, with a high loss.
   const isPlaced = found.anchorCount >= GEMINI_REGISTRATION_LIMITS.minAnchors && found.lossAfter < GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss;
   if (isBlankReply(found.pixels, source, mask, width * height)) throw new Error('The reply is blank: one color and no picture.');
+  // Without a known place every edge would look changed.
+  const { hole, more } = isPlaced ? reachOf(found.pixels, reference, asked, keep, width, height) : { hole: asked, more: 0 };
+  if (more) hole.forEach((is, p) => { if (is) mask[p * 4 + 3] = 255; });
   if (hole.some((is, p) => is && found.pixels[p * 4 + 3]! < 255)) throw new Error('The reply is see-through inside the hole.');
 
   const tone = correctGenerativeDrift(source, found.pixels, mask, width, height, { ringOnly: true, maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE, newContent: true });
@@ -208,7 +212,7 @@ async function laidOver({ hole, part }: PaintAsk, image: NonNullable<Reply['imag
   const outside = apart(found.pixels, reference, width, (p) => { const x = p % width, y = (p - x) / width; return !hole[p] && x >= rim && y >= rim && x < width - rim && y < height - rim; });
   // Before and after the tone was put right: that is fitted on the ring, and may move a color the ring does not have. The
   // room is what a JPEG adds at a strong edge, no more: a paid reply that took something faint away must get through.
-  const isSame = [found.pixels, tone.pixels].some((pixels) => { const inside = apart(pixels, reference, width, (p) => hole[p] !== 0); return inside.mean <= Math.min(outside.mean, 3) + 1 && inside.most <= Math.min(outside.most, 6) + 10; });
+  const isSame = [found.pixels, tone.pixels].some((pixels) => { const inside = apart(pixels, reference, width, (p) => asked[p] !== 0); return inside.mean <= Math.min(outside.mean, 3) + 1 && inside.most <= Math.min(outside.most, 6) + 10; });
   if (isSame) throw new Error('Nothing was done: inside the hole the reply is the same as the part.');
 
   // Where one tone for all does not fit, the step at the rim is faded into the hole.
