@@ -1,3 +1,4 @@
+import { photoProject } from '@/lib/export/photoProject';
 import { subscribeLocalProjectWrites } from '@/lib/library/libraryNotifications';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoConflictOrigin, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -34,6 +35,7 @@ export interface ProjectDocumentLink {
 }
 
 export const projectDocumentLinks = new Map<string, ProjectDocumentLink>();
+photoProject.of = documentId => projectDocumentLinks.get(documentId)?.projectId;
 export const projectDocumentsAtOpen = new DocumentIdentityWeakMap<ProjectDocumentLink>();
 
 export function projectDocumentMatchesOpenHead(document: Document, project: LibraryProject, ref: LibraryDocumentRef): boolean {
@@ -42,8 +44,10 @@ export function projectDocumentMatchesOpenHead(document: Document, project: Libr
     && opened.projectCreatedAt === project.createdAt && matchesProjectPhotoHead(ref, opened.head);
 }
 export const detachedProjectPhotos = new Map<string, ProjectDocumentLink & { projectName: string }>();
-export const useProjectDocumentLinkStore = create<{ epoch: number; fileCopyRequest: Document | null }>(() => ({
-  epoch: 0, fileCopyRequest: null,
+export const useProjectDocumentLinkStore = create<{ epoch: number; fileCopyRequest: Document | null;
+  /** The open photo that is just going to the version the person put in front (`openPhotoFollowsProject.ts`). */
+  followingId: string | null }>(() => ({
+  epoch: 0, fileCopyRequest: null, followingId: null,
 }));
 const toldOfLoss = new Set<string>();
 

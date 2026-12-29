@@ -93,6 +93,8 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
         return snapshotStorageUnavailableMessage();
       case 'blocked':
         return `Another ${APP_NAME} tab has the library database open. Close that tab, then try again.`;
+      case 'newer':
+        return `A newer version of ${APP_SHORT_NAME} has opened them in this browser. Reload the page to update.`;
       case 'unknown':
         return `Reload the page, then choose Try Again. If that fails too, quit ${savesGoStraightToDownloads() ? APP_SHORT_NAME : 'your browser'} and open it again.`;
     }
@@ -133,8 +135,8 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
  *
  * `unavailable` means this browser exposes no IndexedDB at all, so the retry
  * would call the same absent API and fail identically — a button that cannot
- * work is worse than no button. Every other cause can change between attempts.
+ * work is worse than no button. After `newer` only a reload helps. Every other cause can change between attempts.
  */
 export function libraryLoadErrorCanRetry(cause: LibraryHydrationFailure): boolean {
-  return cause !== 'unavailable';
+  return cause !== 'unavailable' && cause !== 'newer';
 }

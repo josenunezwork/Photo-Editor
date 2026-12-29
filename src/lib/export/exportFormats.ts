@@ -310,7 +310,8 @@ export async function encodeDeepPixelsToBlob(
   );
 }
 
-export function downloadBlob(blob: Blob, fileName: string): void {
+/** Asks for a download and answers its address. Whether the file arrived, only `saveToDownloads` can say. */
+export function downloadBlob(blob: Blob, fileName: string): string | void {
   const anchor = document.createElement('a');
   const url = URL.createObjectURL(blob);
   let revoked = false;
@@ -338,6 +339,7 @@ export function downloadBlob(blob: Blob, fileName: string): void {
     anchor.remove();
   }
   window.setTimeout(revoke, DOWNLOAD_URL_REVOKE_DELAY_MS);
+  return url;
 }
 
 export function saveTextFile(fileName: string, text: string, type = 'text/plain;charset=utf-8'): void {

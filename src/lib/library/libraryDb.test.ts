@@ -2484,6 +2484,14 @@ describe('libraryDb.collectionAppend', () => {
       expect(await loadProjectStrict(destination.id)).toEqual(destination);
     });
 
+    it('neither offers nor fills a project in Recently deleted', async () => {
+      const captured = await request();
+      await mutateProject(destination.id, project => ({ ...project, deletedAt: 5 }), 'not-the-person');
+      expect(await appendProjectCollectionWithTileIntegrity(captured)).toEqual({ status: 'refused', reason: 'destination-changed' });
+      expect((await loadProjectStrict(destination.id))?.documents).toEqual(destination.documents);
+      expect((await readProjectCollectionChoices(source.id)).map(choice => choice.id)).not.toContain(destination.id);
+    });
+
     it('refuses destination membership drift even if timestamp and incarnation match', async () => {
       const captured = await request();
       const moved = { ...destination, documents: [ref('replacement')] };

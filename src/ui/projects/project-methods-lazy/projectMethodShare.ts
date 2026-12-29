@@ -69,6 +69,8 @@ export interface ImportedProjectLook {
   readonly sourceProjectName?: string;
   /** True when the imported look omitted `maxEnlargement` and received the 1.25x default on import. */
   readonly maxEnlargementDefaulted?: boolean;
+  /** The look matched lighting to a photo of the project it was made in. That photo stays there, so the copy keeps each photo's lighting. */
+  readonly lightingLeftOut?: boolean;
   readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
   readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
 }
@@ -98,7 +100,7 @@ export async function prepareImportedProjectLook(
   };
   const decodedSettings = handBuiltSettingsOf(placeholderVersion);
   if (!decodedSettings) return null;
-  const { referenceTone: _privateReference, ...rawSettings } = decodedSettings;
+  const { referenceTone: privateReference, ...rawSettings } = decodedSettings;
   const maxEnlargementDefaulted = definition.artifact.maxEnlargement === undefined;
   const settings: HandBuiltMethodSettings = {
     ...rawSettings,
@@ -143,6 +145,7 @@ export async function prepareImportedProjectLook(
     next,
     ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
     ...(maxEnlargementDefaulted ? { maxEnlargementDefaulted: true } : {}),
+    ...(privateReference ? { lightingLeftOut: true } : {}),
     ...(options.capabilityProofs ? { capabilityProofs: options.capabilityProofs } : {}),
     ...(options.capabilityVerificationBundles ? { capabilityVerificationBundles: options.capabilityVerificationBundles } : {}),
   };

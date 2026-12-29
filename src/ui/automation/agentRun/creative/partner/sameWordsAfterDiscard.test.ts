@@ -6,7 +6,7 @@ import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creative
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { redoCanvasDraft, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -439,20 +439,16 @@ describe('Undo over one picture that waits for Keep', () => {
     const takeBack = vi.fn(() => { offersUndo = true; return true; }), bringBack = vi.fn();
     const { rerender } = renderHook((at: { picture: string | null; discarded: boolean }) => useOnePictureUndo({ ...at, takeBack, bringBack, canReturn: () => offersUndo }),
       { initialProps: { picture: 'task' as string | null, discarded: false } });
-    // Where the focus is when the picture arrives; the photo's own keys stop there.
-    const ask = document.body.appendChild(document.createElement('div'));
-    ask.setAttribute('data-automation-workspace-host', 'true');
-    expect(fireEvent.keyDown(ask, { key: 'z', metaKey: true })).toBe(false);
+    expect(undoCanvasDraft()).toBe(true);
     expect(takeBack).toHaveBeenCalledTimes(1);
     rerender({ picture: null, discarded: true });
     expect(undoCanvasDraft()).toBe(false);
-    expect(fireEvent.keyDown(ask, { key: 'z', metaKey: true, shiftKey: true })).toBe(false);
+    expect(redoCanvasDraft()).toBe(true);
     expect(bringBack).toHaveBeenCalledTimes(1);
     // Back on the photo, then another photo opens: its Undo is its own.
     rerender({ picture: 'task', discarded: false });
     rerender({ picture: null, discarded: false });
     expect(undoCanvasDraft()).toBe(false);
     expect(takeBack).toHaveBeenCalledTimes(1);
-    ask.remove();
   });
 });

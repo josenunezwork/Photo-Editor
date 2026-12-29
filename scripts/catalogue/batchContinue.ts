@@ -2,11 +2,13 @@ import { join, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import type { RunVerdict } from '@/lib/run/contract';
 import { GO_ON, LiveRun, readRunIn } from '../run/live';
+import { REPLACED } from '../run/replaced';
 import { batchJson, batchRead, missing, withBatchJournal, type BatchJournal } from './batchJournal';
 import { BatchStoppedError } from './batchSupervisor';
 import { emptyTallyWithHeld, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import type { TriagePhoto } from './batchTriage';
 import { CatalogueUsageError } from './spec';
+import { withdrawRemovedPhotos } from './withdrawPictures';
 
 const SETTINGS_FILE = 'batch-settings.json';
 const SETTINGS_SCHEMA = 'batch-settings-v1';
@@ -116,6 +118,8 @@ export async function withContinuedBatch<T, R>(
     try {
       await live.open(root);
       const result = await work(journal, run);
+      const withdrawn = await withdrawRemovedPhotos(root, binding.input, journal);
+      if (withdrawn) log(`Pictures whose photo is no longer in the photo folder: ${withdrawn}, moved to ${REPLACED}/ in --out.`);
       await live.end();
       await report(true);
       return result;

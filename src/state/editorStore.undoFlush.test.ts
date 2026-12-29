@@ -1464,6 +1464,30 @@ describe('Undo and Redo pressed while a step is still loading after returning to
     expect(store().history.redoStack).toHaveLength(3);
   });
 
+  it('says so when a step cannot be read, keeps it, and undoes it once it can be read', async () => {
+    const { store, steps } = await returnToSpilledTab(3);
+    steps[2]!.hydrate.mockResolvedValueOnce(false);
+    store().undo('press');
+    await nextTask();
+    expect(store().documentByteAdmissionWarning?.message).toMatch(/^Undo could not read a step/u);
+    expect(store().history.undoStack).toHaveLength(3);
+
+    store().dismissDocumentByteAdmissionWarning();
+    store().undo('press');
+    await finishReads(steps);
+    expect(store().history.undoStack).toHaveLength(2);
+    expect(store().documentByteAdmissionWarning).toBeNull();
+  });
+
+  it('says nothing about a step of a photo the person has left', async () => {
+    const { store, steps } = await returnToSpilledTab(3);
+    steps[2]!.hydrate.mockResolvedValueOnce(false);
+    store().undo('press');
+    store().setDocument(createBlankDocument(4, 4, 'Next photo'));
+    await nextTask();
+    expect(store().documentByteAdmissionWarning).toBeNull();
+  });
+
   it('loads nothing back from disk when the tab comes back', async () => {
     // Ask and the isolation rollback visit tabs without undoing; decoding history there blocked the main thread.
     const { steps } = await returnToSpilledTab(6, 2);

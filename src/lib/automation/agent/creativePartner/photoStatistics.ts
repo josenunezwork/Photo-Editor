@@ -55,9 +55,9 @@ export interface PhotoStatistics {
   readonly gamutEdgeShadowFraction?: number;
   /** Of a chosen thing in the photo open in Ask: a tenth of it is lighter than this, in its brightest channel. A lit rim is less than that. */
   readonly thingsLight?: number;
-  /** Only the photo open in Ask carries this (`withExposureEvidence`); a batch's numbers never do. */
+  /** Only a photo in Ask, open or in a set, carries this (`withExposureEvidence`); a catalogue batch's numbers never do. */
   readonly exposureEvidence?: ExposureEvidence;
-  /** What tells a fault nobody named from a photo that is meant so. Only the whole photo open in Ask carries it. */
+  /** What tells a fault nobody named from a photo that is meant so. Only a whole photo in Ask carries it. */
   readonly faultEvidence?: FaultEvidence;
 }
 export type FaultEvidence = Readonly<{
@@ -92,6 +92,12 @@ export type AutoCorrectionKind = 'all' | 'light' | 'colour';
 export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 
 type WhiteBalanceOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'temperature' }>;
+/** True when a large low-chroma light backdrop frames a darker or midtone subject. */
+export function isStudioLightBackground(stats: PhotoStatistics): boolean {
+  return (stats.borderHighKeyFraction ?? 0) >= 0.6
+    || ((stats.nearWhiteNeutralFraction ?? 0) >= 0.45 && stats.lowLuminance < 0.35);
+}
+
 export type WhiteBalanceEstimate = Readonly<{ status: 'balanced' | 'uncertain' }>
   | Readonly<{ status: 'correction'; operation: WhiteBalanceOperation }>;
 

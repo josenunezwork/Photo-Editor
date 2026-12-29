@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { bakeCurve, evaluateNormalizedCurve, normalizedPoints } from './curveMath';
 import {
   OP_PRESETS,
@@ -7,7 +7,6 @@ import {
   loadCustomPresets,
   opPresetButtonMeta,
   opPresetInstanceKey,
-  persistCustomPresets,
   validOpPresetNodeCount,
   type OpPreset,
   type OpPresetNode,
@@ -132,7 +131,7 @@ describe('loadCustomPresets — malformed localStorage input', () => {
   });
 });
 
-describe('persist -> load round-trip', () => {
+describe('loading older or foreign steps', () => {
   it('materializes a raw legacy Gradient Map preset as an exact ramp with retained fade', () => {
     writeRaw(JSON.stringify([{ id: 'legacy-map', label: 'Legacy Map', nodes: [{ type: 'gradient-map', opacity: 0.5, params: { shadow: '#102030', highlight: '#e0d0c0', mix: 0.4 } }] }]));
     const loaded = loadCustomPresets();
@@ -143,47 +142,7 @@ describe('persist -> load round-trip', () => {
     expect(node?.params).not.toHaveProperty('highlight');
   });
 
-  it('round-trips supported presets to structural equality', () => {
-    const presets: OpPreset[] = [
-      {
-        id: 'custom-a',
-        label: 'Custom A',
-        nodes: [
-          { type: 'vibrance', params: { vibrance: 0.4, saturation: -0.1 }, opacity: 0.8, enabled: true },
-          { type: 'vignette', params: { amount: -0.3 }, enabled: false },
-        ],
-      },
-      {
-        id: 'custom-b',
-        label: 'Custom B',
-        nodes: [{ type: 'brightness-contrast', params: { contrast: 0.2 } }],
-      },
-    ];
-
-    persistCustomPresets(presets);
-    expect(loadCustomPresets()).toEqual(presets);
-  });
-
-  it('persists an empty list as a valid round-trip', () => {
-    persistCustomPresets([]);
-    expect(localStorage.getItem(CUSTOM_PRESETS_KEY)).toBe('[]');
-    expect(loadCustomPresets()).toEqual([]);
-  });
-
-  it('ignores localStorage write failures', () => {
-    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
-      throw new Error('quota');
-    });
-    try {
-      expect(() => persistCustomPresets([])).not.toThrow();
-      expect(setItem).toHaveBeenCalledExactlyOnceWith(CUSTOM_PRESETS_KEY, '[]');
-    } finally {
-      setItem.mockRestore();
-    }
-  });
-
-  it('strips unsupported nodes on the load half of the round-trip', () => {
-    // persist writes verbatim; load is the sanitizing boundary.
+  it('strips unsupported nodes', () => {
     const dirty = [
       {
         id: 'dirty',
@@ -194,7 +153,7 @@ describe('persist -> load round-trip', () => {
         ],
       },
     ] as unknown as OpPreset[];
-    persistCustomPresets(dirty);
+    writeRaw(JSON.stringify(dirty));
     const loaded = loadCustomPresets();
     expect(loaded[0].nodes).toEqual([{ type: 'vibrance', params: { vibrance: 0.2 } }]);
   });

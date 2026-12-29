@@ -12,6 +12,7 @@
  * testable with fakes and the Project panel stays UI-only.
  */
 
+import { DownloadNotSavedError } from '@/lib/export/saveToDownloads';
 import { planProjectExport, planUniqueExportNames, type BatchExportPlanEntry } from './batchExportNames';
 import { photoReplacementEpoch } from './projectPhotoHead';
 import type { LibraryDocumentRef } from './types';
@@ -145,7 +146,7 @@ export interface ProjectExportWriter {
 }
 
 export type ProjectExportDeps = ProjectExportPreparation & (
-  | { download: (file: File, fileName: string) => void; delivery?: never }
+  | { download: (file: File, fileName: string) => void | Promise<void>; delivery?: never }
   | { delivery: {
     kind: ProjectExportDeliveryKind;
     open: () => Promise<ProjectExportWriter>;
@@ -257,7 +258,7 @@ export async function runControlledProjectExport(
   const failureDetail = (error: unknown) => ({
     reason: error instanceof Error ? error.message : DELIVERY_COPY.failed,
     ...(error instanceof StorageFullError ? { storageFull: true as const } : {}),
-    ...(error instanceof BatchExportRefusal || isWebpRefusal(error) ? { authored: true as const } : {}),
+    ...(error instanceof BatchExportRefusal || error instanceof DownloadNotSavedError || isWebpRefusal(error) ? { authored: true as const } : {}),
   });
   const skip = (entry: BatchExportPlanEntry, reason: string, extra?: { storageFull?: true; authored?: true }) => {
     skipped.push({ id: entry.id, title: entry.title, reason, ...extra });
@@ -304,7 +305,7 @@ export async function runControlledProjectExport(
             if (!await writer.write(file, fileName, canHandoff)) { stopped = true; break; }
             written.push(entry);
           } else {
-            deps.download?.(file, fileName);
+            await deps.download?.(file, fileName);
           }
           if (!writer?.finish || deps.delivery?.kind === 'folder') succeeded += 1;
         }
