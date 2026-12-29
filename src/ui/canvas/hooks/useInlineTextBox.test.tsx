@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,9 +11,16 @@ import { textStepOfKey } from '@/lib/text/textSteps';
 import { textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
 import { judgeTextInkInSample } from '@/lib/text/textInk';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
+import * as fontPresence from '@/lib/text/fontPresence';
 
+import {
+  TYPED_WORDS_PAUSE_MS,
+  readStoredInlineTextDrafts,
+  resetInlineTextDraftScheduler,
+  whenInlineTextDraftStoreSettled,
+} from './inlineTextDraftStore';
 import type { InlineTextEditState } from './interactionTypes';
-import { commitInlineTextPlacement, rebasedInlineText, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication, useSettledInlineText } from './useInlineTextBox';
+import { commitInlineTextPlacement, rebasedInlineText, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './useInlineTextBox';
 
 beforeEach(() => {
   useEditorStore.setState({ resourceBridge: null });
@@ -617,4 +625,116 @@ it('wraps a typed line where it would pass the photo\'s edge, and leaves a box a
   expect(typed({ y: 385, boxWidth: 90, boxHeight: 10 })).toMatchObject({ y: 385 });
   // Set smaller, words that stepped back and moved up stand where they were begun again.
   expect(updateTextDraftLayout(draft({ fontSize: 40, x: 150, y: 360 })!, { fontSize: 2 }).current.currentText).toMatchObject({ boxWidth: undefined, x: 150, y: 360 });
+});
+
+describe('inline text crash persistence and missing-font notice', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    resetInlineTextDraftScheduler();
+  });
+  afterEach(() => {
+    resetInlineTextDraftScheduler();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('persists live draft words while open and clears them when the edit closes', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    useEditorStore.getState().addTextLayer({ content: 'Title', position: { x: 10, y: 10 } });
+    const doc = useEditorStore.getState().document!;
+    const layer = doc.layers.find((candidate) => candidate.text)!;
+    const base = createTextDraftSession(layer.text!, { start: 5, end: 5, direction: 'forward' });
+    const mutated = applyTextDraftMutation(base, {
+      afterValue: 'Title draft',
+      inputType: 'insertText',
+      isComposing: false,
+      selectionBefore: { start: 5, end: 5, direction: 'forward' },
+      selectionAfter: { start: 11, end: 11, direction: 'forward' },
+      splice: { start: 5, end: 5, insert: ' draft' },
+    });
+    if (!mutated.ok) throw new Error('mutation failed');
+    const sessionRef = { current: mutated.session as TextDraftSession | null };
+    const edit: InlineTextEditState = {
+      bounds: { x: 10, y: 10, w: 80, h: 30 },
+      baseContent: 'Title',
+      baseRevision: doc.revision,
+      baseText: layer.text!,
+      currentText: mutated.session.current.currentText,
+      readable: null,
+      documentId: doc.id,
+      expectedDocument: doc,
+      draft: 'Title draft',
+      layerId: layer.id,
+      original: 'Title',
+      splices: mutated.session.splices,
+    };
+    const { rerender } = renderHook(
+      ({ currentEdit }) => useInlineTextHistoryPublication({ edit: currentEdit, sessionRef, showToast: vi.fn(), stepHistory: vi.fn() }),
+      { initialProps: { currentEdit: edit as InlineTextEditState | null } },
+    );
+
+    // Let the first dynamic import settle before advancing the debounce clock.
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(TYPED_WORDS_PAUSE_MS + 50);
+    await whenInlineTextDraftStoreSettled();
+    const saved = await readStoredInlineTextDrafts(Date.now());
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.currentText.content).toBe('Title draft');
+
+    sessionRef.current = null;
+    rerender({ currentEdit: null });
+    await Promise.resolve();
+    await whenInlineTextDraftStoreSettled();
+    expect(await readStoredInlineTextDrafts(Date.now())).toEqual([]);
+  });
+
+  it('announces once at the open text when its font is not on this device, and stays quiet for built-in fallbacks', async () => {
+    vi.spyOn(fontPresence, 'missingFontSubstitute').mockImplementation((family) =>
+      family.includes('Acme Display') ? 'sans-serif' : null);
+    useEditorStore.getState().addTextLayer({ content: 'Poster', fontFamily: '"Acme Display", sans-serif', position: { x: 10, y: 10 } });
+    const doc = useEditorStore.getState().document!;
+    const layer = doc.layers.find((candidate) => candidate.text)!;
+    const sessionRef = { current: createTextDraftSession(layer.text!, { start: 0, end: 6, direction: 'forward' }) as TextDraftSession | null };
+    const showToast = vi.fn();
+    const edit: InlineTextEditState = {
+      bounds: { x: 10, y: 10, w: 80, h: 30 },
+      baseContent: 'Poster',
+      baseRevision: doc.revision,
+      baseText: layer.text!,
+      currentText: layer.text!,
+      readable: null,
+      documentId: doc.id,
+      expectedDocument: doc,
+      draft: 'Poster',
+      layerId: layer.id,
+      original: 'Poster',
+      splices: [],
+    };
+    const { rerender } = renderHook(
+      ({ currentEdit }) => useInlineTextHistoryPublication({ edit: currentEdit, sessionRef, showToast, stepHistory: vi.fn() }),
+      { initialProps: { currentEdit: edit } },
+    );
+
+    await vi.waitFor(() => {
+      expect(showToast).toHaveBeenCalledTimes(1);
+    });
+    expect(showToast).toHaveBeenLastCalledWith(
+      'Acme Display is not on this device. The text is drawn in the default sans serif font.',
+      'info',
+      undefined,
+      undefined,
+      expect.objectContaining({ replaceKey: 'inline-text-missing-font' }),
+    );
+
+    // Typing more letters with the same missing font does not repeat the notice.
+    rerender({ currentEdit: { ...edit, draft: 'Posters', currentText: { ...edit.currentText, content: 'Posters' } } });
+    await Promise.resolve();
+    expect(showToast).toHaveBeenCalledTimes(1);
+
+    // Built-in fallback fonts stay quiet.
+    rerender({ currentEdit: { ...edit, currentText: { ...edit.currentText, fontFamily: 'Inter, system-ui, sans-serif' } } });
+    await Promise.resolve();
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
 });

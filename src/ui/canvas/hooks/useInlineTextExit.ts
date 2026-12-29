@@ -1,15 +1,25 @@
-import { useCallback, useRef, type MutableRefObject, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 
 import type { TextDraftSession } from '@/lib/text/textDraft';
 import { ACTION_NOTIFICATION_DELAY_MS, operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import { findLayerById, type TextContent } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { inlineTextExitCopy, textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 import type { InlineTextEditState } from './interactionTypes';
 import { CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
+
+type InlineTextDraftStoreModule = typeof import('./inlineTextDraftStore');
+let cachedDraftStore: InlineTextDraftStoreModule | null = null;
+function loadInlineTextDraftStore(): Promise<InlineTextDraftStoreModule> {
+  return cachedDraftStore ? Promise.resolve(cachedDraftStore) : import('./inlineTextDraftStore').then((mod) => {
+    cachedDraftStore = mod;
+    return mod;
+  });
+}
 
 /** A cancelled edit, kept only as long as its notice so one press can reopen it. */
 interface CancelledInlineText {
@@ -52,6 +62,8 @@ export function useInlineTextExit({ containerRef, editRef, reopen, showToast }: 
   }, []);
 
   const leave = useCallback(() => {
+    if (cachedDraftStore) void cachedDraftStore.clearActiveInlineTextDraft();
+    else void loadInlineTextDraftStore().then((store) => store.clearActiveInlineTextDraft());
     const focused = globalThis.document.activeElement;
     if (focused?.closest('[data-inline-text-editor]')) containerRef.current?.focus(CANVAS_PRESS_FOCUS);
     const tool = returnToolRef.current;
@@ -60,6 +72,90 @@ export function useInlineTextExit({ containerRef, editRef, reopen, showToast }: 
     // Another tool chosen meanwhile is the person's choice and stays.
     if (tool && state.activeTool === 'text') state.setActiveTool(tool);
   }, [containerRef]);
+
+  // When a crash-recovered photo opens, reopen any typed-words draft saved for it as an uncommitted draft.
+  const checkedRecoveredDocsRef = useRef(new Set<string>());
+  useEffect(() => {
+    let active = true;
+    let dialogObserver: MutationObserver | null = null;
+    const stopDialogObserver = () => {
+      dialogObserver?.disconnect();
+      dialogObserver = null;
+    };
+    const hasOpenDialog = () => Boolean(globalThis.document?.querySelector?.('[role="dialog"]'));
+    const tryRestore = () => {
+      if (!active) return;
+      const editor = useEditorStore.getState();
+      const tabs = useDocumentTabsStore.getState();
+      const doc = editor.document;
+      if (!doc || editor.hubOpen || tabs.busy || tabs.transitioning || editRef.current) return;
+      if (checkedRecoveredDocsRef.current.has(doc.id)) return;
+      const activeTab = tabs.tabs.find((tab) => tab.id === tabs.activeTabId);
+      if (activeTab?.origin?.kind !== 'recovered') return;
+      if (hasOpenDialog()) {
+        if (!dialogObserver && typeof MutationObserver !== 'undefined' && globalThis.document?.body) {
+          dialogObserver = new MutationObserver(() => {
+            if (!hasOpenDialog()) {
+              stopDialogObserver();
+              tryRestore();
+            }
+          });
+          dialogObserver.observe(globalThis.document.body, { childList: true });
+        }
+        return;
+      }
+      stopDialogObserver();
+      checkedRecoveredDocsRef.current.add(doc.id);
+      void loadInlineTextDraftStore().then(async (store) => {
+        const recovered = await store.loadCrashDraftForRecoveredDocument(doc);
+        if (!active || !recovered) return;
+        const live = useEditorStore.getState();
+        const liveTabs = useDocumentTabsStore.getState();
+        if (
+          editRef.current
+          || live.hubOpen
+          || live.document?.id !== doc.id
+          || liveTabs.busy
+          || liveTabs.transitioning
+          || hasOpenDialog()
+        ) {
+          checkedRecoveredDocsRef.current.delete(doc.id);
+          return;
+        }
+        if (recovered.targetLayerId) {
+          live.setActiveLayer(recovered.targetLayerId);
+        }
+        const fenced = useEditorStore.getState().document;
+        if (!active || !fenced || fenced.id !== doc.id || editRef.current) return;
+        const liveLayer = recovered.targetLayerId ? findLayerById(fenced.layers, recovered.targetLayerId) : null;
+        if (recovered.targetLayerId && (!liveLayer?.text || liveLayer.locked || !store.sameTextContentSnapshot(liveLayer.text, recovered.edit.baseText))) return;
+        if (!recovered.targetLayerId && (fenced.width !== doc.width || fenced.height !== doc.height)) return;
+        const fencedEdit: InlineTextEditState = {
+          ...recovered.edit,
+          baseRevision: fenced.revision,
+          expectedDocument: fenced,
+          ...(liveLayer?.text ? { baseText: liveLayer.text } : {}),
+        };
+        store.rememberRestoredInlineTextDraftSource(fenced.id, fencedEdit.layerId, recovered.sourceKey);
+        borrowTextTool();
+        reopen(fencedEdit, recovered.session);
+      });
+    };
+    const unsubEditor = useEditorStore.subscribe((state, previous) => {
+      if (state.document !== previous.document || state.hubOpen !== previous.hubOpen) tryRestore();
+    });
+    const unsubTabs = useDocumentTabsStore.subscribe((state, previous) => {
+      if (state.tabs !== previous.tabs || state.activeTabId !== previous.activeTabId
+        || state.busy !== previous.busy || state.transitioning !== previous.transitioning) tryRestore();
+    });
+    tryRestore();
+    return () => {
+      active = false;
+      stopDialogObserver();
+      unsubEditor();
+      unsubTabs();
+    };
+  }, [borrowTextTool, editRef, reopen]);
 
   const offerBringBack = useCallback((edit: InlineTextEditState, session: TextDraftSession | null) => {
     // `past` is empty when nothing was changed, or when draft Undo already took it all back.
