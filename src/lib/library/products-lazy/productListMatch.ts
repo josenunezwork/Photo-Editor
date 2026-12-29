@@ -4,7 +4,7 @@
  */
 import type { LibraryDocumentRef, LibraryProductDetails, LibraryProject } from '@/lib/library/types';
 import { freeFamilyId, type ProductPlacement } from './productEdits';
-import { compactCode, type ListedProduct } from './productListTable';
+import { compactCode, type ListDetail, type ListedProduct } from './productListTable';
 import { newProductId, readProductSheet, type ProductRow } from '@/lib/library/productSheet';
 import { isShotWord } from './productShots';
 import { nameTokens, withoutImageExtension } from './productText';
@@ -201,17 +201,32 @@ export function planPlacements(
     }
     if (id === null || (used.has(id))) { id = newProductId(); earlierCode = null; }
     used.add(id);
+    // What the list has no column for stays; an empty cell empties. A row taken over for a product of another name keeps nothing.
+    const taken = earlier?.id === id ? earlier : savedRows.find(row => row.id === id && wordsKey(row.name, null) === wordsKey(product.name, null));
+    const kept = (column: ListDetail) => (product.emptied?.includes(column) ? undefined : taken?.[column]);
     // A list without names calls a product by its code; that never replaces a name the person has saved.
-    const name = earlier && product.name === product.code ? earlier.name : product.name;
-    const { code = earlier?.code, variant = earlier?.variant, note = earlier?.note } = product;
+    const name = product.name === product.code ? kept('name') ?? product.name : product.name;
+    const { code = kept('code'), variant = kept('variant'), note = kept('note') } = product;
     return { product: { id, name, ...(code ? { code } : {}), ...(variant ? { variant } : {}), ...(note ? { note } : {}) }, photoIds, earlierCode };
   });
 }
 
-/** Saved products on the page that this imported list does not include, given the current photo answers. */
-export function savedProductsNotInList(
-  project: LibraryProject, rows: readonly ProductRow[], products: readonly ListedProduct[], chosen: ReadonlyMap<string, string>,
-): ProductRow[] {
-  const placedIds = new Set(planPlacements(project, rows, products, chosen).map(placement => placement.product.id));
+/** Saved products on the page that the imported list, placed as in `placements`, does not include. */
+export function savedProductsNotInList(rows: readonly ProductRow[], placements: readonly ProductPlacement[]): ProductRow[] {
+  const placedIds = new Set(placements.map(placement => placement.product.id));
   return rows.filter(row => row.saved && !placedIds.has(row.id));
+}
+
+/** A saved detail that importing the list takes away, and the product as it is saved now. */
+export interface EmptiedValue { readonly column: ListDetail; readonly product: LibraryProductDetails }
+
+/** By column, then in the list's order. A name counts when the product is called by its code from then on. */
+export function valuesEmptiedByList(project: LibraryProject, placements: readonly ProductPlacement[]): EmptiedValue[] {
+  const saved = new Map(readProductSheet(project).products.map(product => [product.id, product]));
+  return (['name', 'code', 'variant', 'note'] as const).flatMap(column => placements.flatMap(({ product: next }) => {
+    const product = saved.get(next.id);
+    if (!product?.[column]) return [];
+    const isEmptied = column === 'name' ? next.name === next.code && next.name !== product.name : next[column] === undefined;
+    return isEmptied ? [{ column, product }] : [];
+  }));
 }
