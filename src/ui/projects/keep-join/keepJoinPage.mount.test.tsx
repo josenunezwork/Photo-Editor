@@ -151,15 +151,9 @@ describe('ProjectDetail band Keep N after the keep-join mount', () => {
     expect(mocks.keepCalls[0]!.lookedAtRule).toBe(true);
   });
 
-  it('Undo on the page after a look’s Keep says where its Undo is, and says nothing when no photo is kept', async () => {
-    const line = PROJECT_DOCUMENT_SELECTION_COPY.undoKeepInReview;
+  it('Undo with no step in the order says so instead of doing nothing', async () => {
+    const line = PROJECT_DOCUMENT_SELECTION_COPY.nothingToUndo;
     const undo = () => fireEvent.keyDown(document.querySelector('[data-project-photo-target]')!, { key: 'z', ctrlKey: true });
-    const page = mount();
-    await waitFor(() => expect(bandButton(/^Keep \d+$/)).toBeTruthy());
-    undo();
-    await new Promise(resolve => setTimeout(resolve));
-    expect(document.body.textContent).not.toContain(line);
-    page.unmount();
     mocks.states = new Map(photoIds.map(id => [id, 'kept']));
     mount();
     await waitFor(() => expect(document.querySelector('[data-project-photo-target]')).not.toBeNull());

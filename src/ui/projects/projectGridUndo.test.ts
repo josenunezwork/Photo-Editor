@@ -1,6 +1,6 @@
 // Random mixes of every kind of project change, each taken back one step at a time against real storage.
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import { saveProjectProductListMatches } from '@/lib/library/organization-lazy/productListMatch';
 import { renameProjectPhotos } from '@/lib/library/projectPhotoNames';
@@ -9,7 +9,7 @@ import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange, recordedWrite } from '@/state/projectUndoStack';
+import { clearProjectChanges, newestLibraryChange, newestProjectChange, newestTakenBackChange, recordedWrite } from '@/state/projectUndoStack';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { clearSelectedProductDetails } from './organization-lazy/ProjectProductListDialog';
 import { captureProjectDocumentTargets } from './projectDocumentBatch';
@@ -45,9 +45,9 @@ it.each([1, 2, 3, 4, 5, 6])('returns to every earlier state in reverse order, se
     async ids => {
       const current = await documents();
       const request = { projectId: id, createdAt: seed, changes: ids.map(ref => ({ id: ref, before: current.find(doc => doc.id === ref)!.title, after: `N${random(99)}` })) };
-      await recordedWrite(id, () => renameProjectPhotos(request), written => written.status === 'changed' ? { ...request, field: 'title' as const } : null);
+      await recordedWrite(id, step => renameProjectPhotos(request, step), written => written.status === 'changed' ? { ...request, field: 'title' as const } : null);
     },
-    ids => recordedWrite(id, () => saveProjectProductListMatches(id, seed, ids.map(photoId => ({ photoId, product: { sku: `S${random(4)}` } }))), written => written.receipt),
+    ids => recordedWrite(id, step => saveProjectProductListMatches(id, seed, ids.map(photoId => ({ photoId, product: { sku: `S${random(4)}` } })), step), written => written.receipt),
     ids => clearSelectedProductDetails(id, captureProjectDocumentTargets(ids.map(photo))),
     async ids => {
       const current = await load();
@@ -151,4 +151,95 @@ it('puts a photo back as it was before Make Shop-Ready, keeping what was marked 
   expect(photoPutBack(made, kept)).toEqual({ ...before, rating: 4 });
   expect(photoPutBack({ ...made, source: { kind: 'snapshot', tileDocumentId: 'later' } }, kept)).toBeNull();
   expect(photoPutBack({ ...made, versions: [] }, kept)).toBeNull();
+});
+
+describe('whatever is done after a rating, Undo takes it back or says why, and never takes the rating', () => {
+  const store = () => useLibraryStore.getState();
+  type Kind = [name: string, change: (id: string) => Promise<unknown>, cannot?: keyof typeof COPY.cannotUndo];
+  const kinds: Kind[] = [
+    ['name', id => store().renameProject(id, 'New name')],
+    ['notes, saved twice while typing', async id => { await store().setProjectNotes(id, 'Warm'); await store().setProjectNotes(id, 'Warm light'); }],
+    ['color', id => store().setProjectColor(id, 'green')],
+    ['archive', id => store().archiveProject(id, true)],
+    ['delete', id => store().deleteProject(id)],
+    ['an import in two parts', async id => { await store().addDocumentsToProject(id, [added('x'), added('y')]); await store().addDocumentToProject(id, added('z')); }],
+    ['brief', id => store().setProjectBrief(id, { objective: 'Plain ground', keep: [], avoid: [], successChecks: [] }), 'brief'],
+    ['one more line in the brief', id => store().appendProjectBriefInstruction(id, 'keep', 'The shadow'), 'brief'],
+    ['decision', id => store().appendProjectDecision(id, { verdict: 'kept', note: 'Good' }), 'decision'],
+    ['a saved version', id => store().pushDocumentVersion(id, 'b', { tileDocumentId: 'edited-b', estimatedBytes: 1, revision: 2 }), 'version'],
+    ['a removed photo', id => store().removeDocumentFromProject(id, 'b'), 'removal'],
+  ];
+  const added = (id: string): LibraryDocumentRef => ({ ...photo(id), addedAt: 77 });
+  const start = async (id: string) => {
+    const project = await saveProject({ id, name: 'Trial', createdAt: 5, updatedAt: 5, documents: IDS.map(photo) });
+    useLibraryStore.setState({ hydrated: true, projects: [project] });
+    clearProjectChanges();
+    await store().setDocumentRating(id, 'a', 4);
+    const { updatedAt: _at, ...rated } = (await loadProjectStrict(id))!;
+    return rated;
+  };
+  const now = async (id: string) => { const { updatedAt: _at, ...rest } = (await loadProjectStrict(id))!; return rest; };
+
+  it.each(kinds)('%s', async (name, change, cannot) => {
+    const id = `kind-${name}`;
+    const rated = await start(id);
+    await change(id);
+    const changed = await now(id);
+    expect(changed).not.toEqual(rated);
+    const said = await undoProjectGridChange(newestProjectChange(id, 5)!);
+    if (cannot) {
+      expect(said).toBe(COPY.cannotUndoThen(COPY.cannotUndo[cannot], 'Rating'));
+      expect(await now(id)).toEqual(changed);
+    } else expect(await now(id)).toEqual(rated);
+    expect((await now(id)).documents[0]!.rating).toBe(4);
+    expect(newestProjectChange(id, 5)?.field).toBe('rating');
+  });
+
+  it('leaves an added photo that was worked on since, and brings back one taken out', async () => {
+    await start('adds');
+    await store().addDocumentsToProject('adds', [added('x'), added('y')]);
+    const step = newestProjectChange('adds', 5)!;
+    await store().pushDocumentVersion('adds', 'x', { tileDocumentId: 'edited-x', estimatedBytes: 1, revision: 2 });
+    const ids = async () => (await now('adds')).documents.map(ref => ref.id);
+    await undoProjectGridChange(newestProjectChange('adds', 5)!);
+    expect(await ids()).toEqual([...IDS, 'x', 'y']);
+    await undoProjectGridChange(step);
+    expect(await ids()).toEqual([...IDS, 'x']);
+
+    clearProjectChanges();
+    await store().addDocumentToProject('adds', added('w'));
+    const before = await now('adds');
+    await undoProjectGridChange(newestProjectChange('adds', 5)!);
+    expect(await ids()).toEqual([...IDS, 'x']);
+    await redoProjectGridChange(newestTakenBackChange('adds', 5)!);
+    expect(await now('adds')).toEqual(before);
+  });
+
+  it('in the Library takes the project changed last, and a color set back by hand is no second step', async () => {
+    await start('one');
+    const two = await store().createProject('Two');
+    await store().archiveProject(two.id, true);
+    await store().renameProject('one', 'One B');
+    await store().setProjectColor('one', 'red');
+    await store().setProjectColor('one', null);
+    expect(newestLibraryChange()).toMatchObject({ projectId: 'one', field: 'name' });
+    await undoProjectGridChange(newestLibraryChange()!, true);
+    expect((await now('one')).name).toBe('Trial');
+    await undoProjectGridChange(newestLibraryChange()!, true);
+    expect((await now(two.id)).archivedAt).toBeUndefined();
+    expect(newestLibraryChange()?.cannot).toBe('created');
+  });
+
+  it('in the Library takes out photos dropped on a project, but counts those of a project just made as its making', async () => {
+    await start('one');
+    await store().addDocumentsToProject('one', [added('x')]);
+    await undoProjectGridChange(newestLibraryChange()!, true);
+    expect((await now('one')).documents).toHaveLength(IDS.length);
+    const back = await store().createProject('Brought back');
+    await store().setProjectNotes(back.id, 'From the backup');
+    await store().addDocumentToProject(back.id, added('y'));
+    await store().addDocumentToProject(back.id, { ...added('z'), addedAt: 99 });
+    expect(await undoProjectGridChange(newestLibraryChange()!, true)).toBe(COPY.cannotUndo.created);
+    expect((await now(back.id)).documents).toHaveLength(2);
+  });
 });
