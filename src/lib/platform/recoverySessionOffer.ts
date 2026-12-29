@@ -6,6 +6,8 @@ import type { RecoveryCheckpointWitness, StoredSession, StoredTiledSession } fro
 
 const TILED_DOCUMENT_PREFIX = 'recovery-v2/';
 export const TILED_PAYLOAD_KIND = 'tiled-v2';
+/** Starts the tab id of unsaved edits that a safety copy brought from another computer. */
+export const BROUGHT_TAB_PREFIX = 'moved-';
 
 export function recoveryTileDocumentId(tabId: string): string {
   return TILED_DOCUMENT_PREFIX + encodeURIComponent(tabId);

@@ -46,7 +46,7 @@ const tabIdOf = (session: StoredSession) => session.tabId ?? 'current';
 function recoveryCopy(session: StoredSession): RecoveryCopy {
   const tiled = isTiledRecoverySession(session) ? session : undefined;
   const witness = recoveryCheckpointWitnessFromOffer(session) ?? undefined;
-  return { key: tabIdOf(session), name: session.name, savedAt: session.savedAt, link: tiled?.projectLink,
+  return { key: tabIdOf(session), name: session.name, savedAt: session.savedAt, link: session.projectLink,
     ...(isBoundedLocalLibraryThumbnail(tiled?.picture) ? { picture: tiled.picture } : {}),
     ...(witness ? { witness } : {}) };
 }

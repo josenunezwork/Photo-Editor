@@ -28,7 +28,8 @@ export type BrandKitLogoWrite =
   | { readonly status: 'invalid' | 'full' | 'failed' };
 
 export interface BrandKitLogoStore {
-  save(png: Uint8Array, now?: number): Promise<BrandKitLogoWrite>;
+  /** `id`: the one the logo has already, so that a kit is the same kit on every computer. */
+  save(png: Uint8Array, now?: number, id?: string): Promise<BrandKitLogoWrite>;
   /** The PNG, or null when the row is gone or no longer the image the kit recorded. */
   read(ref: BrandKitLogoRef): Promise<Uint8Array<ArrayBuffer> | null>;
   /** False when a row could not be deleted; `sweep` takes it out later. */
@@ -63,12 +64,12 @@ export function createBrandKitLogoStore(indexedDb?: IDBFactory): BrandKitLogoSto
     messages,
   });
   return {
-    async save(png, now = Date.now()) {
+    async save(png, now = Date.now(), id = newLogoId()) {
       const image = inspectPlainPngBytes(png, LIMITS);
       if (!image) return { status: 'invalid' };
-      const row: LogoRow = { id: newLogoId(), bytes: png.slice(), width: image.width, height: image.height, savedAt: now };
+      const row: LogoRow = { id, bytes: png.slice(), width: image.width, height: image.height, savedAt: now };
       try {
-        await database.transact(STORE, 'readwrite', tx => idbRequestResult(tx.objectStore(STORE).add(row), messages.transactionFailed));
+        await database.transact(STORE, 'readwrite', tx => idbRequestResult(tx.objectStore(STORE).put(row), messages.transactionFailed));
       } catch (error) {
         return { status: isQuotaExceededError(error) ? 'full' : 'failed' };
       }

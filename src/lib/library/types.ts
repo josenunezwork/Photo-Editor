@@ -132,6 +132,8 @@ export interface LibraryDocumentRef {
    * portable allowlists.
    */
   importedSnapshot?: LibraryImportedSnapshotProvenance;
+  /** The photo came from a safety copy of one that had been edited. Its original and versions, which would say so, stayed there. */
+  editedBefore?: true;
 }
 
 /** Local-only initial import snapshot identity recorded at ingest time. */
