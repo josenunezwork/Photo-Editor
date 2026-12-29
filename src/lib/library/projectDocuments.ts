@@ -32,6 +32,7 @@ import { deepCopiesBytes, eightBitDocument } from './deepHalfPixelPack';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTES } from './projectSnapshotLimits';
 import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { macWorkRoomBytes, workingRoomBytes } from '@/lib/platform/workingRoom';
 import {
   normalizeSnapshotSavedSelections,
   projectSnapshotLayerDeepResourceId,
@@ -122,35 +123,14 @@ export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTE
  */
 const MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES = 2 * 1024 * 1024 * 1024;
 
-const GIB = 1024 ** 3;
-const WEB_NUMBERS_RAM_BYTES = 8 * GIB;
-const MIN_MAC_RAM_BYTES = 16 * GIB;
-const MAC_RAM_FRACTION = 1 / 8;
-const MAC_WINDOW_CAP_BYTES = 6 * GIB;
-
-/**
- * Working-memory room matching `workingRoomBytes` (cx/mb-u5-macunbound): browsers and 8 GB machines keep `webBytes`;
- * desktop hosts with 16 GB+ scale with RAM up to `most` and the 6 GiB window cap. Pure and worker-safe.
- */
-function snapshotWorkingRoomBytes(webBytes: number, ramBytes: number | null, most = Infinity): number {
-  if (ramBytes === null || !(ramBytes >= MIN_MAC_RAM_BYTES)) return webBytes;
-  const room = Math.min(MAC_WINDOW_CAP_BYTES, Math.floor(ramBytes * MAC_RAM_FRACTION));
-  return Math.max(webBytes, Math.min(most, room, Math.floor(webBytes * (ramBytes / WEB_NUMBERS_RAM_BYTES))));
-}
-
-/** True when the desktop host has enough RAM (>= 16 GB) to stream large layered snapshots beyond browser defaults. */
-function hasExpandedSnapshotRoom(ramBytes: number | null): boolean {
-  return ramBytes !== null && ramBytes >= MIN_MAC_RAM_BYTES;
-}
-
 /** Transient working-memory limit for editable snapshot capture: 640 MiB on web/8 GB, scaled by RAM on >= 16 GB desktop. */
 function editableSnapshotTransientLimitBytes(ramBytes: number | null): number {
-  return snapshotWorkingRoomBytes(MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, ramBytes);
+  return workingRoomBytes(MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, undefined, ramBytes);
 }
 
 /** Per-snapshot logical limit: 1 GiB on web/8 GB, up to 2 GiB on >= 16 GB desktop. */
 function projectSnapshotRecordLimitBytes(ramBytes: number | null): number {
-  return snapshotWorkingRoomBytes(MAX_PROJECT_SNAPSHOT_RECORD_BYTES, ramBytes, MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES);
+  return workingRoomBytes(MAX_PROJECT_SNAPSHOT_RECORD_BYTES, MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES, ramBytes);
 }
 
 /** Reserved resource id for the flattened full-document raster. */
@@ -571,7 +551,7 @@ function assessFidelityCapacity(
   const estimatedBytes = estimateProjectSnapshotBytes(document, fidelity);
   const ramBytes = readHostDeviceMemoryBytes();
   // Desktop hosts with >= 16 GB RAM stream editable saves one plane at a time against `workingRoomBytes`; browsers and 8 GB keep 640 MiB / 1 GiB.
-  const transientBytes = hasExpandedSnapshotRoom(ramBytes) ? estimateStreamingSnapshotTransientBytes(document) : estimatedBytes;
+  const transientBytes = macWorkRoomBytes(ramBytes) !== null ? estimateStreamingSnapshotTransientBytes(document) : estimatedBytes;
   const transientLimitExceeded = fidelity === 'editable' && transientBytes > editableSnapshotTransientLimitBytes(ramBytes);
   const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > projectSnapshotRecordLimitBytes(ramBytes);
   const availableBytes = originAvailableBytes !== null ? originAvailableBytes : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
