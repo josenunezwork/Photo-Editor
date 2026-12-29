@@ -1,6 +1,7 @@
 import { toneAdjustmentToShaderControls, type ImageToneAdjustment } from '@/lib/marketplace/toneMatch';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { autoCorrectionKind } from './autoCorrectionRequest';
 import { creativeAssignmentFollowUpV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
 import { readMeasuredPhotoCorrection } from './measuredPhotoCorrection';
@@ -9,6 +10,7 @@ import {
   safeTintPermille,
   type PhotoStatistics,
 } from './photoStatistics';
+import { withDraftExposure } from './photoStatisticsExposure';
 import {
   safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv
@@ -303,7 +305,13 @@ export function appendSetPhotoFollowUpWords(
     }, evidence);
     return next && JSON.stringify(next) !== JSON.stringify(currentOperations) ? next : currentOperations;
   }
-  const delta = compileMeasuredDirectWordsForPhoto(words, size, statistics, evidence);
+  // As in one photo, the draft's own light counts: the same wish said twice must not be given twice.
+  const drafted = withDraftExposure(statistics, { operations: currentOperations.map(value => ({ ...value, instanceId: value.kind, scope: { kind: 'whole-photo' } })) });
+  if (autoCorrectionKind(words) !== null) {
+    const next = compileDirectWords(words, size, drafted, currentOperations, undefined, evidence);
+    return next && JSON.stringify(next) !== JSON.stringify(currentOperations) ? next : currentOperations;
+  }
+  const delta = compileMeasuredDirectWordsForPhoto(words, size, drafted, evidence);
   // "Tighter" and "wider" step the crop the draft has, and a new shape keeps its turn, so both read the draft itself.
   if (hasSetGeometry(currentOperations) && (hasSetGeometry(delta) || delta.length === 0)) {
     const next = compileDirectWords(words, size, statistics, currentOperations, undefined, evidence);

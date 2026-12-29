@@ -1245,6 +1245,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/photoSet/productOutline.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoSet/textPage.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoStatisticsExposure.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/providerAdapter.ts': ['agent-provider', 'agent-ask-rules'],

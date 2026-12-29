@@ -256,6 +256,20 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       const ref = indexed.byId.get(documentId);
       return ref ? headOf(ref) : null;
     },
+    async keptPhotos() {
+      const project = currentProject(projectId);
+      if (!project) return null;
+      const [{ readProjectMethodKeptPhotoIds }, { automationJobsDatabase }, { PROJECT_METHOD_EXPORTED_FIX_KINDS, validFixedPhotoIds }, { loadFixes }] = await Promise.all([
+        import('@/lib/automation/project/jobs/projectMethodKeptReads'),
+        import('@/lib/automation/project/jobs/database'),
+        import('@/lib/automation/project/jobs/projectMethodFixedPhotos'),
+        import('@/ui/projects/projectMethodFixes'),
+      ]);
+      const fixes = loadFixes(project);
+      // "Keep my edit" in Review is a Keep too: such a photo is a result in the look's own export as well.
+      return new Set([...await readProjectMethodKeptPhotoIds(project, methodId, automationJobsDatabase),
+        ...validFixedPhotoIds(project.documents, fixes.ok ? fixes.fixes : [], PROJECT_METHOD_EXPORTED_FIX_KINDS)]);
+    },
     async exportPhoto(documentId) {
       const ref = currentProject(projectId)?.documents.find(candidate => candidate.id === documentId);
       if (!ref) return null;
