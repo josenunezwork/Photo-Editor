@@ -10,14 +10,10 @@
 
 import type { HistoryState } from '@/state/history';
 
+import { planContextReopen, type ContextReopenDocument, type ContextReopenEntry, type ContextReopenPlan, type ContextReopenRefusal } from './contextReopenPlan';
 import {
   contextRestoreTabSession,
-  planContextReopen,
   planContextRestore,
-  type ContextReopenDocument,
-  type ContextReopenEntry,
-  type ContextReopenPlan,
-  type ContextReopenRefusal,
   type ContextRestoreCheckpoint,
   type ContextRestoreRefusal,
   type ContextRestoreTab,
