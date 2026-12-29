@@ -6,6 +6,7 @@ import * as libraryDb from '@/lib/library/libraryDb';
 import { loadProjectDocumentSnapshotResource, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -1188,6 +1189,20 @@ it.each([
   Object.assign(s.renderer, { readStoredPicture });
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([outcome]);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(outcome === 'kept' ? 1 : 0);
+});
+
+it.each([
+  ['unchanged since', 0, 'kept'], ['edited since', 1, 'not-kept'],
+] as const)('keeps on a photo whose Highlights drew light above white another way when it was saved only if it is %s', async (_name, editedBy, outcome) => {
+  const s = await setup();
+  const source = s.sources[0]!, size = { width: source.width, height: source.height };
+  const visible = source.rgba.findIndex((alpha, i) => i % 4 === 3 && alpha > 1) - 3;
+  const drawnNow = (by: number) => { const data = source.rgba.slice(); data[visible] = data[visible]! ^ 64 ^ by; return { ...size, data }; };
+  const document = useEditorStore.getState().document!, node = createAdjustmentNode('shadows-highlights');
+  useEditorStore.getState().setDocument({ ...document, layers: document.layers.map(layer => ({ ...layer, effects: [{ ...node, params: { ...node.params, highlights: -0.3 } }] })) });
+  s.readCompositePixelsSrgb.mockReturnValueOnce(drawnNow(editedBy));
+  Object.assign(s.renderer, { readStoredPicture: async (_document: unknown, tileDocumentId?: string) => drawnNow(tileDocumentId === undefined ? editedBy : 0) });
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([outcome]);
 });
 
 it.each([true, false])('keeps on a photo saved before small layers were averaged only if its earlier drawing matches (%s)', async matches => {

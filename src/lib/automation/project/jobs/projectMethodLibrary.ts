@@ -77,22 +77,27 @@ export interface ProjectMethodLibraryHost extends ProjectMethodExecutionPorts {
  * A photo painted on holds half-floats, which its stored 8-bit layers do not. Its picture is therefore compared once more
  * as a save would store it. Pictures stored before 29 December 2026 were drawn from the half-floats and are up to one
  * level off: for those the photo must equal its stored version, drawn anew, to the bit. One level alone proves nothing.
+ * Highlights drew light above white another way until then: a picture with it may be any number of levels off.
  */
 async function matchesStoredLayers(renderer: ProjectMethodPhotoContext['renderer'], document: Document, tileDocumentId: string | null, picture: Uint8Array): Promise<boolean> {
   const photo = await renderer.readStoredPicture?.(document);
   if (!photo) return false;
   if (sameVisibleProjectMethodPixels(photo.data, picture)) return true;
-  if (tileDocumentId === null || !isWithinOneLevel(photo.data, picture)) return false;
+  if (tileDocumentId === null || !isWithinLevels(photo.data, picture, hasHighlights(document) ? 255 : 1)) return false;
   const stored = await renderer.readStoredPicture?.(document, tileDocumentId);
   return !!stored && sameVisibleProjectMethodPixels(photo.data, stored.data);
 }
 
-function isWithinOneLevel(actual: Uint8Array, stored: Uint8Array): boolean {
+const hasHighlights = (document: Document): boolean => document.layers.some(layer => layer.effects.some(node =>
+  node.type === 'shadows-highlights' && node.enabled && node.params.highlights !== 0));
+
+/** The same transparency, and no visible color further off than `levels`. */
+function isWithinLevels(actual: Uint8Array, stored: Uint8Array, levels: number): boolean {
   if (actual.length !== stored.length) return false;
   for (let i = 0; i < actual.length; i += 4) {
     if (actual[i + 3] !== stored[i + 3]) return false;
     if (actual[i + 3] === 0) continue;
-    for (let c = i; c < i + 3; c += 1) if (Math.abs(actual[c]! - stored[c]!) > 1) return false;
+    for (let c = i; c < i + 3; c += 1) if (Math.abs(actual[c]! - stored[c]!) > levels) return false;
   }
   return true;
 }
