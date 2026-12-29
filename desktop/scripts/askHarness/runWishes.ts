@@ -82,8 +82,8 @@ async function steadily<T>(work: () => Promise<T>): Promise<T> {
   for (let again = 0; ; again += 1) {
     try { return await work(); } catch (error) {
       if (!(error instanceof ProgramBoxError) || !['busy', 'crashed', 'unavailable'].includes(error.code)) throw error;
-      if (again >= 4) throw new Error(`The box broke five times: ${error.code}.`);
-      await new Promise((resolve) => { setTimeout(resolve, 3000 * (again + 1)); });
+      if (again >= 9) throw new Error(`The box broke ten times: ${error.code}.`);
+      await new Promise((resolve) => { setTimeout(resolve, 4000 * (again + 1)); });
     }
   }
 }
