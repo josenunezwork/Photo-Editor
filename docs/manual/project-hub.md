@@ -202,7 +202,7 @@ An archived project is only out of the way: **Archived** on the Projects screen 
 
 The file holds the photos with their layers, your original files where they can be read, ratings, products, notes and
 looks. It does not hold earlier versions, export history, brand kits or conversations with Ask. If a photo could not be
-read, the app says so before it saves. Whoever gets the file can read everything in it.
+read, or if a 16-bit photo's 16-bit copy cannot be read and is saved in 8 bits, the app says so before it saves. Whoever gets the file can read everything in it.
 
 ## Keep safety copies in a folder
 

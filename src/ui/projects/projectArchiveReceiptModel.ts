@@ -5,7 +5,7 @@ import { PROJECT_ARCHIVE_EXTENSION, sanitizeFileName } from '@/lib/project/proje
 
 export type ProjectArchiveRequestStatus = 'ready' | 'requested' | 'uncertain';
 export type ProjectArchiveReceiptRow =
-  | { kind: 'included'; id: string; title: string; sourceKind: 'snapshot' | 'handle'; width: number; height: number }
+  | { kind: 'included'; id: string; title: string; sourceKind: 'snapshot' | 'handle'; width: number; height: number; depthUnreadable?: true }
   | { kind: 'excluded'; title: string; reason: string };
 
 /** Detached native-report projection; no source graph or prepared archive belongs in a receipt. */
@@ -26,6 +26,7 @@ export interface ProjectArchiveReceipt {
 }
 
 const MAX_RECEIPT_ROWS = 512;
+const MAX_DEPTH_UNREADABLE_LINES = 50;
 const MAX_RECEIPT_TEXT_UNITS = 65_536;
 const MAX_FILENAME_UNITS = 4_096;
 // Reserve the closed status/kind/source vocabulary even when request status changes.
@@ -54,16 +55,24 @@ export function captureProjectArchiveReceipt(manifest: ProjectArchiveManifest, b
     && textUnits <= MAX_RECEIPT_TEXT_UNITS;
   const rows: ProjectArchiveReceiptRow[] = detailsAvailable ? [
     ...manifest.documents.map(entry => ({ kind: 'included' as const, id: entry.id, title: entry.title,
-      sourceKind: entry.sourceKind, width: entry.width, height: entry.height })),
+      sourceKind: entry.sourceKind, width: entry.width, height: entry.height,
+      ...(entry.depthUnreadable ? { depthUnreadable: true as const } : {}) })),
     ...manifest.excluded.map(entry => ({ kind: 'excluded' as const, title: entry.title, reason: entry.reason })),
   ] : [];
+  const depthUnreadableDocs = manifest.documents.filter(entry => entry.depthUnreadable);
+  const depthUnreadableLines = [
+    ...depthUnreadableDocs.slice(0, MAX_DEPTH_UNREADABLE_LINES).map(entry => PROJECT_BACKUP_COPY.photoDepthUnreadable(entry.title)),
+    ...(depthUnreadableDocs.length > MAX_DEPTH_UNREADABLE_LINES
+      ? [PROJECT_BACKUP_COPY.photoDepthUnreadableMore(depthUnreadableDocs.length - MAX_DEPTH_UNREADABLE_LINES)]
+      : []),
+  ];
   return {
     projectName: manifest.project.name.length + filename.length + RECEIPT_VOCABULARY_UNITS <= MAX_RECEIPT_TEXT_UNITS
       ? manifest.project.name : null,
     filename, byteCount, includedCount: manifest.documents.length, excludedCount: manifest.excluded.length,
     snapshotCount, originalFileCount, detailsAvailable, rows, requestStatus: 'ready',
     contents: backupContentsLines(manifest),
-    leftOut: [...extras.looksLeftOut.map(PROJECT_BACKUP_COPY.lookLeftOut), ...(extras.lightingLeftOut ?? []).map(PROJECT_BACKUP_COPY.lookLightingLeftOut),
+    leftOut: [...depthUnreadableLines, ...extras.looksLeftOut.map(PROJECT_BACKUP_COPY.lookLeftOut), ...(extras.lightingLeftOut ?? []).map(PROJECT_BACKUP_COPY.lookLightingLeftOut),
       ...(extras.looksUnread ? [PROJECT_BACKUP_COPY.looksUnread] : []),
       ...(extras.unreadableLooks ? [PROJECT_BACKUP_COPY.unreadableLooks(extras.unreadableLooks)] : []),
       ...(extras.fieldsLeftOut ? [PROJECT_BACKUP_COPY.fieldsLeftOut] : [])],

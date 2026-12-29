@@ -1128,4 +1128,41 @@ describe('project archives at catalogue scale', () => {
     const tabbedZip = zipSync({ 'manifest.json': strToU8(JSON.stringify(tabbedManifest)) });
     await expect(openBytes(tabbedZip)).resolves.toBeTruthy();
   });
+
+  it('records depthUnreadable in the backup manifest when a 16-bit snapshot fell back to 8 bits', async () => {
+    const layer = createRasterLayer({ id: 'deep-layer', name: 'Photo', width: 4, height: 3 });
+    const document = createDocument({ id: 'deep-doc', name: 'Deep Photo', width: 4, height: 3, layers: [layer] });
+    const pixels = { width: 4, height: 3, data: new Uint8Array(4 * 3 * 4).fill(180) };
+    const ref: LibraryDocumentRef = {
+      id: 'ref-deep',
+      title: 'Deep Photo',
+      width: 4,
+      height: 3,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-deep', fidelity: 'editable' },
+      addedAt: 100,
+    };
+    const project = makeProject({ name: 'Depth Backup', documents: [ref] });
+
+    const built = await buildProjectArchiveWithManifest(project, {
+      loadSnapshot: async () => ({
+        fidelity: 'editable',
+        document,
+        composite: pixels,
+        layerPixels: new Map([[layer.id, pixels]]),
+        maskPixels: new Map(),
+        depthUnreadable: true,
+      }),
+      resolveHandleFile: async () => null,
+      encodePixels: fakeEncode,
+    });
+
+    expect(built.manifest.documents).toHaveLength(1);
+    expect(built.manifest.documents[0]?.depthUnreadable).toBe(true);
+    expect(built.manifest.excluded).toEqual([]);
+
+    const reopened = await openProjectArchive(built.archive);
+    expect(reopened.manifest.documents[0]?.depthUnreadable).toBe(true);
+  });
 });

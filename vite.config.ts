@@ -520,6 +520,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/thumbnailBudget.ts' },
   { chunk: 'tile-store', match: 'exact', path: 'src/lib/platform/tileStore.ts' },
   { chunk: 'recovery-worker-client', match: 'exact', path: 'src/lib/platform/recoveryResourceClient.ts' },
+  { chunk: 'recovery-worker-client', match: 'exact', path: 'src/lib/platform/resourceIntegrityVerify.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/fastHeaderProbe.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/downsamplePixelBuffer.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/library/projectGridDerivativeStore.ts' },

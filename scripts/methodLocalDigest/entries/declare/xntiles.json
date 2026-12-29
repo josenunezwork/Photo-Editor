@@ -1,0 +1,8 @@
+{
+  "lane": "xntiles",
+  "files": [
+    "src/lib/library/projectDocuments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only tracks corrupt/verified CAS hashes for rewrites, schedules post-save background verification of reused rows, and sets an optional depthUnreadable boolean when requested 16-bit copies cannot be read. No decoded pixel values, mattes, tones, or holds change for any readable snapshot used by a saved Look; verified by projectDocuments.test.ts codec compatibility tests."
+}

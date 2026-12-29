@@ -44,7 +44,6 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // Work that must never be lost, and the tools a photo is edited with every day.
   'worker-lazy/codec-worker-decode.js': install('opening a photo'),
   'worker-lazy/codec-worker-recovery.js': install('crash recovery: autosave and restore'),
-  'worker-lazy/tileEncode.worker.js': install('crash recovery: autosave of large layers'),
   'worker-lazy/codec-worker-export.js': install('export'),
   'worker-lazy/jpeg_encoder.wasm': install('JPEG export'),
   'worker-lazy/selectionFill.worker.js': install('Content-Aware Fill and Smooth Fill'),

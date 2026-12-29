@@ -42,15 +42,24 @@ const ROW_CARD_CLASS = 'flex flex-col divide-y divide-hairline rounded-floating 
 
 function IncludedPhotoRow({ row }: { row: IncludedRow }) {
   return (
-    <li className="flex min-h-9 items-center gap-2.5 px-3 py-2 text-[13px] text-primary">
-      <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />
-      <span className="min-w-0 flex-1 truncate font-medium text-primary" title={row.title}>
-        {row.title}
-      </span>
-      <span className="shrink-0 text-[11px] tabular-nums text-muted">
+    <li className="flex min-h-9 items-start gap-2.5 px-3 py-2 text-[13px] text-primary">
+      {row.depthUnreadable
+        ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+        : <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />}
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium leading-5 text-primary" title={row.title}>
+          {row.title}
+        </p>
+        {row.depthUnreadable ? (
+          <p className="mt-0.5 text-[12px] leading-4 text-secondary">
+            {PROJECT_BACKUP_COPY.photoDepthUnreadableShort}
+          </p>
+        ) : null}
+      </div>
+      <span className="mt-0.5 shrink-0 text-[11px] tabular-nums text-muted">
         {projectArchiveRowSize(row.width, row.height)}
       </span>
-      <span className="shrink-0 rounded-full bg-success-surface px-2 py-0.5 text-[11px] font-medium text-success">
+      <span className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${row.depthUnreadable ? 'bg-warn-surface text-warn' : 'bg-success-surface text-success'}`}>
         {row.sourceKind === 'snapshot' ? COPY.snapshot : COPY.original}
       </span>
     </li>

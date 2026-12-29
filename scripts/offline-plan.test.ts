@@ -17,7 +17,6 @@ describe('offlineStem', () => {
 describe('the decisions the offline fault came from', () => {
   it.each([
     'worker-lazy/codec-worker-recovery-DIlkcnUF.js',
-    'worker-lazy/tileEncode.worker-BJz-9smF.js',
     'worker-lazy/codec-worker-export-CC4nxUx0.js',
     'worker-lazy/wandSelect.worker-Dc4fbvp7.js',
     'worker-lazy/maskSelection.worker-DTiZOEU-.js',
@@ -28,8 +27,8 @@ describe('the decisions the offline fault came from', () => {
     expect(isInstallPrecachedImageDecodeAssetPath(path)).toBe(true);
   });
 
-  it('puts the recovery, autosave, export, wand and outline workers in the install manifest', () => {
-    const workers = ['codec-worker-recovery-DIlkcnUF.js', 'tileEncode.worker-BJz-9smF.js', 'codec-worker-export-CC4nxUx0.js',
+  it('puts the recovery, export, wand and outline workers in the install manifest', () => {
+    const workers = ['codec-worker-recovery-DIlkcnUF.js', 'codec-worker-export-CC4nxUx0.js',
       'wandSelect.worker-Dc4fbvp7.js', 'maskSelection.worker-DTiZOEU-.js'];
     const list = JSON.parse(standalonePrecachePaths(['app.js'], [], [], {
       worker: [...workers, 'projectMethodKeep.worker-aHoD8PLt.js', 'selfie_multiclass_256x256-B2950kLz.tflite'],

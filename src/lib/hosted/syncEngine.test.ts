@@ -2387,4 +2387,46 @@ describe('createSyncEngine — photos only one device has', () => {
     expect(b.ids()).toEqual(['1', '2', '3', '4', '5']);
     expect(cloudIds()).toEqual(['1', '2', '3', '4', '5']);
   });
+
+  it('refuses to back up a 16-bit photo in 8 bits when its 16-bit copy cannot be read', async () => {
+    const ref: LibraryDocumentRef = {
+      id: 'd-deep',
+      title: 'Deep Portrait',
+      width: 4,
+      height: 4,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-deep', fidelity: 'editable' },
+      addedAt: NOW,
+    };
+    const project: LibraryProject = {
+      id: 'p-deep',
+      name: 'Deep Project',
+      documents: [ref],
+      createdAt: NOW,
+      updatedAt: NOW,
+      sync: enabledSync({ remoteRev: 0 }),
+    };
+    const fakeApi = createFakeApi();
+    const fakeStore = createFakeStore([project]);
+    const fakeSnaps = createFakeSnapshots();
+    const engine = createSyncEngine({
+      accountId: ACCOUNT_ID,
+      api: fakeApi.api,
+      store: fakeStore.store,
+      codec: createFakeCodec(),
+      snapshots: {
+        ...fakeSnaps.snapshots,
+        loadProjectDocumentSnapshot: async () => ({
+          ...(await fakeSnaps.snapshots.loadProjectDocumentSnapshot('tile-deep'))!,
+          depthUnreadable: true,
+        }),
+      },
+      now: () => NOW,
+    });
+
+    await engine.backupNow('p-deep');
+    expect(fakeStore.store.getProjects().find((p) => p.id === 'p-deep')?.sync?.lastError).toContain('16-bit copy cannot be read');
+    expect(fakeApi.rows.has('p-deep')).toBe(false);
+  });
 });

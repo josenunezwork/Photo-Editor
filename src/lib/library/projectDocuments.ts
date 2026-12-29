@@ -46,7 +46,6 @@ import {
 } from './projectSnapshotCompositeRead';
 
 import {
-  decodeRecoveryPixelResource,
   encodeRecoveryPixelResource,
   expandMask8ToRgba8,
   type DecodedRecoveryPixelResource,
@@ -60,6 +59,11 @@ import {
   decodeRecoveryPixelResourceAsync,
   encodeRecoveryPixelResourceAsync,
 } from '@/lib/platform/recoveryResourceClient';
+import {
+  decodeVerifiedCasResource,
+  scheduleReusedResourceVerification,
+  type ResourceRepairPixelInput,
+} from '@/lib/platform/resourceIntegrityVerify';
 import { getRecoveryResourcePoolSize } from '@/lib/platform/recoveryResourcePoolSize';
 import {
   DEFAULT_TILE_SIZE,
@@ -226,6 +230,8 @@ export interface LoadedProjectDocumentSnapshot {
   layerPixels: Map<string, PixelBuffer>;
   /** Rehydrated 16-bit deep pixels keyed by layer id (double-width RGBA8 packed half-floats). */
   layerDeepPixels?: Map<string, PixelBuffer>;
+  /** True only when 16-bit copies were stored and requested, and at least one could not be read. */
+  depthUnreadable?: true;
   /** Rehydrated mask pixels keyed by layer id. */
   maskPixels: Map<string, PixelBuffer>;
 }
@@ -723,12 +729,13 @@ function scopedStoredHashes(scope: ProjectSnapshotHashScope, relist = false): Pr
 
 /** The 16-bit copies are never why a version cannot be stored: where there is no room for them, it holds 8 bits. */
 async function persistWithDepthIfItFits(prepared: PreparedProjectDocumentSnapshot,
-  tileDocumentId: string, createOnly: boolean): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  tileDocumentId: string, createOnly: boolean,
+  repairSources?: ReadonlyMap<string, ResourceRepairPixelInput>): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   try {
-    return await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly);
+    return await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly, false, undefined, repairSources);
   } catch (error) {
     if (prepared.storedDepth !== 16 || !(error instanceof ProjectSnapshotCapacityError || error instanceof StorageFullError)) throw error;
-    return persistPreparedProjectDocumentSnapshot(withoutDeepCopies(prepared), tileDocumentId, createOnly);
+    return persistPreparedProjectDocumentSnapshot(withoutDeepCopies(prepared), tileDocumentId, createOnly, false, undefined, repairSources);
   }
 }
 
@@ -739,18 +746,22 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
   }
   if (!hashScope) {
     const knownHashes = await listProjectSnapshotCasHashes();
-    return persistWithDepthIfItFits(await prepareProjectDocumentSnapshotOffThread(input, knownHashes), tileDocumentId, createOnly);
+    const repairSources = new Map<string, ResourceRepairPixelInput>();
+    const prepared = await prepareProjectDocumentSnapshotOffThread(input, knownHashes, repairSources);
+    return persistWithDepthIfItFits(prepared, tileDocumentId, createOnly, repairSources);
   }
-  let prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope));
+  let repairSources = new Map<string, ResourceRepairPixelInput>();
+  let prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope), repairSources);
   const written = new Set(prepared.casWrites.map(entry => entry.contentHash));
   const reused = [...new Set(Object.values(prepared.resourceRefs).map(ref => ref.contentHash))].filter(hash => !written.has(hash));
   if (reused.length > 0) {
     const present = await snapshotStore.casResourceByteLengths(reused);
     if (reused.some(hash => !present.has(hash))) {
-      prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope, true));
+      repairSources = new Map<string, ResourceRepairPixelInput>();
+      prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope, true), repairSources);
     }
   }
-  const saved = await persistWithDepthIfItFits(prepared, tileDocumentId, createOnly);
+  const saved = await persistWithDepthIfItFits(prepared, tileDocumentId, createOnly, repairSources);
   const stored = await hashScope.stored?.catch(() => undefined);
   if (stored) for (const ref of Object.values(prepared.resourceRefs)) stored.add(ref.contentHash);
   return saved;
@@ -784,11 +795,11 @@ async function encodeSnapshotResourceOffThread(request: EncodeRecoveryPixelResou
 }
 
 /**
- * Inflates and verifies one stored resource off the main thread. The async client reports a lost worker
- * and a corrupt row alike as null, so a null is checked again here: an intact old row always reads.
+ * Inflates and verifies one stored resource off the main thread. When the worker dies while
+ * the caller kept its bytes, the async client retries inline before returning null.
  */
 async function decodeSnapshotResourceOffThread(stored: DecodeRecoveryPixelResourceInput): Promise<DecodedRecoveryPixelResource | null> {
-  return await decodeRecoveryPixelResourceAsync(stored) ?? decodeRecoveryPixelResource(stored);
+  return decodeRecoveryPixelResourceAsync(stored);
 }
 
 type ProjectSnapshotPrepareTask =
@@ -976,13 +987,20 @@ export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInp
 
 /** {@link prepareProjectDocumentSnapshot} pipelined across the worker pool while committing in deterministic order. */
 async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSnapshotInput,
-  storedHashes: ReadonlySet<string>): Promise<PreparedProjectDocumentSnapshot> {
+  storedHashes: ReadonlySet<string>,
+  repairSources?: Map<string, ResourceRepairPixelInput>): Promise<PreparedProjectDocumentSnapshot> {
   const { tasks, logicalPixelBytes, storedDepth } = collectProjectDocumentSnapshotTasks(input);
   const acc = createProjectSnapshotAccumulator(input, storedHashes, logicalPixelBytes, storedDepth);
   const maxInFlight = getRecoveryResourcePoolSize();
   type PendingTask =
     | { readonly kind: 'alias-composite'; readonly resourceId: string }
-    | { readonly kind: 'encode'; readonly resourceId: string; readonly promise: Promise<EncodedRecoveryPixelResource> };
+    | {
+        readonly kind: 'encode';
+        readonly resourceId: string;
+        readonly encodeKind: RecoveryPixelEncodeInputKind;
+        readonly pixels: PixelBuffer;
+        readonly promise: Promise<EncodedRecoveryPixelResource>;
+      };
   const pending: PendingTask[] = [];
   let inFlightEncodes = 0;
 
@@ -1005,6 +1023,14 @@ async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSna
     }
     inFlightEncodes -= 1;
     const encoded = await item.promise;
+    if (repairSources && encoded.alreadyStored && !repairSources.has(encoded.contentHash)) {
+      repairSources.set(encoded.contentHash, {
+        kind: item.encodeKind,
+        width: item.pixels.width,
+        height: item.pixels.height,
+        pixels: item.pixels.data,
+      });
+    }
     acc.commitEncoded(item.resourceId, encoded);
     return 'encode';
   };
@@ -1029,7 +1055,7 @@ async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSna
       // Rejections surface in order at commit; mark handled now so an early failure is not unhandled.
       promise.catch(() => undefined);
       inFlightEncodes += 1;
-      pending.push({ kind: 'encode', resourceId: task.resourceId, promise });
+      pending.push({ kind: 'encode', resourceId: task.resourceId, encodeKind: task.encodeKind, pixels: task.pixels, promise });
     }
     while (pending.length > 0) {
       await commitNext();
@@ -1081,7 +1107,8 @@ export async function savePreparedLinkedProjectDocumentSnapshots(original: Prepa
 
 async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectDocumentSnapshot,
   tileDocumentId: string, createOnly: boolean, reuseConcurrentWrites = false,
-  reserveFresh = reserveFreshTileProvisioningV1): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  reserveFresh = reserveFreshTileProvisioningV1,
+  repairSources?: ReadonlyMap<string, ResourceRepairPixelInput>): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   const { document, fidelity, orderedResourceIds, savedSelections, storedDepth } = snapshot;
   const resourceRefs = { ...snapshot.resourceRefs };
   const savedAt = Date.now();
@@ -1202,6 +1229,16 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
       }
       const receipt = { tileDocumentId, estimatedBytes, fidelity, ...(storedDepth === 16 ? { storedDepth: 16 as const } : {}) };
       if (reservation !== null) { Object.freeze(receipt); freshSnapshotReceipts.set(receipt, reservation); }
+      const reusedAfterWrite = uniqueHashes.filter(hash => !casWrites.has(hash));
+      if (reusedAfterWrite.length > 0) {
+        scheduleReusedResourceVerification({
+          store: snapshotStore,
+          storage: 'cas',
+          reusedHashes: reusedAfterWrite,
+          repairSources,
+          savedAt,
+        });
+      }
       return receipt;
     });
   } catch (error) {
@@ -1310,11 +1347,7 @@ async function loadResourceBuffer(
     // Resolve the live manifest even on a cache hit; a tile ID by itself can refer to a refreshed snapshot.
     const cached = cache?.take(ref.contentHash);
     if (cached?.width === ref.width && cached.height === ref.height) return cached;
-    const loaded = await snapshotStore.loadCasResource(ref.contentHash);
-    if (!loaded || loaded.format !== ref.format || loaded.width !== ref.width || loaded.height !== ref.height) {
-      return null;
-    }
-    const decoded = await decodeSnapshotResourceOffThread(loaded);
+    const decoded = await decodeVerifiedCasResource(snapshotStore, ref);
     if (!decoded) {
       return null;
     }
@@ -1559,8 +1592,14 @@ export async function loadProjectDocumentSnapshot(
       assertPixelBuffer(source, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
       layerPixels.set(layer.id, source);
     }
-    const deep = loadedById.get(header.layerDeepResourceIds?.get(layer.id) ?? '');
-    if (deep) layerDeepPixels.set(layer.id, deep);
+    const deepResourceId = header.layerDeepResourceIds?.get(layer.id);
+    const deep = deepResourceId ? loadedById.get(deepResourceId) : undefined;
+    if (deep) {
+      const sourceSize = layerSourceSize(layer);
+      if (deep.width === sourceSize.w * 2 && deep.height === sourceSize.h && deep.data.byteLength === sourceSize.w * 2 * sourceSize.h * 4) {
+        layerDeepPixels.set(layer.id, deep);
+      }
+    }
     const maskResourceId = header.layerMaskResourceIds.get(layer.id);
     if (maskResourceId) {
       const mask = requireLoadedResource(maskResourceId);
@@ -1571,6 +1610,7 @@ export async function loadProjectDocumentSnapshot(
   }
 
   const holdsDeep = readsDeep && layerDeepPixels.size === (header.layerDeepResourceIds?.size ?? 0);
+  const depthUnreadable = readsDeep && !holdsDeep;
   return {
     fidelity: header.fidelity,
     document: holdsDeep ? header.document : eightBitDocument(header.document),
@@ -1578,6 +1618,7 @@ export async function loadProjectDocumentSnapshot(
     composite,
     layerPixels,
     ...(holdsDeep && layerDeepPixels.size > 0 ? { layerDeepPixels } : {}),
+    ...(depthUnreadable ? { depthUnreadable: true as const } : {}),
     maskPixels,
   };
 }

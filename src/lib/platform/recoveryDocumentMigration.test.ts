@@ -23,6 +23,7 @@ import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 
+import { writeLegacyTileDocument } from './legacyTileStore.testFixture';
 import { IndexedDbTileStore } from './tileStore';
 import {
   clearRecoverySession,
@@ -84,7 +85,7 @@ function tileDocumentId(tabId: string): string {
 /** Writes a record the running build would never write, exactly as an older build left it. */
 async function writeStoredRecord(tabId: string, document: Record<string, unknown>): Promise<void> {
   const documentId = tileDocumentId(tabId);
-  await new IndexedDbTileStore().saveDocument({
+  await writeLegacyTileDocument({
     documentId,
     estimatedBytes: 1,
     payload: storedPayload(tabId, document),

@@ -2790,6 +2790,7 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
   }
   expect(manualChunkForPinnedSource('/repo/src/lib/library/thumbnailBudget.ts')).toBe('worker-codec-core');
   expect(manualChunkForPinnedSource('/repo/src/lib/platform/tileStore.ts')).toBe('tile-store');
+  expect(manualChunkForPinnedSource('/repo/src/lib/platform/resourceIntegrityVerify.ts')).toBe('recovery-worker-client');
   expect(manualChunkForPinnedSource('/repo/src/lib/image/fastHeaderProbe.ts')).toBe('project-thumbnail-shared');
   expect(manualChunkForPinnedSource('/repo/src/lib/image/downsamplePixelBuffer.ts')).toBe('project-thumbnail-shared');
   expect(manualChunkForPinnedSource('/repo/src/lib/library/projectGridDerivativeStore.ts')).toBe('project-thumbnail-shared');
