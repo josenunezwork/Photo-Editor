@@ -255,6 +255,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     let written: HotFolderWritten[] = [];
     let flushedAt = now();
     let lookAgain = false;
+    /** Two watched copies of one file are one photo of the project: its result is written once. */
+    const savedNow = new Map<string, { output: string; outputSha256: string }>();
     const flush = () => {
       if (written.length === 0) return;
       const items = written;
@@ -288,6 +290,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
           if (unkeptHeads.get(key) !== head) { unkeptHeads.set(key, head); lookAgain = true; }
           continue;
         }
+        const twin = savedNow.get(entry.documentId);
+        if (twin) { record(key, { ...entry, state: 'done', ...twin }); await saveLedger(); if (!running) return; continue; }
         let file = null as File | null;
         try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
         if (!stillWatching()) return;
@@ -297,6 +301,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
           // Saved with each file, also when a pause arrived meanwhile: a written result the saved ledger does not name is
           // somebody else's file to the next start, which would write it again under a second name.
           record(key, { ...entry, state: 'done', ...saved });
+          savedNow.set(entry.documentId, saved);
           written.push({ path, documentId: entry.documentId, output: saved.output, head });
           await saveLedger();
         }

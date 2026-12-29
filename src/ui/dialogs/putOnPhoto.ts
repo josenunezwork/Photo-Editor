@@ -110,7 +110,7 @@ const givenId = (from: string): string => `${createId('given')}-${from.slice(-12
 const isGiven = (thing: Thing): boolean => rootOf(thing).id.startsWith(GIVEN);
 const hasSameOrigin = (a: Thing, b: Thing): boolean => rootOf(a).id.slice(-12) === rootOf(b).id.slice(-12);
 function isSameFile(a: Thing, b: Thing): boolean {
-  const file = ({ kind, layers }: Thing) => (kind === 'picture' ? JSON.stringify(layers.filter(isPicture).map((layer) => [layer.name, layerSourceSize(layer)])) : null);
+  const file = ({ kind, layers }: Thing) => (kind === 'picture' ? JSON.stringify(layers.filter(isPicture).map((layer) => layer.sourceProvenance?.original.fingerprint?.value ?? [layer.name, layerSourceSize(layer)])) : null);
   return file(a) !== null && file(a) === file(b);
 }
 
@@ -164,6 +164,11 @@ function planPutOn(document: Document, putOn: readonly PutOnPhoto[]) {
   return { placed, gone: [...gone], stays: there.filter((old) => !gone.has(old)) };
 }
 
+/** All a person can see of a thing: one moved, recolored or faded by hand since it was given is another. */
+const lookOf = ({ layers }: Thing): string => JSON.stringify(layers.map(({ blendMode, effects, name, offset, opacity, rotation, size, text, type, vector }) => (type === 'group' ? [name, opacity, blendMode]
+  : [name, opacity, blendMode, rotation, Math.round(offset.x), Math.round(offset.y), Math.round(size.w), Math.round(size.h), effects.map((node) => [node.type, node.params]),
+    text && [text.content, text.color, text.fontFamily, Math.round(text.fontSize)], vector?.shapes.map(({ fill, stroke }) => [fill, stroke])])));
+
 /** What a person should know of a photo before and after `putOn` is given to it, by its words or its name. */
 export interface PutOnEffect {
   /** Is taken away, and nothing that says the same comes in its place. */
@@ -173,9 +178,10 @@ export interface PutOnEffect {
 }
 
 export function effectOfPutOn(document: Document, putOn: readonly PutOnPhoto[]): PutOnEffect {
-  const { gone, placed, stays } = planPutOn(document, putOn), given = new Set(putOn.map(nameOf));
+  const { gone, placed, stays } = planPutOn(document, putOn);
+  const comes = new Set(thingsOn(documentWithPutOn(document, putOn).document).filter((thing) => !stays.some((old) => rootOf(old).id === rootOf(thing).id)).map(lookOf));
   return {
-    goes: gone.map(nameOf).filter((name) => !given.has(name)),
+    goes: gone.filter((old) => !comes.has(lookOf(old))).map(nameOf),
     covered: stays.filter((old) => placed.some(({ box }) => shared(old.box, box) >= areaOf(old.box) / 2)).map(nameOf),
   };
 }
