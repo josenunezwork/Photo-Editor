@@ -1,0 +1,111 @@
+/**
+ * The contract of a job in steps (docs/adr/draft-askchain.md). One place decides (conductor.ts), one place holds the
+ * states (the store), and everything that goes from one part to another has one of the forms below: straight sRGB RGBA
+ * of 8 bit, upright; places in whole pixels of the picture's frame, right and bottom not included; masks of one byte,
+ * 255 for the thing.
+ */
+export interface Size { readonly width: number; readonly height: number }
+export interface Box { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+export interface Pixels extends Size { readonly data: Uint8ClampedArray<ArrayBuffer> }
+
+/** Where the pixels of a piece come from: copied from their place, real ones at another place, from the surroundings, by an image model, by code. */
+export type Origin = 'photo' | 'moved' | 'filled' | 'painted' | 'drawn';
+export interface Piece {
+  readonly name: string;
+  readonly origin: Origin;
+  readonly pixels: Pixels;
+  readonly left: number;
+  readonly top: number;
+  /** The one step from a photo to here: what lies in `box` there, `scale` times as large. Null for what no photo holds. */
+  readonly source: { readonly picture: string; readonly box: Box; readonly scale: number } | null;
+}
+/** A frame and what lies in it, the lowest first. */
+export interface Picture extends Size { readonly name: string; readonly stack: readonly Piece[] }
+
+/** What a program can say about a mask. Nothing here is a guess: what could not be measured is `unknown`. */
+export interface MaskReport {
+  readonly box: Box;
+  /** Of the whole picture, 0 to 1. */
+  readonly share: number;
+  /** Sides at which the thing runs into the edge of where it was looked for. */
+  readonly touches: readonly ('left' | 'top' | 'right' | 'bottom')[];
+  readonly pieces: number;
+  /** Share of the thing that is half there although it lies deeper than its edge: a ghost, or glass. */
+  readonly unsureInside: number;
+  readonly shadow: 'found' | 'none' | 'unknown' | 'longer';
+}
+export interface Mask extends Size {
+  readonly name: string;
+  /** What it is of, in the words of who asked for it. */
+  readonly of: string;
+  readonly picture: string;
+  readonly cover: Uint8Array;
+  /** The shadow that belongs to the thing, where one is known. */
+  readonly shadow: Uint8Array | null;
+  readonly report: MaskReport;
+  /** What a fresh look at its outline said. Only `right` may be used. */
+  readonly seen: 'not yet' | 'right' | 'wrong';
+  /** The picture under it and in a ring around it, when it was made. */
+  readonly under: string;
+}
+
+export interface State {
+  readonly number: number;
+  readonly parent: number | null;
+  readonly did: string;
+  readonly note: string;
+  readonly pictures: ReadonlyMap<string, Picture>;
+  readonly masks: ReadonlyMap<string, Mask>;
+  readonly texts: ReadonlyMap<string, string>;
+  readonly facts: readonly string[];
+  /** The picture this step made or changed, if any. */
+  readonly shows: string | null;
+  /** The picture this step worked on: what a model wants to see next. */
+  readonly near: string | null;
+  readonly usd: number;
+  readonly ms: number;
+}
+
+export interface GoalLine { readonly kind: 'gone' | 'there' | 'unchanged' | 'text' | 'size' | 'look'; readonly words: string }
+
+/** What a step may be. Names are of the state it starts from. */
+export type Step =
+  | { readonly do: 'cutout'; readonly of: string; readonly box: Box | null; readonly thing: string; readonly as: string }
+  | { readonly do: 'mask'; readonly of: string; readonly thing: string; readonly as: string; readonly outlines: readonly (readonly (readonly [number, number])[])[]; readonly plus: readonly string[]; readonly minus: readonly string[] }
+  | { readonly do: 'fill'; readonly of: string; readonly masks: readonly string[]; readonly keep: readonly string[]; readonly grow: number; readonly as: string };
+export type StepKind = Step['do'];
+
+/** What crosses a joint, or why it does not, with the step that would mend it. */
+export interface Refused { readonly ok: false; readonly joint: string; readonly say: string }
+export type Crossed<T> = { readonly ok: true; readonly value: T; readonly say?: string } | Refused;
+export const refused = (joint: string, say: string): Refused => ({ ok: false, joint, say });
+export const crossed = <T>(value: T, say?: string): Crossed<T> => ({ ok: true, value, ...(say ? { say } : {}) });
+
+export type AskFor = 'steer' | 'mask' | 'result';
+export interface ModelAsk { readonly for: AskFor; readonly model: 'small' | 'large'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
+export interface ModelAnswer { readonly text: string; readonly usd: number; readonly ms: number }
+
+/** No answer can come for now: the credit is used up, the key is refused, the net is gone. What was done is kept. */
+export class NoAnswer extends Error {}
+
+/** What goes to an image model: a part of a picture, never all of a large one; what of it may change (1 in `hole`); words. A new `attempt` is a new, paid question. */
+export interface PaintAsk { readonly part: Pixels; readonly hole: Uint8Array; readonly words: string; readonly attempt: number }
+/** Its answer, laid over `part`: of the same size, clear outside of the hole. `placed`: whether enough points told how it lies. */
+export interface Painted { readonly patch: Pixels; readonly placed: 'known' | 'unknown'; readonly shift: number; readonly usd: number; readonly isNew: boolean }
+
+/** What the conductor may call. A part takes values and gives values; none knows another, and none sees a state. */
+export interface ChainPorts {
+  ask(ask: ModelAsk, signal: AbortSignal): Promise<ModelAnswer>;
+  /** Of the whole of what it is given; soft, of the same size. */
+  cutout(photo: Pixels, signal: AbortSignal): Promise<Uint8Array>;
+  /** Pixels where `hole` is 1, made from what lies around; null when there is too little. */
+  fill(photo: Pixels, hole: Uint8Array, signal: AbortSignal): Promise<Pixels | null>;
+  /** Paid, and never twice for the same question: the reply is on disk before anybody uses it. Absent where there is no image model. */
+  paint?(ask: PaintAsk, signal: AbortSignal): Promise<Painted>;
+}
+/** Holds the states of one job. What was saved is there after a crash. */
+export interface ChainStore {
+  save(state: State): Promise<void>;
+  /** A line of the job's diary, in the order it happened. */
+  note(line: Readonly<Record<string, unknown>>): Promise<void>;
+}

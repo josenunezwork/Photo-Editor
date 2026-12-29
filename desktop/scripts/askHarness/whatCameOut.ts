@@ -14,14 +14,14 @@ const stemOf = (name: string): string => basename(name, extname(name)).toLowerCa
 const isPhotoshop = (name: string): boolean => /\.ps[db]$/iu.test(name);
 
 /** The given file a result comes from: the one whose name stands in its name, or the only one there is. */
-function sourceOf(result: string, given: readonly string[]): string | null {
+export function sourceOf(result: string, given: readonly string[]): string | null {
   const like = given.filter((name) => isPhotoshop(name) === isPhotoshop(result)), words = ` ${stemOf(result).replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
   const named = like.filter((name) => words.includes(` ${stemOf(name).replace(/[^\p{L}\p{N}]+/gu, ' ')} `));
   return named.length === 1 ? named[0]! : like.length === 1 ? like[0]! : null;
 }
 
 /** Light squares where a picture is clear, as everywhere in the app. */
-function onSquares(picture: Picture): Picture {
+export function onSquares(picture: Picture): Picture {
   const out = blankPicture(picture.width, picture.height);
   for (let at = 0; at < out.data.length; at += 4) {
     const x = at / 4 % picture.width, y = Math.floor(at / 4 / picture.width), ground = (Math.floor(x / 10) + Math.floor(y / 10)) % 2 ? 214 : 240, a = picture.data[at + 3]! / 255;
@@ -39,8 +39,8 @@ function clearShare({ data }: Picture): string {
   return share > 0.6 ? `, ${Math.floor(share * 100).toString()} % of it is clear and empty` : '';
 }
 
-interface Difference { readonly words: string; /** Where, when it is a small part of the picture. */ readonly part: Box | null }
-function difference(before: Picture, after: Picture): Difference {
+export interface Difference { readonly words: string; /** Where, when it is a small part of the picture. */ readonly part: Box | null }
+export function difference(before: Picture, after: Picture): Difference {
   const { height, width } = after, size = `${width.toString()}x${height.toString()}`;
   if (before.width !== width || before.height !== height) return { words: `${size}, before ${before.width.toString()}x${before.height.toString()}`, part: null };
   let left = width, top = height, right = 0, bottom = 0, count = 0, most = 0;
@@ -66,11 +66,11 @@ function layersThatDiffer(before: string, after: string): string {
   const left = before.split('\n'), fresh: string[] = [];
   for (const line of after.split('\n')) { const at = left.indexOf(line); if (at < 0) fresh.push(`+ ${line}`); else left.splice(at, 1); }
   const lines = [...left.map((line) => `- ${line}`), ...fresh];
-  return lines.length ? `\n${lines.slice(0, MOST_LINES).join('\n')}${lines.length > MOST_LINES ? `\n(${(lines.length - MOST_LINES).toString()} more lines; doc.list gives all)` : ''}` : ' no layer changed';
+  return lines.length ? `\n${lines.slice(0, MOST_LINES).join('\n')}${lines.length > MOST_LINES ? `\n(${(lines.length - MOST_LINES).toString()} more lines; doc.list gives all)` : ''}` : before === after ? ' no layer changed' : ` the same layers in another order, now:\n${after.split('\n').slice(0, MOST_LINES).join('\n')}`;
 }
 
 const SHOW = { show: ['place', 'text', 'fonts', 'color', 'look', 'effects'] } as const;
-async function pictureOf(result: ProgramBoxResult, folder: string, source: string | null): Promise<{ words: string; before: Picture | null; after: Picture | null }> {
+export async function pictureOf(result: ProgramBoxResult, folder: string, source: string | null): Promise<{ words: string; before: Picture | null; after: Picture | null }> {
   if (result.kind === 'picture') {
     const given = source === null ? null : readGiven(folder, source);
     return { words: '', before: given && 'data' in given ? asPicture(given.width, given.height, given.data) : null, after: asPicture(result.width, result.height, result.bytes) };

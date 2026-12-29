@@ -1,0 +1,109 @@
+/** Reads what a model answered. Whatever does not have the asked form is a sentence back to it, never a guess. */
+import { isRecord } from '@/lib/guards';
+
+import { placeIn, type View } from './shown';
+import { crossed, refused, type Box, type Crossed, type GoalLine, type Step } from './types';
+
+export interface Reply {
+  readonly doneWhen: readonly GoalLine[] | null;
+  readonly from: number | null;
+  readonly note: string;
+  readonly steps: readonly Step[];
+  readonly show: readonly { readonly file: string; readonly box: Box | null }[];
+  readonly end: { readonly do: 'finish' | 'ask' | 'stop'; readonly picture: string | null; readonly say: string } | null;
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+/** "None" is what a model says when there is nothing to say. */
+const complaint = (value: unknown): string => { const said = text(value).slice(0, 300); return /^(?:none|nothing|no|nope|n\/a|null|-+|empty|nothing else)?[.!]?$/iu.test(said) ? '' : said; };
+const isYes = (value: unknown): boolean | null => (value === true || (typeof value === 'string' && /^(?:yes|true)$/iu.test(value.trim())) ? true : value === false || (typeof value === 'string' && /^(?:no|false)$/iu.test(value.trim())) ? false : null);
+const names = (value: unknown): string[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]).map(text).filter(Boolean);
+const boxFrom = (value: unknown): Box | null => (Array.isArray(value) && value.length === 4 && value.every((one) => typeof one === 'number' && Number.isFinite(one)) ? { left: value[0] as number, top: value[1] as number, right: value[2] as number, bottom: value[3] as number } : null);
+/** Outlines as lists of [x, y]; one alone may come without the outer list. */
+export function outlinesFrom(value: unknown): [number, number][][] {
+  if (!Array.isArray(value) || !value.length) return [];
+  const isPoint = (one: unknown): one is [number, number] => Array.isArray(one) && one.length === 2 && one.every((part) => typeof part === 'number' && Number.isFinite(part));
+  return ((isPoint(value[0]) ? [value] : value) as unknown[]).filter((line): line is [number, number][] => Array.isArray(line) && line.length >= 3 && line.every(isPoint));
+}
+export function jsonIn(answer: string): unknown {
+  const fenced = /```(?:json)?[^\S\n]*\n([\s\S]*?)```/u.exec(answer)?.[1], from = answer.indexOf('{'), to = answer.lastIndexOf('}');
+  for (const one of [fenced, from >= 0 && to > from ? answer.slice(from, to + 1) : undefined]) if (one) try { return JSON.parse(one) as unknown; } catch { /* The next form. */ }
+  return null;
+}
+
+/** Which of the pictures a place was read in: the one it names, else the first that shows all of `of`. */
+export type FindView = (on: number | null, of: string) => View | string;
+/** Corners, or an outline, in pixels of the frame. */
+function placed(raw: Record<string, unknown>, of: string, find: FindView, points: readonly (readonly [number, number])[]): [number, number][] | string {
+  const seen = find(typeof raw.on === 'number' ? raw.on : null, of);
+  return typeof seen === 'string' ? seen : placeIn(seen, points) ?? `That place lies outside of the picture you name, which is ${seen.pixels.width.toString()}x${seen.pixels.height.toString()} as you see it. Give pixels of the picture as you see it, and its number as "on".`;
+}
+function placedBox(raw: Record<string, unknown>, of: string, find: FindView): Box | null | string {
+  if (raw.box === undefined || raw.box === null) return null;
+  const box = boxFrom(raw.box);
+  if (!box) return 'A box is four numbers: [left, top, right, bottom].';
+  const at = placed(raw, of, find, [[box.left, box.top], [box.right, box.bottom]]);
+  return typeof at === 'string' ? at : { left: at[0]![0], top: at[0]![1], right: at[1]![0], bottom: at[1]![1] };
+}
+
+const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}$/u, KINDS = ['gone', 'there', 'unchanged', 'text', 'size', 'look'] as const;
+function stepFrom(raw: unknown, find: FindView): Step | string {
+  if (!isRecord(raw)) return 'A step is a JSON object with "do".';
+  const kind = text(raw.do), of = text(raw.of), as = text(raw.as);
+  if (kind !== 'cutout' && kind !== 'mask' && kind !== 'fill') return `There is no step "${kind}". There are cutout, mask, fill, and the ends finish, ask, stop.`;
+  if (!of) return `"${kind}" needs "of": the name of a picture.`;
+  if (!NAME.test(as)) return `"${kind}" needs "as": a new name of letters and digits.`;
+  if (kind === 'cutout') { const box = placedBox(raw, of, find); return typeof box === 'string' ? box : { do: kind, of, box, thing: text(raw.thing) || as, as }; }
+  if (kind === 'mask') {
+    const outlines: [number, number][][] = [], plus = names(raw.plus);
+    for (const line of outlinesFrom(raw.outline)) { const at = placed(raw, of, find, line); if (typeof at === 'string') return at; outlines.push(at); }
+    return outlines.length || plus.length ? { do: kind, of, thing: text(raw.thing) || as, as, outlines, plus, minus: names(raw.minus) } : '"mask" needs "outline", a list of at least three points [x, y], or "plus", names of masks.';
+  }
+  const masks = names(raw.masks ?? raw.mask);
+  return masks.length ? { do: kind, of, masks, keep: names(raw.keep), grow: Math.min(40, Math.max(0, typeof raw.grow === 'number' ? Math.round(raw.grow) : 6)), as } : '"fill" needs "masks": the names of what goes.';
+}
+
+/** A step put as an object into "do" is that step: there is only one thing it can mean. */
+const unwrapped = (raw: unknown): unknown => (isRecord(raw) && isRecord(raw.do) ? { ...raw, ...raw.do } : raw);
+export function readReply(answer: string, find: FindView): Crossed<Reply> {
+  const raw = unwrapped(jsonIn(answer)), back = (say: string): Crossed<never> => refused('model to step', say);
+  if (!isRecord(raw)) return back('Answer with one JSON object, as the page says.');
+  /** A picture that a step before this one will make lies as the one it is made of. */
+  const from0 = new Map<string, string>(), findNow: FindView = (on, of) => find(on, from0.get(of) ?? of);
+  const lines = Array.isArray(raw.doneWhen) ? raw.doneWhen.flatMap((one: unknown): GoalLine[] => {
+    const words = isRecord(one) ? text(one.words) : text(one), kind = isRecord(one) ? KINDS.find((known) => known === text(one.kind)) : undefined;
+    return words ? [{ kind: kind ?? 'look', words }] : [];
+  }).slice(0, 8) : [];
+  const parts = (text(raw.do) === 'several' ? (Array.isArray(raw.steps) ? raw.steps as unknown[] : []) : [raw]).slice(0, 11).map(unwrapped), last = parts.at(-1), steps: Step[] = [];
+  if (!isRecord(last)) return back('"several" needs "steps", a list of steps.');
+  const kind = text(last.do), isEnd = kind === 'finish' || kind === 'ask' || kind === 'stop';
+  for (const one of isEnd ? parts.slice(0, -1) : parts) {
+    const step = stepFrom(one, findNow);
+    if (typeof step === 'string') return back(step);
+    if (step.do === 'fill') from0.set(step.as, from0.get(step.of) ?? step.of);
+    steps.push(step);
+  }
+  const say = text(last.say), from = /\d+/u.exec(text(raw.from) || String(typeof raw.from === 'number' ? raw.from : ''))?.[0];
+  if ((kind === 'ask' || kind === 'stop') && !say) return back(`"${kind}" needs "say": what the person reads.`);
+  return crossed({
+    doneWhen: lines.length ? lines : null, from: from === undefined ? null : Number(from), note: text(raw.note).slice(0, 300), steps, end: isEnd ? { do: kind, picture: text(last.picture) || null, say } : null,
+    show: (Array.isArray(raw.show) ? raw.show as unknown[] : []).flatMap((one) => { const file = isRecord(one) ? text(one.picture) || text(one.file) : '', box = file ? placedBox(one as Record<string, unknown>, file, findNow) : null; return file && typeof box !== 'string' ? [{ file, box }] : []; }).slice(0, 2),
+  });
+}
+
+export interface MaskLook { readonly isRight: boolean; readonly isSolid: boolean | null; readonly shadow: 'none' | 'cannot tell' | readonly (readonly [number, number])[][]; readonly see: string }
+export function readMaskLook(answer: string): MaskLook | null {
+  const raw = jsonIn(answer);
+  if (!isRecord(raw)) return null;
+  const isWhole = isYes(raw.whole), isAlone = isYes(raw.only), outlines = outlinesFrom(raw.shadow);
+  if (isWhole === null || isAlone === null) return null;
+  return { isRight: isWhole && isAlone, isSolid: isYes(raw.solid), shadow: outlines.length ? outlines : /^none\b/iu.test(text(raw.shadow)) ? 'none' : 'cannot tell', see: text(raw.see).slice(0, 300) };
+}
+export interface ResultLook { readonly lines: readonly { readonly passed: boolean; readonly see: string }[]; readonly other: string }
+/** A line that was not answered, or answered with a doubt, did not pass. */
+export function readResultLook(answer: string, asked: number): ResultLook | null {
+  const raw = jsonIn(answer);
+  if (!isRecord(raw) || !Array.isArray(raw.lines)) return null;
+  const said = raw.lines as unknown[];
+  return { lines: Array.from({ length: asked }, (_, n) => { const one = said[n]; return isRecord(one) ? { passed: isYes(one.is) === true, see: text(one.see).slice(0, 300) } : { passed: false, see: 'not answered' }; }), other: complaint(raw.other) };
+}

@@ -7,6 +7,8 @@
  *   npx vite-node desktop/scripts/askHarness/runWishes.ts -- --wishes <folder of wishes> --writer '<command>' --out <folder>
  *     [--draw 12 --lot <word>]  that many wishes by lot, the same ones for the same word
  *     [--at-once 4] [--writer-seconds 300]
+ *     [--looker <file>]  somebody else looks close at each finished picture (secondLook.ts): the small model, asked through this
+ *       file as jobs in steps ask theirs; a doubt leads to one more program, and what is still in doubt stands in the reply
  *
  * Every wish is written down as soon as it is judged: the same command again goes on where a run was stopped, and pays for
  * no wish twice.
@@ -28,13 +30,15 @@ import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxOutcome } from '@/l
 import { runProgramInBox } from '@/lib/automation/generalImage/capability/programBoxRun';
 
 import { openBox } from './boxPort';
+import { takeSecrets } from './chainPorts';
+import { secondLook } from './secondLook';
 import { whatCameOut } from './whatCameOut';
 import { factsOf, filesIn, glanceAt, isFolder, leaveFolder, readGiven } from './wishFolder';
 import { askWriter, picturesFor, promptFor, type EarlierTry } from './writer';
 
 const TREE = resolve(dirname(fileURLToPath(import.meta.url)), '../../..'), KIT = join(TREE, 'desktop/src/codeBox/kit'), PROGRAMS = 3, AGAIN = 2;
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: {
-  wishes: { type: 'string' }, writer: { type: 'string' }, out: { type: 'string' }, draw: { type: 'string' }, lot: { type: 'string', default: 'lot' }, 'at-once': { type: 'string', default: '1' }, 'writer-seconds': { type: 'string', default: '300' },
+  wishes: { type: 'string' }, writer: { type: 'string' }, out: { type: 'string' }, draw: { type: 'string' }, lot: { type: 'string', default: 'lot' }, 'at-once': { type: 'string', default: '1' }, 'writer-seconds': { type: 'string', default: '300' }, looker: { type: 'string' },
 } });
 if (!args.wishes || !args.writer || !args.out) throw new Error("Usage: runWishes.ts -- --wishes <folder> --writer '<command>' --out <folder>");
 const wishes = resolve(args.wishes), out = resolve(args.out), writer = args.writer, sha = (...texts: (string | Uint8Array)[]): string => { const hash = createHash('sha256'); for (const text of texts) hash.update(text); return hash.digest('hex').slice(0, 10); };
@@ -43,12 +47,12 @@ mkdirSync(out, { recursive: true });
 const page = readFileSync(join(KIT, 'PAGE.md'), 'utf8');
 const versions = {
   page: sha(page), commands: sha(...readdirSync(KIT).filter((name) => /(?<!\.test)\.ts$/u.test(name)).sort().map((name) => readFileSync(join(KIT, name)))),
-  harness: sha(...['runWishes.ts', 'whatCameOut.ts', 'wishFolder.ts', 'writer.ts'].map((name) => readFileSync(join(TREE, 'desktop/scripts/askHarness', name)))),
+  harness: sha(...['runWishes.ts', 'whatCameOut.ts', 'wishFolder.ts', 'writer.ts'].map((name) => readFileSync(join(TREE, 'desktop/scripts/askHarness', name))), ...(args.looker ? ['askLook/done.ts', 'askLook/look.ts', 'askLook/pairs.ts', 'askLook/signs.ts', 'askChain/shown.ts'].map((name) => readFileSync(join(TREE, 'src/lib/automation', name))) : [])),
   commit: execFileSync('git', ['-C', TREE, 'rev-parse', '--short=10', 'HEAD'], { encoding: 'utf8' }).trim(),
 };
 
 /** The run's own diary: what was measured, then a line for each wish. */
-const diary = join(out, 'rows.jsonl'), measured = JSON.stringify({ writer, wishes, lot: args.lot, page: versions.page, commands: versions.commands, harness: versions.harness });
+const diary = join(out, 'rows.jsonl'), measured = JSON.stringify({ writer, looker: args.looker, wishes, lot: args.lot, page: versions.page, commands: versions.commands, harness: versions.harness });
 if (!existsSync(diary)) writeFileSync(diary, `${measured}\n`);
 const [begunWith, ...judged] = readFileSync(diary, 'utf8').split('\n').filter(Boolean);
 if (begunWith !== measured) throw new Error(`${out} holds a run with another writer, page, kit, harness or lot. Give a new folder.`);
@@ -56,6 +60,7 @@ if (begunWith !== measured) throw new Error(`${out} holds a run with another wri
 interface Row {
   id: string; number: number; verdict: 'RIGHT' | 'WRONG'; did: string; tries: number; /** Of the tries before the last: what went back to the writer. */ wentBack: string[];
   /** What it did when it saw its own result, and what the judge said of the first one. */ check: 'none' | 'kept' | 'again' | 'again, in vain'; first: 'RIGHT' | 'WRONG';
+  /** What somebody else said who looked close, what the judge said before that, and its dollars. Only with --looker. */ look?: 'fine' | 'mended' | 'doubt'; beforeLook?: 'RIGHT' | 'WRONG'; lookUsd?: number;
   trouble: string | null; tokensIn: number; tokensOut: number; isEstimate: boolean; writerMs: number; boxMs: number;
 }
 
@@ -67,10 +72,25 @@ function happenedIn(error: ProgramBoxError, printed: string): string {
   return `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${why}${hint}${seen}`;
 }
 
+// The key goes to the one who looks, never to the box; the writer's command brings its own.
+const forLooker = args.looker ? takeSecrets() : {};
 const { port, close } = await openBox();
 let boxIsFree: Promise<unknown> = Promise.resolve();
 /** One box: programs of wishes that run side by side wait for each other. */
 const inBox = <T,>(work: () => Promise<T>): Promise<T> => { const mine = boxIsFree.then(work); boxIsFree = mine.catch(() => undefined); return mine; };
+
+/** Without an answer it either stopped (`failed`) or only looked. */
+async function inOurBox(given: string, program: string, opened: Set<string>, row: Row): Promise<{ failed: ProgramBoxError | null; ran: ProgramBoxOutcome | null }> {
+  // Every program stays beside its result: a miss can only be understood with it.
+  mkdirSync(join(out, 'programs', row.id), { recursive: true });
+  writeFileSync(join(out, 'programs', row.id, `${row.tries.toString()}.js`), program);
+  return inBox(async () => {
+    const from = Date.now();
+    try { return { failed: null, ran: await runProgramInBox(port, { folder: { files: filesIn(given), open: null }, program, readFile: (name) => { opened.add(name); return Promise.resolve(readGiven(given, name)); }, readFacts: (name) => factsOf(given, name) }) }; }
+    catch (error) { if (!(error instanceof ProgramBoxError)) throw error; return { failed: error, ran: null }; }
+    finally { row.boxMs += Date.now() - from; }
+  });
+}
 
 async function judge(home: string, left: string): Promise<'RIGHT' | 'WRONG'> {
   const { stdout } = await promisify(execFile)('python3', [join(wishes, '../lib/judge.py'), home, left], { env: { ...process.env, WISH_TREE: TREE } });
@@ -81,7 +101,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
   const home = join(wishes, id), given = join(home, 'in'), wish = JSON.parse(readFileSync(join(home, 'wish.json'), 'utf8')) as { words: string; reply: string };
   const glance = await glanceAt(given), earlier: EarlierTry[] = [], row: Row = { id, number, verdict: 'WRONG', did: 'nothing', tries: 0, wentBack: [], check: 'none', first: 'WRONG', trouble: null, tokensIn: 0, tokensOut: 0, isEstimate: false, writerMs: 0, boxMs: 0 };
   /** What came to an answer, by the number of its program. The last one counts, or the one its writer keeps. */
-  const answered = new Map<number, ProgramBoxOutcome>();
+  const answered = new Map<number, ProgramBoxOutcome>(), opened = new Set<string>();
   let outcome: ProgramBoxOutcome | null = null, left = PROGRAMS, asked = 0;
   while (left > 0 || (answered.size > 1 && answered.has(earlier.length))) {
     try {
@@ -92,15 +112,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
       if (answered.size && written.keeps !== null) outcome = answered.get(written.keeps) ?? outcome;
       if ((answered.size && written.keeps !== null) || left === 0) break;
       row.tries += 1; left -= 1;
-      // Every program stays beside its result: a miss can only be understood with it.
-      mkdirSync(join(out, 'programs', id), { recursive: true });
-      writeFileSync(join(out, 'programs', id, `${row.tries.toString()}.js`), written.program);
-      const { failed, ran } = await inBox(async () => {
-        const from = Date.now();
-        try { return { failed: null, ran: await runProgramInBox(port, { folder: { files: filesIn(given), open: null }, program: written.program, readFile: (name) => Promise.resolve(readGiven(given, name)), readFacts: (name) => factsOf(given, name) }) }; }
-        catch (error) { if (!(error instanceof ProgramBoxError)) throw error; return { failed: error, ran: null }; }
-        finally { row.boxMs += Date.now() - from; }
-      });
+      const { failed, ran } = await inOurBox(given, written.program, opened, row);
       if (ran?.answer) {
         if (answered.size) row.check = 'again'; else left = AGAIN;
         outcome = ran;
@@ -113,17 +125,36 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
   }
   // Its writer looked at the only result, would not keep it, and made no better one: the person is told nothing was made.
   if (row.check === 'again, in vain') outcome = null;
+  const unlooked = outcome;
+  let rests: unknown = null;
+  if (args.looker && !row.trouble && outcome?.answer?.did === 'done') {
+    try {
+      const seen = await secondLook({ wish: wish.words, given, asker: args.looker, env: forLooker, desk: join(out, 'looks', id), first: outcome, opened, anew: async (doubt, picture) => {
+        earlier.push({ ...earlier.pop()!, happened: doubt, picture });
+        const written = await askWriter(writer, join(desk, number.toString(), 'try-after-look'), promptFor(page, wish, glance, earlier, 1, []), picturesFor(glance, earlier), Number(args['writer-seconds']));
+        row.tokensIn += written.tokensIn; row.tokensOut += written.tokensOut; row.writerMs += written.ms; row.tries += 1;
+        return (await inOurBox(given, written.program, opened, row)).ran;
+      } });
+      outcome = seen.outcome; rests = seen.rests; row.look = seen.look; row.lookUsd = seen.usd;
+    } catch (error) { row.trouble = `The look stopped: ${error instanceof Error ? error.message : String(error)}`; }
+  }
   const last = join(out, 'left', id), before = join(out, 'first', id), first = answered.values().next().value ?? null;
   row.did = outcome?.answer?.did ?? 'nothing';
   try {
     // Only a run that was stopped between here and its line in the diary leaves one.
-    for (const [folder, made] of [[last, outcome], [before, outcome === first ? null : first]] as const) { rmSync(folder, { recursive: true, force: true }); if (made || folder === last) await leaveFolder(given, folder, made); }
+    for (const [folder, made] of [[last, outcome], [before, outcome === first ? null : first]] as const) { rmSync(folder, { recursive: true, force: true }); if (made || folder === last) await leaveFolder(given, folder, made, folder === last ? rests : null); }
     row.verdict = await judge(home, last);
     row.first = outcome === first ? row.verdict : await judge(home, before);
+    if (row.look) {
+      const folder = join(out, 'unlooked', id);
+      rmSync(folder, { recursive: true, force: true });
+      if (outcome !== unlooked) await leaveFolder(given, folder, unlooked);
+      row.beforeLook = outcome === unlooked ? row.verdict : await judge(home, folder);
+    }
   } catch (error) { row.trouble ??= `The judge stopped: ${error instanceof Error ? error.message.slice(-300) : ''}`; }
   // A writer that did not answer is no verdict on the model: the next run asks again.
   if (!row.trouble) appendFileSync(diary, `${JSON.stringify(row)}\n`);
-  console.log(`${row.verdict}  ${id}  ${row.did}, ${row.tries.toString()} ${row.tries === 1 ? 'program' : 'programs'}, check: ${row.check}${row.first === row.verdict ? '' : ` (first ${row.first})`}, ${row.tokensIn.toString()} in, ${row.tokensOut.toString()} out${row.isEstimate ? ' (estimated)' : ''}, box ${row.boxMs.toString()} ms${row.trouble ? `, ${row.trouble}` : ''}`);
+  console.log(`${row.verdict}  ${id}  ${row.did}, ${row.tries.toString()} ${row.tries === 1 ? 'program' : 'programs'}, check: ${row.check}${row.first === row.verdict ? '' : ` (first ${row.first})`}${row.look ? `, look: ${row.look}${row.beforeLook === row.verdict ? '' : ` (before ${row.beforeLook!})`}` : ''}, ${row.tokensIn.toString()} in, ${row.tokensOut.toString()} out${row.isEstimate ? ' (estimated)' : ''}, box ${row.boxMs.toString()} ms${row.trouble ? `, ${row.trouble}` : ''}`);
   return row;
 }
 

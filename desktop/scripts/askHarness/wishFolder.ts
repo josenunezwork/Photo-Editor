@@ -12,7 +12,7 @@ import type { Doc } from '../../src/codeBox/kit/kit';
 import { blankPicture, resize, type Picture } from '../../src/codeBox/kit/pictures';
 import { isScene, numbered, things, thingsInWords } from '../../src/codeBox/kit/things';
 
-const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
+export const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 const list = (folder: string, under = ''): string[] => readdirSync(join(folder, under), { withFileTypes: true }).filter(({ name }) => !name.startsWith('.'))
   .flatMap((entry) => (entry.isDirectory() ? list(folder, join(under, entry.name)) : [join(under, entry.name)])).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 
@@ -107,7 +107,7 @@ export function sheetOf(pictures: readonly Picture[], edge = OF_MANY, most = ACR
 }
 
 /** A fresh copy of the wish's files with everything the program made, renamed or answered: what the judge looks at. */
-export async function leaveFolder(given: string, to: string, outcome: ProgramBoxOutcome | null): Promise<void> {
+export async function leaveFolder(given: string, to: string, outcome: ProgramBoxOutcome | null, rests: unknown = null): Promise<void> {
   if (existsSync(to)) throw new Error(`${to} is there already.`);
   // It gets its name when all is in it: a run killed in the middle leaves no half folder that looks whole.
   const part = `${to}.part`, results = outcome?.results ?? [], place = (name: string): string => { mkdirSync(dirname(join(part, name)), { recursive: true }); return join(part, name); };
@@ -121,7 +121,7 @@ export async function leaveFolder(given: string, to: string, outcome: ProgramBox
     else if (result.kind === 'photoshop' || result.kind === 'file') writeFileSync(place(result.name), result.bytes);
   }
   const { did = 'done', say = '', value = null } = outcome?.answer ?? {}, notes = results.flatMap((one) => (one.kind === 'photoshop' ? one.notes.map((note) => `${one.name}: ${note}`) : []));
-  writeFileSync(join(part, 'reply.json'), JSON.stringify({ did, say: [say, ...notes].join('\n'), value, files: results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])) }, null, 1));
+  writeFileSync(join(part, 'reply.json'), JSON.stringify({ did, say: [say, ...notes].join('\n'), value, files: results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), ...(rests ? { rests } : {}) }, null, 1));
   renameSync(part, to);
 }
 export const isFolder = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();

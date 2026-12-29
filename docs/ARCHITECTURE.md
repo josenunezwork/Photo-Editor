@@ -61,6 +61,7 @@ pixels, strict TypeScript for all of it. The standard version has no server of i
 | What opens and what is saved | `src/lib/image/`, `src/lib/project/`, `src/lib/export/` |
 | Projects | `src/ui/projects/`, `src/lib/library/` |
 | What Ask understands | `src/lib/automation/agent/creativePartner/intentCompiler.ts` |
+| Ask jobs in steps, and the close look at a finished Ask picture | `src/lib/automation/askChain/`, `src/lib/automation/askLook/` |
 | The image engine | `scripts/generalImageWorker/`, `src/lib/automation/generalImage/` |
 | A command for many photos | `scripts/`; what exists is in [BATCH_TOOLS.md](BATCH_TOOLS.md) |
 | Colors, spacing, buttons | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), `src/theme/tokens.css` |
