@@ -142,6 +142,9 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
         onChanged: (listener: (list: DesktopEventTable['accounts.changed']) => void) => subscribe(bridge, 'accounts.changed', listener),
       })
       : null,
+    programBox: has('programBox')
+      ? Object.freeze({ status: call('programBox.status'), start: call('programBox.start'), step: call('programBox.step'), end: call('programBox.end') })
+      : null,
   } satisfies PlatformHost;
   return Object.freeze(host);
 }

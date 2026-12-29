@@ -7,6 +7,8 @@
  * Both sides speak in frames: four bytes of header length, a JSON header, then raw bytes.
  */
 
+import type { ProgramBoxFailureCode } from './programBoxFailures';
+
 export const PROGRAM_BOX_LIMITS = Object.freeze({
   programBytes: 256 * 1024,
   headerBytes: 1024 * 1024,
@@ -57,21 +59,6 @@ export type ProgramBoxResultHead =
   | { readonly kind: 'photoshop'; readonly name: string };
 
 export type ProgramBoxResult = ProgramBoxResultHead & { readonly bytes: Uint8Array };
-
-export const PROGRAM_BOX_FAILURES = [
-  /** The program has a mistake: it does not parse, or it threw. */
-  'program',
-  /** It ran past its time, or past its memory. */
-  'time', 'memory',
-  /** The box's process ended by itself, or answered with something that is no answer. */
-  'crashed', 'reply',
-  /** A result is not what it says it is, or there are too many. */
-  'result',
-  /** What was handed in is over a limit. */
-  'input',
-  'cancelled', 'busy', 'unavailable',
-] as const;
-export type ProgramBoxFailureCode = (typeof PROGRAM_BOX_FAILURES)[number];
 
 /** `detail` may repeat words out of the file: it is for the person's eyes, and never goes back to a model (`failureForModel`). */
 export class ProgramBoxError extends Error {

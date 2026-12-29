@@ -10,12 +10,14 @@
 // Wave 3 sections (keys, notify, models, files, memory, ai, photos, login) and which of their
 // channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
+import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/automation/generalImage/capability/programBoxFailures';
+
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
 export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
 export const DESKTOP_BRIDGE_VERSION = 1 as const;
 export const DESKTOP_SECTIONS = Object.freeze([
   'window', 'folders', 'engine', 'awake', 'image',
-  'keys', 'notify', 'models', 'files', 'memory', 'ai', 'photos', 'login', 'accounts',
+  'keys', 'notify', 'models', 'files', 'memory', 'ai', 'photos', 'login', 'accounts', 'programBox',
 ] as const);
 export type DesktopSection = (typeof DESKTOP_SECTIONS)[number];
 
@@ -747,6 +749,14 @@ const providerOnly: Parse<{ readonly provider: DesktopKeyProvider }> = input => 
 const loginState: Parse<{ readonly openAtLogin: boolean }> = input => (
   hasExactKeys(input, ['openAtLogin']) && typeof input.openAtLogin === 'boolean' ? { openAtLogin: input.openAtLogin } : undefined
 );
+const boxFrame: Parse<{ readonly frame: Uint8Array }> = input => (
+  hasExactKeys(input, ['frame']) && isNonEmptyBytes(input.frame) ? { frame: input.frame } : undefined
+);
+const boxAnswer: Parse<{ readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode }> = (input) => {
+  if (!hasExactKeys(input, ['frame', 'failed'])) return undefined;
+  if (input.failed === null) return isNonEmptyBytes(input.frame) ? { frame: input.frame, failed: null } : undefined;
+  return input.frame === null && isOneOf(PROGRAM_BOX_FAILURES, input.failed) ? { frame: null, failed: input.failed } : undefined;
+};
 
 /**
  * Every channel the bridge carries, with its section and its request/response parsers. A channel
@@ -1199,6 +1209,18 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'engine.startSandbox': { section: 'engine', request: empty, response: engineSetup },
   'login.get': { section: 'login', request: empty, response: loginState },
   'login.set': { section: 'login', request: loginState, response: loginState },
+  // A closed process for a program on one file at a time (docs/adr/draft-codebox.md). Off unless the app was started with
+  // `--program-box`. Frames are opaque here: `programBox.ts` checks everything a program gives back.
+  'programBox.status': {
+    section: 'programBox',
+    request: empty,
+    response: (input: unknown): { readonly on: boolean } | undefined => (
+      hasExactKeys(input, ['on']) && typeof input.on === 'boolean' ? { on: input.on } : undefined
+    ),
+  },
+  'programBox.start': { section: 'programBox', request: boxFrame, response: boxAnswer },
+  'programBox.step': { section: 'programBox', request: boxFrame, response: boxAnswer },
+  'programBox.end': { section: 'programBox', request: empty, response: nothing },
 } as const);
 
 export type DesktopChannelTable = typeof DESKTOP_CHANNELS;

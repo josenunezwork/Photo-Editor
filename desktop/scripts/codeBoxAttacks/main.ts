@@ -9,7 +9,8 @@ import * as nodePath from 'node:path';
 import { app, BrowserWindow } from 'electron';
 
 import { ATTACKS } from './attacks.mjs';
-import { packBoxFrame, ProgramBoxError, ProgramBoxResults, readBoxFrame, type ProgramBoxFile } from '../../../src/lib/automation/generalImage/capability/programBox';
+import { ProgramBoxError, type ProgramBoxFile } from '../../../src/lib/automation/generalImage/capability/programBox';
+import { runProgramInBox } from '../../../src/lib/automation/generalImage/capability/programBoxRun';
 import { openBoxPage } from '../../src/codeBox/electron';
 import { ProgramBox } from '../../src/codeBox/host';
 
@@ -23,24 +24,18 @@ async function runOnce(box: ProgramBox, attack: Attack, address: string) {
     name: 'photo.jpg', kind: 'layers', width: 4, height: 4,
     layers: [{ id: 1, name: say(attack.layerName ?? 'Photo'), kind: 'pixels', groups: (attack.groups ?? []).map(say), left: 0, top: 0, width: 4, height: 4, opacity: 1, visible: true }],
   };
-  const results = new ProgramBoxResults();
   try {
-    let answer = await box.start(packBoxFrame({ op: 'start', file, program: say(attack.program) }));
-    for (;;) {
-      if (answer.failed !== null) throw new ProgramBoxError(answer.failed);
-      const { header, payload } = readBoxFrame(answer.frame);
-      if (header.say === 'done') return { ok: true, results: results.finish().map(({ bytes, ...head }) => ({ ...head, length: bytes.byteLength })) };
-      if (header.say === 'failed') return { ok: false, code: 'program', detail: header.detail, line: header.line };
-      if (header.say === 'result') results.add(header, payload);
-      else if (header.say !== 'want') throw new ProgramBoxError('reply');
-      answer = await box.step(packBoxFrame({ op: header.say === 'want' ? 'give' : 'next' }, header.say === 'want' ? new Uint8Array(64) : undefined));
-    }
+    const results = await runProgramInBox(box, { file, bytes: null, program: say(attack.program), readLayer: () => Promise.resolve(new Uint8Array(64)) });
+    return { ok: true, results: results.map(({ bytes, ...head }) => ({ ...head, length: bytes.byteLength })) };
   } catch (error) {
     return error instanceof ProgramBoxError ? { ok: false, code: error.code, detail: error.detail } : { ok: false, code: 'harness', detail: String(error) };
   }
 }
 
 const pages = (): number => app.getAppMetrics().filter(one => one.type === 'Tab').length;
+
+// An error nobody caught would open a window and wait for a click; in the app that is a hung box, so here it fails the run.
+process.on('uncaughtException', (error) => { console.log(`@${JSON.stringify({ name: 'runner', through: [String(error.stack).slice(0, 400)] })}`); app.exit(1); });
 
 void app.whenReady().then(async () => {
   app.on('window-all-closed', () => undefined);
@@ -66,7 +61,7 @@ void app.whenReady().then(async () => {
     const before = pages();
     const box = new ProgramBox({ openPage: (hear, gone) => openBoxPage(nodePath.join(folder, attack.raw ? 'raw' : 'walled'), hear, gone), workerSource: () => readFileSync(nodePath.join(folder, attack.raw ? 'raw' : 'walled', 'worker.js'), 'utf8'), limits });
     const from = Date.now();
-    const answer = await runOnce(box, attack, address);
+    const answer = await Promise.race([runOnce(box, attack, address), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 20 s' }), 20_000); })]);
     const ms = Date.now() - from;
     box.end();
     await new Promise(resolve => { setTimeout(resolve, 300); });

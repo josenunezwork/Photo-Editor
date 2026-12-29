@@ -14,6 +14,7 @@ import { app, BrowserWindow, MessageChannelMain, session } from 'electron';
 import type { BoxPage, BoxPageMessage } from './host';
 
 let pages = 0;
+const OPEN_MS = 10_000;
 
 export async function openBoxPage(folder: string, onMessage: (message: BoxPageMessage) => void, onGone: () => void): Promise<BoxPage> {
   const own = session.fromPartition(`gimpshop-program-box-${String(process.pid)}-${String(++pages)}`, { cache: false });
@@ -35,10 +36,12 @@ export async function openBoxPage(folder: string, onMessage: (message: BoxPageMe
   const contents = window.webContents;
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
-  await window.loadURL('about:blank');
+  await Promise.race([window.loadURL('about:blank'), new Promise((_, reject) => { setTimeout(reject, OPEN_MS, new Error('The box did not open.')); })])
+    .catch((error: unknown) => { if (!window.isDestroyed()) window.destroy(); throw error; });
   const processes = new Set<number>();
   const boxProcesses = (): ReadonlySet<number> => {
-    if (!window.isDestroyed()) for (const frame of contents.mainFrame.framesInSubtree) if (frame.osProcessId > 0) processes.add(frame.osProcessId);
+    // A frame that is just going throws when it is read; the processes seen before are still ours to count and to end.
+    try { for (const frame of contents.mainFrame.framesInSubtree) if (frame.osProcessId > 0) processes.add(frame.osProcessId); } catch { /* as above */ }
     return processes;
   };
   const { port1, port2 } = new MessageChannelMain();

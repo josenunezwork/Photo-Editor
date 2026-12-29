@@ -2,7 +2,8 @@
 // that does not ask the page. It passes frames on without reading them; what a program says is checked by the app page
 // (`ProgramBoxResults`), and what it may do is decided by the page's process (electron.ts).
 
-import { PROGRAM_BOX_LIMITS, type ProgramBoxFailureCode } from '../../../src/lib/automation/generalImage/capability/programBox';
+import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/generalImage/capability/programBox';
+import type { ProgramBoxFailureCode } from '../../../src/lib/automation/generalImage/capability/programBoxFailures';
 
 export interface BoxPageMessage { readonly mounted?: true; readonly reply?: Uint8Array; readonly broken?: true; readonly holds?: number }
 
@@ -17,7 +18,7 @@ export interface BoxPage {
 export interface ProgramBoxDeps {
   openPage(onMessage: (message: BoxPageMessage) => void, onGone: () => void): Promise<BoxPage>;
   readonly workerSource: () => string;
-  readonly limits?: Partial<Pick<typeof PROGRAM_BOX_LIMITS, 'seconds' | 'memoryBytes'>>;
+  readonly limits?: { readonly seconds?: number; readonly memoryBytes?: number };
 }
 
 export type BoxAnswer = { readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode };
@@ -94,7 +95,8 @@ export class ProgramBox {
       // The clock runs only while the program does; it stands still while the app reads a layer.
       const watch = setInterval(() => {
         const now = Date.now();
-        this.peakBytes = Math.max(this.peakBytes, page.resident());
+        // A box that cannot be counted is not in our hands: it ends.
+        try { this.peakBytes = Math.max(this.peakBytes, page.resident()); } catch { this.stop('crashed'); return; }
         if (this.peakBytes > limits.memoryBytes) this.stop('memory');
         else if (this.spentMs + now - from > limits.seconds * 1000) this.stop('time');
         else if (now - this.heardAt > SILENT_MS) this.stop('crashed');

@@ -72,7 +72,7 @@ describe('web host', () => {
     expect(webPlatformHost.engine).toBeNull();
     expect(webPlatformHost.image).toBeNull();
     for (const section of WAVE3_SECTIONS) expect(webPlatformHost[section], section).toBeNull();
-    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'window']);
+    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'programBox', 'window']);
     expect(getPlatformHost()).toBe(webPlatformHost);
   });
 
@@ -685,6 +685,16 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     goodReply: { openAtLogin: true },
     badReplies: [null, { openAtLogin: null }],
   },
+  'programBox.status': { good: {}, badRequests: [{ on: true }], goodReply: { on: false }, badReplies: [null, {}, { on: 1 }, { on: true, path: '/a' }] },
+  'programBox.start': {
+    good: { frame: BYTES }, badRequests: [{}, { frame: 'text' }, { frame: new Uint8Array(0) }, { frame: BYTES, seconds: 900 }],
+    goodReply: { frame: BYTES, failed: null }, badReplies: [null, { frame: null, failed: null }, { frame: null, failed: 'other' }, { frame: BYTES, failed: 'time' }],
+  },
+  'programBox.step': {
+    good: { frame: BYTES }, badRequests: [{}, { frame: null }],
+    goodReply: { frame: null, failed: 'memory' }, badReplies: [{ frame: BYTES }],
+  },
+  'programBox.end': { good: {}, badRequests: [{ frame: BYTES }], goodReply: null, badReplies: [{}] },
 };
 
 describe('channel parsers', () => {

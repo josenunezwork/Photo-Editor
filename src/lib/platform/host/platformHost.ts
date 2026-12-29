@@ -136,6 +136,14 @@ export interface PlatformFilesSection {
   onOpened(listener: (opened: DesktopEventTable['files.opened']) => void): Unsubscribe;
 }
 
+/** The closed box for a program on one file at a time (programBoxRun.ts); only in the Mac app, and off unless it was started so. */
+export interface PlatformProgramBoxSection {
+  readonly status: Call<'programBox.status'>;
+  readonly start: Call<'programBox.start'>;
+  readonly step: Call<'programBox.step'>;
+  readonly end: Call<'programBox.end'>;
+}
+
 /** The real memory limits, where the browser signals are capped. */
 export interface PlatformMemorySection {
   readonly limits: Call<'memory.limits'>;
@@ -182,6 +190,7 @@ export interface PlatformHost {
   readonly photos: PlatformPhotosSection | null;
   readonly login: PlatformLoginSection | null;
   readonly accounts: PlatformAccountsSection | null;
+  readonly programBox: PlatformProgramBoxSection | null;
 }
 
 export const webPlatformHost = Object.freeze({
@@ -201,6 +210,7 @@ export const webPlatformHost = Object.freeze({
   photos: null,
   login: null,
   accounts: null,
+  programBox: null,
 }) satisfies PlatformHost;
 
 let current: PlatformHost = webPlatformHost;
