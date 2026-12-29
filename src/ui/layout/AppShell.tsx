@@ -61,6 +61,7 @@ import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } fro
 import { KeysWithoutMenuBar } from './KeysWithoutMenuBar';
 import { NarrowPanelDockOpenButton, PanelDockRestoreButton } from './PanelDockOpenButtons';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
+import { useStorageFullNotice } from './useStorageFullNotice';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -1940,12 +1941,7 @@ function ServiceWorkerUpdateBanner() {
   requestReloadRef.current = requestReload;
 
   useEffect(() => registerServiceWorkerUpdateReload(requestReload), [requestReload]);
-
-  useEffect(() => {
-    const tell = (event: Event) => actionsRef.current?.showToast((event as CustomEvent<string>).detail, 'error', undefined, undefined, { subject: { kind: 'application', key: 'storage-full' }, ending: { kind: 'dismissed' }, replaceKey: 'storage-full' });
-    window.addEventListener('gimpshop:settings-not-stored', tell);
-    return () => window.removeEventListener('gimpshop:settings-not-stored', tell);
-  }, []);
+  useStorageFullNotice(actionsRef);
 
   useEffect(() => {
     if (!updateReady || noticeDismissed || raised.current || !actions) return;

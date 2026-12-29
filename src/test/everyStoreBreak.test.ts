@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { IDBFactory as FakeIndexedDb } from 'fake-indexeddb';
+import { IDBDatabase as FDBDatabase, IDBFactory as FakeIndexedDb, IDBKeyRange as FakeKeyRange, IDBObjectStore as FDBObjectStore } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STORE_ROWS, type StoreRow, type StoreWindow } from './everyStoreBreak.testing';
-import { startLocalStorageCopy, type StorageCopy } from './localStorageCopy';
+import { DATABASE_ROWS, STORE_ROWS, type StoreRow, type StoreWindow } from './everyStoreBreak.testing';
+import { startLocalStorageCopy, type StorageCopy } from '@/lib/platform/localStorageCopy';
 
 /**
  * A browser with fakes. localStorage as Chromium keeps it: every window sees a write at once, the disk gets it about five
@@ -18,7 +18,8 @@ class Browser {
   told: string[] = [];
 }
 interface Window { readonly target: EventTarget; readonly storage: Storage; copy: StorageCopy | null; saves: StoreWindow }
-let browser: Browser;
+let browser = new Browser();
+const transaction = FDBDatabase.prototype.transaction;
 
 /** A class of its own for each window: the keeper listens at the prototype, and no window may hear another's. */
 function storageOf(events: () => EventTarget, memory = browser.memory): Storage {
@@ -144,4 +145,51 @@ describe('the keeper', () => {
     await (await row.open()).save('m2');
     expect([await hasAfterStart(row, 'm1'), await row.has('m2')]).toEqual([true, true]);
   });
+});
+
+describe('nothing kept in a database is called saved before it is on the disk', () => {
+  type Row = (typeof DATABASE_ROWS)[number];
+  const open = async (row: Row) => { vi.resetModules(); return row.open(); };
+  const has = async (row: Row, mark: string) => { vi.resetModules(); return row.has(mark); };
+  /** Everything stored for this row's table, or one more record put beside it. */
+  const records = async (row: Row, add?: unknown): Promise<unknown[]> => new Promise((resolve, reject) => {
+    const request = indexedDB.open(row.key);
+    request.onerror = () => reject(request.error as Error);
+    request.onsuccess = () => {
+      const tx = request.result.transaction(row.table, 'readwrite'); const table = tx.objectStore(row.table);
+      if (add) table.put(add);
+      const all = table.getAll(); tx.oncomplete = () => { request.result.close(); resolve(all.result as unknown[]); };
+    };
+  });
+  for (const row of DATABASE_ROWS) {
+    it(row.key, async () => {
+      const factory = new FakeIndexedDb();
+      vi.stubGlobal('indexedDB', factory); vi.stubGlobal('IDBKeyRange', FakeKeyRange); vi.stubGlobal('window', Object.assign(new EventTarget(), { indexedDB: factory }));
+      const running = new Set<IDBTransaction>();
+      const begin = vi.spyOn(FDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args: unknown[]) {
+        const tx = transaction.apply(this, args as never) as unknown as IDBTransaction;
+        if (tx.mode !== 'readonly') { running.add(tx); tx.addEventListener('complete', () => running.delete(tx)); tx.addEventListener('abort', () => running.delete(tx)); }
+        return tx as never;
+      });
+      try {
+        // Killed the moment the person is told: what is not complete by then is gone.
+        const [a, b] = [await open(row), await open(row)];
+        expect(await a.save('m1')).toBe(true);
+        expect(running.size).toBe(0);
+        expect(await b.save('m2')).toBe(true);
+        expect([await has(row, 'm1'), await has(row, 'm2')]).toEqual([true, true]);
+        // A full disk is told, and takes nothing along.
+        const put = vi.spyOn(FDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+        const add = vi.spyOn(FDBObjectStore.prototype, 'add').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+        const said = await (await open(row)).save('m3'); put.mockRestore(); add.mockRestore();
+        expect([said, await has(row, 'm1')]).toEqual([false, true]);
+        // A record of a newer version is not read, and stays.
+        const newer = { ...(await records(row))[0] as object, v: 99, documents: { newer: true } };
+        await records(row, newer);
+        await has(row, 'm1'); await (await open(row)).save('m4');
+        expect(await records(row)).toContainEqual(newer);
+        expect([await has(row, 'm2'), await has(row, 'm4')]).toEqual([true, true]);
+      } finally { begin.mockRestore(); }
+    });
+  }
 });

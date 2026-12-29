@@ -1,5 +1,5 @@
 /**
- * One row for each thing the app keeps in localStorage and a person made. `open` is a window: it reads what the app reads
+ * One row for each thing the app keeps and a person made: `STORE_ROWS` in localStorage, `DATABASE_ROWS` in IndexedDB. `open` is a window: it reads what the app reads
  * when it opens, `save` stores one more thing the way the app does and gives back whether the person was told "saved", and
  * `has` reads it as a fresh window would. The ordinary tests break each row with fakes; `scripts/kill-every-store.mjs`
  * loads the same rows in a real browser and kills it. A file that calls `setItem` and is in neither list fails the test.
@@ -25,14 +25,14 @@ const raw = (key: string) => localStorage.getItem(key) ?? '';
 const keysOf = (start: string) => Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at)!).filter(key => key.startsWith(start));
 
 /** Rows that go through the shared list: looks, layer styles and text styles, as `presetSlices.ts` saves them. */
-function sharedList(key: string, file: string, load: () => Promise<import('./storedList').StoredList<{ id: string }>>, row: (id: string) => object): StoreRow {
+function sharedList(key: string, file: string, load: () => Promise<import('@/lib/platform/storedList').StoredList<{ id: string }>>, row: (id: string) => object): StoreRow {
   return {
     key, files: ['src/lib/platform/storedList.ts', file],
     open: async () => {
-      const [list, { changeStoredList }] = await Promise.all([load(), import('./storedList')]);
+      const [list, { changeStoredList }] = await Promise.all([load(), import('@/lib/platform/storedList')]);
       return { save: mark => changeStoredList(list, { put: { ...row(mark), id: mark } }).code === 'stored' };
     },
-    has: async mark => (await import('./storedList')).readStoredList(await load()).some(entry => entry.id === mark),
+    has: async mark => (await import('@/lib/platform/storedList')).readStoredList(await load()).some(entry => entry.id === mark),
   };
 }
 
@@ -165,6 +165,32 @@ export const STORE_ROWS: readonly StoreRow[] = [
     key: 'gimpshop.projectMethodReview.holds.v1:', files: ['src/ui/projects/projectMethodReviewHolds.ts'], single: true,
     open: async () => { const m = await import('@/ui/projects/projectMethodReviewHolds'); return { save: mark => m.setHold(project, 'job', ordinalOf(mark), mark, true) }; },
     has: async mark => keysOf('gimpshop.projectMethodReview.holds.v1:').some(key => raw(key).includes(`"${mark}"`)),
+  },
+];
+
+/** The least a PNG reader accepts, one pixel; the mark makes the pixel. */
+const outline = (mark: string) => ({ width: 8, height: 1, alpha: Uint8Array.from({ length: 8 }, (_, at) => (ordinalOf(mark) >> at) & 1 ? 255 : 0) });
+const outlineKey = (mark: string) => ({ projectId: project.id, projectCreatedAt: 1, photoId: mark });
+const refused = (error: unknown): boolean => { void error; return false; };
+
+export const DATABASE_ROWS: readonly (StoreRow & { readonly table: string })[] = [
+  {
+    key: 'gimpshop-library', table: 'projects', files: [],
+    open: async () => { const m = await import('@/lib/library/libraryDb'); return { save: mark => m.saveProject({ id: mark, name: mark, createdAt: 1, updatedAt: 2, documents: [] }).then(() => true, refused) }; },
+    has: async mark => (await (await import('@/lib/library/libraryDb')).loadProjects()).some(entry => entry.id === mark),
+  },
+  {
+    key: 'gimpshop-shown-outlines', table: 'outlines', files: [],
+    open: async () => { const m = await import('@/lib/library/shownOutlineStore'); return { save: mark => m.saveShownOutline(outlineKey(mark), 'digest', outline(mark)).then(() => true, refused) }; },
+    has: async mark => (await (await import('@/lib/library/shownOutlineStore')).readShownOutline(outlineKey(mark), { pixelDigest: 'digest' })) !== null,
+  },
+  {
+    key: 'gimpshop-project-deliveries', table: 'destinations', files: [],
+    open: async () => {
+      const [m, d] = await Promise.all([import('@/lib/library/deliverables/deliveryStore'), import('@/lib/library/deliverables/destination')]);
+      return { save: mark => m.createDeliveryStore().saveDestination({ v: 1, projectId: project.id, projectCreatedAt: 1, id: mark, name: mark, recipe: d.DESTINATION_STARTERS.shop, createdAt: 1, updatedAt: 1 }).catch(refused) };
+    },
+    has: async mark => (await (await import('@/lib/library/deliverables/deliveryStore')).createDeliveryStore().read({ projectId: project.id, projectCreatedAt: 1 })).destinations.some(entry => entry.id === mark),
   },
 ];
 
