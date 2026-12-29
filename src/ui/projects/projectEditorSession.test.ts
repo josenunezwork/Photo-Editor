@@ -92,9 +92,10 @@ it('names a photo that is still unsaved although its Save said yes', async () =>
 });
 
 it('is not fooled by a raised revision of the stored photo', () => {
-  const opened = openPhoto(projectAt('original', 1));
-  const changed = edited(opened);
-  const raised = projectAt('original', changed.revision);
+  // A linked file replaced outside and accepted: the stored number is raised, and a new document counts from its own first one.
+  const raised = projectAt('original', 2);
+  const opened = openPhoto(raised);
+  const changed = edited(opened, 2);
   useLibraryStore.setState({ projects: [raised] });
   useDocumentTabsStore.setState({ tabs: [documentTab('t', true, opened)], activeTabId: 't' });
   useEditorStore.setState({ document: changed, dirty: true });
