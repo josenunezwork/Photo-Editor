@@ -1913,12 +1913,6 @@ describe('AppShell zen entry announcement', () => {
   });
 });
 
-describe('AppShell hub notice seat row', () => {
-  afterEach(() => {
-    useEditorStore.setState({ hubOpen: false, zenMode: false });
-  });
-});
-
 describe('AppShell focus handoff', () => {
   // Opening a document from the Project Hub unmounts the card that was
   // activated, and entering Zen mode unmounts the whole chrome row; neither
