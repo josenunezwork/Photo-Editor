@@ -57,41 +57,8 @@ export interface LayerFilterCountMeta {
   tooltip: string;
 }
 
-export interface LayerPanelFilterDisclosureMeta {
-  ariaLabel: string;
-  label: string;
-  tooltip: string;
-}
-
 export function layerColorLabelName(colorLabel: LayerColorLabel): string {
   return colorLabelNames[colorLabel];
-}
-
-export function layerPanelFilterDisclosureMeta(
-  hasDocument: boolean,
-  activeFilterCount: number,
-  expanded: boolean,
-): LayerPanelFilterDisclosureMeta {
-  if (!hasDocument) {
-    return {
-      ariaLabel: 'Open or create a document to filter layer labels',
-      label: 'Filters',
-      tooltip: 'Open or create a document to filter layer labels',
-    };
-  }
-
-  const count = safeWholeCount(activeFilterCount);
-  const activeSuffix = count > 0
-    ? ', ' + countNoun(count, 'active filter')
-    : '';
-  const label = count > 0 ? 'Filters · ' + count.toString() + ' active' : 'Filters';
-  const action = expanded ? 'Hide' : 'Show';
-
-  return {
-    ariaLabel: action + ' layer label filters' + activeSuffix,
-    label,
-    tooltip: action + ' layer label filters' + activeSuffix,
-  };
 }
 
 function opacityPercent(opacity: number): string {

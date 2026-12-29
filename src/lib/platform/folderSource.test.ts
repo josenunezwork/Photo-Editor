@@ -11,7 +11,7 @@ import {
   type FolderSourceRecord,
 } from './folderSource';
 import { scanOpenableFilesInDirectory } from './fsAccess';
-import { DESKTOP_MAX_DEPTH, DESKTOP_MAX_FILES, type DesktopErrorCode, type DesktopFolderEntry } from './host/desktopBridgeContract';
+import { DESKTOP_MAX_DEPTH, DESKTOP_MAX_FILES, type DesktopErrorCode, type DesktopFolderEntriesReport, type DesktopFolderEntry } from './host/desktopBridgeContract';
 import type { PlatformFoldersSection } from './host/platformHost';
 
 // --- Fake browser directory -------------------------------------------------------------------
@@ -54,7 +54,7 @@ interface FakeFolders {
 
 function fakeFolders(options: {
   entries?: DesktopFolderEntry[];
-  entriesReply?: Reply<readonly DesktopFolderEntry[]>;
+  entriesReply?: Reply<readonly DesktopFolderEntry[] | DesktopFolderEntriesReport>;
   readCode?: Record<string, DesktopErrorCode>;
   watchReply?: Promise<Reply<undefined>>;
   revealCode?: DesktopErrorCode;
@@ -156,7 +156,7 @@ describe('grantFolderSource.scan', () => {
     const scan = await grantFolderSource(fake.section, GRANT).scan({
       maxDepth: 2, maxFiles: 100, accept: isIngestableFileName, onProgress: found => progress.push(found),
     });
-    expect(fake.calls.entries).toEqual([{ grantId: GRANT.grantId, maxDepth: 1, maxFiles: DESKTOP_MAX_FILES }]);
+    expect(fake.calls.entries).toEqual([{ grantId: GRANT.grantId, maxDepth: 1, maxFiles: DESKTOP_MAX_FILES, report: true }]);
     expect(scan.entries.map(e => e.path)).toEqual(['a.JPG', 'b.jpg', 'other/e.jpeg', 'sub/c.png']);
     expect(fake.calls.read).toEqual(['a.JPG', 'b.jpg', 'other/e.jpeg', 'sub/c.png']);
     expect(scan.entries[2]!.file.name).toBe('e.jpeg');
@@ -237,6 +237,19 @@ describe('grantFolderSource.scan', () => {
       .catch((caught: unknown) => caught);
     expect((error as FolderSourceError).problem).toBe('denied');
     expect(isFolderGone(error)).toBe(false);
+
+    const damaged = fakeFolders({ entriesReply: { ok: false, code: 'damaged' } });
+    const damagedError = await grantFolderSource(damaged.section, GRANT).scan({ maxDepth: 6, maxFiles: 10, accept: () => true })
+      .catch((caught: unknown) => caught);
+    expect((damagedError as FolderSourceError).problem).toBe('damaged');
+  });
+
+  it('forwards unreadableFolders and truncated from a report reply', async () => {
+    const fake = fakeFolders({ entriesReply: { ok: true, value: { entries: LISTED, unreadableFolders: 2, truncated: true } } });
+    const scan = await grantFolderSource(fake.section, GRANT).scan({ maxDepth: 2, maxFiles: 100, accept: isIngestableFileName });
+    expect(scan.unreadableDirectories).toBe(2);
+    expect(scan.truncated).toBe(true);
+    expect(scan.entries.map(e => e.path)).toEqual(['a.JPG', 'b.jpg', 'other/e.jpeg', 'sub/c.png']);
   });
 });
 

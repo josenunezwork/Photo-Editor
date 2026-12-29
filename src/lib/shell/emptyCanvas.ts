@@ -1,5 +1,4 @@
 import { APP_SHORT_NAME } from '@/lib/brand';
-import { documentSetupSummary, presetSizeLabel, type DocumentSetupFill, type DocumentSizePreset } from '@/lib/document/documentPresets';
 import { isSupportedImageType } from '@/lib/image/imageFileSupport';
 import { altKeyLabel } from './cloneSourceRoutes';
 import { countNoun } from './copyFormat';
@@ -9,13 +8,6 @@ export type EmptyCanvasSampleTourId = 'editable-type' | 'live-stack' | 'handoff'
 export type EmptyCanvasSampleTourTargetPanel = 'layers' | 'properties';
 
 export interface EmptyCanvasActionMeta {
-  ariaLabel: string;
-  label: string;
-  subtitle: string;
-  tooltip: string;
-}
-
-export interface EmptyCanvasPresetMeta {
   ariaLabel: string;
   label: string;
   subtitle: string;
@@ -39,9 +31,6 @@ export interface EmptyCanvasSampleTourItem {
   targetPanel: EmptyCanvasSampleTourTargetPanel;
   tooltip: string;
 }
-
-const DEFAULT_DPI = 72;
-const DEFAULT_FILL: DocumentSetupFill = 'transparent';
 
 /**
  * Visible label for the Essentials quick-row sample button. Kept here — the same
@@ -122,21 +111,6 @@ export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasA
 
 export function emptyCanvasSampleTourItems(): EmptyCanvasSampleTourItem[] {
   return SAMPLE_TOUR_ITEMS.map((item) => ({ ...item }));
-}
-
-export function emptyCanvasPresetMeta(
-  preset: DocumentSizePreset,
-  dpi = DEFAULT_DPI,
-  fill: DocumentSetupFill = DEFAULT_FILL,
-): EmptyCanvasPresetMeta {
-  const summary = documentSetupSummary(preset.width, preset.height, dpi, fill);
-
-  return {
-    ariaLabel: 'Create ' + preset.label + ' canvas, ' + summary,
-    label: preset.label,
-    subtitle: presetSizeLabel(preset),
-    tooltip: 'Create ' + preset.label + ' canvas - ' + summary,
-  };
 }
 
 /**

@@ -143,7 +143,7 @@ import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitive
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableSurface, SeparateSuspense } from './LazySurfaceBoundary';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
-import { closeLayerUngroupQuestion, ungroupOrAsk, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
+import { closeLayerUngroupQuestion, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
 import { useFilterDialog } from './menuBar/useFilterDialog';
@@ -1585,7 +1585,6 @@ export function MenuBar() {
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
-      openPrint: openPrintDialog,
       runCommand: (id: string) => {
         const command = commandRegistry.getCommands().find((entry) => entry.id === id);
         const wait = command?.enabled && commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect)
@@ -1598,12 +1597,6 @@ export function MenuBar() {
       openMergeDown: mergeDownOrSelection,
       openFill: () => openFillDialog(actions?.showToast),
       cutToNewLayer: () => cutSelectionToLayer(actions?.showToast),
-      openUngroupLayer: () => {
-        const layer = activeLayerOf(useEditorStore.getState().document);
-        if (layer?.type === 'group') ungroupOrAsk(layer.id);
-      },
-      openImageSize: () => setScaleDialogOpen(true),
-      openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
       copyAdjustments: () => copyAdjustmentsOnScreen(actions?.showToast),
       pasteAdjustments: () => {
@@ -1611,7 +1604,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openPrintDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);

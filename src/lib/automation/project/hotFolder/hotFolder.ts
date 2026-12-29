@@ -25,7 +25,7 @@ export interface HotFolderConfig {
  * `ledger-damaged`: the saved ledger could not be understood; it is left untouched and nothing runs.
  * `project-deleted`: the project went to Recently deleted (or for good). Restoring it resumes nothing: only `start()` does.
  */
-export type HotFolderPauseReason = 'person' | 'project-deleted' | 'gone' | 'too-many' | 'no-output-folder' | 'ledger-damaged' | 'failed';
+export type HotFolderPauseReason = 'person' | 'project-deleted' | 'gone' | 'denied' | 'grants-damaged' | 'too-many' | 'no-output-folder' | 'ledger-damaged' | 'failed';
 
 export type HotFolderStatus =
   | { readonly kind: 'off' }
@@ -46,6 +46,8 @@ export type HotFolderStatus =
     readonly asking: number;
     /** Records in the saved ledger that could not be read: their files are left alone. Absent when there are none. */
     readonly unreadable?: number;
+    /** Subfolders below the watched folder whose contents could not be listed. Absent when there are none. */
+    readonly unreadableFolders?: number;
   };
 
 /** What adding one photo to the project gave. */
