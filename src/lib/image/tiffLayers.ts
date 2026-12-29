@@ -12,6 +12,7 @@
  * flat image exactly as before. Supported today: big-endian '8BIM' blocks, 8-bit RGB, Orientation 1,
  * and no embedded profile (or an sRGB-equivalent one), so the layers and the composite agree.
  */
+import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 
@@ -305,6 +306,7 @@ export function layersMatchComposite(
     }
     return 'shown';
   };
+  let paintedBytes = 0;
   const painted: { x: number; y: number; w: number; h: number; opacity: number; data: Uint8Array }[] = [];
   // Document layers run bottom to top, so painting in array order is Photoshop's order.
   for (const layer of parsed.document.layers) {
@@ -321,10 +323,15 @@ export function layersMatchComposite(
     if (layer.hasMask || layer.clipToBelow || layer.blendIf || layer.quad || layer.rotation !== 0) return false;
     if (layer.effects.length > 0 || layer.styles.length > 0) return false;
     const asset = parsed.layerAssets[layer.id];
-    if (!asset || asset.data.length !== asset.width * asset.height * 4) return false;
+    if (!asset) return false;
+    // Row by row needs all layers at once, and each is unpacked by reading it.
+    paintedBytes += asset.width * asset.height * 4;
+    if (paintedBytes > MAX_RGBA8_BUFFER_BYTES) return false;
+    const pixels = asset.data;
+    if (pixels.length !== asset.width * asset.height * 4) return false;
     if (layer.size.w !== asset.width || layer.size.h !== asset.height) return false;
     if (!Number.isInteger(layer.offset.x) || !Number.isInteger(layer.offset.y)) return false;
-    painted.push({ x: layer.offset.x, y: layer.offset.y, w: asset.width, h: asset.height, opacity: layer.opacity, data: asset.data });
+    painted.push({ x: layer.offset.x, y: layer.offset.y, w: asset.width, h: asset.height, opacity: layer.opacity, data: pixels });
   }
   const row = new Float32Array(width * 4);
   for (let y = 0; y < height; y += 1) {

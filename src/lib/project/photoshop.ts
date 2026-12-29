@@ -14,6 +14,9 @@ import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFra
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import {
+  getLayerImageData,
+  getLayerMaskImageData,
+  getLayerRealMaskImageData,
   readPsd,
   writePsdUint8Array,
   type BlendMode as PsdBlendMode,
@@ -100,6 +103,8 @@ import { assertGroupNestingReadable, MAX_FILE_GROUP_NESTING } from './documentFi
 export const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
 export const MAX_PHOTOSHOP_FILE_BYTES = 512 * 1024 * 1024;
 export const MAX_PHOTOSHOP_DECODED_BYTES = MAX_RGBA8_BUFFER_BYTES;
+/** All layers of a file together may unpack to this many times the limit above, as in `psdCompressionAdapter.ts`. */
+const MAX_UNPACKED_SHARE = 4;
 export const MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES = 1024 * 1024 * 1024;
 
 /** Typed error for PSD/PSB file-size and decoded-memory limits so callers can classify it without parsing copy. */
@@ -177,6 +182,7 @@ export interface ParsedPhotoshopDocument {
   document: Document;
   fidelity: PhotoshopFidelity;
   header: PhotoshopHeader;
+  /** Reading `data` of one of these, or of `compositeAsset`, can unpack it from the file each time: read it once, and let it go before the next. */
   layerAssets: Record<string, PhotoshopPixelAsset>;
   maskAssets: Record<string, PhotoshopMaskAsset>;
   warnings: PhotoshopWarning[];
@@ -261,10 +267,15 @@ interface ImportContext {
   maskAssets: Record<string, PhotoshopMaskAsset>;
   maxDecodedBytes: number;
   nextLayerId: number;
+  /** What stays in memory: masks and embedded sources. */
   outputBytes: number;
+  /** The largest layer or flattened picture. They are unpacked one at a time, so only one counts beside `outputBytes`. */
+  largestPixelBytes: number;
+  /** All that was unpacked so far, held or not. */
+  unpackedBytes: number;
   warnings: PhotoshopWarning[];
   /** Group and one-colour masks, built by `importPendingMasks` once every pixel buffer is admitted. */
-  pendingMasks: Array<{ layer: Layer; source: PsdLayerMask }>;
+  pendingMasks: Array<{ layer: Layer; read: () => PsdLayerMask }>;
   pendingSources: Array<{ layer: Layer; id: string | undefined }>;
 }
 
@@ -704,6 +715,8 @@ export async function readPhotoshopHandleSummary(
     maxDecodedBytes,
     nextLayerId: 1,
     outputBytes: 0,
+    largestPixelBytes: 0,
+    unpackedBytes: 0,
     warnings: [],
     pendingMasks: [],
     pendingSources: [],
@@ -812,6 +825,7 @@ export function parsePhotoshopBuffer(
         skipThumbnail: true,
         totalMemoryLimit: maxDecodedBytes,
         useImageData: true,
+        useRawData: true,
       });
   } catch (error) {
     throw readPsdFailure(error);
@@ -832,6 +846,8 @@ export function parsePhotoshopBuffer(
     maxDecodedBytes,
     nextLayerId: 1,
     outputBytes: 0,
+    largestPixelBytes: 0,
+    unpackedBytes: 0,
     warnings,
     pendingMasks: [],
     pendingSources: [],
@@ -843,9 +859,13 @@ export function parsePhotoshopBuffer(
 
   appendImportedSiblings(children, null, header.width, header.height, context, layers, 'children', new PhotoshopBackdrop(header));
 
-  const compositeAsset = psd.imageData
-    ? normalizePixelData(psd.imageData, 'PSD composite', header.bitsPerChannel, context)
-    : null;
+  // Unpacked once here although nobody may look at it: a file that was cut off has no whole picture at its end, and its
+  // layers would come out empty without a word.
+  const compositeData = psd.imageData ?? readPackedComposite(bytes, maxDecodedBytes);
+  const composite = compositeData ? normalizePixelData(compositeData, 'PSD composite', header.bitsPerChannel, context) : null;
+  const compositeAsset = composite && !psd.imageData
+    ? unpackedOnDemand(composite, 'PSD composite', context, () => readPackedComposite(bytes, maxDecodedBytes)!)
+    : composite;
   importPendingMasks(context);
 
   if (psd.artboards?.count) {
@@ -912,7 +932,7 @@ export function parsePhotoshopBuffer(
   let extractionLoss: string | undefined;
   if ((psd.linkedFiles?.length ?? 0) > 0 && context.pendingSources.length > 0) {
     try {
-      if (sourceInputCopyBytes > maxDecodedBytes - context.outputBytes) {
+      if (sourceInputCopyBytes > freeDecodedBytes(context)) {
         extractionLoss = 'an exact source input copy would exceed the remaining memory limit';
         throw new Error('Source input copy exceeds remaining memory.');
       }
@@ -925,7 +945,7 @@ export function parsePhotoshopBuffer(
         skipCompositeImageData: true,
         skipThumbnail: true,
         useImageData: true,
-        totalMemoryLimit: maxDecodedBytes - context.outputBytes,
+        totalMemoryLimit: freeDecodedBytes(context),
       }).linkedFiles ?? [];
     } catch {
       extractionLoss ??= 'its source record could not be safely read';
@@ -933,7 +953,7 @@ export function parsePhotoshopBuffer(
     }
   }
   const sources = photoshopSourceRegistry(sourceFiles, (size) => {
-    if (size > context.maxDecodedBytes - context.outputBytes) return false;
+    if (size > freeDecodedBytes(context)) return false;
     context.outputBytes += size;
     return true;
   }, input, sourceProofs);
@@ -1254,51 +1274,51 @@ function appendImportedSiblings(
   }
 
   for (let sourceIndex = 0; sourceIndex < siblings.length; sourceIndex += 1) {
-    const source = siblings[sourceIndex];
+    const stored = siblings[sourceIndex];
 
-    if (!source) {
+    if (!stored) {
       continue;
     }
 
     const layerPath = `${path}[${sourceIndex.toString()}]`;
-    const name = safeLayerName(source.name, context.nextLayerId);
-    const id = nextImportedId(context, Array.isArray(source.children) ? 'group' : 'layer');
+    const name = safeLayerName(stored.name, context.nextLayerId);
+    const id = nextImportedId(context, Array.isArray(stored.children) ? 'group' : 'layer');
 
-    if (typeof source.id === 'number' && Number.isSafeInteger(source.id)) {
-      context.idByPsdId.set(source.id, id);
+    if (typeof stored.id === 'number' && Number.isSafeInteger(stored.id)) {
+      context.idByPsdId.set(stored.id, id);
     }
 
-    if (Array.isArray(source.children)) {
+    if (Array.isArray(stored.children)) {
       const group = createGroupLayer({
-        blendIf: importBlendIf(source, context.warnings, { id, name }),
-        blendMode: importBlendMode(source.blendMode, true, context.warnings, { id, name }),
-        clipToBelow: source.clipping === true,
-        collapsed: source.opened === false,
-        colorLabel: importLayerColor(source.layerColor),
+        blendIf: importBlendIf(stored, context.warnings, { id, name }),
+        blendMode: importBlendMode(stored.blendMode, true, context.warnings, { id, name }),
+        clipToBelow: stored.clipping === true,
+        collapsed: stored.opened === false,
+        colorLabel: importLayerColor(stored.layerColor),
         height: documentHeight,
         id,
-        locked: importLocked(source, context.warnings, { id, name }),
+        locked: importLocked(stored, context.warnings, { id, name }),
         name,
-        opacity: clampOpacity(source.opacity, context.warnings, { id, name }),
+        opacity: clampOpacity(stored.opacity, context.warnings, { id, name }),
         parentId,
-        visible: source.hidden !== true,
+        visible: stored.hidden !== true,
         width: documentWidth,
       });
 
       // Group masks composite on the document grid (`maskCompositeGeometry`), so they import at canvas size.
-      const groupMask = source.mask ?? source.realMask;
+      const groupMask = usedMask(stored);
       group.maskEnabled = groupMask?.disabled !== true;
-      if (groupMask?.imageData || isUniformMask(groupMask)) {
-        context.pendingMasks.push({ layer: group, source: groupMask });
+      if (maskHasPixels(stored, groupMask) || isUniformMask(groupMask)) {
+        context.pendingMasks.push({ layer: group, read: groupMaskReader(stored, name, context) });
       }
-      noteMaskLosses(source, context.warnings, group);
+      noteMaskLosses(stored, context.warnings, group);
 
-      noteUnsupportedLayerMetadata(source, context.warnings, group, true);
+      noteUnsupportedLayerMetadata(stored, context.warnings, group, true);
       mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity, null, null), context.warnings);
       const isPassThrough = group.blendMode === 'pass-through';
       output.push(group);
       const firstChild = output.length;
-      appendImportedSiblings(source.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`,
+      appendImportedSiblings(stored.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`,
         isPassThrough && group.visible ? backdrop : new PhotoshopBackdrop({ width: documentWidth, height: documentHeight }), depth + 1);
       if (!isPassThrough) {
         const shown = output.slice(firstChild).filter((layer) => layer.visible && context.layerAssets[layer.id]);
@@ -1307,6 +1327,8 @@ function appendImportedSiblings(
       }
       continue;
     }
+
+    const source = unpackLayer(stored, name, context);
 
     if (source.adjustment?.type === 'levels') {
       const result = importPhotoshopLevels(source, context.header.colorMode, context.header.bitsPerChannel);
@@ -1331,9 +1353,9 @@ function appendImportedSiblings(
     const specialKind = photoshopSpecialLayerKind(source);
     const fill = plainFillColor(source);
     // A fill that does not fit in memory is left out below, instead of refusing the file.
-    const canHoldFill = documentWidth * documentHeight * 4 <= context.maxDecodedBytes - context.outputBytes;
-    const pixelData = source.imageData
-      ?? (fill && canHoldFill ? paintFill(documentWidth, documentHeight, psdColorToHex(fill, context.warnings, { id, name })) : undefined);
+    const fillHex = fill && canUnpack(context, documentWidth * documentHeight * 4) ? psdColorToHex(fill, context.warnings, { id, name }) : null;
+    if (fillHex) context.unpackedBytes += documentWidth * documentHeight * 4;
+    const pixelData = source.imageData ?? (fillHex ? paintFill(documentWidth, documentHeight, fillHex) : undefined);
 
     if (!pixelData && specialKind !== null && !source.text) {
       addWarning(context.warnings, `${specialKind}-without-preview-omitted`, `${capitalize(specialKind)} layer "${name}" has no raster preview and was omitted.`, 'lossy', { id, name }, 'part');
@@ -1348,7 +1370,10 @@ function appendImportedSiblings(
       x: importedCoordinate(source.left, 0, 'left', context.warnings, { id, name }),
       y: importedCoordinate(source.top, 0, 'top', context.warnings, { id, name }),
     };
-    const maskSource = source.mask ?? source.realMask;
+    const layerAsset = pixelData && !fillHex && !stored.rawData ? pixels
+      : unpackedOnDemand(pixels, `PSD layer "${name}"`, context, !pixelData ? clearReader(pixels.width, pixels.height)
+        : fillHex ? fillReader(documentWidth, documentHeight, fillHex) : layerReader(stored));
+    const maskSource = usedMask(source);
     const mask = maskSource?.imageData
       ? importMask(maskSource, pixels.width, pixels.height, offset.x, offset.y, context, { id, name })
       : null;
@@ -1414,16 +1439,15 @@ function appendImportedSiblings(
     }
 
     if (isUniformMask(maskSource)) {
-      context.pendingMasks.push({ layer: raster, source: maskSource });
+      context.pendingMasks.push({ layer: raster, read: valueReader(maskSource) });
     }
     noteMaskLosses(source, context.warnings, raster);
 
     noteUnsupportedLayerMetadata(source, context.warnings, raster, false);
     mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity, pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
-    const placed = [placedPixels(raster, pixels)];
-    mixAsPhotoshop(raster, backdrop.add(raster, placed, hidesBelow(raster) && !maskSource ? placed : []), context.warnings);
+    mixAsPhotoshop(raster, backdrop.add(raster, [placedPixels(raster, pixels)], hidesBelow(raster) && !maskSource ? [placedPixels(raster, layerAsset)] : []), context.warnings);
     output.push(raster);
-    context.layerAssets[raster.id] = pixels;
+    context.layerAssets[raster.id] = layerAsset;
 
     if (mask) {
       context.maskAssets[raster.id] = mask;
@@ -1556,7 +1580,7 @@ function normalizePixelData(
     throw new Error(`${label} pixel buffer has ${source.data.length.toString()} values; expected ${expectedValues.toString()}.`);
   }
 
-  reserveDecodedBytes(context, expectedBytes, label);
+  reservePixelBytes(context, expectedBytes, label);
   const pixelCount = width * height;
   let data: Uint8Array;
 
@@ -1620,11 +1644,74 @@ function normalizePixelData(
   return { data, height, width };
 }
 
+/** The way to the pixels instead of the pixels, which are unpacked again each time `data` is read. */
+function unpackedOnDemand({ height, width }: PhotoshopPixelAsset, label: string, context: ImportContext, read: () => PsdPixelData): PhotoshopPixelAsset {
+  return { get data() { return normalizePixelData(read(), label, context.header.bitsPerChannel, context).data; }, height, width };
+}
+
+// Each of these stands alone on purpose: a closure written beside unpacked pixels would keep them in memory.
+const valueReader = <T>(value: T) => () => value;
+const clearReader = (width: number, height: number) => () => ({ data: new Uint8ClampedArray(width * height * 4), height, width });
+const fillReader = (width: number, height: number, hex: string) => () => paintFill(width, height, hex);
+const groupMaskReader = (stored: PsdLayer, name: string, context: ImportContext) => () => usedMask(unpackLayer(stored, name, context))!;
+const layerReader = (stored: PsdLayer) => () => {
+  // What the whole file unpacks to was counted while it was read, so each later layer counts on its own.
+  beginPsdInflate();
+  return getLayerImageData(stored)!;
+};
+
+const usedMask = (layer: PsdLayer): PsdLayerMask | undefined => layer.mask ?? layer.realMask;
+
+const boxArea = ({ bottom = 0, left = 0, right = 0, top = 0 }: { bottom?: number; left?: number; right?: number; top?: number }): number =>
+  Math.max(0, right - left) * Math.max(0, bottom - top);
+
+/** Whether `mask`, of `layer`, has a bitmap, unpacked or not. */
+function maskHasPixels({ mask: userMask, rawData }: PsdLayer, mask: PsdLayerMask | undefined): boolean {
+  if (!mask) return false;
+  const channel = mask === userMask ? -2 : -3;
+  return Boolean(mask.imageData) || (boxArea(mask) > 0 && rawData?.channels.some(({ data, id }) => id === channel && data) === true);
+}
+
+/** `stored` with its pixels and those of the mask in use. ag-psd checks no size here, so this does it first. */
+function unpackLayer(stored: PsdLayer, name: string, context: ImportContext): PsdLayer {
+  if (!stored.rawData) return stored;
+  const { mask, rawData, realMask, ...layer } = stored;
+  const used = usedMask(stored);
+  countUnpackedBytes(context, (boxArea(stored) + (maskHasPixels(stored, used) ? boxArea(used!) : 0)) * 4 * Math.max(1, rawData.bitsPerChannel / 8), `PSD layer "${name}"`);
+  try {
+    return {
+      ...layer,
+      imageData: getLayerImageData(stored),
+      mask: mask && { ...mask, imageData: getLayerMaskImageData(stored) },
+      realMask: realMask && (mask ? realMask : { ...realMask, imageData: getLayerRealMaskImageData(stored) }),
+    };
+  } catch (error) {
+    throw readPsdFailure(error);
+  }
+}
+
+/** ag-psd's own `getCompositeImageData` forgets that a file is a PSB or has see-through parts, and checks no size. */
+function readPackedComposite(bytes: Uint8Array, maxDecodedBytes: number): PsdPixelData | undefined {
+  try {
+    return readPsd(bytes, {
+      logMissingFeatures: false,
+      skipLayerImageData: true,
+      skipLinkedFilesData: true,
+      skipThumbnail: true,
+      totalMemoryLimit: maxDecodedBytes,
+      useImageData: true,
+    }).imageData;
+  } catch (error) {
+    throw readPsdFailure(error);
+  }
+}
+
 function transparentPixelAsset(width: number, height: number, label: string, context: ImportContext): PhotoshopPixelAsset {
   const checkedWidth = validateProjectDimension(width, `${label} width`);
   const checkedHeight = validateProjectDimension(height, `${label} height`);
   const bytes = checkedRgba8BufferByteLength(checkedWidth, checkedHeight, label);
-  reserveDecodedBytes(context, bytes, label);
+  countUnpackedBytes(context, bytes, label);
+  reservePixelBytes(context, bytes, label);
   return { data: new Uint8Array(bytes), height: checkedHeight, width: checkedWidth };
 }
 
@@ -1649,7 +1736,7 @@ function noteMaskLosses(source: PsdLayer, warnings: PhotoshopWarning[], layer: P
     addWarning(warnings, 'vector-mask-not-editable', 'Vector mask geometry was not imported as editable paths; an available raster user mask was preserved.', 'lossy', layer, maskLoss(source));
   }
 
-  if (mask && !mask.imageData && !isUniformMask(mask)) {
+  if (mask && !maskHasPixels(source, mask) && !isUniformMask(mask)) {
     addWarning(warnings, 'mask-without-pixels-omitted', 'The layer mask has no decoded bitmap and was omitted.', 'lossy', layer, maskLoss(source));
   }
 }
@@ -1659,15 +1746,15 @@ function noteMaskLosses(source: PsdLayer, warnings: PhotoshopWarning[], layer: P
  * masks can each be canvas-sized, and one that does not fit is left out rather than refusing the file.
  */
 function importPendingMasks(context: ImportContext): void {
-  for (const { layer, source } of context.pendingMasks) {
+  for (const { layer, read } of context.pendingMasks) {
     const { w, h } = layer.sourceSize;
 
-    if (context.outputBytes + w * h * Float32Array.BYTES_PER_ELEMENT > context.maxDecodedBytes) {
+    if (w * h * Float32Array.BYTES_PER_ELEMENT > freeDecodedBytes(context)) {
       addWarning(context.warnings, 'mask-memory-limit-omitted', 'The mask was left out because this file is too large to hold it in memory.', 'lossy', layer, 'part');
       continue;
     }
 
-    context.maskAssets[layer.id] = importMask(source, w, h, layer.offset.x, layer.offset.y, context, layer);
+    context.maskAssets[layer.id] = importMask(read(), w, h, layer.offset.x, layer.offset.y, context, layer);
     layer.hasMask = true;
   }
 }
@@ -3390,13 +3477,38 @@ function maskChannelValue(data: PsdPixelData['data'], offset: number): number {
   return value / 255;
 }
 
+const freeDecodedBytes = (context: ImportContext): number => context.maxDecodedBytes - context.outputBytes - context.largestPixelBytes;
+
 function reserveDecodedBytes(context: ImportContext, bytes: number, label: string): void {
-  if (!Number.isSafeInteger(bytes) || bytes < 0 || context.outputBytes + bytes > context.maxDecodedBytes) {
-    throw new PhotoshopLimitError(`${label} would exceed the ${byteSizeText(context.maxDecodedBytes)} decoded-memory limit.`);
+  if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > freeDecodedBytes(context)) {
+    throw decodedLimitError(context, label);
   }
 
   context.outputBytes += bytes;
 }
+
+/** For pixels that are let go before the next are unpacked. */
+function reservePixelBytes(context: ImportContext, bytes: number, label: string): void {
+  if (!Number.isSafeInteger(bytes) || bytes < 0 || context.outputBytes + bytes > context.maxDecodedBytes) {
+    throw decodedLimitError(context, label);
+  }
+
+  context.largestPixelBytes = Math.max(context.largestPixelBytes, bytes);
+}
+
+/** Also bounds the work and the graphics memory a small file can ask for, now that its layers are not held side by side. */
+const canUnpack = (context: ImportContext, bytes: number): boolean =>
+  bytes <= context.maxDecodedBytes - context.outputBytes && context.unpackedBytes + bytes <= context.maxDecodedBytes * MAX_UNPACKED_SHARE;
+
+function countUnpackedBytes(context: ImportContext, bytes: number, label: string): void {
+  if (bytes > context.maxDecodedBytes) throw decodedLimitError(context, label);
+  context.unpackedBytes += bytes;
+  const most = context.maxDecodedBytes * MAX_UNPACKED_SHARE;
+  if (context.unpackedBytes > most) throw new PhotoshopLimitError(`The layers of this PSD would exceed the ${byteSizeText(most)} limit for all of them together.`);
+}
+
+const decodedLimitError = (context: ImportContext, label: string): PhotoshopLimitError =>
+  new PhotoshopLimitError(`${label} would exceed the ${byteSizeText(context.maxDecodedBytes)} decoded-memory limit.`);
 
 function nextImportedId(context: ImportContext, kind: string): string {
   const id = `psd-${kind}-${context.nextLayerId.toString()}`;
