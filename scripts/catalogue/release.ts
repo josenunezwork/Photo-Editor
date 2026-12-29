@@ -181,7 +181,7 @@ const dependencies: ReleaseDependencies = {
     console.error(`Method: ${options.sources?.length ?? 0} held original(s), ${options.jobs ?? 'default'} worker(s).`);
     return (await runMethodFiles({ ...options, onProgress: progress => {
       // Counted here: `completed` is the photo's place in the list, and later ones can be done first.
-      place = { stage: 'Method', done: place?.stage === 'Method' ? Math.min(progress.count, place.done + 1) : 1, count: progress.count };
+      place = { stage: 'Method', done: place?.stage === 'Method' && place.count === progress.count && place.done < place.count ? place.done + 1 : 1, count: progress.count };
       methodProgressLine(progress);
     } })).rows;
   },
@@ -548,7 +548,7 @@ const baselineClampedLine = (count: number) =>
   `  baseline: ${count} released photo(s) were clamped by the Look's margin and did not reach --baseline; adjust --baseline or the Look's margin so each product fits inside the frame.`;
 
 /** A few plain lines for the terminal; stdout keeps the full JSON report. */
-export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport> & { readonly ready?: ReleaseReady }, path: string): string {
+export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport> & { readonly ready?: ReleaseReady | null }, path: string): string {
   const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released`
     + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller)` : '')
     + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held`
@@ -841,7 +841,7 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
 }
 
 export async function runCatalogueRelease(options: ReleaseOptions & { recursive: true }, ports?: ReleaseDependencies): Promise<ReleaseTreeReport>;
-export async function runCatalogueRelease(options: ReleaseOptions & { recursive?: false }, ports?: ReleaseDependencies): Promise<ReturnType<typeof combineReleaseReport> & { readonly ready?: ReleaseReady }>;
+export async function runCatalogueRelease(options: ReleaseOptions & { recursive?: false }, ports?: ReleaseDependencies): Promise<ReturnType<typeof combineReleaseReport> & { readonly ready?: ReleaseReady | null }>;
 export async function runCatalogueRelease(options: ReleaseOptions, ports: ReleaseDependencies = dependencies) {
   // Said before the photos are read, which takes a minute for some hundred of them. The run's own lock still decides.
   const taken = refuseHeldOutPath(resolve(options.out));
@@ -853,7 +853,7 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
     if (options.recursive) return await runReleaseTree(options, ports);
     const report = await runReleaseFolder(options, ports);
     const ready = report.complete ? await releaseReady(options.out, [{ folder: '', path: options.out, rows: report.rows }]) : undefined;
-    return ready ? { ...report, ready } : report;
+    return ready === undefined ? report : { ...report, ready };
   } finally { quiet(); }
 }
 
@@ -1070,7 +1070,7 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
 }
 
 export { RELEASE_TREE_REPORT };
-export type ReleaseTreeReport = ReturnType<typeof combineReleaseTree> & { readonly ready?: ReleaseReady };
+export type ReleaseTreeReport = ReturnType<typeof combineReleaseTree> & { readonly ready?: ReleaseReady | null };
 
 /**
  * Splits a recursive release into one flat release per folder that holds originals. Outputs keep the input's relative
@@ -1161,7 +1161,7 @@ async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencie
     await atomic(tree.out, RELEASE_TREE_REPORT, report);
     if (report.complete) await markRelease(tree.out, 'recursive', 'complete');
     const ready = report.complete ? await releaseReady(tree.out, results.map(({ folder, report: { rows } }) => ({ folder, path: join(tree.out, folder), rows }))) : undefined;
-    return ready ? { ...report, ready } : report;
+    return ready === undefined ? report : { ...report, ready };
   } finally { await unlock(); }
 }
 

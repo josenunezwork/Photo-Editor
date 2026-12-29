@@ -20,8 +20,13 @@ export interface ReleaseReady {
 export const releasedToLook = (rows: readonly Parameters<typeof releaseReviewMarks>[0][]): number =>
   rows.filter(row => row.status === 'released' && releaseReviewMarks(row).length).length;
 
-/** With the answers given so far, or undefined when there is none. The rule is `packageCatalogueRelease`'s. */
-export async function releaseReady(out: string, folders: readonly { readonly folder: string; readonly path: string; readonly rows: readonly DecidableRow[] }[]): Promise<ReleaseReady | undefined> {
+/**
+ * With the answers given so far. Undefined when there is none, null when they cannot be read: the release is finished all the same, and
+ * `catalogue:package` says what is wrong with them. The rule is `packageCatalogueRelease`'s.
+ */
+export const releaseReady = (...given: Parameters<typeof countReady>): Promise<ReleaseReady | null | undefined> => countReady(...given).catch(() => null);
+
+async function countReady(out: string, folders: readonly { readonly folder: string; readonly path: string; readonly rows: readonly DecidableRow[] }[]): Promise<ReleaseReady | undefined> {
   const root = await releaseRoot(out), decisions = await readReleaseDecisions(root), named = await namedAccepts(root);
   if (!decisions.length && !named.size) return undefined;
   const count = { ready: 0, toLook: 0, accepted: 0, rejected: 0 };
@@ -44,8 +49,8 @@ export async function releaseReady(out: string, folders: readonly { readonly fol
 }
 
 /** The lines after the held ones: what can be packed now, and where a person sees the rest. */
-export function releaseReadyLines(report: { readonly complete: boolean; readonly released: number; readonly held: number; readonly releasedToLook: number; readonly ready?: ReleaseReady }, folder: string): string[] {
-  if (!report.complete) return [];
+export function releaseReadyLines(report: { readonly complete: boolean; readonly released: number; readonly held: number; readonly releasedToLook: number; readonly ready?: ReleaseReady | null }, folder: string): string[] {
+  if (!report.complete || report.ready === null) return [];
   const { ready, toLook, accepted, rejected } = report.ready ?? { ready: report.released - report.releasedToLook, toLook: report.releasedToLook, accepted: 0, rejected: 0 };
   const left = [...toLook ? [`${toLook} released but left out until you have looked`] : [], ...rejected ? [`${rejected} left out because you said no`] : []];
   return [...left.length || accepted ? [`  ${ready} ready for catalogue:package${accepted ? ` (${accepted} held, accepted by you)` : ''}${left.map(text => ', ' + text).join('')}.`] : [],
