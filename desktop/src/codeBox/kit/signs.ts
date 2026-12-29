@@ -29,7 +29,7 @@ export function signsInFile(name: string, before: Doc, now: Doc): string[] {
   const was = overIn(before), over = [...overIn(now)].filter(([path, by]) => by > (was.get(path) ?? 0) + 2).map(([path, by]) => `“${path}” by ${by.toString()} pixels`);
   const had = seenIn(before).length, has = seenIn(now).length;
   return [
-    ...(unseen.length ? [`in ${name} the new words of ${some(unseen)} cannot be seen: the layer or a group around it is hidden.`] : []),
+    ...(unseen.length ? [`in ${name} the new words of ${some(unseen)} cannot be seen: the layer or a group around it is hidden. If the person wants it seen, set hidden = false on the layer and on each group around it.`] : []),
     ...(over.length ? [`in ${name} this runs off the page now: ${some(over)}.`] : []),
     ...(had > 1 && has * 2 <= had ? [`of ${had.toString()} layers that were seen, ${name} has ${has.toString()} left. Removing a group removes all that is in it.`] : []),
   ];
