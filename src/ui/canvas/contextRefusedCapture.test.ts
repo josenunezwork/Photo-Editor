@@ -21,6 +21,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { restoreContextFromCheckpoint } from './contextRestoreApply';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextRestoreStoreBusy } from './contextRestorePlan';
 import { useRecoveryCopies } from './hooks/useRecoveryCopies';
+import { createLostCardSessionHolder } from './lostCardSession';
 import { resourceCheckpointSignature } from './snapshot/snapshotEncode';
 
 vi.mock('./hooks/documentTabPaging', () => ({ acquireDocumentResourceVisit: async () => () => {}, hydrateDocumentResources: async () => {} }));
@@ -34,9 +35,9 @@ const refuseForSize = () => Promise.reject(new Error('GPU resource snapshot requ
 
 function mountAutosave() {
   const tabsRef = { current: [] as DocumentTabSession[] };
-  let held = null as { signature: string } | null;
   const dropped = { tell: () => {} };
-  const checkpointRef = { get current() { return held; }, set current(next) { if (held && !next) dropped.tell(); held = next; } };
+  const checkpointRef = createLostCardSessionHolder(), { beforeLanding } = checkpointRef;
+  checkpointRef.beforeLanding = (document) => { beforeLanding(document); if (!checkpointRef.current) dropped.tell(); };
   const gpu = { capture: (_onRewrite: () => void) => Promise.resolve({}) as Promise<unknown>, lost: false, strokeActive: false };
   const paint = { shade: 200, state: '1:2x2:0:1' };
   const newCompositor = () => ({
@@ -53,7 +54,7 @@ function mountAutosave() {
   };
   const haltedRef = { current: false };
   const scope = {
-    compositorRef: { current: newCompositor() }, documentTabsRef: tabsRef, resourceCheckpointRef: checkpointRef, setAsideCheckpointRef: { current: null },
+    compositorRef: { current: newCompositor() }, documentTabsRef: tabsRef, resourceCheckpointRef: checkpointRef,
     renderHaltedRef: haltedRef, contextRestorePendingRef: { current: false }, tabTransitionRef: { current: false }, activeDocumentTabIdRef: { current: TAB },
     useEditorStore, useDocumentTabsStore, contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextRestoreStoreBusy,
     resourceCheckpointSignature, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES: 1,

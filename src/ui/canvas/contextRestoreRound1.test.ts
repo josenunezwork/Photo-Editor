@@ -227,7 +227,7 @@ describe('finding 3: a capture is recorded only against the live state it starte
     const source = canvasSource();
     const start = source.indexOf('if (captureStillCurrent()) try {');
     const capture = source.slice(start, source.indexOf('if (captureStillCurrent()) {', start));
-    expect(capture.split('resourceCheckpointRef.current = null')).toHaveLength(2);
-    expect(capture).toContain('photoChange.signal, () => { resourceCheckpointRef.current = null; setAsideCheckpointRef.current = null; })');
+    expect(capture).not.toContain('resourceCheckpointRef.current = null');
+    expect(capture).toContain('photoChange.signal, resourceCheckpointRef.drop)');
   });
 });
