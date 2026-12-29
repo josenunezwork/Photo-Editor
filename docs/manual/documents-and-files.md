@@ -51,6 +51,9 @@ Layers, groups, masks, clipping, blend modes and the common layer styles come in
 Some things come in as a picture of what they looked like, among them Smart Objects, shapes and most adjustment layers. The message
 after opening lists what was changed. Colors above 8 bits become 8 bits.
 
+The Mac app opens and saves larger Photoshop files than a browser if the Mac has 16 GB of memory or more: up to 1 GB with 16 GB, up to 2 GB
+with 32 GB. Focus stacks and the other merges of several photos also take larger photos there.
+
 ## Start with an empty canvas
 
 **File ▸ New Canvas…** (⌘N) has sizes for posts, stories, banners, postcards, Letter and A4, or type your own. Choose what it is
