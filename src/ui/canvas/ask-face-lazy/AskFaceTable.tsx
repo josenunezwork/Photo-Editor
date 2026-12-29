@@ -23,7 +23,7 @@ function WhenNear({ children, className }: { readonly children: ReactNode; reado
 /** The files as a light table over the canvas: what waits is dim, what is in hand is lit, what is done has a tick. In doubt stands first, large, before and now. */
 export function AskFaceTable({ bottom, doubts, left, onAnswer, sources, tiles }: {
   readonly tiles: readonly AskLiveTile[]; readonly sources: ReadonlyMap<string, AskLivePicture>; /** Only those still to be answered. */ readonly doubts: readonly AskFaceDoubt[];
-  /** Files the person leaves out. */ readonly left: ReadonlySet<string>; readonly onAnswer: (name: string, isFine: boolean) => void; /** Room for the bar. */ readonly bottom: number;
+  /** Files the person leaves out. */ readonly left: ReadonlySet<string>; readonly onAnswer: (index: number, isFine: boolean) => void; /** Room for the bar. */ readonly bottom: number;
 }) {
   const inHand = useRef<HTMLLIElement>(null), hand = tiles.findIndex(({ is }) => is === 'read'), few = tiles.length <= 3, asked = new Set(doubts.map(({ name }) => name));
   useEffect(() => { inHand.current?.scrollIntoView?.({ block: 'nearest' }); }, [hand]);
@@ -41,7 +41,7 @@ export function AskFaceTable({ bottom, doubts, left, onAnswer, sources, tiles }:
                     {[given, made].map((load, at) => load ? <figure className="relative" key={at}><AskLivePictureView className="aspect-square w-full rounded-inner bg-inset object-contain" label={at === 0 ? COPY.before : COPY.now} load={load} /><figcaption aria-hidden="true" className="absolute left-1.5 top-1.5 rounded-[4px] bg-black/60 px-1.5 text-[11px] leading-[14px] text-white">{at === 0 ? COPY.before : COPY.now}</figcaption></figure> : null)}
                   </div>
                   <p className="flex-1 [overflow-wrap:anywhere]">{doubt.why} <span className="text-secondary">{name}</span></p>
-                  <div className="flex gap-2"><button className={BUTTON_SECONDARY} data-ask-face-first={index === 0 || undefined} onClick={() => onAnswer(name, true)} type="button">{COPY.fine}</button><button className={BUTTON_SECONDARY} onClick={() => onAnswer(name, false)} type="button">{COPY.leaveOut}</button></div>
+                  <div className="flex gap-2"><button className={BUTTON_SECONDARY} data-ask-face-first={index === 0 || undefined} onClick={() => onAnswer(index, true)} type="button">{COPY.fine}</button>{doubt.name === undefined ? null : <button className={BUTTON_SECONDARY} onClick={() => onAnswer(index, false)} type="button">{COPY.leaveOut}</button>}</div>
                 </li>
               );
             })}
