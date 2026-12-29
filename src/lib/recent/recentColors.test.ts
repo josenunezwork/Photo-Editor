@@ -54,9 +54,9 @@ describe('stored recent colors', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it('come back in the same order, and clearing removes them', () => {
-    persistRecentColors(['#112233', '#445566']);
+    persistRecentColors(['#112233', '#445566'], []);
     expect(loadRecentColors()).toEqual(['#112233', '#445566']);
-    persistRecentColors([]);
+    persistRecentColors([], ['#112233', '#445566']);
     expect(stored.size).toBe(0);
     expect(loadRecentColors()).toEqual([]);
   });
@@ -68,6 +68,6 @@ describe('stored recent colors', () => {
     expect(loadRecentColors()).toEqual([]);
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); } });
     expect(loadRecentColors()).toEqual([]);
-    expect(() => persistRecentColors(['#112233'])).not.toThrow();
+    expect(() => persistRecentColors(['#112233'], [])).not.toThrow();
   });
 });

@@ -1,5 +1,5 @@
 import { normalizeHexColor } from '@/lib/color/color';
-import { firstTexts, storedRows } from '@/lib/platform/storedList';
+import { firstTexts, storedRows, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 
 export const MAX_RECENT_COLORS = 12;
 
@@ -13,9 +13,9 @@ export const recentColorRow = storedRows<string>({
 
 export const loadRecentColors = (): string[] => [...recentColorRow.read()];
 
-/** Stores this window's colors in front of those another window picked meanwhile; none clears them all. */
-export function persistRecentColors(colors: readonly string[]): void {
-  if (colors.join() !== recentColorRow.read().join()) recentColorRow.change(stored => colors.length ? [...colors, ...stored] : []);
+/** Stores what this window changed from `before` to `colors`, beside the colors another window picked meanwhile. */
+export function persistRecentColors(colors: readonly string[], before: readonly string[]): void {
+  recentColorRow.change(stored => colors.length ? withRowsOfOtherWindows(colors, stored, before, String) : []);
 }
 
 export interface RecentColorBridge {

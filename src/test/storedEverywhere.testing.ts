@@ -77,7 +77,7 @@ export const STORE_ROWS: readonly StoreRow[] = [
   } },
   { key: 'gimpshop.recentColors.v1', newer: list, open: async () => {
     const m = await import('@/lib/recent/recentColors'); let mine = m.loadRecentColors();
-    return { save: mark => { m.persistRecentColors(mine = [colorOf(mark), ...mine]); return null; }, has: mark => m.loadRecentColors().includes(colorOf(mark)) };
+    return { save: mark => { const before = mine; m.persistRecentColors(mine = [colorOf(mark), ...mine], before); return null; }, has: mark => m.loadRecentColors().includes(colorOf(mark)) };
   } },
   { key: 'gimpshop.recentBrushTips.v1', newer: list, open: async () => {
     const m = await import('@/lib/recent/recentBrushTips'); m.loadRecentBrushTips();

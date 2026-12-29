@@ -95,7 +95,8 @@ export function writeAskProjectConversation(key: string, messages: readonly AskP
   let saved = false;
   try {
     const encoded = storedText(key);
-    const lines = withRowsOfOtherWindows(messages, storedLines(encoded), seenIds.get(key) ?? [], line => line.id);
+    // A thread that is gone as a whole was cleared with site data or elsewhere, which `heard` tells; what is on the screen is written again.
+    const lines = encoded === null ? messages : withRowsOfOtherWindows(messages, storedLines(encoded), seenIds.get(key) ?? [], line => line.id);
     saved = storeText(key, listJsonKeepingUnreadable(projectConversationWords(lines), encoded, parseLine));
     if (saved) {
       cache.set(key, lines);

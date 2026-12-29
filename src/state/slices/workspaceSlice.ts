@@ -260,7 +260,11 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   }
 
   savedColorPalette.subscribe(() => set({ savedColors: [...savedColorPalette.read()] }));
-  recentColorRow.subscribe(() => set((state) => stringListsEqual(state.recentColors, recentColorRow.read()) ? {} : { recentColors: loadRecentColors() }));
+  recentColorRow.subscribe(() => {
+    // While an automation holds the workspace its state is put back at the end; another window's color must not sit in it.
+    try { assertWorkspaceMutationAllowed(); } catch { return; }
+    set((state) => stringListsEqual(state.recentColors, recentColorRow.read()) ? {} : { recentColors: loadRecentColors() });
+  });
   // A refused write throws before anything is shown, so the caller sees it and the palette is unchanged.
   function changeSavedPalette(change: (before: string[]) => string[]): SavedPaletteMutationReceipt {
     const before = [...savedColorPalette.read()];

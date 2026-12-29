@@ -76,9 +76,11 @@ export function storedValue<T>({ key, empty, parse, text, strict }: StoredValueK
     read,
     change(next) {
       const value = next(read());
-      const raw = storedText(key) || null;
+      let raw: string | null = null;
       let stored = false;
       try {
+        // Storage that cannot be read now may be full of rows: writing would lose them.
+        try { raw = localStorage.getItem(key) || null; } catch (error) { if (!strict) tellNotStored('blocked'); else throw error; return { stored, value: read() }; }
         // Broken JSON is nobody's value. It is written over only where nothing a person made can lie in it.
         let old = raw;
         if (raw !== null && !strict) { try { JSON.parse(raw); } catch { old = null; } }
