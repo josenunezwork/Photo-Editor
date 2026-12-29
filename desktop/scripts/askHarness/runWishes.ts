@@ -108,6 +108,8 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
       if (!ran?.answer) row.wentBack.push(words.slice(0, 300));
     } catch (error) { row.trouble = error instanceof Error ? error.message : String(error); break; }
   }
+  // Its writer looked at the only result, would not keep it, and made no better one: the person is told nothing was made.
+  if (row.check === 'again, in vain') outcome = null;
   const last = join(out, 'left', id), before = join(out, 'first', id), first = answered.values().next().value ?? null;
   row.did = outcome?.answer?.did ?? 'nothing';
   try {
