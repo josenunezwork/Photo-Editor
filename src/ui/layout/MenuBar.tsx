@@ -122,7 +122,7 @@ import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { includeAutomationInWorkspaceReset } from '@/ui/layout/menuBar/workspaceResetWithAutomation';
-import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { createOpenFileResult, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
@@ -297,7 +297,7 @@ const NO_COMMANDS: PaletteCommand[] = [];
 
 export function MenuBar() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
-  const actions = useCanvasActions();
+  const actions = useOptionalCanvasActions();
   const menuEffectPreview = useMenuEffectPreviewBindings((request) => actions?.previewLookPreset(request) ?? false);
   const commandRegistry = useEditorCommandRegistry();
   const document = useDocumentExceptEffectPreview();

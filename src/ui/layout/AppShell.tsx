@@ -36,14 +36,14 @@ import {
 } from 'react';
 
 import { conditionNotificationPolicy } from '@/lib/platform/notifications';
+import { EditorStage } from '@/ui/hub/EditorStage';
 import { LazySurfaceBoundary, retryableSurface } from './LazySurfaceBoundary';
 import { editingTools, importEditorChrome } from './editorChromeImport';
 import { LazyBoundary } from '@/ui/LazyBoundary';
-import { CanvasView } from '@/ui/canvas/CanvasView';
 import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
-import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { CanvasActionsProvider, useCanvasActions, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HelpWindows } from '@/ui/manual/HelpWindows';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
@@ -192,6 +192,14 @@ const StatusBar = retryableSurface(async () => ({
 const PanelDock = retryableSurface(async () => ({
   default: (await importEditorChrome()).PanelDock,
 }), 'Panels', 'inline', false, { group: editingTools });
+/** A browser client starts as soon as the bridge's global appears, so the bridge comes only once the canvas can answer it. */
+function AutomationWithCanvas() {
+  const hasCanvas = useCanvasActions() !== null;
+  const [mounts, setMounts] = useState(hasCanvas);
+  if (hasCanvas && !mounts) setMounts(true);
+  return mounts ? <Suspense fallback={null}><AutomationRoot /></Suspense> : null;
+}
+
 const warmEditorChrome = (): void => {
   void Promise.all([
     ToolOptionsBar.preload(),
@@ -1305,11 +1313,7 @@ export function AppShell() {
     <LazyBoundary>
       <CanvasActionsProvider>
         <EditorCommandRegistryProvider>
-          {automationRootReady ? (
-            <Suspense fallback={null}>
-              <AutomationRoot />
-            </Suspense>
-          ) : null}
+          {automationRootReady ? <AutomationWithCanvas /> : null}
           <ScheduledRunsSeat />
           <GiveEditSeat />
           <HistoryRecordingSeat />
@@ -1435,7 +1439,7 @@ export function AppShell() {
                     </>
                   )}
                   {hubOpen || creativeStudioOpen || agentWorkspaceModalActive ? null : <CanvasProjectPhotoConflict />}
-                  <TwoUpStage seat={zenMode || hubOpen ? null : <TwoUpSeat />}><CanvasView /></TwoUpStage>
+                  <TwoUpStage seat={zenMode || hubOpen ? null : <TwoUpSeat />}><EditorStage /></TwoUpStage>
                 </div>
                 <div
                   className="pointer-events-none absolute inset-0 z-20"
