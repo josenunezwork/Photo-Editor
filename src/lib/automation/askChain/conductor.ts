@@ -197,8 +197,8 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
       return newMask(state, step, photo, cover, whole(photo), note, closer ? from(outline) as Uint8Array : undefined);
     }
     const masks: Mask[] = [], keep: Mask[] = [];
-    for (const [list, into] of [[step.masks, masks], [step.keep, keep]] as const) for (const name of list) { const known = maskFor('mask to fill', state, name, photo), laid = known.ok ? null : layerMask(picture, name), mask = laid ? crossed(laid) : known; if (!mask.ok) return onLayers(mask, picture); into.push(mask.value); }
-    for (const name of state.kept) if (![...step.masks, ...step.keep].includes(name)) { const mask = maskFor('mask to fill', state, name, photo); if (mask.ok) keep.push(mask.value); }
+    for (const [list, into] of [[step.masks, masks], [step.keep, keep]] as const) for (const name of list) { const known = maskFor('mask to fill', state, name, photo, false, list === step.keep), laid = known.ok ? null : layerMask(picture, name), mask = laid ? crossed(laid) : known; if (!mask.ok) return onLayers(mask, picture); into.push(mask.value); }
+    for (const name of state.kept) if (![...step.masks, ...step.keep].includes(name)) { const mask = maskFor('mask to fill', state, name, photo, false, true); if (mask.ok) keep.push(mask.value); }
     const kept = [...new Set([...state.kept, ...step.keep])], gone = masks.map(({ of, report }) => ({ what: of, box: report.box }));
     const drawnOver = step.outlines.length ? drawn(step.outlines, photo) : new Uint8Array(photo.width * photo.height), slack = Math.round(SLACK / wholeBy(photo));
     if (step.do === 'fill' && step.bits.length) { const area = grown(drawn(step.bits, photo), photo.width, slack), found = bitsIn(photo, area); (found ?? area).forEach((is, p) => { if (is) drawnOver[p] = 255; }); }
@@ -280,7 +280,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
     const photo = opaque(flat(picture)), print = JSON.stringify([step.of, step.see, step.words, printOf(photo.data)]), stays = new Uint8Array(photo.width * photo.height), /** With its edge, which may be cleaned only where something beside it goes. */ around = new Uint8Array(photo.width * photo.height);
     if (tried.has(print)) return refused('model to step', 'Just this was drawn before, from just this picture, and comes out the same.');
     for (const name of step.keep) {
-      const known = maskFor('mask to image model', state, name, photo), laid = known.ok ? null : layerMask(picture, name), mask = laid ? crossed(laid) : known;
+      const known = maskFor('mask to image model', state, name, photo, false, true), laid = known.ok ? null : layerMask(picture, name), mask = laid ? crossed(laid) : known;
       if (!mask.ok) return onLayers(mask, picture);
       const { cover } = mask.value, deep = edgeOfKept(photo), inside = stepsTo((p) => cover[p]! < 128, photo.width, photo.height, deep + 1);
       cover.forEach((value, p) => { if (value >= 128 && inside[p]! > deep) stays[p] = 1; });

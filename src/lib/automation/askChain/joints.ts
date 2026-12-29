@@ -28,13 +28,13 @@ export function asCover(given: Uint8Array | null, size: Size): Crossed<Uint8Arra
   return on > given.length * 0.97 ? refused('cut-out to mask', 'Everything there was taken for the thing. Give a box with some of the ground around it, or draw the outline with "mask".') : crossed(given);
 }
 
-/** What was looked at and still holds, by its name. */
-export function maskFor(joint: string, state: State, name: string, photo: Pixels, mayBeWrong = false): Crossed<Mask> {
+/** What was looked at and still holds, by its name. `isKept`: nothing goes there, so it may look otherwise by now; where it lies is what counts. */
+export function maskFor(joint: string, state: State, name: string, photo: Pixels, mayBeWrong = false, isKept = false): Crossed<Mask> {
   const mask = state.masks.get(name);
   if (!mask) return refused(joint, `There is no mask “${name}” in s${state.number.toString()}. It has: ${all(state.masks.keys())}.`);
   if (mask.width !== photo.width || mask.height !== photo.height) return refused(joint, `The mask “${name}” is for a picture of ${mask.width.toString()}x${mask.height.toString()}, this one has ${photo.width.toString()}x${photo.height.toString()}. Make it anew on this picture.`);
   if (mask.seen !== 'right' && !mayBeWrong) return refused(joint, `The mask “${name}” is not right, as a look at it said. Make a better one first: "mask" can add to it or take from it.`);
-  return holds(mask, photo) ? crossed(mask) : refused(joint, `The picture has changed where “${name}” lies since its mask was made. Make the mask anew on this picture.`);
+  return isKept || holds(mask, photo) ? crossed(mask) : refused(joint, `The picture has changed where “${name}” lies since its mask was made. Make the mask anew on this picture.`);
 }
 
 /** So far beyond what goes a hole reaches, at least: the edge of a thing is mixed with the ground. */

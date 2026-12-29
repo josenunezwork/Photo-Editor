@@ -133,3 +133,11 @@ it('gives nothing back as a box when the ground around it is another one than be
   const go = async (color: readonly number[]): Promise<number> => { const { end } = await run([DRAW, FINISH], [{ places: [{ see: 'the wall is new', wanted: true, but: [{ what: 'the mug', box: [262, 100, 330, 185] }] }] }], { paint: over(color), cutout: (part) => Promise.resolve(new Uint8Array(part.width * part.height)) }); return flat(end.picture!).data[(105 * W + 215) * 4 + 1]!; };
   expect([await go([10, 200, 10]), await go([205, 185, 150])]).toEqual([200, 90]);
 });
+
+it('keeps a thing at its place also in a picture that was changed there since', async () => {
+  const CUP = { doneWhen: DRAW.doneWhen, do: 'cutout', of: 'table', box: [180, 60, 260, 150], on: 1, thing: 'the mug', as: 'mug' };
+  // The first drawing makes the mug red, and that is wanted; the second one has to leave it alone.
+  const done = await run([CUP, DRAW, { do: 'draw', of: 'clear', keep: ['mug'], words: 'Take the scratch away.', as: 'clean' }], [said(true, true), said(true)]);
+  expect([done.sent.length, done.end.refusals]).toEqual([2, {}]);
+  expect([...flat(done.saved.at(-1)!.pictures.get('clean')!).data.subarray((105 * W + 220) * 4, (105 * W + 220) * 4 + 3)]).toEqual([200, 20, 20]);
+});
