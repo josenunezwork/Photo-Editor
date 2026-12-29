@@ -14,7 +14,8 @@ import { arrivingPhotoShows, holdClick, type HeldClick } from '@/ui/canvas/click
  * takes the place of what waited. An edit, Undo and Redo wait for the one photo that was on its way at the press and count for
  * no other, and so does a click on that photo's picture. So does Save, which nothing pressed after it takes away: saved a
  * moment later is still saved. What cannot wait, such as a stroke, is refused, and the caller says so: nothing is lost without
- * a word. A tool, view or brush key pressed before it still waits: it needs no photo. An edit pressed after it is refused too, also when the change is over by then: it would hit what was chosen before.
+ * a word. A tool, view or brush key pressed before it still waits: it needs no photo. An edit pressed after it is refused
+ * too, also when the change is over by then: it would hit what was chosen before.
  */
 const HELD_KEY_MS = 8000;
 const CHANGE_NOTED_MS = 200;
