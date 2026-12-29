@@ -2,7 +2,9 @@
 import { Doc } from './kit';
 import { findName, giveResult, quoted, type KitFolder } from './folder';
 import { areas, blankPicture, change, checkedPicture, cut, fill, inRange, measure, readColor, resize, turn, type Picture } from './pictures';
+import { row } from './layout';
 import * as records from './records';
+import { arrange, evenThings } from './things';
 import { splitPsd } from './container';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
@@ -135,7 +137,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     names: {
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn,
+      newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn, row, arrange, things: evenThings,
     },
   };
 }

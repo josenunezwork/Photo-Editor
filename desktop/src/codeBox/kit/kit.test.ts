@@ -7,7 +7,9 @@ import { makeCommands } from './commands';
 import { joinPsd, splitPsd, type LayerRecord } from './container';
 import type { KitFolder } from './folder';
 import type { Doc } from './kit';
-import { areas, change, fill, measure, turn, type Picture } from './pictures';
+import { row } from './layout';
+import { areas, change, cut, fill, measure, turn, type Picture } from './pictures';
+import { arrange, isScene, things } from './things';
 
 const pixels = (color: string) => { const { data, height, width } = fill(20, 10, color); return { width, height, data }; };
 const style = (name: string, g = 0) => ({ font: { name }, fontSize: 12, fillColor: { r: 0, g, b: 0 } });
@@ -24,7 +26,7 @@ function threeLayers(): Uint8Array<ArrayBuffer> {
   return new Uint8Array(joinPsd(parts));
 }
 
-interface Names { openFile(path?: string): Promise<Doc>; rename(from: string, to: string): void; savePicture(picture: Picture, path: string, how?: { quality?: number }): void; answer(what: unknown): void }
+interface Names { openFile(path?: string): Promise<Doc>; newFile(size: { width: number; height: number }): Doc; rename(from: string, to: string): void; savePicture(picture: Picture, path: string, how?: { quality?: number }): void; answer(what: unknown): void }
 const before = threeLayers();
 let folder: KitFolder, kit: Names, doc: Doc;
 const savedAs = (name: string): Uint8Array => { const found = folder.results.find((one) => one.kind !== 'layer' && one.name === name); if (!found) throw new Error(`no ${name}`); return found.bytes; };
@@ -119,4 +121,56 @@ it('gives words another size around their center, as words, and a group with all
 
 it('hands photos over where numbers of four bytes can be read in place', () => {
   for (const name of ['a', 'ab', 'abc', 'abcd', 'abcde']) expect(readBoxFrame(packBoxFrame({ name }, Uint8Array.of(1, 2, 3, 4))).payload.byteOffset % 8).toBe(0);
+});
+
+/** A lit ground, and boxes on it that throw a soft shadow down to the right. */
+function photoOf(boxes: readonly (readonly [left: number, top: number, width: number, height: number, color: string])[], width = 400, height = 200): Picture {
+  const light = change(fill(width, height, '#ffffff'), (_r, _g, _b, _a, x, y) => {
+    const dark = boxes.reduce((most, [left, top, w, h]) => { const off = Math.hypot(Math.max(left + 8 - x, 0, x - left - w - 8), Math.max(top + 8 - y, 0, y - top - h - 8)); return Math.max(most, 0.25 * Math.max(0, 1 - off / 24)); }, 0);
+    return [220, 214, 206].map((value) => (value - x / 20 - y / 20) * (1 - dark));
+  });
+  return change(light, (r, g, b, _a, x, y) => { const on = boxes.findLast(([left, top, w, h]) => x >= left && y >= top && x < left + w && y < top + h); return on ? [1, 3, 5].map((at) => Number.parseInt(on[4].slice(at, at + 2), 16)) : [r, g, b]; });
+}
+
+it('finds things without their shadows, a gray one on a gray ground too, and the clasp on a bag', () => {
+  const all = things(photoOf([[40, 60, 60, 80, '#a03030'], [170, 50, 70, 90, '#8a8884'], [300, 60, 60, 80, '#305090'], [315, 85, 26, 26, '#e0c060']]));
+  expect(all.map(({ number, parts }) => [number, parts.length])).toEqual([[1, 0], [2, 0], [3, 1]]);
+  for (const [index, left, top, right, bottom] of [[0, 40, 60, 100, 140], [1, 170, 50, 240, 140], [2, 300, 60, 360, 140]] as const) for (const [side, value] of Object.entries({ left, top, right, bottom })) expect(Math.abs(all[index]![side as 'left'] - value)).toBeLessThanOrEqual(2);
+  expect(measure(all[0]!.picture).color).toBe('#a03030');
+});
+
+it('puts things in a new order: each keeps its colors, its row and its shadow, and the ground its light', () => {
+  const photo = photoOf([[40, 60, 60, 80, '#a03030'], [170, 60, 60, 80, '#e0d8c0'], [300, 60, 60, 80, '#305090']]), [red, cream, blue] = things(photo), now = arrange(photo, [blue!, red!, cream!]);
+  expect([70, 200, 330].map((x) => measure(cut(now, { left: x - 5, top: 95, right: x + 5, bottom: 105 })).color)).toEqual(['#305090', '#a03030', '#e0d8c0']);
+  const at = (picture: Picture, x: number, y: number): number => picture.data[(y * 400 + x) * 4]!;
+  for (const [x, y] of [[135, 20], [70, 190], [265, 20]] as const) expect(Math.abs(at(now, x, y) - at(photo, x, y))).toBeLessThanOrEqual(3);
+  expect(at(now, 200, 145)).toBeLessThan(at(photo, 200, 20) - 30);
+  expect(isScene(photo, things(photo))).toBe(false);
+});
+
+it('gives a frame to another photo: same margins, same width of its border', () => {
+  const sheet = kit.newFile({ width: 200, height: 100 }), first = sheet.add(fill(40, 30, '#336699'), { name: 'One', left: 10, top: 10 }), other = sheet.add(fill(80, 60, '#993366'), { name: 'Two', left: 100, top: 20 });
+  const frame = sheet.add(change(fill(48, 38, '#885522'), (r, g, b, _a, x, y) => [r, g, b, x < 4 || y < 4 || x > 43 || y > 33 ? 255 : 0]), { name: 'Frame', left: 6, top: 6 }), made = frame.copyFor(other, { as: first }), { data, width } = made.picture();
+  expect([made.left, made.top, made.width, made.height]).toEqual([96, 16, 88, 68]);
+  expect([3, 4, 83, 84].map((x) => data[(34 * width + x) * 4 + 3])).toEqual([255, 0, 0, 255]);
+  expect(sheet.layers.map(({ name }) => name)).toEqual(['Frame', 'Frame', 'Two', 'One']);
+  expect(row([fill(4, 4, '#ff0000'), fill(6, 2, '#00ff00')], { gap: 2 })).toMatchObject({ width: 12, height: 4 });
+});
+
+it('draws changed words anew only when it can draw the old ones as the file shows them', async () => {
+  // Every letter a bar as wide as its place in the alphabet.
+  const bars = (text: string, size: number): Picture => change(fill(400, size * 2, '#000000'), (_r, _g, _b, _a, x, y) => { let from = size; for (const letter of text) { const wide = letter.charCodeAt(0) - 46; if (x >= from && x < from + wide) return [0, 0, 0, y >= 4 && y < 4 + size ? 255 : 0]; from += wide + 3; } return [0, 0, 0, 0]; });
+  const words = cut(bars('000', 30)), file = new Uint8Array(writePsdUint8Array({ width: 200, height: 60, children: [{ name: 'Number', left: 50, top: 10, imageData: words, text: { text: '000', transform: [1, 0, 0, 1, 50, 40], style: { font: { name: 'ArialMT' }, fontSize: 30, fillColor: { r: 0, g: 0, b: 0 } }, paragraphStyle: { justification: 'right' } } }] }, { noBackground: true }));
+  const { right } = { right: 50 + words.width };
+  for (const isSame of [true, false]) {
+    folder = { ...folder, results: [], read: () => Promise.resolve(file.slice()), letters: (text, { font, size }) => (font === 'Arial' ? bars(isSame ? text : `${text}zz`, size) : null) };
+    const ticket = await (makeCommands(folder).names as unknown as Names).openFile('a.psd'), layer = ticket.one('Number').setText('019');
+    expect(layer.right).toBe(right);
+    expect(layer.width === words.width).toBe(!isSame);
+    expect(ticket.saveCopy('b.psd').notes.some((note) => note.includes('until Photoshop'))).toBe(!isSame);
+  }
+});
+
+it('says where a part lies when a change leaves nothing of it', () => {
+  expect(() => change(cut(fill(100, 100, '#ff0000'), { left: 60, top: 60, right: 80, bottom: 80 }), (r, g, b, _a, x, y) => [r, g, b, Math.hypot(x - 10, y - 10) < 10 ? 255 : 0])).toThrow(/x goes from 60 to 79/u);
 });

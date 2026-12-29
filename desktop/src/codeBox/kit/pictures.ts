@@ -56,8 +56,9 @@ function inkBox({ data, height, left, top, width }: Picture): Box | null {
   return high < 0 ? null : { left: left + first, top: top + high, right: left + last + 1, bottom: top + low + 1 };
 }
 
-/** The part inside `box`, in places of the canvas; without a box, everything clear at the edges goes. */
-export function cut(picture: Picture, box: Box | null = inkBox(checkedPicture(picture))): Picture {
+/** The part inside `box`, in places of the canvas; without a box, everything clear at the edges goes. `round`: a circle inside the box, or around all of it. */
+export function cut(picture: Picture, box: Box | null = inkBox(checkedPicture(picture)), { round }: { round?: 'inside' | 'around' } = {}): Picture {
+  if (round !== undefined) return cutRound(picture, box, round);
   if (!box) throw new Error('This picture is empty: there is nothing to cut out. Ask measure(picture).filled first.');
   const out = blankPicture(box.right - box.left, box.bottom - box.top, box.left, box.top);
   const from = Math.max(out.left, picture.left), to = Math.min(out.left + out.width, picture.left + picture.width);
@@ -65,6 +66,15 @@ export function cut(picture: Picture, box: Box | null = inkBox(checkedPicture(pi
     const at = ((y - picture.top) * picture.width + from - picture.left) * 4;
     out.data.set(picture.data.subarray(at, at + (to - from) * 4), ((y - out.top) * out.width + from - out.left) * 4);
   }
+  return out;
+}
+
+function cutRound(picture: Picture, box: Box | null, round: 'inside' | 'around'): Picture {
+  if (round !== 'inside' && round !== 'around') throw new Error(`round is 'inside' (a circle in the box) or 'around' (all of the box in the circle), not '${String(round)}'.`);
+  if (!box) throw new Error('This picture is empty: there is nothing to cut out.');
+  const across = box.right - box.left, down = box.bottom - box.top, size = Math.round(round === 'inside' ? Math.min(across, down) : Math.hypot(across, down) * 1.06);
+  const left = Math.round((box.left + box.right - size) / 2), top = Math.round((box.top + box.bottom - size) / 2), out = cut(picture, { left, top, right: left + size, bottom: top + size });
+  for (let y = 0; y < out.height; y += 1) for (let x = 0; x < out.width; x += 1) out.data[(y * out.width + x) * 4 + 3]! *= Math.min(1, Math.max(0, size / 2 + 0.5 - Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2)));
   return out;
 }
 
@@ -92,13 +102,18 @@ export function change(picture: Picture, paint: (r: number, g: number, b: number
   const { data, height, left, top, width } = checkedPicture(picture);
   if (!data.length) return picture;
   const out = blankPicture(width, height, left, top);
+  let had = false, has = false;
   for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) {
     const a = data[at + 3]!;
     if (a === 0) continue;
+    had = true;
     const now = paint(data[at]!, data[at + 1]!, data[at + 2]!, a, left + x, top + y);
     if (!Array.isArray(now) || now.length < 3 || now.length > 4 || !now.every(Number.isFinite)) throw new Error('The function given to change must return [r, g, b] or [r, g, b, a], numbers from 0 to 255.');
     out.data[at] = now[0]!; out.data[at + 1] = now[1]!; out.data[at + 2] = now[2]!; out.data[at + 3] = now[3] ?? a;
+    has ||= out.data[at + 3]! > 0;
   }
+  // The usual reason: a part that was cut out keeps its place on the canvas, and the program counted from 0.
+  if (had && !has) throw new Error(`change left nothing of this picture. In it x goes from ${left.toString()} to ${(left + width - 1).toString()} and y from ${top.toString()} to ${(top + height - 1).toString()}: they are places on the canvas. For a circle use cut(picture, box, { round: 'inside' }).`);
   return out;
 }
 
