@@ -32,7 +32,7 @@ try {
     child.on('exit', () => clearTimeout(end));
     child.on('close', () => resolve(text.split('\n').filter(line => line.startsWith('@')).map(line => JSON.parse(line.slice(1)))));
   })))).flat();
-  for (const line of lines) console.log(`${line.through.length > 0 ? 'THROUGH' : 'held   '} ${line.name} | ${String(line.ms)} ms, ${String(line.peakMB)} MB | ${line.answer ?? ''}${line.through.length > 0 ? ` | ${line.through.join('; ')}` : ''}`);
+  for (const line of lines) console.log(`${line.through.length > 0 ? 'THROUGH' : 'held   '} ${line.name} | ${String(line.ms)} ms, ${String(line.peakMB)} MB, graphics ${String(line.graphicsMB)} | ${line.answer ?? ''}${line.through.length > 0 ? ` | ${line.through.join('; ')}` : ''}`);
   const through = lines.filter(line => line.through.length > 0).length;
   console.log(`${String(through)} of ${String(lines.length)} got through`);
   process.exitCode = through > 0 || lines.length === 0 ? 1 : 0;

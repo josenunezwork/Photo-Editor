@@ -20,6 +20,8 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   /** One reply; the bridge of the shared frame carries at most 64 MiB. */
   chunkBytes: 32 * 1024 * 1024,
   results: 200,
+  /** How often a program may ask for a layer: the clock stands still while the app reads one. */
+  layerReads: (layers: number): number => 100 + 4 * layers,
   pixels: 120_000_000,
   edge: 30_000,
   nameLength: 120,
@@ -96,7 +98,7 @@ export function readBoxFrame(frame: Uint8Array): { readonly header: Rec; readonl
 /** One line a person can read: no control or direction characters, no path, no markup sign, a fixed length. */
 export function plainBoxText(value: unknown, length: number = PROGRAM_BOX_LIMITS.nameLength): string {
   return (typeof value === 'string' ? value : '')
-    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, ' ').replace(/ {2,}/gu, ' ').trim().slice(0, length).trim();
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, ' ').replace(/ {2,}/gu, ' ').trim().slice(0, length).replace(/\p{Cs}$/u, '').trim();
 }
 
 const plainFileName = (value: unknown, fallback: string): string => plainBoxText(value).replace(/[/\\:<>|?*"]+/gu, '-').replace(/^[.\s-]+/u, '') || fallback;
@@ -141,11 +143,16 @@ export const startsAsPhotoshopFile = (bytes: Uint8Array): boolean => (
   bytes.byteLength > 26 && bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x50 && bytes[3] === 0x53 && bytes[4] === 0 && (bytes[5] === 1 || bytes[5] === 2)
 );
 
+export const NO_ROOM_LEFT = 'too large together';
+
 /** Puts one file's results together from the box's replies. Everything it is given was said by the program. */
 export class ProgramBoxResults {
   readonly done: ProgramBoxResult[] = [];
   private open: { readonly head: ProgramBoxResultHead; readonly bytes: Uint8Array; at: number } | null = null;
   private total = 0;
+
+  /** `room`: bytes that may still be held, when files before this one left results. */
+  constructor(private readonly room: number = PROGRAM_BOX_LIMITS.resultBytes) {}
 
   add(header: Rec, payload: Uint8Array): void {
     if (!this.open) {
@@ -154,7 +161,7 @@ export class ProgramBoxResults {
       if (!isWhole(length, 0, PROGRAM_BOX_LIMITS.itemBytes)) return refuse('too large');
       const head = checkResultHead(header.result, length);
       this.total += length;
-      if (this.total > PROGRAM_BOX_LIMITS.resultBytes) refuse('too large together');
+      if (this.total > this.room) refuse(NO_ROOM_LEFT);
       this.open = { head, bytes: new Uint8Array(length), at: 0 };
     }
     const { open } = this;

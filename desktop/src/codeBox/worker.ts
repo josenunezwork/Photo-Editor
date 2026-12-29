@@ -38,7 +38,18 @@ function reply(header: unknown, payload?: Uint8Array): void {
   post({ id: turn, ok: true, kind: 'program', usedBytes: 0, fuelRemaining: 0, buffer: frame.buffer }, [frame.buffer]);
 }
 
-const ask = (what: Record<string, unknown>): Promise<Uint8Array> => new Promise((resolve) => { answered = resolve; reply({ say: 'want', ...what }); });
+let asking: Promise<unknown> = Promise.resolve();
+let answers = true;
+/** One question at a time: a second one before the first answer would get the first one's pixels. */
+const ask = (what: Record<string, unknown>): Promise<Uint8Array> => {
+  const answer = asking.then(() => new Promise<Uint8Array>((resolve, refuse) => {
+    if (!answers) { refuse(new Error('The program has ended')); return; }
+    answered = resolve;
+    reply({ say: 'want', ...what });
+  }));
+  asking = answer.catch(() => undefined);
+  return answer;
+};
 
 /** The next piece of the results, or the end. The app asks for each piece, so the box never holds a queue of copies. */
 function sendNext(): void {
@@ -68,7 +79,13 @@ initializeCanvas(() => { throw new Error('There is no canvas here. Use pixels.')
 function makeBox(file: ProgramBoxFile, psd: Psd | null) {
   const add = (result: Record<string, unknown>, bytes: Uint8Array): void => {
     if (outgoing.length >= PROGRAM_BOX_LIMITS.results) throw new RangeError(`At most ${String(PROGRAM_BOX_LIMITS.results)} results`);
-    outgoing.push({ result, bytes });
+    // A copy: a program may use one buffer, or one list of rows, for the next result.
+    outgoing.push({ result, bytes: bytes.slice() });
+  };
+  const addTable = (columns: readonly string[], rows: readonly (readonly (string | number)[])[]): void => {
+    const text = JSON.stringify({ kind: 'table', columns, rows });
+    if (new TextEncoder().encode(text).byteLength > PROGRAM_BOX_LIMITS.headerBytes - 1024) throw new RangeError('A table holds at most 1 MB of text');
+    add(JSON.parse(text) as Record<string, unknown>, new Uint8Array(0));
   };
   const psdPixels = (layer: Layer) => {
     const data = layer.imageData ?? getLayerImageData(layer);
@@ -99,7 +116,7 @@ function makeBox(file: ProgramBoxFile, psd: Psd | null) {
       add({ kind: 'layer', name: layer.name, left: layer.left, top: layer.top, width: layer.width, height: layer.height }, rgba(layer));
     },
     addPicture: (picture: Pixels & { readonly name: string }) => add({ kind: 'picture', name: picture.name, width: picture.width, height: picture.height }, rgba(picture)),
-    addTable: (columns: readonly string[], rows: readonly (readonly (string | number)[])[]) => add({ kind: 'table', columns, rows }, new Uint8Array(0)),
+    addTable,
     addFile: (name: string, copy: Psd) => add({ kind: 'photoshop', name }, new Uint8Array(writePsd(copy, { generateThumbnail: false, noBackground: true, psb: copy.width > 30_000 || copy.height > 30_000 }))),
   });
 }
@@ -108,7 +125,7 @@ function makeBox(file: ProgramBoxFile, psd: Psd | null) {
 function closeInnerWall(): void {
   for (let at: object | null = globalThis; at && at !== Object.prototype; at = Object.getPrototypeOf(at) as object | null) {
     for (const key of Reflect.ownKeys(at)) {
-      if (typeof key === 'string' && (KEPT.has(key) || key === 'constructor')) continue;
+      if (typeof key === 'string' && KEPT.has(key)) continue;
       if (!Reflect.deleteProperty(at, key)) { try { Object.defineProperty(at, key, { value: undefined, writable: false, configurable: false }); } catch { /* It cannot be changed, and `KEPT` names all that may matter. */ } }
     }
   }
@@ -129,8 +146,12 @@ async function start(header: Record<string, unknown>, payload: Uint8Array): Prom
     else Object.assign(globalThis, { post: (word: string) => box.addTable(['got'], [[word]]), sendResult: (result: Record<string, unknown>, bytes: Uint8Array) => outgoing.push({ result, bytes }) });
     // The engine reads the text as the body of one function, so a program cannot close the function around it.
     await new makeFunction('box', `"use strict";${String(header.program)}\n`)(box);
+    // Questions nobody waited for still get their answer before the results go; later ones are refused.
+    answers = false;
+    await asking;
     sendNext();
   } catch (error) {
+    answers = false;
     outgoing = [];
     reply({ say: 'failed', line: lineOf(error), detail: (error instanceof Error ? `${error.name}: ${error.message}` : 'The program stopped').slice(0, 400) });
   }
