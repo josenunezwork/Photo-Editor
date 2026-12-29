@@ -103,6 +103,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // Layer ▸ Run a Program… and Ask's door to it: only in the Mac app, and off unless it was started with `--program-box`.
   'menu-rare-program-box': [
+    'src/lib/automation/askLive/askLiveEvents.ts',
+    'src/lib/automation/askLive/programSteps.ts',
     'src/lib/automation/generalImage/capability/programBox.ts',
     'src/lib/automation/generalImage/capability/programBoxFacts.ts',
     'src/lib/automation/generalImage/capability/programBoxRun.ts',
@@ -113,6 +115,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/program/writerGears.ts',
     'src/ui/automation/agentRun/creative/partner/AskProgramDoor.tsx',
     'src/lib/export/convertPhotos/cameraData.ts',
+    'src/ui/canvas/ask-live-lazy/AskLive.tsx',
+    'src/ui/canvas/ask-live-lazy/AskLivePictureView.tsx',
+    'src/ui/canvas/ask-live-lazy/AskLivePlaces.tsx',
+    'src/ui/canvas/ask-live-lazy/useAskLive.ts',
     'src/ui/canvas/program-box-lazy/ProgramBoxWindow.tsx',
     'src/ui/canvas/program-box-lazy/ResultPictures.tsx',
     'src/ui/canvas/program-box-lazy/WishCard.tsx',
@@ -121,6 +127,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/program-box-lazy/programBoxResults.ts',
     'src/ui/canvas/program-box-lazy/programButtons.ts',
     'src/ui/canvas/program-box-lazy/programGlance.ts',
+    'src/ui/canvas/program-box-lazy/programLive.ts',
   ],
   'menu-rare-line-up-photos': [
     'src/lib/layer/lineUpDocumentPlan.ts',

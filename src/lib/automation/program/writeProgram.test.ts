@@ -72,3 +72,14 @@ it('goes back once when our own code finds a sign, also where nobody looks, and 
   await expect(ask(block('bad()'), block('bad()'), block('one()'), block('bad()'))).resolves.toMatchObject({ program: 'one()' });
   expect(sent).toHaveLength(4);
 });
+
+it('hears only its own answer while it is written, and nothing after Stop', async () => {
+  const heard: string[] = [], stop = new AbortController();
+  let tell: (piece: { runId: string; text: string }) => void = () => undefined, isDeaf = false;
+  const ai = {
+    onWrote: (listener: typeof tell) => { tell = listener; return () => { isDeaf = true; }; }, cancel: async () => Promise.resolve({ ok: true, value: null }),
+    run: async ({ pieces, runId }: { runId: string; pieces?: true }) => { expect(pieces).toBe(true); tell({ runId, text: 'one' }); tell({ runId: 'another', text: 'two' }); stop.abort(); tell({ runId, text: 'three' }); return Promise.resolve({ ok: true, value: { text: 'one three' } }); },
+  } as unknown as PlatformAiSection;
+  await expect(askConnected(ai, consentToWrite(writer, 'photo'), piece => heard.push(piece))('words', [], stop.signal)).rejects.toMatchObject({ code: 'cancelled' });
+  expect([heard, isDeaf]).toEqual([['one'], true]);
+});

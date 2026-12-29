@@ -44,18 +44,20 @@ export function howToAsk(writerId: string): { readonly model?: string; readonly 
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(writerId === 'claude' ? { system: WRITER_SYSTEM } : {}) };
 }
 
-export const askConnected = (ai: PlatformAiSection, { documentId, grant, runId, writer }: WriterConsent): AskWriter => async (prompt, pictures, signal) => {
+/** `onPiece` hears the answer while it is written, where the person's model gives it in pieces. */
+export const askConnected = (ai: PlatformAiSection, { documentId, grant, runId, writer }: WriterConsent, onPiece?: (piece: string) => void): AskWriter => async (prompt, pictures, signal) => {
   if (prompt.length > DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1) throw new WriterError('too-long');
   if (signal.aborted) throw new WriterError('cancelled');
   if (!consumeDesktopCliProviderGrantV1(grant, { runId, documentId, source: writer }).ok) throw new WriterError('consent');
   const settling = settlingDesktopCliAiV1(ai), turn = newId(), cancel = (): void => { void settling.cancel({ runId: turn }).catch(() => undefined); };
   signal.addEventListener('abort', cancel, { once: true });
+  const deafen = onPiece && ai.onWrote?.((piece) => { if (piece.runId === turn && !signal.aborted) onPiece(piece.text); });
   try {
-    const reply = await settling.run({ runId: turn, id: writer.id, prompt, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
+    const reply = await settling.run({ runId: turn, id: writer.id, prompt, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id), ...(onPiece ? { pieces: true as const } : {}), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
     if (signal.aborted) throw new WriterError('cancelled');
     if (!reply.ok) throw new WriterError(reply.code === 'timeout' || reply.code === 'cancelled' ? reply.code : 'failed');
     return reply.value.text;
-  } finally { signal.removeEventListener('abort', cancel); }
+  } finally { signal.removeEventListener('abort', cancel); deafen?.(); }
 };
 
 export interface WishJob {
