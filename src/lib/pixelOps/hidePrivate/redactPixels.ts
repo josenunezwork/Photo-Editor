@@ -650,46 +650,6 @@ export function renderHiddenDetailsTiles(
   };
 }
 
-/** Assembles a single union-rect RGBA patch from compact tiles (used by fallback uploads and small tests). */
-export function assembleTilesToPatch(tileSet: RenderedRedactionTileSet): RenderedRedactionPatch {
-  const { unionRect, tiles } = tileSet;
-  if (tiles.length === 1) {
-    const only = tiles[0]!;
-    if (only.x === unionRect.x && only.y === unionRect.y && only.width === unionRect.w && only.height === unionRect.h) {
-      return only;
-    }
-  }
-  const rgba = new Uint8Array(unionRect.w * unionRect.h * 4);
-  const mask = new Uint8Array(unionRect.w * unionRect.h);
-  for (const tile of tiles) {
-    const dx = tile.x - unionRect.x;
-    const dy = tile.y - unionRect.y;
-    for (let y = 0; y < tile.height; y += 1) {
-      const dstOffset = (dy + y) * unionRect.w + dx;
-      const srcOffset = y * tile.width;
-      rgba.set(tile.rgba.subarray(srcOffset * 4, (srcOffset + tile.width) * 4), dstOffset * 4);
-      mask.set(tile.mask.subarray(srcOffset, srcOffset + tile.width), dstOffset);
-    }
-  }
-  return { x: unionRect.x, y: unionRect.y, width: unionRect.w, height: unionRect.h, rgba, mask };
-}
-
-/**
- * Renders all `'hidden'` regions into a single tight transparent-background RGBA patch matching `source`'s scale.
- * Returns `null` when there are no hidden regions intersecting the image.
- */
-export function renderHiddenDetailsPatch(
-  source: RgbaImageBuffer,
-  regions: readonly HidePrivateRegion[],
-  style: HidePrivateStyle,
-  docWidth = source.width,
-  docHeight = source.height,
-  options: RedactPatchOptions = {},
-): RenderedRedactionPatch | null {
-  const tileSet = renderHiddenDetailsTiles(source, regions, style, docWidth, docHeight, options);
-  return tileSet ? assembleTilesToPatch(tileSet) : null;
-}
-
 /** Composites hidden regions over a copy of `source` for live preview inside the dialog without giant union buffers. */
 export function renderRedactedComposite(
   source: RgbaImageBuffer,

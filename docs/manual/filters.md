@@ -15,8 +15,8 @@ at the top, press the one you like, and set it on the full photo.
 
 | | Live filters | Photo filters |
 | --- | --- | --- |
-| Where | **Filter** menu (grouped by wish: **Light**, **Color**, **Sharp and Soft**, **Clean Up**, **Make It Art**, **Texture & Pixels**, **Distort**) | Same **Filter** wish groups (rows ending in **…**) |
-| What they do | They sit on the layer as an [adjustment](adjustments.md). Change, hide or delete them whenever you like | They change the pixels of the layer when you press **Apply Filter** |
+| Where | **Filter** menu (grouped by wish: **Light**, **Color**, **Sharp and Soft**, **Clean Up**, **Make It Art**, **Texture & Pixels**, **Distort**) | Same **Filter** wish groups (windows with **Apply Filter**, plus **Equalize**) |
+| What they do | They sit on the layer as an [adjustment](adjustments.md) or add their own layer. Change, hide or delete them whenever you like | They change the pixels of the layer when you press **Apply Filter** |
 | How to go back | Any time, in the **Adjust** panel | Undo, or an earlier step in **History** |
 | Work on | Any layer but a group (**Smooth Skin** needs a photo layer) | A photo layer that is not locked |
 
