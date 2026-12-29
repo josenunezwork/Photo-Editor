@@ -60,9 +60,13 @@ export const HOT_FOLDER_COPY = {
   /** Records in the folder's saved list that could not be read. */
   unreadable: (count: number) => (count === 1 ? 'The record for 1 photo couldn’t be read, so that photo is left alone.'
     : `The records for ${countNoun(count, 'photo')} couldn’t be read, so those photos are left alone.`),
+  /** Subfolders below the watched folder whose contents could not be listed. */
+  unreadableFolders: (count: number) => `Skipped ${countNoun(count, 'unreadable subfolder')}.`,
   paused: (reason: HotFolderPauseReason | undefined, folder: string, output: string): string => {
     switch (reason) {
       case 'gone': return `“${folder}” can’t be found. If it’s on a drive, connect the drive and resume. If it was moved, choose it again.`;
+      case 'denied': return `Permission to read “${folder}” was refused. Allow access in Finder or choose the folder again.`;
+      case 'grants-damaged': return `The saved list of linked folders is damaged, so watching “${folder}” stopped. Choose the folder again.`;
       case 'too-many': return `“${folder}” holds more than 5,000 files. Move finished photos out, then resume.`;
       case 'no-output-folder': return `Make a folder named “${output}” inside “${folder}”, then resume.`;
       case 'ledger-damaged': return `The watched folder’s record “${HOT_FOLDER_LEDGER_FILE}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;

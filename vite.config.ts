@@ -1526,7 +1526,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The project page's catalogue surfaces open through `import()` and are built on the Look dialog's review, run and
   // proposal code. Unpinned, each became an install-precached chunk that statically imports this first-use root.
   ...[
-    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'deliveryStep.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
+    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'deliveryStep.ts', 'catalogueCheckStripCopy.ts',
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'findPassingSamples.ts', 'catalogueKeepAllReady.ts',
     'keepUndoStep.ts', 'keepUndoStepCopy.ts', 'takeBackKeep.ts',
@@ -1632,7 +1632,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // w-precachetrim: each group below is read only by the first-use chunk it is pinned to; unpinned, Rollup gave each an
   // install-precached `assets/` chunk that is useless offline without that chunk (7.3 kB gzip of precache on main).
   ...([
-    'src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts',
     'src/lib/automation/project/context/contextForgetStore.ts',
     'src/lib/automation/project/context/contextPreselect.ts',
     'src/lib/automation/project/context/contextPreselectSetting.ts',
@@ -1685,6 +1684,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The agentic build's object selector (samSelectionClient.ts, local-segmentation) reads it too, and must not load Ask's
   // chunk for one address: there Rollup leaves it in a small shared chunk.
   { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'hosted'], path: 'src/lib/security/imageWorkerOrigin.ts' },
+  // Orphans of several late chunks that share no other: together they are one small leaf, fetched in the background.
+  ...([
+    'src/ui/automation/applyRecordedSteps/recordedStepsSource.ts',
+    'src/ui/automation/jobs/automationJobEarliestStartTime.ts',
+    'src/ui/canvas/hooks/documentIoContracts.ts',
+    'src/ui/dialogs/accounts/AccountsDialogWait.tsx',
+    'src/ui/dialogs/usePhotoSheetPreviewHold.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-shared-leaf', match: 'exact', path })),
   // A precache orphan whose only importer is the provenance inspector.
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/pixelProvenanceCopy.ts' },
   // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open. They left the

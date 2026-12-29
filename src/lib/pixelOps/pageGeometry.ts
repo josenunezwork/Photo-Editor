@@ -116,17 +116,6 @@ export function denormalizeCorners(corners: PageCorners, width: number, height: 
   ];
 }
 
-export function normalizeCorners(corners: QuadCorners, width: number, height: number): PageCorners {
-  const invW = width > 0 ? 1 / width : 1;
-  const invH = height > 0 ? 1 / height : 1;
-  return [
-    { x: corners[0].x * invW, y: corners[0].y * invH },
-    { x: corners[1].x * invW, y: corners[1].y * invH },
-    { x: corners[2].x * invW, y: corners[2].y * invH },
-    { x: corners[3].x * invW, y: corners[3].y * invH },
-  ];
-}
-
 /** Orders four points clockwise in y-down image space, starting at top-left (smallest x + y). */
 export function orderCornersClockwise(points: readonly [PagePoint, PagePoint, PagePoint, PagePoint]): PageCorners {
   const cx = (points[0].x + points[1].x + points[2].x + points[3].x) * 0.25;

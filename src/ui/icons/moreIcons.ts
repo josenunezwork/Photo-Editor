@@ -7,10 +7,6 @@ export const Keyboard = createIcon('keyboard', [
   ['rect', { x: 1.75, y: 3.25, width: 12.5, height: 9.5, rx: 2 }],
   ['path', { d: 'M4.6 6.4H4.61M6.87 6.4H6.88M9.13 6.4H9.14M11.4 6.4H11.41M4.75 9.6H11.25' }],
 ]);
-export const MemoryStick = createIcon('memory-stick', [
-  ['rect', { x: 1.75, y: 4.25, width: 12.5, height: 6, rx: 1.5 }],
-  ['path', { d: 'M4.5 13V12.75M8 13V12.75M11.5 13V12.75M5.75 7.25H10.25' }],
-]);
 export const FileJson = createIcon('file-json', [
   ['path', { d: PAGE }],
   ['path', { d: 'M6.75 8.5L5.5 9.9L6.75 11.3M9.25 8.5L10.5 9.9L9.25 11.3' }],

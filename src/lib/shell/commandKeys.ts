@@ -37,6 +37,37 @@ const COMMAND_KEYS: ReadonlyArray<readonly [id: string, keys: string]> = [
   ['editor.view.actual-size', 'Alt+Cmd+0'],
 ];
 
+/**
+ * Commands whose menu row already prints its own shortcut (`SHORTCUTS.*`), routed through the menu
+ * command runner so a disabled key reports the menu row's reason instead of staying silent.
+ */
+const MENU_SHORTCUT_COMMANDS: ReadonlyArray<readonly [id: string, keys: string]> = [
+  ['editor.image.image-size', 'Alt+Cmd+I'],
+  ['editor.image.canvas-size', 'Alt+Cmd+C'],
+  ['editor.layer.create-clipping-mask', 'Alt+Cmd+G'],
+  ['editor.layer.new-layer', 'Shift+Cmd+N'],
+  ['editor.select.reselect', 'Shift+Cmd+D'],
+  ['editor.select.invert', 'Shift+Cmd+I'],
+  ['editor.layer.ungroup-layer', 'Shift+Cmd+G'],
+  ['editor.image.desaturate', 'Shift+Cmd+U'],
+  ['editor.file.print', 'Cmd+P'],
+  ['editor.view.toggle-guides', 'Cmd+;'],
+  ['editor.view.toggle-pixel-grid', "Cmd+'"],
+  ['editor.filter.repeat-last-filter', 'Cmd+F'],
+  ['editor.layer.layer-via-copy', 'Cmd+J'],
+  ['editor.select.all', 'Cmd+A'],
+  ['editor.image.levels', 'Cmd+L'],
+  ['editor.image.curves', 'Cmd+M'],
+  ['editor.image.hue-saturation', 'Cmd+U'],
+  ['editor.image.color-balance', 'Cmd+B'],
+  ['editor.image.invert', 'Cmd+I'],
+  ['editor.view.toggle-selection-edges', 'Ctrl+H'],
+  ['editor.layer.toggle-transparency-lock', '/'],
+  ['editor.view.toggle-before-after-compare', 'Y'],
+  ['editor.view.toggle-zen-mode', 'F'],
+  ['editor.select.toggle-quick-mask', 'Shift+Q'],
+];
+
 /** The key a command's row prints, spelled for this platform. */
 export function commandKeyLabel(id: string): string | undefined {
   const keys = COMMAND_KEYS.find(([command]) => command === id)?.[1];
@@ -60,13 +91,17 @@ function pressed(event: KeyPress, key: string): boolean {
 function isPressOf(event: KeyPress, keys: string): boolean {
   const parts = keys.split('+');
   const key = parts.pop()!;
-  return parts.includes('Cmd') === (event.metaKey || event.ctrlKey) && parts.includes('Alt') === event.altKey
+  const primary = parts.includes('Ctrl')
+    ? event.ctrlKey && !event.metaKey
+    : parts.includes('Cmd') === (event.metaKey || event.ctrlKey);
+  return primary && parts.includes('Alt') === event.altKey
     && parts.includes('Shift') === event.shiftKey && pressed(event, key);
 }
 
 /** The command this key press runs, or null. */
 export function commandForKey(event: KeyPress): string | null {
-  return COMMAND_KEYS.find(([, keys]) => isPressOf(event, keys))?.[0] ?? null;
+  return (COMMAND_KEYS.find(([, keys]) => isPressOf(event, keys))
+    ?? MENU_SHORTCUT_COMMANDS.find(([, keys]) => isPressOf(event, keys)))?.[0] ?? null;
 }
 
 export const isExportAsKey = (event: KeyPress): boolean => isPressOf(event, EXPORT_AS_KEY);

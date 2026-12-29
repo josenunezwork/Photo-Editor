@@ -1,11 +1,12 @@
 /** Owns private Codex app-server processes and one-turn ephemeral forks. */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import type { GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { recheckClaudeExecutable } from './claudeCliProcess';
+import { createPhotoScratchFolder, sweepPhotoScratchFoldersAtStart } from './photoScratchFolder';
 import {
   CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_MAX_IMAGES, CODEX_CLI_MIN_RETRY_WINDOW_MS,
   codexCliEnvironment, codexCliFeatureArguments, codexCliServiceTierValue, codexProviderStatusCause, createCodexSubscriptionHome,
@@ -526,7 +527,9 @@ export class CodexAppServerRunner {
   private closed = false;
   private quarantined = false;
 
-  constructor(private readonly capacity: number) {}
+  constructor(private readonly capacity: number) {
+    void sweepPhotoScratchFoldersAtStart();
+  }
 
   get available(): boolean { return !this.closed && !this.quarantined; }
 
@@ -610,7 +613,7 @@ export class CodexAppServerRunner {
       ensureActive();
       server = slot.server;
       if (!server) {
-        workspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-app-'));
+        workspace = await createPhotoScratchFolder('codex-app');
         const home = await createCodexSubscriptionHome(workspace, input.authFile);
         ensureActive();
         await recheckClaudeExecutable(input.executable, signal, workEnd);

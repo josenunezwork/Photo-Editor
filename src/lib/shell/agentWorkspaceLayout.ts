@@ -295,35 +295,6 @@ export function persistAgentWorkspaceLedgerOpen(open: boolean): void {
   }
 }
 
-/**
- * The three stacked regions of the agent column, top to bottom. Each lane of
- * the IMP30 overhaul styles the leaf components inside exactly one of them.
- */
-export const AGENT_WORKSPACE_REGION_IDS = ['intake', 'stream', 'decision'] as const;
-export type AgentWorkspaceRegionId = (typeof AGENT_WORKSPACE_REGION_IDS)[number];
-
-/*
- * OAS M6 (root's review, finding 5) — the intake region is named for the
- * surface, not "Ask": that word already names the Creative Partner's door,
- * and two things called Ask on one screen is what the review found. The name
- * is accessible-only on the intake (the region hides its heading); Watch and
- * Decide keep their visible headings.
- */
-const AGENT_WORKSPACE_REGION_LABELS: Record<AgentWorkspaceRegionId, string> = {
-  decision: 'Decide',
-  intake: 'Agent Run',
-  stream: 'Watch',
-};
-
-export function agentWorkspaceRegionLabel(region: AgentWorkspaceRegionId): string {
-  return AGENT_WORKSPACE_REGION_LABELS[region];
-}
-
-export function isAgentWorkspaceRegionId(value: unknown): value is AgentWorkspaceRegionId {
-  return typeof value === 'string'
-    && (AGENT_WORKSPACE_REGION_IDS as readonly string[]).includes(value);
-}
-
 export interface SavedEditorAskContext {
   readonly open: boolean;
   readonly surface: 'legacy' | 'ask';
@@ -391,18 +362,6 @@ interface AgentWorkspaceLayoutState {
    * authority.
    */
   liveRunGuard: boolean;
-  /**
-   * The guard requested by the ordinary Agent Run lifecycle. Kept separately
-   * from the effective guard so an in-flight Autopilot admission cannot be
-   * cleared by an ordinary Stop while its preparation is still unwinding.
-   */
-  requestedLiveRunGuard: boolean;
-  /**
-   * Ephemeral Autopilot admission leases. This contains no task, document,
-   * provider, or authority state; it only keeps close/navigation presentation
-   * guarded across a workspace unmount and remount.
-   */
-  autopilotPreparationCount: number;
   /** Host-owned safe exit only; absent before Ask mounts. No editing or publication authority. */
   askLegacyNavigation: (() => boolean) | null;
   /**
@@ -450,13 +409,6 @@ interface AgentWorkspaceLayoutActions {
 export type AgentWorkspaceLayoutStore =
   AgentWorkspaceLayoutState & AgentWorkspaceLayoutActions;
 
-function effectiveLiveRunGuard(
-  requestedLiveRunGuard: boolean,
-  autopilotPreparationCount: number,
-): boolean {
-  return requestedLiveRunGuard || autopilotPreparationCount > 0;
-}
-
 export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) => ({
   open: false,
   retained: false,
@@ -479,8 +431,6 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   ledgerHost: null,
   focusRequest: 0,
   liveRunGuard: false,
-  requestedLiveRunGuard: false,
-  autopilotPreparationCount: 0,
   askLegacyNavigation: null,
   parkable: false,
   parkRun: null,
@@ -569,14 +519,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
     return { askDockExpanded: !state.askDockExpanded };
   }),
   returnToWorkspace: () => set((state) => ({ automatic: false, pendingPhotoId: null, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
-  setLiveRunGuard: (requestedLiveRunGuard) =>
-    set((state) => ({
-      requestedLiveRunGuard,
-      liveRunGuard: effectiveLiveRunGuard(
-        requestedLiveRunGuard,
-        state.autopilotPreparationCount,
-      ),
-    })),
+  setLiveRunGuard: (liveRunGuard) => set({ liveRunGuard }),
   setAskLegacyNavigation: (askLegacyNavigation) => set({ askLegacyNavigation }),
   setParkable: (parkable) => set({ parkable }),
   setParkRun: (parkRun) => set({ parkRun }),
@@ -604,45 +547,6 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
     }),
   setLedgerHost: (host) => set({ ledgerHost: host }),
 }));
-
-/**
- * Keeps shell navigation guarded while Autopilot admission is preparing.
- *
- * The lease is intentionally local-only and ephemeral. It carries no task
- * authority and is not reset by opening or closing the workspace, so a
- * remounted workspace cannot lose the close guard before its pending admission
- * settles. Calling the returned release more than once is harmless.
- */
-export function acquireAgentAutopilotPreparationV1(): () => void {
-  let released = false;
-
-  useAgentWorkspaceStore.setState((state) => {
-    const autopilotPreparationCount = state.autopilotPreparationCount + 1;
-    return {
-      autopilotPreparationCount,
-      liveRunGuard: effectiveLiveRunGuard(
-        state.requestedLiveRunGuard,
-        autopilotPreparationCount,
-      ),
-    };
-  });
-
-  return () => {
-    if (released) return;
-    released = true;
-
-    useAgentWorkspaceStore.setState((state) => {
-      const autopilotPreparationCount = Math.max(0, state.autopilotPreparationCount - 1);
-      return {
-        autopilotPreparationCount,
-        liveRunGuard: effectiveLiveRunGuard(
-          state.requestedLiveRunGuard,
-          autopilotPreparationCount,
-        ),
-      };
-    });
-  };
-}
 
 export function acquireHubAskTransientLease(): () => void {
   let released = false;
