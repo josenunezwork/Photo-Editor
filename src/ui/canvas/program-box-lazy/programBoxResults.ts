@@ -6,11 +6,6 @@ import { saveToDownloads } from '@/lib/export/saveToDownloads';
 
 export const PROGRAM_BOX_FILES = '.psd,.psb,.png,.jpg,.jpeg,.webp,.csv,.txt';
 export const isPhotoFile = ({ name }: File): boolean => /\.(?:png|jpe?g|webp)$/iu.test(name);
-/** More pictures than `most`: the first three are tried before the rest, with every list beside them. Null when all may run at once. */
-export function firstThree(files: readonly File[], most = 10): readonly File[] | null {
-  const isList = ({ name }: File): boolean => /\.(?:csv|txt)$/iu.test(name), pictures = files.filter(file => !isList(file));
-  return pictures.length > most ? [...pictures.slice(0, 3), ...files.filter(isList)] : null;
-}
 
 /** Photos go in as upright sRGB pixels, all else as its bytes. Null when the file cannot be read. */
 export async function readForProgram(file: File): Promise<ProgramBoxGiven | null> {

@@ -56,7 +56,7 @@ export interface AiDeps {
   readonly now: () => number;
 }
 
-function nodeDeps(): AiDeps {
+export function nodeDeps(): AiDeps {
   return {
     platform: process.platform,
     detect: () => detectAiCatalog(),
@@ -123,7 +123,7 @@ export function claudeStreamResult(stdout: string): string | null {
 export { CODEX_TOOLS_OFF } from '../aiCliCatalog';
 
 /** Image files are referenced by their name inside the run folder (the working directory), never by full path. */
-export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'model' | 'prompt'>, imageNames: readonly string[]): RunPlan {
+export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'effort' | 'model' | 'prompt' | 'system'>, imageNames: readonly string[]): RunPlan {
   const model = request.model;
   switch (entry.kind) {
     case 'codex': {
@@ -148,6 +148,9 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
           '--print', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands',
           '--no-session-persistence', '--permission-mode', 'dontAsk', '--max-turns', '1',
           ...(model ? ['--model', model] : []),
+          ...(request.effort ? ['--effort', request.effort] : []),
+          // Without the person's settings no notes of theirs (CLAUDE.md) and no hooks join in: what is sent is what was shown.
+          ...(request.system ? ['--system-prompt', request.system, '--setting-sources', ''] : []),
           '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
         ],
         stdin: '', // Filled in by `run`, which has the image bytes.

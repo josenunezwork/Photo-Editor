@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
-import { consentToWrite, writeProgram, type ProgramWriter } from './writeProgram';
+import { askConnected, consentToWrite, writeProgram, type ProgramWriter } from './writeProgram';
 
 const writer: ProgramWriter = { id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' };
 const sent: string[] = [];
@@ -12,8 +12,10 @@ const aiThatSays = (...replies: string[]) => ({
   cancel: vi.fn(async () => Promise.resolve({ ok: true, value: undefined })),
 }) as unknown as PlatformAiSection;
 const click = (isActive: boolean) => { vi.stubGlobal('navigator', { userActivation: { isActive } }); };
-const wish = (ai: PlatformAiSection, run: (program: string) => Promise<ProgramBoxOutcome>) => writeProgram({
-  ai, consent: consentToWrite(writer, 'photo'), page: 'PAGE', task: { words: 'Blue, please', about: 'a.jpg: photo', hasPicture: false }, picture: null, run, onStep: () => undefined, signal: new AbortController().signal,
+const answered: ProgramBoxOutcome = { results: [], printed: '', answer: { did: 'done', say: 'Done.', value: null } };
+const wish = (ai: PlatformAiSection, run: (program: string) => Promise<ProgramBoxOutcome>, look: 'never' | 'always' = 'never') => writeProgram({
+  ask: askConnected(ai, consentToWrite(writer, 'photo')), look, lookAt: ({ answer }) => Promise.resolve({ words: `It came out: ${String(answer?.say)}`, picture: null }), page: 'PAGE',
+  task: { words: 'Blue, please', about: 'a.jpg: photo', hasPicture: false }, picture: null, run, onStep: () => undefined, signal: new AbortController().signal,
 });
 const block = (code: string) => `\`\`\`js\n${code}\n\`\`\``;
 
@@ -36,4 +38,21 @@ it('sends nothing without a click, and runs no sentence as a program', async () 
   click(true);
   await expect(wish(aiThatSays('I would rather not.'), run)).rejects.toMatchObject({ code: 'no-program' });
   expect(run).not.toHaveBeenCalled();
+});
+
+it('runs no answer that broke off in the middle, and tells its writer', async () => {
+  const run = vi.fn(() => Promise.resolve(answered));
+  await expect(wish(aiThatSays("```js\nconst a = await openFile('a.psd'); answer(", block('two()')), run)).resolves.toMatchObject({ program: 'two()' });
+  expect(run.mock.calls).toEqual([['two()']]);
+  expect(sent[1]).toContain('Nothing ran');
+});
+
+it('shows a writer its result where its gear says so, and gives the person only what it keeps', async () => {
+  const says = (say: string) => Promise.resolve({ ...answered, answer: { ...answered.answer!, say } }), run = (program: string) => says(program);
+  await expect(wish(aiThatSays(block('one()'), block('two()'), 'KEEP 1'), run, 'always')).resolves.toMatchObject({ program: 'one()' });
+  expect(sent[1]).toContain('It came out: one()');
+  sent.length = 0;
+  const fails = vi.fn(run).mockImplementationOnce(run).mockRejectedValue(new ProgramBoxError('program', 'No.', 1, ''));
+  await expect(wish(aiThatSays(block('one()')), fails, 'always')).rejects.toMatchObject({ code: 'not-kept' });
+  expect(sent).toHaveLength(3);
 });

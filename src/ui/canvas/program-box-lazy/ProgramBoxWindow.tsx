@@ -3,8 +3,10 @@ import { SquareCode, X } from 'lucide-react';
 
 import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 import { programBoxPort, runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
-import { PROGRAMS_FOR_A_WISH, promptFor, type ProgramTask } from '@/lib/automation/program/programTask';
-import { consentToWrite, programWriters, writeProgram, WriterError, type ProgramWriter } from '@/lib/automation/program/writeProgram';
+import type { Look } from '@/lib/automation/program/programLook';
+import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
+import { askConnected, consentToWrite, programWriters, writeProgram, WriterError, type ProgramWriter } from '@/lib/automation/program/writeProgram';
+import { gearOf } from '@/lib/automation/program/writerGears';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
@@ -20,9 +22,9 @@ import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClas
 
 import { failureWords, PROGRAM_BOX_COPY as COPY, writerTrouble } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { firstThree, leavingOutUnread, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults } from './programBoxResults';
+import { leavingOutUnread, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults } from './programBoxResults';
 import { changeProgramButtons, programButtons, type ProgramButton } from './programButtons';
-import { glanceAtFiles, glanceAtOpen, type ProgramGlance } from './programGlance';
+import { glanceAtFiles, glanceAtOpen, glanceAtOutcome } from './programGlance';
 import { ResultPictures } from './ResultPictures';
 import { WishCard } from './WishCard';
 
@@ -50,7 +52,7 @@ function ProgramBoxSheet() {
   const [writers, setWriters] = useState<readonly ProgramWriter[] | null>(null), [writerId, setWriterId] = useState('');
   const [wish, setWish] = useState(() => useProgramBoxWindow.getState().wish), [answers, setAnswers] = useState<NonNullable<ProgramTask['answers']>>([]), [reply, setReply] = useState('');
   /** Null: the open photo. */
-  const [files, setFiles] = useState<readonly File[] | null>(null), [glance, setGlance] = useState<ProgramGlance | null>(null);
+  const [files, setFiles] = useState<readonly File[] | null>(null), [glance, setGlance] = useState<Look | null>(null);
   const [program, setProgram] = useState(''), [progress, setProgress] = useState<string | null>(null), [trouble, setTrouble] = useState<string | null>(null), [mistake, setMistake] = useState<string | null>(null);
   const [ended, setEnded] = useState<Ended | null>(null), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
   const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null);
@@ -75,7 +77,9 @@ function ProgramBoxSheet() {
     const port = programBoxPort(), stop = new AbortController();
     if (!hasWriter || !port || (!files && !document)) return undefined;
     const looking = files ? glanceAtFiles(three ?? files, port, stop.signal) : glanceAtOpen(document!);
-    void looking.then((seen) => { if (!stop.signal.aborted) setGlance(seen); }, () => { if (!stop.signal.aborted) setGlance({ words: 'Nothing could be read.', picture: null }); });
+    void looking.then((seen) => { if (!stop.signal.aborted) setGlance(seen); }, () => { if (!stop.signal.aborted) setGlance({ words: 'Nothing could be read.', picture: null }); })
+      // The next run has the box from its start.
+      .finally(() => { if (files && !stop.signal.aborted) port.end(); });
     return () => stop.abort();
   }, [document, files, hasWriter, three]);
 
@@ -139,16 +143,16 @@ function ProgramBoxSheet() {
     const first = over && !isAll ? firstThree(over) : null;
     void begin(first ?? over, first !== null, false, async (_port, _stop, runIt) => ({ program: text, outcome: await runIt(text) }));
   };
-  const send = (picture: Uint8Array | null) => {
+  const send = (picture: SeenPicture | null) => {
     const { ai } = getPlatformHost();
     if (!ai || !writer || !glance) return;
     const said = ended?.asks && reply.trim() !== '' ? [...answers, { asked: ended.asks, said: reply.trim() }] : answers;
     // In the click itself: the consent is for these words, this writer and this photo.
     const consent = consentToWrite(writer, document?.id ?? 'files');
     setAnswers(said); setReply('');
-    void begin(three ?? files, three !== null, true, (_port, signal, runIt) => writeProgram({
-      ai, consent, page, picture, signal, task: { ...task(picture !== null), answers: said }, run: (text) => { setProgram(text); return runIt(text); },
-      onStep: step => setProgress(step === 'writing' ? COPY.writing : step === 'mending' ? COPY.mending : COPY.running),
+    void begin(three ?? files, three !== null, true, (port, signal, runIt) => writeProgram({
+      ask: askConnected(ai, consent), look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, files ? null : document, three ?? files ?? [], port, signal), page, picture, signal, task: { ...task(picture !== null), answers: said }, run: (text) => { setProgram(text); return runIt(text); },
+      onStep: step => setProgress(COPY[step]),
     }));
   };
 
@@ -198,7 +202,7 @@ function ProgramBoxSheet() {
         {writer && writers ? <>
           <textarea aria-label={COPY.wish} className={`${TEXT_AREA_CLASS.panel} min-h-[56px] resize-y`} maxLength={2_000} onChange={(event) => { setWish(event.target.value); setAnswers([]); }} placeholder={COPY.wish} readOnly={busy} ref={wishRef} value={wish} />
           {ended?.asks ? <label className={`${SMALL} grid gap-1 text-primary`}>{ended.asks}<input aria-label={COPY.answer} className={TEXT_FIELD_CLASS.panel} maxLength={500} onChange={event => setReply(event.target.value)} value={reply} /></label> : null}
-          {ended && !ended.asks && ended.wish === wish ? null : <WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={ended?.asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}
+          {ended && !ended.asks && ended.wish === wish ? null : <WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={ended?.asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
             ready={canRun && wish.trim() !== '' && (!ended?.asks || reply.trim() !== '')} writer={writer} writers={writers} />}
         </> : null}
         {busy ? <div className="flex items-center gap-2"><button className={BUTTON_SECONDARY} onClick={() => runRef.current?.abort()} type="button">{COPY.stop}</button><span className={`${SMALL} flex items-center gap-2 text-secondary`} role="status"><BusyMark />{progress}</span></div> : null}

@@ -137,6 +137,8 @@ export const DESKTOP_MAX_AI_LABEL_LENGTH = 128;
 export const DESKTOP_MAX_AI_PROMPT_LENGTH = 24_576;
 export const DESKTOP_MAX_AI_REPLY_LENGTH = 1_048_576;
 export const DESKTOP_MAX_AI_IMAGES = 8;
+export const DESKTOP_AI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
+export const DESKTOP_MAX_AI_SYSTEM_LENGTH = 500;
 export const DESKTOP_AI_MIN_TIMEOUT_MS = 1000;
 export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
 /** Most items one `photos.pick` may ask for or answer. */
@@ -224,6 +226,10 @@ export interface DesktopAiRunRequest {
   readonly prompt: string;
   readonly images?: readonly Uint8Array[];
   readonly timeoutMs: number;
+  /** Only for claude: how much it thinks. */
+  readonly effort?: (typeof DESKTOP_AI_EFFORTS)[number];
+  /** Only for claude: all it is told besides the prompt, instead of its own instructions and the person's settings and notes. */
+  readonly system?: string;
 }
 
 // --- One-app sections (docs/adr/0272-draft-adr-bridge-channels-for-accounts-key-hint-and-test-and.md): accounts, key hint and test, engine setup ------
@@ -1154,16 +1160,21 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'ai.run': {
     section: 'ai',
     request: (input: unknown): DesktopAiRunRequest | undefined => {
-      if (!hasExactKeys(input, ['runId', 'id', 'prompt', 'timeoutMs'], ['model', 'images'])) return undefined;
+      if (!hasExactKeys(input, ['runId', 'id', 'prompt', 'timeoutMs'], ['model', 'images', 'effort', 'system'])) return undefined;
       const { runId, id, prompt, timeoutMs } = input;
       if (!isGrantId(runId) || !isAiId(id) || !isAiPrompt(prompt)) return undefined;
       if (!isCount(timeoutMs, DESKTOP_AI_MAX_TIMEOUT_MS) || timeoutMs < DESKTOP_AI_MIN_TIMEOUT_MS) return undefined;
       const has = (key: string) => Object.prototype.hasOwnProperty.call(input, key);
       if (has('model') && !isAiModel(input.model)) return undefined;
+      if ((has('effort') || has('system')) && id !== 'claude') return undefined;
+      if (has('effort') && !isOneOf(DESKTOP_AI_EFFORTS, input.effort)) return undefined;
+      if (has('system') && !(isAiPrompt(input.system) && input.system.length <= DESKTOP_MAX_AI_SYSTEM_LENGTH)) return undefined;
       if (has('images') && !(arrayOf(input.images, DESKTOP_MAX_AI_IMAGES, isNonEmptyBytes) && withinTransferCap(input.images.map(bytes => ({ bytes }))))) return undefined;
       return {
         runId, id, prompt, timeoutMs,
         ...(has('model') ? { model: input.model as string } : {}),
+        ...(has('effort') ? { effort: input.effort as DesktopAiRunRequest['effort'] } : {}),
+        ...(has('system') ? { system: input.system as string } : {}),
         ...(has('images') ? { images: [...(input.images as readonly Uint8Array[])] } : {}),
       };
     },

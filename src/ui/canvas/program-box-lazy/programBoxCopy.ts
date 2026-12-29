@@ -1,12 +1,14 @@
 import type { ProgramBoxError } from '@/lib/automation/generalImage/capability/programBox';
+import { turnsFor } from '@/lib/automation/program/programTask';
 import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
+import { gearOf } from '@/lib/automation/program/writerGears';
 
 export const PROGRAM_BOX_COPY = {
   title: 'Run a Program', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'The program runs in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
   program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', results: 'Results', shown: 'New layers shown',
   wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: 'Send this small picture, too', showSent: 'Show All That Is Sent',
-  reading: 'Looking at the photos', writing: 'Writing the program', mending: 'Mending the program', showProgram: 'Show the Program', ownProgram: 'Write a Program Yourself',
+  looking: 'Looking at the result', writing: 'Writing the program', mending: 'Mending the program', showProgram: 'Show the Program', ownProgram: 'Write a Program Yourself',
   three: (all: number) => `These are the first three of ${String(all)}. Do they look right?`, doAll: (all: number) => `Do All ${String(all)}`,
   answer: 'Your answer', sendAnswer: 'Send Answer and Try', buttons: 'Your Buttons', keepButton: 'Save as a Button', buttonName: 'Name of the button', saveButton: 'Save', buttonKept: (name: string) => `“${name}” is one of your buttons now. It runs without asking a model.`,
   buttonFull: 'There is no room for one more button. Remove one first.', removeButton: (name: string) => `Remove “${name}”`, buttonGone: (name: string) => `“${name}” is removed.`, undo: 'Undo', before: 'Before', after: 'After',
@@ -15,8 +17,8 @@ export const PROGRAM_BOX_COPY = {
   occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.', unreadable: (count: number) => (count === 1 ? 'This file cannot be read here. It may be damaged.' : 'None of these files can be read here. They may be damaged.'), notMended: 'It did not work, and mending it did not help. Nothing has changed. Say it in other words, then try again.',
 } as const;
 
-const SHORT_NAMES: Readonly<Record<string, string>> = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
-export const writerName = ({ id, label }: ProgramWriter): string => SHORT_NAMES[id] ?? label;
+const SHORT_NAMES: Readonly<Record<string, string>> = { codex: 'Codex', agy: 'Antigravity' };
+export const writerName = ({ id, label }: ProgramWriter): string => gearOf(id).name ?? SHORT_NAMES[id] ?? label;
 
 /** The sentence over the button that sends. */
 export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, hasPicture: boolean): string {
@@ -24,12 +26,14 @@ export function sentWords(writer: ProgramWriter, files: readonly { readonly name
   const parts = ['your words', files ? `the file ${files.length === 1 ? 'name' : 'names'}` : 'the names of the layers', ...(has(/\.ps[db]$/iu) ? ['the layers and the words in them'] : []), ...(has(/\.(?:csv|txt|json)$/iu) ? ['the first lines of your lists'] : []), ...(hasPicture ? ['the small picture below'] : [])];
   const what = `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
   if (writer.kind === 'local') return `${writerName(writer)} reads ${what}. All of it stays on this Mac.`;
-  return `${writerName(writer)} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac. If the program has a mistake, what it printed goes back too, at most twice.`;
+  const { look } = gearOf(writer.id), most = look === 'never' ? 'twice' : `${String(turnsFor(look) - 1)} times`, printed = `what it printed${hasPicture ? ' and small pictures of what it made go' : ' goes'} back, too, at most ${most}`;
+  return `${writerName(writer)} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac. ${look === 'never' ? `If the program has to look closer or has a mistake, ${printed}.` : `So that ${writerName(writer)} can check the result, ${printed}.`}`;
 }
 
 const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {
   consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.',
-  timeout: 'No answer came in two minutes. Nothing has changed.', cancelled: 'Stopped.', 'no-program': 'No program came back. Say it in other words, then try again.', failed: 'There was no answer. Check in Accounts that you are signed in, then try again.',
+  timeout: 'No answer came in two minutes. Nothing has changed.', cancelled: 'Stopped.', 'no-program': 'No program came back. Say it in other words, then try again.', 'not-kept': PROGRAM_BOX_COPY.notMended,
+  failed: 'There was no answer. You may be signed out, or your plan may have no room left right now. Look in Accounts, then try again.',
 };
 export const writerTrouble = (code: WriterTrouble): string => WRITER_TROUBLES[code];
 

@@ -105,8 +105,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-program-box': [
     'src/lib/automation/generalImage/capability/programBox.ts',
     'src/lib/automation/generalImage/capability/programBoxRun.ts',
+    'src/lib/automation/program/programLook.ts',
     'src/lib/automation/program/programTask.ts',
     'src/lib/automation/program/writeProgram.ts',
+    'src/lib/automation/program/writerGears.ts',
     'src/ui/automation/agentRun/creative/partner/AskProgramDoor.tsx',
     'src/ui/canvas/program-box-lazy/ProgramBoxWindow.tsx',
     'src/ui/canvas/program-box-lazy/ResultPictures.tsx',

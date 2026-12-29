@@ -3,6 +3,7 @@ import { Doc } from './kit';
 import { findName, giveResult, quoted, type KitFolder } from './folder';
 import { widen } from './ground';
 import { areas, blankPicture, change, checkedPicture, cut, fill, inRange, measure, readColor, resize, turn, type Picture } from './pictures';
+import { showCameOut, showGiven, type CameOutRow } from './looks';
 import * as records from './records';
 import { splitPsd } from './container';
 import { startsAsPhotoshopFile } from '../../../../src/lib/automation/generalImage/capability/programBox';
@@ -133,9 +134,11 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     } catch { return String(value); }
   };
   const print = (...values: unknown[]): void => { folder.print(values.map(shown).join(' ')); };
+  const tools = { names: folder.names, openFile, print: folder.print, readPicture, readText, savePicture };
   return {
     said: () => said,
     names: {
+      showGiven: () => showGiven(tools), showCameOut: (rows: readonly CameOutRow[]) => showCameOut(tools, rows),
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
       newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn, widen,

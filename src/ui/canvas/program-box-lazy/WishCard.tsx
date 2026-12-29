@@ -1,25 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import type { Look } from '@/lib/automation/program/programLook';
+import type { SeenPicture } from '@/lib/automation/program/programTask';
 import type { ProgramWriter } from '@/lib/automation/program/writeProgram';
 import { BUTTON_ASK } from '@/ui/primitives/buttonStyles';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
 
 import { PROGRAM_BOX_COPY as COPY, sentWords, writerName } from './programBoxCopy';
-import type { ProgramGlance } from './programGlance';
 
 /**
  * What is sent, to whom, and the one button that sends it. The words, the picture and the whole text are the very ones that
  * leave; until the photos have been looked at, and while anything runs, the button is off.
  */
 export function WishCard({ busy, files, glance, label, onSend, onWriter, prompt, ready, writer, writers }: Readonly<{
-  busy: boolean; /** The files it is about; null for the open photo. */ files: readonly File[] | null; glance: ProgramGlance | null; label: string;
-  onSend: (picture: Uint8Array | null) => void; onWriter: (id: string) => void; prompt: (hasPicture: boolean) => string; ready: boolean; writer: ProgramWriter; writers: readonly ProgramWriter[];
+  busy: boolean; /** The files it is about; null for the open photo. */ files: readonly File[] | null; glance: Look | null; label: string;
+  onSend: (picture: SeenPicture | null) => void; onWriter: (id: string) => void; prompt: (hasPicture: boolean) => string; ready: boolean; writer: ProgramWriter; writers: readonly ProgramWriter[];
 }>) {
   const [ticked, setTicked] = useState(true), [url, setUrl] = useState<string | null>(null), picture = glance?.picture ?? null, sends = ticked && picture !== null;
   useEffect(() => {
     if (!picture) { setUrl(null); return undefined; }
-    const made = URL.createObjectURL(new Blob([picture], { type: 'image/jpeg' }));
+    const made = URL.createObjectURL(new Blob([picture.jpeg], { type: 'image/jpeg' }));
     setUrl(made);
     return () => URL.revokeObjectURL(made);
   }, [picture]);
