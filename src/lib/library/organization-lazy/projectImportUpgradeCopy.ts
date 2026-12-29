@@ -103,7 +103,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     afterHeight: number,
   ): string =>
     `Replace “${title}” (${arrowText(dimensionText(beforeWidth, beforeHeight), dimensionText(afterWidth, afterHeight))})`,
-  sameSizeNote: 'Same size as the current photo. Check that it is the same product',
+  sameSizeNote: 'Files of the same size are not ticked for you. Look whether each one shows the same product: another color or label is easy to miss.',
   copyMatchNote: 'Named as a copy: check it is the same photo',
   differentPictureNote: 'Looks like a different picture',
   uncomparedPictureNote: 'Couldn’t compare these pictures',

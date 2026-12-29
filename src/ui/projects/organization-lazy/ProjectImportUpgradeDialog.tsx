@@ -171,6 +171,11 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
               </div>
             ) : null}
 
+            {sameSizePairIds.length > 0 ? (
+              <p data-import-upgrade-same-size className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary">
+                {COPY.sameSizeNote}
+              </p>
+            ) : null}
             <ul className="mt-3 space-y-2.5" data-import-upgrade-list>
               {pairs.map(pair => {
                 const checked = activeSelectedIds.has(pair.existingId);
@@ -268,14 +273,6 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                         className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
                       >
                         {COPY.hasEditsNote}
-                      </p>
-                    ) : null}
-                    {isSameSizeLookAlike(pair) ? (
-                      <p
-                        data-import-upgrade-same-size
-                        className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
-                      >
-                        {COPY.sameSizeNote}
                       </p>
                     ) : null}
                     {pair.looksDifferent ? (
