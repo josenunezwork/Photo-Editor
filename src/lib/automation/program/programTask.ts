@@ -8,6 +8,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { isList, MOST_SEEN } from '@/lib/automation/programBox/manyNames';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
 
+import { needsOf, writerPage } from './writerPage';
+
 /** Programs a wish may cost before one of them comes to an answer: the first, and two mends. */
 export const PROGRAMS_FOR_A_WISH = 3;
 /** Programs a writer may add after it has seen what came out. */
@@ -80,6 +82,8 @@ const partOf = (text: string, most: number): string => (text.length <= most ? te
 export function promptFor(page: string, task: ProgramTask, earlier: readonly EarlierTry[], triesLeft: number, answered: readonly number[] = []): string {
   const { about, allFiles, answers = [], keepsPictures = false, pictures: given, reply, words } = task, shown = shownOf(given, earlier);
   const isCheck = earlier.length > 0 && answered.at(-1) === earlier.length, several = answered.length > 1;
+  // What stopped may have missed a command that this wish's page does not name.
+  const known = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? page.trim() : writerPage(page, needsOf(task));
   const sheetOf = (index: number): string => {
     const some = shown[index]!, first = given + shown.slice(0, index).flat().length + 1, missing = earlier[index]!.pictures.length - some.length, names = some.flatMap(({ shows }) => shows ?? []);
     return `${some.length === 0 ? '' : `\nIts ${some.length === 1 ? 'sheet is' : 'sheets are'} ${called(first, some.length)} beside this text${names.length === some.length ? `: ${names.join('; ')}` : ''}.`}${missing > 0 ? `\nFor want of room ${missing.toString()} of its pictures ${missing === 1 ? 'is' : 'are'} not shown.` : ''}`;
@@ -87,7 +91,7 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
   /** The most letters of what each program printed, of what is told of the files, and of each program. */
   const room = { printed: Infinity, about: Infinity, programs: earlier.map(() => Infinity) };
   const text = (): string => [
-    page.trim(),
+    known,
     '# Your task',
     `A person who runs a small shop says: “${words}”`,
     ...answers.map(({ asked, said }) => `You asked: “${asked}” They said: “${said}”`),
@@ -123,10 +127,11 @@ export function keptIn(text: string): number | null {
   return kept && Number(kept[1]);
 }
 
+const STOPPED = 'It stopped';
 /** What a failure says to the writer: the kit's own sentence and what the program printed. Who may read it: docs/adr/draft-askharness.md. */
 export function happenedIn(error: ProgramBoxError, printed: string): string {
   const seen = printed ? ` It printed:\n${printed}` : ' It printed nothing.';
   const why = { time: `It took too long and was stopped: a program has ${countNoun(PROGRAM_BOX_LIMITS.seconds, 'second')}, and up to ${PROGRAM_BOX_LIMITS.secondsPerStep.toString()} more for each file it reads. Work on smaller pictures, or look at some of the files first.`, memory: `It took more than ${(PROGRAM_BOX_LIMITS.memoryBytes / 1024 ** 3).toString()} GB of memory and was stopped. Keep fewer pictures at once, or smaller ones.`, result: `Its result was refused: ${error.detail}.`, input: `This is too much for one program: ${countNoun(PROGRAM_BOX_LIMITS.files, 'file')} at most, and 480 MB for each.` }[error.code as 'time'] ?? error.detail;
   const hint = /SyntaxError: (?:Unexpected (?:identifier|string)|Invalid or unexpected|missing \))/u.test(why) ? ' Often an apostrophe ends a text too early: write such sentences in “…” quotes or backticks.' : /Cannot access '\w+' before|TypeError: \w+ is not a function/u.test(why) ? ' A name of the page that you give to something of your own is no command any more: choose another name for yours.' : /ReferenceError/u.test(why) ? ' There are only the names of the page and plain JavaScript.' : '';
-  return `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${why}${hint && !/[.!?]$/u.test(why) ? '.' : ''}${hint}${seen}`;
+  return `${STOPPED}${error.line ? ` in line ${error.line.toString()}` : ''}: ${why}${hint && !/[.!?]$/u.test(why) ? '.' : ''}${hint}${seen}`;
 }
