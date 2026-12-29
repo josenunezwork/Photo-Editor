@@ -18,7 +18,7 @@ import { ASK_PRIMARY_CLASS } from './askCopy';
 import { askSetContinuedAssignment } from './askSetEngineAllowance';
 import { ASK_SET_COPY } from './askSetCopy';
 import { ASK_SET_COMPARE_COPY } from './askSetCopy';
-import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY, wayWithoutEngine } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
@@ -289,6 +289,10 @@ describe('AskSetReviewSurface', () => {
     render(<AskSetReviewSurface {...surfaceProps(makeView({ intent: { ...base.intent!, originalText, engineStepWords }, tiles: base.tiles.map(tile => ({ ...tile, status: 'needs-engine', afterUrl: null, note: '' })) }))} />);
     expect(screen.getByText(ASK_SET_REVIEW_COPY.matchedInProject)).toBeTruthy();
     expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toBeNull();
+  });
+
+  it.each([['remove the people, cables and reflections from all photos', true], ['take the cables out', true], ['remove the people and put a beach behind it', false], ['replace the background with a beach', false]])('sends “%s” to one photo at a time: %s', (words, isOnePhoto) => {
+    expect(wayWithoutEngine(words)).toBe(isOnePhoto ? ASK_SET_REVIEW_COPY.takenOutOnePhoto : null);
   });
 
   it('explains unavailable drafts once in the default build and counts only photos with an After', () => {
