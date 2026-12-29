@@ -802,7 +802,6 @@ function singleMarkReceipt(
   return { projectId, createdAt: result.project.createdAt, field, changes: [{ id: refId, before, after }] };
 }
 
-/** Mirrors the durable result of `mutateProject` into the hydrated cache. */
 /**
  * Deleting is how a person makes room, so a full store may not refuse it while the app still holds
  * grid previews it can render again: they go, and the delete is tried once more.
@@ -817,6 +816,7 @@ async function deleteWithPreviewRoom<T>(remove: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Mirrors the durable result of `mutateProject` into the hydrated cache. */
 function applyProjectMutation(
   projects: LibraryProject[],
   projectId: string,
