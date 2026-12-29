@@ -253,8 +253,8 @@ export function DestinationsWindow({
                 </div>}
             </div>}
       </div>
+      {replaceFiles.question}
     </Dialog>
-    {replaceFiles.question}
     <ConfirmDialog open={deleting !== null} title={deleting ? COPY.editor.deleteTitle(deleting.name) : ''} body={COPY.editor.deleteBody}
       confirmLabel={COPY.editor.deleteConfirm} onOpenChange={open => { if (!open) setDeleting(null); }}
       onConfirm={async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { TriangleAlert } from 'lucide-react';
+import { File as FileGlyph, TriangleAlert } from 'lucide-react';
 
 import { BATCH_EXPORT_LIST_FILE_NAME, batchExportConflictPolicy, type BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
@@ -68,13 +68,13 @@ export function useReplaceFilesQuestion(): {
 function ReplaceFilesQuestion({ files, onAnswer }: { readonly files: UnknownFiles; readonly onAnswer: (answer: Answer) => void }) {
   const keepRef = useRef<HTMLButtonElement>(null);
   const names = [...files.unknown.keys()];
-  const facts = (paths: readonly string[]) => paths.map((label): DialogFact => ({ label, tone: 'muted' }));
+  const facts = (paths: readonly string[]) => paths.map((label): DialogFact => ({ label, tone: 'muted', glyph: FileGlyph }));
   return (
     <Dialog
       footer={<>
         <button className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => onAnswer('cancel')} type="button">{COPY.cancel}</button>
         <button className={BUTTON_SECONDARY_LARGE} onClick={() => onAnswer('replace')} type="button">{COPY.replace(names.length)}</button>
-        <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => onAnswer('keep')} ref={keepRef} type="button">{names.length === 1 ? COPY.keepOne : COPY.keep}</button>
+        <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => onAnswer('keep')} ref={keepRef} type="button">{COPY.keep(names.length)}</button>
       </>}
       icon={TriangleAlert}
       initialFocusRef={keepRef}
@@ -84,7 +84,7 @@ function ReplaceFilesQuestion({ files, onAnswer }: { readonly files: UnknownFile
       tone="warn"
     >
       <div className="mt-3 grid gap-3 text-[12px] leading-5 text-secondary">
-        <p>{COPY.meaning}</p>
+        <p>{COPY.meaning(names.length)}</p>
         <DialogChecklist facts={facts(names)} label={COPY.list} />
         {files.staying.length > 0 ? <>
           <p>{COPY.staying(files.staying.length)}</p>

@@ -226,19 +226,21 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     return `${countNoun(names.length, 'photo was exported as it was saved, because its look', 'photos were exported as they were saved, because their look')} could not be drawn again: ${quotedNames(names)}. The colors or edges can differ slightly.`;
   },
   /** The end-of-export line for "Replace it": which files stayed because they are not the app's own. */
-  filesStayed: (names: readonly string[]) =>
-    `${names.length === 1 ? 'A file in the folder is' : `${countNoun(names.length, 'file')} in the folder are`} not an unchanged earlier export, or a project uses ${names.length === 1 ? 'it' : 'them'}, so ${names.length === 1 ? 'it' : 'they'} stayed: ${quotedNames(names)}. The new ${names.length === 1 ? 'one is beside it' : 'ones are beside them'} with a number in the name.`,
+  filesStayed: (names: readonly string[]) => names.length === 1
+    ? `A file in the folder may be yours, so it was left alone: ${quotedNames(names)}. The new one is beside it, with a number in its name.`
+    : `${countNoun(names.length, 'file')} in the folder may be yours, so they were left alone: ${quotedNames(names)}. The new ones are beside them, with a number in the name.`,
   replaceQuestion: {
-    title: (count: number) => `Replace ${countNoun(count, 'file')} not known as ${count === 1 ? 'an earlier export' : 'earlier exports'}?`,
-    meaning: 'They may be your own photos, or exports that were changed since or made before the app began to remember what it wrote. Replacing cannot be undone.',
+    title: (count: number) => count === 1 ? 'Replace a file that may be yours?' : `Replace ${countNoun(count, 'file')} that may be yours?`,
+    meaning: (count: number) => `${count === 1
+      ? 'The app has no record of writing this file as it is now. It may be your own photo, an export changed since, or one from an earlier version of the app. If you keep it, the new one goes beside it.'
+      : 'The app has no record of writing these files as they are now. They may be your own photos, exports changed since, or exports from an earlier version of the app. If you keep them, the new ones go beside them.'} Replacing cannot be undone.`,
     list: 'Files that may be yours',
     stayingList: 'Files that stay in any case',
     staying: (count: number) => `${count === 1 ? 'This file stays' : 'These files stay'} in any case: a project uses ${count === 1 ? 'it as its original' : 'them as originals'}, or the app cannot make sure that none does.`,
     otherWay: 'For a folder with only the new photos, cancel and choose an empty one.',
     cancel: 'Cancel',
     replace: (count: number) => count === 1 ? 'Replace This File' : `Replace These ${countText(count)} Files`,
-    keep: 'Keep Them, Add New Beside',
-    keepOne: 'Keep It, Add New Beside',
+    keep: (count: number) => count === 1 ? 'Keep It' : 'Keep Them',
   },
   fileMetadata: {
     authorLabel: 'Author in each file',

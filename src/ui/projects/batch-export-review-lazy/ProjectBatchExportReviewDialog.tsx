@@ -1222,7 +1222,7 @@ export function ProjectBatchExportReviewDialog({
       </Dialog>
     );
   }
-  return (<>
+  return (
     <Dialog
       description={lookOnlyMode ? COPY.lookDescription : COPY.description}
       descriptionClassName="sr-only"
@@ -1842,7 +1842,7 @@ export function ProjectBatchExportReviewDialog({
         </div>
         ) : null}
       </div>
+      {replaceFiles.question}
     </Dialog>
-    {replaceFiles.question}
-  </>);
+  );
 }
