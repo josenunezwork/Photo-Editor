@@ -268,8 +268,9 @@ function itemLookStateRank(
   }
   if (!unkeptAllowed) return LOOK_STATE_RANK.none;
   if (!itemMatchesTargetCurrent(target, ref, item)) return LOOK_STATE_RANK.none;
-  if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
-  if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
+  // Undo put the photo back as it was before Keep, and the result with it.
+  if (item.status === 'succeeded' && item.methodResult && (!keep || keep.state === 'undone')) return LOOK_STATE_RANK.ready;
+  if (projectMethodItemHasStaleLook(item)) return LOOK_STATE_RANK.none;
   // A skipped photo is final the moment it commits (a run never revisits it), so it reads as needing a check while
   // the run goes on. An uncertain boundary or an unfinished Keep can still be settled by the live run or its recovery,
   // so those wait until the run is no longer live.
@@ -355,7 +356,8 @@ export interface ProjectPhotoLooks {
 /**
  * Summarizes each project photo's look state across saved job ledgers. An open run result (`ready` or `needs-check`)
  * matching the photo's head as it is now is always later than an earlier Keep (a Keep changes the head), so it takes
- * precedence over `kept` — unless every Keep in that run was undone, which means the person went back from it.
+ * precedence over `kept`. That holds for a result whose Keep was undone as well (docs/adr/draft-undonekeep.md), until a
+ * later run has an open result for the photo: the person took the first one back and tried again.
  */
 export async function readProjectPhotoLooks(
   project: LibraryProject,
@@ -364,59 +366,27 @@ export async function readProjectPhotoLooks(
 ): Promise<ProjectPhotoLooks> {
   const keptPhotos = new Set<string>();
   const runCreatedAt = new Map<string, number>();
-  const runs = new Map<string, {
-    kept: boolean;
-    undone: boolean;
-    readonly open: { readonly documentRefId: string; readonly rank: number; readonly entry: ProjectPhotoOpenRun }[];
-  }>();
+  const open: { readonly id: string; readonly rank: number; readonly isUndone: boolean; readonly run: ProjectPhotoOpenRun }[] = [];
+  const newestOpenAt = new Map<string, number>();
   await visitProjectItemRanks(project, database, signal, (job, item, _target, rank) => {
     const { id: jobId, createdAt } = job;
+    const { documentRefId: id } = item;
     runCreatedAt.set(jobId, createdAt);
-    const run = runs.get(jobId) ?? { kept: false, undone: false, open: [] };
-    runs.set(jobId, run);
-    if (rank === LOOK_STATE_RANK.kept) {
-      keptPhotos.add(item.documentRefId);
-      run.kept = true;
-    } else if (rank === LOOK_STATE_RANK.ready || rank === LOOK_STATE_RANK['needs-check']) {
-      run.open.push({
-        documentRefId: item.documentRefId,
-        rank,
-        entry: { jobId, createdAt, endedAt: projectMethodRunEndedAt(job), madeAt: item.endedAt ?? createdAt, ready: rank === LOOK_STATE_RANK.ready },
-      });
-    }
-    if (item.methodKeep?.state === 'undone') run.undone = true;
+    if (rank === LOOK_STATE_RANK.kept) keptPhotos.add(id);
+    if (rank !== LOOK_STATE_RANK.ready && rank !== LOOK_STATE_RANK['needs-check']) return;
+    newestOpenAt.set(id, Math.max(newestOpenAt.get(id) ?? -Infinity, createdAt));
+    open.push({ id, rank, isUndone: item.methodKeep?.state === 'undone',
+      run: { jobId, createdAt, endedAt: projectMethodRunEndedAt(job), madeAt: item.endedAt ?? createdAt, ready: rank === LOOK_STATE_RANK.ready } });
   });
-  const activeRanks = new Map<string, number>();
-  const fallbackRanks = new Map<string, number>();
-  const activeOpenRuns = new Map<string, ProjectPhotoOpenRun[]>();
-  const fallbackOpenRuns = new Map<string, ProjectPhotoOpenRun[]>();
-  for (const run of runs.values()) {
-    const abandoned = run.undone && !run.kept;
-    const ranks = abandoned ? fallbackRanks : activeRanks;
-    const open = abandoned ? fallbackOpenRuns : activeOpenRuns;
-    for (const { documentRefId, rank, entry } of run.open) {
-      if (rank > (ranks.get(documentRefId) ?? 0)) ranks.set(documentRefId, rank);
-      open.set(documentRefId, [...open.get(documentRefId) ?? [], entry]);
-    }
-  }
-  const states = new Map<string, ProjectPhotoLookState>();
+  const ranks = new Map<string, number>();
   const openRuns = new Map<string, ProjectPhotoOpenRun[]>();
-  const photoIds = new Set([...keptPhotos, ...activeRanks.keys(), ...fallbackRanks.keys()]);
-  for (const id of photoIds) {
-    const active = activeRanks.get(id) ?? 0;
-    if (active > 0) {
-      states.set(id, RANK_TO_LOOK_STATE[active]!);
-      openRuns.set(id, activeOpenRuns.get(id)!);
-    } else if (keptPhotos.has(id)) {
-      states.set(id, 'kept');
-    } else {
-      const fallback = fallbackRanks.get(id) ?? 0;
-      if (fallback > 0) {
-        states.set(id, RANK_TO_LOOK_STATE[fallback]!);
-        openRuns.set(id, fallbackOpenRuns.get(id)!);
-      }
-    }
+  for (const { id, rank, isUndone, run } of open) {
+    if (isUndone && newestOpenAt.get(id)! > run.createdAt) continue;
+    ranks.set(id, Math.max(ranks.get(id) ?? 0, rank));
+    openRuns.set(id, [...openRuns.get(id) ?? [], run]);
   }
+  const states = new Map<string, ProjectPhotoLookState>([...keptPhotos].map(id => [id, 'kept']));
+  for (const [id, rank] of ranks) states.set(id, RANK_TO_LOOK_STATE[rank]!);
   return { states, openRuns, runCreatedAt };
 }
 
