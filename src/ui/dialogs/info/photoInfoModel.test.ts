@@ -53,11 +53,10 @@ it('does not name the first import’s file once the photo was replaced', () => 
 });
 
 describe('photoPrivacyLine', () => {
-  it('promises clean exports only where every export is made from pixels', () => {
+  it('promises clean exports, and says that a backup copies a linked file unchanged', () => {
     expect(photoPrivacyLine(photo())).toBe(COPY.privacy.saved);
-    for (const linked of [photo({ source: { kind: 'handle', handle } }), photo({ originalHandle: handle })]) {
-      expect(photoPrivacyLine(linked)).toContain('unchanged, including any location in it');
-    }
+    expect(photoPrivacyLine(photo({ originalHandle: handle }))).toBe(COPY.privacy.original);
+    expect(photoPrivacyLine(photo({ source: { kind: 'handle', handle } }))).toContain('unchanged, including any location in it');
   });
 });
 

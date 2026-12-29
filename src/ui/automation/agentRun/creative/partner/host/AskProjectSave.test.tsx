@@ -733,7 +733,7 @@ it('saves when what was running ends without a change and without a notice', asy
     <section id="canvas-workspace" aria-busy="true" />
     <AskProjectSave actions={{} as CanvasActions} active />
   </>);
-  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject('Mugs') }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
   expect(await screen.findByText(PHOTO_WORK_WAIT_COPY.waitingForEdit)).toBeTruthy();
   expect(mocks.save).not.toHaveBeenCalled();
   act(() => container.querySelector('#canvas-workspace')!.setAttribute('aria-busy', 'false'));

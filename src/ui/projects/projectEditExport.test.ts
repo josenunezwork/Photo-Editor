@@ -175,7 +175,7 @@ describe('project edited export', () => {
     expect(new Uint8Array(await untouched!.arrayBuffer())).toEqual(withMetadata);
   });
 
-  it('re-encodes a linked JPEG with strip-all metadata policy instead of handing out EXIF location and camera data', async () => {
+  it('makes a linked JPEG anew from its pixels instead of handing out its EXIF location and camera data', async () => {
     const exportFormats = await import('@/lib/export/exportFormats');
     const fakeJpegWithExif = new Uint8Array([
       0xff, 0xd8, 0xff, 0xe1, 0x00, 0x16,
@@ -219,8 +219,8 @@ describe('project edited export', () => {
       expect(decodeSpy).toHaveBeenCalledTimes(1);
       expect(encodeSpy).toHaveBeenCalledWith(
         expect.objectContaining({ width: 2, height: 1 }),
-        expect.objectContaining({ format: 'jpeg', metadataPolicy: 'strip-all', flattenAlpha: true, matte: [255, 255, 255] }),
-        true,
+        expect.objectContaining({ format: 'jpeg', quality: 0.92 }),
+        true, expect.any(AbortSignal),
       );
       const outBytes = new Uint8Array(await exported!.arrayBuffer());
       expect(new TextDecoder('latin1').decode(outBytes)).not.toContain('TestMaker');
