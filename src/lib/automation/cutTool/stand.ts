@@ -54,10 +54,10 @@ export async function stand(ground: Pixels, thing: CutThing, at: StandAt, signal
   if (!(by > 0) || ![at.centerX, at.foot].every(Number.isFinite)) return { ok: false, say: 'stand() needs centerX and foot in pixels of the ground, and height or width above 0.' };
   if (by > MOST_ENLARGED) return { ok: false, say: `${name} is ${numbers(wide)}x${numbers(high)} and would be enlarged ${by.toFixed(1)} times: it gets soft. Make it at most ${numbers(high * MOST_ENLARGED)} high, or the whole picture smaller.` };
   const pixels = by === 1 ? thing.pixels : sized(thing.pixels, { width: Math.max(1, Math.round(thing.pixels.width * by)), height: Math.max(1, Math.round(thing.pixels.height * by)) });
-  const left = Math.round(at.centerX - (solid.left + solid.right) / 2 * by), top = Math.round(at.foot - solid.bottom * by), box: Box = { left: Math.round(left + solid.left * by), top: Math.round(top + solid.top * by), right: Math.round(left + solid.right * by), bottom: Math.round(top + solid.bottom * by) };
+  const left = Math.round(at.centerX - (solid.left + solid.right) / 2 * by), top = Math.round(at.foot) - Math.round(solid.bottom * by), box: Box = { left: left + Math.round(solid.left * by), top: top + Math.round(solid.top * by), right: left + Math.round(solid.right * by), bottom: Math.round(at.foot) };
   const wrong = placedWrong(thing.report.cutOff, box, ground, name);
   if (wrong) return { ok: false, say: wrong };
-  const around = within(wider(box, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * ROUND)), ground), isPlace = !isEvenIn(ground, around, box), say: string[] = [];
+  const around = within(wider(box, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * ROUND)), ground), isPlace = !isEvenIn(ground, around), say: string[] = [];
   const lit = at.light !== false && isPlace ? inLightOf(pixels, thing.seen, ground, around) : pixels, laid: StoodLayer = { name: thing.thing, left, top, pixels: lit };
   const stands = at.shadow === 0 || thing.report.cutOff.includes('bottom') ? null : await shadowUnder(ground, laid, box, at, signal);
   signal.throwIfAborted();
@@ -76,8 +76,8 @@ function placedWrong(cutOff: readonly Side[], box: Box, { height, width }: Pixel
 /** A picture's part on a small copy. */
 const small = ({ data, height, width }: Pixels, part: Box, longest: number): Picture => partOf({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, { x: part.left, y: part.top, w: part.right - part.left, h: part.bottom - part.top }, Math.min(1, longest / Math.max(part.right - part.left, part.bottom - part.top)));
 
-/** Paper, a fill or a soft studio sweep, told by how little it changes from one spot to the next, the place of the thing left out. */
-function isEvenIn(ground: Pixels, around: Box, _box: Box): boolean {
+/** Paper, a fill or a soft studio sweep, told by how little it changes from one spot to the next. */
+function isEvenIn(ground: Pixels, around: Box): boolean {
   const { data, height, width } = small(ground, around, 96);
   let sum = 0, n = 0;
   for (let y = 0; y < height - 1; y += 1) for (let x = 0; x < width - 1; x += 1) { const p = (y * width + x) * 4; for (const q of [p + 4, p + width * 4]) for (let c = 0; c < 3; c += 1) { sum += Math.abs(data[p + c]! - data[q + c]!); n += 1; } }
