@@ -3,10 +3,12 @@ import { afterEach, expect, it } from 'vitest';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { LibraryProject } from '@/lib/library/types';
 import { createBlankDocument, type Document } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { clearProjectDocumentLinks, projectDocumentLink, recordProjectDocumentCommit, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { projectUnsavedPhotoIds } from './projectEditorSession';
+import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds } from './projectEditorSession';
+import { saveOpenProjectPhotos } from './saveAllPhotos';
 
 /** The project after its photo was stored as `head`, with `behind` as its older versions. */
 const projectAt = (head: string, revisionAtAdd: number, behind: readonly string[] = []): LibraryProject => ({
@@ -32,6 +34,7 @@ afterEach(() => {
   clearProjectDocumentLinks();
   useEditorStore.setState({ document: null, dirty: false });
   useLibraryStore.setState({ projects: [] });
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
 });
 
 it('counts a photo undone to before its last save, but not one another version was put in front of', () => {
@@ -45,4 +48,55 @@ it('counts a photo undone to before its last save, but not one another version w
   save(second, twice);
   expect(unsaved(twice, second)).toEqual([]);
   expect(unsaved(twice, first)).toEqual(['mug']);
+  // A click that only selects a layer publishes a new clean document; that is no edit.
+  expect([...projectUnsavedPhotoIds(twice, [documentTab('t', false)], 't', { ...second }, false)]).toEqual([]);
+});
+
+/** Saved, undone, edited differently up to the saved revision, then opened a second time from the project. */
+function openTwice() {
+  const opened = openPhoto(projectAt('original', 1));
+  const saved = edited(opened);
+  const project = projectAt('saved', saved.revision, ['original']);
+  save(saved, project);
+  const other = edited(opened, saved.revision);
+  const again = openPhoto(project);
+  const tabs = [documentTab('edit', true, other), documentTab('again', false, again)];
+  useLibraryStore.setState({ projects: [project] });
+  useDocumentTabsStore.setState({ tabs, activeTabId: 'again' });
+  useEditorStore.setState({ document: again, dirty: false });
+  return { project, tabs, other, again };
+}
+
+it('shows and saves the changed one of two tabs, though its revision equals the saved one', async () => {
+  const { project, tabs, other, again } = openTwice();
+  const session = projectEditorSession('p', 'mug', tabs, 'again', again);
+  expect(session?.document).toBe(other);
+  expect(projectSessionHasUnsavedEdit(project.documents[0]!, session)).toBe(true);
+  // Without an editor nothing can be saved, and the changed tab is named.
+  expect((await saveOpenProjectPhotos('p', ['mug'])).left.map(({ tabId }) => tabId)).toEqual(['edit']);
+});
+
+it('names a photo that is still unsaved although its Save said yes', async () => {
+  openTwice();
+  const actions = {
+    saveCurrentDocument: async () => true, saveProject: async () => true, showToast: () => undefined,
+    switchDocumentTab: async (tabId: string) => {
+      useDocumentTabsStore.setState({ activeTabId: tabId });
+      const tab = useDocumentTabsStore.getState().tabs.find(({ id }) => id === tabId);
+      useEditorStore.setState({ document: tab?.session?.document ?? null, dirty: tab?.dirty ?? false });
+    },
+  } as unknown as ReturnType<NonNullable<Parameters<typeof saveOpenProjectPhotos>[2]>>;
+  const outcome = await saveOpenProjectPhotos('p', ['mug'], () => actions);
+  expect(outcome.saved).toEqual([]);
+  expect(outcome.left.map(({ tabId }) => tabId)).toEqual(['edit']);
+});
+
+it('is not fooled by a raised revision of the stored photo', () => {
+  const opened = openPhoto(projectAt('original', 1));
+  const changed = edited(opened);
+  const raised = projectAt('original', changed.revision);
+  useLibraryStore.setState({ projects: [raised] });
+  useDocumentTabsStore.setState({ tabs: [documentTab('t', true, opened)], activeTabId: 't' });
+  useEditorStore.setState({ document: changed, dirty: true });
+  expect(projectSessionHasUnsavedEdit(raised.documents[0]!, projectEditorSession('p', 'mug', useDocumentTabsStore.getState().tabs, 't', changed))).toBe(true);
 });
