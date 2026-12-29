@@ -138,6 +138,18 @@
       "from": "vite-node scripts/hand/cli.ts",
       "to": "node scripts/hand/start.mjs",
       "reason": "The brush command starts from a built file kept beside the installed packages, in a quarter of a second instead of two."
+    },
+    {
+      "script": "automation:agent-local-planner-canary",
+      "from": "vite-node scripts/agent-run-local-planner-canary.ts",
+      "to": null,
+      "reason": "xcommands: nobody calls it; the script it started had no test and no importer and went with it."
+    },
+    {
+      "script": "automation:gemini-work-judge",
+      "from": "vite-node scripts/gemini-work-judge-cli.ts",
+      "to": null,
+      "reason": "xcommands: nobody calls it; the script it started had no test and no importer and went with it."
     }
   ]
 }

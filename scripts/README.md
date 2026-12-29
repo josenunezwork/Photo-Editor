@@ -176,10 +176,8 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `agent-run-gemini-canary.ts` | `automation:agent-gemini-canary` | One-turn, key-backed compatibility canary. |
 | `agent-run-gemini-replay-canary.ts` | `automation:agent-gemini-replay-canary` | Text-only continuation canary. |
 | `agent-invariant-gemini-canary.ts` | `automation:agent-invariant-gemini-canary` | Proposal-only invariant canaries (`--scenario=layer-opacity` / `effect-disable`). |
-| `agent-run-local-planner-canary.ts` | `automation:agent-local-planner-canary` | Keyless local-planner canary. |
 | `agent-run-gemini-eval.ts` | `automation:agent-gemini-eval` (+`:live`) | Small external Agent Run evaluator; no browser or editor. |
 | `gemini-workflow-canary.ts` | `automation:gemini-workflow-canary` | Companion workflow compatibility canary. |
-| `gemini-work-judge.ts`, `gemini-work-judge-cli.ts` | `automation:gemini-work-judge` | Opt-in reviewer for engineering evidence. |
 | `project-analysis-gemini-canary.ts`, `project-analysis-gemini-canary-cli.ts` | `automation:project-analysis-gemini-canary` | Adaptive Project Analysis transport canary. |
 | `project-target-criteria-gemini-canary.ts`, `project-target-criteria-gemini-canary-cli.ts` | `automation:project-target-criteria-gemini-canary` | Project Mission criteria canary. |
 | `design-eval.ts` | `design:eval` | Runs the offline design-eval corpus through the Designer Team compiler. |
