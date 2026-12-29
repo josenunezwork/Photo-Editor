@@ -9,6 +9,7 @@ import {
   collectSavedProjectTabIds,
   documentShowsUnsaved,
   documentTabHasUnsavedWork,
+  readHeldProjectSave,
   readProjectCollectionSave,
   recordProjectCollectionSave,
 } from './projectCollectionSaveState';
@@ -213,6 +214,9 @@ describe('projectCollectionSaveState', () => {
     expect(collectSavedProjectTabIds(tabs(saved), saved, kept).size).toBe(1);
     expect(resolveProjectCollectionSaveStatus(saved, kept)?.state).toBe('saved');
     expect(documentTabHasUnsavedWork(makeTab('tab-1', saved), dropped)).toBe(true);
+    // What Undo hands to the picture it brings back.
+    expect(readHeldProjectSave(saved, kept)?.tileDocumentId).toBe('tile-v2');
+    expect(readHeldProjectSave(saved, dropped)).toBeNull();
     const edited = { ...saved, revision: 4 };
     expect(documentTabHasUnsavedWork(makeTab('tab-1', edited), kept)).toBe(true);
     expect(resolveProjectCollectionSaveStatus(edited, kept)?.state).toBe('unsaved');

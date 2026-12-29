@@ -157,6 +157,11 @@ export function showsPhotoAsOpened(document: Document, projects: readonly Librar
     && !!linkedProjectPhoto(projects.find(project => project.id === link.projectId), link);
 }
 
+/** The save of exactly this picture for as long as the project holds it. Undo back to the picture takes it over. */
+export function readHeldProjectSave(document: Document, projects: readonly LibraryProject[]): Readonly<ProjectCollectionSaveReceipt> | null {
+  return readProjectCollectionSave(document, projects) ?? (isKeptAsVersion(document, projects) ? receipts.get(document) ?? null : null);
+}
+
 /** Whether the project holds all of this tab's work, in front or as one of the photo's versions. */
 export function projectHoldsWork(document: Document | null, projects: readonly LibraryProject[]): boolean {
   return projectCollectionSavepointMatches(document, projects)

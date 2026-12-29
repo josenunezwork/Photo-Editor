@@ -131,7 +131,7 @@ import {
   retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteStoredVersion, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteStoredVersion, readHeldProjectSave, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { pendingPhotoSave, readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -397,7 +397,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const stopLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) noteProjectSavepoints(); });
     return () => { stopReceipts(); stopLibrary(); };
   }, [noteProjectSavepoints]);
-  useSavedProjectPhotoMark({ opened: projectDocumentsAtOpen, readSave: readProjectCollectionSave, recordSave: recordProjectCollectionSave });
+  useSavedProjectPhotoMark({ opened: projectDocumentsAtOpen, readSave: readHeldProjectSave, recordSave: recordProjectCollectionSave });
   useUnfinishedEditUnloadGuard({ inlineTextEditRef, sourceDocumentEditIsActive });
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
