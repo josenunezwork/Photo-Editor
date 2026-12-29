@@ -44,7 +44,7 @@ import {
   type SavedSelectionDialogRequest,
   type SavedSelectionMetadataResult,
 } from './slices/selectionSlices';
-import { createSavedSelectionHistory, type SavedSelectionMetadataKind } from './savedSelectionHistory';
+import { createSavedSelectionHistory, savedSelectionMovePatch, type MovedSavedSelections, type SavedSelectionMetadataKind } from './savedSelectionHistory';
 import { EMPTY_SAVED_SELECTIONS, type SavedSelection } from '@/model/SavedSelection';
 import { SAVED_SELECTION_METADATA_COPY, savedSelectionCommandLabel } from '@/lib/selection/savedSelectionCopy';
 import { useDocumentTabsStore } from './documentTabsStore';
@@ -1712,20 +1712,6 @@ interface ActiveHistoryReplay {
   phase: 'replaying' | 'model-verified' | 'cursor-verified';
   terminalFailure: boolean;
   publishedUndoDocument: Document | null;
-}
-
-/** What a step that moves the whole picture does to the photo's saved selections; both lists keep their identity. */
-interface MovedSavedSelections {
-  readonly documentId: string;
-  readonly before: SavedSelection[];
-  readonly after: SavedSelection[];
-}
-
-/** Belongs in the same `set` as the document: a photo and saved selections that lie elsewhere must never be seen together. */
-function savedSelectionMovePatch(state: Pick<EditorState, 'savedSelections'>, moved: MovedSavedSelections | null | undefined, direction: 'redo' | 'undo') {
-  if (!moved) return null;
-  const [from, to] = direction === 'redo' ? [moved.before, moved.after] : [moved.after, moved.before];
-  return state.savedSelections[moved.documentId] === from ? { savedSelections: { ...state.savedSelections, [moved.documentId]: to } } : null;
 }
 
 interface SavedSelectionMetadataPublication {
@@ -5823,8 +5809,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
       completedDocumentCommandWitnesses.set(command, commandWitness);
       if (movesSavedSelections) {
-        movedSavedSelections = { documentId: before.id, before: savedBefore, after: savedSelectionHistory.registerMoved(
-          get().savedSelections, command, before.id, moveSavedSelections(savedBefore), savedSelectionRetentionSources()) };
+        movedSavedSelections = savedSelectionHistory.registerMoved(get().savedSelections, command, before.id,
+          moveSavedSelections(savedBefore), savedSelectionRetentionSources());
       }
       // Resource callers may already have performed a GPU mutation before
       // publication. Their established recovery/retirement path owns that

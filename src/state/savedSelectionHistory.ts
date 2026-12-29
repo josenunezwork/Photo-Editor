@@ -26,6 +26,24 @@ export interface SavedSelectionRetentionSources {
   readonly retainedTargets: readonly { readonly documentId: string; readonly entries: readonly SavedSelection[] }[];
 }
 
+/** What a step that moves the whole picture does to the photo's saved selections; both lists keep their identity. */
+export interface MovedSavedSelections {
+  readonly documentId: string;
+  readonly before: SavedSelection[];
+  readonly after: SavedSelection[];
+}
+
+/** Belongs in the same `set` as the document: a photo and saved selections that lie elsewhere must never be seen together. */
+export function savedSelectionMovePatch(
+  { savedSelections }: { readonly savedSelections: Record<string, SavedSelection[]> },
+  moved: MovedSavedSelections | null | undefined,
+  direction: 'redo' | 'undo',
+): { savedSelections: Record<string, SavedSelection[]> } | null {
+  if (!moved) return null;
+  const [from, to] = direction === 'redo' ? [moved.before, moved.after] : [moved.after, moved.before];
+  return savedSelections[moved.documentId] === from ? { savedSelections: { ...savedSelections, [moved.documentId]: to } } : null;
+}
+
 /** A saved selection that covers nothing in the photo as it is now: it keeps its name, and loading it says so. */
 export function withoutCoverage(record: SavedSelection, width: number, height: number): SavedSelection {
   return Object.freeze({ ...record, width, height, bounds: { x: 0, y: 0, w: 1, h: 1 }, encoding: 'raw8' as const, data: new Uint8Array(1) });
@@ -103,8 +121,8 @@ export function createSavedSelectionHistory() {
   };
 
   /**
-   * Registers the photo's saved selections before and after a step that moves the whole picture, and returns the list to
-   * publish with it. The step never fails for want of room: the largest records lose their coverage until the rest fit,
+   * Registers the photo's saved selections before and after a step that moves the whole picture, and returns both
+   * lists for the step to publish. The step never fails for want of room: the largest records lose their coverage until the rest fit,
    * and Undo brings the exact list from before back.
    */
   const registerMoved = (
@@ -113,7 +131,7 @@ export function createSavedSelectionHistory() {
     documentId: string,
     moved: readonly SavedSelection[],
     sources: SavedSelectionRetentionSources,
-  ): SavedSelection[] => {
+  ): MovedSavedSelections => {
     const before = current[documentId]!;
     const after = [...moved];
     const largestFirst = moved.map((_, index) => index).sort((a, b) => moved[b]!.data.byteLength - moved[a]!.data.byteLength);
@@ -124,7 +142,7 @@ export function createSavedSelectionHistory() {
       if (plan(current, documentId, after, sources, command)) break;
     }
     Object.freeze(after);
-    return after;
+    return { documentId, before, after };
   };
 
   return { register, registerMoved, dispose, plan, retainedCommands, witness: (command: Command) => witnesses.get(command) };

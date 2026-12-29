@@ -16,7 +16,7 @@ describe('room for saved selections that moved with the photo', () => {
     const before = [record('small', 1), record('big', 2)];
     const moved = [record('small', 1), record('big', MAX_SAVED_SELECTION_BYTES / 8192 + 1)];
     const sources = { protectedDocumentIds: ['d'], histories: [], commands: [], retainedTargets: [] };
-    const after = history.registerMoved({ d: before }, command, 'd', moved, sources);
+    const { after } = history.registerMoved({ d: before }, command, 'd', moved, sources);
     expect(after[0]).toBe(moved[0]);
     expect(after[1]).toMatchObject({ id: 'big', name: 'big' });
     expect(savedSelectionToSelection(after[1]!, 4, 4)).toBeNull();
