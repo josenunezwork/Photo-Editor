@@ -2354,6 +2354,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/replaceRule.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportReceipts.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/knownOriginals.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectFileAiMark.ts' },

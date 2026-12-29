@@ -2,7 +2,6 @@ import { type HotFolderConfig, type HotFolderDeps, type HotFolder, active, liste
 import type { DESKTOP_MAX_PATH_LENGTH as CONTRACT_MAX_PATH, DESKTOP_MAX_FILES as CONTRACT_MAX_FILES, DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
 import { type HotFolderLedger, emptyHotFolderLedger, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, hotFolderOutputMarks, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { mayReplaceFile } from '@/lib/export/replaceRule';
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
 
@@ -211,7 +210,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     const read = await folders.read({ grantId, path });
     if (!read.ok) return false;
     const existing = new File([read.value as Uint8Array<ArrayBuffer>], baseName(path));
-    return mayReplaceFile({ existing, marks, isOriginal: () => deps.isOriginal(path, existing) });
+    // The rule is stored with the export window, as the originals are. Without it the file stays.
+    const rule = await import('@/lib/export/replaceRule').catch(() => null);
+    return rule !== null && rule.mayReplaceFile({ existing, marks, isOriginal: () => deps.isOriginal(path, existing) });
   };
 
   /**
