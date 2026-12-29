@@ -1,5 +1,5 @@
 import { createStoredZip } from '@/lib/export/storedZip';
-import { downloadBlob } from '@/lib/export/exportFormats';
+import { saveToDownloads } from '@/lib/export/saveToDownloads';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import type { FolderReceipts } from '@/lib/library/exportReceipts';
 import { FOLDER_EXPORT_LOCK, FolderConflictWriteError, folderNameKey, isValidFolderFileName, writeFolderFile } from '@/lib/export/folderConflictWriter';
@@ -114,8 +114,8 @@ function reserveUniqueName(
 }
 
 export interface DownloadsDeliverer {
-  readonly download: (file: File, fileName: string) => void;
-  readonly finish: () => void;
+  readonly download: (file: File, fileName: string) => void | Promise<void>;
+  readonly finish: () => Promise<void>;
 }
 
 /**
@@ -123,7 +123,7 @@ export interface DownloadsDeliverer {
  * over so the browser does not silently suffix duplicates behind the CSV manifest's back.
  */
 export function createDownloadsDeliverer(
-  downloadFn: (blob: Blob, fileName: string) => void,
+  downloadFn: (blob: Blob, fileName: string) => void | Promise<void>,
   options?: BatchExportDeliveryOptions & {
     readonly seenNames?: Set<string>;
   },
@@ -135,23 +135,23 @@ export function createDownloadsDeliverer(
     : options?.buildManifest ? [BATCH_EXPORT_LIST_FILE_NAME] : []);
   manifestNames.forEach(name => reserved.add(nameKey(name)));
   return {
-    download(file, fileName) {
+    async download(file, fileName) {
       const actualName = reserveUniqueName(fileName, seen, reserved);
       const namedFile =
         file.name === actualName
           ? file
           : new File([file], actualName, { type: file.type, lastModified: file.lastModified });
-      downloadFn(namedFile, actualName);
+      await downloadFn(namedFile, actualName);
       options?.onFileWritten?.(fileName, actualName, file);
     },
-    finish() {
+    async finish() {
       for (const manifest of resolveManifests(options)) {
         const actualManifestName = reserveUniqueName(manifest.name, seen);
         const namedManifest =
           manifest.name === actualManifestName
             ? manifest
             : new File([manifest], actualManifestName, { type: manifest.type });
-        downloadFn(namedManifest, actualManifestName);
+        await downloadFn(namedManifest, actualManifestName);
       }
     },
   };
@@ -354,7 +354,7 @@ async function openStagedZipArchive(projectName: string): Promise<StagedZipArchi
         closed = true;
         const archive = await handle.getFile();
         if (!await current()) return false;
-        downloadBlob(archive, `${batchExportBaseName(projectName)}.zip`);
+        await saveToDownloads(archive, `${batchExportBaseName(projectName)}.zip`);
         requested = true;
         return true;
       } catch (error) {
@@ -771,7 +771,7 @@ async function runSingleConfiguredBatchExport(
   // Without manifests the writers only report each written name; nothing else they do changes.
   const writerOptions = deliveryOptions ?? { onFileWritten: noteWrittenName };
   const downloadsDeliverer = destination.kind === 'downloads'
-    ? createDownloadsDeliverer(downloadBlob, {
+    ? createDownloadsDeliverer(saveToDownloads, {
       plannedNames,
       ...writerOptions,
     })
@@ -865,7 +865,7 @@ async function runSingleConfiguredBatchExport(
     return { outcome: { ...outcome, manifestIssue: 'stopped' }, overCapSummary, savedPictureNames, stayedNames, ...(settled === undefined ? {} : { settled }) };
   }
   try {
-    downloadsDeliverer.finish();
+    await downloadsDeliverer.finish();
   } catch {
     return { outcome: { ...outcome, manifestIssue: 'failed' }, overCapSummary, savedPictureNames, stayedNames, ...(settled === undefined ? {} : { settled }) };
   }

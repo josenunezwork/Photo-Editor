@@ -598,6 +598,12 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     goodReply: null,
     badReplies: [{ path: '/Users/dev/Downloads/a.png' }, true],
   },
+  'files.arrived': {
+    good: { url: 'blob:gimpshop://app/1', bytes: 3 },
+    badRequests: [{ url: 'file:///Users/dev/a.png', bytes: 3 }, { url: 'blob:x' }, { url: 'blob:x', bytes: -1 }, { url: 'blob:x', bytes: 3, path: '/tmp/a.png' }],
+    goodReply: { state: 'saved' },
+    badReplies: [{ state: 'ok' }, { state: 'saved', path: '/Users/dev/a.png' }, null],
+  },
   'files.reopen': {
     good: { name: 'cut out.png' },
     badRequests: [{ name: '../a.png' }, { name: '/Users/dev/a.png' }, { name: '' }, { path: '/tmp/a.png' }, { name: 'a.png', path: '/tmp/a.png' }],
