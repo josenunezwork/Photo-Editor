@@ -1,5 +1,5 @@
 import type { Guide, GuideOrientation } from '@/model/Guide';
-import type { Point, Size } from '@/model/types';
+import type { Point } from '@/model/types';
 
 export interface GuideBounds {
   width: number;
@@ -31,12 +31,6 @@ export interface LayerGuideSnapCandidate {
 export interface LayerGuideSnapMatch extends GuideSnapMatch {
   edge: LayerGuideSnapEdge;
   targetPosition: number;
-}
-
-export interface LayerGuideSnapResult {
-  horizontal: LayerGuideSnapMatch | null;
-  offset: Point;
-  vertical: LayerGuideSnapMatch | null;
 }
 
 export const DEFAULT_GUIDE_SNAP_THRESHOLD_PX = 6;
@@ -295,40 +289,6 @@ export function snapResizeDeltaToGuides(
   return {
     dx: left || handle.includes('e') ? dx + snapped.x - edge.x : dx,
     dy: top || handle.includes('s') ? dy + snapped.y - edge.y : dy,
-  };
-}
-
-export function snapLayerOffsetToGuides(
-  offset: Point,
-  size: Size,
-  guides: readonly Guide[],
-  zoom: number,
-  thresholdPx = DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
-  rotation = 0,
-): LayerGuideSnapResult {
-  const safeRotation = Number.isFinite(rotation) ? rotation : 0;
-  const cos = Math.abs(Math.cos(safeRotation));
-  const sin = Math.abs(Math.sin(safeRotation));
-  const width = size.w * cos + size.h * sin;
-  const height = size.w * sin + size.h * cos;
-  // Layers rotate around their center. Snap the displayed axis-aligned bounds,
-  // while returning a translation in the layer's unrotated offset space.
-  const rect: GuideRect = {
-    x: offset.x + (size.w - width) / 2,
-    y: offset.y + (size.h - height) / 2,
-    w: width,
-    h: height,
-  };
-  const vertical = nearestLayerGuideSnap(rect, 'vertical', guides, zoom, thresholdPx);
-  const horizontal = nearestLayerGuideSnap(rect, 'horizontal', guides, zoom, thresholdPx);
-
-  return {
-    horizontal,
-    offset: {
-      x: offset.x + (vertical?.delta ?? 0),
-      y: offset.y + (horizontal?.delta ?? 0),
-    },
-    vertical,
   };
 }
 

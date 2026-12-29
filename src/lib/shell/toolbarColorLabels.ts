@@ -79,16 +79,6 @@ export function colorHexInputMeta(target: ToolbarColorTarget, color: string): Co
   };
 }
 
-export function colorHexCopyLabel(target: ToolbarColorTarget, color: string): string {
-  const targetLabel = TARGET_LABELS[target].toLowerCase();
-  const hex = formatHexForDisplay(color);
-
-  return 'Copy ' + targetLabel + ' HEX' + (hex ? ' ' + hex : ' color');
-}
-
-export function colorHexPasteLabel(target: ToolbarColorTarget): string {
-  return 'Paste HEX/CSS color to ' + TARGET_LABELS[target].toLowerCase();
-}
 export const HEX_FORMAT_HELP = 'takes any CSS color: #3366CC, rgb(), hsl() or a name. Enter applies; Esc reverts.';
 export const COLOR_CHANNEL_META: Record<ColorChannelInput, { label: string; name: string; range: string; }> = {
   b: { label: 'B', name: 'blue channel', range: '0-255' },
