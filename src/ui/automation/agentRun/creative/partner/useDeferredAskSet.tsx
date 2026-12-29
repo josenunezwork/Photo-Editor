@@ -7,8 +7,7 @@ import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { readNamedPhotos, readWhichAnswer, type NamedPhotos } from '@/lib/automation/agent/creativePartner/photoSet/namedPhotos';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import { resolveAskSetTargets } from './askSetTargets';
+import { resolveAskSetTargets, type AskSetExactPhotos } from './askSetTargets';
 import { readAskSetBindingFacts } from './scope/askScopeFacts';
 import type { AskSetSampleView } from './askSetTypes';
 import { WHICH_PHOTOS_COPY } from './whichPhotosCopy';
@@ -34,7 +33,7 @@ const AskSetRuntime = retryableSurface(async () => ({ default: (await loadRuntim
 type Controller = ReturnType<typeof useAskSetController>;
 /** A set from Ask's words (`intent`), or Ask's after-Keep repeat on a project's held photos (`repeat`). */
 export type AskSetRequest = { readonly id: number; readonly onReply?: AskSetReplyHandler; readonly settle?: (started: boolean) => void }
-  & ({ readonly intent: AskSetCompiledIntent; readonly firstOnly?: boolean; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
+  & ({ readonly intent: AskSetCompiledIntent; readonly firstOnly?: boolean; readonly only?: AskSetExactPhotos; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
 
 const takenRequests = new WeakSet<AskSetRequest>();
 /**
@@ -74,20 +73,21 @@ export function useDeferredAskSet(options: {
   const [sample, setSample] = useState<AskSetSampleView | null>(null);
   /** `firstOnly` drafts one photo of the set, which `finishSample` then carries to the rest. */
   const [which, setWhich] = useState<AskWhichQuestion | null>(null);
-  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean) => {
+  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean, only?: AskSetExactPhotos) => {
     setWhich(null);
     setState({ open: true, onGrid: false, settled: false });
     setProgress(null);
     setScopeLabel(null);
-    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply, ...(firstOnly ? { firstOnly } : {}) }));
+    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply, ...(firstOnly ? { firstOnly } : {}), ...(only ? { only } : {}) }));
   }, []);
   /** The person's one answer: only the named photos, all of them, or none. `reply` is the answer's own line where it was said and not pressed. */
   const answerWhich = useCallback((answer: 'named' | 'all' | 'stop', reply?: AskSetReplyHandler) => {
     if (!which) return;
     const onReply = reply ?? which.onReply;
     if (answer === 'stop') { setWhich(null); onReply(WHICH_PHOTOS_COPY.stopped, false); return; }
-    if (answer === 'named') { selectProjectReviewPhotos(which.projectId, [...which.named.ids]); controllerRef.current?.forgetScope(); }
-    startSetDraft(answer === 'named' ? { ...which.intent, scope: 'selection' } : which.intent, onReply);
+    // The named photos are this one wish's: the page's own selection stays as the person left it.
+    if (answer === 'named') startSetDraft({ ...which.intent, scope: 'selection' }, onReply, false, { projectId: which.projectId, refIds: which.named.ids });
+    else startSetDraft(which.intent, onReply);
   }, [startSetDraft, which]);
   /**
    * Hears what is said in the box first: an answer to the question which photos are meant, or a wish that names some of

@@ -136,6 +136,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
         const parts = [
           ...(mutable.length > 0 ? [COPY.replySkippedTiles(mutable)] : []),
           ...(held.length > 0 ? [COPY.replyKeptUnchanged(held)] : []),
+          ...(answerFirstThree('go on') ? [FIRST_THREE_COPY.restWaits] : []),
         ];
         reply?.(parts.join(' '), mutable.length > 0);
         return;
@@ -159,7 +160,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       ];
       reply?.(parts.join(' '), mutable.length > 0);
     },
-    [commitTiles, isEngineLockedTile, isTileFrozen, recordSkipToggle, unskipTiles, internalMapRef, tilesRef],
+    [answerFirstThree, commitTiles, isEngineLockedTile, isTileFrozen, recordSkipToggle, unskipTiles, internalMapRef, tilesRef],
   );
 
   /** The skip state a message saw when it was sent: a toggle sent after it does not change what it reads. */

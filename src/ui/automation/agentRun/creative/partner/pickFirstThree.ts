@@ -114,5 +114,6 @@ export const FIRST_THREE_COPY = {
   change: 'Change the Wish',
   stop: 'Stop',
   waits: 'The three are still being made',
+  restWaits: 'Go On does the rest.',
   reply: (total: number, needsYou: number) => `Here are 3 of the ${total} photos.${needsYou > 0 ? ` ${needsYou === 1 ? 'One needs' : needsYou === 2 ? 'Two need' : 'All three need'} a closer look.` : ''} Go on with the rest?`,
 };

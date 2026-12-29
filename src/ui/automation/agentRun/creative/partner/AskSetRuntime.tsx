@@ -53,7 +53,7 @@ export function AskSetRuntime(props: {
         if (result === null) reported.current.say(reported.current.open, reported.current.onGrid, reported.current.settled);
         start.settle?.(result !== null);
       }, () => { start.settle?.(false); });
-    } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply, ...(start.firstOnly ? [{ firstOnly: true }] : []))).then(() => {
+    } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply, ...(start.firstOnly ? [{ firstOnly: true }] : start.only ? [{ only: start.only }] : []))).then(() => {
       if (reported.current.id === start.id) reported.current.say(reported.current.open, reported.current.onGrid, reported.current.settled);
     });
   }, [request, repeatKeptFix, startSetDraft]);

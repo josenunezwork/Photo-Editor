@@ -973,7 +973,7 @@ export function useAskSetController(options: {
 
   // Said over the first three, "go on" and "stop" are answers to the review's question, not changes to the drafts.
   answerFirstThreeRef.current = text => {
-    const answer = sample?.three && !preparing ? readFirstThreeAnswer(text) : null;
+    const answer = sample?.three ? readFirstThreeAnswer(text) : null;
     return answer && { answer, act: answer === 'go-on' ? finishSample : close };
   };
 
