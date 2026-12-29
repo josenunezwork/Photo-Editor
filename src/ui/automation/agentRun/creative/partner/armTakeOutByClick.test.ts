@@ -32,7 +32,7 @@ describe('taking out what a click guessed, without the object finder', () => {
 
   it('fills what a drag painted over, and all inside a ring, without asking what stands there', async () => {
     guess.thing = null;
-    const places: Selection[] = [], port = { renderer: { captureCompositeSampleAsync: async () => null }, redraw: () => undefined } as unknown as AskClickCanvasPort;
+    const look = vi.fn(async () => null), places: Selection[] = [], port = { renderer: { captureCompositeSampleAsync: look }, redraw: () => undefined } as unknown as AskClickCanvasPort;
     const contentAwareFill = vi.fn(async (options?: { clicked?: Selection }) => { places.push(options!.clicked!); });
     const release = armTakeOutByClick({ contentAwareFill } as unknown as CanvasActions, null, () => undefined, () => undefined, () => undefined);
     useEditorStore.getState().updateToolOptions({ brushSize: 6 });
@@ -42,6 +42,8 @@ describe('taking out what a click guessed, without the object finder', () => {
     expect([line.data[30 * 100 + 20]! > 0.5, line.data[30 * 100 + 60]]).toEqual([true, 0]);
     const ring = await drag(Array.from({ length: 24 }, (_, i) => ({ x: 60 + 14 * Math.cos(i / 24 * 2 * Math.PI), y: 40 + 14 * Math.sin(i / 24 * 2 * Math.PI) })));
     expect(ring.data[40 * 100 + 60]).toBe(1);
+    // No soft shadow is looked for and added: beside a lamp's cable that ran on over the lamp.
+    expect(look).not.toHaveBeenCalled();
     release?.();
   });
 });

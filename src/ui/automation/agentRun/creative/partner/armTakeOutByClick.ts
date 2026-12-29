@@ -89,8 +89,9 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
       if (!found || (!sure && guessRunsOn(found)) || shareOfPhoto(found) > (before && !painted ? MOST_OF_A_REST : MOST_OF_THE_PHOTO)) { onStage('unclear'); return; }
       onStage('filling');
       choosePhotoLayer();
+      // What was painted is taken as it is: the fade of a cable's shadow would run on over the lamp the cable comes out of.
       const { withSoftRim } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
-      const faded = await fadeAround(port, document, withSoftRim(found), own.signal);
+      const faded = painted ? found : await fadeAround(port, document, withSoftRim(found), own.signal);
       if (own.signal.aborted) return;
       const place = (before && combineSelectionsOwned(before, faded, 'add', document.width, document.height)) ?? faded;
       const last = newest();
