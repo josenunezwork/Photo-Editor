@@ -20,9 +20,9 @@ export function boxOfLayer(document: Document, path: string): AskLiveBox | null 
   return width > 0 && height > 0 ? { left, top, width, height } : null;
 }
 
-/** What the work has in hand right now, outlined on the open photo. */
-export function AskLivePlaces({ isOver, places }: { readonly places: readonly AskLivePlace[]; readonly isOver: boolean }) {
-  const viewport = useEditorStore(state => state.viewport), photo = useEditorStore(state => state.document), host = document.getElementById('canvas-workspace');
+/** What the work has in hand right now, outlined on the photo it works on (`documentId`), and on no other that is opened meanwhile. */
+export function AskLivePlaces({ documentId, isOver, places }: { readonly documentId: string | null; readonly places: readonly AskLivePlace[]; readonly isOver: boolean }) {
+  const viewport = useEditorStore(state => state.viewport), photo = useEditorStore(state => (state.document?.id === documentId ? state.document : null)), host = document.getElementById('canvas-workspace');
   const [isGone, setGone] = useState(false);
   useEffect(() => {
     setGone(false);

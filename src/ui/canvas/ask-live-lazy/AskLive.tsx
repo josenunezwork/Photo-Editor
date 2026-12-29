@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Check } from 'lucide-react';
 
 import type { AskLiveNow, AskLivePicture } from '@/lib/automation/askLive/askLiveEvents';
@@ -21,17 +21,20 @@ const SMALL = 'text-[12px] leading-4', MOST_TILES = 40, MOST_PLANNED = 6;
  * Ask at work: the photo is the stage (`AskLivePlaces`), here stand one line, the plan, the files and the steps behind it.
  * It shows `now` and adds nothing of its own. `sources`: the files as they were given, for their small pictures.
  */
-export function AskLive({ now, onShow, onStop, sources }: Readonly<{ now: AskLiveNow; onStop: () => void; sources?: ReadonlyMap<string, AskLivePicture>; /** Goes back to a state, where there are states. */ onShow?: (state: number) => void }>) {
+export function AskLive({ documentId, now, onShow, onStop, sources }: Readonly<{ now: AskLiveNow; /** The open photo it works on; null for files. */ documentId: string | null; onStop: () => void; sources?: ReadonlyMap<string, AskLivePicture>; /** Goes back to a state, where there are states. */ onShow?: (state: number) => void }>) {
   const { beside, line } = useSteadyLine(now), plan = useMemo(() => programPlan(now.text).steps, [now.text]);
   const isOver = now.end !== null, steps = now.steps.filter(({ words }) => words !== line), tiles = now.tiles.slice(0, MOST_TILES);
+  const stopRef = useRef<HTMLButtonElement>(null);
+  // The button that began it is hidden now; who works by keyboard goes on at Stop.
+  useEffect(() => { if (!isOver && !(document.activeElement !== document.body && document.activeElement?.checkVisibility())) stopRef.current?.focus({ preventScroll: true }); }, [isOver]);
   return (
     <section className="flex flex-col gap-3" data-ask-live={now.end ?? 'working'}>
-      <AskLivePlaces isOver={isOver} places={now.places} />
+      <AskLivePlaces documentId={documentId} isOver={isOver} places={now.places} />
       <div className="flex min-h-7 items-center gap-2">
         <EnergyMark view={isOver ? ENERGY_REST : energyView('working')} />
         <p className="min-w-0 flex-1 text-[13px] leading-[18px] text-primary [overflow-wrap:anywhere]" role="status"><span className="mo-light block" key={line}>{line}</span></p>
         {beside === '' ? null : <span className={`numeric ${SMALL} shrink-0 text-secondary`}>{beside}</span>}
-        {isOver ? null : <button className={BUTTON_SECONDARY} onClick={onStop} type="button">{COPY.stop}</button>}
+        {isOver ? null : <button className={BUTTON_SECONDARY} onClick={onStop} onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }} ref={stopRef} type="button">{COPY.stop}</button>}
       </div>
       {tiles.length > 0 ? (
         <ul aria-label={COPY.files} className="grid max-h-64 shrink-0 grid-cols-6 content-start gap-1.5 overflow-y-auto">
@@ -56,7 +59,7 @@ export function AskLive({ now, onShow, onStop, sources }: Readonly<{ now: AskLiv
           </ul>
         </div>
       ) : null}
-      {steps.length > 0 ? (
+      {steps.length > 0 && (!isOver || steps.some(({ picture }) => picture)) ? (
         <div className={`${SMALL} text-secondary`}>
         <p className="mb-1">{COPY.before}</p>
         <ol className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">

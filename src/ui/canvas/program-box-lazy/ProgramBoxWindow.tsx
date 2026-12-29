@@ -61,13 +61,15 @@ function ProgramBoxSheet() {
   const [ended, setEnded] = useState<Ended | null>(null), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
   const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null);
   const [buttons, setButtons] = useState(programButtons), [naming, setNaming] = useState<string | null>(null), [gone, setGone] = useState<ProgramButton | null>(null);
-  const runRef = useRef<AbortController | null>(null), runs = useRef(0), [live, sendLive] = useAskLive(), liveRef = useRef<ProgramLive | null>(null);
+  const runRef = useRef<AbortController | null>(null), runs = useRef(0), [live, sendLive] = useAskLive(), liveRef = useRef<ProgramLive | null>(null), [liveOn, setLiveOn] = useState<string | null>(null);
   const sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => createImageBitmap(file, { imageOrientation: 'from-image' })])), [files]);
   const three = useMemo(() => (files ? firstThree(files) : null), [files]), writer = writers?.find(({ id }) => id === writerId) ?? null;
   /** A question belongs to the wish it was asked about: with other words there is nothing to answer. */
   const asks = ended?.wish === wish ? ended.asks : null;
 
   useEffect(() => () => runRef.current?.abort(), []);
+  // Stop is gone when the work is over; the keyboard goes on at the wish.
+  useEffect(() => { if (!busy && globalThis.document.activeElement === globalThis.document.body) wishRef.current?.focus({ preventScroll: true }); }, [busy]);
   useEffect(() => { draft?.show(!showsBefore); }, [draft, showsBefore]);
   useEffect(() => () => draft?.drop(), [draft]);
   useEffect(() => { if (draft && draft.document !== document) { setDraft(null); setEnded(null); setTrouble(COPY.changed); } }, [document, draft]);
@@ -124,11 +126,13 @@ function ProgramBoxSheet() {
     runRef.current = stop;
     // Here and not at the end: by then another run may have the box.
     stop.signal.addEventListener('abort', () => port.end(), { once: true });
-    setDraft(null); setSaved(null); setEnded(null); setTrouble(null); setMistake(null); setShowsBefore(false); setNaming(null); setGone(null); setBusy(true);
+    // What was there is only put aside: Stop, or a run that fails, gives it back, the new layers of the last program and the person's answer with it.
+    const giveBack = (): void => { setEnded(ended); setShowsBefore(false); setAnswers(answers); setReply(reply); };
+    setSaved(null); setEnded(null); setTrouble(null); setMistake(null); setShowsBefore(draft !== null); setNaming(null); setGone(null); setBusy(true);
     const seen = programLive(sendLive, { who: isWish && writer ? writerName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree && files ? files.length : null });
-    liveRef.current = seen;
+    liveRef.current = seen; setLiveOn(over ? null : document?.id ?? null);
     // In the click on Stop itself: what still ends behind it is nobody's news any more.
-    stop.signal.addEventListener('abort', () => { liveRef.current = null; sendLive({ kind: 'done', how: 'stopped' }); }, { once: true });
+    stop.signal.addEventListener('abort', () => { liveRef.current = null; sendLive({ kind: 'done', how: 'stopped' }); giveBack(); }, { once: true });
     try {
       const { outcome, program: text } = await work(port, stop.signal, async (one) => {
         try { const ran = await runOver(port, one, over, stop.signal, looked, unread); seen.ran(ran); return ran; }
@@ -139,14 +143,16 @@ function ProgramBoxSheet() {
       const said = [answer?.say ?? printed, valueWords(answer?.value ?? null, answer?.say ?? ''), ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], looked, unread, results))].filter(Boolean);
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
       if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
+      setDraft(typeof opened === 'string' ? null : opened); setShowsBefore(false);
       if (opened === COPY.changed) { sendLive({ kind: 'done', how: 'gave up', words: opened }); setTrouble(opened); return; }
       if (answer?.did === 'ask') sendLive({ kind: 'asks', question: answer.say }); else { seen.made({ ...outcome, results }); sendLive({ kind: 'done', how: 'finished' }); }
-      if (typeof opened === 'string') setTrouble(opened); else setDraft(opened);
+      if (typeof opened === 'string') setTrouble(opened);
       if (results.length === 0 && said.length === 0) setTrouble(COPY.nothing);
       setEnded({ run: (runs.current += 1), over: over ?? [], program: text, results, said: answer?.did === 'ask' ? said.slice(1) : said, asks: answer?.did === 'ask' ? answer.say : null, isFirstThree, isRight: answer?.did !== 'ask' && answer?.did !== 'refuse', wish });
     } catch (error) {
       if (stop.signal.aborted) return;
       sendLive({ kind: 'done', how: 'gave up' });
+      if (useEditorStore.getState().document === document) giveBack();
       const failure = error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed'), isMistake = failure.code === 'program' || failure.code === 'result';
       // The person did not write it, so where it stopped is said beside the program and not to them.
       if (isWish && isMistake) setMistake(failureWords(failure));
@@ -229,7 +235,7 @@ function ProgramBoxSheet() {
           {ended && !asks && ended.wish === wish ? null : <div hidden={busy}><WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
             ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} writer={writer} writers={writers} /></div>}
         </> : null}
-        {busy || live.end === 'stopped' || (live.end === 'finished' && live.tiles.length > 6) ? <AskLive now={live} onStop={() => runRef.current?.abort()} sources={sources} /> : <AskLivePlaces isOver places={live.places} />}
+        {busy || live.end === 'stopped' || (live.end === 'finished' && live.tiles.length > 6) ? <AskLive documentId={liveOn} now={live} onStop={() => runRef.current?.abort()} sources={sources} /> : <AskLivePlaces documentId={liveOn} isOver places={live.places} />}
         {trouble && !hasChanged ? <p className={`${SMALL} text-primary [overflow-wrap:anywhere]`} role="alert">{trouble}</p> : null}
         {ended && ended.said.length > 0 ? <div className={`${SMALL} flex max-h-40 flex-col gap-1 overflow-y-auto whitespace-pre-wrap text-primary [overflow-wrap:anywhere]`} role="status">{ended.said.map((words, index) => <p key={index}>{words}</p>)}</div> : null}
         {ended ? <ResultPictures files={ended.over} key={ended.run} results={ended.results} /> : null}
