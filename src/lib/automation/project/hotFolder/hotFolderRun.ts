@@ -1,6 +1,7 @@
 import { type HotFolderConfig, type HotFolderDeps, type HotFolder, active, listeners, type StorageLike, type Pending, type HotFolderWritten, type HotFolderStatus, type HotFolderRunResult, type HotFolderReshotAnswer, type HotFolderPauseReason, type HotFolderAddResult } from '@/lib/automation/project/hotFolder/hotFolder';
 import type { DESKTOP_MAX_PATH_LENGTH as CONTRACT_MAX_PATH, DESKTOP_MAX_FILES as CONTRACT_MAX_FILES, DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
-import { type HotFolderLedger, emptyHotFolderLedger, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, isHotFolderOwnOutput, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
+import { type HotFolderLedger, emptyHotFolderLedger, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, hotFolderOutputMarks, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
 
@@ -66,6 +67,10 @@ export function outputExtension(file: File): string {
   const ext = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : '';
   return /^[a-z0-9]{1,8}$/u.test(ext) ? ext : 'png';
 }
+
+/** What an entry wrote and where, carried to the entry that takes its place. */
+const outputOf = (entry: HotFolderLedgerEntry | undefined): Pick<HotFolderLedgerEntry, 'output' | 'outputSha256'> => (entry?.output
+  ? { output: entry.output, ...(entry.outputSha256 ? { outputSha256: entry.outputSha256 } : {}) } : {});
 
 export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): HotFolder {
   const { folders } = deps;
@@ -199,21 +204,34 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const ownedBySibling = (key: string, sourcePath: string, output: string) => Object.entries(ledger.entries)
     .some(([other, entry]) => other !== key && entry.output === output && hotFolderSourcePath(other, entry) === sourcePath);
 
+  const isOwnOutput = async (path: string): Promise<boolean> => {
+    const marks = hotFolderOutputMarks(ledger, path);
+    if (marks.size === 0) return false;
+    const read = await folders.read({ grantId, path });
+    if (!read.ok) return false;
+    const existing = new File([read.value as Uint8Array<ArrayBuffer>], baseName(path));
+    // The rule is stored with the export window, as the originals are. Without it the file stays.
+    const rule = await import('@/lib/export/replaceRule').catch(() => null);
+    return rule !== null && rule.mayReplaceFile({ existing, marks, isOriginal: () => deps.isOriginal(path, existing) });
+  };
+
   /**
-   * Exclusive by default; replaces only a file this hot folder wrote itself, and never the file of another
-   * photo made from the same watched file.
+   * Exclusive by default; replaces only a file this hot folder wrote itself and nobody changed since, and never the
+   * file of another photo made from the same watched file.
    */
-  const writeOutput = async (key: string, sourcePath: string, previous: string | undefined, file: File): Promise<string | null> => {
+  const writeOutput = async (key: string, sourcePath: string, previous: string | undefined, file: File): Promise<{ output: string; outputSha256: string } | null> => {
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const outputSha256 = await sha256Bytes(bytes);
     const stem = outputStem(sourcePath);
     const ext = outputExtension(file);
     for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
       const path = `${sub}/${attempt === 1 ? stem : `${stem} (${attempt})`}.${ext}`;
       if (!isSafeRelativePath(path)) return null;
       if (!stillWatching()) return null;
-      const ours = path === previous || (isHotFolderOwnOutput(ledger, path) && !ownedBySibling(key, sourcePath, path));
+      const ours = (path === previous || !ownedBySibling(key, sourcePath, path)) && await isOwnOutput(path);
+      if (!stillWatching()) return null;
       const written = await folders.write(ours ? { grantId, path, bytes, replace: true } : { grantId, path, bytes });
-      if (written.ok) return path;
+      if (written.ok) return { output: path, outputSha256 };
       if (written.code !== 'exists') {
         if (written.code === 'gone' || written.code === 'not-found') await pauseFor(written.code === 'gone' ? 'gone' : 'no-output-folder');
         return null;
@@ -251,11 +269,11 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
         if (!stillWatching()) return;
         if (!file) continue;
-        const output = await writeOutput(key, path, entry.output, file);
+        const saved = await writeOutput(key, path, entry.output, file);
         if (!running) return;
-        if (!output) continue;
-        record(key, { ...entry, state: 'done', output });
-        written.push({ path, documentId: entry.documentId, output, head });
+        if (!saved) continue;
+        record(key, { ...entry, state: 'done', ...saved });
+        written.push({ path, documentId: entry.documentId, output: saved.output, head });
         if (now() - flushedAt >= HOT_FOLDER_WRITTEN_FLUSH_MS) flush();
       }
     } finally {
@@ -329,7 +347,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         // file stays new to the ledger, so the person's next answer tries again. Asked again until then.
         if (replaced.kind === 'failed') { refusedReplace.add(entry.path); asking.add(entry.path); continue; }
         // The same product: the photo keeps its id and output name, and its Look runs again.
-        const base = { size: entry.size, modified: entry.modified, documentId: earlier.documentId, ...(earlier.output ? { output: earlier.output } : {}) };
+        const base = { size: entry.size, modified: entry.modified, documentId: earlier.documentId, ...outputOf(earlier) };
         record(entry.path, { ...base, state: 'queued', head: replaced.head });
         if (!running) break;
         continue;
@@ -348,8 +366,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       }
       // Without a re-shot answer (today's behaviour) a changed original keeps the name of its earlier result,
       // so the new result replaces that file. An `add` answer is a different product: its result gets its own name.
-      const previous = answer === 'add' ? undefined : earlier?.output;
-      const base = { size: entry.size, modified: entry.modified, ...(previous ? { output: previous } : {}) };
+      const previous = answer === 'add' ? undefined : earlier;
+      const base = { size: entry.size, modified: entry.modified, ...outputOf(previous) };
       // Recorded even if a pause arrived meanwhile: the photo is in the project now.
       record(entry.path, added.kind === 'failed' ? { ...base, state: 'failed' }
         : { ...base, state: 'queued', documentId: added.documentId, head: added.head });
