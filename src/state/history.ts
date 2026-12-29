@@ -545,7 +545,7 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
     estimatedMemoryBytes: estimateRetainedMemory(undoStack, [], plannedSpills),
   };
   const transition: PlannedSinglePush = {
-    beforeUndoStack: [...history.undoStack],
+    beforeUndoStack: history.undoStack.map((step) => new WeakRef(step)),
     command,
     afterUndoStack: [...undoStack],
     coalesced: Boolean(coalescing),
@@ -608,7 +608,8 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
 }
 
 interface PlannedSinglePush {
-  readonly beforeUndoStack: readonly Command[];
+  /** Weak: a heavy step this push dropped for room must not stay in memory through its proof. */
+  readonly beforeUndoStack: readonly WeakRef<Command>[];
   readonly command: Command;
   readonly afterUndoStack: readonly Command[];
   readonly coalesced: boolean;
@@ -656,7 +657,8 @@ export function retainedUndoStackAfterSinglePush(
       || recorded.command !== expectedCommand
       || recorded.maxDepth !== before.maxDepth
       || recorded.maxMemoryBytes !== before.maxMemoryBytes
-      || !sameCommandSequence(recorded.beforeUndoStack, before.undoStack)
+      || recorded.beforeUndoStack.length !== before.undoStack.length
+      || !recorded.beforeUndoStack.every((step, index) => step.deref() === before.undoStack[index])
       || !sameCommandSequence(recorded.afterUndoStack, after.undoStack)
     ) {
       return null;
