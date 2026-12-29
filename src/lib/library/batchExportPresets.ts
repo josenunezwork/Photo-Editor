@@ -1,5 +1,5 @@
 import { localStorageOrNull } from './localRecordList';
-import { listJsonKeepingUnreadable, unreadableRowTexts } from '@/lib/platform/storedList';
+import { listJsonKeepingUnreadable, storeText, unreadableRowTexts } from '@/lib/platform/storedList';
 import { normalizeBatchExportSettings, type BatchExportSettings } from './batchExportSettings';
 
 /** Additive key: the remembered-settings key and its format are untouched. */
@@ -104,9 +104,8 @@ export function writeBatchExportPresets(
   if (!storage) return false;
   try {
     const clean = parsePresets(presets.map(preset => ({ ...preset, settings: presetSettings(preset.settings) })));
-    storage.setItem(BATCH_EXPORT_PRESETS_STORAGE_KEY,
-      listJsonKeepingUnreadable(clean, storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY), row => parsePresets([row])[0] ?? null));
-    return true;
+    return storeText(BATCH_EXPORT_PRESETS_STORAGE_KEY,
+      listJsonKeepingUnreadable(clean, storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY), row => parsePresets([row])[0] ?? null), true, storage);
   } catch {
     return false;
   }
@@ -127,11 +126,7 @@ export const BATCH_EXPORT_PRESETS_PROBE_KEY = 'gimpshop.storageProbe.batchExport
 export function batchExportPresetsCanSave(): boolean {
   const storage = localStorageOrNull();
   if (!storage) return false;
-  try {
-    storage.setItem(BATCH_EXPORT_PRESETS_PROBE_KEY, '1');
-  } catch {
-    return false;
-  }
+  if (!storeText(BATCH_EXPORT_PRESETS_PROBE_KEY, '1', true, storage)) return false;
   try {
     storage.removeItem(BATCH_EXPORT_PRESETS_PROBE_KEY);
   } catch {
@@ -183,19 +178,18 @@ function parseSeveralPresetIds(value: unknown): string[] {
 /** Projects whose several-preset choice is kept; the least recently exported is forgotten first. */
 export const MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS = 50;
 
-/** Stored as `[projectId, presetIds][]`, oldest first; anything damaged reads as an empty list. */
-function readSeveralPresetEntries(storage: Pick<Storage, 'getItem'>): [string, string[]][] {
-  const stored = storage.getItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
-  if (!stored) return [];
-  const value = JSON.parse(stored) as unknown;
+/** One `[projectId, presetIds]`; null for an entry this build cannot read. */
+function parseSeveralPresetEntry(entry: unknown): [string, string[]] | null {
+  if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !entry[0]) return null;
+  const ids = parseSeveralPresetIds(entry[1]);
+  return ids.length > 0 ? [entry[0], ids] : null;
+}
+
+/** Oldest first; anything damaged reads as an empty list. */
+function readSeveralPresetEntries(stored: string | null): [string, string[]][] {
+  const value: unknown = stored ? JSON.parse(stored) : [];
   if (!Array.isArray(value)) return [];
-  const entries: [string, string[]][] = [];
-  for (const entry of value) {
-    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !entry[0]) continue;
-    const ids = parseSeveralPresetIds(entry[1]);
-    if (ids.length > 0) entries.push([entry[0], ids]);
-  }
-  return entries.slice(-MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS);
+  return value.map(parseSeveralPresetEntry).filter(entry => entry !== null).slice(-MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS);
 }
 
 /** Preset IDs this project's last several-preset export used; damaged or missing storage reads as empty. */
@@ -205,7 +199,7 @@ export function readRememberedSeveralPresetIds(
 ): string[] {
   if (!storage) return [];
   try {
-    return readSeveralPresetEntries(storage).find(([id]) => id === projectId)?.[1] ?? [];
+    return readSeveralPresetEntries(storage.getItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY)).find(([id]) => id === projectId)?.[1] ?? [];
   } catch {
     return [];
   }
@@ -222,13 +216,13 @@ export function writeRememberedSeveralPresetIds(
 ): boolean {
   if (!storage || !projectId) return false;
   try {
-    let entries: [string, string[]][];
-    try { entries = readSeveralPresetEntries(storage); } catch { entries = []; }
-    entries = entries.filter(([id]) => id !== projectId);
+    let stored = storage.getItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
+    let entries: [string, string[]][] = [];
+    try { entries = readSeveralPresetEntries(stored).filter(([id]) => id !== projectId); } catch { stored = null; }
     const kept = parseSeveralPresetIds(ids);
     if (kept.length > 0) entries.push([projectId, kept]);
-    storage.setItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY, JSON.stringify(entries.slice(-MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS)));
-    return true;
+    return storeText(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY,
+      listJsonKeepingUnreadable(entries.slice(-MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS), stored, parseSeveralPresetEntry), false, storage);
   } catch {
     return false;
   }

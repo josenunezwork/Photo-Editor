@@ -1,6 +1,7 @@
 // Remembers which Look runs were working when the person quit the desktop app, so the next launch leaves them
 // paused for the person instead of continuing them by itself. A quit the person confirms unloads the page, so
 // `pagehide` fires; a crash or a forced kill does not, which is how the two stay apart. Only job ids are stored.
+import { storeText } from '@/lib/platform/storedList';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
 export const QUIT_MARKER_KEY = 'gimpshop.runStoppedByQuit.v1';
@@ -34,7 +35,7 @@ export function createQuitMarker(environment: QuitMarkerEnvironment): QuitMarker
     try {
       const storage = environment.storage();
       const marked = [...new Set([...working, ...readMarked(storage)])].slice(0, MAX_MARKED);
-      storage.setItem(QUIT_MARKER_KEY, JSON.stringify(marked));
+      storeText(QUIT_MARKER_KEY, JSON.stringify(marked), true, storage);
     } catch {
       // Without the marker the run continues by itself on the next launch, as before.
     }
@@ -53,7 +54,7 @@ export function createQuitMarker(environment: QuitMarkerEnvironment): QuitMarker
         const storage = environment.storage();
         const marked = readMarked(storage);
         const kept = marked.filter((id) => !jobIds.includes(id));
-        if (kept.length !== marked.length) storage.setItem(QUIT_MARKER_KEY, JSON.stringify(kept));
+        if (kept.length !== marked.length) storeText(QUIT_MARKER_KEY, JSON.stringify(kept), true, storage);
       } catch {
         // Storage trouble only means an old mark may linger; it never stops this run.
       }

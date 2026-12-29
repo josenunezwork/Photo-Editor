@@ -8,6 +8,7 @@
  *   tab never drops what a newer one stored.
  * - Nothing that leaves the device (Cloud backup, project files, Ask) reads this key.
  */
+import { storeText } from '@/lib/platform/storedList';
 import { isRecord } from '@/lib/guards';
 import {
   MAX_PROJECT_BRIEF_LINES, MAX_PROJECT_BRIEF_LINE_CHARS, MAX_PROJECT_BRIEF_OBJECTIVE_CHARS,
@@ -182,8 +183,7 @@ function writeRows(storage: WriteStorage | null, rows: readonly unknown[], templ
   // Spreads the stored envelope, so a field a newer version added beside the list survives too.
   const value = JSON.stringify({ ...(isRecord(envelope) ? envelope : {}), version: 1, templates: rows });
   if (value.length > PROJECT_TEMPLATE_LIMITS.maxStoreChars) return { ok: false, reason: 'full' };
-  try { storage.setItem(PROJECT_TEMPLATES_STORAGE_KEY, value); } catch { return { ok: false, reason: 'not-saved' }; }
-  return { ok: true, template };
+  return storeText(PROJECT_TEMPLATES_STORAGE_KEY, value, true, storage) ? { ok: true, template } : { ok: false, reason: 'not-saved' };
 }
 
 export const templateName = (name: string) => name.replace(/\s+/gu, ' ').trim().slice(0, PROJECT_TEMPLATE_LIMITS.maxNameChars).trim();
@@ -231,11 +231,7 @@ export function readProjectStart(project: Pick<LibraryProject, 'id' | 'createdAt
 export function writeProjectStart(project: Pick<LibraryProject, 'id' | 'createdAt'>, from: string, setup: Pick<ProjectSetupV1, 'looks' | 'brandKit'>,
   storage: Pick<Storage, 'setItem'> | null = localStorageOrNull()): boolean {
   if (setup.looks.length === 0 && !setup.brandKit) return true;
-  try {
-    if (!storage) return false;
-    storage.setItem(projectStartKey(project), JSON.stringify({ v: 1, from: from.slice(0, PROJECT_TEMPLATE_LIMITS.maxLabelChars), looks: setup.looks, brandKit: setup.brandKit } satisfies ProjectStartV1));
-    return true;
-  } catch { return false; }
+  return storage !== null && storeText(projectStartKey(project), JSON.stringify({ v: 1, from: from.slice(0, PROJECT_TEMPLATE_LIMITS.maxLabelChars), looks: setup.looks, brandKit: setup.brandKit } satisfies ProjectStartV1), false, storage);
 }
 
 export function clearProjectStart(project: Pick<LibraryProject, 'id' | 'createdAt'>, storage: Pick<Storage, 'removeItem'> | null = localStorageOrNull()): void {

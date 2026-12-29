@@ -1,3 +1,4 @@
+import { storedRows } from '@/lib/platform/storedList';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export type RecentFileKind = 'image' | 'project' | 'export';
@@ -44,39 +45,14 @@ const MAX_RECENT_FILES = 12;
 /** Entries this session lists but the browser refused to store. */
 const unstoredIds = new Set<string>();
 
-export function loadRecentFiles(): RecentFileEntry[] {
-  try {
-    const raw = window.localStorage.getItem(RECENT_FILES_KEY);
+/** The oldest entries were stored without an id; it always follows from name and kind. The list is newest first. */
+const recentFiles = storedRows<RecentFileEntry>({
+  key: RECENT_FILES_KEY, strict: true,
+  row: entry => isPersistedRecentFileEntry(entry) ? { id: recentEntryId(entry.name, entry.kind), name: entry.name, kind: entry.kind, timestamp: entry.timestamp } : null,
+  tidy: entries => entries.filter((entry, at) => entries.findIndex(({ id }) => id === entry.id) === at).slice(0, MAX_RECENT_FILES),
+});
 
-    if (!raw) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
-    // Migrate v1 entries in place: older entries were persisted without a stable
-    // `id`. Since the dedupe identity has always been (name, kind), we can derive
-    // the id deterministically without a new storage key or version bump.
-    // Dedupe on the derived id (first occurrence wins, the list is newest first):
-    // a hand-edited or interleaved-tab write can persist the same (name, kind)
-    // twice, which would repeat a Home tile and collide on its React key.
-    const seen = new Set<string>();
-    const entries: RecentFileEntry[] = [];
-    for (const entry of parsed.filter(isPersistedRecentFileEntry)) {
-      const id = recentEntryId(entry.name, entry.kind);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      entries.push({ id, name: entry.name, kind: entry.kind, timestamp: entry.timestamp });
-    }
-    return entries.slice(0, MAX_RECENT_FILES);
-  } catch {
-    return [];
-  }
-}
+export const loadRecentFiles = (): RecentFileEntry[] => [...recentFiles.read()];
 
 export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestamp'>): RecentFileEntry[] {
   const nextEntry: RecentFileEntry = {
@@ -84,20 +60,11 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestam
     id: recentEntryId(entry.name, entry.kind),
     timestamp: Date.now(),
   };
-  const deduped = loadRecentFiles().filter((candidate) => candidate.id !== nextEntry.id);
-  const next = [nextEntry, ...deduped].slice(0, MAX_RECENT_FILES);
-  // MRU persistence is only a convenience. In particular, callers may invoke
-  // this after a browser download has already been initiated; quota/privacy
-  // failures must not turn that irreversible side effect into a thrown error.
-  try {
-    window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
-    unstoredIds.delete(nextEntry.id);
-  } catch {
-    unstoredIds.add(nextEntry.id);
-    // Keep the freshly computed list for the current session even when the
-    // browser refuses persistent storage.
-  }
-  return next;
+  let next: readonly RecentFileEntry[] = [];
+  const { stored } = recentFiles.change(entries => next = [nextEntry, ...entries.filter(({ id }) => id !== nextEntry.id)].slice(0, MAX_RECENT_FILES));
+  // A file that could not be stored stays on the list of this visit, with a mark that says so.
+  if (stored) unstoredIds.delete(nextEntry.id); else unstoredIds.add(nextEntry.id);
+  return [...next];
 }
 
 /** Tells a listed entry that was never stored from one another tab has since removed. */
@@ -111,29 +78,11 @@ export function isUnstoredRecentFile(id: string): boolean {
  * stored list, or null when the browser would not read or write it.
  */
 export function forgetRecentFile(id: string, timestamp: number | undefined): RecentFileEntry[] | null {
-  try {
-    // loadRecentFiles reads refused storage as an empty list, which here would report a removal that never happened.
-    window.localStorage.getItem(RECENT_FILES_KEY);
-    const stored = loadRecentFiles();
-    const next = stored.filter((entry) => entry.id !== id || entry.timestamp !== timestamp);
-    if (next.length !== stored.length) {
-      window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
-    }
-    return next;
-  } catch {
-    return null;
-  }
+  const { stored, value } = recentFiles.change(entries => entries.filter((entry) => entry.id !== id || entry.timestamp !== timestamp));
+  return stored ? [...value] : null;
 }
 
-/** Returns whether the persisted MRU is known to have been erased. */
-export function clearRecentFiles(): boolean {
-  try {
-    window.localStorage.removeItem(RECENT_FILES_KEY);
-    return true;
-  } catch {
-    return false;
-  }
-}
+export const clearRecentFiles = (): boolean => recentFiles.change(() => []).stored;
 
 export function recentFileKindLabel(kind: RecentFileKind): string {
   if (kind === 'project') {

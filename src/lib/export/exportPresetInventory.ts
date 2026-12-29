@@ -3,7 +3,7 @@ import {
   createExportWorkspacePreset, EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, MAX_EXPORT_PRESETS,
   MAX_EXPORT_QUEUE_ITEMS, type ExportWorkspacePreset,
 } from './exportSizePresets';
-import { topLevelElementTexts } from '@/lib/platform/storedList';
+import { storeText, topLevelElementTexts } from '@/lib/platform/storedList';
 import { parseExportDeliveryPreset } from './exportDeliveryPreset';
 
 export type ScopedExportPreset = ExportWorkspacePreset & { scope: 'document' | 'selection' | 'active-layer' };
@@ -132,9 +132,6 @@ export function editExportPresetInventory(edit: InventoryEdit): ExportPresetEdit
   // Untouched records serialize their original witness, including absent legacy fields.
   const raw = '[' + [...entries.map((entry) => entry.witness), ...kept].join(',') + ']';
   if (raw.length > MAX_RAW_UNITS) return { kind: 'write-failed', inventory };
-  try {
-    if (typeof localStorage === 'undefined') return { kind: 'write-failed', inventory };
-    localStorage.setItem(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, raw);
-  } catch { return { kind: 'write-failed', inventory }; }
+  if (!storeText(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, raw, true)) return { kind: 'write-failed', inventory };
   return { kind: edit.type === 'save' ? 'saved' : 'deleted', inventory: { kind: 'readable', entries, ...(kept.length ? { unreadable: kept } : {}) } };
 }

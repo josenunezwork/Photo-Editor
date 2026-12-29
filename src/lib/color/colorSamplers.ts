@@ -37,11 +37,6 @@ export interface PinnedColorSampler extends ColorSamplerReadout, ColorSamplerDoc
   updatedAt: number;
 }
 
-interface StoredColorSamplers {
-  version: 1;
-  records: PinnedColorSampler[];
-}
-
 interface CreatePinnedColorSamplerOptions {
   id?: string;
   name?: string;
@@ -117,19 +112,7 @@ function createSamplerId(): string {
   return `sampler-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function storageOrNull(storage?: Storage | null): Storage | null {
-  if (storage !== undefined) {
-    return storage;
-  }
-
-  try {
-    return typeof window === 'undefined' ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-function normalizeStoredRecord(candidate: unknown, fallbackIndex: number): PinnedColorSampler | null {
+export function normalizeStoredRecord(candidate: unknown, fallbackIndex: number): PinnedColorSampler | null {
   if (!isRecord(candidate)) {
     return null;
   }
@@ -246,71 +229,4 @@ export function removePinnedColorSampler(
   id: string,
 ): PinnedColorSampler[] {
   return records.filter((record) => record.id !== id);
-}
-
-export function loadPinnedColorSamplers(storage?: Storage | null): PinnedColorSampler[] {
-  const target = storageOrNull(storage);
-
-  if (!target) {
-    return [];
-  }
-
-  try {
-    const raw = target.getItem(PINNED_COLOR_SAMPLERS_STORAGE_KEY);
-
-    if (!raw) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-    const candidates = Array.isArray(parsed)
-      ? parsed
-      : isRecord(parsed) && parsed.version === 1 && Array.isArray(parsed.records)
-        ? parsed.records
-        : [];
-    const ids = new Set<string>();
-    const records: PinnedColorSampler[] = [];
-
-    for (const candidate of candidates) {
-      const record = normalizeStoredRecord(candidate, records.length);
-
-      if (!record || ids.has(record.id)) {
-        continue;
-      }
-
-      ids.add(record.id);
-      records.push(record);
-
-      if (records.length === MAX_PINNED_COLOR_SAMPLERS) {
-        break;
-      }
-    }
-
-    return records;
-  } catch {
-    return [];
-  }
-}
-
-export function persistPinnedColorSamplers(
-  records: readonly PinnedColorSampler[],
-  storage?: Storage | null,
-): boolean {
-  const target = storageOrNull(storage);
-
-  if (!target) {
-    return false;
-  }
-
-  try {
-    const safeRecords = records
-      .map((record, index) => normalizeStoredRecord(record, index))
-      .filter((record): record is PinnedColorSampler => record !== null)
-      .slice(0, MAX_PINNED_COLOR_SAMPLERS);
-    const payload: StoredColorSamplers = { version: 1, records: safeRecords };
-    target.setItem(PINNED_COLOR_SAMPLERS_STORAGE_KEY, JSON.stringify(payload));
-    return true;
-  } catch {
-    return false;
-  }
 }

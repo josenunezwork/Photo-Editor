@@ -3,6 +3,7 @@
  * file besides `projectRecordDb.ts` that opens the record stores, and only to remove. `recordMeta` holds the install
  * id, which belongs to no project, so it stays. The soft delete never calls this: a restored project keeps its record.
  */
+import { storeText } from '@/lib/platform/storedList';
 import { idbRequestResult } from '@/lib/automation/core/index';
 import type { AutomationProjectRecordStoreName } from '@/lib/automation/project/jobs/database';
 import type { ProjectRecordDbPort } from './projectRecordDb';
@@ -48,11 +49,8 @@ export function readPendingRecordRemovals(store: Storage | null = storage()): Pr
 }
 
 function writePending(list: readonly ProjectKeyV1[], store: Storage | null): void {
-  try {
-    if (!store) return;
-    if (list.length === 0) store.removeItem(RECORD_REMOVAL_PENDING_KEY);
-    else store.setItem(RECORD_REMOVAL_PENDING_KEY, JSON.stringify(list.slice(-MAX_PENDING)));
-  } catch { /* Storage refused: the rows stay until a later delete of the same project. */ }
+  // Refused: the rows stay until a later delete of the same project.
+  if (store) storeText(RECORD_REMOVAL_PENDING_KEY, list.length ? JSON.stringify(list.slice(-MAX_PENDING)) : null, false, store);
 }
 
 const same = (a: ProjectKeyV1, b: ProjectKeyV1) => a.projectId === b.projectId && a.projectCreatedAt === b.projectCreatedAt;

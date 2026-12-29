@@ -42,7 +42,7 @@ async function openWindow(row: StoreRow, memory = browser.memory): Promise<Windo
   const target = new EventTarget();
   const opened: Window = { target, storage: storageOf(() => target, memory), diary: null, saves: { save: () => false } };
   enter(opened);
-  opened.diary = KEEPER ? await startStorageDiary({ storage: opened.storage, indexedDb: browser.indexedDb, restMs: 0, onFull: () => { browser.told.push('full'); } }) : null;
+  opened.diary = KEEPER ? await startStorageDiary({ storage: opened.storage, indexedDb: browser.indexedDb, restMs: 0, onFull: () => { browser.told.push('full'); }, onRefused: () => { browser.told.push('refused'); } }) : null;
   opened.saves = await row.open();
   browser.windows.push(opened);
   return Object.assign(opened, { save: async (mark: string) => { enter(opened); const said = await opened.saves.save(mark); await opened.diary?.settled(); await new Promise(resolve => { setTimeout(resolve, 0); }); return said; } });
@@ -142,7 +142,7 @@ describe('the keeper', () => {
     const target = new EventTarget(); const storage = storageOf(() => target);
     const window: Window = { target, storage, diary: null, saves: { save: () => false } };
     enter(window); vi.stubGlobal('addEventListener', target.addEventListener.bind(target)); vi.stubGlobal('dispatchEvent', target.dispatchEvent.bind(target));
-    window.diary = await startStorageDiary({ storage, indexedDb: browser.indexedDb, restMs: 0, onFull: () => { browser.told.push('full'); }, ...ports });
+    window.diary = await startStorageDiary({ storage, indexedDb: browser.indexedDb, restMs: 0, onFull: () => { browser.told.push('full'); }, onRefused: () => { browser.told.push('refused'); }, ...ports });
     browser.windows.push(window);
     return { ...window, diary: window.diary, write: (...rows: string[]) => storage.setItem(LIST, JSON.stringify(rows)), rows: () => JSON.parse(storage.getItem(LIST) ?? '[]') as string[], tell: (detail?: string) => target.dispatchEvent(new CustomEvent('gimpshop:workspace-erase', { detail })) };
   };
@@ -170,7 +170,7 @@ describe('the keeper', () => {
     const erase = () => { target.dispatchEvent(new CustomEvent('gimpshop:workspace-erase', { detail: 'elsewhere' })); };
     const getAll = FDBObjectStore.prototype.getAll;
     const reading = vi.spyOn(FDBObjectStore.prototype, 'getAll').mockImplementation(function (this: unknown, ...args: unknown[]) { if (moment === 'read') erase(); return getAll.apply(this as never, args as never) as never; });
-    const starting = startStorageDiary({ storage, indexedDb: browser.indexedDb, restMs: 0, onFull: () => undefined });
+    const starting = startStorageDiary({ storage, indexedDb: browser.indexedDb, restMs: 0, onFull: () => undefined, onRefused: () => undefined });
     if (moment === 'opened') erase();
     await starting.catch(() => undefined); reading.mockRestore();
     expect([storage.getItem(LIST), storage.setItem === native]).toEqual([null, true]);

@@ -209,7 +209,7 @@ describe('Erase local workspace', () => {
     vi.stubGlobal('window', { localStorage, sessionStorage: session });
     const events = new EventTarget();
     vi.stubGlobal('addEventListener', events.addEventListener.bind(events)); vi.stubGlobal('dispatchEvent', events.dispatchEvent.bind(events));
-    const copy = await startStorageDiary({ storage: localStorage, indexedDb: indexedDB, restMs: 0, onFull: () => undefined });
+    const copy = await startStorageDiary({ storage: localStorage, indexedDb: indexedDB, restMs: 0, onFull: () => undefined, onRefused: () => undefined });
     try {
       localStorage.setItem('gimpshop:favoriteLooks', '["private"]');
       await copy.settled();

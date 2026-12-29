@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { create } from 'zustand';
 
 import { deviceNeverHadLibrary } from '@/lib/library/firstRunDevice';
@@ -8,7 +9,7 @@ export const WHATS_NEW_DAY = '2026-12-26';
 const SEEN_KEY = 'gimpshop:whatsNewSeen';
 
 function rememberSeen(): void {
-  try { localStorage.setItem(SEEN_KEY, WHATS_NEW_DAY); } catch { /* Unwritable storage reads as seen. */ }
+  storeText(SEEN_KEY, WHATS_NEW_DAY);
 }
 
 /** The newest day the person has looked at, on this device; '' before their first look. To someone new nothing is news. */

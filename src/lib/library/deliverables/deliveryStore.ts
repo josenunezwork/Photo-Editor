@@ -5,6 +5,7 @@
  * Every row is keyed under its project, and read and checked on its own: a row this build cannot read is skipped and
  * left where it is. Nothing here is synced, archived or sent.
  */
+import { storedRows } from '@/lib/platform/storedList';
 import { createIndexedDbEnvelope, idbRequestResult, type IndexedDbEnvelope } from '@/lib/platform/indexedDb';
 import { MAX_PROJECT_DESTINATIONS, isStoredId, isStoredTimestamp, parseDestination, type DestinationProjectKey, type ProjectDestination } from './destination';
 import { parseDeliveryChoiceRow, parseDeliveryRow, type DeliveryChoiceRow, type DeliveryRow } from './deliveryState';
@@ -218,25 +219,16 @@ export function projectDeliveryStore(): DeliveryStore {
 const isKey = (value: unknown): value is DestinationProjectKey => typeof value === 'object' && value !== null
   && isStoredId((value as DestinationProjectKey).projectId) && isStoredTimestamp((value as DestinationProjectKey).projectCreatedAt);
 
-function pendingRemovals(): DestinationProjectKey[] {
-  try {
-    const parsed: unknown = JSON.parse(globalThis.localStorage.getItem(PENDING_DELIVERY_REMOVALS_KEY) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter(isKey) : [];
-  } catch { return []; }
-}
-
-function writePendingRemovals(list: readonly DestinationProjectKey[]): void {
-  try {
-    if (list.length === 0) globalThis.localStorage.removeItem(PENDING_DELIVERY_REMOVALS_KEY);
-    else globalThis.localStorage.setItem(PENDING_DELIVERY_REMOVALS_KEY, JSON.stringify(list.slice(-MAX_PENDING_REMOVALS)));
-  } catch { /* Storage refused too: the rows hold no pictures or names of files, and stay until the workspace is erased. */ }
-}
+/** Refused too: the rows hold no pictures or names of files, and stay until the workspace is erased. */
+const pendingRemovals = storedRows<DestinationProjectKey>({
+  key: PENDING_DELIVERY_REMOVALS_KEY, row: value => isKey(value) ? value : null, tidy: rows => rows.slice(-MAX_PENDING_REMOVALS),
+});
 
 export async function drainPendingDeliveryRemovals(store: DeliveryStore): Promise<void> {
-  for (const project of pendingRemovals()) {
+  for (const project of pendingRemovals.read()) {
     try {
       await store.removeProject(project);
-      writePendingRemovals(pendingRemovals().filter(entry => entry.projectId !== project.projectId || entry.projectCreatedAt !== project.projectCreatedAt));
+      pendingRemovals.change(rows => rows.filter(entry => entry.projectId !== project.projectId || entry.projectCreatedAt !== project.projectCreatedAt));
     } catch { /* Left in the list for the next visit. */ }
   }
 }
@@ -244,5 +236,5 @@ export async function drainPendingDeliveryRemovals(store: DeliveryStore): Promis
 /** For a project deleted for good. Never throws: a failed removal is kept in a list and tried again later. */
 export async function removeProjectDeliveries(project: DestinationProjectKey, store: DeliveryStore = projectDeliveryStore()): Promise<void> {
   try { await store.removeProject(project); }
-  catch { writePendingRemovals([...pendingRemovals(), { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt }]); }
+  catch { pendingRemovals.change(rows => [...rows, { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt }]); }
 }

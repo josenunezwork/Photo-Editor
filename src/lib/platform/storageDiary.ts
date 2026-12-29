@@ -10,10 +10,12 @@
  * No number means that it never reached the disk, or that a version without a diary erased the workspace. Once a start has
  * found a number, which the diary notes, it is the second, and the diary is emptied.
  *
- * It listens at `Storage.prototype` because some seventy files write their own keys: a store added tomorrow is kept too.
+ * It listens at `Storage.prototype`, below `storedList.ts`, which writes nearly every key: the few files that write their own
+ * are kept too.
  */
 import type { ShowNotification } from './notifications';
 import type { STORAGE_FULL_LEAD } from './storageFullCopy';
+import { tellNotStored } from './storedList';
 
 export const STORAGE_DIARY_DATABASE = 'gimpshop-local-storage-copy';
 const TABLE = 'changes';
@@ -82,6 +84,8 @@ export interface StorageDiaryPorts {
   readonly locks?: LockManager;
   /** A change could not be put on the disk. Told once until one can be stored again. */
   readonly onFull: () => void;
+  /** localStorage refused a change for want of room, and still does a moment later. */
+  readonly onRefused: () => void;
   /** Between two writes to the disk, so that dragging a panel does not write on every frame. */
   readonly restMs?: number;
 }
@@ -162,7 +166,7 @@ export async function eraseStorageDiary(indexedDb: IDBFactory, storage: Storage)
 }
 
 /** Makes the changes again that the last end of the browser took, then keeps the diary until `stop`. */
-export async function startStorageDiary({ storage, indexedDb, locks, onFull, restMs = 50 }: StorageDiaryPorts): Promise<StorageDiary> {
+export async function startStorageDiary({ storage, indexedDb, locks, onFull, onRefused, restMs = 50 }: StorageDiaryPorts): Promise<StorageDiary> {
   const proto = Object.getPrototypeOf(storage) as Storage;
   const { setItem, removeItem } = proto;
   let database: IDBDatabase | null = null;
@@ -295,7 +299,7 @@ export async function startStorageDiary({ storage, indexedDb, locks, onFull, res
   /** Some stores make room and try once more; only what is still refused a moment later is told. */
   const tellRefused = (key: string) => {
     refused.add(key);
-    setTimeout(() => { if (refused.has(key) && !stopped) { full = true; onFull(); } }, 0);
+    setTimeout(() => { if (refused.has(key) && !stopped) onRefused(); }, 0);
   };
   const write = (key: string, text: Text, target = storage) => {
     const change = () => { if (text === null) removeItem.call(target, key); else setItem.call(target, key, text); };
@@ -334,5 +338,5 @@ function tellFull(): void {
 
 /** Kept for as long as the page is open. The editor's shell shows the words of the event. */
 export async function keepStorageDiary(): Promise<void> {
-  await startStorageDiary({ storage: window.localStorage, indexedDb: window.indexedDB, locks: navigator.locks, onFull: tellFull });
+  await startStorageDiary({ storage: window.localStorage, indexedDb: window.indexedDB, locks: navigator.locks, onFull: tellFull, onRefused: () => tellNotStored('full') });
 }

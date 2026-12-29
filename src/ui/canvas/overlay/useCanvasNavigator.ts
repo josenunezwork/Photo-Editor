@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { useCallback, useEffect, useState } from 'react';
 
 import { wholePhotoInView } from '@/lib/shell/navigator';
@@ -10,7 +11,7 @@ function loadKept(): boolean {
 }
 
 function persistKept(kept: boolean): void {
-  try { localStorage.setItem(KEPT_KEY, kept.toString()); } catch { /* The choice then lasts for this visit. */ }
+  storeText(KEPT_KEY, kept.toString());
 }
 
 /**

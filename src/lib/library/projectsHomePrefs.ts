@@ -3,6 +3,7 @@
  * library rather than in a project's row, so pinning never counts as an edit and never travels with a project.
  * The hub reads this at start-up, so it holds no more than that.
  */
+import { storeText } from '@/lib/platform/storedList';
 import { createLocalRecordList, isStoredTime, localStorageOrNull } from './localRecordList';
 import type { LibraryProject } from './types';
 
@@ -64,5 +65,5 @@ export function readProjectsView(): ProjectsView {
 }
 
 export function writeProjectsView(view: ProjectsView): void {
-  try { localStorageOrNull()?.setItem(PROJECTS_VIEW_STORAGE_KEY, view); } catch { /* The choice lasts until reload. */ }
+  storeText(PROJECTS_VIEW_STORAGE_KEY, view);
 }

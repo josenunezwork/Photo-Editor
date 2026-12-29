@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { EngineProbeInput, EngineProbeResult } from './runEngineProbe';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -45,7 +46,7 @@ let pending: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of listeners) listener(); };
 const publish = (value: EngineConnection) => {
-  if (value.phase === 'connected' && !current.seen) { try { localStorage.setItem(ENGINE_SEEN_STORAGE_KEY, '1'); } catch { /* Remembered for this page load only. */ } }
+  if (value.phase === 'connected' && !current.seen) { storeText(ENGINE_SEEN_STORAGE_KEY, '1'); }
   current = { ...value, working: value.working ?? current.working, needsReconnect: value.needsReconnect ?? current.needsReconnect, seen: value.phase === 'connected' || current.seen === true };
   if (QUALITY_CHOICE_ON) qualityEngineLink.connected(value.phase === 'connected' ? generalImageSessionAddress() : null, async address => (await import('@/lib/automation/generalImage/client')).createQualityChoiceClient(address));
   notify();

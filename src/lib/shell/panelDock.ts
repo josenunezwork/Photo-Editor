@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import type { ExperienceMode } from './experienceMode';
 
@@ -32,11 +33,7 @@ export function readDockPref(key: string): string | null {
 }
 
 export function writeDockPref(key: string, value: string): void {
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  storeText(key, value);
 }
 
 export const PANEL_DOCK_AUXILIARY_RESET_EVENT = 'gimpshop:panel-dock-auxiliary-reset';

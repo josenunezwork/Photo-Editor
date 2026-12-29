@@ -1816,6 +1816,7 @@ describe('menu information architecture', () => {
     const showToast = vi.fn();
     const original = Array.from({ length: 24 }, (_value, index) => '#' + (index + 1).toString(16).padStart(6, '0'));
     canvasActionsMock.current = { showToast };
+    localStorage.setItem('gimpshop.savedColors.v1', JSON.stringify(original));
     useEditorStore.setState({
       document: createBlankDocument(64, 48, 'Palette receipt'),
       experienceMode: 'pro',

@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { largestExportSquare } from '@/lib/export/exportSizeLimits';
 
 import {
@@ -346,12 +347,8 @@ export function writeRememberedBatchExportSettings(
   storage: Pick<Storage, 'setItem'> | null = localStorageOrNull(),
 ): BatchExportSettings {
   const normalized = normalizeBatchExportSettings(settings);
-  if (!storage) return normalized;
-  try {
-    storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, JSON.stringify(withoutRememberedReplace(normalized)));
-  } catch {
-    // Storage quota or private-mode refusal must not block the requested export.
-  }
+  // A refused write must not block the requested export.
+  if (storage) storeText(BATCH_EXPORT_SETTINGS_STORAGE_KEY, JSON.stringify(withoutRememberedReplace(normalized)), false, storage);
   return normalized;
 }
 

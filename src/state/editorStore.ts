@@ -8603,7 +8603,7 @@ useEditorStore.subscribe((state) => {
 
 // Here rather than in each writer, so a rolled-back automation run also puts the stored list back.
 useEditorStore.subscribe((state, previous) => {
-  if (state.recentColors !== previous.recentColors) persistRecentColors(state.recentColors);
+  if (state.recentColors !== previous.recentColors) persistRecentColors(state.recentColors, previous.recentColors);
 });
 
 // The mask kept for Reselect is a full-size buffer (about 96 MB at 24 MP), so it goes with the last tab that could use it.

@@ -8,6 +8,7 @@
  * is (no write goes over it, and it is never the job dropped). A missing or refusing storage writes nothing.
  * Notes decide no output, so a paused job in another tab may be the one dropped; its next note starts it again as new.
  */
+import { storeText } from '@/lib/platform/storedList';
 import {
   CONTEXT_HOLD_REASONS, isContextOutcomeKind, isPhotoScene, type ContextHoldReason, type ContextNoteV1,
 } from './contextTypes';
@@ -166,7 +167,7 @@ export function recordContextNote(projectId: string, note: ContextNoteV1, now: n
     // Chosen before anything is written, so a refusal leaves storage as it was.
     const dropped = current ? [] : jobsToDrop(local, projectId);
     if (dropped === null) return false;
-    local.setItem(key, JSON.stringify(next));
+    if (!storeText(key, JSON.stringify(next), true, local)) return false;
     // The note is saved: a drop that fails leaves one job over the cap (the reader keeps every job), not a refusal.
     for (const jobId of dropped) {
       try { local.removeItem(contextNotesKey(projectId, jobId)); } catch { /* dropped at the next new job */ }

@@ -80,8 +80,7 @@ import {
   createEditorGuardSuppressionDocumentV1,
   editorGuardCodeIsSuppressedV1,
   loadEditorGuardSuppressionsV1,
-  saveEditorGuardSuppressionsV1,
-  withEditorGuardSuppressionV1,
+  putAwayEditorGuardCodeV1,
   type EditorGuardSuppressionDocumentV1,
 } from './editorGuardSuppressionStore';
 import {
@@ -587,9 +586,7 @@ export function useEditorGuardController(
   }, [clearStagedPreview, staged]);
 
   const onSuppress = useCallback((code: EditorGuardLineCodeV1) => {
-    const current = suppressions ?? createEditorGuardSuppressionDocumentV1();
-    const next = withEditorGuardSuppressionV1(current, code, now());
-    if (saveEditorGuardSuppressionsV1(next, ports.storage).ok) setSuppressions(next);
+    setSuppressions(putAwayEditorGuardCodeV1(suppressions, code, now(), ports.storage));
     clearStagedPreview();
     setState(EMPTY_STATE);
     ports.announce(editorGuardSuppressAnnouncementV1(code));

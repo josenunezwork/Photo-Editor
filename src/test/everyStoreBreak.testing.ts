@@ -79,11 +79,11 @@ export const STORE_ROWS: readonly StoreRow[] = [
   {
     key: 'gimpshop.savedColors.v1', files: ['src/lib/shell/savedColors.ts'],
     open: async () => {
-      const m = await import('@/lib/shell/savedColors');
-      let mine = m.loadSavedColors();
-      return { save: mark => { try { m.persistSavedColors(mine = m.savedColorsWith(mine, colorOf(mark))); return true; } catch { return false; } } };
+      const { savedColorPalette, savedColorsWith } = await import('@/lib/shell/savedColors');
+      savedColorPalette.read();
+      return { save: mark => savedColorPalette.change(colors => savedColorsWith(colors, colorOf(mark))).stored };
     },
-    has: async mark => (await import('@/lib/shell/savedColors')).loadSavedColors().includes(colorOf(mark)),
+    has: async mark => (await import('@/lib/shell/savedColors')).savedColorPalette.read().includes(colorOf(mark)),
   },
   {
     key: 'gimpshop.savedColorNames.v1', files: ['src/lib/shell/savedColorNames.ts'], single: true,
@@ -93,11 +93,11 @@ export const STORE_ROWS: readonly StoreRow[] = [
   {
     key: 'gimpshop.favoriteCommands.v1', files: ['src/lib/shell/favoriteCommands.ts'],
     open: async () => {
-      const m = await import('@/lib/shell/favoriteCommands');
-      let mine = m.loadFavoriteCommands();
-      return { save: mark => { m.persistFavoriteCommands(mine = m.toggleFavoriteCommand(mine, `break.${mark}`)); return true; } };
+      const { favoriteCommands } = await import('@/lib/shell/favoriteCommands');
+      favoriteCommands.read();
+      return { save: mark => favoriteCommands.change(ids => [`break.${mark}`, ...ids]).stored };
     },
-    has: async mark => (await import('@/lib/shell/favoriteCommands')).loadFavoriteCommands().includes(`break.${mark}`),
+    has: async mark => (await import('@/lib/shell/favoriteCommands')).favoriteCommands.read().includes(`break.${mark}`),
   },
   {
     key: 'gimpshop:favoriteLooks', files: ['src/lib/effect/favoriteLooks.ts'],
@@ -140,16 +140,16 @@ export const STORE_ROWS: readonly StoreRow[] = [
   {
     key: 'gimpshop.brushTips.v1', files: ['src/lib/shell/brushTipLibrary.ts'],
     open: async () => {
-      const m = await import('@/lib/shell/brushTipLibrary');
-      let mine = m.loadBrushTipLibrary();
-      return { save: mark => m.persistBrushTipLibrary(mine = [...mine, { id: `custom:${mark}`, name: mark, width: 4, height: 4, dataUrl: png }]) };
+      const { brushTipLibrary } = await import('@/lib/shell/brushTipLibrary');
+      brushTipLibrary.read();
+      return { save: mark => brushTipLibrary.change(tips => [...tips, { id: `custom:${mark}`, name: mark, width: 4, height: 4, dataUrl: png }]).stored };
     },
-    has: async mark => (await import('@/lib/shell/brushTipLibrary')).loadBrushTipLibrary().some(tip => tip.name === mark),
+    has: async mark => (await import('@/lib/shell/brushTipLibrary')).brushTipLibrary.read().some(tip => tip.name === mark),
   },
   {
     key: 'gimpshop:myShapes', files: ['src/ui/layout/myShapes.ts'],
     open: async () => { const m = await import('@/ui/layout/myShapes'); return { save: mark => m.saveMyShape({ id: mark, name: mark, aspect: 1, d: 'M0 0 L100 0 L100 100 Z' }) === 'saved' }; },
-    has: async mark => (await import('@/ui/layout/myShapes')).readMyShapes().some(shape => shape.id === mark),
+    has: async mark => (await import('@/ui/layout/myShapes')).myShapes.read().some(shape => shape.id === mark),
   },
   {
     key: 'gimpshop.projectTemplates.v1', files: ['src/ui/projects/home-lazy/projectTemplateStore.ts'],

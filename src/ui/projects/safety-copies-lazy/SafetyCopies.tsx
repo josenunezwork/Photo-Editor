@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { useEffect, useState } from 'react';
 
 import { pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
@@ -54,7 +55,7 @@ export function SafetyCopies() {
   useEffect(() => { void loadSafetyCopies().catch(() => undefined); }, []);
   const close = () => {
     setClosed(true);
-    try { localStorage.setItem(OFFER_KEY, Date.now().toString()); } catch { /* It is asked again on the next visit. */ }
+    storeText(OFFER_KEY, Date.now().toString());
   };
   const offered = !line && !closed && hasPhotos && (!supported || folder === null);
 

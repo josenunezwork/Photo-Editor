@@ -2,7 +2,7 @@
  * localStorage persistence for user-saved recipes.
  */
 
-import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
+import { listJsonKeepingUnreadable, storeText } from '@/lib/platform/storedList';
 import type { AutomationRecipe } from './recipeTypes';
 import { cloneAutomationRecipe, parseStoredAutomationRecipeJson, validateAutomationRecipe } from './recipeValidation';
 
@@ -144,19 +144,14 @@ function persistRecipeInventory(
     // Recipes this build cannot read are written back as they were. A stored value that is not a list stays: nothing is written.
     try { encoded = listJsonKeepingUnreadable(detached, previous, readStoredRecipe); } catch { return { status: 'rolled-back' }; }
     if (previous === encoded) return { status: 'saved' };
-    localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, encoded);
-    if (localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY) !== encoded) throw new Error('Custom recipe storage did not keep the write.');
+    if (!storeText(CUSTOM_AUTOMATION_RECIPES_KEY, encoded, true) || localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY) !== encoded) throw new Error('Custom recipe storage did not keep the write.');
   } catch {
     // Restore the exact previously observed bytes; only remove the key when
     // the key was absent before this failed attempt. Verify the restoration
     // before returning a failure to the caller.
     try {
       if (!priorRead || typeof localStorage === 'undefined') return { status: 'uncertain' };
-      if (typeof localStorage !== 'undefined') {
-        if (previous === null) localStorage.removeItem(CUSTOM_AUTOMATION_RECIPES_KEY);
-        else localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, previous);
-        if (localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY) !== previous) return { status: 'uncertain' };
-      }
+      if (!storeText(CUSTOM_AUTOMATION_RECIPES_KEY, previous, true) || localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY) !== previous) return { status: 'uncertain' };
     } catch { return { status: 'uncertain' }; }
     return { status: 'rolled-back' };
   }

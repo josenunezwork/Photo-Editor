@@ -13,6 +13,7 @@
  * scripts/check-bundle-budget.ts). Only the *shell* components under
  * `src/ui/automation/agentRun/workspace/` are lazy-imported, never this state.
  */
+import { storeText } from '@/lib/platform/storedList';
 import { create } from 'zustand';
 
 /**
@@ -211,11 +212,7 @@ export function loadAgentWorkspaceDockBesideAsk(): boolean {
 }
 
 function persistAgentWorkspaceLayoutValue(key: string, value: string): void {
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  storeText(key, value);
 }
 
 export function clampAgentWorkspaceWidth(width: number): number {
@@ -261,16 +258,7 @@ export function loadAgentWorkspaceWidth(): number {
 }
 
 export function persistAgentWorkspaceWidth(width: number): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(
-        AGENT_WORKSPACE_WIDTH_KEY,
-        clampAgentWorkspaceWidth(width).toString(),
-      );
-    }
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  storeText(AGENT_WORKSPACE_WIDTH_KEY, clampAgentWorkspaceWidth(width).toString());
 }
 
 /** The ledger drawer is closed until asked for: it is history, not the run. */
@@ -286,13 +274,7 @@ export function loadAgentWorkspaceLedgerOpen(): boolean {
 }
 
 export function persistAgentWorkspaceLedgerOpen(open: boolean): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(AGENT_WORKSPACE_LEDGER_KEY, open.toString());
-    }
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  storeText(AGENT_WORKSPACE_LEDGER_KEY, open.toString());
 }
 
 export interface SavedEditorAskContext {

@@ -7,6 +7,7 @@
  * decisions, fixes, the ledger or notes. This is the store's first stored format, so there are no older records to
  * read.
  */
+import { storeText } from '@/lib/platform/storedList';
 
 const KEY_PREFIX = 'gimpshop.projectContextForget.v1:';
 /**
@@ -71,6 +72,10 @@ function readAt(raw: string | null): number | null {
   }
 }
 
+function isJson(raw: string): boolean {
+  try { return JSON.parse(raw) !== null; } catch { return false; }
+}
+
 function projectPairKeys(projectId: string, store: StorageLike): string[] {
   const keys: string[] = [];
   for (let i = 0; i < store.length; i++) {
@@ -101,8 +106,8 @@ export function readContextForget(projectId: string, storage: () => StorageLike 
 
 /**
  * Adds (or moves forward) the entry for this Look and reason, writing only that pair's key. Never drops another
- * entry and never moves one back. Returns false, changing nothing, when the input is invalid, the pair is new and
- * `MAX_CONTEXT_FORGET_ENTRIES` are already stored, or storage refuses.
+ * entry and never moves one back. Returns false, changing nothing, when the input is invalid, the pair holds a value of
+ * another version, the pair is new and `MAX_CONTEXT_FORGET_ENTRIES` are already stored, or storage refuses.
  */
 export function writeContextForget(projectId: string, entry: ContextForgetEntryV1,
   storage: () => StorageLike = defaultStorage): boolean {
@@ -111,12 +116,14 @@ export function writeContextForget(projectId: string, entry: ContextForgetEntryV
   try {
     const store = storage();
     const key = contextForgetKey(projectId, entry.lookId, entry.reason);
-    const existing = readAt(store.getItem(key));
+    const raw = store.getItem(key);
+    const existing = readAt(raw);
+    if (raw !== null && existing === null && isJson(raw)) return false; // A newer version's: it stays.
     if (existing === null && projectPairKeys(projectId, store).filter(k => k !== key).length >= MAX_CONTEXT_FORGET_ENTRIES) {
       return false;
     }
     const value: ContextForgetRecordV1 = { v: 1, at: Math.max(entry.at, existing ?? 0) };
-    store.setItem(key, JSON.stringify(value));
+    if (!storeText(key, JSON.stringify(value), true, store)) return false;
     return true;
   } catch {
     return false;

@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { type ProjectMethodFix, projectMethodFixHead } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { loadGroupDecisions, recordKey } from './groupDecisionRecords';
@@ -72,7 +73,7 @@ export function updateFixes(project: ProjectIdentity, storage: FixStorage | unde
         saved = JSON.stringify({ v: 1, fixes: next });
       } while (saved.length > MAX_PROJECT_METHOD_FIXES_CHARS && next.length);
     }
-    store.setItem(key, saved);
+    if (!storeText(key, saved, true, store)) return null;
     for (const listener of [...listeners]) listener();
     return { dropped, saved };
   } catch {

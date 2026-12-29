@@ -16,7 +16,8 @@ import {
   experienceModeOption,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
-import { allowHeadStart, headStartAllowed } from '@/lib/selection/headStartChoice';
+import { storeText } from '@/lib/platform/storedList';
+import { HEAD_START_KEY, headStartAllowed } from '@/lib/selection/headStartChoice';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
@@ -230,7 +231,7 @@ export function PreferencesDialog({
               checked={headStart}
               description={COPY.headStartDescription}
               label={COPY.headStart}
-              onChange={() => { allowHeadStart(!headStart); setHeadStart(headStartAllowed()); }}
+              onChange={() => { storeText(HEAD_START_KEY, headStart ? '0' : null); setHeadStart(headStartAllowed()); }}
             />
             <PreferenceRow
               description={canResetWorkspace ? COPY.resetWorkspaceHelp : COPY.resetWorkspaceReason}
