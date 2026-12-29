@@ -5,12 +5,19 @@ import { turnsFor } from '@/lib/automation/program/programTask';
 import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 
+/** “a, b and c”; of many the first five. */
+function listed(all: readonly string[]): string {
+  const some = all.length > 6 ? [...all.slice(0, 5), `${String(all.length - 5)} more`] : all;
+  return some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some.at(-1)!}` : some[0] ?? '';
+}
+
 export const PROGRAM_BOX_COPY = {
   title: 'Ask', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'Ask works in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
   program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', results: 'Results', shown: 'New layers shown',
   wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: (count: number) => (count === 1 ? 'Send this small picture, too' : 'Send these small pictures, too'), showSent: 'Show All That Is Sent', adds: 'Claude’s own program on this Mac adds the e-mail address of your account and which system this Mac runs, as it does with everything you ask it.',
   looking: 'Looking at the result', writing: 'Writing the program', mending: 'Mending the program', showProgram: 'Show the Program', ownProgram: 'Write a Program Yourself',
+  sameNames: (names: readonly string[]) => `Some of these files have the same name. Here ${names.length === 1 ? 'one of them is' : 'they are'} called ${listed(names.map(name => `“${name}”`))}.`,
   three: (all: number) => `These are the first three of ${String(all)}. Do they look right?`, doAll: (all: number) => `Do All ${String(all)}`,
   answer: 'Your answer', sendAnswer: 'Send Answer and Try', buttons: 'Your Buttons', keepButton: 'Save as a Button', buttonName: 'Name of the button', saveButton: 'Save', buttonKept: (name: string) => `“${name}” is one of your buttons now. It runs without asking a model.`,
   buttonFull: 'There is no room for one more button. Remove one first.', removeButton: (name: string) => `Remove “${name}”`, buttonGone: (name: string) => `“${name}” is removed.`, undo: 'Undo', before: 'Before', after: 'After',

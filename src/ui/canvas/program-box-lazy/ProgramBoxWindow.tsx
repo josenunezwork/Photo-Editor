@@ -27,7 +27,7 @@ import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClas
 
 import { failureWords, plainSay, PROGRAM_BOX_COPY as COPY, writerName, writerTrouble } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { inFolder, leavingOutUnread, isPhotoFile, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults, smallPhoto } from './programBoxResults';
+import { inFolder, leavingOutUnread, isPhotoFile, namedApart, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults, smallPhoto } from './programBoxResults';
 import { changeProgramButtons, programButtons, type ProgramButton } from './programButtons';
 import { glanceAtFiles, glanceAtOpen, glanceAtOutcome } from './programGlance';
 import { programLive, type ProgramLive } from './programLive';
@@ -54,7 +54,8 @@ function ProgramBoxSheet() {
   const [writers, setWriters] = useState<readonly ProgramWriter[] | null>(null), [writerId, setWriterId] = useState('');
   const [wish, setWish] = useState(() => useProgramBoxWindow.getState().wish), [answers, setAnswers] = useState<NonNullable<ProgramTask['answers']>>([]), [reply, setReply] = useState(''), [sendsPictures, setSendsPictures] = useState(true);
   /** Null: the open photo. */
-  const [files, setFiles] = useState<readonly File[] | null>(null), [glance, setGlance] = useState<Look | null>(null);
+  const [files, setFiles] = useState<readonly File[] | null>(null), [renamed, setRenamed] = useState<readonly string[]>([]), about = files ?? document;
+  const [glanced, setGlanced] = useState<{ readonly at: typeof about; readonly look: Look } | null>(null), glance = glanced?.at === about ? glanced.look : null;
   const [program, setProgram] = useState(''), [busy, setBusy] = useState(false), [trouble, setTrouble] = useState<string | null>(null), [mistake, setMistake] = useState<string | null>(null);
   const [ended, setEnded] = useState<Ended | null>(null), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
   const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null);
@@ -78,17 +79,15 @@ function ProgramBoxSheet() {
   }, []);
 
   // What would be sent of the photo or the files is read before the button that sends it is on.
-  const hasWriter = writer !== null;
+  const looksNow = writer !== null && !busy && glance === null;
   useEffect(() => {
-    setGlance(null);
     const port = programBoxPort(), stop = new AbortController();
-    if (!hasWriter || !port || (!files && !document)) return undefined;
-    const looking = files ? glanceAtFiles(three ?? files, port, stop.signal) : glanceAtOpen(document!);
-    void looking.then((seen) => { if (!stop.signal.aborted) setGlance(seen); }, () => { if (!stop.signal.aborted) setGlance({ words: 'Nothing could be read.', pictures: [] }); })
-      // The next run has the box from its start.
-      .finally(() => { if (files && !stop.signal.aborted) port.end(); });
+    // Each photo or choice of files is looked at once, and never while a program has the box.
+    if (!looksNow || !port || !about) return undefined;
+    const looking = 'layers' in about ? glanceAtOpen(about) : glanceAtFiles(three ?? about, port, stop.signal);
+    void looking.catch((): Look => ({ words: 'Nothing could be read.', pictures: [] })).then((look) => { if (!stop.signal.aborted) setGlanced({ at: about, look }); });
     return () => stop.abort();
-  }, [document, files, hasWriter, three]);
+  }, [about, looksNow, three]);
 
   /** With what the person is answering right now: the card shows the very words that leave. */
   const said = asks && reply.trim() !== '' ? [...answers, { asked: asks, said: reply.trim() }] : answers;
@@ -125,10 +124,8 @@ function ProgramBoxSheet() {
     if (!port || !actions || busy || (!over && !document)) return;
     const stop = new AbortController(), looked = new Set<string>(), unread = new Set<string>();
     runRef.current = stop;
-    // Here and not at the end: by then another run may have the box.
-    stop.signal.addEventListener('abort', () => port.end(), { once: true });
-    // What was there is only put aside: Stop, or a run that fails, gives it back, the new layers of the last program and the person's answer with it.
-    const giveBack = (): void => { setEnded(ended); setShowsBefore(false); setAnswers(answers); setReply(reply); };
+    // What was there is only put aside: Stop, or a run that fails, gives it back, the new layers of the last program and the person's answer with it. What was said of a photo is not brought to another.
+    const giveBack = (): void => { if (!over && useEditorStore.getState().document !== document) return; setEnded(ended); setShowsBefore(false); setAnswers(answers); setReply(reply); };
     setSaved(null); setEnded(null); setTrouble(null); setMistake(null); setShowsBefore(draft !== null); setNaming(null); setGone(null); setBusy(true);
     const seen = programLive(sendLive, { who: isWish && writer ? writerName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree && files ? files.length : null });
     liveRef.current = seen; setLiveOn(over ? null : document?.id ?? null);
@@ -153,13 +150,12 @@ function ProgramBoxSheet() {
     } catch (error) {
       if (stop.signal.aborted) return;
       sendLive({ kind: 'done', how: 'gave up' });
-      if (useEditorStore.getState().document === document) giveBack();
+      giveBack();
       const failure = error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed'), isMistake = failure.code === 'program' || failure.code === 'result';
       // The person did not write it, so where it stopped is said beside the program and not to them.
       if (isWish && isMistake) setMistake(failureWords(failure));
       setTrouble(error instanceof WriterError ? writerTrouble(error.code) : over && unread.size === over.length ? COPY.unreadable(over.length) : isWish && isMistake ? COPY.notMended : failureWords(failure));
     } finally {
-      if (!stop.signal.aborted) port.end();
       if (runRef.current === stop) setBusy(false);
     }
   };
@@ -202,7 +198,7 @@ function ProgramBoxSheet() {
   const changeButtons = (change: Parameters<typeof changeProgramButtons>[0], removed: ProgramButton | null) => { if (changeProgramButtons(change)) { setButtons(programButtons()); setGone(removed); } };
   const keep = () => { const refusal = draft?.keep(); if (refusal) { setTrouble(refusal); return; } useProgramBoxWindow.setState(({ wish: asked }) => ({ open: false, kept: asked && document ? { wish: asked, documentId: document.id } : null })); };
   // The box may be reading the files for the card right now.
-  const canRun = !busy && saving === null && !(hasWriter && files !== null && glance === null), saves = ended?.results.filter(({ kind }) => kind !== 'layer') ?? [], hasChanged = trouble === COPY.changed;
+  const canRun = !busy && saving === null && !(writer !== null && files !== null && glance === null), saves = ended?.results.filter(({ kind }) => kind !== 'layer') ?? [], hasChanged = trouble === COPY.changed;
 
   return (
     <Dialog footer={<PhotoSheetFooter canKeep={draft !== null && !busy} copy={COPY} onBefore={setShowsBefore} onCancel={close} onKeep={keep} showsBefore={showsBefore} />}
@@ -212,10 +208,11 @@ function ProgramBoxSheet() {
         <p className={`${SMALL} text-secondary`}>{COPY.about}</p>
         <div className="flex items-center gap-2">
           <span className={`${SMALL} text-secondary`}>{COPY.on}</span>
-          <button aria-pressed={files === null} className={files === null ? BUTTON_PRIMARY : BUTTON_SECONDARY} disabled={!canRun} onClick={() => { setFiles(null); setEnded(null); setDraft(null); }} type="button">{COPY.photo}</button>
+          <button aria-pressed={files === null} className={files === null ? BUTTON_PRIMARY : BUTTON_SECONDARY} disabled={!canRun} onClick={() => { setFiles(null); setRenamed([]); setEnded(null); setDraft(null); }} type="button">{COPY.photo}</button>
           <button aria-pressed={files !== null} className={files === null ? BUTTON_SECONDARY : BUTTON_PRIMARY} disabled={!canRun} onClick={() => filesRef.current?.click()} type="button">{files ? COPY.someFiles(files.length) : COPY.files}</button>
-          <input accept={PROGRAM_BOX_FILES} className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; if (chosen.length > 0) { setFiles(chosen); setEnded(null); setDraft(null); } }} ref={filesRef} type="file" />
+          <input accept={PROGRAM_BOX_FILES} className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; if (chosen.length > 0) { const apart = namedApart(chosen); setFiles(apart.files); setRenamed(apart.renamed); setEnded(null); setDraft(null); } }} ref={filesRef} type="file" />
         </div>
+        {renamed.length > 0 ? <p className={`${SMALL} text-secondary [overflow-wrap:anywhere]`}>{COPY.sameNames(renamed)}</p> : null}
         {buttons.length > 0 ? (
           <ul aria-label={COPY.buttons} className="flex flex-wrap gap-2">
             {buttons.map(button => (

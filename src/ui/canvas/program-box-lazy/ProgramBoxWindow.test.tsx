@@ -53,6 +53,7 @@ function open(box: Box, files: readonly File[] = []): void {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   Object.assign(fake, { says: [], sent: [], opened: null });
   vi.stubGlobal('createImageBitmap', () => new Promise(() => undefined));
   HTMLElement.prototype.checkVisibility = () => true;
@@ -78,4 +79,43 @@ it('shows all that is sent, also the answer to a question, and keeps a picture b
   fireEvent.change(wish(), { target: { value: 'Sort them again' } });
   expect((await screen.findByRole<HTMLInputElement>('checkbox')).checked).toBe(false);
   expect(fake.sent.map(({ pictures }) => pictures)).toEqual([0, 0]);
+});
+
+const keepButtons = (...programs: string[]): void => { localStorage.setItem('gimpshop:program-buttons-v1', JSON.stringify(programs.map(program => ({ id: program, name: program, program })))); };
+const settle = (): Promise<void> => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+
+it('gives two files of one name a name each, also when only a capital differs, and says so', async () => {
+  keepButtons('sorts()');
+  const box = new Box({ 'sorts()': () => [say('done', 'Sorted.')] });
+  open(box, [file('photo.jpg'), file('photo (2).jpg'), file('photo.jpg'), file('Photo.jpg')]);
+  await press('sorts()');
+  await screen.findByText(/Sorted\./u);
+  expect(box.ran.map(({ files }) => files)).toEqual(Array.from({ length: 2 }, () => ['photo.jpg', 'photo (2).jpg', 'photo (3).jpg', 'Photo (4).jpg']));
+  expect(screen.getByText(/“photo \(3\)\.jpg” and “Photo \(4\)\.jpg”/u)).toBeTruthy();
+});
+
+it('lets a program over files work on when another photo is opened, and looks at the files only once', async () => {
+  keepButtons('works()');
+  const box = new Box({ 'works()': () => 'waits' });
+  open(box, [file('a.jpg')]);
+  await press('works()');
+  const { ends } = box;
+  act(() => { useEditorStore.getState().setDocument(createBlankDocument(30, 30)); });
+  await settle();
+  expect(box.ends).toBe(ends);
+  expect(box.ran.map(({ program }) => program)).toEqual(['await showGiven();', 'works()']);
+  await press('Stop');
+  expect(box.ends).toBe(ends + 1);
+});
+
+it('does not bring results of one photo back to another when it is stopped there', async () => {
+  keepButtons('first()', 'works()');
+  open(new Box({ 'first()': () => [say('done', 'Three lamps are lit.')], 'works()': () => 'waits' }));
+  await press('first()');
+  await screen.findByText('Three lamps are lit.');
+  await press('works()');
+  act(() => { useEditorStore.getState().setDocument(createBlankDocument(30, 30)); });
+  await press('Stop');
+  await settle();
+  expect(screen.queryByText('Three lamps are lit.')).toBeNull();
 });

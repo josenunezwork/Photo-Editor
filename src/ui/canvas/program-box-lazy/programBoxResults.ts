@@ -9,6 +9,25 @@ import { saveToDownloads } from '@/lib/export/saveToDownloads';
 export const PROGRAM_BOX_FILES = '.psd,.psb,.png,.jpg,.jpeg,.webp,.csv,.txt';
 export const isPhotoFile = ({ name }: File): boolean => /\.(?:png|jpe?g|webp)$/iu.test(name);
 
+/**
+ * The chosen files, each under a name of its own: two folders can each hold a photo.jpg, and a program knows a file by its name
+ * alone. Names that differ in capitals only are one name on a Mac. `renamed`: those that have another name here.
+ */
+export function namedApart(files: readonly File[]): { readonly files: readonly File[]; readonly renamed: readonly string[] } {
+  const key = (name: string): string => name.normalize('NFC').toLowerCase(), chosen = new Set(files.map(({ name }) => key(name))), taken = new Set<string>(), renamed: string[] = [];
+  const apart = files.map((file) => {
+    let { name } = file;
+    if (taken.has(key(name))) {
+      const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ending = dot > 0 ? name.slice(dot) : '';
+      for (let count = 2; taken.has(key(name)) || chosen.has(key(name)); count += 1) name = `${stem} (${String(count)})${ending}`;
+      renamed.push(name);
+    }
+    taken.add(key(name));
+    return name === file.name ? file : new File([file], name, { type: file.type, lastModified: file.lastModified });
+  });
+  return { files: apart, renamed };
+}
+
 /** Throws when a photo has more pixels than the box takes. It is asked before any is decoded: a small file can say that it is 30,000 by 30,000, and the app's own memory has no guard. */
 async function checkSize(file: File): Promise<void> {
   const { naturalHeight: height, naturalWidth: width } = await loadImageElement(file), { edge, pixels } = PROGRAM_BOX_LIMITS;
