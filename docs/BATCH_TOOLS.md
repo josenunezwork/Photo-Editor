@@ -151,6 +151,9 @@ It prints one line of JSON for each photo and changes no original. `checked/shee
   and cropped as little as it takes. All others are copied byte for byte.
 - **`cannotTell`** says what nothing in the photo shows: `level` for a round vase on plain paper, for example.
 - **It does not see** a scratch, a price tag, a cable, an old background or the wrong product.
+- **After a stop** or a full disk, run the same command again: finished photos are kept. The same goes for photos you changed,
+  added or took out. The notes for that are in `checked-run` beside `checked`; delete that folder when you are done.
+  `photos:web` and `catalogue:unmark` go on in the same way, and their `--out` holds the pictures and nothing else.
 
 ## Shelf labels
 

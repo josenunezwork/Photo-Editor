@@ -3,8 +3,10 @@
  * Photos without the shared logo are copied byte for byte; photos where the corner around the logo is not a plain
  * background (or touches the product) are held instead of guessed. Runs on this device only.
  */
-import { mkdir, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 import {
   BRAND_MARK_PATCH,
@@ -18,17 +20,21 @@ import { labelComponents } from '@/lib/marketplace/morphology';
 import { encodeWebpLossless } from '@/lib/export/webpLossless';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder, type DecodedSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
-import { refuseHeldOutPath } from './batchJournal';
+import type { BatchContinueOptions } from './batchContinue';
+import { batchDigest, refuseHeldOutPath } from './batchJournal';
 import { isPhotoLikeFileName } from './catalogueFolderInput';
-import { GONE_REASON, readListedPhoto, writeWholePhoto } from './folderPhotoFiles';
+import { GONE_REASON, photoFolder, readListedPhoto, withFolderRun } from './folderPhotoFiles';
+import { hash } from './identity';
 
 const CORNERS: readonly BrandMarkCorner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
 const SUPPORTED_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const BASE_PAD = 4, FEATHER_PX = 3, JPEG_QUALITY = 95, SMALL_CACHE_MAX_BYTES = 48 * 1024 * 1024;
 const PW = BRAND_MARK_PATCH.width, PH = BRAND_MARK_PATCH.height;
+/** Raise when a change to what is learned or cleaned makes earlier results stale. */
+const UNMARK_VERSION = 'unmark-v1';
 const DAMAGED_REASON = 'The file cannot be read as a picture. It may be damaged.';
 
-export interface UnmarkOptions { readonly input: string; readonly out: string; readonly corner?: BrandMarkCorner }
+export interface UnmarkOptions { readonly input: string; readonly out: string; readonly corner?: BrandMarkCorner; readonly continuing?: BatchContinueOptions }
 export interface UnmarkPhotoReport { readonly file: string; readonly action: 'removed' | 'unchanged' | 'held'; readonly hadLogo: boolean; readonly corners: readonly BrandMarkCorner[]; readonly reason?: string }
 export interface UnmarkSummary { readonly leftOutPhotos: number; readonly total: number; readonly removed: number; readonly unchanged: number; readonly held: number; readonly hadLogo: readonly string[]; readonly leftOut: readonly string[]; readonly rows: readonly UnmarkPhotoReport[]; readonly out: string }
 
@@ -36,7 +42,7 @@ export interface UnmarkSummary { readonly leftOutPhotos: number; readonly total:
 export function parseUnmarkArgs(args: readonly string[]): UnmarkOptions {
   const given = new Map<string, string>(), flat: string[] = [];
   for (const arg of args) {
-    if (arg === '--') continue;
+    if (arg === '--' || arg === '--resume' || arg === '--fresh') continue;
     const eq = arg.startsWith('--') ? arg.indexOf('=') : -1;
     if (eq > 0) flat.push(arg.slice(0, eq), arg.slice(eq + 1)); else flat.push(arg);
   }
@@ -48,13 +54,14 @@ export function parseUnmarkArgs(args: readonly string[]): UnmarkOptions {
     if (given.has(canonical)) throw new Error(`${canonical} is given twice.`);
     given.set(canonical, value);
   }
-  const input = given.get('--in'), out = given.get('--out');
+  const input = given.get('--in'), out = given.get('--out'), resume = args.includes('--resume'), fresh = args.includes('--fresh');
+  if (resume && fresh) throw new Error('--resume keeps finished photos and --fresh makes them again. Choose one.');
   if (!input || !out) throw new Error('Give --in and --out.');
   const rawCorner = given.get('--corner');
   if (rawCorner !== undefined && !CORNERS.includes(rawCorner as BrandMarkCorner)) throw new Error(`--corner must be one of: ${CORNERS.join(', ')}.`);
   const resolvedIn = resolve(refuseHeldOutPath(input)), resolvedOut = resolve(refuseHeldOutPath(out));
   if (resolvedIn === resolvedOut) throw new Error('--out must be a different folder from --in.');
-  return { input: resolvedIn, out: resolvedOut, ...(rawCorner ? { corner: rawCorner as BrandMarkCorner } : {}) };
+  return { input: resolvedIn, out: resolvedOut, continuing: { resume, fresh }, ...(rawCorner ? { corner: rawCorner as BrandMarkCorner } : {}) };
 }
 
 const isRight = (c: BrandMarkCorner) => c.endsWith('right');
@@ -749,84 +756,111 @@ function cleanPhotoCorners(source: DecodedSource, working: BrandMarkRaster, hits
   return { kind: 'removed' as const, cleanedRgba };
 }
 
+/** What one photo adds to the learning, small enough for its journal row. */
+interface CornerFacts { readonly fingerprint: Uint8Array; readonly candidates: readonly Omit<CornerCandidate, 'photo'>[] }
+const pack = (facts: CornerFacts): string => deflateRawSync(serialize(facts)).toString('base64');
+const unpack = (text: string): CornerFacts => deserialize(inflateRawSync(Buffer.from(text, 'base64'))) as CornerFacts;
+
+function readCornerFacts(small: BrandMarkRaster, corner?: BrandMarkCorner): CornerFacts {
+  const candidates: Omit<CornerCandidate, 'photo'>[] = [], minEdge = Math.min(small.width, small.height);
+  for (const { corner: c, box, backdropRgb } of proposeCornerCandidates(small, corner)) {
+    const sampled = samplePatch(small, box, backdropRgb);
+    if (sampled.opaqueShare < 0.2) continue;
+    const ix = isRight(c) ? small.width - box.x - box.width : box.x, iy = isBottom(c) ? small.height - box.y - box.height : box.y;
+    candidates.push({
+      corner: c, patch: sampled.patch, ink: sampled.ink,
+      wf: box.width / small.width, hf: box.height / small.height, ixf: ix / small.width, iyf: iy / small.height,
+      wmf: box.width / minEdge, hmf: box.height / minEdge, ixmf: ix / minEdge, iymf: iy / minEdge,
+    });
+  }
+  return { fingerprint: centerFingerprint(small), candidates };
+}
+
 export async function unmarkCatalogue(options: UnmarkOptions, say: (line: string) => void = () => undefined): Promise<UnmarkSummary> {
-  const { input, out, corner } = options;
-  const entries = (await readdir(input, { withFileTypes: true })).filter(e => e.isFile() && !e.name.startsWith('.')).map(e => e.name).sort((a, b) => a.localeCompare(b));
+  const { continuing, corner, out } = options, input = await photoFolder(options.input);
+  const listed = (await readdir(input, { withFileTypes: true })).filter(e => !e.name.startsWith('.')), folders = listed.filter(e => e.isDirectory()).length;
+  const entries = listed.filter(e => e.isFile()).map(e => e.name).sort((a, b) => a.localeCompare(b));
   const files = entries.filter(name => SUPPORTED_EXT.has(extname(name).toLowerCase()));
   const leftOut = entries.filter(name => !SUPPORTED_EXT.has(extname(name).toLowerCase()));
   if (!files.length) throw new Error(`There is no PNG, JPEG or WebP picture in ${input}.`);
-  await mkdir(out, { recursive: true });
-  if ((await readdir(out)).some(name => !name.startsWith('.'))) throw new Error(`${out} is not empty. Nothing is ever written over: give a new folder.`);
 
   let browserDecoder: Promise<BrowserColorDecoder> | undefined;
   const getBrowserDecoder = () => (browserDecoder ??= startBrowserColorDecoder());
   try {
-    const canLearn = files.length >= BRAND_MARK_RULES.minimumWitnesses;
-    const fingerprints: Uint8Array[] = [], candidates: CornerCandidate[] = [], unreadable = new Map<string, string>(), smallCache = new Map<string, BrandMarkRaster>();
-    let cachedBytes = 0, learnedIndex = 0;
+    const rows = await withFolderRun({ tool: 'catalogue-unmark', input, out, settings: { '--corner': corner ?? null }, continuing }, async run => {
+      const canLearn = files.length >= BRAND_MARK_RULES.minimumWitnesses;
+      const fingerprints: Uint8Array[] = [], candidates: CornerCandidate[] = [], unreadable = new Map<string, string>(), smallCache = new Map<string, { readonly sha256: string; readonly small: BrandMarkRaster }>();
+      let cachedBytes = 0;
 
-    for (const file of files) {
-      const original = await readListedPhoto(join(input, file));
-      if (!original) { unreadable.set(file, GONE_REASON); continue; }
-      const decoded = await decodeSourceSrgb(original, getBrowserDecoder);
-      if (!decoded.ok) { unreadable.set(file, DAMAGED_REASON); continue; }
-      if (!canLearn) continue;
-      const small = downscaleForBrandMarkLearning(decoded.source);
-      if (cachedBytes + small.rgba.byteLength <= SMALL_CACHE_MAX_BYTES) {
-        const stored = small.rgba === decoded.source.rgba ? { ...small, rgba: small.rgba.slice() } : small;
-        smallCache.set(file, stored); cachedBytes += stored.rgba.byteLength;
-      }
-      fingerprints.push(centerFingerprint(small));
-      const minEdge = Math.min(small.width, small.height);
-      for (const { corner: c, box, backdropRgb } of proposeCornerCandidates(small, corner)) {
-        const sampled = samplePatch(small, box, backdropRgb);
-        if (sampled.opaqueShare < 0.2) continue;
-        const ix = isRight(c) ? small.width - box.x - box.width : box.x, iy = isBottom(c) ? small.height - box.y - box.height : box.y;
-        candidates.push({
-          photo: learnedIndex, corner: c, patch: sampled.patch, ink: sampled.ink,
-          wf: box.width / small.width, hf: box.height / small.height, ixf: ix / small.width, iyf: iy / small.height,
-          wmf: box.width / minEdge, hmf: box.height / minEdge, ixmf: ix / minEdge, iymf: iy / minEdge,
+      for (const file of files) {
+        const original = await readListedPhoto(join(input, file));
+        if (!original) { unreadable.set(file, GONE_REASON); continue; }
+        const sha256 = hash(original);
+        // No photo's name holds a slash, so this row never takes the place of the photo's own.
+        const { result: facts } = await run.make<string | null>(`corners/${file}`, sha256, { version: UNMARK_VERSION, corner: corner ?? null, canLearn }, async () => {
+          const decoded = await decodeSourceSrgb(original, getBrowserDecoder);
+          if (!decoded.ok) return { result: null };
+          if (!canLearn) return { result: '' };
+          const small = downscaleForBrandMarkLearning(decoded.source);
+          if (cachedBytes + small.rgba.byteLength <= SMALL_CACHE_MAX_BYTES) {
+            const stored = small.rgba === decoded.source.rgba ? { ...small, rgba: small.rgba.slice() } : small;
+            smallCache.set(file, { sha256, small: stored }); cachedBytes += stored.rgba.byteLength;
+          }
+          return { result: pack(readCornerFacts(small, corner)) };
         });
+        if (facts === null) unreadable.set(file, DAMAGED_REASON);
+        else if (facts) {
+          const { candidates: own, fingerprint } = unpack(facts), photo = fingerprints.push(fingerprint) - 1;
+          candidates.push(...own.map(one => ({ ...one, photo })));
+        }
       }
-      learnedIndex++;
-    }
 
-    const templates = canLearn ? learnCornerTemplates(candidates, fingerprints, corner) : [];
-    if (!templates.length) say(corner ? `No shared logo in the ${corner} corner was found on at least 3 photos.` : 'No corner logo shared by at least 3 photos was found.');
+      const templates = canLearn ? learnCornerTemplates(candidates, fingerprints, corner) : [];
+      if (!templates.length) say(corner ? `No shared logo in the ${corner} corner was found on at least 3 photos.` : 'No corner logo shared by at least 3 photos was found.');
+      // The logo is learned from the whole folder: one photo more or less can change what is done with every other.
+      const logo = batchDigest(templates.map(({ anchors, corner: at, ink, patch }) => ({ anchors, at, ink: hash(ink), patch: hash(patch) })));
 
-    const rows: UnmarkPhotoReport[] = [];
-    for (const file of files) {
-      const bytes = unreadable.has(file) ? null : await readListedPhoto(join(input, file));
-      if (!bytes) { const reason = unreadable.get(file) ?? GONE_REASON; rows.push({ file, action: 'held', hadLogo: false, corners: [], reason }); say(`held       ${file}: ${reason}`); continue; }
-      if (!templates.length) { await writeWholePhoto(join(out, file), bytes); rows.push({ file, action: 'unchanged', hadLogo: false, corners: [] }); say(`unchanged  ${file}`); continue; }
+      const clean = async (file: string, bytes: Uint8Array, sha256: string): Promise<{ readonly report: UnmarkPhotoReport; readonly bytes?: Uint8Array }> => {
+        const damaged = { report: { file, action: 'held', hadLogo: false, corners: [], reason: DAMAGED_REASON } } as const, unchanged = { report: { file, action: 'unchanged', hadLogo: false, corners: [] }, bytes } as const;
+        if (!templates.length) return unchanged;
+        const cached = smallCache.get(file);
+        let working = cached?.sha256 === sha256 ? cached.small : undefined, decodedSource: DecodedSource | null = null;
+        smallCache.delete(file);
+        if (!working) {
+          const decoded = await decodeSourceSrgb(bytes, getBrowserDecoder);
+          if (!decoded.ok) return damaged;
+          decodedSource = decoded.source; working = downscaleForBrandMarkLearning(decoded.source);
+        }
+        const hits = detectMarksOnWorking(working, templates, corner), corners = hits.map(h => h.corner);
+        if (!hits.length) return unchanged;
+        if (!decodedSource) {
+          const decoded = await decodeSourceSrgb(bytes, getBrowserDecoder);
+          if (!decoded.ok) return damaged;
+          decodedSource = decoded.source;
+        }
+        const outcome = cleanPhotoCorners(decodedSource, working, hits, templates, corner);
+        if (outcome.kind === 'held') return { report: { file, action: 'held', hadLogo: true, corners, reason: outcome.reason } };
+        return { report: { file, action: 'removed', hadLogo: true, corners }, bytes: encodeSameFormat(decodedSource, outcome.cleanedRgba) };
+      };
 
-      let working = smallCache.get(file), decodedSource: DecodedSource | null = null;
-      smallCache.delete(file);
-      if (!working) {
-        const decoded = await decodeSourceSrgb(bytes, getBrowserDecoder);
-        if (!decoded.ok) { rows.push({ file, action: 'held', hadLogo: false, corners: [], reason: DAMAGED_REASON }); say(`held       ${file}: ${DAMAGED_REASON}`); continue; }
-        decodedSource = decoded.source; working = downscaleForBrandMarkLearning(decoded.source);
+      const reports: UnmarkPhotoReport[] = [];
+      for (const file of files) {
+        const bytes = unreadable.has(file) ? null : await readListedPhoto(join(input, file)), sha256 = bytes && hash(bytes);
+        const { result: row, reused } = await run.make<UnmarkPhotoReport>(file, sha256, { version: UNMARK_VERSION, corner: corner ?? null, logo }, async () => {
+          if (!bytes || !sha256) return { result: { file, action: 'held', hadLogo: false, corners: [], reason: unreadable.get(file) ?? GONE_REASON } };
+          const made = await clean(file, bytes, sha256);
+          return { result: made.report, ...(made.bytes ? { picture: { file, bytes: made.bytes } } : {}) };
+        });
+        run.answered(file, reused, row.action === 'held' ? row.reason! : null);
+        reports.push(row);
+        const where = row.corners.length ? `  (${row.corners.join(', ')})` : '';
+        say(`${row.action.padEnd(11)}${file}${where}${row.reason ? `: ${row.reason}` : ''}`);
       }
-      const hits = detectMarksOnWorking(working, templates, corner);
-      if (!hits.length) { await writeWholePhoto(join(out, file), bytes); rows.push({ file, action: 'unchanged', hadLogo: false, corners: [] }); say(`unchanged  ${file}`); continue; }
-      if (!decodedSource) {
-        const decoded = await decodeSourceSrgb(bytes, getBrowserDecoder);
-        if (!decoded.ok) { rows.push({ file, action: 'held', hadLogo: false, corners: [], reason: DAMAGED_REASON }); say(`held       ${file}: ${DAMAGED_REASON}`); continue; }
-        decodedSource = decoded.source;
-      }
-      const hitCorners = hits.map(h => h.corner);
-      const outcome = cleanPhotoCorners(decodedSource, working, hits, templates, corner);
-      if (outcome.kind === 'held') {
-        rows.push({ file, action: 'held', hadLogo: true, corners: hitCorners, reason: outcome.reason });
-        say(`held       ${file}  (${hitCorners.join(', ')}): ${outcome.reason}`);
-      } else {
-        await writeWholePhoto(join(out, file), encodeSameFormat(decodedSource, outcome.cleanedRgba));
-        rows.push({ file, action: 'removed', hadLogo: true, corners: hitCorners });
-        say(`removed    ${file}  (${hitCorners.join(', ')})`);
-      }
-    }
+      return reports;
+    });
 
     for (const name of leftOut) say(`left out   ${name}: not a PNG, JPEG or WebP.`);
+    if (folders) say(`left out   ${String(folders)} ${folders === 1 ? 'folder' : 'folders'} inside it.`);
     const hadLogo = rows.filter(r => r.hadLogo).map(r => r.file), removed = rows.filter(r => r.action === 'removed').map(r => r.file);
     const unchanged = rows.filter(r => r.action === 'unchanged').map(r => r.file), held = rows.filter(r => r.action === 'held').map(r => r.file);
     if (hadLogo.length) say(`Photos with a logo (${String(hadLogo.length)}): ${hadLogo.join(', ')}`);
