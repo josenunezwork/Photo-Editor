@@ -1,6 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import type { ProjectMethodResultRow } from './projectMethodFlow';
 import type { ReviewStillHeld } from './projectMethodReviewResolve';
 import { projectMethodReasonText } from './projectMethodsCopy';
 import { SHOW_PRODUCT_COPY as COPY } from './showProductCopy';
@@ -48,16 +49,16 @@ export function stillHeldText(title: string, why: ReviewStillHeld): string {
   return COPY.still(title, text);
 }
 
-const NO_IDS: ReadonlyMap<string, unknown> = new Map();
+const NO_IDS: ReadonlyMap<string, ProjectMethodResultRow | undefined> = new Map();
 /**
  * The photos of `heldIds` that ask nothing of the person. A photo that is ready is still in the page's rows until they are read
- * again, so it stays out until it has left them, or until newer `rows` hold it again for another reason.
+ * again, so it stays out until it has left them, or until a row read since then holds it again. The list is also rebuilt from the same rows.
  */
-export function useAnsweredPhotos(jobId: string, heldIds: ReadonlySet<string>, rows: ReadonlyMap<string, unknown>): ReadonlySet<string> {
+export function useAnsweredPhotos(jobId: string, heldIds: ReadonlySet<string>, rows: ReadonlyMap<string, { readonly row: ProjectMethodResultRow }>): ReadonlySet<string> {
   const { running, still } = useShownOutlineRuns(jobId);
   const [seen, setSeen] = useState({ running, leaving: NO_IDS });
-  const leaving = new Map([...seen.leaving, ...[...seen.running].filter(id => !running.has(id) && !still.has(id)).map(id => [id, rows] as const)]
-    .filter(([id, before]) => heldIds.has(id) && !running.has(id) && (rows === before || !rows.has(id))));
+  const leaving = new Map([...seen.leaving, ...[...seen.running].filter(id => !running.has(id) && !still.has(id)).map(id => [id, rows.get(id)?.row] as const)]
+    .filter(([id, before]) => heldIds.has(id) && !running.has(id) && (!rows.has(id) || rows.get(id)?.row === before)));
   if (seen.running !== running || leaving.size !== seen.leaving.size) setSeen({ running, leaving });
   return useMemo(() => new Set([...running, ...seen.leaving.keys()]), [running, seen.leaving]);
 }
