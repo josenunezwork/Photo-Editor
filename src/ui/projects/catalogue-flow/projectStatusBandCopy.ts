@@ -87,9 +87,12 @@ export const PROJECT_STATUS_BAND_COPY = {
   /** The results line while ready drafts are still being measured at full size; Keep takes only the measured ones. */
   measuring: (drafts: number, measured: number, needYou: number, setAside = 0) =>
     `${countNoun(drafts, 'draft')} · ${countText(measured)} checked at full size${rest(needYou, setAside)}`,
-  /** Either line while drafts of an earlier run wait too: Keep takes the last run's, then offers the others. */
-  resultsOfLastRun: ({ ready, measured, needYou, setAside }: { readonly ready: number; readonly measured: number | null; readonly needYou: number; readonly setAside: number }, all: number) =>
-    `${countText(ready)} of ${countNoun(all, 'draft')}${measured === null ? ' ready' : ''}, from the last run${
+  /**
+   * Either line above, when drafts of an earlier run wait too (`all` is every ready draft on the grid): Keep takes the
+   * last run's, then the band offers the others.
+   */
+  resultsInAll: ({ line, ready, measured, needYou, setAside }: { readonly line: string; readonly ready: number; readonly measured: number | null; readonly needYou: number; readonly setAside: number }, all: number) =>
+    all <= ready ? line : `${countText(ready)} of ${countNoun(all, 'draft')}${measured === null ? ' ready' : ''}, from the last run${
       measured === null ? '' : ` · ${countText(measured)} checked at full size`}${rest(needYou, setAside)}`,
   /** The band's first button after a spot check was changed while ready results not yet looked at remain. */
   lookThroughRest: 'Look Through the Rest',
