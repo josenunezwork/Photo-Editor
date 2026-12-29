@@ -9,6 +9,8 @@ import { recentToolIdForAsk, sureToolIdForAsk } from './recentToolWords';
 import { readCommandSentence } from './commandSentence';
 import { namedLayerCommands, type LayerPage } from './layerNames';
 import { isQuickPhotoEditCommandId } from './quickPhotoEditCatalog';
+import { isProjectPageActive } from './projectCommandTwins';
+import { isProjectExportWish, resolveProjectExportTwin, switchCommandsToProjectTwins } from './projectExportWish';
 import { readTextLayerEdits } from './values/textLayerWishes';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -47,7 +49,8 @@ const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|eras
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string, wholeSentence = false, page: LayerPage | null = useEditorStore.getState().document): PaletteCommand[] {
   // Quick photo edit commands call Ask's own compiler for Search and automation; Ask drafts those words itself.
   const withoutQuickEdits = commands.filter(command => !isQuickPhotoEditCommandId(command.id));
-  return withoutOppositeSwitch(matchedCommands(withoutQuickEdits, words, wholeSentence, page), words);
+  const found = withoutOppositeSwitch(matchedCommands(withoutQuickEdits, words, wholeSentence, page), words);
+  return switchCommandsToProjectTwins(found, withoutQuickEdits, words);
 }
 
 /**
@@ -79,13 +82,24 @@ const byToolId = (commands: readonly PaletteCommand[], wanted: string | null): P
 /** The command a whole sentence means beyond doubt, or none. */
 export function sureCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const said = stripConversationalEdgesV1(words);
-  return byToolId(commands, sureToolIdForAsk(normalizeEverydayCommandWordsV1(said)) ?? sureToolIdForAsk(said.toLowerCase()));
+  const spoken = normalizeEverydayCommandWordsV1(said);
+  if (isProjectPageActive() && !SECOND_JOB_RE.test(spoken) && isProjectExportWish(spoken)) {
+    const twin = resolveProjectExportTwin(commands, words, true);
+    if (twin.length > 0) return twin;
+  }
+  const found = byToolId(commands, sureToolIdForAsk(spoken) ?? sureToolIdForAsk(said.toLowerCase()));
+  return switchCommandsToProjectTwins(found, commands, words);
 }
 
 function matchedCommands(commands: readonly PaletteCommand[], words: string, wholeSentence: boolean, page: LayerPage | null): PaletteCommand[] {
   const spoken = normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words));
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
   if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];
+  // On a project page, a wish to export or download project photos goes to the project's own export twin with its scope.
+  if (isProjectPageActive() && !SECOND_JOB_RE.test(spoken) && isProjectExportWish(spoken)) {
+    const twin = resolveProjectExportTwin(commands, words, true);
+    if (twin.length > 0) return twin;
+  }
   // A layer the person calls by its name comes before a thing in the photo, and before placing another file.
   if (page && (!SECOND_JOB_RE.test(spoken) || readTextLayerEdits(page, words).length > 0)) {
     const named = namedLayerCommands(commands, page, words, sentence => askEditorCommands(commands, sentence, true, null));
