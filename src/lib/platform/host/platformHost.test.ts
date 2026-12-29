@@ -826,6 +826,8 @@ describe('channel parsers', () => {
     const half = Object.setPrototypeOf({ byteLength: DESKTOP_MAX_TRANSFER_BYTES / 2 + 1 }, Uint8Array.prototype) as Uint8Array;
     expect(parseResponse('photos.pick', { ok: true, value: { items: [{ name: 'a.jpg', bytes: half }, { name: 'b.jpg', bytes: half }] } }).ok).toBe(false);
     expect(parseRequest('ai.run', { runId: GRANT, id: 'codex', prompt: 'p', timeoutMs: 1000, images: [half, half] }).ok).toBe(false);
+    // Only claude takes them: another tool must not drop them without a word.
+    expect(['claude', 'codex'].map(id => parseRequest('ai.run', { runId: GRANT, id, prompt: 'p', timeoutMs: 1000, effort: 'low', system: 'Ours.' }).ok)).toEqual([true, false]);
   });
 
   it.each([

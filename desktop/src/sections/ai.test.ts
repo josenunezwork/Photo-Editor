@@ -242,6 +242,11 @@ describe('fix round 1: a planner turn gets no agent tools', () => {
     const args = planRun({ kind: 'claude', id: 'claude', path: '/x/claude' }, { prompt: 'p' }, []).args;
     expect(args).toEqual(expect.arrayContaining(['--tools', '', '--strict-mcp-config', '--max-turns', '1']));
   });
+
+  it('claude with a sentence of ours gets none of the person’s settings, notes or hooks', () => {
+    const args = planRun({ kind: 'claude', id: 'claude', path: '/x/claude' }, { prompt: 'p', effort: 'low', system: 'Ours.' }, []).args, after = (name: string) => args[args.indexOf(name) + 1];
+    expect([after('--system-prompt'), after('--setting-sources'), after('--effort')]).toEqual(['Ours.', '', 'low']);
+  });
 });
 
 describe('fix round 3: a codex run is refused unless its own model was probed clean', () => {
