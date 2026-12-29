@@ -832,11 +832,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const markPresentationOwner = useRef<object | null>(null);
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
-  /**
-   * One reading of “a photo is open that Ask has not captured yet”, for the
-   * column and the canvas strip alike. Read twice it drifted once already: the
-   * strip kept announcing a missing document while the document was on screen.
-   */
+  // One reading of “a photo is open that Ask has not captured yet”, for the column and the canvas strip alike. Read twice
+  // it drifted once already: the strip kept announcing a missing document while the document was on screen.
   useEditorStore(state => state.resourceBridge !== null);
   const displayLost = currentDocumentName !== null && session?.contextLost?.() === true; const canAdmitCurrentPhoto = currentDocumentName !== null && !checking && !displayLost;
   const composerRef = useRef<HTMLTextAreaElement>(null);
