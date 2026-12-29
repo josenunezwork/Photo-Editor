@@ -160,7 +160,7 @@ export function useAskSetSourceReads(needs: AskSetSourceReadsNeeds) {
               tileDocumentId: ref.source.tileDocumentId,
             };
           }
-          const read = await readLinkedFile(ref.source, { prompt: true });
+          const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
           if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.noteSaveFailed);
           const file = read.file;
           const stampDigest = askSetStampNeedsDigest(ref.source)

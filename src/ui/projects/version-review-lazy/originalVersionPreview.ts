@@ -17,7 +17,7 @@ async function originalFile(source: VersionReviewSource): Promise<File | null> {
       if (!linked) return null;
       // Query only: a handle without queryPermission counts as granted; a folder grant is its own permission
       // (the web has no folders section: unavailable). A failed open still rejects with its own error.
-      const read = await readLinkedFile(linked, { prompt: false });
+      const read = await readLinkedFile(linked, { mustBe: 'whatever-is-there', prompt: false });
       if (read.ok) return read.file;
       if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
       return null;

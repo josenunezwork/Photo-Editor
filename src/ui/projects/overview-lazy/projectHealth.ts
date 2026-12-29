@@ -65,7 +65,7 @@ export async function missingLinkedPhotos(documents: readonly LibraryDocumentRef
   await Promise.all(Array.from({ length: Math.min(PARALLEL, linked.length) }, async () => {
     while (next < linked.length && !signal.aborted) {
       const ref = linked[next++]!;
-      const result = await read(ref.source, { prompt: false }).catch(() => null);
+      const result = await read(ref.source, { mustBe: 'whatever-is-there', prompt: false }).catch(() => null);
       if (result && !result.ok && result.reason === 'missing') missing.add(ref.id);
     }
   }));

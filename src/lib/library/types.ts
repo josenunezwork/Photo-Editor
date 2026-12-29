@@ -38,6 +38,11 @@ export interface LibraryDocumentRef {
   originalHandle?: FileSystemFileHandle;
   /** `originalHandle`'s twin for a photo linked through a desktop folder grant. Local-only. */
   originalFolder?: LibraryFolderFileLink;
+  /**
+   * Local-only: what the photo's linked file held when it was added. It stays when an edit is saved, where
+   * `sourceByteHash` goes, so that a file replaced under its name is still noticed. Read through `linkedFileFacts`.
+   */
+  linkedFile?: LinkedFileFacts;
   addedAt: number;
   /**
    * Epoch ms this document was last opened from the Library. Bumped by
@@ -263,6 +268,15 @@ export type LibraryDocumentSource =
   | LibraryDocumentSnapshotSource
   | LibraryDocumentPlaceholderSource
   | LibraryDocumentFolderSource;
+
+/** What tells a linked file from another one under the same name. Size and date spare reading an unchanged file. */
+export interface LinkedFileFacts {
+  /** Lowercase hex SHA-256 of the file's bytes. */
+  readonly hash: string;
+  readonly size?: number;
+  /** The file's own date in epoch ms. */
+  readonly modified?: number;
+}
 
 /** A file inside a folder the desktop shell granted: the grant's id and a safe relative path. */
 export interface LibraryFolderFileLink {

@@ -1,8 +1,10 @@
+import { sha256Blob } from '@/lib/automation/core/digest';
+import { photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { mimeForName } from '@/lib/platform/desktopFileOpen';
 import { askReadPermission } from '@/lib/platform/fsAccess';
 import { beginOpening } from '@/lib/platform/openingWait';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
-import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryDocumentSource } from '@/lib/library/types';
+import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryDocumentRef, LibraryDocumentSource, LinkedFileFacts } from '@/lib/library/types';
 
 /** A project photo's linked original held as a browser file handle. */
 export type LinkedSource = LibraryDocumentHandleSource;
@@ -16,6 +18,12 @@ export type LinkedReadPermission = (handle: FileSystemFileHandle) => Promise<boo
 export interface ReadLinkedFileOptions {
   /** true: query, then ask the person if needed. false: query only, never ask. */
   readonly prompt: boolean;
+  /**
+   * The photo this file is read for, when the bytes are written onto it or leave with it: a file that is no longer the
+   * one the photo was added from is refused as `replaced`. `'whatever-is-there'` only for a read that shows the file,
+   * takes it in as a new photo, or compares the bytes itself.
+   */
+  readonly mustBe: LibraryDocumentRef | 'whatever-is-there';
   /** Replaces the check `prompt` picks. null skips the check (the caller already holds access). */
   readonly permission?: LinkedReadPermission | null;
   /** A File this tab already opened: the check still runs, the file is not read again. */
@@ -32,10 +40,46 @@ export type LinkedReadResult =
   | { readonly ok: false; readonly reason: 'denied' }
   /** `stillWanted` said no after the check, or the person cancelled the wait; the file was not opened. */
   | { readonly ok: false; readonly reason: 'cancelled' }
+  /** Another file lies under the name now; see `mustBe`. The error's message is for the person. */
+  | { readonly ok: false; readonly reason: 'replaced'; readonly error: DOMException }
   /** Opening the file failed: gone from disk, or this tab lost access. `error` is the original rejection. */
   | { readonly ok: false; readonly reason: 'missing' | 'no-access'; readonly error: DOMException };
 
 const UNREADABLE_NAMES = ['NotFoundError', 'NotAllowedError', 'SecurityError'];
+
+/** The name of the error a replaced file gives, for code that must not load this module. */
+export const REPLACED_FILE_ERROR = 'LinkedFileReplacedError';
+const REPLACED_FILE = 'Its file was replaced after the photo was added. Choose in the project whether it is the same product or another photo.';
+
+/** What the photo's linked file, or the one its saved edit was made from, held when it was added. Undefined when unknown. */
+export function linkedFileFacts(ref: LibraryDocumentRef): LinkedFileFacts | undefined {
+  const { linkedFile, source, sourceByteHash } = ref;
+  if (source.kind === 'handle' || source.kind === 'folder') {
+    return sourceByteHash === undefined || linkedFile?.hash === sourceByteHash ? linkedFile : { hash: sourceByteHash };
+  }
+  // After a Replace the kept link names the file of the photo before it.
+  if (!(ref.originalHandle || ref.originalFolder) || photoReplacementEpoch(ref) !== 0) return undefined;
+  // A look's Keep on an older record left the hash with the original it archived.
+  const hash = ref.versions?.find(version => version.sourceByteHash !== undefined)?.sourceByteHash;
+  return linkedFile ?? (hash === undefined ? undefined : { hash });
+}
+
+/** Unchanged files that had to be read once to know it. */
+const readAndSame = new Set<string>();
+
+/**
+ * True when `file` holds the bytes `facts` tells of. Size and date answer first, the bytes are read only when those leave
+ * it open. `modified` is the file's own date; a folder read has none.
+ */
+export async function isSameLinkedFile({ hash, size, modified: known }: LinkedFileFacts, file: Blob, modified?: number): Promise<boolean> {
+  if (size !== undefined && size !== file.size) return false;
+  if (size !== undefined && known !== undefined && known === modified) return true;
+  const key = modified === undefined ? null : `${hash}:${file.size.toString()}:${modified.toString()}`;
+  if (key !== null && readAndSame.has(key)) return true;
+  if (await sha256Blob(file) !== hash) return false;
+  if (key !== null) readAndSame.add(key);
+  return true;
+}
 
 export function isLinkedSource(source: LibraryDocumentSource): source is LinkedSource {
   return source.kind === 'handle';
@@ -138,9 +182,24 @@ async function readFolderLinkedFile(source: LibraryDocumentFolderSource, options
 }
 
 /**
- * Reads a linked original. Other failures than the mapped DOMExceptions reject unchanged.
+ * Reads a linked original: the one way to a linked file, so that no caller leaves out whose file it must be.
+ * Other failures than the mapped DOMExceptions reject unchanged.
  */
 export async function readLinkedFile(source: LibraryDocumentSource, options: ReadLinkedFileOptions): Promise<LinkedReadResult> {
+  const read = await readAnyLinkedFile(source, options);
+  if (!read.ok || options.mustBe === 'whatever-is-there') return read;
+  const error = await replacedFileError(options.mustBe, read.file, source.kind === 'folder');
+  return error ? { ok: false, reason: 'replaced', error } : read;
+}
+
+/** Why `file` may not stand for the photo, or null. For a caller that had to open the file itself. */
+export async function replacedFileError(ref: LibraryDocumentRef, file: File, datedNow = false): Promise<DOMException | null> {
+  const facts = linkedFileFacts(ref);
+  if (!facts || await isSameLinkedFile(facts, file, datedNow ? undefined : file.lastModified)) return null;
+  return new DOMException(REPLACED_FILE, REPLACED_FILE_ERROR);
+}
+
+async function readAnyLinkedFile(source: LibraryDocumentSource, options: ReadLinkedFileOptions): Promise<LinkedReadResult> {
   if (isFolderLinkedSource(source)) return readFolderLinkedFile(source, options);
   if (!isLinkedSource(source)) return { ok: false, reason: 'unavailable' };
   const { handle } = source;

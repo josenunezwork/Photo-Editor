@@ -133,7 +133,7 @@ async function giveToPhoto(run: PhotosEditRun, { inEditor, readFile, offscreen }
   const { tabs, activeTabId } = useDocumentTabsStore.getState();
   const open = projectEditorSession(project.id, ref.id, tabs, activeTabId, useEditorStore.getState().document);
   const { source } = ref;
-  const linked = source.kind === 'handle' || source.kind === 'folder' ? await readFile(() => readLinkedFile(source, { prompt: true })) : null;
+  const linked = source.kind === 'handle' || source.kind === 'folder' ? await readFile(() => readLinkedFile(source, { mustBe: ref, prompt: true })) : null;
   if (linked && !linked.ok) throw new PhotoRefused(COPY.unreadable);
   const file = linked?.ok ? linked.file : null;
   const hub = { isolateDocument: true, preserveHubOnOpen: true } as const;

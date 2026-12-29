@@ -179,6 +179,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     cloudBackup: 'Cloud backup is enabled for this project.',
     missingBytes: 'The saved photo data could not be verified, so both copies were kept.',
     unreadableFile: 'The linked file on disk could not be read.',
+    replacedFile: 'Its file was replaced after the photo was added.',
     changed: 'This photo changed after import, so both copies were kept.',
     undoOpenInEditor: 'Close any open tab for these photos before undoing.',
     undoChanged: 'One of the replaced photos changed since replacing, so Undo kept your newer work.',

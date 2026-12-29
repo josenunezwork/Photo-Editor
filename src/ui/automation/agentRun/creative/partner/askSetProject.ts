@@ -120,7 +120,7 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   let loss: UnseenLoss | null = null;
   if (ref.source.kind === 'snapshot') opened = (await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true })).opened;
   else {
-    const read = await readLinkedFile(ref.source, { prompt: true });
+    const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
     if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.loadFailed);
     if (!shown) {
       const { readUnseenLoss } = await import('@/ui/canvas/hooks/layeredFile');
@@ -282,7 +282,7 @@ export async function planMatchPhotoToOthers(
           const comp = await loader.loadProjectDocumentComposite(ref.source.tileDocumentId);
           if (comp) pixels = downsampleRgba(comp.data, comp.width, comp.height, MATCH_SAMPLE_MAX_EDGE);
         } else if (ref.source.kind === 'handle') {
-          const read = await readLinkedFile(ref.source, { prompt: true });
+          const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
           if (!read.ok && 'error' in read) throw read.error;
           if (read.ok) pixels = await decodeFileSample(read.file, MATCH_SAMPLE_MAX_EDGE);
         }

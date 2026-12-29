@@ -18,7 +18,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { recordedWrite } from '@/state/projectUndoStack';
 import { projectExportOriginalSource, readProjectExportOriginalSource } from './projectEditExport';
 import { projectUnsavedPhotoIds } from './projectEditorSession';
-import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
+import { PROJECT_LINKED_COPY, projectLinkedFailureMessage } from './projectLinkedCopy';
 import { refreshProjectPhotoCache } from './saveProjectEdit';
 
 const COPY = {
@@ -111,7 +111,7 @@ async function toOriginal(projectId: string, createdAt: number, refId: string): 
     }
     const source = projectExportOriginalSource(ref);
     if (!source) throw new LeftAlone(COPY.noOriginal);
-    return { refId, edit, original: await installFile(projectId, createdAt, ref, await readProjectExportOriginalSource(source)) };
+    return { refId, edit, original: await installFile(projectId, createdAt, ref, await readProjectExportOriginalSource(source, ref)) };
   });
   if (typeof outcome === 'string') throw new LeftAlone(outcome === 'editor-busy' ? COPY.busy : PROJECT_PHOTO_TAB_COPY[outcome]);
   return outcome;
@@ -156,7 +156,7 @@ export async function photosBackToOriginal(project: Pick<LibraryProject, 'id' | 
       if (move) moves.push(move);
     } catch (error) {
       const full = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.savePhoto);
-      left.push({ layerName: photo.title, message: error instanceof LeftAlone ? error.message : full?.message ?? COPY.failed });
+      left.push({ layerName: photo.title, message: error instanceof LeftAlone ? error.message : full?.message ?? projectLinkedFailureMessage(error, COPY.failed) });
       if (full) break;
     }
   }

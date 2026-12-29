@@ -70,6 +70,8 @@ export function isUnreadableProjectRefusal(error: unknown): boolean {
 
 export function projectLinkedFailureMessage(error: unknown, fallback = PROJECT_LINKED_COPY.failed): string {
   if (error instanceof StorageFullError) return error.message;
+  // Matched by name, so that this copy never loads the reader.
+  if (error instanceof DOMException && error.name === 'LinkedFileReplacedError') return error.message;
   if (isUnreadableProjectRefusal(error)) return PROJECT_LINKED_COPY.unreadableProject;
   // Matched by name, so that this copy never loads the engine.
   if (error instanceof Error && error.name === 'AdjustmentAreaRefusedError') return PROJECT_LINKED_COPY.pictureRefused;

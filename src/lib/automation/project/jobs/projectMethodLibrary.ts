@@ -202,7 +202,7 @@ async function linkStillHoldsKeptOriginal(link: LibraryDocumentRef['source'] | n
   if (!link || !target) return false;
   try {
     const witness = projectMethodSource(target);
-    const read = await readLinkedFile(link, { prompt: false });
+    const read = await readLinkedFile(link, { mustBe: 'whatever-is-there', prompt: false });
     if (!read.ok || `${read.file.size}` !== linkedWitnessFileSize(witness.revision)) return false;
     return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === witness.originalByteDigest;
   } catch {
@@ -318,7 +318,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               return;
             }
             // A folder File's lastModified is the read time, so only its size and bytes can match the witness.
-            const read = await readLinkedFile(linked, { prompt: false });
+            const read = await readLinkedFile(linked, { mustBe: 'whatever-is-there', prompt: false });
             if (!read.ok || `${read.file.size}` !== linkedWitnessFileSize(witness.revision)
               || await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) !== witness.originalByteDigest) throw changedSource();
           }, prepared.ordinal);

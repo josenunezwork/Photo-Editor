@@ -136,7 +136,7 @@ export function createOffscreenShopReady() {
         signal.throwIfAborted();
         return { document: hydratedSnapshotDocument(runtime.document, uploadResult), savedSelections: header.savedSelections, fileDigest: null, release };
       }
-      const read = await readLinkedFile(ref.source, { prompt: true, stillWanted: () => !signal.aborted });
+      const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true, stillWanted: () => !signal.aborted });
       signal.throwIfAborted();
       if (!read.ok) throw new HeldBack(COPY.reasons.file);
       const layered = await recognizeLayeredFile(read.file);

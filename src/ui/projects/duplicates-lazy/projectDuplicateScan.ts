@@ -92,7 +92,7 @@ async function readPhotoDetails(ref: LibraryDocumentRef, signal: AbortSignal, ha
       hashableLinked: false,
     };
   }
-  const read = isAnyLinkedSource(ref.source) ? await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly }) : null;
+  const read = isAnyLinkedSource(ref.source) ? await readLinkedFile(ref.source, { mustBe: 'whatever-is-there', prompt: false, permission: grantedOnly }) : null;
   if (read && !read.ok && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;
   if (read?.ok) {
     const { file } = read;
@@ -204,7 +204,7 @@ export async function scanProjectDuplicates(project: LibraryProject, signal: Abo
         let file = handleFile;
         if (!file) {
           const read = isAnyLinkedSource(entry.ref.source)
-            ? await readLinkedFile(entry.ref.source, { prompt: false, permission: grantedOnly })
+            ? await readLinkedFile(entry.ref.source, { mustBe: 'whatever-is-there', prompt: false, permission: grantedOnly })
             : null;
           if (!read?.ok) {
             if (read && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;

@@ -172,7 +172,7 @@ async function verifyFolderUnchanged(ref: LibraryDocumentRef, witness: MethodSam
   const checked = checkedFiles?.get(ref);
   if (checked?.digest) return `${checked.file.size}` === size && checked.digest === witness.originalByteDigest;
   try {
-    const read = await readLinkedFile(ref.source, { prompt: false });
+    const read = await readLinkedFile(ref.source, { mustBe: 'whatever-is-there', prompt: false });
     if (!read.ok || `${read.file.size}` !== size) return false;
     return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === witness.originalByteDigest;
   } catch { return false; }
@@ -188,7 +188,7 @@ async function verifyHandleUnchanged(ref: LibraryDocumentRef, witness: MethodSam
       && checked.digest === witness.originalByteDigest;
   }
   try {
-    const read = await readLinkedFile(ref.source, { prompt: false, permission: queryGranted });
+    const read = await readLinkedFile(ref.source, { mustBe: 'whatever-is-there', prompt: false, permission: queryGranted });
     if (!read.ok) return false;
     const { file } = read;
     // File size and timestamp short-circuit obvious replacements. The original-file hash also catches same-size rewrites.

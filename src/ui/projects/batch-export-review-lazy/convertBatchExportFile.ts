@@ -191,7 +191,7 @@ export async function exportConfiguredProjectPhotoDetailed(
     aiMade = await projectDocumentAiMark(ref.source.tileDocumentId);
   } else {
     const sourceFile = original
-      ? await readProjectExportOriginalSource(original).catch((error: unknown) => {
+      ? await readProjectExportOriginalSource(original, ref).catch((error: unknown) => {
           if (error instanceof Error && error.message === PROJECT_LINKED_COPY.exportReadDenied) {
             throw new BatchExportRefusal(error.message, { cause: error });
           }

@@ -90,7 +90,7 @@ describe('Export Originals of a folder photo', () => {
 
   it('raises the denied-handle copy when the shell refuses the folder or the grant is gone', async () => {
     const deniedHandle = { queryPermission: async () => 'denied', requestPermission: async () => 'denied', getFile: vi.fn() } as unknown as FileSystemFileHandle;
-    const handleMessage = await readProjectExportOriginal(deniedHandle).then(() => 'read', (error: Error) => error.message);
+    const handleMessage = await readProjectExportOriginal(deniedHandle, { source: { kind: 'handle', handle: deniedHandle } } as LibraryDocumentRef).then(() => 'read', (error: Error) => error.message);
     expect(handleMessage).toBe(PROJECT_LINKED_COPY.exportReadDenied);
     for (const reply of [{ code: 'denied' as const }, { code: 'gone' as const }, { code: 'not-found' as const, grants: [] }]) {
       fakeFolders(reply);
@@ -112,7 +112,7 @@ describe('Export Originals of a folder photo', () => {
 // replaced, read by readProjectExportOriginal; else the head.
 async function mainOriginals(ref: LibraryDocumentRef, original: (ref: LibraryDocumentRef) => Promise<File | null>) {
   const handle = ref.source.kind === 'handle' ? ref.source.handle : photoReplacementEpoch(ref) === 0 ? ref.originalHandle : undefined;
-  return handle ? readProjectExportOriginal(handle) : original(ref);
+  return handle ? readProjectExportOriginal(handle, ref) : original(ref);
 }
 
 function handleFor(bytes: string) {

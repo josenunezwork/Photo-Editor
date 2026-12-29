@@ -482,9 +482,9 @@ function recipeRefusalReason(documentCount: number, ingestBusy: boolean, keeping
 // folder-grant files) read the original file losslessly through `readLinkedFile`.
 export async function resolveProjectDocumentFile(ref: LibraryDocumentRef): Promise<File | null> {
   if (isAnyLinkedSource(ref.source)) {
-    const read = await readLinkedFile(ref.source, { prompt: true });
+    const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
     if (read.ok) return read.file;
-    if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
+    if ('error' in read) throw read.error;
     throw new Error(LINKED_FILE_PERMISSION_DENIED_ERROR);
   }
   return projectDocumentToFile(ref);

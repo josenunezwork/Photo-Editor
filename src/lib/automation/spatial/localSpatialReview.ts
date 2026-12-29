@@ -4,6 +4,7 @@
  * one local source and binds the exact File instance to durable source proof.
  */
 import { sha256Blob } from '@/lib/referenceImages/encodedImage';
+import { replacedFileError } from '@/lib/library/linkedSource';
 import { projectDocumentToFile } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
@@ -139,7 +140,7 @@ export async function materializeLocalSpatialReviewSource(
     } catch {
       fail(UNAVAILABLE);
     }
-    if (!(file instanceof File)) fail(UNAVAILABLE);
+    if (!(file instanceof File) || await replacedFileError(ref, file)) fail(UNAVAILABLE);
     const witness = await captureSourceFileContentWitness(file);
     return Object.freeze({ documentRefId: detached.id, file, source: Object.freeze({ kind: 'handle' as const, witness: Object.freeze(witness) }) });
   }
