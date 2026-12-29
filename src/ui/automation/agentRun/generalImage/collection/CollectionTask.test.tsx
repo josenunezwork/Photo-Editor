@@ -10,13 +10,13 @@ import { COLLECTION_COPY as COPY } from './collectionCopy';
 const mocks = vi.hoisted(() => {
   const controller = { getSnapshot: vi.fn(() => ({ phase: 'idle', snapshot: null, error: null, pauseReason: null })), subscribe: vi.fn(() => () => {}), start: vi.fn(async () => true), stop: vi.fn(async () => {}), resume: vi.fn(), resumePending: vi.fn(), continue: vi.fn() };
   const actions = { revoke: vi.fn(), canDeliver: vi.fn(async () => false), inspectDestination: vi.fn(async () => 'missing'), chooseDestination: vi.fn(), renewDestination: vi.fn(), prepareRetry: vi.fn(), retryUncertain: vi.fn(), requestDownload: vi.fn() };
-  return { lifecycle: vi.fn(async () => ({})), controller, actions, status: vi.fn(), library: vi.fn(), list: vi.fn(), ticket: vi.fn(), census: vi.fn(), clear: vi.fn(), prepare: vi.fn(), factory: vi.fn(() => controller) };
+  return { lifecycle: vi.fn(async () => ({})), controller, actions, status: vi.fn(), setAside: vi.fn(), library: vi.fn(), list: vi.fn(), ticket: vi.fn(), census: vi.fn(), clear: vi.fn(), prepare: vi.fn(), factory: vi.fn(() => controller) };
 });
 vi.mock('@/lib/automation/generalImage/collection/collectionLearningHandoff', () => ({ captureCollectionLearningDraftLifecycle: mocks.lifecycle, isCollectionLearningDraftLifecycleCurrent: vi.fn(async () => true) }));
 vi.mock('@/automationRuntime/generalImage/generalImageCollectionCanaryReview', () => ({ isGeneralImageCollectionCanaryReviewResumeCandidate: () => false }));
 vi.mock('./CollectionRunSummary', () => ({ CollectionRunSummary: () => null }));
 vi.mock('@/automationRuntime/generalImage/generalImageCollectionController', () => ({ createGeneralImageCollectionController: mocks.factory }));
-vi.mock('@/lib/automation/generalImage/collection/collectionClient', () => ({ createGeneralImageCollectionWorkerClient: () => ({ status: mocks.status }) }));
+vi.mock('@/lib/automation/generalImage/collection/collectionClient', () => ({ createGeneralImageCollectionWorkerClient: () => ({ status: mocks.status, setAsideCollectionJournal: mocks.setAside }) }));
 vi.mock('@/lib/automation/generalImage/collection/collectionStore', () => ({ generalImageCollectionStore: { list: mocks.list, captureProjectTicket: mocks.ticket } }));
 vi.mock('@/lib/automation/generalImage/collection/collectionSourceRegistry', () => ({ CollectionSourceRegistry: class { clear = mocks.clear; census = mocks.census; } }));
 vi.mock('@/lib/automation/generalImage/collection/collectionFilesystem', () => ({ createCollectionFilesystem: () => ({ supported: false }) }));
@@ -104,5 +104,31 @@ describe('collection explicit submission', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(mocks.census).not.toHaveBeenCalled();
     expect(mocks.controller.start).not.toHaveBeenCalled();
+  });
+
+  it('shows why photo sets are off and sets aside a damaged record only after explicit confirmation', async () => {
+    mocks.status.mockResolvedValueOnce({ ...status, collection: undefined, collectionJournalProblem: { kind: 'in-use' } });
+    panel({ ...status, collection: undefined, collectionJournalProblem: { kind: 'damaged', canSetAside: true } } as never);
+    expect(screen.getByText(COPY.journalProblem.damaged)).toBeTruthy();
+    expect(mocks.setAside).not.toHaveBeenCalled();
+
+    // Checking an in-use engine shows the in-use reason without a set-aside button.
+    fireEvent.click(screen.getByRole('button', { name: COPY.checkWorker }));
+    expect(await screen.findByText(COPY.journalProblem['in-use'])).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.journalSetAside })).toBeNull();
+
+    // Checking a damaged engine with set-aside allowed requires explicit button + confirmation click.
+    mocks.status.mockResolvedValueOnce({ ...status, collection: undefined, collectionJournalProblem: { kind: 'damaged', canSetAside: true } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.checkWorker }));
+    const openDialog = await screen.findByRole('button', { name: COPY.journalSetAside });
+    fireEvent.click(openDialog);
+    expect(mocks.setAside).not.toHaveBeenCalled();
+
+    mocks.setAside.mockResolvedValueOnce(true);
+    mocks.status.mockResolvedValueOnce(status);
+    fireEvent.click(screen.getByRole('button', { name: COPY.journalSetAsideConfirm }));
+    await waitFor(() => expect(mocks.setAside).toHaveBeenCalledOnce());
+    expect(await screen.findByText(COPY.journalSetAsideDone)).toBeTruthy();
+    expect(screen.queryByText(COPY.journalProblem.damaged)).toBeNull();
   });
 });

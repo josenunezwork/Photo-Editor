@@ -79,7 +79,8 @@ or shaded products. A print that does not match your graphic is thrown away and 
 After you keep a result, **Do the Same to Other Photos** saves the way it was made and tries it on more photos: up to
 500 PNG, JPEG or WebP files, each at most 2 megapixels and 32 MB. You see one trial photo first and press **Continue
 With This Method** only when it is right. The results are new PNG files in a folder you choose; your originals are never
-changed. One spending limit covers the whole set.
+changed. One spending limit covers the whole set. If the photo set record is full, in use by another engine, or damaged,
+the panel says so; for a damaged record, **Start a New Record…** moves the old file aside unchanged so you can go on.
 
 For the usual background, size and logo of a catalog, a [project](project-hub.md#give-every-photo-the-same-look) or
 [a saved look on a folder](saved-look-cli.md) is faster and costs nothing.

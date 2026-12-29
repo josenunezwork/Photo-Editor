@@ -292,6 +292,8 @@
     "scripts/generalImageWorker/collateralGate.ts",
     "scripts/generalImageWorker/collectionBroker.ts",
     "scripts/generalImageWorker/collectionJournal.ts",
+    "scripts/generalImageWorker/collectionJournalLease.ts",
+    "scripts/generalImageWorker/collectionJournalState.ts",
     "scripts/generalImageWorker/collectionReferenceRegistry.ts",
     "scripts/generalImageWorker/collectionRepair.ts",
     "scripts/generalImageWorker/collectionRepairModelContract.ts",
