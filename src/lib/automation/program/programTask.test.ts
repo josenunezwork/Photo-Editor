@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, it } from 'vitest';
 
 import { DESKTOP_MAX_AI_PROMPT_LENGTH } from '@/lib/platform/host/desktopBridgeContract';
 
 import { promptFor, type EarlierTry } from './programTask';
+import { LINES } from './writerPage';
 
 it('fits into what the bridge carries, whatever was read, written and printed, and keeps the task, the newest program and the signs', () => {
   const page = 'p'.repeat(13_000), task = { words: 'Paint it blue', about: 'a'.repeat(20_000), pictures: 1 };
@@ -16,4 +19,14 @@ it('fits into what the bridge carries, whatever was read, written and printed, a
   }
   const many: EarlierTry = { program: 'one()', happened: `h\n${'Careful: one is dark.\n'.repeat(2_000)}`, pictures: [] };
   expect(promptFor(page, { ...task, about: 'a' }, [many], 1).length).toBeLessThanOrEqual(DESKTOP_MAX_AI_PROMPT_LENGTH);
+});
+
+it('tells a wish only of the commands its files call for, and of all when a program stopped', () => {
+  const page = readFileSync('src/lib/automation/programBox/kit/PAGE.md', 'utf8'), told = (about: string, words = 'Paint it blue', earlier: readonly EarlierTry[] = []): string => promptFor(page, { words, about, pictures: 1 }, earlier, 1);
+  // Each line the table names is there once: a page that changed must not quietly tell every wish all of it.
+  for (const [begins] of LINES) expect(page.split('\n').filter((line) => line.startsWith(begins)), begins).toHaveLength(1);
+  const photos = told('mug.jpg: photo, 1600 × 1200'), photoshop = told('shop.psd:\nLogo, picture'), everything = told('“mug.jpg” is open, 1600 × 1200: `await openFile()`');
+  expect(photos).toContain('`things(photo)`'); expect(photos).not.toMatch(/\*\*A (?:doc|layer)\*\*|saveCopy\('/u);
+  expect(photoshop).toContain('**A layer**'); expect(photoshop).not.toMatch(/`things\(photo\)`|all\.jpg/u);
+  for (const both of [everything, told('mug.jpg: photo', 'Give me a Photoshop file with two layers'), told('a.csv:\n1;2'), told('mug.jpg: photo', 'Blue', [{ program: 'x', happened: 'It stopped: TypeError', pictures: [] }])]) expect(both).toContain(page.trim());
 });

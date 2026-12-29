@@ -13,8 +13,8 @@ export interface WriterGear {
   readonly name?: string;
   /** Only Claude's command takes it. */
   readonly effort?: 'low' | 'medium' | 'high';
-  /** 'always': small pictures of the result go back to the writer, which keeps it or writes again. */
-  readonly look: 'never' | 'always';
+  /** 'always': small pictures of the result go back to the writer, which keeps it or writes again. 'worth': only where a look ever helped (lookWorth.ts). */
+  readonly look: 'never' | 'worth' | 'always';
 }
 
 const GEARS: Readonly<Record<string, WriterGear>> = {

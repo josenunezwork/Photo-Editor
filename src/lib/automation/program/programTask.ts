@@ -20,7 +20,7 @@ export function firstThree<T extends { readonly name: string }>(files: readonly 
   return pictures.length > most ? [...pictures.slice(0, 3), ...files.filter(({ name }) => isList(name))] : null;
 }
 /** The most often a writer is asked for one wish: the last look needs an answer, too. Without looks there is still one when our own code finds a sign that something went wrong. */
-export const turnsFor = (look: 'never' | 'always'): number => (look === 'never' ? PROGRAMS_FOR_A_WISH + 1 : PROGRAMS_FOR_A_WISH + PROGRAMS_AFTER_A_LOOK + 1);
+export const turnsFor = (look: 'never' | 'worth' | 'always'): number => (look === 'never' ? PROGRAMS_FOR_A_WISH + 1 : PROGRAMS_FOR_A_WISH + PROGRAMS_AFTER_A_LOOK + 1);
 
 /** All a model of the `claude` command is told besides the task. */
 export const WRITER_SYSTEM = 'You write short programs for people who run a small shop.';
