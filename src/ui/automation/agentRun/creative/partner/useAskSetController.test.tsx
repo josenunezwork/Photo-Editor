@@ -241,6 +241,9 @@ it('adds "a lot brighter" to the drafts instead of dropping what they hold', asy
   await act(async () => { taken = await result.current.handleFollowUp('a lot brighter'); });
   expect(taken).toBe(true);
   expect(result.current.view.tiles.map(tile => tile.warmthScore)).toEqual(warmth);
+  // Adding only the half this device can do would drop the other half without a word.
+  await act(async () => { taken = await result.current.handleFollowUp('sharper and remove my finger'); });
+  expect(taken).toBe(false);
   // Measured from the photo as it came, so over a draft it would add its light twice.
   await act(async () => { taken = await result.current.handleFollowUp('clean it up'); });
   expect(taken).toBe(false);

@@ -79,12 +79,12 @@ interface AskSetFollowUpsNeeds {
 /**
  * A change said over live drafts that `resolveSetFollowUp` has no phrase for ("a lot brighter", "sharper", "crop them all
  * square"), as one more change to every draft. Without it such words start a new set, which drops the changes already on
- * the drafts. Null for words that name photos or a background, for a wish measured from the photo as it came ("clean it
+ * the drafts. Null for words this device serves only in part, or that name photos or a background, for a wish measured from the photo as it came ("clean it
  * up"), which would add its light twice, and for a crop on a set whose background or match is drawn over the whole photo.
  */
 function wholeSetChange(text: string, intent: AskSetCompiledIntent): SetFollowUpResolution | null {
   const read = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 2 }), words = read?.directAdjustmentWords;
-  if (!words || read.scope !== 'auto' || read.subjectFilter !== 'all' || read.referenceLook || !askSetIntentReshapes(read)) return null;
+  if (!words || read.engineStepWords || read.scope !== 'auto' || read.subjectFilter !== 'all' || read.referenceLook || !askSetIntentReshapes(read)) return null;
   const serves = setWordsReshapePhotos(words) ? askSetIntentReshapes(intent) : compileDirectWords(words, { width: 1500, height: 1130 }, null) !== null;
   return serves ? { kind: 'whole-set-adjust', words } : null;
 }
