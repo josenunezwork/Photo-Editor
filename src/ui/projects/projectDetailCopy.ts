@@ -1,3 +1,4 @@
+import type { ProjectStepWithoutUndo } from '@/lib/library/projectChangeUndo';
 import { onePhotoRemovalConsequence, photoRemovalConsequence } from './projectDeleteCopy';
 import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
@@ -284,9 +285,31 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
   photosUndone: 'Earlier photos restored.',
   photosNothingToUndo: 'Nothing to undo: these photos were saved again since.',
-  removalNotUndone: 'Removing photos can’t be undone.',
+  /** Why nothing takes a step back, and where the person can. */
+  cannotUndo: {
+    removal: 'Removing photos can’t be undone.',
+    edited: 'Open the photo to undo this.',
+    version: 'Saving to the project can’t be undone here. The photo’s versions hold the one before.',
+    'version-restored': 'Restoring a version can’t be undone here. The photo’s versions hold the one before.',
+    pin: 'Pinning can’t be undone here. Change it in the photo’s versions.',
+    brief: 'The project brief can’t be undone here. Change it in the brief.',
+    decision: 'A saved decision can’t be undone.',
+    created: 'A new project can’t be undone here. Delete it if you don’t want it.',
+    copied: 'A copied project can’t be undone here. Delete the copy if you don’t want it.',
+    'copied-out': 'Copying photos can’t be undone here. Remove them in the other project.',
+    'deleted-for-good': 'A project deleted permanently can’t be brought back.',
+  } satisfies Readonly<Record<ProjectStepWithoutUndo, string>>,
   /** `step` is the action's name as Edit says it. */
-  removalNotUndoneThen: (step: string) => `Removing photos can’t be undone. The next Undo takes back “${step}”.`,
+  cannotUndoThen: (why: string, step: string) => `${why} The next Undo takes back “${step}”.`,
+  notesUndone: 'Earlier notes restored.',
+  notesNothingToUndo: 'Nothing to undo: the notes were changed again since.',
+  colorUndone: 'Earlier project color restored.',
+  colorNothingToUndo: 'Nothing to undo: the color was changed again since.',
+  lifecycleUndone: 'The project is back where it was.',
+  lifecycleNothingToUndo: 'Nothing to undo: this project was moved again since.',
+  addedUndone: 'Added photos taken out again.',
+  addedNothingToUndo: 'Nothing to undo: these photos were worked on since.',
+  nothingToUndo: 'Nothing to undo since you opened this project.',
   redone: (action: string) => `${action} done again.`,
   redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',
@@ -303,8 +326,6 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   undoWhileFlagging: 'Nothing undone: Ask is still saving its flags. Try again in a moment.',
   undoWhileKeeping: 'Nothing undone: photos are still being kept or put back. Try again in a moment.',
   undoLimit: 'Older changes can no longer be undone.',
-  /** Cmd+Z when a look's Keep is no step any more: Review still takes it back. */
-  undoKeepInReview: 'To undo Keep, open Looks… and then Review Results.',
   undoProjectGone: 'Nothing to undo: this project is no longer on this device.',
   undoProjectDeleted: 'This project is in Recently deleted. Restore it to undo changes.',
   progress: (done: number, total: number) => `Processed ${countText(done)} of ${countNoun(total, 'selected photo')}…`,

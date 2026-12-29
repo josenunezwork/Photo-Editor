@@ -18,6 +18,7 @@ import {
   inProjectTurn,
   newestProjectChange,
   projectChangeUndone,
+  newestLibraryChange,
   recordedWrite,
   retireProjectChange,
   takeUndoLimitNotice,
@@ -25,7 +26,7 @@ import {
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
-  useLibraryStore.setState({ projects: [], lastDeletedProjectId: null, lastArchivedProjectId: null, hubProjectId: null });
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
 });
 it('soft deletion preserves every photo and version through hydration and Undo', async () => {
   const store = useLibraryStore.getState();
@@ -70,7 +71,7 @@ it('respects an expected incarnation when moving to trash', async () => {
 it('never expires stored work as a hydration side effect after 30 days', async () => {
   const store = useLibraryStore.getState();
   const project = await store.createProject('Older trash');
-  await mutateProject(project.id, current => ({ ...current, deletedAt: Date.now() - 31 * 86400000 }));
+  await mutateProject(project.id, current => ({ ...current, deletedAt: Date.now() - 31 * 86400000 }), 'not-the-person');
   await store.hydrateLibrary();
   expect(await loadProject(project.id)).not.toBeNull();
   await store.restoreDeletedProject(project.id);
@@ -82,7 +83,7 @@ it('refuses a stale permanent confirmation after restore and a newer deletion', 
   const project = await store.createProject('Changed trash');
   await store.deleteProject(project.id);
   const first = (await loadProject(project.id))!.deletedAt!;
-  await mutateProject(project.id, current => ({ ...current, deletedAt: first + 1 }));
+  await mutateProject(project.id, current => ({ ...current, deletedAt: first + 1 }), 'not-the-person');
   await expect(store.permanentlyDeleteProject(project.id, first)).rejects.toThrow('Recently deleted');
   expect(await loadProject(project.id)).not.toBeNull();
 });
@@ -91,60 +92,64 @@ it('drops a cached project that another tab already deleted for good', async () 
   const store = useLibraryStore.getState();
   const project = await store.createProject('Gone elsewhere');
   // Another tab moves it to Recently deleted and then deletes it for good; this tab's cache never hears.
-  await mutateProject(project.id, current => ({ ...current, deletedAt: 5 }));
+  await mutateProject(project.id, current => ({ ...current, deletedAt: 5 }), 'not-the-person');
   await deleteProjectWithTileIntegrity(project.id, Date.now(), undefined, true, 5);
   expect(useLibraryStore.getState().projects.map(item => item.id)).toContain(project.id);
   await store.deleteProject(project.id);
   expect(useLibraryStore.getState().projects.map(item => item.id)).not.toContain(project.id);
 });
+/** The project whose archive or delete the Library's Undo would take back now. */
+const offered = (field: 'archivedAt' | 'deletedAt') => {
+  const newest = newestLibraryChange();
+  return newest?.field === field && newest.changes[0]?.after !== null ? newest.projectId : null;
+};
 it('shows a project another tab already moved to Recently deleted as deleted', async () => {
   const store = useLibraryStore.getState();
   const project = await store.createProject('Trashed elsewhere');
-  await mutateProject(project.id, current => ({ ...current, deletedAt: 5 }));
+  await mutateProject(project.id, current => ({ ...current, deletedAt: 5 }), 'not-the-person');
   expect(useLibraryStore.getState().projects.find(item => item.id === project.id)?.deletedAt).toBeUndefined();
   await store.deleteProject(project.id);
   expect(useLibraryStore.getState().projects.find(item => item.id === project.id)?.deletedAt).toBe(5);
   // Nothing was deleted by this call, so it offers no Undo.
-  expect(useLibraryStore.getState().lastDeletedProjectId).toBeNull();
+  expect(offered('deletedAt')).toBeNull();
 });
 it('records the archive for its Undo bar and clears it on Unarchive, delete and restore', async () => {
   const store = useLibraryStore.getState();
-  const state = () => useLibraryStore.getState();
   const a = await store.createProject('A');
   const b = await store.createProject('B');
   await store.archiveProject(a.id, true);
-  expect(state().lastArchivedProjectId).toBe(a.id);
+  expect(offered('archivedAt')).toBe(a.id);
   await store.archiveProject(a.id, false);
-  expect(state().lastArchivedProjectId).toBeNull();
+  expect(offered('archivedAt')).toBeNull();
 
   // Only the most recent action offers Undo: delete replaces archive, archive replaces delete.
   await store.archiveProject(a.id, true);
   await store.deleteProject(b.id);
-  expect(state().lastArchivedProjectId).toBeNull();
-  expect(state().lastDeletedProjectId).toBe(b.id);
+  expect(offered('archivedAt')).toBeNull();
+  expect(offered('deletedAt')).toBe(b.id);
   await store.restoreDeletedProject(b.id);
   await store.archiveProject(b.id, true);
-  expect(state().lastArchivedProjectId).toBe(b.id);
-  expect(state().lastDeletedProjectId).toBeNull();
+  expect(offered('archivedAt')).toBe(b.id);
+  expect(offered('deletedAt')).toBeNull();
 
-  // Deleting the archived project, or restoring it, withdraws the archive Undo.
+  // Deleting the archived project, or restoring it, puts another Undo first.
   await store.deleteProject(b.id);
-  expect(state().lastArchivedProjectId).toBeNull();
-  useLibraryStore.setState({ lastArchivedProjectId: b.id });
+  expect(offered('archivedAt')).toBeNull();
+  // Restored, it is still archived: that archive is the next thing Undo takes back.
   await store.restoreDeletedProject(b.id);
-  expect(state().lastArchivedProjectId).toBeNull();
+  expect(offered('archivedAt')).toBe(b.id);
 
   // An archive that changed nothing (the project is in Recently deleted) offers no Undo.
   await store.deleteProject(b.id);
   await store.archiveProject(b.id, true);
-  expect(state().lastArchivedProjectId).toBeNull();
-  expect(state().lastDeletedProjectId).toBe(b.id);
+  expect(offered('archivedAt')).toBeNull();
+  expect(offered('deletedAt')).toBe(b.id);
   // Unarchiving a different project leaves this one's Undo alone.
   await store.restoreDeletedProject(b.id);
   await store.archiveProject(b.id, false);
   await store.archiveProject(b.id, true);
   await store.archiveProject(a.id, false);
-  expect(state().lastArchivedProjectId).toBe(b.id);
+  expect(offered('archivedAt')).toBe(b.id);
 });
 
 describe('libraryStore.hubLifecycleEdge', () => {
@@ -186,8 +191,6 @@ beforeEach(() => {
     hydrationStatus: 'ready',
     hydrationFailure: null,
     projects: [],
-    lastDeletedProjectId: null,
-    lastArchivedProjectId: null,
     hubProjectId: null,
     cullRequest: null,
     projectAutomationProjectId: null,
@@ -201,23 +204,23 @@ afterEach(() => {
 
 describe('project lifecycle races and leftovers', () => {
   // Defect: src/state/libraryStore.ts:1124-1129 does not return null when project.archivedAt is already set,
-  // so re-archiving overwrites archivedAt, sets lastArchivedProjectId, and wipes lastDeletedProjectId.
+  // so re-archiving overwrites archivedAt, and takes the place of the delete Undo.
   it('archiving a project already archived in another tab preserves archivedAt and keeps the active Delete Undo offer', async () => {
     const store = useLibraryStore.getState();
     const alreadyArchived = await store.createProject('Already archived');
     const deleted = await store.createProject('Deleted project');
 
     // Another tab archives the first project at timestamp 5; this tab's cache still sees it active.
-    await mutateProject(alreadyArchived.id, (current) => ({ ...current, archivedAt: 5 }));
+    await mutateProject(alreadyArchived.id, (current) => ({ ...current, archivedAt: 5 }), 'not-the-person');
     await store.deleteProject(deleted.id);
-    expect(useLibraryStore.getState().lastDeletedProjectId).toBe(deleted.id);
+    expect(offered('deletedAt')).toBe(deleted.id);
 
     // This tab attempts to archive the already-archived project from its stale view.
     await store.archiveProject(alreadyArchived.id, true);
 
     expect((await loadProject(alreadyArchived.id))?.archivedAt).toBe(5);
-    expect(useLibraryStore.getState().lastArchivedProjectId).toBeNull();
-    expect(useLibraryStore.getState().lastDeletedProjectId).toBe(deleted.id);
+    expect(offered('archivedAt')).toBeNull();
+    expect(offered('deletedAt')).toBe(deleted.id);
   });
 
   // Defect: src/state/libraryStore.ts:1124-1134 does not short-circuit when archiving=false on an already-active
@@ -235,7 +238,7 @@ describe('project lifecycle races and leftovers', () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Trashed elsewhere');
     useLibraryStore.setState({ hubProjectId: project.id });
-    await mutateProject(project.id, (current) => ({ ...current, deletedAt: Date.now() }));
+    await mutateProject(project.id, (current) => ({ ...current, deletedAt: Date.now() }), 'not-the-person');
 
     await store.archiveProject(project.id, true);
     expect(useLibraryStore.getState().hubProjectId).toBeNull();

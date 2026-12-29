@@ -2,6 +2,7 @@ import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/project
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 import { observeProjectAskPhotoMemory } from './projectAskPhotoHistory';
+import { followPhotoEdits } from './photoEditedStep';
 import { projectPhotoLockKey, syncOpenProjectPhotoLocks } from '@/lib/library/projectPhotoOpenLock';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from './projectCollectionSaveState';
@@ -50,6 +51,7 @@ export function rememberProjectDocumentLink(documentId: string, link: ProjectDoc
     });
     useEditorStore.subscribe((state, previous) => {
       if (state.document?.id !== previous.document?.id) syncPhotoPresence();
+      followPhotoEdits(state, previous);
     });
     observingPhotoHistory = true;
   }

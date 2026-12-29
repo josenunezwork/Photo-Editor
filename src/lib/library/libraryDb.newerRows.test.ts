@@ -113,7 +113,7 @@ describe('project rows a newer version wrote', () => {
     // Never this view of it, which lacks the photo.
     await expect(saveProject(opened)).rejects.toThrow();
     await expect(saveProject(project('mixed', [photo('d1', 'library/one')]))).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
-    await expect(appendProjectDocument('mixed', photo('d3', 'library/three') as never, 5)).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
+    await expect(appendProjectDocument('mixed', photo('d3', 'library/three') as never, 5, 'not-the-person')).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
     await expect(removeProjectDocumentWithTileIntegrity('mixed', 'd1', 5, 5)).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
     await expect(replaceProjectDocumentThumbnail('mixed', 'd1', () => true, 'data:image/png;base64,BBBB')).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
     expect(JSON.stringify(await getRaw('mixed'))).toBe(before);

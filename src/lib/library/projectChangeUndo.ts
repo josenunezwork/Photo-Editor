@@ -1,14 +1,19 @@
 import type { LibraryDocumentProductMetadata, LibraryDocumentRef, LibraryProductFamilyOverride, LibraryProject } from './types';
 
 type ProjectPhotoField = 'rating' | 'flag' | 'title' | 'product' | 'productFamily';
+/** What stands on the project itself. Such a change has one entry, which carries the project's id. */
+type ProjectOwnField = 'name' | 'notes' | 'colorTag' | 'archivedAt' | 'deletedAt';
+/** Done by the person, and nothing takes it back: Undo says why (`projectGridUndo`) instead of passing an older step for the newest. */
+export type ProjectStepWithoutUndo = 'removal' | 'edited' | 'version' | 'version-restored' | 'pin' | 'brief' | 'decision'
+  | 'created' | 'copied' | 'copied-out' | 'deleted-for-good';
 /**
- * `name` is the project's own name; its one entry carries the project's id. `delivery` is Use the Original or Leave It
+ * `delivery` is Use the Original or Leave It
  * Out, which is stored beside the project, `products` is product details and shots, which touch several fields in one
  * step, `photos` is one command's new saved version of many photos, and `picture` is which stored version is in front;
- * such changes always have `kept`. `removal` is photos taken out of the project, which nothing takes back; it is a step
- * so that no older one passes for the newest.
+ * such changes always have `kept`. `added` is photos put into the project; `after` is how each arrived (`addedPhotoMark`).
+ * `cannot` is a step nothing takes back, and always says which (`ProjectChange.cannot`).
  */
-export type ProjectChangeField = ProjectPhotoField | 'name' | 'delivery' | 'products' | 'photos' | 'picture' | 'removal';
+export type ProjectChangeField = ProjectPhotoField | ProjectOwnField | 'added' | 'delivery' | 'products' | 'photos' | 'picture' | 'cannot';
 export type ProjectChangeValue = number | string | LibraryDocumentProductMetadata | LibraryProductFamilyOverride | null;
 /**
  * One saved change to one field of some photos. `before` is read from the row the write replaced, never from a
@@ -19,6 +24,7 @@ export interface ProjectChange {
   readonly createdAt: number;
   readonly field: ProjectChangeField;
   readonly changes: readonly { readonly id: string; readonly before: ProjectChangeValue; readonly after: ProjectChangeValue }[];
+  readonly cannot?: ProjectStepWithoutUndo;
   /** How a change stored outside the project row takes itself back and repeats itself. */
   readonly kept?: {
     /** The action's name for Edit, when the field alone does not say it. */
@@ -29,6 +35,25 @@ export interface ProjectChange {
     /** What Redo says when this step can never be made again. */
     readonly noRedo?: string;
   };
+}
+
+declare const stepTurn: unique symbol;
+/** Handed out by `recordedWrite` alone, which asks for the step in return. */
+export interface ProjectStepTurn { readonly [stepTurn]: true }
+/**
+ * Asked of every write to a stored project: how Undo learns of it. Either it runs in `recordedWrite`, or the person did
+ * not do it (opening, sync, measuring, bringing a project back, Undo itself).
+ */
+export type ProjectWriteStep = ProjectStepTurn | 'not-the-person';
+
+/** A step nothing takes back. Without photos it is about the project itself. */
+export function stepWithoutUndo({ id, createdAt }: Pick<LibraryProject, 'id' | 'createdAt'>, cannot: ProjectStepWithoutUndo, photoIds: readonly string[] = [id]): ProjectChange {
+  return { projectId: id, createdAt, field: 'cannot', cannot, changes: photoIds.map(photo => ({ id: photo, before: null, after: null })) };
+}
+
+/** A photo as it was added: its import, then everything a person can change. Undo leaves a photo alone that no longer matches. */
+export function addedPhotoMark({ addedAt, source, versions, rating, flag, title, product, productFamily }: LibraryDocumentRef): string {
+  return `${addedAt}|${JSON.stringify([source.kind === 'snapshot' ? source.tileDocumentId : source.kind, versions?.length ?? 0, rating, flag, title, product, productFamily])}`;
 }
 
 /** The same change backwards: undoing it is Redo. */
@@ -65,14 +90,17 @@ export function undoneProject(project: LibraryProject, change: ProjectChange, no
   { project: LibraryProject | null; outcome: ProjectChangeUndo } {
   const none = { restored: 0, changedSince: 0, missing: 0 };
   if (project.id !== change.projectId || project.createdAt !== change.createdAt) return { project: null, outcome: { status: 'gone', ...none } };
-  if (project.deletedAt !== undefined) return { project: null, outcome: { status: 'deleted', ...none } };
+  if (project.deletedAt !== undefined && change.field !== 'deletedAt') return { project: null, outcome: { status: 'deleted', ...none } };
   const { field } = change;
   const updatedAt = Math.max(now, project.updatedAt + 1);
-  if (field === 'delivery' || field === 'products' || field === 'photos' || field === 'picture' || field === 'removal') return { project: null, outcome: { status: 'done', ...none, changedSince: change.changes.length } };
-  if (field === 'name') {
+  if (field === 'added' || field === 'delivery' || field === 'products' || field === 'photos' || field === 'picture' || field === 'cannot') return { project: null, outcome: { status: 'done', ...none, changedSince: change.changes.length } };
+  if (field === 'name' || field === 'notes' || field === 'colorTag' || field === 'archivedAt' || field === 'deletedAt') {
     const [entry] = change.changes;
-    if (!entry || typeof entry.before !== 'string' || project.name !== entry.after) return { project: null, outcome: { status: 'done', ...none, changedSince: 1 } };
-    return { project: { ...project, updatedAt, name: entry.before }, outcome: { status: 'done', ...none, restored: 1 } };
+    if (!entry || (field === 'name' && !entry.before) || !sameChangeValue(project[field], entry.after)) return { project: null, outcome: { status: 'done', ...none, changedSince: 1 } };
+    // Archiving and deleting leave the project's place in the list alone, and so does taking them back.
+    const next: LibraryProject = { ...project, ...(field === 'archivedAt' || field === 'deletedAt' ? {} : { updatedAt }), [field]: entry.before };
+    if (entry.before === null) delete next[field as Exclude<ProjectOwnField, 'name'>];
+    return { project: next, outcome: { status: 'done', ...none, restored: 1 } };
   }
   const entries = new Map(change.changes.map(entry => [entry.id, entry]));
   const found = new Set<string>();

@@ -19,6 +19,7 @@ import { catalogueKeepAllProgress } from './catalogue-flow/catalogueKeepAllState
 import { redoProjectGridChange, undoProjectGridChange } from './projectGridUndo';
 import { lastProjectTileSpot, projectTileTarget } from './projectTileSpot';
 import { projectTriageFlagging } from './projectTriageActions';
+import { flushProjectNotesDraft } from './projectNotesDraftSession';
 import type { ProductFamilyUndoPort } from './useProjectGridUndo';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { captureProjectDocumentTargets, isCleanMarkResult, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, projectExportFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
@@ -63,8 +64,6 @@ interface SelectionWorkPorts {
   release: () => void;
   busy: () => boolean;
   families?: RefObject<ProductFamilyUndoPort>;
-  /** With nothing on the page to undo: where the change just made is undone, if somewhere else. */
-  undoElsewhere?: () => string | null;
   /** Where an answer to Undo is shown while the page has no status row for it; null when it has one. */
   noticeCard?: () => ShowNotification | null;
 }
@@ -157,7 +156,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   }, []);
   const newestChange = useProjectChanges(projectId)[0];
   const latest = resultChange !== null && newestChange === resultChange;
-  const undoable = latest && resultChange.field !== 'removal' ? resultChange : null;
+  const undoable = latest && resultChange.field !== 'cannot' ? resultChange : null;
   // A clean result is there for its Undo. Once a later change takes that away the photos already show the rest, so the
   // line goes instead of standing over the grid as old news; taking the later change back brings it back.
   const outdated = resultChange !== null && !latest && result !== null && isCleanMarkResult(result);
@@ -364,7 +363,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         });
         const own = useLibraryStore.getState().projects.find(project => project.id === projectId);
         const removed = own ? newestProjectChange(projectId, own.createdAt) : null;
-        if (removed?.field === 'removal' && request.current()) setResultChange(removed);
+        if (removed?.cannot === 'removal' && request.current()) setResultChange(removed);
       }
       if (request.current()) {
         const dropped = new Set(completed.outcomes.filter(outcome => outcome.status === 'absent'
@@ -420,6 +419,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       say(PROJECT_DOCUMENT_SELECTION_COPY.undoWhileKeeping);
       return Promise.resolve(false);
     }
+    // Notes typed a moment ago wait to be saved; they are the newest change.
+    flushProjectNotesDraft(projectId);
     const pressed = visitRef.current;
     const held = reserveTurn();
     return inProjectTurn(projectId, async () => {
@@ -432,9 +433,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         const change = newestProjectChange(projectId, createdAt);
         if (asked && change !== asked) { say(PROJECT_DOCUMENT_SELECTION_COPY.undoNewerFirst); return false; }
         if (!change) {
-          const elsewhere = ports.current.undoElsewhere?.();
-          if (elsewhere) say(elsewhere);
-          else if (takeUndoLimitNotice(projectId, createdAt)) say(PROJECT_DOCUMENT_SELECTION_COPY.undoLimit);
+          say(takeUndoLimitNotice(projectId, createdAt) ? PROJECT_DOCUMENT_SELECTION_COPY.undoLimit : PROJECT_DOCUMENT_SELECTION_COPY.nothingToUndo);
           return false;
         }
         const families = change.field === 'productFamily' ? ports.current.families?.current : null;

@@ -1,9 +1,10 @@
 import { projectChangeName } from '@/lib/library/projectChangeNames';
 import { invertedChange, type ProjectChange, type ProjectChangeField, type ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange, passProjectRemoval, retireProjectChange, settleProjectRedo, takeBackProjectChange } from '@/state/projectUndoStack';
+import { newestProjectChange, passStepWithoutUndo, retireProjectChange, settleProjectRedo, takeBackProjectChange } from '@/state/projectUndoStack';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
+const LIFECYCLE = { done: COPY.lifecycleUndone, again: COPY.lifecycleNothingToUndo };
 const MARKS = { done: COPY.marksUndone, again: COPY.marksNothingToUndo };
 const MESSAGES: Readonly<Record<ProjectChangeField, { readonly done: string; readonly again: string }>> = {
   rating: MARKS,
@@ -16,7 +17,12 @@ const MESSAGES: Readonly<Record<ProjectChangeField, { readonly done: string; rea
   picture: { done: COPY.picturesUndone, again: COPY.picturesNothingToUndo },
   photos: { done: COPY.photosUndone, again: COPY.photosNothingToUndo },
   delivery: { done: COPY.deliveryUndone, again: COPY.deliveryNothingToUndo },
-  removal: { done: COPY.removalNotUndone, again: COPY.removalNotUndone },
+  notes: { done: COPY.notesUndone, again: COPY.notesNothingToUndo },
+  colorTag: { done: COPY.colorUndone, again: COPY.colorNothingToUndo },
+  archivedAt: LIFECYCLE,
+  deletedAt: LIFECYCLE,
+  added: { done: COPY.addedUndone, again: COPY.addedNothingToUndo },
+  cannot: { done: COPY.nothingToUndo, again: COPY.nothingToUndo },
 };
 
 export function projectUndoMessage(field: ProjectChangeField, { status, restored, changedSince, missing }: ProjectChangeUndo): string {
@@ -33,12 +39,13 @@ export function projectUndoMessage(field: ProjectChangeField, { status, restored
  * stays in the order, to be undone later, when the write fails (this throws), when the project is in Recently deleted,
  * or when it met the values of a write too slow for its turn, which is the newest change by now. Only a change taken
  * back whole goes to Redo: after a partial one, Redo could not tell the photos it restored from those it left alone.
- * Removed photos stay removed: this says so, changes nothing, and leaves the step before it to the next Undo.
+ * A step nothing takes back says why, changes nothing, and leaves the step before it to the next Undo.
  */
-export async function undoProjectGridChange(change: ProjectChange): Promise<string> {
-  if (change.field === 'removal') {
-    const before = passProjectRemoval(change);
-    return before ? COPY.removalNotUndoneThen(projectChangeName(before)) : COPY.removalNotUndone;
+export async function undoProjectGridChange(change: ProjectChange, inLibrary = false): Promise<string> {
+  if (change.cannot) {
+    const why = COPY.cannotUndo[change.cannot];
+    const before = passStepWithoutUndo(change, inLibrary);
+    return before && !before.cannot ? COPY.cannotUndoThen(why, projectChangeName(before)) : why;
   }
   const outcome = change.kept ? await change.kept.undo() : await useLibraryStore.getState().undoProjectChange(change);
   if (outcome.staysNewest) return outcome.said ?? projectUndoMessage(change.field, outcome);
@@ -58,5 +65,5 @@ export async function redoProjectGridChange(change: ProjectChange): Promise<stri
   const outcome = await useLibraryStore.getState().undoProjectChange(invertedChange(change), true);
   if (outcome.status === 'deleted') return COPY.undoProjectDeleted;
   settleProjectRedo(change, outcome.restored > 0 ? change : undefined);
-  return outcome.status === 'gone' ? COPY.undoProjectGone : outcome.restored > 0 ? COPY.redone(projectChangeName(change)) : COPY.redoChanged;
+  return outcome.status === 'gone' ? COPY.undoProjectGone : outcome.restored > 0 ? COPY.redone(projectChangeName(change)) : outcome.said ?? COPY.redoChanged;
 }

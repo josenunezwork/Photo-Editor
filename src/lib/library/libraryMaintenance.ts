@@ -383,7 +383,8 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   /**
    * Removes a batch of document refs in a single metadata transaction with the
    * exact same guard checks and tile-unreference/drain guarantees as
-   * {@link removeProjectDocumentWithTileIntegrity}.
+   * {@link removeProjectDocumentWithTileIntegrity}. With `pixelsStay` the photos' pixels are left for a later sweep, not
+   * before `TILE_EXPLICIT_DELETE_GRACE_MS`, so that Redo can put them back.
    */
   async function removeProjectDocumentsWithTileIntegrity(
     projectId: string,
@@ -391,8 +392,9 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     updatedAt: number,
     now = Date.now(),
     guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+    pixelsStay = false,
   ): Promise<ProjectBatchRemovalResult> {
-    const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, guards);
+    const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, guards, pixelsStay);
     if (result.status === 'changed') {
       await removePhotoPrep(result.project, result.removedIds);
       for (const documentId of result.removedIds) {
@@ -425,9 +427,10 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     updatedAt: number,
     now = Date.now(),
     guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+    pixelsStay = false,
   ): Promise<ProjectBatchRemovalResult> {
     const requested = new Set(documentIds);
-    const queueDeletion = await resolveSnapshotDeletionQueue();
+    const queueDeletion = pixelsStay ? undefined : await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
       return port.transact((rows, store) => {
         const project = port.projectForWrite(rows, projectId);
