@@ -3,8 +3,6 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import type { GeneralImageRegionDerivation, GeneralImageRegionDetectionUnion, GeneralImageRegionOperation, GeneralImageRegionPrompt, GeneralImageRegionReference, GeneralImageRegionResource } from './regionTypes';
 
 export const GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS = 120;
-/** The native text answer shortlist cap, repeated so the browser never imports the native protocol; a test pins the two equal. */
-export const GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS = 12;
 /** The full-set union cap for repeated-part text detections before lattice filtering; pinned to SAM31_MAX_UNION_INSTANCES. */
 export const GENERAL_IMAGE_REGION_MAX_UNION_INSTANCES = 128;
 

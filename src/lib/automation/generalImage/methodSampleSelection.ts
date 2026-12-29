@@ -69,7 +69,3 @@ export function suggestMethodSamples(options: readonly MethodSampleOption[], cou
   }
   return methodSampleSelectionView(options, selected.map(o => o.sample.id));
 }
-/** Replacing a sample changes only local selection; callers must request fresh proof for the resulting context. */
-export function replaceMethodSample(options: readonly MethodSampleOption[], selectedIds: readonly string[], oldId: string, newId: string): MethodSampleSelectionView {
-  return methodSampleSelectionView(options, selectedIds.map(id => id === oldId ? newId : id));
-}

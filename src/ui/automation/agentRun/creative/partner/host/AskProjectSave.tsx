@@ -122,7 +122,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
       if (latestNext.source.kind === 'snapshot') {
         opened = (await actions.openLibrarySnapshotInTab(latestNext.source.tileDocumentId, latestNext.title)).opened;
       } else {
-        const read = await readLinkedFile(latestNext.source, { prompt: true });
+        const read = await readLinkedFile(latestNext.source, { mustBe: latestNext, prompt: true });
         if (!read.ok && 'error' in read) throw read.error;
         if (read.ok) opened = (await actions.openFileByMode(read.file, 'open', { checkOpenRasterAppearance: false }, linkedFileHandle(latestNext.source))).opened;
       }

@@ -226,7 +226,7 @@ describe('ProjectPanel save-version document identity', () => {
       await saveProject(CAMPAIGN);
       const peer = await mutateProject(CAMPAIGN.id, project => ({
         ...project, updatedAt: project.updatedAt + 1, documents: [{ ...project.documents[0]!, revisionAtAdd: 2 }],
-      }), undefined, false);
+      }), 'not-the-person', undefined, false);
       if (peer.status !== 'changed') throw new Error('Peer write did not commit');
       const capture: CanvasActions['captureLibrarySnapshot'] = vi.fn(async () =>
         ({ estimatedBytes: 16, fidelity: 'editable' as const, tileDocumentId: 'refused' }));

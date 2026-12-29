@@ -139,7 +139,8 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     const store = useLibraryStore.getState();
     const written: LibraryDocumentRef[] = [];
     const summary = await ingestFilesToProject([{ file }], projectId,
-      { addDocumentToProject: store.addDocumentToProject, addDocumentsToProject: store.addDocumentsToProject },
+      // A photo that comes by itself is nobody's step: the person's Undo never takes it out.
+      { addDocumentToProject: (id, ref) => store.addDocumentToProject(id, ref, 'not-the-person') },
       { existingDocuments: currentProject(projectId)?.documents, onWritten: entries => { for (const entry of entries) written.push(entry.ref); } });
     const ref = written[0];
     if (ref) {

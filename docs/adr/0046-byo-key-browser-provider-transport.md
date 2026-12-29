@@ -152,6 +152,8 @@ artifact — which is unchanged, and remains the default build.
   stronger while the endpoint gate gets scoped.
 - Anthropic's transport stays wired and unused. Adding it later is a key and a
   source member, not a design.
+  (Removed on 2026-12-28, because nothing called it; adding it
+  later starts with a transport.)
 - No provider-quality claim is made. Whether a frontier model produces good
   photo edits is unmeasured; the program's benchmark milestone exists precisely
   because at higher authority that question stops being academic.

@@ -105,6 +105,18 @@ it('raises a pale thing only as far as its light parts allow, leaves a page of t
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+it('names a page of text also where the photos are too few to compare, and where a file gives the rules', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-page-')), input = join(root, 'input');
+  try {
+    await mkdir(input);
+    await writeFile(join(input, 'list.png'), textPage()); await writeFile(join(input, 'mug.png'), shot([90, 140, 80]));
+    for (const [name, rules] of Object.entries({ few: { cohere: true }, file: { cohere: false, policy } })) {
+      const summary = await runCatalogueTone({ input, out: join(root, name), assumeSrgb: true, ...rules }, fakeRenderer());
+      expect(summary).toMatchObject({ succeeded: 1, look: 1, photos: [{ source: 'list.png', status: 'look', look: 'text-page' }, { source: 'mug.png', status: 'ok' }] });
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 describe('catalogue:tone preflight and --dry-run', () => {
   it('lists the same files a run reads, reports unsupported formats clearly, and never creates --out during dry-run', async () => {
     const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-dryrun-'));

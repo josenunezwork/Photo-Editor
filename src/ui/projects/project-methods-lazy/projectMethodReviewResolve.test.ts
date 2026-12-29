@@ -489,6 +489,8 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect(await resolveNeedCheckGroupInReview({ jobId: 'method-job', ordinals: [ord], override: 'keep-size', project: s.project, database: s.database,
       readSource: s.publication.readSource })).toEqual({ promoted: 1, stillNeedsCheck: 0, total: 1 });
     expect(asked).toHaveBeenCalledWith(expect.objectContaining({ photoId: 'small-shown' }), expect.objectContaining({ pixelDigest: (JSON.parse(tooSmall) as { pixelDigest: string }).pixelDigest }));
+    // The samples of a look read shown outlines too: left in place, every later test here would get this one.
+    asked.mockRestore();
     expect((JSON.parse((await read())[ord]!.methodResult!.executionJson) as { subject?: { route?: string } }).subject?.route).toBe('person-outline');
   });
 

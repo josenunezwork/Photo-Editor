@@ -155,7 +155,7 @@ export async function loadProjectMosaicSources(project: LibraryProject, signal?:
     if (!analysisBlob) {
       try {
         if (isAnyLinkedSource(ref.source)) {
-          const read = await readLinkedFile(ref.source, { prompt: false });
+          const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: false });
           if (read.ok) analysisBlob = await normalizeFile(read.file, signal);
         } else if (ref.source.kind === 'snapshot') {
           analysisBlob = await projectDocumentToFile(ref);
@@ -171,7 +171,7 @@ export async function loadProjectMosaicSources(project: LibraryProject, signal?:
         if (cachedFull) return cachedFull;
         try {
           if (isAnyLinkedSource(ref.source)) {
-            const read = await readLinkedFile(ref.source, { prompt: false });
+            const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: false });
             if (read.ok) { cachedFull = await normalizeFile(read.file, sig); return cachedFull; }
           } else if (ref.source.kind === 'snapshot') {
             const full = await projectDocumentToFile(ref);

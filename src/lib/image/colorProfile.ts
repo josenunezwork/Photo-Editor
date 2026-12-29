@@ -58,7 +58,7 @@ function extractAvifProfile(bytes: Uint8Array): { data: Uint8Array; summary: Col
  * A TIFF whose first image directory carries an ICC profile (tag 34675). The decision is the TIFF
  * decoder's own (`resolveTiffProfile`, same channels): a profile it applies (or finds sRGB-equivalent)
  * is reported and kept like a PNG/JPEG embedded profile, since the pixels were converted to sRGB. A
- * profile it falls back on (unreadable, LUT-only, CMYK, mismatched) is summarised as not applied and
+ * profile it falls back on (unreadable, LUT-only, mismatched) is summarised as not applied and
  * not kept (`data` null): those pixels were read as sRGB. Never throws.
  */
 function extractTiffProfile(bytes: Uint8Array): { data: Uint8Array | null; summary: ColorProfileSummary } | null {
@@ -235,7 +235,8 @@ function extractJpegProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb
   return { data: concatBytes(ordered), declaredSrgb: false };
 }
 
-function extractWebpProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb: false } | null {
+/** Exported alone for the image workers, which must not carry the other containers' readers. */
+export function extractWebpProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb: false } | null {
   let offset = 12;
 
   while (offset + 8 <= bytes.length) {

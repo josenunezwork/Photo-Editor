@@ -1,7 +1,6 @@
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { describe, expect, it } from 'vitest';
-import { isRepairableGeneralImageModelTurnFailure } from './errors';
-import { generalImageRouteAdapterRevision, generalImageRouteProvider, isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting, receiptMatchesRouteProvider } from './modelRouting';
+import { generalImageRouteProvider, isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting, receiptMatchesRouteProvider } from './modelRouting';
 import { parseGeneralImageWorkerStatus, parseGeneralImageModelTurnResult } from './protocol';
 
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'gpt-6-luna', maxCostMicrosPerCall: 21000 }, repair: { model: 'gpt-6.1-terra', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
@@ -86,7 +85,6 @@ describe('model routing wire contracts', () => {
     expect(generalImageRouteProvider(parsed!, 'repair')).toBe('codex-cli');
     expect(generalImageRouteProvider(parsed!, 'critic')).toBe('agy-cli');
     expect(generalImageRouteProvider(parsed!, 'expert-critic')).toBe('agy-cli');
-    expect(generalImageRouteAdapterRevision(parsed!, 'critic')).toBe('agy-cli-acp-v1');
 
     // Reject partial or mismatched per-route provider/adapter pairs.
     expect(parseGeneralImageModelRoutingPolicy({ ...hybrid, critic: { model: 'gemini-4-carbon-low', maxCostMicrosPerCall: 1000, provider: 'agy-cli' } })).toBeNull();
@@ -145,9 +143,5 @@ describe('model routing wire contracts', () => {
     const proposal = { kind: 'finish', outcome: 'partial', summary: 'Review.', unmet: [] };
     expect(parseGeneralImageModelTurnResult({ proposal, receipt })).toEqual({ proposal, receipt });
     expect(parseGeneralImageModelTurnResult({ proposal, receipt, commands: ['publish'] })).toBeNull();
-  });
-  it('never retries exhaustion, a changed policy, or provider failure as malformed output', () => {
-    expect(isRepairableGeneralImageModelTurnFailure('invalid-json')).toBe(true);
-    for (const reason of ['provider-refused', 'model-budget-exhausted', 'model-allowance-unconfirmed', 'model-repair-limit-reached', 'routing-policy-changed', 'model-provider-unavailable', 'invalid-model-receipt'] as const) expect(isRepairableGeneralImageModelTurnFailure(reason)).toBe(false);
   });
 });

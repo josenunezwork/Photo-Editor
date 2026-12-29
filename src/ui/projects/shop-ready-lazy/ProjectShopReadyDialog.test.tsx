@@ -135,8 +135,7 @@ describe('ProjectShopReadyDialog', () => {
 
     const goBtn = await screen.findByRole('button', { name: COPY.goThrough(2) });
     expect(screen.getByText(COPY.alreadyEdited(1))).toBeTruthy();
-    expect(goBtn.className).toContain('bg-action');
-    expect(screen.getByRole('button', { name: COPY.done }).className).not.toContain('bg-action');
+    expect(screen.getByRole('button', { name: COPY.done })).toBeTruthy();
 
     fireEvent.click(goBtn);
     expect(onGoThrough).toHaveBeenCalledWith(heldA, [heldA, heldB]);

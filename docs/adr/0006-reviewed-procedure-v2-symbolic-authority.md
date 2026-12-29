@@ -229,10 +229,10 @@ the explicit role-binding and checkpoint/review rules.
 - [Project guardrails](../../AGENTS.md)
 - `src/lib/automation/procedure/agentProcedureV2.ts` — closed V2 symbolic IR, digest,
   checkpoint, witness, and receipt contracts.
-- `src/lib/automation/procedure/agentProcedureWorkspacePolicyV2.ts` and
-  `src/lib/automation/procedure/agentProcedureVersionedWorkspacePolicy.ts` — local V2 admission and literal
+- `agentProcedureWorkspacePolicyV2.ts` (removed 2026-12-28) and
+  `agentProcedureVersionedWorkspacePolicy.ts` (removed 2026-12-28) — local V2 admission and literal
   version dispatch.
-- `src/lib/automation/procedure/agentProcedureRoleBindingV2.ts` — private local binding,
+- `agentProcedureRoleBindingV2.ts` (removed 2026-12-28) — private local binding,
   role resolution, revocation, and successor seam.
-- `src/lib/automation/procedure/agentProcedureDocumentEpochV2.ts` — exact-object epoch
+- `agentProcedureDocumentEpochV2.ts` (removed 2026-12-28) — exact-object epoch
   tracker.

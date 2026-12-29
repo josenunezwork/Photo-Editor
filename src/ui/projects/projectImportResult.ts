@@ -62,7 +62,7 @@ export function projectImportResult(
   const alreadyInProject = summary.alreadyInProject ?? 0;
   const preSkippedCount = settlement.preSkippedCount ?? 0;
   const ingestSkippedCount = Math.max(0, summary.skipped.length - preSkippedCount);
-  const tailStart = summary.added + alreadyInProject + ingestSkippedCount;
+  const tailStart = summary.added + (summary.removedSince ?? 0) + alreadyInProject + ingestSkippedCount;
   const unattempted = Math.max(0, sources.length - tailStart);
   const retainedSkipped = Math.min(summary.skipped.length, PROJECT_IMPORT_RESULT_LIMITS.rows);
   for (let index = 0; index < retainedSkipped; index += 1) {

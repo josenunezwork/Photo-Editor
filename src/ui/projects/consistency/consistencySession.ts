@@ -80,6 +80,7 @@ function workerMeasurer(): ConsistencyMeasurer {
 async function linkedFile(photo: LibraryDocumentRef): Promise<File | null> {
   if (!isLinkedSource(photo.source)) return null;
   const read = await readLinkedFile(photo.source, {
+    mustBe: 'whatever-is-there',
     prompt: false, permission: async handle => await handle.queryPermission?.({ mode: 'read' }) === 'granted',
   });
   return read.ok ? read.file : null;

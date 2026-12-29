@@ -85,7 +85,7 @@ export async function readPreview(document: LibraryDocumentRef, fullResolution: 
   const source = document.source;
   if (source.kind === 'snapshot') return loadProjectDocumentComposite(source.tileDocumentId);
   if (!isAnyLinkedSource(source)) return null;
-  const read = await readLinkedFile(source, { prompt: interactive, stillWanted: () => !signal.aborted });
+  const read = await readLinkedFile(source, { mustBe: 'whatever-is-there', prompt: interactive, stillWanted: () => !signal.aborted });
   // A failed open rejects with its own error, as a direct getFile did.
   if (!read.ok && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;
   signal.throwIfAborted();

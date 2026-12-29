@@ -4,9 +4,11 @@ import {
   clearCreativeExampleDataV1,
   clearProjectSyncConsentsV1,
   clearRecentAssets,
+  loadTileMaintenanceRecords,
   openCreativeExampleDatabaseV1,
 } from '@/lib/library/libraryDb';
 import { clearProviderKeys } from '@/lib/library/providerKeyStore';
+import { isRemovedByPerson } from '@/lib/library/tileIntegrity';
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { localStoreNamed, localStoresOf, type ErasedLibraryTable, type LocalStore, type LocalStoreKind } from '@/lib/platform/localStores';
 import { tellOtherWindowsOfErase } from '@/lib/platform/openWindows';
@@ -110,6 +112,15 @@ const LIBRARY_TABLE_ERASERS: Record<ErasedLibraryTable, () => Promise<boolean>> 
   projectSyncConsents: async () => (await clearProjectSyncConsentsV1()).complete,
 };
 
+/** Saved projects stay, but a photo taken out of one is in none. True when no such pixel is left. */
+async function eraseTakenOutPhotos(): Promise<boolean> {
+  if (typeof indexedDB === 'undefined') return true;
+  const isGone = async () => !(await loadTileMaintenanceRecords()).some(isRemovedByPerson);
+  if (await isGone()) return true;
+  await (await import('@/lib/library/projectDocuments')).releaseTakenOutPhotos();
+  return isGone();
+}
+
 async function eraseStore(store: LocalStore, others: OtherWindows): Promise<boolean> {
   switch (store.kind) {
     case 'indexeddb': return eraseDatabase(store, others);
@@ -145,6 +156,7 @@ export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResu
   }));
   // Library rows first: an image collection erased here must not keep an original photo from going.
   await erase(['library-table']);
+  if (!await eraseTakenOutPhotos().catch(() => false)) remaining.add('photos taken out of projects');
   await erase(['indexeddb', 'opfs', 'cache']);
   // Work that was still finishing when the erase began may have written again.
   clearKeys();

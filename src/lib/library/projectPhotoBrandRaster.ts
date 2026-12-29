@@ -1,4 +1,5 @@
 import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { BRAND_MARK_LEARN_MAX_EDGE, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import { readLinkedFile } from './linkedSource';
 import { loadProjectDocumentFittedComposite, type ProjectSnapshotResourceCache } from './projectDocuments';
@@ -26,7 +27,7 @@ async function decodeHandleBitmapToRgba(file: Blob, maxEdge: number): Promise<Br
   if (typeof createImageBitmap !== 'function') return null;
   let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(file);
+    bitmap = await createImageBitmap(await uprightImageSource(file));
   } catch {
     return null;
   }
@@ -64,7 +65,7 @@ export async function decodeProjectPhotoForBrandMarks(ref: Pick<LibraryDocumentR
   if (ref.source.kind === 'handle') {
     try {
       // A file the caller already verified skips the check, as it always has.
-      const read = await readLinkedFile(ref.source, { prompt: false, permission: verifiedFile ? null : queryGranted, opened: verifiedFile });
+      const read = await readLinkedFile(ref.source, { mustBe: 'whatever-is-there', prompt: false, permission: verifiedFile ? null : queryGranted, opened: verifiedFile });
       if (!read.ok) return null;
       const { file } = read;
       const probed = await probeImageMetadataDimensionsFast(file).catch(() => null);

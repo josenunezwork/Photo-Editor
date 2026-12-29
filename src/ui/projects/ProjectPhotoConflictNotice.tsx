@@ -54,9 +54,9 @@ export async function reloadLatest(actions: CanvasActions, project: LibraryProje
     ? await actions.openLibrarySnapshotInTab(sourceKind.tileDocumentId, ref.title, { preserveHubOnOpen })
     : await (async () => {
       const handle = linkedFileHandle(sourceKind);
-      const read = await readLinkedFile(sourceKind, { prompt: true });
+      const read = await readLinkedFile(sourceKind, { mustBe: ref, prompt: true });
       if (!read.ok) {
-        throw read.reason === 'missing' || read.reason === 'no-access' ? read.error
+        throw 'error' in read ? read.error
           : read.reason === 'cancelled' || read.reason === 'denied' ? new ReloadCancelled() : new Error(COPY.reloadFailed);
       }
       const { file } = read;

@@ -1,6 +1,7 @@
 import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { readLinkedFile } from '@/lib/library/linkedSource';
+import { beginFolderReading } from '@/lib/library/photosArriving';
 import { FolderSourceError, listFolderEntriesWithReport, pickFolderSource, problemForFolderCode } from '@/lib/platform/folderSource';
 import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
@@ -142,7 +143,7 @@ async function openGrantedInTabs(grantId: string, paths: readonly string[], deps
     const path = paths[next];
     next += 1;
     try {
-      const read = await readLinkedFile({ kind: 'folder', grantId, path }, { prompt: false });
+      const read = await readLinkedFile({ kind: 'folder', grantId, path }, { mustBe: 'whatever-is-there', prompt: false });
       if (read.ok) files.push(read.file);
       else unreadable += 1;
     } catch {
@@ -192,7 +193,7 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
     const { entries, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories } = await scanOpenableFilesInDirectory(directory, accept, {
       maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
       maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
-    });
+    }).finally(beginFolderReading());
     const limitReached = folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
     const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth, unreadableDirectories });
     if (entries.length === 0) {

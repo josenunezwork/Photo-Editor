@@ -237,9 +237,10 @@ const ways: [string, string, (file: File) => Promise<EditorDocument>][] = [
       useDocumentTabsStore.setState({ activeTabId: 'tab', tabs: [{ id: 'tab', session: { document: useEditorStore.getState().document } }] as never });
       return outcome;
     };
-    return (await openAskSetProjectPhoto({ id: 'project', documents: [linkedPhoto] } as unknown as LibraryProject, linkedPhoto.id, { openFileByMode } as CanvasActions)).document;
+    return (await openAskSetProjectPhoto({ id: 'project', documents: [linkedPhoto] } as unknown as LibraryProject, linkedPhoto.id, { openFileByMode, closeDocumentTab } as unknown as CanvasActions)).document;
   }],
 ];
+const closeDocumentTab = vi.fn();
 
 it.each(ways)('%s keeps the layers of a linked file, or saves no copy of it', async (_way, refusal, read) => {
   standIn.renderer = createRenderer();
@@ -265,6 +266,21 @@ it.each(ways)('%s keeps the layers of a linked file, or saves no copy of it', as
   }
   // In 8 bits it looks the same, so it is saved, and its save says it.
   expect(unseenLossNotes(await read(layeredFile(fixture('psd-rgb16.psd'), 'poster.psd')))).toEqual([PROJECT_LINKED_COPY.runSavedIn8Bit(16)]);
+});
+
+it.each(ways)('%s leaves a Photoshop file alone whose layers look different here than its finished picture', async (_way, refusal, read) => {
+  const picture = (shift: number) => ({ width: 32, height: 32, data: Uint8ClampedArray.from({ length: 32 * 32 * 4 }, (_, at) => (at % 4 === 3 ? 255 : 40 + (at >> 7) * 3 + shift)) });
+  const imageData = { ...picture(0), colorSpace: 'srgb' } as ImageData;
+  const file = () => layeredFile(writePsd({ width: 32, height: 32, imageData, children: [{ name: 'Photo', top: 0, left: 0, imageData }] }, { generateThumbnail: false }), 'poster.psd');
+  const drawn = vi.fn();
+  standIn.renderer = { ...createRenderer(), captureCompositeSampleAsync: drawn };
+  useEditorStore.setState({ resourceBridge: { maxTextureSize: 4096, disposeLayer: () => undefined } as never });
+  closeDocumentTab.mockClear();
+  drawn.mockResolvedValue(picture(0));
+  expect((await read(file())).layers.map(({ name }) => name)).toEqual(['Photo']);
+  expect(closeDocumentTab).not.toHaveBeenCalled();
+  drawn.mockResolvedValue(picture(60));
+  await expect(read(file())).rejects.toThrow(refusal);
 });
 
 it('recorded steps leave out a photo whose file is broken, with the reason, and go on with the next', async () => {

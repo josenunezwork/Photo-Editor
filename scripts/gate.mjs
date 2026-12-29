@@ -71,7 +71,7 @@ const editorScriptTests = new Set([
 
 const hostedCheckPaths = [
   'src/lib/hosted/', 'src/ui/hosted/', 'supabase/', '.env.hosted.example',
-  'src/lib/automation/provider/hostedAgentTurnCore', 'src/lib/automation/provider/hostedAgentTransport',
+  'src/lib/automation/provider/hostedAgentTurnCore',
   'src/lib/automation/provider/hostedAgentTurnLimits',
   'scripts/check-hosted-readiness', 'scripts/configure-hosted-runtime', 'scripts/inspect-hosted-dist',
   'scripts/smoke-hosted-deployment', 'scripts/smoke-hosted-functions',
