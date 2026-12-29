@@ -1135,7 +1135,7 @@ describe('projectImportUpgradeActions', () => {
     );
 
     expect(runResult.replacedCount).toBe(0);
-    expect(runResult.skipped).toMatchObject([{ existingId: 'ex-stale', reason: PROJECT_IMPORT_UPGRADE_COPY.refusal.replacedFile }]);
+    expect(runResult.skipped).toMatchObject([{ existingId: 'ex-stale', reason: COPY.refusal.replacedFile }]);
     expect((await loadProjectStrict('proj-stale-hash'))!.documents).toEqual(before.documents);
   });
 

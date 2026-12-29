@@ -56,13 +56,16 @@ export interface NamedExportSubject {
   id: string;
   title: string;
   product?: LibraryDocumentProductMetadata;
+  /** When the photo was added; see {@link decollideExportStems}. */
+  addedAt?: number;
 }
 
 /**
  * Assigns each subject a unique filename under one extension, preserving input
  * order. Names that would collide (compared case-insensitively, matching how a
  * download folder would silently clobber) receive ` (2)`, ` (3)`… suffixes before
- * the extension. Pure: no IndexedDB, canvas, or DOM contact.
+ * the extension. The photo that was added first keeps the plain name wherever it stands in the list: a shop knows it
+ * by that name. Pure: no IndexedDB, canvas, or DOM contact.
  *
  * Extracted from {@link planProjectExport} rather than copied so the Designer
  * Team's delivery queue (which writes `.pdf` and `.svg` beside `.png`) shares one
@@ -70,17 +73,18 @@ export interface NamedExportSubject {
  * filename" is how one of them ends up silently clobbering.
  */
 export function decollideExportStems(
-  entries: readonly { id: string; title: string; stem: string; keep?: string; after?: string }[],
+  entries: readonly { id: string; title: string; stem: string; keep?: string; after?: string; addedAt?: number }[],
   extension: string,
 ): BatchExportPlanEntry[] {
   const usedKeys = new Set<string>();
-  return entries.map((entry) => ({
-    id: entry.id,
-    title: entry.title,
-    fileName: entry.keep || entry.after
-      ? reserveExportFileName(entry.stem, extension, usedKeys, undefined, entry.keep, entry.after)
-      : reserveExportFileName(entry.stem || 'document', extension, usedKeys),
-  }));
+  const planned = entries.map((entry, index) => ({ entry, index, fileName: '' }));
+  for (const item of [...planned].sort((a, b) => (a.entry.addedAt ?? 0) - (b.entry.addedAt ?? 0) || a.index - b.index)) {
+    const { after, keep, stem } = item.entry;
+    item.fileName = keep || after
+      ? reserveExportFileName(stem, extension, usedKeys, undefined, keep, after)
+      : reserveExportFileName(stem || 'document', extension, usedKeys);
+  }
+  return planned.map(({ entry: { id, title }, fileName }) => ({ id, title, fileName }));
 }
 
 /**
@@ -119,6 +123,7 @@ export function planUniqueExportNames(
       id: subject.id,
       title: subject.title,
       stem: batchExportBaseName(subject.title),
+      addedAt: subject.addedAt,
     })),
     extension,
   );

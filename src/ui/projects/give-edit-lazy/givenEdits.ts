@@ -1,5 +1,6 @@
 import { getOpDefinition, hasOp, isOpParamValue } from '@/engine/ops/registry';
 import { createLocalRecordList, isStoredTime } from '@/lib/library/localRecordList';
+import { readPhotoReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { operationNotificationPolicy, shownEverywhere } from '@/lib/platform/notifications';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -71,14 +72,34 @@ export function forgetGivenEdit(projectId: string): void {
   list.write(list.read().filter((given) => given.projectId !== projectId));
 }
 
-/** The photos that came after the edit was given and could get it. */
+const nameKey = ({ title }: LibraryDocumentRef): string => title.trim().toLowerCase();
+const isEdited = ({ originalFolder, originalHandle, source, sourceByteHash }: LibraryDocumentRef): boolean =>
+  source.kind === 'snapshot' && (sourceByteHash === undefined || originalHandle !== undefined || originalFolder !== undefined);
+
+/** When this photo came to be without the edit: it was added, or a newer file took the place of its saved edit. */
+function cameAt(ref: LibraryDocumentRef): number {
+  const replacement = readPhotoReplacement(ref);
+  const before = replacement && ref.source.kind === 'snapshot' && ref.source.tileDocumentId === replacement.tileDocumentId
+    ? ref.versions?.find(({ id }) => id === replacement.archivedVersionId) : undefined;
+  return before && before.sourceByteHash === undefined ? Math.max(ref.addedAt, before.savedAt) : ref.addedAt;
+}
+
+/**
+ * The photos that came after the edit was given and could get it. One that shares its name with an earlier photo is a new
+ * shot of it, or another product under its name: it is offered the edit only where the earlier one had it.
+ */
 export function latePhotos(project: LibraryProject, { at }: GivenEdit): readonly LibraryDocumentRef[] {
-  return project.documents.filter(({ addedAt, flag, source }) => addedAt > at && flag !== 'reject' && source.kind !== 'placeholder');
+  const earlier = new Map(project.documents.filter((ref) => cameAt(ref) <= at).map((ref) => [nameKey(ref), ref]));
+  return project.documents.filter((ref) => {
+    if (cameAt(ref) <= at || ref.flag === 'reject' || ref.source.kind === 'placeholder') return false;
+    const twin = earlier.get(nameKey(ref));
+    return !twin || isEdited(twin);
+  });
 }
 
 function offerLate(project: LibraryProject, given: GivenEdit, showToast: CanvasActions['showToast']): void {
   const late = latePhotos(project, given);
-  const newest = Math.max(0, ...late.map(({ addedAt }) => addedAt));
+  const newest = Math.max(0, ...late.map(cameAt));
   if (newest <= given.toldUpTo) return;
   rememberGivenEdit({ ...given, toldUpTo: newest });
   showToast(COPY.late(late.length, given.photoName), 'info', { label: COPY.lateGive(late.length), run: () => requestGiveEdit({
