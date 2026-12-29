@@ -231,7 +231,7 @@ export function readProjectStart(project: Pick<LibraryProject, 'id' | 'createdAt
 export function writeProjectStart(project: Pick<LibraryProject, 'id' | 'createdAt'>, from: string, setup: Pick<ProjectSetupV1, 'looks' | 'brandKit'>,
   storage: Pick<Storage, 'setItem'> | null = localStorageOrNull()): boolean {
   if (setup.looks.length === 0 && !setup.brandKit) return true;
-  return storage !== null && storeText(projectStartKey(project), JSON.stringify({ v: 1, from: from.slice(0, PROJECT_TEMPLATE_LIMITS.maxLabelChars), looks: setup.looks, brandKit: setup.brandKit } satisfies ProjectStartV1), true, storage);
+  return storage !== null && storeText(projectStartKey(project), JSON.stringify({ v: 1, from: from.slice(0, PROJECT_TEMPLATE_LIMITS.maxLabelChars), looks: setup.looks, brandKit: setup.brandKit } satisfies ProjectStartV1), false, storage);
 }
 
 export function clearProjectStart(project: Pick<LibraryProject, 'id' | 'createdAt'>, storage: Pick<Storage, 'removeItem'> | null = localStorageOrNull()): void {
