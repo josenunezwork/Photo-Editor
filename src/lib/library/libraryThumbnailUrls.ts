@@ -68,10 +68,10 @@ function ensureVisibilityListener(): void {
   document.addEventListener('visibilitychange', onVisibilityChange);
 }
 
-async function flush(requests: Map<string, (url: string | null) => void>): Promise<void> {
+async function show(requests: readonly (readonly [string, (url: string | null) => void])[]): Promise<void> {
   let records: Awaited<ReturnType<typeof readLibraryThumbnailRecords>>;
   try {
-    records = await readLibraryThumbnailRecords([...requests.keys()]);
+    records = await readLibraryThumbnailRecords(requests.map(([reference]) => reference));
   } catch {
     records = new Map();
   }
@@ -88,6 +88,14 @@ async function flush(requests: Map<string, (url: string | null) => void>): Promi
     inflight.delete(reference);
     settle(url);
   }
+}
+
+/** Read and shown together. The browser takes a fifth of a millisecond to give each picture its address, so the first cards do not wait for the last. */
+const SHOWN_AT_ONCE = 24;
+
+async function flush(requests: Map<string, (url: string | null) => void>): Promise<void> {
+  const asked = [...requests];
+  for (let start = 0; start < asked.length; start += SHOWN_AT_ONCE) await show(asked.slice(start, start + SHOWN_AT_ONCE));
   evict();
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') onVisibilityChange();
 }
