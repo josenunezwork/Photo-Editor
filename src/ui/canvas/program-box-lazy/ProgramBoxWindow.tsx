@@ -13,6 +13,7 @@ import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold'
 import { Dialog } from '@/ui/primitives';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_CHIP, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { failureWords, PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
@@ -88,7 +89,7 @@ function ProgramBoxSheet() {
       surfaceClassName="!z-[51]" surfaceStyle={surfaceStyle} surfaceWidthClass="w-[min(420px,calc(100vw-24px))]" title={COPY.title} tone="tool">
       <div aria-busy={busy} className="flex flex-col gap-3">
         <p className="text-[12px] leading-4 text-secondary">{COPY.about}</p>
-        <textarea aria-label={COPY.program} className="focus-ring h-44 w-full resize-y rounded-md border border-subtle bg-transparent p-2 font-mono text-[12px] leading-4 text-primary" onChange={event => setProgram(event.target.value)}
+        <textarea aria-label={COPY.program} className={`${TEXT_AREA_CLASS.panel} min-h-[176px] resize-y font-mono`} onChange={event => setProgram(event.target.value)}
           placeholder={COPY.program} readOnly={busy} ref={textRef} spellCheck={false} value={program} />
         <div className="flex items-center gap-2">
           {busy ? <button className={BUTTON_SECONDARY} onClick={() => runRef.current?.abort()} type="button">{COPY.stop}</button> : <>
