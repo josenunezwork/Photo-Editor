@@ -144,7 +144,7 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
       'try {\n',
       'createLayerTexture(',
       'clearLayer(',
-      '} catch {\n',
+      '} catch (error) {\n',
       'compositor.resources.dispose(layer.id)',
       'throw new FileOpenRefusal(`This device could not make',
       'setLoadedDocument(',

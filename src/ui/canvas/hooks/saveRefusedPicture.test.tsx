@@ -27,15 +27,20 @@ import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type Documen
 
 vi.mock('@/lib/export/exportFormats', async (original) => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), downloadBlob: vi.fn() }));
 
+// This environment draws no canvas; what is drawn is not the matter here, only whether there was something to draw.
+vi.mock('@/ui/canvas/snapshot/snapshotEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/snapshotEncode')>(), prepareBoundedPngSource: ({ width, height }: { width: number; height: number }) => ({ canvas: null, width, height }) }));
+vi.mock('@/ui/canvas/snapshot/photoThumbnailEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/photoThumbnailEncode')>(), encodeStoredPicture: async () => 'data:image/png;base64,YQ==' }));
+
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
 const pixels = (value: number) => ({ width: 2, height: 2, data: new Uint8Array(16).fill(value) });
 let document: Document;
 
-/** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. */
-function app() {
+/** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. `ownPicture`: the save takes that one itself. */
+function app(ownPicture = false) {
   const card = { refuses: true, small: true, refuses16Bits: false, edits: 0 };
   const compositorRef = { current: {
     readCompositePixelsSrgb: () => { if (card.refuses) throw new AdjustmentAreaRefusedError(); return pixels(149 + card.edits); },
+    captureCompositeSample: () => pixels(149),
     readLayerPixelsSrgb: () => pixels(71 + card.edits),
     readMaskPixelsSrgb: () => null,
     readLayerHalfPixels: () => {
@@ -69,7 +74,7 @@ function app() {
     // This environment draws no canvas, so only the small picture is stood in for.
     return saveCurrentDocument({ ...actions, capturePhotoAtSave: taken => ({
       ...capturePhotoAtSave(taken, { compositor: compositorRef.current, savedSelections: undefined, tabId: 'source', holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast }),
-      thumbnail: photoWhileOpen(taken, actions).thumbnail,
+      ...(ownPicture ? {} : { thumbnail: photoWhileOpen(taken, actions).thumbnail }),
     }) });
   };
   return { card, save, saveFile: () => lifecycle.current.saveProject('photo.gimpshop'), showToast };
