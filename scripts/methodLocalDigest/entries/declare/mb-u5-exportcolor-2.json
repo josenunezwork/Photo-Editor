@@ -1,0 +1,9 @@
+{
+  "lane": "mb-u5-exportcolor-2",
+  "files": [
+    "scripts/marketplaceBatch/decode.ts",
+    "src/lib/image/colorProfile.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "The command line turns a WebP by its Exif orientation, as the editor now does, and a CMYK TIFF's profile is named as applied, because it is. Every other file is read as before."
+}
