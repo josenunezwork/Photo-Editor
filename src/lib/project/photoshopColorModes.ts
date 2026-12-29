@@ -17,7 +17,8 @@ export const isCmykMode = (mode: number): boolean => mode === CMYK;
 
 export function assertReadableColorMode(mode: number, bitsPerChannel: number): void {
   const isRead = [0, GRAY, RGB, DUOTONE].includes(mode) || ([INDEXED, CMYK, LAB].includes(mode) && bitsPerChannel === 8);
-  if (!isRead) throw new Error('This file uses a color mode that can’t be read here. Save it as RGB in the program it came from.');
+  // Known by its name where a file that did not open is explained (`openDecodeReason`): it is not damaged.
+  if (!isRead) throw Object.assign(new Error('This file uses a color mode that can’t be read here. Save it as RGB in the program it came from.'), { name: 'PhotoshopColorModeError' });
 }
 
 /** What became of the colors, or null for RGB. */
@@ -46,6 +47,17 @@ export function readPhotoshopFile(bytes: Uint8Array, options: ReadOptions): Psd 
   if (psd.imageData && mode === INDEXED) paintFromTable(psd.imageData.data, bytes);
   return psd;
 }
+
+const showsAnAdjustment = (layers: readonly Layer[] | undefined): boolean => (layers ?? []).some((layer) => layer.hidden !== true && layer.opacity !== 0
+  && (layer.adjustment !== undefined || showsAnAdjustment(layer.children)));
+
+/**
+ * No adjustment of a CMYK file can be taken over, and without it the photo would come in darker or in other colors than it was
+ * saved. Such a file opens as its flattened picture, unless it was saved without one.
+ */
+export const looksRightOnlyFlat = (psd: Psd, mode: number): boolean => (
+  mode === CMYK && psd.imageResources?.versionInfo?.hasRealMergedData !== false && showsAnAdjustment(psd.children)
+);
 
 /** ag-psd unpacks a layer by the mode noted on the layer itself. */
 function markLayers(layers: readonly Layer[] | undefined, mode: number): void {

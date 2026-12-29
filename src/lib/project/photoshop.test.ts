@@ -1947,6 +1947,28 @@ describe('PSD files that are not RGB', () => {
     expect(await readPhotoshopHandleSummary(file)).toMatchObject({ layerCount: 1, width: 3 });
   });
 
+  it('opens a CMYK file with an adjustment as the picture it was saved as, and with its layers when that is switched off', async () => {
+    const withInvert = (opacity: number): Uint8Array => {
+      const bytes = writeLayeredPsd({
+        width: 1, height: 1, depth: 8, mode: 4, picture: [[250], [240], [230], [255]],
+        layers: [
+          { name: 'Ground', left: 0, top: 0, width: 1, height: 1, planes: [[5], [15], [25], [255], [255]] },
+          { name: 'Invert', left: 0, top: 0, width: 0, height: 0, planes: [[], [], [], [], []], blocks: Buffer.from('8BIMnvrt\0\0\0\0', 'latin1') },
+        ],
+      });
+      bytes[Buffer.from(bytes).lastIndexOf('8BIMnorm') + 8] = opacity;
+      return bytes;
+    };
+    const bytes = withInvert(255), { document, layerAssets, warnings } = parsePhotoshopBuffer(bytes);
+    expect(document.layers.map(({ id }) => Array.from(layerAssets[id]!.data))).toEqual([[250, 240, 230, 255]]);
+    expect(warnings.find(({ code }) => code === 'cmyk-composite-only')?.message).toContain('the way it was saved');
+    const file = { arrayBuffer: () => Promise.resolve(bytes.buffer), name: 'print.psd', size: bytes.length } as unknown as File;
+    expect(await readPhotoshopHandleSummary(file)).toMatchObject({ layerCount: 1 });
+
+    const unseen = parsePhotoshopBuffer(withInvert(0));
+    expect(unseen.document.layers.map(({ name }) => name)).toEqual(['Ground']);
+  });
+
   it('refuses Multichannel in plain words', () => {
     expect(() => parsePhotoshopBuffer(inMode(7, [1, 2, 3], [4, 5, 6]))).toThrow('Save it as RGB in the program it came from.');
   });

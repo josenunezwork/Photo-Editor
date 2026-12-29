@@ -2,7 +2,7 @@ import { photoshopEmbeddedSourceProofs, type PhotoshopEmbeddedSourceProof } from
 import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopAdjustment, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { beginPsdInflate } from './psdCompressionAdapter';
-import { assertReadableColorMode, colorModeNote, isCmykMode, readPhotoshopFile } from './photoshopColorModes';
+import { assertReadableColorMode, colorModeNote, isCmykMode, looksRightOnlyFlat, readPhotoshopFile } from './photoshopColorModes';
 import { paintFill, plainFillColor } from './photoshopFillLayer';
 import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from './interchangeLossWarnings';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
@@ -227,7 +227,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-color result can differ.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB, applying embedded matrix/TRC ICC profiles (such as Display P3, Adobe RGB, and ProPhoto RGB) and converting 16/32-bit data to 8-bit sRGB; unsupported profiles fall back to sRGB with a warning, and embedded ICC profiles are omitted on PSD export.' },
   { area: 'PSB (Large Document Format)', import: 'partial', export: 'none', note: 'Version 2 files import under the same file-size, decoded-memory and dimension limits as PSD (ag-psd reads 64-bit section lengths). Export always writes PSD.' },
-  { area: 'CMYK and unsupported color modes', import: 'partial', export: 'none', note: '8-bit CMYK imports as one flattened composite (layers, masks and effects are not read) with a naive, profile-less conversion, R = (255-C)(255-K)/255, so colors are approximate; 16-bit CMYK, Indexed, Multichannel, Duotone, and Lab are rejected with a clear error.' },
+  { area: 'CMYK and unsupported color modes', import: 'partial', export: 'none', note: '8-bit CMYK, Lab and Duotone import with their layers, and Indexed as its one picture. CMYK is converted without its profile, R = (255-C)(255-K)/255, so colors are approximate; a CMYK file that shows an adjustment layer, or whose layers cannot be read, imports as one flattened composite. 16-bit CMYK and Lab, and Multichannel, are rejected with a clear error.' },
 ] satisfies readonly PhotoshopCapabilityEntry[];
 
 export const PHOTOSHOP_CAPABILITY_REPORT: PhotoshopCapabilityReport = Object.freeze({
@@ -682,6 +682,7 @@ export async function readPhotoshopHandleSummary(
     if (!isCmykMode(header.colorMode)) throw readPsdFailure(error);
     psd = { width: header.width, height: header.height };
   }
+  if (looksRightOnlyFlat(psd, header.colorMode)) psd.children = undefined;
   if (isCmykMode(header.colorMode)) psd.imageData = decodeCmykComposite(bytes, header, maxDecodedBytes);
 
   const context: ImportContext = {
@@ -807,6 +808,9 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
     throw readPsdFailure(error);
   }
 
+  const isFlatForLook = looksRightOnlyFlat(psd, header.colorMode);
+  if (isFlatForLook) psd.children = undefined;
+
   const warnings: PhotoshopWarning[] = [];
   // Hoisted above the layer walk: layer effects can carry sizes in inches or millimetres, and
   // resolving those needs the document resolution before the first layer is built.
@@ -849,8 +853,10 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
     addWarning(warnings, 'artboards-flattened-to-canvas', 'PSD artboard metadata is not represented; layer positions remain in the shared document canvas.', 'lossy');
   }
 
-  if (isFlat) {
-    addWarning(warnings, 'cmyk-composite-only', 'The layers of this file could not be read, so it came in as one picture.', 'lossy', undefined, 'part');
+  if (isFlat || isFlatForLook) {
+    addWarning(warnings, 'cmyk-composite-only', isFlatForLook
+      ? 'Adjustment layers can’t be read in CMYK, so this file came in as one picture, the way it was saved.'
+      : 'The layers of this file could not be read, so it came in as one picture.', 'lossy', undefined, 'part');
   }
 
   const modeNote = colorModeNote(header.colorMode);
