@@ -3,7 +3,7 @@
  * Photos without the shared logo are copied byte for byte; photos where the corner around the logo is not a plain
  * background (or touches the product) are held instead of guessed. Runs on this device only.
  */
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 
 import {
@@ -19,6 +19,7 @@ import { encodeWebpLossless } from '@/lib/export/webpLossless';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder, type DecodedSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import { refuseHeldOutPath } from './batchJournal';
+import { GONE_REASON, readListedPhoto, writeWholePhoto } from './folderPhotoFiles';
 
 const CORNERS: readonly BrandMarkCorner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
 const SUPPORTED_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp']);
@@ -760,12 +761,14 @@ export async function unmarkCatalogue(options: UnmarkOptions, say: (line: string
   const getBrowserDecoder = () => (browserDecoder ??= startBrowserColorDecoder());
   try {
     const canLearn = files.length >= BRAND_MARK_RULES.minimumWitnesses;
-    const fingerprints: Uint8Array[] = [], candidates: CornerCandidate[] = [], unreadable = new Set<string>(), smallCache = new Map<string, BrandMarkRaster>();
+    const fingerprints: Uint8Array[] = [], candidates: CornerCandidate[] = [], unreadable = new Map<string, string>(), smallCache = new Map<string, BrandMarkRaster>();
     let cachedBytes = 0, learnedIndex = 0;
 
     for (const file of files) {
-      const decoded = await decodeSourceSrgb(await readFile(join(input, file)), getBrowserDecoder);
-      if (!decoded.ok) { unreadable.add(file); continue; }
+      const original = await readListedPhoto(join(input, file));
+      if (!original) { unreadable.set(file, GONE_REASON); continue; }
+      const decoded = await decodeSourceSrgb(original, getBrowserDecoder);
+      if (!decoded.ok) { unreadable.set(file, DAMAGED_REASON); continue; }
       if (!canLearn) continue;
       const small = downscaleForBrandMarkLearning(decoded.source);
       if (cachedBytes + small.rgba.byteLength <= SMALL_CACHE_MAX_BYTES) {
@@ -792,9 +795,9 @@ export async function unmarkCatalogue(options: UnmarkOptions, say: (line: string
 
     const rows: UnmarkPhotoReport[] = [];
     for (const file of files) {
-      if (unreadable.has(file)) { rows.push({ file, action: 'held', hadLogo: false, corners: [], reason: DAMAGED_REASON }); say(`held       ${file}: ${DAMAGED_REASON}`); continue; }
-      const bytes = await readFile(join(input, file));
-      if (!templates.length) { await writeFile(join(out, file), bytes, { flag: 'wx' }); rows.push({ file, action: 'unchanged', hadLogo: false, corners: [] }); say(`unchanged  ${file}`); continue; }
+      const bytes = unreadable.has(file) ? null : await readListedPhoto(join(input, file));
+      if (!bytes) { const reason = unreadable.get(file) ?? GONE_REASON; rows.push({ file, action: 'held', hadLogo: false, corners: [], reason }); say(`held       ${file}: ${reason}`); continue; }
+      if (!templates.length) { await writeWholePhoto(join(out, file), bytes); rows.push({ file, action: 'unchanged', hadLogo: false, corners: [] }); say(`unchanged  ${file}`); continue; }
 
       let working = smallCache.get(file), decodedSource: DecodedSource | null = null;
       smallCache.delete(file);
@@ -804,7 +807,7 @@ export async function unmarkCatalogue(options: UnmarkOptions, say: (line: string
         decodedSource = decoded.source; working = downscaleForBrandMarkLearning(decoded.source);
       }
       const hits = detectMarksOnWorking(working, templates, corner);
-      if (!hits.length) { await writeFile(join(out, file), bytes, { flag: 'wx' }); rows.push({ file, action: 'unchanged', hadLogo: false, corners: [] }); say(`unchanged  ${file}`); continue; }
+      if (!hits.length) { await writeWholePhoto(join(out, file), bytes); rows.push({ file, action: 'unchanged', hadLogo: false, corners: [] }); say(`unchanged  ${file}`); continue; }
       if (!decodedSource) {
         const decoded = await decodeSourceSrgb(bytes, getBrowserDecoder);
         if (!decoded.ok) { rows.push({ file, action: 'held', hadLogo: false, corners: [], reason: DAMAGED_REASON }); say(`held       ${file}: ${DAMAGED_REASON}`); continue; }
@@ -816,7 +819,7 @@ export async function unmarkCatalogue(options: UnmarkOptions, say: (line: string
         rows.push({ file, action: 'held', hadLogo: true, corners: hitCorners, reason: outcome.reason });
         say(`held       ${file}  (${hitCorners.join(', ')}): ${outcome.reason}`);
       } else {
-        await writeFile(join(out, file), encodeSameFormat(decodedSource, outcome.cleanedRgba), { flag: 'wx' });
+        await writeWholePhoto(join(out, file), encodeSameFormat(decodedSource, outcome.cleanedRgba));
         rows.push({ file, action: 'removed', hadLogo: true, corners: hitCorners });
         say(`removed    ${file}  (${hitCorners.join(', ')})`);
       }

@@ -2,11 +2,12 @@
  * A folder of pictures as JPEGs for a web page: at most so wide, at most so heavy, with names that work in a web address.
  * The browser decodes and scales, so color profiles and turned camera photos come out as a person sees them.
  */
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { refuseHeldOutPath } from './batchJournal';
+import { GONE_REASON, readListedPhoto, writeWholePhoto } from './folderPhotoFiles';
 
 export const HELP = `Photos for the web: JPEGs of a folder, small enough for a page. Runs on this computer; your originals stay as they are.
 
@@ -106,10 +107,11 @@ export async function webPhotos({ input, maxBytes, maxWidth, names, out }: Wante
   try {
     const page = await (await browser.newContext({ offline: true })).newPage();
     for (const file of files) {
-      const made = await make(page, await readFile(join(input, file)), TYPES[extname(file).toLowerCase()]!, maxWidth, maxBytes);
+      const bytes = await readListedPhoto(join(input, file));
+      const made = bytes ? await make(page, bytes, TYPES[extname(file).toLowerCase()]!, maxWidth, maxBytes) : { reason: GONE_REASON };
       if ('reason' in made) { held += 1; say(`not made  ${file}: ${made.reason}`); continue; }
       const jpeg = Buffer.from(made.jpeg, 'base64');
-      await writeFile(join(out, named.get(file)!), jpeg, { flag: 'wx' });
+      await writeWholePhoto(join(out, named.get(file)!), jpeg);
       say(`${file} -> ${named.get(file)!}  ${String(made.width)}x${String(made.height)}, ${String(Math.ceil(jpeg.length / 1000))} kB, quality ${String(Math.round(made.quality * 100))}`);
     }
   } finally { await browser.close(); }

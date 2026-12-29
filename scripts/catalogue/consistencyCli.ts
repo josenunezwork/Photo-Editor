@@ -42,8 +42,7 @@ Hardware mode corrects tone on the source grid and preserves source framing and 
 Destinations must be separate from originals. Running the same command again continues the run in --out:
 finished photos are kept, the others are made. --resume also continues with changed settings; --fresh makes every photo
 again. A picture that another one takes the place of, or whose photo is no longer in the folder, is moved to
-.replaced-outputs/ in --out, never deleted (report and
---report fix).
+.replaced-outputs/ in --out, never deleted (report and --report fix).
 Use --on-error report-and-continue to treat review, skipped and clean-source rows as success for report and fix.
 Class cascade processes exactly the census files and tries registered siblings before local removal.
 ${QUALITY_CHOICE_ON ? `--class-cascade sends clean plates to Gemini only from a folder a person chose Best quality for, within that limit and at most $3.
