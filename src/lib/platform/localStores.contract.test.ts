@@ -38,6 +38,7 @@ const WRITES_ITSELF: Readonly<Record<string, string>> = {
   'src/lib/library/brandKitStore.ts': 'lays single changes on the stored kit, on a branch of its own',
   'src/lib/library/projectLeftovers.ts': 'takes a deleted project out of every store, whatever its form',
   'src/ui/projects/away/keptFileRecords.ts': 'changes on a branch of its own',
+  'src/lib/segmentation/modelYes.ts': 'the yes to a download, in workers that never write it and have no room for the writer',
   'src/ui/projects/away/objectModelAsk.ts': 'the yes to a download: a test of consent holds it to this one write',
 };
 
@@ -139,6 +140,6 @@ describe('the registry of local stores', () => {
 
   it('sees a write in each form', () => {
     for (const text of ["localStorage.setItem('gimpshop:x', '1')", 'window.localStorage?.setItem(KEY, v)', 'storage.setItem(KEY, v)', "localStorage['gimpshop:x'] = '1'", "localStorage.x = '1'"]) expect(writesItself(text), text).toBe(true);
-    for (const text of ["sessionStorage.setItem('gimpshop:x', '1')", "storeText('gimpshop:x', '1')", "if (localStorage.length === 0) go()"]) expect(writesItself(text), text).toBe(false);
+    for (const text of ["sessionStorage.setItem('gimpshop:x', '1')", "storeText('gimpshop:x', '1')", 'if (localStorage.length === 0) go()']) expect(writesItself(text), text).toBe(false);
   });
 });
