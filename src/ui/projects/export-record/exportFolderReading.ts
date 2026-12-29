@@ -19,12 +19,16 @@ async function readRows(project: Project, documents: readonly LibraryDocumentRef
   const { projectRecord } = await import('@/lib/automation/project/record/projectRecordHandle');
   const db = projectRecord();
   const key = { projectId: project.id, projectCreatedAt: project.createdAt };
-  const exported = await readAllOfType(db, key, 'exported', signal);
+  const [exported, finished] = await Promise.all([readAllOfType(db, key, 'exported', signal), readAllOfType(db, key, 'export-finished', signal)]);
   if (!exported) return null;
+  const outsideFolders = new Set((finished ?? []).flatMap(row => {
+    const { destination, receiptId } = row as { readonly destination?: unknown; readonly receiptId?: unknown };
+    return typeof receiptId === 'string' && destination !== 'folder' ? [receiptId] : [];
+  }));
   const now = await exportContentKeysFromRecord(async () => db)(key, documents, signal);
   const heads = readProjectDeliveryHeads(project.id, project.createdAt)?.heads ?? {};
   const byId = new Map(documents.map(ref => [ref.id, ref]));
-  return { exported, now, isAsLastDelivered: id => { const ref = byId.get(id); return ref !== undefined && isAsDelivered(ref, heads[id]); } };
+  return { exported, now, outsideFolders, isAsLastDelivered: id => { const ref = byId.get(id); return ref !== undefined && isAsDelivered(ref, heads[id]); } };
 }
 
 export interface PickedFolder {

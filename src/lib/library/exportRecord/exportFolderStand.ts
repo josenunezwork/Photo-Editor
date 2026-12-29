@@ -6,7 +6,7 @@
  */
 import { sha256Blob, type Sha256Hex } from '@/lib/automation/core/digest';
 import { exportNameKey } from '@/lib/library/batchExportNames';
-import { openFolderReceipts, type FolderReceipts } from '@/lib/library/exportReceipts';
+import { openFolderReceipts, type FolderReceipts, type KnownExportFolder } from '@/lib/library/exportReceipts';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { exportedRow, type ExportedRow } from './exportChanged';
 
@@ -23,6 +23,8 @@ export interface ExportRows {
   readonly now: ReadonlyMap<string, Sha256Hex | null>;
   /** Whether the photo is still as the delivery ledger last saw it go out, to whichever folder. */
   readonly isAsLastDelivered: (photoId: string) => boolean;
+  /** The exports that went out as a ZIP or as downloads, so into no folder. */
+  readonly outsideFolders: ReadonlySet<string>;
 }
 
 /** One export into the folder: a preset's own subfolder or '' for the folder itself, `nested` with a subfolder pattern. */
@@ -37,6 +39,11 @@ export interface FolderStand {
   readonly unsure: ReadonlySet<string>;
   /** Photos that never went here and are new for it: they came to the project after `lastAt`, or go out for the first time. */
   readonly added: ReadonlySet<string>;
+  /**
+   * Photos that are not here though they were in the project when it was written: left out on purpose, or an export here
+   * stopped before them. Nobody can tell which, so the person is told how many.
+   */
+  readonly missing: ReadonlySet<string>;
   /** Every photo with a file here. */
   readonly here: ReadonlySet<string>;
 }
@@ -53,10 +60,14 @@ function splitPath(path: string): { readonly folder: string; readonly name: stri
   return { folder: path.slice(0, Math.max(0, slash)), name: path.slice(slash + 1) };
 }
 
-/** The rows whose file lies in `root` now, as it was written. Reads only; a subfolder that is not there holds none. */
+/**
+ * The rows whose file lies in `root` now, as it was written. Reads only; a subfolder that is not there holds none. An
+ * unchanged photo has the same bytes in every folder, so a row found here may tell of an export elsewhere: `at` is
+ * therefore the receipt's own time, or without one the earliest that any of these rows gives.
+ */
 export async function exportedFilesInFolder(
   root: FileSystemDirectoryHandle, exported: readonly unknown[],
-  receiptsOf: (directory: FileSystemDirectoryHandle) => Pick<FolderReceipts, 'list'> = openFolderReceipts,
+  receiptsOf: (directory: FileSystemDirectoryHandle) => Pick<FolderReceipts, 'list' | 'writtenAt'> = openFolderReceipts,
 ): Promise<readonly ExportedFile[]> {
   const byFolder = new Map<string, { readonly path: string; readonly files: ExportedFile[] }>();
   for (const file of exportedFiles(exported)) {
@@ -73,7 +84,11 @@ export async function exportedFilesInFolder(
     } catch { continue; }
     const onDisk = new Map<string, string>();
     for await (const name of directory.keys()) onDisk.set(exportNameKey(name), name);
-    const receipts = await receiptsOf(directory).list?.().catch(() => null);
+    const folder = receiptsOf(directory);
+    const [receipts, times] = await Promise.all([folder.list?.().catch(() => null), folder.writtenAt?.().catch(() => null)]);
+    const earliest = new Map<string, number>();
+    const idOf = (file: ExportedFile) => `${file.refId}\n${exportNameKey(file.fileName)}\n${file.fileDigest}`;
+    for (const file of files) earliest.set(idOf(file), Math.min(file.at, earliest.get(idOf(file)) ?? Infinity));
     const sizes = new Map<string, Set<number>>();
     for (const file of files) {
       const key = exportNameKey(splitPath(file.fileName).name);
@@ -95,7 +110,9 @@ export async function exportedFilesInFolder(
       const name = onDisk.get(key);
       if (name === undefined) continue;
       const marks = receipts?.get(key);
-      if (marks ? marks.has(file.fileDigest) : await digestOnDisk(key, name) === file.fileDigest) found.push(file);
+      if (marks ? marks.has(file.fileDigest) : await digestOnDisk(key, name) === file.fileDigest) {
+        found.push({ ...file, at: (marks && times?.get(key)) ?? earliest.get(idOf(file)) ?? file.at });
+      }
     }
   }
   return found;
@@ -146,30 +163,40 @@ export function folderStand(
   const wentOut = new Set(exportedFiles(rows.exported).map(file => file.refId));
   const added = new Set(lastAt === null ? [] : documents.filter(({ id, addedAt }) => !here.has(id)
     && (wentOut.has(id) ? addedAt > lastAt : sent.has(id))).map(ref => ref.id));
-  return { lastAt, changed, unsure, added, here };
+  const missing = new Set(lastAt === null ? [] : documents.filter(({ id }) => !here.has(id) && !added.has(id)).map(ref => ref.id));
+  return { lastAt, changed, unsure, added, missing, here };
 }
 
 export interface FolderBehind { readonly name: string; readonly count: number }
 
 /**
  * Of the folders this project is known to have written, the last written one that holds photos changed since. Null when
- * none does, 'unknown' when no folder is known. Goes by receipts alone: no folder is opened.
+ * none does. 'unknown' when that cannot be said: no folder is known, an old row does not say what was written, or an
+ * export from before every known folder's receipts holds a photo changed since. Goes by receipts alone: no folder is opened.
  */
 export function folderBehind(
-  folders: readonly { readonly name: string; readonly files: ReadonlyMap<string, ReadonlySet<string>> }[], rows: ExportRows,
+  folders: readonly KnownExportFolder[], rows: ExportRows,
 ): FolderBehind | 'unknown' | null {
   const check = photoCheck(rows);
   const files = exportedFiles(rows.exported);
+  const lie = (folder: KnownExportFolder, file: ExportedFile) =>
+    folder.files.get(exportNameKey(splitPath(file.fileName).name))?.has(file.fileDigest) === true;
   let known = false;
+  let unsure = false;
   let behind = null as (FolderBehind & { readonly at: number }) | null;
   for (const folder of folders) {
-    const here = [...newestByPhoto(files.filter(file =>
-      folder.files.get(exportNameKey(splitPath(file.fileName).name))?.has(file.fileDigest))).values()];
+    const here = [...newestByPhoto(files.filter(file => lie(folder, file))).values()];
     if (here.length === 0) continue;
     known = true;
-    const count = here.filter(file => check(file) === 'changed').length;
+    const states = here.map(check);
+    unsure ||= states.includes('unsure');
+    const count = states.filter(state => state === 'changed').length;
     const at = here.reduce((latest, file) => Math.max(latest, file.at), 0);
     if (count > 0 && (!behind || at > behind.at)) behind = { name: folder.name, count, at };
   }
-  return behind ? { name: behind.name, count: behind.count } : known ? null : 'unknown';
+  if (behind) return { name: behind.name, count: behind.count };
+  // What was written before the first receipt went to a folder nobody noted. A later file is in a known one, or was replaced there.
+  const receiptsFrom = Math.min(...folders.map(folder => folder.since ?? Infinity));
+  const isFolderUnknown = files.some(file => file.at < receiptsFrom && !rows.outsideFolders.has(file.receiptId) && check(file) !== 'current');
+  return known && !unsure && !isFolderUnknown ? null : 'unknown';
 }

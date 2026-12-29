@@ -19,7 +19,14 @@ changes since", and "Replace it" wrote "(2)" files there, because the newest nam
   there with the photo now. If the folder needs other photos than the chosen ones, or is not known, it asks. A photo that was
   never there is named only if it came to the project after the folder was last written, or goes out for the first time; for the
   others the window says how many of the chosen photos never went there, and offers the chosen ones as they are.
-- With nothing changed since the last export, the project's band names the last written folder that is out of date.
+- A photo that is not there though it was in the project may have been left out on purpose, or an export stopped before it.
+  Nobody can tell, so the window says how many there are and adds them only when the person ticks it. "Up to date" stands
+  only when there is none. A folder that holds a part on purpose is therefore asked about at each export of changed photos.
+- Unchanged photos have the same bytes in every folder, so equal bytes do not say when a folder was written. The receipts
+  now also store the time of each file and of the folder's first receipt, on this device only.
+- With nothing changed since the last export, the project's band names the last written folder that is out of date. It
+  adds "Earlier folders not compared" when an old row does not say what was written, or when an export to a folder from
+  before the receipts holds a photo changed since.
 - `contentKey` of an `exported` row now also stands for photos without exactly one kept result (edited by hand, originals): a
   digest of the photo's head under a domain of its own, where it was null. Without it nobody could say whether such a photo
   in an older folder is still current. The delivery ledger goes by the same head.

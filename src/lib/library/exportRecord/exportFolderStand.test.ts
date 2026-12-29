@@ -25,14 +25,14 @@ function world(ids: readonly string[]) {
       getFileHandle: async (file: string) => ({ getFile: async () => new File([disk.get(file)!], file) }),
       getDirectoryHandle: async () => { throw new DOMException('Missing', 'NotFoundError'); },
     } as unknown as FileSystemDirectoryHandle;
-    return { name, disk, receipts, directory };
+    return { name, disk, receipts, times: new Map<string, number>(), directory };
   };
   type Folder = ReturnType<typeof folder>;
   const facts = () => ({
-    exported: rows, now: new Map(content), isAsLastDelivered: (id: string) => delivered.get(id) === content.get(id),
+    exported: rows, now: new Map(content), outsideFolders: new Set<string>(), isAsLastDelivered: (id: string) => delivered.get(id) === content.get(id),
   });
   const look = async (into: Folder, sent: readonly string[] = []) => {
-    const inFolder = await exportedFilesInFolder(into.directory, rows, () => ({ list: async () => into.receipts }));
+    const inFolder = await exportedFilesInFolder(into.directory, rows, () => ({ list: async () => into.receipts, writtenAt: async () => into.times }));
     return { inFolder, stand: folderStand(inFolder, facts(), ONE_RUN, documents, new Set(sent)) };
   };
   let at = 0;
@@ -48,12 +48,16 @@ function world(ids: readonly string[]) {
       const fileDigest = await sha256Blob(new Blob([text]));
       into.disk.set(name, text);
       into.receipts.set(exportNameKey(name), new Set([fileDigest]));
+      into.times.set(exportNameKey(name), at);
       rows.push({ type: 'exported', seq: rows.length + 1, at, refId: id, receiptId: `r${at}`, fileName: name, fileDigest,
         fileByteLength: text.length, contentKey: content.get(id) });
       delivered.set(id, content.get(id)!);
     }
   };
-  return { content, documents, rows, folder, look, write, facts };
+  /** The page's sentence, with receipts kept since the export numbered `since`. */
+  const behind = (known: readonly Folder[], since = 1, more: Partial<ReturnType<typeof facts>> = {}) =>
+    folderBehind(known.map(({ name, receipts }) => ({ name, files: receipts, since })), { ...facts(), ...more });
+  return { content, documents, rows, folder, look, write, facts, behind };
 }
 
 describe('changed and names against the picked folder', () => {
@@ -82,7 +86,7 @@ describe('changed and names against the picked folder', () => {
     expect([...stand.changed]).toEqual(['cup']);
     expect([stand.unsure.size, stand.added.size]).toEqual([0, 0]);
     expect((await w.look(sale)).stand.changed.size).toBe(0);
-    expect(folderBehind([shop, sale].map(({ name, receipts }) => ({ name, files: receipts })), w.facts())).toEqual({ name: 'Shop', count: 1 });
+    expect(w.behind([shop, sale])).toEqual({ name: 'Shop', count: 1 });
   });
 
   it('names a photo that came to the project after the folder was written', async () => {
@@ -102,6 +106,36 @@ describe('changed and names against the picked folder', () => {
     // The sofa never went anywhere; the lamp went elsewhere, so leaving it out here was a choice.
     const { stand } = await w.look(shop, ['sofa', 'lamp']);
     expect([[...stand.added], [...stand.here]]).toEqual([['sofa'], ['cup']]);
+  });
+
+  it('names every photo a folder lacks, also when the whole project went to another folder since', async () => {
+    const w = world(['cup', 'sofa', 'lamp']);
+    const [shop, sale] = [w.folder('Shop'), w.folder('Sale')];
+    // An export to the shop that stopped before the sofa; the lamp came later. Unchanged photos have the same bytes in both.
+    await w.write(shop, ['cup'], 'replace');
+    w.documents[2] = { ...w.documents[2]!, addedAt: 1.5 };
+    w.content.set('sofa', 'v2');
+    await w.write(sale, ['cup', 'sofa', 'lamp'], 'replace');
+    const { stand } = await w.look(shop, ['sofa']);
+    expect([stand.lastAt, [...stand.added], [...stand.missing]]).toEqual([1, ['lamp'], ['sofa']]);
+    shop.times.clear();
+    expect((await w.look(shop)).stand.lastAt).toBe(1);
+    expect((await w.look(sale)).stand.missing.size).toBe(0);
+  });
+
+  it('does not say that no folder is behind when one cannot be judged', async () => {
+    const w = world(['cup', 'sofa']);
+    const [shop, sale] = [w.folder('Shop'), w.folder('Sale')];
+    await w.write(shop, ['cup', 'sofa'], 'replace');
+    w.content.set('cup', 'v2');
+    await w.write(sale, ['cup', 'sofa'], 'replace');
+    // The shop was written before receipts existed, so only the sale is known.
+    expect(w.behind([sale], 2)).toBe('unknown');
+    expect(w.behind([sale], 2, { outsideFolders: new Set(['r1']) })).toBeNull();
+    // Receipts from the start: what the sale does not hold was replaced.
+    expect(w.behind([sale])).toBeNull();
+    w.rows[0]!.contentKey = null;
+    expect(w.behind([shop, sale])).toBe('unknown');
   });
 
   it('knows a renamed folder by its files, and knows nothing of an empty one or of files somebody changed', async () => {

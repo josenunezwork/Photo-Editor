@@ -248,6 +248,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   pickedFolder: {
     neededTitle: (folder: string, count: number) => `“${folder}” needs ${countNoun(count, 'photo')}`,
     currentTitle: (folder: string) => `“${folder}” is up to date`,
+    partTitle: (folder: string) => `“${folder}” does not have every photo`,
+    addMissing: (count: number) => count === 1 ? 'Also export the 1 photo that is not in this folder' : `Also export the ${countText(count)} photos that are not in this folder`,
     unknownTitle: (folder: string) => `No known export in “${folder}”`,
     unknownMeaning: 'The app does not know what this project wrote there, so it cannot say what changed since. If the folder should hold every photo, export all.',
     meaning: (when: string, changed: number, added: number, unsure: number) => [
@@ -260,7 +262,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     chosen: (count: number) => `You chose the ${countNoun(count, 'photo')} changed since the last export, whichever folder that went to.`,
     neverThere: (count: number) => `${countText(count)} of them never went to this folder.`,
     cancel: 'Cancel',
-    exportChosen: (count: number) => `Export the ${countText(count)} Chosen`,
+    exportChosen: (count: number, more: number) => `Export the ${countText(count)} Chosen${more > 0 ? ` and ${countText(more)} More` : ''}`,
     exportNeeded: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,
     exportAll: (count: number) => `Export All ${countText(count)}`,
   },
