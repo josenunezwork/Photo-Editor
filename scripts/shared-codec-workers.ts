@@ -62,6 +62,11 @@ export function sharedCodecWorkersInWorkerPass(root: string): Plugin {
       return source.endsWith('/linkedFolderDates') ? `${root}/src/lib/library/linkedFolderDatesInWorker.ts` : null;
     },
     transform(source, id) {
+      // IIFE output inlines every `import()`. A PDF is written by the page or by the reviewed export worker, never by these.
+      if (id === `${root}/src/lib/export/exportEncoders.ts`) {
+        if (!source.includes("import('./pdf')")) this.error('exportEncoders.ts no longer loads ./pdf on first use; update sharedCodecWorkersInWorkerPass with it.');
+        return { code: source.replaceAll("import('./pdf')", "Promise.reject(new Error('./pdf is left out of workers.'))"), map: null };
+      }
       if (!id.startsWith(`${root}/src/`) || (!source.includes('new Worker(new URL(') && !source.includes('?worker&url'))) return null;
       const reviewed = (specifier: string) => ENTRIES.has(resolve(dirname(id), specifier.endsWith('.ts') ? specifier : `${specifier}.ts`).slice(root.length + 1));
       if ([...source.matchAll(/(['"])([^'"]+\.worker(?:\.ts)?)\?worker&url\1/g)].some(match => reviewed(match[2]!))) {
