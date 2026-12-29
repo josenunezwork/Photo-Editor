@@ -1,3 +1,4 @@
+import { ASK_SET_DOUBT_COPY } from '@/ui/projects/askSetDoubts';
 import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
@@ -97,6 +98,8 @@ export interface AskSetReviewSurfaceProps {
   readonly engineCost?: AskSetEngineCostSummary | null;
   /** Renders inside the active Ask sheet instead of portalling into the inert canvas behind it. */
   readonly inline?: boolean;
+  /** Given where the person took this set off the project's grid to go through it here: puts it back there. */
+  readonly onShowOnGrid?: (() => void) | null;
   readonly onToggleChecked: (tileId: string, checked: boolean) => void;
   readonly onKeepTile: (tileId: string) => void;
   readonly onKeepAll: () => void;
@@ -2003,6 +2006,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </button>
           ) : null}
 
+          {props.onShowOnGrid ? <button type="button" data-ask-set-show-on-grid="true" className={BUTTON_GHOST} title={ASK_SET_DOUBT_COPY.onGridMeaning} onClick={props.onShowOnGrid}>{ASK_SET_DOUBT_COPY.onGrid}</button> : null}
           {showOptions ? (
             <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
               <Popover.Trigger asChild>

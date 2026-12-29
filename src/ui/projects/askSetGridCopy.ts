@@ -47,6 +47,9 @@ export const ASK_SET_GRID_COPY = {
     const word = titleWord(label);
     return word ? `${countNoun(drafts, 'draft')} · ${word}` : countNoun(drafts, 'draft');
   },
+  /** With photos in doubt: what is good, what is not, and what was asked. */
+  checkLine: (good: number, toCheck: number, kept: number, label: string) => [kept > 0 ? `${countText(kept)} kept` : null, good > 0 || kept === 0 ? `${countText(good)} ready` : null,
+    `${countText(toCheck)} to check`, titleWord(label) || null].filter(Boolean).join(' · '),
   /** Drafts on photos a filter hides. */
   hiddenDrafts: (count: number) => `${count} not shown`,
   keptLine: (kept: number, label: string) => {
@@ -55,12 +58,15 @@ export const ASK_SET_GRID_COPY = {
   },
   /** Said by the grid's bar, the set review and Ask's thread alike, over one count (`askSetPreparedCount`). */
   preparing: (done: number, total: number) => `Making drafts: ${done} of ${total}…`,
+  preparingCheck: (line: string, toCheck: number) => toCheck > 0 ? `${line} · ${countText(toCheck)} to check` : line,
   /** The line a request is answered with as its set starts; the thread shows the live count in its place. */
   isPreparingStart: (line: string) => /^Making drafts: 0 of \d+…$/u.test(line),
   /** A set photo with no draft to show says why, so 5 drafts of 6 never leave one tile unexplained. */
   tileNote: { unchanged: 'No change', 'no-line': 'Not sure it is crooked', skipped: 'Skipped', reference: 'Reference', failed: 'Not drafted', making: 'Making draft' },
   /** Where a cropped draft sits, beside its state; a crop or turn that cuts the product says so first. */
   cropNote: { product: 'on product', 'product-cut': 'Cuts product', center: 'centered' },
+  showProduct: 'Show the Product…',
+  showProductOn: (name: string) => `Show the product in ${name}`,
   tryAgain: 'Try Again',
   tryAgainOn: (name: string) => `Try Again on ${name}`,
   /** Said in Ask when Stop leaves some of a set undrafted. */

@@ -17,6 +17,7 @@ import { ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { carrySetWords, FIRST_THREE_COPY, readFirstThreeAnswer } from './pickFirstThree';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
+import { publishAskSetLive } from '@/ui/projects/askSetGridBridge';
 import {
   askSetProjectLookCandidates,
   askSetProjectLookSamples,
@@ -31,6 +32,7 @@ import { sameWords, abortEngineRuns, compileTileOperations, engineTaskWorking } 
 import { useAskSetSession } from './useAskSetSession';
 import { useAskSetFollowUps } from './useAskSetFollowUps';
 import { useAskSetInspection } from './useAskSetInspection';
+import { useAskSetOwnWish } from './useAskSetOwnWish';
 import { holdsKeptTile, useAskSetKeepUndo } from './useAskSetKeepUndo';
 import { registerLiveAskSetKeepAll } from './askSetKeepAllBatch';
 import { useAskSetSourceReads, useAskSetPreparation } from './useAskSetPreparation';
@@ -699,6 +701,7 @@ export function useAskSetController(options: {
   const {
     handleFollowUp,
     takesWords,
+    adjustOnly,
   } = useAskSetFollowUps({
     answerFirstThree: text => answerFirstThreeRef.current(text),
     tilesRef,
@@ -733,9 +736,14 @@ export function useAskSetController(options: {
     captureReply,
     isSettled: isSettledNow,
   });
+  /** A sentence about the photos chosen on the grid: they get a wish of their own inside this set. */
+  const { hearAimed } = useAskSetOwnWish({ open, projectId, intent, setIntent, tilesRef, internalMapRef, prepContextRef, prepAbortRef, commitTiles, isTileFrozen, refuseWhileBusy, markPreparing, prepareSetTile, adjustOnly });
   /** A new set; runPreparation calls beginSetLifecycleEvent, as every path into it does. */
   const startSetDraft = runPreparation;
   const [gridHold, setGridHold] = useState(false);
+  /** The person asked for this set in Ask's own review instead of on the grid; a new set starts on the grid again. */
+  const [reviewedKey, setReviewedKey] = useState<number | null>(null);
+  const inReview = reviewedKey === setKey;
   const startSetDraftHeld = useCallback((...args: Parameters<typeof runPreparation>) => {
     setGridHold(true);
     return startSetDraft(...args);
@@ -1044,7 +1052,7 @@ export function useAskSetController(options: {
   // to point at and the 100% view still need the review. `gridHold` keeps a new set off the grid for one commit, so
   // the deferred host, which marked it live and off the grid when the request started, hears the change.
   const gridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
-  const onGrid = open && !gridHold && !sample?.three && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
+  const onGrid = open && !gridHold && !inReview && !sample?.three && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
     && !askSetNeedsPanel({ tiles, inspection, engineRunning: engineRunning || engineRepliesRunning > 0, engineStarted });
   useLayoutEffect(() => { if (gridHold && open) setGridHold(false); }, [gridHold, open]);
   const gridLabel = intent?.summaryLabel ?? '';
@@ -1091,8 +1099,11 @@ export function useAskSetController(options: {
   const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
     projectId, label: gridLabel, tiles, preparing, preparedCount: askSetPreparedCount(tiles), keepingAll, keepProgress,
     undoingAll, undoProgress, undoAllCount,
-    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onUndoAll: () => { void undoAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile,
-  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, undoingAll, undoProgress, undoAllCount, toggleChecked, keepAll, undoAll, close, stop, retryTile]);
+    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onUndoAll: () => { void undoAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile, onInspect: id => { void inspectTile100(id); }, onReview: () => setReviewedKey(setKey),
+  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, undoingAll, undoProgress, undoAllCount, toggleChecked, keepAll, undoAll, close, stop, retryTile, inspectTile100, setKey]);
+  // The page rests its own suggestions while a set is being tried or drafted: both would cut out the same photos.
+  const liveProjectId = open && scope !== 'tabs' ? projectId : null;
+  useEffect(() => { publishAskSetLive(liveProjectId); return () => publishAskSetLive(null); }, [liveProjectId]);
   const publishedRef = useRef<AskSetGridPublication | null>(null);
   useLayoutEffect(() => {
     if (publication) publishAskSetGrid(publication);
@@ -1171,6 +1182,9 @@ export function useAskSetController(options: {
     requeueEngineTile,
     handleFollowUp,
     takesWords,
+    hearAimed,
+    /** Back from Ask's own review to the grid; null where the set is not in it by the person's choice, or has no grid to go to. */
+    onShowOnGrid: inReview && askSetGridHosted(projectId, gridBridge) ? () => setReviewedKey(null) : null,
     /** The unkept drafts a new set would discard, and the kept photos it would leave. */
     draftCounts: () => { const { drafts, kept } = countAskSetOutcomes(tilesRef.current); return { drafts, kept }; },
     keepTile,

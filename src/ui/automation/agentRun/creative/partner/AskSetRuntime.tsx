@@ -124,7 +124,7 @@ export function AskSetRuntime(props: {
   // Hiding the review must not lose the words typed on a photo, so what holds them stays.
   return <AskSetTileCorrections set={controller} engineCost={props.engineCost}
     group={!group.locked ? null : group.card?.phase === 'rest-sending' ? 'rest' : 'first'}>{!props.visible || !inScope ? null : <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
-    onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
+    onShowOnGrid={controller.onShowOnGrid} onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onGoOn={controller.finishSample} onStopFirstThree={controller.stopFirstThree}
     onChangeWish={() => { const words = view.intent?.originalText ?? ''; controller.close(); props.onChangeWish?.(words); }} onUndoAll={() => { void controller.undoAll(); }} onToggleSkipTile={group.locked ? () => undefined : controller.toggleSkipTile}
     onRetryTile={controller.retryTile} onSendTileToEngine={controller.sendTileToEngine}

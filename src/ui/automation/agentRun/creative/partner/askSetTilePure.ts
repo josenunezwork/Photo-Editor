@@ -280,9 +280,10 @@ export const askSetIntentReshapes = (intent: AskSetCompiledIntent): boolean =>
 /** Compiles a tile's draft from its measurements, then replays the person's follow-ups so a recompile never drops them. */
 export function compileTileOperations(
   internal: AskSetReplanTileData,
-  intent: AskSetCompiledIntent,
+  setIntent: AskSetCompiledIntent,
   referenceProfile: ReferenceLookProfile | null,
 ): string[] {
+  const intent = intentForPhoto(setIntent, internal.projectRefId);
   const size = askSetGeometrySize(internal);
   const reshapes = askSetIntentReshapes(intent);
   const geometry = reshapes ? askSetGeometryEvidence(internal) : null;
