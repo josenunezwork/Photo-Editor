@@ -455,7 +455,6 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/shell/awayTitlePrefix.ts',
   'src/lib/shell/canvasDraftPresence.ts',
   'src/lib/shell/modelQuestion.ts',
-  'src/lib/shell/runProgressTitle.ts',
   'src/lib/shell/shopReadyState.ts',
   'src/model/sizeLineIdentity.ts',
   'src/state/historyRecordingStore.ts',
