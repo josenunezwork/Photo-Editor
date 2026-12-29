@@ -1,16 +1,14 @@
 {
-  "base": "d4d9fb41b270e291013e1e5b1128943747ae8b05384a79389ee36cd57a34b13e",
-  "result": "d4d19d7a07790effcc872ce818bcdb4b48deb349620aaf31c4f33b619632fe38",
+  "base": "f8421d53ed0bf53a67fb34a42a9db5f4d1a57917044b73d4c4435881ddeec6f0",
+  "result": "c1d4afb5f273a5f05778836e0656743cc6e2c2eacabc7e7dbcfcfdb5aac79f50",
   "declarations": [
     {
-      "lane": "joingg",
+      "lane": "mb-u5-joinii",
       "files": [
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/marketplace/outlineAtFullSize.ts",
-        "src/lib/image/pngDecoder.ts"
+        "src/lib/library/projectDocuments.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Two changes, landed together so that a saved Look is tried anew only once. (1) methodLocalRunner.ts and outlineAtFullSize.ts: on a ground that is not white the outline is drawn on the photo's own edge at full size, so the edge of the finished picture changes. (2) pngDecoder.ts: a PNG with bytes left behind its IEND chunk, as screenshot croppers write them, was refused as damaged and is now read up to IEND, so a Look or a batch makes a result where it held the photo before. Every PNG that ends at IEND takes the same steps and gives the same pixels. The strict reader of the app's own files (decodeRgba8Png) still refuses such bytes."
+      "kind": "equivalent",
+      "reason": "One re-export of clearGridDerivatives for the project store. No code that reads, writes or renders a photo changed."
     }
   ]
 }
