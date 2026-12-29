@@ -256,6 +256,15 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       const ref = indexed.byId.get(documentId);
       return ref ? headOf(ref) : null;
     },
+    async keptPhotos() {
+      const project = currentProject(projectId);
+      if (!project) return null;
+      const [{ readProjectMethodKeptPhotoIds }, { automationJobsDatabase }] = await Promise.all([
+        import('@/lib/automation/project/jobs/projectMethodKeptReads'),
+        import('@/lib/automation/project/jobs/database'),
+      ]);
+      return new Set(await readProjectMethodKeptPhotoIds(project, methodId, automationJobsDatabase));
+    },
     async exportPhoto(documentId) {
       const ref = currentProject(projectId)?.documents.find(candidate => candidate.id === documentId);
       if (!ref) return null;
