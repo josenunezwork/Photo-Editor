@@ -59,8 +59,8 @@ export const ASK_SET_GRID_COPY = {
   isPreparingStart: (line: string) => /^Making drafts: 0 of \d+…$/u.test(line),
   /** A set photo with no draft to show says why, so 5 drafts of 6 never leave one tile unexplained. */
   tileNote: { unchanged: 'No change', 'no-line': 'Not sure it is crooked', skipped: 'Skipped', reference: 'Reference', failed: 'Not drafted', making: 'Making draft' },
-  /** Where a cropped draft sits, beside its state. */
-  cropNote: { product: 'on product', 'product-cut': 'cuts product', center: 'centered' },
+  /** Where a cropped draft sits, beside its state; a crop or turn that cuts the product says so first. */
+  cropNote: { product: 'on product', 'product-cut': 'Cuts product', center: 'centered' },
   tryAgain: 'Try Again',
   tryAgainOn: (name: string) => `Try Again on ${name}`,
   /** Said in Ask when Stop leaves some of a set undrafted. */

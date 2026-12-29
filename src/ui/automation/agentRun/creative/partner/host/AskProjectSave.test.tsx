@@ -23,6 +23,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { AskNextWords } from '@/ui/automation/agentRun/creative/partner/AskNextWords';
 import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from '@/ui/automation/agentRun/creative/partner/askKeptStep';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
+import { PHOTO_WORK_WAIT_COPY } from './waitForRunningPhotoWork';
 
 const mocks = vi.hoisted(() => ({
   assess: vi.fn(),
@@ -669,4 +670,158 @@ it('skips auto-running Make Shop-Ready on an unsaved open tab, never points back
     touchSpy.mockRestore();
     useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   }
+});
+
+it('waits for a running fill before saving the post-fill photo and opening the next photo', async () => {
+  const nextDoc = createBlankDocument(4000, 3000, 'Photo 2');
+  const multiProject: LibraryProject = {
+    ...project,
+    documents: [
+      { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
+    ],
+  };
+  useLibraryStore.setState({ projects: [multiProject] });
+  const openLibrarySnapshotInTab = vi.fn(async () => {
+    useEditorStore.setState({ document: nextDoc, dirty: false });
+    return { opened: true as const, fidelity: 'editable' as const };
+  });
+  const touchSpy = vi.spyOn(useLibraryStore.getState(), 'touchProjectOpened').mockResolvedValue();
+  const nextActions = { openLibrarySnapshotInTab, switchDocumentTab: vi.fn() } as unknown as CanvasActions;
+
+  try {
+    const { container } = render(<>
+      <section id="canvas-workspace" aria-busy="true" />
+      <div data-ask-take-out="filling" />
+      <AskProjectSave actions={nextActions} active />
+    </>);
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+
+    // Must wait instead of saving the pre-fill document or trying to switch while busy.
+    expect(await screen.findByText(PHOTO_WORK_WAIT_COPY.waitingForFill)).toBeTruthy();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(openLibrarySnapshotInTab).not.toHaveBeenCalled();
+
+    // Finish the fill: commit a new document revision and clear the busy markers.
+    const postFillDoc = { ...document, revision: document.revision + 1 };
+    const fillCmd = { id: 'fill-2', label: 'Content-aware fill', do: () => {}, undo: () => {} };
+    act(() => {
+      useEditorStore.setState((state) => ({
+        document: postFillDoc,
+        dirty: true,
+        history: { ...state.history, undoStack: [...state.history.undoStack, fillCmd] },
+      }));
+      container.querySelector('#canvas-workspace')!.setAttribute('aria-busy', 'false');
+      container.querySelector('[data-ask-take-out]')!.setAttribute('data-ask-take-out', 'aim');
+    });
+
+    await waitFor(() => expect(openLibrarySnapshotInTab).toHaveBeenCalledExactlyOnceWith('tile-2', 'Photo 2'));
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(
+      'project', multiProject.documents[0], postFillDoc, nextActions, 'editable', { assertMaySave: expect.any(Function) },
+    );
+  } finally {
+    touchSpy.mockRestore();
+  }
+});
+
+it('saves when what was running ends without a change and without a notice', async () => {
+  const { container } = render(<>
+    <section id="canvas-workspace" aria-busy="true" />
+    <AskProjectSave actions={{} as CanvasActions} active />
+  </>);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
+  expect(await screen.findByText(PHOTO_WORK_WAIT_COPY.waitingForEdit)).toBeTruthy();
+  expect(mocks.save).not.toHaveBeenCalled();
+  act(() => container.querySelector('#canvas-workspace')!.setAttribute('aria-busy', 'false'));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+});
+
+it('stays on the photo and says why without saving when a running fill is canceled or fails', async () => {
+  const multiProject: LibraryProject = {
+    ...project,
+    documents: [
+      { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
+    ],
+  };
+  useLibraryStore.setState({ projects: [multiProject] });
+  const openLibrarySnapshotInTab = vi.fn(async () => ({ opened: true as const, fidelity: 'editable' as const }));
+  const nextActions = { openLibrarySnapshotInTab, switchDocumentTab: vi.fn() } as unknown as CanvasActions;
+
+  // 1) Canceled via Ask Cancel (stage -> rests)
+  const view = render(<>
+    <section id="canvas-workspace" aria-busy="true" />
+    <div data-ask-take-out="filling" />
+    <AskProjectSave actions={nextActions} active />
+  </>);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+  expect(await screen.findByText(PHOTO_WORK_WAIT_COPY.waitingForFill)).toBeTruthy();
+
+  act(() => {
+    view.container.querySelector('#canvas-workspace')!.setAttribute('aria-busy', 'false');
+    view.container.querySelector('[data-ask-take-out]')!.setAttribute('data-ask-take-out', 'rests');
+  });
+  expect(await screen.findByText(PHOTO_WORK_WAIT_COPY.fillCanceled)).toBeTruthy();
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(openLibrarySnapshotInTab).not.toHaveBeenCalled();
+
+  // 2) Failed with an editor error toast (stage -> refused, no new edit)
+  act(() => {
+    view.container.querySelector('#canvas-workspace')!.setAttribute('aria-busy', 'true');
+    view.container.querySelector('[data-ask-take-out]')!.setAttribute('data-ask-take-out', 'filling');
+  });
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+  expect(await screen.findByText(PHOTO_WORK_WAIT_COPY.waitingForFill)).toBeTruthy();
+
+  const card = globalThis.document.createElement('div');
+  card.setAttribute('data-notification-tone', 'error');
+  card.setAttribute('aria-labelledby', 'fill-err-msg');
+  const span = globalThis.document.createElement('span');
+  span.id = 'fill-err-msg';
+  span.textContent = 'The fill could not load.';
+  card.append(span);
+  view.container.append(card);
+  act(() => {
+    view.container.querySelector('#canvas-workspace')!.setAttribute('aria-busy', 'false');
+    view.container.querySelector('[data-ask-take-out]')!.setAttribute('data-ask-take-out', 'refused');
+  });
+  expect(await screen.findByText('Not saved. The fill could not load.')).toBeTruthy();
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(openLibrarySnapshotInTab).not.toHaveBeenCalled();
+});
+
+it('shows the reason when opening the next photo fails after saving', async () => {
+  const multiProject: LibraryProject = {
+    ...project,
+    documents: [
+      { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
+    ],
+  };
+  useLibraryStore.setState({ projects: [multiProject] });
+  const reason = 'This photo’s saved copy is not on this device.';
+  const openLibrarySnapshotInTab = vi.fn(async () => ({ opened: false as const, reason }));
+  const nextActions = { openLibrarySnapshotInTab, switchDocumentTab: vi.fn() } as unknown as CanvasActions;
+
+  render(<AskProjectSave actions={nextActions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+  expect(await screen.findByText(`${COPY.nextNotOpened('Photo 2')} ${reason}`)).toBeTruthy();
+});
+
+it('never opens another file lying under the next photo’s name, and says that it was replaced', async () => {
+  const other = new File(['another photo'], 'photo-2.jpg', { type: 'image/jpeg', lastModified: 2 });
+  const handle = { kind: 'file', name: 'photo-2.jpg', queryPermission: async () => 'granted', getFile: async () => other } as unknown as FileSystemFileHandle;
+  useLibraryStore.setState({ projects: [{ ...project, documents: [
+    { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
+    { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0,
+      source: { kind: 'handle', handle }, linkedFile: { hash: 'a'.repeat(64), size: 999, modified: 1 } },
+  ] }] });
+  const openFileByMode = vi.fn();
+  render(<AskProjectSave actions={{ openFileByMode, switchDocumentTab: vi.fn() } as unknown as CanvasActions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+  expect(await screen.findByText(/Its file was replaced after the photo was added/)).toBeTruthy();
+  expect(openFileByMode).not.toHaveBeenCalled();
 });

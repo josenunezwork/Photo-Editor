@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
 import { PROJECT_METHOD_AUTHORING, projectMethodAuthoringReserveMicros, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
@@ -21,6 +22,8 @@ const LazyEngineDoor = __AGENTIC_PROVIDERS__
   ? lazy(() => import('@/ui/automation/agentRun/generalImage/EngineDoor').then(({ EngineDoor }) => ({ default: EngineDoor })))
   : null;
 
+/** What the status can say of an engine that does not set up the look. */
+type EngineMethodRefusal = Exclude<ComponentProps<typeof ProjectEngineStatusLazy>['methodStatus'], 'checking' | undefined>;
 type AuthoringClient = ReturnType<typeof import('@/lib/automation/generalImage/client').createProjectMethodAuthoringClient>;
 type Authored = Extract<ProjectMethodAuthoringResult, { status: 'authored' }>;
 
@@ -52,7 +55,7 @@ export interface ProjectMethodEngineCardProps {
 
 export function useProjectMethodAuthoringConnection(enabled = true) {
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
-  const [availability, setAvailability] = useState<{ readonly connection: typeof connection; readonly client: AuthoringClient | null; readonly recipient: ProjectMethodAuthoringRecipient } | null>(null);
+  const [availability, setAvailability] = useState<{ readonly connection: typeof connection; readonly client: AuthoringClient | null; readonly refusal: EngineMethodRefusal | null; readonly recipient: ProjectMethodAuthoringRecipient } | null>(null);
   const current = availability?.connection === connection ? availability : null;
   const [probing, setProbing] = useState(__AGENTIC_PROVIDERS__ && connection.phase !== 'connected');
   useEffect(() => {
@@ -65,14 +68,18 @@ export function useProjectMethodAuthoringConnection(enabled = true) {
     if (!__AGENTIC_PROVIDERS__ || !enabled || connection.phase !== 'connected') return;
     const controller = new AbortController();
     const check = async () => {
-      let client: AuthoringClient | null = null;
+      let client: AuthoringClient | null = null, refusal: EngineMethodRefusal | null = null;
       let recipient: ProjectMethodAuthoringRecipient = PROJECT_METHOD_AUTHORING.recipient;
       try {
         const candidate = await createPairedProjectMethodAuthoringClient();
         const status = candidate ? await candidate.status(controller.signal) : null;
         if (candidate && status) { client = candidate; recipient = status.recipient; }
-      } catch { /* An older or disconnected engine leaves the on-device choice available. */ }
-      if (!controller.signal.aborted) setAvailability({ connection, client, recipient });
+        else refusal = 'unavailable';
+      } catch (error) {
+        // An older engine does not know the question (404), which is a no. Anything else is no answer, and asking again can bring one.
+        refusal = error instanceof GeneralImageWorkerHttpError && error.status === 404 ? 'unavailable' : 'no-answer';
+      }
+      if (!controller.signal.aborted) setAvailability({ connection, client, refusal, recipient });
     };
     void check();
     return () => controller.abort();
@@ -81,7 +88,7 @@ export function useProjectMethodAuthoringConnection(enabled = true) {
   // The recipient is the one the connected engine reports; every sentence and the request itself name it.
   const recipient = current?.recipient ?? PROJECT_METHOD_AUTHORING.recipient;
   const canReserve = capMicros >= projectMethodAuthoringReserveMicros(recipient);
-  return { connection, capMicros, canReserve, recipient, client: current?.client ?? null, checkingAuthoring: probing || connection.phase === 'connected' && current === null };
+  return { connection, capMicros, canReserve, recipient, client: current?.client ?? null, methodRefusal: current?.refusal ?? null, checkingAuthoring: probing || connection.phase === 'connected' && current === null };
 }
 
 type LearningState = 'idle' | 'working' | 'done' | 'failed';
@@ -159,7 +166,7 @@ const authoringCap = () => Math.min(PROJECT_METHOD_AUTHORING.capMicros,
   generalImageSessionSetup.get()?.maxModelCostMicros ?? PROJECT_METHOD_AUTHORING.capMicros);
 
 export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, readSourceQuietly, lastRun, canUseAuthoredSettings, onBusy, onRunChange, onUseOnDevice, onAuthored, actionHost, onOpenEngineDoor }: ProjectMethodEngineCardProps) {
-  const { connection, client, checkingAuthoring, capMicros, canReserve, recipient } = engine;
+  const { connection, client, methodRefusal, checkingAuthoring, capMicros, canReserve, recipient } = engine;
   const recipientCopy = projectMethodEngineRecipientCopy(recipient);
   const [previews, setPreviews] = useState<readonly ProjectMethodPreview[] | null>(null);
   const [activity, setActivity] = useState<'preparing' | 'writing' | 'trial' | null>(null);
@@ -286,7 +293,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
     ? <button className={PRIMARY} disabled={activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
     : activity === 'preparing' ? null
       : <button className={PRIMARY} disabled={activity !== null || !validSampleCount} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button>;
-  const showFallback = !activity && (refusal || client && !canReserve || canUseAuthoredSettings);
+  const showFallback = !activity && (refusal || client && !canReserve || canUseAuthoredSettings || methodRefusal === 'no-answer' && !checkingAuthoring);
   const engineAbsent = !client && !activity && !checkingAuthoring && connection.phase === 'absent';
   const status = activity === 'preparing' ? COPY.enginePreparing : activity === 'writing' ? COPY.engineWriting(call)
     : activity === 'trial' ? COPY.enginePreparingTrial : refusal;
@@ -309,7 +316,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
         <button className={`${BUTTON} w-fit`} onClick={onUseOnDevice} type="button">{NO_ENGINE.onDevice}</button>
       </div>
     </div> : !client && !activity ? <ProjectEngineStatusLazy active={false}
-      methodStatus={checkingAuthoring ? 'checking' : connection.phase === 'connected' ? 'unavailable' : undefined}
+      methodStatus={checkingAuthoring ? 'checking' : connection.phase === 'connected' ? methodRefusal ?? undefined : undefined}
       onUseOnDevice={showFallback ? undefined : onUseOnDevice} /> : null}
     {pending ? <p className="text-[11px] text-primary" role="status">{COPY.engineRunPending}</p> : null}
     {status ? <p className="text-[11px] text-primary" role="status">{status}</p> : null}

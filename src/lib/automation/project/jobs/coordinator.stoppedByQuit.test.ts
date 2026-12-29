@@ -11,7 +11,7 @@ describe('a Look run cut by a Quit waits for the person; a crash still continues
     const port = stoppedByQuit ? vi.fn(stoppedByQuit) : undefined;
     const next = new AutomationJobCoordinator({
       database: s.database, ownerId: 'next-launch', now: () => 1_000, getRuntime: () => null, getProject: async () => s.project,
-      projectMethod: { readSource: s.publication.readSource }, canAutoResume: async () => true,
+      projectMethod: { readSource: s.publication.readSource }, findAutoResumeBlocker: async () => null,
       ...(port ? { stoppedByQuit: port } : {}),
     });
     return { ...s, port, next };

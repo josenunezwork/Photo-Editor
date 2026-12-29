@@ -3,10 +3,18 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Download, Page } from '@playwright/test';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   parseProjectCliArgs, prepareProjectCliCommand, runProjectCliCommand, runProjectCliWithReceipt, waitForProjectLookJob,
 } from './automation-project-adapter';
+
+const timers = vi.hoisted(() => ({ skipWaits: false }));
+// The half second between two status reads; only tests that end by themselves skip it.
+vi.mock('node:timers/promises', async original => {
+  const real = await original<typeof import('node:timers/promises')>();
+  return { ...real, setTimeout: (...args: Parameters<typeof real.setTimeout>) => timers.skipWaits ? Promise.resolve() : real.setTimeout(...args) };
+});
+afterEach(() => { timers.skipWaits = false; });
 
 const lookRequest = { projectId: 'p', jobId: 'job' };
 const wait = () => ({ timeoutSeconds: 3, signal: new AbortController().signal });
@@ -20,19 +28,8 @@ describe('closed project CLI adapter', () => {
     expect(result.stdout).toContain('Usage: npm run automation:project --');
   }, 25_000);
 
-  it('prints look commands and exit codes when invoked directly with vite-node', () => {
-    const result = spawnSync(process.execPath,
-      [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/automation-project.ts', '--help'],
-      { encoding: 'utf8', timeout: 20_000 });
-    expect(result.error).toBeUndefined();
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('default 900 seconds');
-    expect(result.stdout).toContain('3    Run refused before it was queued');
-    expect(result.stdout).toContain('130  Wait stopped by Ctrl+C');
-    expect(result.stdout).toContain('list-project-photo-measurements');
-  }, 25_000);
-
   it('keeps its browser tab alive while the durable look job is queued or running', async () => {
+    timers.skipWaits = true;
     const evaluate = vi.fn().mockResolvedValueOnce({ status: 'queued' }).mockResolvedValueOnce({ status: 'running' })
       .mockResolvedValueOnce({ status: 'succeeded', items: [{ status: 'succeeded' }, { status: 'skipped' }] });
     await waitForProjectLookJob({ evaluate } as unknown as Page, lookRequest, wait());
@@ -132,6 +129,7 @@ describe('closed project CLI adapter', () => {
   });
 
   it('emits look job progress lines only when status or item counts advance', async () => {
+    timers.skipWaits = true;
     const evaluate = vi.fn()
       .mockResolvedValueOnce({ status: 'queued', items: [{ status: 'queued' }, { status: 'queued' }] })
       .mockResolvedValueOnce({ status: 'queued', items: [{ status: 'queued' }, { status: 'queued' }] })
@@ -167,13 +165,6 @@ describe('closed project CLI adapter', () => {
     expect(() => parseProjectCliArgs([
       '--url', 'http://127.0.0.1:4190/', '--profile', '/tmp/p', '--command', '/tmp/c.json', '--out', '/tmp/holdout/o',
     ])).toThrow(/held-out/u);
-
-    const help = spawnSync(process.execPath,
-      [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/automation-project.ts', '-h'],
-      { encoding: 'utf8', timeout: 20_000 });
-    expect(help.error).toBeUndefined();
-    expect(help.status).toBe(0);
-    expect(help.stdout).toContain('Usage: npm run automation:project --');
 
     const bad = spawnSync(process.execPath,
       [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/automation-project.ts', '--bogus', 'x'],

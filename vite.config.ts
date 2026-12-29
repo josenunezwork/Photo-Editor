@@ -104,6 +104,7 @@ import { stripShaderComments } from './scripts/strip-shader-comments';
 import { isSharedLazyWasmSource, JSQUASH_IMPORT_META_URL_POLYFILL } from './scripts/shared-lazy-wasm-sources';
 import { workerBuildGate } from './scripts/worker-build-gate';
 import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
+import { convertPhotosWorkerPass } from './scripts/convert-photos-worker-pass';
 import {
   exportJpegEncoderPath,
   exportJpegEncoderPlugin,
@@ -1420,6 +1421,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Only first-use chunks read it; unpinned it was a precached chunk of its own that nothing precached reached.
   { chunk: 'upright-image-source', match: 'exact', path: 'src/lib/image/uprightImageSource.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitMerge.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/brandKitForm.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitOvertaken.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
@@ -1492,6 +1496,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   // w-precachetrim: read only by the batch export review; unpinned they shared an install-precached chunk.
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
+  // The Projects panel's door to that window: it loads when Export is pressed there, and only to open it.
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/ProjectPanelExport.tsx' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/replaceRule.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportReceipts.ts' },
@@ -1546,7 +1552,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
     // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
     'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
-    'CatalogueNeedYouRuns.tsx', 'FoundOutlinesLine.tsx', 'useSampleOutlines.tsx',
+    'CatalogueNeedYouRuns.tsx', 'FoundOutlinesLine.tsx', 'useSampleOutlines.tsx', 'keepableLookSize.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   // The first row, the look-through and Details' spot-check counts: reached through `import()` from the project page.
   // The hooks, the walk order and the copy they share stay unpinned: the page imports them statically.
@@ -1634,6 +1640,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/projects/CullPreviewCanvas.tsx',
     'src/ui/projects/CullPreviewPane.tsx',
+    'src/ui/projects/CullRejectOthersButton.tsx',
     'src/ui/projects/cullModeCopy.ts',
     'src/ui/projects/cullPersistenceCopy.ts',
     'src/ui/projects/cullPreviewCache.ts',
@@ -3036,7 +3043,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [stripShaderComments(), exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState), buildCache(import.meta.dirname)],
+    plugins: () => [stripShaderComments(), exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), convertPhotosWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState), buildCache(import.meta.dirname)],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently

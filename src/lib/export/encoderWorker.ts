@@ -275,5 +275,5 @@ export function encodePassportInWorker(
 }
 
 function encodeCancelableRequest(request: Omit<EncoderRequest, 'id'>, signal: AbortSignal, transfer: Transferable[] = []): Promise<Blob> {
-  return exportEncodePool().run({ request, transfer, signal, bytes: requestBytes(request), ...megapixelsOf(request), crashMessage: 'The image could not be encoded.' });
+  return exportEncodePool().run({ request, transfer, signal, bytes: requestBytes(request), ...megapixelsOf(request), crashMessage: 'The image could not be encoded. Try again, or close other photos first to free memory.' });
 }

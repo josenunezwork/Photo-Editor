@@ -47,13 +47,17 @@ export const HOT_FOLDER_COPY = {
    * `queued` counts every photo without a saved result. Most wait on the person, so it is never called a queue; some may be
    * kept already (while paused, or when a write failed), so it is not called "not kept" either.
    */
-  counts: (queued: number, done: number, failed: number, notStarted: number) => [
+  counts: (queued: number, done: number, failed: number, notStarted: number, unsaved = 0) => [
     `${countText(queued)} not saved yet`, `${countText(done)} kept and saved`,
     ...(failed > 0 ? [`${countText(failed)} could not be added`] : []),
     ...(notStarted > 0 ? [`${countText(notStarted)} added, look did not start`] : []),
+    ...(unsaved > 0 ? [`${countText(unsaved)} could not be saved`] : []),
   ].join(' · '),
   /** Under the photos with a problem: only a Start or Resume tries them again. */
   tryAgain: (paused: boolean) => (paused ? 'Resume tries these again.' : 'Pause, then Resume, tries these again.'),
+  /** Kept results the folder refused. The watch tries them again by itself, so nothing is asked of the person but room. */
+  unsaved: (count: number, output: string, paused: boolean) => `${countNoun(count, 'kept photo')} could not be saved in “${output}”. Make sure the disk has room and the folder isn’t locked. ${
+    paused ? 'Resume tries again.' : 'Saving is tried again by itself.'}`,
   /** Changed files the folder leaves alone until the project page's question about them is answered. */
   asking: (count: number) => (count === 1 ? '1 changed file needs your answer on the project page.'
     : `${count.toLocaleString('en-US')} changed files need your answer on the project page.`),
@@ -62,14 +66,14 @@ export const HOT_FOLDER_COPY = {
     : `The records for ${countNoun(count, 'photo')} couldn’t be read, so those photos are left alone.`),
   /** Subfolders below the watched folder whose contents could not be listed. */
   unreadableFolders: (count: number) => `Skipped ${countNoun(count, 'unreadable subfolder')}.`,
-  paused: (reason: HotFolderPauseReason | undefined, folder: string, output: string): string => {
+  paused: (reason: HotFolderPauseReason | undefined, folder: string, output: string, record: string = HOT_FOLDER_LEDGER_FILE): string => {
     switch (reason) {
       case 'gone': return `“${folder}” can’t be found. If it’s on a drive, connect the drive and resume. If it was moved, choose it again.`;
       case 'denied': return `Permission to read “${folder}” was refused. Allow access in Finder or choose the folder again.`;
       case 'grants-damaged': return `The saved list of linked folders is damaged, so watching “${folder}” stopped. Choose the folder again.`;
       case 'too-many': return `“${folder}” holds more than 5,000 files. Move finished photos out, then resume.`;
       case 'no-output-folder': return `Make a folder named “${output}” inside “${folder}”, then resume.`;
-      case 'ledger-damaged': return `The watched folder’s record “${HOT_FOLDER_LEDGER_FILE}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;
+      case 'ledger-damaged': return `The watched folder’s record “${record}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;
       // Seen once the project is restored, so it says what happened and that nothing started again.
       case 'project-deleted': return `Watching “${folder}” stopped when this project was deleted. Nothing is added, run or saved until you resume.`;
       case 'failed': return `Watching “${folder}” stopped because something went wrong. Make sure ${APP_SHORT_NAME} can still open the folder, then resume or choose it again.`;

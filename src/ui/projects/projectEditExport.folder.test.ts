@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { embedPngExportMetadata } from '@/lib/export/metadata';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
 import type { DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
@@ -8,7 +11,8 @@ import { projectDocumentHasEdits, projectEditExportFile, readProjectExportOrigin
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 
 // Export "Originals" of a folder photo: the retained `originalFolder` (Method Keep's twin of
-// `originalHandle`) is read through readLinkedFile, under the same replacement-epoch rule.
+// `originalHandle`) is read through readLinkedFile, under the same replacement-epoch rule,
+// and re-encoded without source metadata unless untouched original is explicitly requested.
 
 const seam = vi.hoisted(() => ({ kinds: [] as string[] }));
 vi.mock('@/lib/library/linkedSource', async importOriginal => {
@@ -17,7 +21,14 @@ vi.mock('@/lib/library/linkedSource', async importOriginal => {
 });
 
 const GRANT = 'a'.repeat(32);
-const ORIGINAL_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 7, 0, 255, 3]);
+
+function pngWithTag(r: number, g: number, b: number, tag: string): Uint8Array {
+  const pixels = new Uint8Array([r, g, b, 255, g, b, r, 255]);
+  return embedPngExportMetadata(encodeRgba8Png({ width: 2, height: 1, data: pixels }), { author: tag });
+}
+
+const ORIGINAL_BYTES = pngWithTag(10, 20, 30, 'FolderOwner');
+const LINKED_BYTES = pngWithTag(40, 50, 60, 'LinkedOwner');
 
 function fakeFolders(reply: { bytes?: Uint8Array; code?: DesktopErrorCode; grants?: string[] }) {
   const reads: { grantId: string; path: string }[] = [];
@@ -54,25 +65,32 @@ const replacedFolder: LibraryDocumentRef = {
 };
 
 describe('Export Originals of a folder photo', () => {
-  it('exports the kept folder photo\'s original file bytes exactly and reports it as edited', async () => {
+  it('reads the kept folder photo original, strips source metadata by default, and keeps exact bytes only when untouched original is requested', async () => {
     const reads = fakeFolders({});
     expect(photoReplacementEpoch(keptFolder)).toBe(0);
     expect(projectDocumentHasEdits(keptFolder, null)).toBe(true);
     headFile.mockClear();
     const file = await projectEditExportFile('p', keptFolder, 'originals', actions, headFile);
     expect(file?.name).toBe('photo.png');
-    expect(new Uint8Array(await file!.arrayBuffer())).toEqual(ORIGINAL_BYTES);
+    const cleanBytes = new Uint8Array(await file!.arrayBuffer());
+    expect(new TextDecoder('latin1').decode(cleanBytes)).not.toContain('FolderOwner');
+    expect((await decodePngPixels(cleanBytes)).data).toEqual(new Uint8Array([10, 20, 30, 255, 20, 30, 10, 255]));
     expect(reads).toEqual([{ grantId: GRANT, path: 'shoots/day 1/photo.png' }]);
     expect(seam.kinds).toEqual(['folder']);
     expect(headFile).not.toHaveBeenCalled();
+
+    const untouched = await projectEditExportFile('p', keptFolder, 'originals', actions, headFile, { untouched: true });
+    expect(new Uint8Array(await untouched!.arrayBuffer())).toEqual(ORIGINAL_BYTES);
   });
 
-  it('exports the current folder link itself when the photo was never kept', async () => {
-    const reads = fakeFolders({ bytes: new Uint8Array([1, 2, 3]) });
-    const linked: LibraryDocumentRef = { ...keptFolder, id: 'r-linked', source: { kind: 'folder', grantId: GRANT, path: 'shelf.jpg' }, originalFolder: undefined };
+  it('exports the current folder link with metadata stripped when the photo was never kept', async () => {
+    const reads = fakeFolders({ bytes: LINKED_BYTES });
+    const linked: LibraryDocumentRef = { ...keptFolder, id: 'r-linked', source: { kind: 'folder', grantId: GRANT, path: 'shelf.png' }, originalFolder: undefined };
     const file = await projectEditExportFile('p', linked, 'originals', actions, headFile);
-    expect([...new Uint8Array(await file!.arrayBuffer())]).toEqual([1, 2, 3]);
-    expect(reads).toEqual([{ grantId: GRANT, path: 'shelf.jpg' }]);
+    const cleanBytes = new Uint8Array(await file!.arrayBuffer());
+    expect(new TextDecoder('latin1').decode(cleanBytes)).not.toContain('LinkedOwner');
+    expect((await decodePngPixels(cleanBytes)).data).toEqual(new Uint8Array([40, 50, 60, 255, 50, 60, 40, 255]));
+    expect(reads).toEqual([{ grantId: GRANT, path: 'shelf.png' }]);
     expect(projectDocumentHasEdits(linked, null)).toBe(false);
   });
 
@@ -115,27 +133,43 @@ async function mainOriginals(ref: LibraryDocumentRef, original: (ref: LibraryDoc
   return handle ? readProjectExportOriginal(handle, ref) : original(ref);
 }
 
-function handleFor(bytes: string) {
-  return { kind: 'file', name: `${bytes}.jpg`, queryPermission: async () => 'granted', getFile: async () => new File([bytes], `${bytes}.jpg`, { type: 'image/jpeg', lastModified: 0 }) } as unknown as FileSystemFileHandle;
+function handleFor(label: string, r: number) {
+  const bytes = pngWithTag(r, 90, 120, label);
+  return {
+    kind: 'file',
+    name: `${label}.png`,
+    queryPermission: async () => 'granted',
+    getFile: async () => new File([bytes as BlobPart], `${label}.png`, { type: 'image/png', lastModified: 0 }),
+  } as unknown as FileSystemFileHandle;
 }
 
-describe('handle photos are unchanged', () => {
-  const base: LibraryDocumentRef = { id: 'h', title: 'h.jpg', width: 4, height: 2, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 0,
+describe('handle photos keep routing and strip metadata by default', () => {
+  const base: LibraryDocumentRef = { id: 'h', title: 'h.png', width: 2, height: 1, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 0,
     source: { kind: 'snapshot', tileDocumentId: 'tile-head' } };
-  const cells: [string, LibraryDocumentRef][] = [
-    ['linked handle', { ...base, source: { kind: 'handle', handle: handleFor('linked') } }],
-    ['kept handle', { ...base, originalHandle: handleFor('kept-original') }],
-    ['replaced handle', { ...replacedFolder, originalFolder: undefined, originalHandle: handleFor('superseded') }],
-    ['plain snapshot', base],
-    ['handle and folder both retained', { ...base, originalHandle: handleFor('handle-wins'), originalFolder: { grantId: GRANT, path: 'x.png' } }],
+  const cells: [string, LibraryDocumentRef, string | null][] = [
+    ['linked handle', { ...base, source: { kind: 'handle', handle: handleFor('linked', 11) } }, 'linked'],
+    ['kept handle', { ...base, originalHandle: handleFor('kept-original', 22) }, 'kept-original'],
+    ['replaced handle', { ...replacedFolder, originalFolder: undefined, originalHandle: handleFor('superseded', 33) }, null],
+    ['plain snapshot', base, null],
+    ['handle and folder both retained', { ...base, originalHandle: handleFor('handle-wins', 44), originalFolder: { grantId: GRANT, path: 'x.png' } }, 'handle-wins'],
   ];
-  it.each(cells)('%s: same file, same has-edits, never a folder read', async (_label, ref) => {
+  it.each(cells)('%s: same source routing, same has-edits, never a folder read', async (_label, ref, expectedTag) => {
     const reads = fakeFolders({});
     const viaMain = vi.fn(headFile), viaNew = vi.fn(headFile);
     const expected = await mainOriginals(ref, viaMain);
     seam.kinds = [];
     const actual = await projectEditExportFile('p', ref, 'originals', actions, viaNew);
-    expect({ name: actual?.name, type: actual?.type, text: await actual?.text() }).toEqual({ name: expected?.name, type: expected?.type, text: await expected?.text() });
+    expect({ name: actual?.name, type: actual?.type }).toEqual({ name: expected?.name, type: expected?.type });
+    if (expectedTag) {
+      const cleanBytes = new Uint8Array(await actual!.arrayBuffer());
+      expect(new TextDecoder('latin1').decode(cleanBytes)).not.toContain(expectedTag);
+      const expectedPixels = await decodePngPixels(new Uint8Array(await expected!.arrayBuffer()));
+      expect((await decodePngPixels(cleanBytes)).data).toEqual(expectedPixels.data);
+      const untouched = await projectEditExportFile('p', ref, 'originals', actions, vi.fn(headFile), { untouched: true });
+      expect(new Uint8Array(await untouched!.arrayBuffer())).toEqual(new Uint8Array(await expected!.arrayBuffer()));
+    } else {
+      expect(await actual?.text()).toEqual(await expected?.text());
+    }
     expect(viaNew.mock.calls).toEqual(viaMain.mock.calls);
     expect(seam.kinds.every(kind => kind === 'handle')).toBe(true);
     expect(reads).toEqual([]);

@@ -2,8 +2,13 @@
  * Ephemeral on-device spill storage for region-tile undo history.
  *
  * Old raster and mask tile diffs spill out of JS heap memory into the Origin
- * Private File System (OPFS) when available, falling back to IndexedDB when
- * OPFS synchronous/writable handles are unavailable. Nothing leaves the device.
+ * Private File System (OPFS), written by a worker, or into IndexedDB when that
+ * worker cannot do it. Nothing leaves the device.
+ *
+ * Never write these files with `createWritable`: in Chrome one such write that
+ * fills the disk throws out everything the site has stored, Projects and
+ * recovery included, lasting storage granted or not. The worker's handle and
+ * IndexedDB only say that the disk is full.
  * A record is removed when its history command is disposed, when its page is
  * discarded (pagehide), or by a later session's sweep once its owner's lock is
  * free (a crash or an interrupted pagehide).
@@ -12,6 +17,8 @@
 const SPILL_NAMESPACE = 'gimpshop-undo-spill';
 const SPILL_IDB_STORE = 'spills';
 const SPILL_OPEN_TIMEOUT_MS = 4_000;
+/** A worker that has not started by then never will: its file did not arrive. Nothing is written yet, so no file is held. */
+const FILE_WORKER_START_TIMEOUT_MS = 4_000;
 
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import {
@@ -22,14 +29,7 @@ import {
 } from './regionTileSpillStore';
 import type { SpillFileAnswer, SpillFileRequest } from './regionTileSpillFile.worker';
 
-interface OpfsWritableLike {
-  write: (data: Uint8Array) => Promise<void>;
-  close: () => Promise<void>;
-  abort?: () => Promise<void>;
-}
-
 interface OpfsFileHandleLike {
-  createWritable?: () => Promise<OpfsWritableLike>;
   getFile: () => Promise<File>;
 }
 
@@ -57,7 +57,7 @@ function hasIndexedDbCandidate(): boolean {
 
 /** Synchronous capability check used by history planning to decide whether commands can spill. */
 export function isRegionTileSpillAvailable(): boolean {
-  return hasOpfsCandidate() || hasIndexedDbCandidate();
+  return (hasOpfsCandidate() && typeof Worker !== 'undefined' && !fileWorkerRefused) || hasIndexedDbCandidate();
 }
 
 async function resolveOpfsDirectory(): Promise<OpfsDirectoryHandleLike | null> {
@@ -88,11 +88,13 @@ async function resolveOpfsDirectory(): Promise<OpfsDirectoryHandleLike | null> {
 let fileWorker: Worker | null = null;
 let fileWorkerRefused = false;
 let nextFileRequest = 0;
+let fileWorkerStart: ReturnType<typeof setTimeout> | undefined;
 const fileRequests = new Map<number, { resolve: (bytes: Uint8Array | null) => void; reject: (error: unknown) => void }>();
 
-/** No worker, or one that cannot do it: the page's own way below is used for the rest of the session. */
+/** No worker, or one that cannot do it: new records go to IndexedDB for the rest of the session. Files written before stay readable. */
 function refuseFileWorker(error: unknown): void {
   fileWorkerRefused = true;
+  clearTimeout(fileWorkerStart);
   fileWorker?.terminate();
   fileWorker = null;
   for (const request of fileRequests.values()) request.reject(error);
@@ -106,7 +108,9 @@ function askFileWorker(spillId: string, bytes: Uint8Array | null): Promise<Uint8
     try { fileWorker = new Worker(new URL('./regionTileSpillFile.worker.ts', import.meta.url), { type: 'module' }); }
     catch (error) { refuseFileWorker(error); return Promise.reject(error instanceof Error ? error : new Error(String(error))); }
     fileWorker.onerror = () => { refuseFileWorker(new Error('The worker for Undo files stopped.')); };
+    fileWorkerStart = setTimeout(() => { refuseFileWorker(new Error('The worker for Undo files did not start.')); }, FILE_WORKER_START_TIMEOUT_MS);
     fileWorker.onmessage = ({ data }: MessageEvent<SpillFileAnswer>) => {
+      clearTimeout(fileWorkerStart);
       const request = fileRequests.get(data.id);
       fileRequests.delete(data.id);
       if (data.error) request?.reject(new DOMException(data.error.message, data.error.name));
@@ -353,47 +357,31 @@ export async function writeRegionTileSpillRecord(
     quota = isQuotaExceededError(error);
     return null;
   });
-  if (opfsDir) {
-    const name = `${spillId}.bin`;
-    let writable: OpfsWritableLike | undefined;
+  const isRewrite = backendBySpillId.has(spillId);
+  // A record written before is replaced in IndexedDB: the old file stays until the new record is whole.
+  if (opfsDir && !isRewrite) {
     try {
-      // A record written before is replaced the page's way: that one keeps the old file until the new one is whole.
-      const written = !backendBySpillId.has(spillId) && await askFileWorker(spillId, payload).then(() => true, (error: unknown) => {
-        if (isQuotaExceededError(error)) throw error;
-        return false;
-      });
-      if (written) {
-        backendBySpillId.set(spillId, 'opfs');
-        attachPagehideCleanup();
-        return 'opfs';
-      }
-      const fileHandle = await opfsDir.getFileHandle(name, { create: true });
-      if (!fileHandle.createWritable) throw new Error('Undo spill writing is unavailable.');
-      writable = await fileHandle.createWritable();
-      await writable.write(payload);
-      await writable.close();
+      await askFileWorker(spillId, payload);
       backendBySpillId.set(spillId, 'opfs');
       attachPagehideCleanup();
       return 'opfs';
     } catch (error) {
-      try { await writable?.abort?.(); } catch { /* The browser may already have aborted the writer. */ }
-      if (backendBySpillId.get(spillId) !== 'opfs') await opfsDir.removeEntry(name).catch(() => undefined);
-      quota = isQuotaExceededError(error);
-      if (!quota) {
-        opfsDisabledForSession = true;
-        cachedOpfsDirPromise = null;
-      }
+      await opfsDir.removeEntry(`${spillId}.bin`).catch(() => undefined);
+      // The disk is full: another copy of the same bytes has no more room.
+      if (isQuotaExceededError(error)) return 'quota';
     }
   }
 
   if (hasIndexedDbCandidate()) {
     try {
       await writeIdbSpill(spillId, payload);
+      if (backendBySpillId.get(spillId) === 'opfs') await opfsDir?.removeEntry(`${spillId}.bin`).catch(() => undefined);
       backendBySpillId.set(spillId, 'idb');
       attachPagehideCleanup();
       return 'idb';
     } catch (error) {
-      quota ||= isQuotaExceededError(error);
+      // Chrome says DataError when a large record finds no room on the disk.
+      quota ||= isQuotaExceededError(error) || (error instanceof DOMException && error.name === 'DataError');
     }
   }
 

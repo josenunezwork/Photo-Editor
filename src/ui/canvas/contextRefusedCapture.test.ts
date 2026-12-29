@@ -27,7 +27,7 @@ const refuseForSize = () => Promise.reject(new Error('GPU resource snapshot requ
 
 function mountAutosave() {
   const dropped = { tell: () => {} };
-  const gpu = { capture: (_onRewrite: () => void) => Promise.resolve({}) as Promise<unknown>, lost: false, strokeActive: false };
+  const gpu = { capture: (_onRewrite: () => void) => Promise.resolve({}) as Promise<unknown>, lost: false, strokeActive: false, textOpen: false };
   const paint = { shade: 200, state: '1:2x2:0:1' };
   const newCompositor = () => ({
     readLayerPixelsSrgbAsync: async () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(paint.shade) }), readMaskPixelsSrgbAsync: async () => null,
@@ -37,7 +37,7 @@ function mountAutosave() {
     resources: { pagedResourceSignature: () => '', isLayerResourcePaged: () => false },
     captureResidentResourceSnapshotAsync: (_bytes: number, _signal: AbortSignal, onRewrite: () => void) => gpu.capture(onRewrite),
   });
-  const { autosaveWith, heldSession, loseDisplay: lose, ports, syncTab, tabsRef } = mountCanvasViewAutosave({ tabId: TAB, newCompositor, strokeIsActive: () => gpu.strokeActive });
+  const { autosaveDeferMs, autosaveWith, haltedRef, heldSession, loseDisplay: lose, ports, syncTab, tabsRef } = mountCanvasViewAutosave({ tabId: TAB, newCompositor, strokeIsActive: () => gpu.strokeActive, textIsOpen: () => gpu.textOpen });
   const { beforeLanding } = ports;
   let copyOnly = null as unknown as ReturnType<typeof useRecoveryCopies>['writeCopies'];
   renderToStaticMarkup(createElement(() => {
@@ -55,7 +55,7 @@ function mountAutosave() {
     await autosave();
     expect(heldSession.current).not.toBeNull();
   };
-  return { autosave, checkpoint: () => heldSession.current, copyOnly, dropped, firstAutosave, gpu, loseDisplay, paint, syncTab, tab: () => tabsRef.current[0]! };
+  return { autosave, autosaveDeferMs, checkpoint: () => heldSession.current, copyOnly, dropped, firstAutosave, gpu, isHalted: () => haltedRef.current, loseDisplay, paint, syncTab, tab: () => tabsRef.current[0]! };
 }
 
 beforeEach(() => {
@@ -212,6 +212,18 @@ it('a copy refused at its very end puts the older session back, unless a new che
   expect(canvas.checkpoint()).toBeNull();
 });
 
+it('the display that is back before the copy is refused resumes from the older session once it is there again', async () => {
+  const canvas = mountAutosave();
+  await canvas.firstAutosave();
+  store().addLayer();
+  let atReturn = '';
+  const refused = refuseRecord(() => { atReturn ||= canvas.loseDisplay(); });
+  await canvas.copyOnly();
+  refused.mockRestore();
+  expect(atReturn).toBe('none');
+  expect([layerCount(), store().dirty, canvas.isHalted()]).toEqual([1, true, false]);
+});
+
 it('a copy that was read before the older session came back does not land over what is done since', async () => {
   const canvas = mountAutosave();
   await canvas.firstAutosave();
@@ -222,4 +234,17 @@ it('a copy that was read before the older session came back does not land over w
   expect([resumed, layerCount(), store().dirty, await storedLayers()]).toEqual(['checkpoint', 1, true, null]);
   await canvas.copyOnly();
   expect(await storedLayers()).toBe(1);
+});
+
+it('the autosave waits for an open text: run now, it could keep no session, and Cancel starts no other', async () => {
+  const canvas = mountAutosave();
+  await canvas.firstAutosave();
+  store().addLayer();
+  canvas.gpu.textOpen = true;
+  expect(canvas.autosaveDeferMs()).toBeGreaterThan(0);
+  canvas.gpu.textOpen = false;
+  expect(canvas.autosaveDeferMs()).toBe(0);
+  await canvas.autosave();
+  expect(canvas.loseDisplay()).toBe('exact');
+  expect(layerCount()).toBe(2);
 });

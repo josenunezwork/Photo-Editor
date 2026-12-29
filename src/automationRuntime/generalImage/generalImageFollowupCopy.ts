@@ -1,4 +1,13 @@
 import { composeFollowupGoal } from '@/lib/automation/generalImage/followupGoal';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/generalImageLimits';
+
+/** Why a request takes no further pass. */
+export type FollowupLimitReason = 'passes' | 'spending';
+
+export const FOLLOWUP_LIMIT_COPY: Readonly<Record<FollowupLimitReason, string>> = {
+  passes: `This request has used all ${String(GENERAL_IMAGE_LIMITS.maxAssignmentTasks)} of its passes. Your current result is still here: choose Keep, then New Request to go on from it.`,
+  spending: 'There isn’t enough of your spending limit left for another pass. Your current result is still here: choose Keep, then New Request with a higher limit to go on from it.',
+};
 
 export const GENERAL_IMAGE_FOLLOWUP_COPY = {
   steps: 'Your steps', original: 'Original', step: (step: number) => `Step ${String(step)}`,
@@ -9,7 +18,6 @@ export const GENERAL_IMAGE_FOLLOWUP_COPY = {
   cost: (model: string, image: string) => `Model budget · ${model} left · Image budget · ${image} left`,
   unsupported: 'That change didn’t come out right, so your current result is still here. Try saying it another way, or mark the area to change.',
   unsupportedNext: 'Your current result is still here. Try saying it another way, or mark the area to change.',
-  limit: 'There isn’t enough of your remaining limit for another pass; your current result is still here.',
   full: 'This result is already at full strength.',
   nativeUnavailable: 'That editable step needs a new engine pass; the kept photo is still here.',
   replanFrame: (original: string, reply: string) => composeFollowupGoal(original, reply, 'original'),

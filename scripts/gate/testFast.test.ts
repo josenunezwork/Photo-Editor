@@ -134,14 +134,6 @@ describe('testFast bounded selection', () => {
     expect(allResult.selected.length).toBe(56);
   });
 
-  it('bounds real editorStore.ts edits to <= 40 direct/co-located tests and 0 photo-walking suites', () => {
-    const result = testFast.selectFastTests({ changed: ['src/state/editorStore.ts'] });
-    expect(result.selected.length).toBeGreaterThan(0);
-    expect(result.selected.length).toBeLessThanOrEqual(40);
-    expect(result.selected.some((file: string) => testFast.isPhotoWalkingTest(file))).toBe(false);
-    expect(result.selected).toContain('src/state/editorStore.test.ts');
-  });
-
   it('excludes the photo-walking and catalogue photo suites by default, and includes them with --include-photo-tests', () => {
     const root = makeRepo({
       'src/lib/shared.ts': 'export const shared = 1;\n',

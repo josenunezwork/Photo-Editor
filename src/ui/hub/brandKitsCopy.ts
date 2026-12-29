@@ -1,4 +1,14 @@
+import type { BrandKitField } from '@/lib/library/brandKitMerge';
 import { countNoun } from '@/lib/shell/copyFormat';
+
+const FIELD_NAMES: Readonly<Record<BrandKitField, string>> = Object.freeze({
+  name: 'Name', logo: 'Logo', logoDark: 'Logo for Dark Backgrounds', look: 'Look', swatches: 'Brand Colors', heading: 'Heading Font', body: 'Body Font',
+});
+/** The same inside a sentence. */
+const FIELD_WORDS: Readonly<Record<BrandKitField, string>> = Object.freeze({
+  name: 'name', logo: 'logo', logoDark: 'logo for dark backgrounds', look: 'look', swatches: 'colors', heading: 'heading font', body: 'body font',
+});
+const listWords = (words: readonly string[]) => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 
 export const BRAND_KITS_COPY = Object.freeze({
   open: 'Brand Kits',
@@ -88,11 +98,29 @@ export const BRAND_KITS_COPY = Object.freeze({
     logoFull: 'There is no room left for the logo on this device. Free some space, or save the kit without it.',
     logoFailed: 'The browser refused to save the logo. The kit was not changed.',
     logoGone: (name: string) => `The logo in “${name}” is no longer on this device. Edit the kit to choose it again.`,
+    /** The kit list on screen was older than the kits on this device. */
+    kitDeleted: (name: string) => `“${name}” was deleted in another window.`,
+    logoTakenOut: (name: string) => `That logo was taken out of “${name}” in another window.`,
+    /** Said over the form: nothing typed is lost, and the same button puts the kit back. */
+    deletedWhileEditing: (name: string, logoGone: boolean) => `“${name}” was deleted in another window${logoGone ? ', and its logo with it' : ''}. Press Save Brand Kit again to put it back with your changes.`,
+    changedBeforeDelete: (name: string) => `“${name}” was just changed in another window. Press Delete Brand Kit again to delete it all the same.`,
     placeFailed: 'The logo couldn’t be placed, and your photo is unchanged. Try again, or use File → Place as Layer…',
     fileTooLarge: 'That file is too large to be a brand kit.',
     duplicate: (name: string) => `“${name}” is already in your brand kits.`,
   }),
   saved: (name: string) => `Saved “${name}”.`,
+  /** Another window had changed other parts of the kit, and the save kept them. */
+  savedWithOthers: (name: string, fields: readonly BrandKitField[]) => `Saved “${name}” with the ${listWords(fields.map(field => FIELD_WORDS[field]))} from another window.`,
+  /** Two windows changed the same part: the last save is in the kit, and the other one can still be taken. */
+  overtakenTitle: 'Changes from Another Window',
+  overtaken: 'Another window had changed the same part of this kit. Yours is saved. This was the other one:',
+  fieldNames: FIELD_NAMES,
+  takeOther: 'Use This Instead',
+  takeOtherFor: (field: string) => `Use the other ${field}`,
+  keepMine: 'Keep Mine',
+  noLogo: 'No logo',
+  noColors: 'No colors',
+  noFont: 'No font',
   imported: (name: string) => `Added “${name}” from the file.`,
   fileSaved: (fileName: string) => `Saved ${fileName}.`,
   /** For a kit with a logo, which its file does not hold. */

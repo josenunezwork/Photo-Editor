@@ -34,6 +34,35 @@ function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly str
   ].join(' · ');
 }
 
+/** Why a click on the product did not redo its cutout. The earlier draft stays in every case. */
+export type PointFixMiss = 'person' | 'people-only' | 'not-found' | 'more-than-one' | 'part-only' | 'busy-scene' | 'cut-off' | 'edge-unclear' | 'interrupted' | 'failed';
+
+export const POINT_FIX_MISS_COPY: Readonly<Record<PointFixMiss, string>> = {
+  person: 'Not cut out: a person or pet may be in this photo. Skip it to leave it as is.',
+  'people-only': 'Not cut out: you asked for photos of people only. Ask again for the products to include this one.',
+  'not-found': 'No product was found where you clicked. Click the middle of it.',
+  'more-than-one': 'Not cut out: the product touches another one there. Click a part that stands alone, or skip this photo.',
+  'part-only': 'Only a part of the product was found there. Click the middle of it.',
+  'busy-scene': 'The background is too busy to cut the product out. Skip this photo to leave it as is.',
+  'cut-off': 'The product runs out of the photo, so it can’t be centered. Skip this photo, or ask again without centering.',
+  'edge-unclear': 'The product was found, but its edge isn’t clear enough. Click another part of it, or skip this photo.',
+  interrupted: 'The cutout was interrupted. Click the product again.',
+  failed: 'The cutout couldn’t be redone just then. Click the product again.',
+};
+
+/** The check's own answer about the cutout, as the reason a person reads. */
+export function pointFixMissFor(matteReason: string | null): PointFixMiss {
+  switch (matteReason) {
+    case 'person-or-pet': return 'person';
+    case 'no-subject': return 'not-found';
+    case 'more-than-one-product': return 'more-than-one';
+    case 'incomplete-subject': return 'part-only';
+    case 'busy-scene': return 'busy-scene';
+    case 'cropped-at-source-frame': return 'cut-off';
+    default: return 'edge-unclear';
+  }
+}
+
 /** Photo numbers as a person would write them: "#2, #4–#9", so a change to 60 photos never lists 60 numbers. */
 export function photoNumbers(ordinals: readonly number[]): string {
   const runs: [number, number][] = [];
@@ -210,7 +239,6 @@ export const ASK_SET_REVIEW_COPY = {
     : 'Show Before, then click the product to redo its cutout.',
   noteFixingCutout: 'Redoing the cutout where you clicked…',
   notePointFixed: (note: string) => `${note} · cutout redone where you clicked`,
-  notePointNotFixed: 'Couldn’t isolate the product. Try clicking inside it.',
   noteCapacityFull: 'Version limit reached — existing versions preserved',
   noteLayersLeftOut: LAYERS_LEFT_OUT_MESSAGE,
   keepSmallerVersion: 'Keep Smaller Version',

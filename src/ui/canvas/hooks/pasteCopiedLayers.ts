@@ -84,9 +84,30 @@ async function lookOf(picture: Blob): Promise<{ readonly w: number; readonly h: 
   } finally { bitmap.close(); }
 }
 
+/** Width and height as the head of a PNG has them; null for another kind of file. */
+async function pngSize(picture: Blob): Promise<string | null> {
+  const head = new DataView(await picture.slice(0, 24).arrayBuffer());
+  return head.byteLength === 24 && head.getUint32(0) === 0x89504e47 && head.getUint32(12) === 0x49484452 ? `${head.getUint32(16)} × ${head.getUint32(20)}` : null;
+}
+
+/** For each copied picture, the file the clipboard gave for it: with the same bytes the next paste need not open either. */
+const provenFiles = new WeakMap<Blob, string>();
+const digestOf = async (file: Blob): Promise<string | null> => (globalThis.crypto?.subtle
+  ? new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())).join() : null);
+
 /** False once another app, or another tab of the browser, has put a picture of its own on the clipboard. */
 async function samePicture(copied: Blob, pasted: Blob): Promise<boolean> {
-  const [a, b] = await Promise.all([lookOf(copied), lookOf(pasted)]);
+  const [size, pastedSize] = await Promise.all([pngSize(copied), pngSize(pasted)]);
+  if (size && pastedSize && size !== pastedSize) return false;
+  const digest = await digestOf(pasted);
+  if (digest && provenFiles.get(copied) === digest) return true;
+  const isSame = looksSame(...await Promise.all([lookOf(copied), lookOf(pasted)]));
+  if (isSame && digest) provenFiles.set(copied, digest);
+  return isSame;
+}
+
+type Look = Awaited<ReturnType<typeof lookOf>>;
+function looksSame(a: Look, b: Look): boolean {
   if (!a || !b || a.w !== b.w || a.h !== b.h) return false;
   return a.data.every((value, index) => {
     // Under a see-through pixel a browser may keep any color.
@@ -143,26 +164,33 @@ export async function pasteCopiedLayers({ file, layers, mayPaste, renderer }: {
   const wanted = expandedLayerTreeIds(source, rootIds);
   const there = () => source.layers.every((layer) => !wanted.has(layer.id) || (layer.type !== 'raster' && !layer.hasMask)
     || renderer.resources.isLayerResourcePaged(layer.id) || Boolean(renderer.resources.getTexture(layer.id) ?? renderer.resources.getMask(layer.id)));
-  const target = useEditorStore.getState().document;
-  if (!target || !there() || !(await samePicture(picture, file).catch(() => false)) || !there()) return null;
+  const targetId = useEditorStore.getState().document?.id;
+  if (!targetId || !there() || !(await samePicture(picture, file).catch(() => false)) || !there()) return null;
 
   const box = seenBounds(source, rootIds);
-  const { scale, shift } = landing(box, source, target);
-  const finish: LayersPasted['finish'] = (brought) => {
-    const roots = rootIds.map((id) => brought.copyIds.get(id)!), all = new Set(brought.copyIds.values());
-    const active = brought.after.activeLayerId && roots.includes(brought.after.activeLayerId) ? brought.after.activeLayerId : roots.at(-1)!;
-    const sized = box && scale < 1 ? smaller(brought.after, all, { x: box.x + shift.x, y: box.y + shift.y }, scale) : brought.after;
-    const seated = besideOriginals(named({ ...sized, activeLayerId: active }, roots), brought.copyIds);
-    return withLayersAsIn(withNextNumbers(seated, brought.copyIds), brought);
+  let scale = 1;
+  const pasted = (onto: Document): LayersPasted => {
+    // A copy made meanwhile lets go of these, and a layer too large for a copy can have been deleted from its photo.
+    if (!there()) throw new Error(LAYER_CARRY_COPY.changedAtPaste);
+    const { shift, ...place } = landing(box, source, onto);
+    scale = place.scale;
+    const finish: LayersPasted['finish'] = (brought) => {
+      const roots = rootIds.map((id) => brought.copyIds.get(id)!), all = new Set(brought.copyIds.values());
+      const active = brought.after.activeLayerId && roots.includes(brought.after.activeLayerId) ? brought.after.activeLayerId : roots.at(-1)!;
+      const sized = box && scale < 1 ? smaller(brought.after, all, { x: box.x + shift.x, y: box.y + shift.y }, scale) : brought.after;
+      const seated = besideOriginals(named({ ...sized, activeLayerId: active }, roots), brought.copyIds);
+      return withLayersAsIn(withNextNumbers(seated, brought.copyIds), brought);
+    };
+    // With the copied layers still the chosen ones, theirs go right above them, where clipped ones have the same layer below.
+    const beside = onto.id === documentId && originalIds.includes(onto.activeLayerId ?? '');
+    const photo = rootIds.length === 1 && photoForFrame(source.layers, rootIds);
+    return {
+      finish, shift, looseIds: beside ? new Set() : looseIds, above: beside ? onto.layers.filter(({ id }) => originalIds.includes(id)).at(-1)?.id : undefined,
+      intoFrame: photo ? frameForPlacedImage(onto, photo.size, { pasted: true })?.frame.id : undefined,
+    };
   };
-  // With the copied layers still the chosen ones, theirs go right above them, where clipped ones have the same layer below.
-  const beside = target.id === documentId && originalIds.includes(target.activeLayerId ?? '');
-  const photo = rootIds.length === 1 && photoForFrame(source.layers, rootIds);
   const refusal = await copyLayersIntoOpenPhoto({
-    renderer, source, rootIds, targetId: target.id, shift,
-    pasted: { finish, looseIds: beside ? new Set() : looseIds, above: beside ? target.layers.filter(({ id }) => originalIds.includes(id)).at(-1)?.id : undefined },
-    intoFrame: photo ? frameForPlacedImage(target, photo.size, { pasted: true })?.frame.id : undefined,
-    mayCopy: () => mayPaste() && useEditorStore.getState().document === target,
+    renderer, source, rootIds, targetId, pasted, mayCopy: mayPaste, ownPixels: source.id !== documentId,
   });
   return { refusal, scale };
 }

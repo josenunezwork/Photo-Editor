@@ -24,6 +24,7 @@ import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { sanitizeCssFontFamily } from '@/model/Layer';
 
 import { BRAND_KITS_STORAGE_KEY, notifyBrandKitsChanged } from './brandKitColors';
+import { mergeBrandKit, type BrandKitContent, type BrandKitField } from './brandKitMerge';
 import { MAX_LOOK_TEXT_BYTES, validLookText } from './lookText';
 
 export { BRAND_KITS_STORAGE_KEY };
@@ -79,18 +80,6 @@ export interface BrandKitLook {
   readonly lookText: string;
 }
 
-export interface BrandKitInput {
-  readonly id?: string;
-  readonly name: string;
-  readonly swatches: readonly string[];
-  /** The Look: both or neither. Left out keeps what the kit has; null takes it out. The same for the three below. */
-  readonly lookName?: string | null;
-  readonly lookText?: string | null;
-  readonly logo?: BrandKitLogoRef | null;
-  readonly logoDark?: BrandKitLogoRef | null;
-  readonly fonts?: BrandKitFonts | null;
-}
-
 interface StoredBrandKits {
   readonly schema: typeof STORE_SCHEMA;
   /** Increases by one on every write. */
@@ -102,11 +91,17 @@ export type BrandKitsRead =
   | { readonly status: 'ok'; readonly kits: readonly BrandKitV1[]; readonly revision: number; readonly unreadableCount: number }
   | { readonly status: 'unreadable' };
 
+interface BrandKitRefusal { readonly status: 'invalid' | 'too-many' | 'full' | 'unreadable' | 'missing' | 'write-failed' | 'unavailable' }
 export type BrandKitWriteResult =
+  | { readonly status: 'saved'; readonly kit: BrandKitV1; readonly before?: undefined }
   /** `released`: logo ids this write stopped using, for the caller to delete. */
-  | { readonly status: 'saved'; readonly kit: BrandKitV1; readonly released: readonly string[] }
   | { readonly status: 'deleted'; readonly released: readonly string[] }
-  | { readonly status: 'invalid' | 'too-many' | 'full' | 'unreadable' | 'missing' | 'write-failed' | 'unavailable' };
+  | BrandKitRefusal;
+export type BrandKitChangeResult =
+  /** `before` is the kit as it was stored at the press; `kept` and `replaced` say what another window had changed in it. */
+  | { readonly status: 'saved'; readonly kit: BrandKitV1; readonly released: readonly string[]; readonly before: BrandKitV1;
+      readonly kept: readonly BrandKitField[]; readonly replaced: readonly BrandKitField[] }
+  | BrandKitRefusal;
 
 const KIT_KEYS = ['createdAt', 'id', 'name', 'schema', 'swatches', 'updatedAt'] as const;
 const LOGO_KEYS = ['bytes', 'height', 'id', 'width'] as const;
@@ -284,50 +279,64 @@ function newBrandKitId(): string {
   return `bk-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** Creates a kit (no `id`) or replaces the kit with that `id`. Never touches other entries. */
-export function saveBrandKit(
-  input: BrandKitInput,
-  storage: Storage | null = defaultStorage(),
-  now: number = Date.now(),
-): BrandKitWriteResult {
-  if (!storage) return { status: 'unavailable' };
-  const stored = readStored(storage);
-  if (stored === 'unreadable') return { status: 'unreadable' };
-  const existingIndex = input.id === undefined ? -1 : stored.kits.findIndex(entry => isRecord(entry) && entry.id === input.id);
-  if (input.id !== undefined && existingIndex < 0) return { status: 'missing' };
-  const previous = existingIndex >= 0 ? validateBrandKit(stored.kits[existingIndex]) : null;
-  if (existingIndex >= 0 && !previous) return { status: 'invalid' };
-  const swatches = normalizeBrandKitSwatches(input.swatches);
-  const time = Math.max(0, Math.floor(now));
-  const logo = input.logo === undefined ? previous?.logo : input.logo;
-  const logoDark = input.logoDark === undefined ? previous?.logoDark : input.logoDark;
-  const fonts = input.fonts === undefined ? previous?.fonts : input.fonts;
-  const look = input.lookName === undefined && input.lookText === undefined ? previous : input;
+/** Writes one kit into its place in the list, or to the end of it. Never touches other entries. */
+function putKit(storage: Storage, stored: StoredBrandKits, index: number, content: BrandKitContent, own: Pick<BrandKitV1, 'id' | 'createdAt'>, now: number) {
+  const { lookName, lookText, logo, logoDark, fonts } = content;
   const kit = validateBrandKit({
     schema: BRAND_KIT_SCHEMA,
-    id: previous?.id ?? newBrandKitId(),
-    name: input.name.replace(/\s+/g, ' ').trim(),
-    createdAt: previous?.createdAt ?? time,
-    updatedAt: Math.max(time, previous?.createdAt ?? 0),
-    swatches,
+    id: own.id,
+    name: content.name.replace(/\s+/g, ' ').trim(),
+    createdAt: own.createdAt,
+    updatedAt: Math.max(Math.floor(now), own.createdAt),
+    swatches: normalizeBrandKitSwatches(content.swatches),
     // Half a Look goes to the validator, which refuses it.
-    ...(look?.lookName == null && look?.lookText == null ? {} : {
-      lookName: look.lookName?.replace(/\s+/g, ' ').trim().slice(0, BRAND_KIT_LIMITS.maxNameChars).trim(), lookText: look.lookText,
+    ...(lookName === undefined && lookText === undefined ? {} : {
+      lookName: lookName?.replace(/\s+/g, ' ').trim().slice(0, BRAND_KIT_LIMITS.maxNameChars).trim(), lookText,
     }),
     ...(logo ? { logo } : {}),
     ...(logoDark ? { logoDark } : {}),
-    ...(fonts && (fonts.heading !== undefined || fonts.body !== undefined) ? { fonts } : {}),
+    ...(fonts?.heading !== undefined || fonts?.body !== undefined
+      ? { fonts: { ...(fonts.heading !== undefined ? { heading: fonts.heading } : {}), ...(fonts.body !== undefined ? { body: fonts.body } : {}) } } : {}),
   });
-  if (!kit) return { status: 'invalid' };
-  if (existingIndex < 0 && stored.kits.length >= BRAND_KIT_LIMITS.maxKits) return { status: 'too-many' };
-  const kits = existingIndex >= 0
-    ? stored.kits.map((entry, index) => index === existingIndex ? kit : entry)
-    : [...stored.kits, kit];
-  const written = writeStored(storage, stored, kits);
-  if (written !== 'ok') return { status: written };
+  if (!kit) return { status: 'invalid' } as const;
+  if (index < 0 && stored.kits.length >= BRAND_KIT_LIMITS.maxKits) return { status: 'too-many' } as const;
+  const written = writeStored(storage, stored, index < 0 ? [...stored.kits, kit] : stored.kits.map((entry, at) => at === index ? kit : entry));
+  if (written !== 'ok') return { status: written } as const;
   notifyBrandKitsChanged();
-  const used = brandKitLogoIds(kit);
-  return { status: 'saved', kit, released: brandKitLogoIds(previous).filter(id => !used.includes(id)) };
+  return { status: 'saved', kit } as const;
+}
+
+/** Adds a new kit. A kit that is there already is changed by `saveBrandKitChange` only. */
+export function saveBrandKit(content: BrandKitContent, storage: Storage | null = defaultStorage(), now: number = Date.now()): BrandKitWriteResult {
+  if (!storage) return { status: 'unavailable' };
+  const stored = readStored(storage);
+  if (stored === 'unreadable') return { status: 'unreadable' };
+  return putKit(storage, stored, -1, content, { id: newBrandKitId(), createdAt: Math.max(0, Math.floor(now)) }, now);
+}
+
+/**
+ * Saves what a person changed in a kit, from `from` (the kit as they were shown it) to `to`, laid on the kit as it is
+ * stored now. Never the whole kit from a window's memory: another window may have saved a change since.
+ * A kit deleted meanwhile is `missing`, unless `bringBack` asks for it to be put back.
+ */
+export function saveBrandKitChange(
+  from: BrandKitV1,
+  to: BrandKitContent,
+  storage: Storage | null = defaultStorage(),
+  { now = Date.now(), bringBack = false }: { readonly now?: number; readonly bringBack?: boolean } = {},
+): BrandKitChangeResult {
+  if (!storage) return { status: 'unavailable' };
+  const stored = readStored(storage);
+  if (stored === 'unreadable') return { status: 'unreadable' };
+  const index = stored.kits.findIndex(entry => isRecord(entry) && entry.id === from.id);
+  if (index < 0 && !bringBack) return { status: 'missing' };
+  const before = index < 0 ? from : validateBrandKit(stored.kits[index]);
+  if (!before) return { status: 'invalid' };
+  const { content, kept, replaced } = mergeBrandKit(from, to, before, BRAND_KIT_LIMITS.maxSwatches);
+  const result = putKit(storage, stored, index, content, before, now);
+  if (result.status !== 'saved') return result;
+  const used = brandKitLogoIds(result.kit);
+  return { ...result, before, kept, replaced, released: brandKitLogoIds(before).filter(id => !used.includes(id)) };
 }
 
 /** Removes one kit by id. The caller asks the person to confirm first. */
@@ -360,7 +369,7 @@ const FILE_KEYS = ['name', 'schema', 'swatches'] as const;
 export const MAX_BRAND_KIT_FILE_BYTES = BRAND_KIT_LIMITS.maxLookBytes + 4_096;
 
 /** Reads a `.brand-kit.json`; returns save input for a new kit, or null when the file is not one. */
-export function parseBrandKitFile(text: string): BrandKitInput | null {
+export function parseBrandKitFile(text: string): BrandKitContent | null {
   if (utf8Bytes(text) > MAX_BRAND_KIT_FILE_BYTES) return null;
   if (!hasNoDuplicateJsonKeys(text, 8)) return null;
   let raw: unknown;

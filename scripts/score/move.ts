@@ -99,7 +99,8 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
     const surfaceVisible = await surface.isVisible().catch(() => false);
     if (surfaceVisible) {
       const text = await hint(page);
-      if (/Nothing stands out there|could not be taken off|Only a part of it/u.test(text)) {
+      // Every sentence of THING_REFUSAL_COPY ends in "try again".
+      if (/Nothing stands out there|try again\./iu.test(text)) {
         // Double-check a model card didn't just mount on the same frame.
         await page.waitForTimeout(200);
         const cardNow = (await finderCard.isVisible().catch(() => false)) || (await fillCard.isVisible().catch(() => false));

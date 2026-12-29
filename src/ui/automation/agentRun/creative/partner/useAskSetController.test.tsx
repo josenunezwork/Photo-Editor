@@ -21,7 +21,7 @@ import { countAskSetOutcomes } from './askSetProgress';
 import { ASK_SET_COPY } from './askSetCopy';
 import { ASK_SET_INSTRUCTIONS_COPY } from './askSetInstructions';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY, POINT_FIX_MISS_COPY } from './askSetReviewCopy';
 import { SET_MATCH_COPY } from '@/ui/projects/consistency/setMatchCopy';
 import { AskDocumentConversations, bindActiveAskDocumentConversations, bindAskPhotoLook } from './host/askDocumentConversations';
 import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
@@ -821,7 +821,7 @@ it('redoes a needs-check cutout from the pointed product and makes the draft rea
   expect(stillLow.matteConfidence).toBe('low');
   expect(stillLow.afterUrl).toBe(missed.afterUrl);
   expect(stillLow.checked).toBe(false);
-  expect(stillLow.note).toBe(COPY.notePointNotFixed);
+  expect(stillLow.note).toBe(POINT_FIX_MISS_COPY['not-found']);
   expect(stillLow.busyAction).toBeNull();
 });
 
@@ -858,6 +858,7 @@ it('refuses point repair when the guided mask still holds two touching products 
   expect(result.current.view.tiles[0]?.matteConfidence).toBe('low');
 
   await act(() => result.current.fixTileAtPoint('photo-1', { x: 12 / width, y: 16 / height }));
+  expect(result.current.view.tiles[0]?.note).toBe(POINT_FIX_MISS_COPY['more-than-one']);
   expect(result.current.view.tiles[0]?.matteConfidence).toBe('low');
   expect(result.current.view.tiles[0]?.checked).toBe(false);
 
@@ -884,6 +885,7 @@ it('refuses point repair when the guided mask still holds two touching products 
   await act(() => result.current.fixTileAtPoint('photo-2', { x: 0.5, y: 0.5 }));
   expect(result.current.view.tiles[1]?.matteConfidence).toBe('low');
   expect(result.current.view.tiles[1]?.checked).toBe(false);
+  expect(result.current.view.tiles[1]?.note).toBe(POINT_FIX_MISS_COPY.person);
 });
 
 it('keeps the preparing lock active on mixed local and engine requests until the tone target freezes', async () => {

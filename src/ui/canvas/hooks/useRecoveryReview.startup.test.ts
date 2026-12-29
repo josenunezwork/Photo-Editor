@@ -363,4 +363,17 @@ describe('startup recovery tells, it does not open the review', () => {
     act(() => { for (const listener of inventoryListeners) listener(); });
     await waitFor(() => expect(result.current.startupNotice).toBeNull());
   });
+
+  it('stops offering copies another window opened, once the person is back, and never calls them lost', async () => {
+    const [a, b] = [offer('a', 'One'), offer('b', 'Two')];
+    recordRecoveryDeparture([['a', []], ['b', []]]);
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [a, b] });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(result.current.startupNotice?.message).toContain(copy.waiting(2)));
+
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(result.current.startupNotice).toBeNull());
+    expect(readRecoveryDeparture().size).toBe(0);
+  });
 });

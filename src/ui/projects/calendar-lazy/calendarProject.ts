@@ -469,7 +469,7 @@ export async function applyCalendarDesignToAllPages(params: {
   if (!savedOpen.ok) {
     throw new Error(otherTabSaveError(
       savedOpen.failedOtherTabName,
-      'Could not save the current page before updating the calendar.',
+      'The current page could not be saved, so the design was not changed. Save the page, then try again.',
       'could not be saved, so the design was not changed. Open that page and try again.',
     ));
   }
@@ -619,7 +619,7 @@ async function planPages(record: CalendarProjectRecord, actions: CanvasActions |
   if (!savedOpen.ok) {
     throw new Error(otherTabSaveError(
       savedOpen.failedOtherTabName,
-      'Could not save the current page before exporting.',
+      'The current page could not be saved, so nothing was exported. Save the page, then export again.',
       'could not be saved, so nothing was exported. Open that page and try again.',
     ));
   }

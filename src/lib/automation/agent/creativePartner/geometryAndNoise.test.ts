@@ -146,3 +146,29 @@ describe('side-crop reading and application', () => {
     }
   });
 });
+
+describe('two wishes in one message', () => {
+  const kinds = (text: string) => { const read = interpret(text); return read.code === 'interpreted' ? read.graph.operations.map(operation => operation.kind) : []; };
+  const replyTo = (text: string) => {
+    const read = interpret(text);
+    return read.code === 'interpreted' ? describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY_GRAPH, after: read.graph })!.text : '';
+  };
+
+  it('reads "square" with no verb as "make it square", alone and beside another wish', () => {
+    const crop = (text: string) => { const read = interpret(text); return read.code === 'interpreted' ? read.graph.operations.find(operation => operation.kind === 'crop') : null; };
+    const { instanceId: _made, ...square } = crop('make it square')!;
+    for (const text of ['square', 'square, sharper', 'sharper and square']) expect(crop(text), text).toMatchObject(square);
+    expect(kinds('square, sharper')).toEqual(['crop', 'sharpen']);
+  });
+
+  it.each([['brighter, black and white', 'exposure'], ['black and white and less noise', 'denoise'], ['vintage and sharper', 'sharpen']])('"%s" does not hide the plain step behind the look', (text, step) => {
+    const [first, second] = text.split(/, | and (?!white)/u) as [string, string];
+    expect(kinds(text)).toContain(step);
+    expect(replyTo(text)).not.toBe(replyTo(first));
+    expect(replyTo(text)).not.toBe(replyTo(second));
+  });
+
+  it('takes the color out before it warms, so the warmth stays', () => {
+    for (const text of ['warmer, black and white', 'black and white and warmer']) expect(kinds(text), text).toEqual(['vibrance', 'temperature']);
+  });
+});

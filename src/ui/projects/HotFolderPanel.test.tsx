@@ -566,6 +566,14 @@ describe('a watched folder\'s re-shot files and written files', () => {
     expect(await deps().keptPhotos(['photo-1', 'photo-2'])).toEqual(new Set(['photo-1', 'photo-2']));
   });
 
+  it('tells when the newest version came, also after an older one was restored in its place', () => {
+    const [photo] = (fake.projects[0] as LibraryProject).documents;
+    const version = (savedAt: number) => ({ id: `v${savedAt}`, tileDocumentId: `t${savedAt}`, savedAt, estimatedBytes: 0, revisionAtSave: 1 });
+    expect(deps().newVersionAt('photo-1')).toBeNull();
+    fake.projects = [{ ...project, documents: [{ ...photo!, versions: [version(9), version(5)] }] }];
+    expect(deps().newVersionAt('photo-1')).toBe(5);
+  });
+
   it('asks about a re-shot file until the person answers, then gives that answer once', async () => {
     const file = { path: 'a.jpg', size: 4, modified: 7, documentId: 'photo-1' };
     const port = deps();
