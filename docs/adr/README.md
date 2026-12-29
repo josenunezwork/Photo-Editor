@@ -487,3 +487,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2165 | [A held photo comes with a first cut-out](2165-a-held-photo-comes-with-a-first-cut-out.md) |
 | 2166 | [A Keep, a look's or Ask's, is one step of the project's Undo](2166-a-keep-is-one-step-of-the-projects-undo.md) |
 | 2167 | [A cut-out is drawn on the photo's own edge at full size](2167-a-cut-out-is-drawn-on-the-photos-own-edge-at-full-size.md) |
+| 2168 | ["Replace it" replaces only what the app wrote there itself](2168-replace-it-replaces-only-what-the-app-wrote-there.md) |
