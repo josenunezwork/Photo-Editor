@@ -6,6 +6,8 @@ export interface NamedTakeBack {
   /** What was named, as Ask says it back: "the stranger". */
   readonly said: string;
   readonly brings: boolean;
+  /** What must stay: "… but keep the flip". */
+  readonly keeps?: string;
 }
 
 /** A step of History, with what it was asked for in Ask, if it was. */
@@ -33,6 +35,15 @@ const UNDOES = [
   `(?:undo|revert|reverse|roll back|take back|cancel) ${THING}(?: again)?`,
   `(?:take|get) ${THING} (?:off|away|out) again`,
 ].map(form => new RegExp(`^${form}$`, 'u'));
+
+/** "Undo the warmth but keep the flip": the end names what stays, never what goes. */
+const BUT_KEEPS = new RegExp(`^(?<goes>.+?)(?:,? but|,? and|,) (?:please )?(?:keep|leave|not|don't (?:undo|touch|take back)) ${THING}(?: (?:as it is|as is|alone|in|there|on))?$`, 'u');
+
+/** The two halves of such a sentence, or null. */
+export function whatStays(sentence: string): { readonly goes: string; readonly stays: string } | null {
+  const parts = BUT_KEEPS.exec(sentence), stays = parts?.at(-1), goes = parts?.groups?.goes;
+  return goes && stays ? { goes, stays: `the ${stays.replace(/^\S+ /u, '')}` } : null;
+}
 
 /** Words that name no thing in the photo and no step of their own. */
 const NOTHING_NAMED = /^(?:photo|picture|image|pic|shot|it|one|ones|thing|things|way|change|changes|edit|edits|step|steps|action|effect|filter|adjustment|look|version|draft|rest|everything|all|last|first|start|beginning)$/u;
@@ -62,13 +73,14 @@ const contentOf = (text: string): readonly string[] => wordsOf(text).filter(word
 export function readNamedTakeBack(sentence: string): NamedTakeBack | null {
   const plain = sentence.normalize('NFKC').replace(/[’‘]/gu, "'").trim().toLowerCase().replace(/[.!?]+$/u, '');
   const said = stripConversationalEdgesV1(plain).replace(/^(?:(?:no|oh|ok|okay|sorry|actually|wait|please|but|and|now|then)[, ]+)+/u, '').replace(/[, ]+(?:please|though|now|thanks|after all)$/u, '');
-  for (const text of new Set([said, plain])) {
+  for (const whole of new Set([said, plain])) {
+    const parts = whatStays(whole), text = parts?.goes ?? whole;
     for (const [forms, brings] of [[BRINGS, true], [UNDOES, false]] as const) {
       const thing = forms.map(form => form.exec(text)?.[1]).find(found => found !== undefined);
       if (!thing) continue;
       const head = headOf(thing);
       if (head === null || NOTHING_NAMED.test(head)) return null;
-      return { said: `the ${thing.replace(/^\S+ /u, '')}`, brings };
+      return { said: `the ${thing.replace(/^\S+ /u, '')}`, brings, ...(parts ? { keeps: parts.stays } : {}) };
     }
   }
   return null;
@@ -144,6 +156,8 @@ function listSteps(steps: readonly NamedStep[]): string {
 
 export const NAMED_TAKE_BACK_COPY = Object.freeze({
   alsoTakesBack: ({ said, brings }: NamedTakeBack, above: readonly NamedStep[]) => `${brings ? `Going back to ${said}` : `Undoing ${said}`} also takes back ${listSteps(above)}.`,
+  /** The step that must stay was made after the one that is to go. */
+  cannotStay: (goes: NamedStep, stays: NamedStep) => `Nothing was undone. ${listSteps([stays])} came after ${listSteps([goes])}, and Undo goes back in order, so it would go too. To lose only ${listSteps([goes])}, go back to before it in History, then do ${listSteps([stays])} again.`,
   theDraft: 'the draft',
   /** One wish of a draft goes, and the others stay in it. */
   leftDraft: ({ said, brings }: NamedTakeBack, stays: readonly string[]) => `${brings ? `Back to ${said}` : `Took back ${said}`}. Still in the draft: ${stays.join(', ')}.`,

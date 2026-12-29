@@ -20,6 +20,7 @@ import type { Command } from '@/state/history';
 import type { GeneralImageKeptUndoOutcome, GeneralImageKeptUndoSettled } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { findAskedStep } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
+import { askKeepInHistory } from './askDocumentConversations';
 import { CREATIVE_PARTNER_HOST_COPY } from './creativePartnerHostCopy';
 import { hasEngineKeepCommand } from './useAskTakesUpPhoto';
 
@@ -52,7 +53,6 @@ export interface AskTakeBackInput {
   readonly openDraftPendingSteps: readonly string[];
   readonly keptUndoAvailable: boolean;
   readonly hasEarlierKeep: boolean;
-  readonly hasBuriedAskKeep: boolean;
   readonly lastPressed?: PressedCommand | null;
   /** What the newest step of History kept, when that is a Keep of Ask's. */
   readonly newestKeep?: CreativeAssignmentRestorableKeepV1 | null;
@@ -167,6 +167,7 @@ function runNamedTakeBack(input: AskTakeBackInput, asked: ReturnType<typeof find
   const gone = asked ? null : namesOldBackground(input.text);
   if (gone !== null) return { kind: 'plain-reply', reply: NAMED_TAKE_BACK_COPY.noStepFor(gone) };
   if (!asked || !top || openTextEditRefusesUndo()) return null;
+  if (asked.stays && asked.others.includes(asked.stays)) return { kind: 'plain-reply', reply: NAMED_TAKE_BACK_COPY.cannotStay(madeStep(asked.from), madeStep(asked.stays)) };
   const steps = asked.all.map(madeStep), others = [...(input.hasOpenDraft ? [{ label: NAMED_TAKE_BACK_COPY.theDraft }] : []), ...asked.others.map(madeStep)];
   return { kind: 'go-back', atOnce: others.length === 0, goBack: { to: new WeakRef(asked.from), top: new WeakRef(top), steps },
     reply: others.length === 0 ? NAMED_TAKE_BACK_COPY.tookBack(steps) : NAMED_TAKE_BACK_COPY.alsoTakesBack(asked.named, others) };
@@ -261,11 +262,15 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
     }
   }
 
-  // Reloaded tab with an earlier visit's Keep: let takeOffEarlierKeep handle pure take-back.
-  if (!named && input.hasEarlierKeep && follow.keepOpen === null) return null;
+  // Reloaded tab with an earlier visit's Keep: let takeOffEarlierKeep handle pure take-back. It leaves a Keep that History still holds.
+  if (!named && input.hasEarlierKeep && follow.keepOpen === null && !askKeepInHistory(undoStack)) return null;
 
   if (undoStack.length > 0) {
-    if (!named && (input.hasBuriedAskKeep || (!input.keptUndoAvailable && hasEngineKeepCommand(undoStack))) && !pressedCommandMovedLast()) return null;
+    // "That" may be the Keep or the step made by hand above it: neither goes on a guess, and the words get an answer.
+    const isKept = (steps: readonly Command[]) => !input.keptUndoAvailable && (askKeepInHistory(steps) || hasEngineKeepCommand(steps));
+    if (!named && isKept(undoStack) && !pressedCommandMovedLast()) {
+      return isKept(undoStack.slice(-1)) ? null : { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.newestIsYours(takeBackStepName(undoStack.at(-1)!.label)) };
+    }
     if (openTextEditRefusesUndo()) {
       return { kind: 'plain-reply', reply: nothingToTakeBack(input.text, follow.keepOpen) };
     }

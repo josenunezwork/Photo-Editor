@@ -29,4 +29,14 @@ describe('a step taken back by its name', () => {
     'undo the last change', 'bring the red cushion back', 'bring the text back', 'bring the blur back', 'put the white background back', 'make the back of the chair brighter', 'I want the sky bluer', 'bring the photo back', 'change the background again', 'flip the photo again'])('not %s', sentence => {
     expect(goesTo(sentence)).toBeNull();
   });
+
+  it('reads "but keep the …" as what stays, never as the step that goes', () => {
+    const steps: readonly NameableStep[] = [{ label: 'Ask: Warmer, +30%', words: ['warmer'] }, { label: 'Flip horizontal', words: [] }];
+    for (const sentence of ['undo the warmth but keep the flip', 'Undo the warmth, but leave the flip alone.', 'undo the warmth, not the flip']) {
+      expect(goesTo(sentence, steps)).toBe('Ask: Warmer, +30%');
+      expect(readNamedTakeBack(sentence)?.keeps).toBe('the flip');
+    }
+    expect(goesTo('undo the flip but keep the warmth', steps)).toBe('Flip horizontal');
+    expect(readNamedTakeBack('undo the flip')).toEqual({ said: 'the flip', brings: false });
+  });
 });

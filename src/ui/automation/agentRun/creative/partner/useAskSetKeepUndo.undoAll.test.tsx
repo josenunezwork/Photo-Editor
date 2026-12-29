@@ -21,7 +21,8 @@ import { renderHookStrict } from '@/ui/automation/agentRun/creative/partner/test
 import { AskSetKeepAllUndoAction } from './AskSetKeepAllUndoAction';
 import { ASK_SET_UNDO_ALL_COPY, askSetKeepAllSnapshot, readAskSetKeepBatch, recordAskSetKeepBatch } from './askSetKeepAllBatch';
 import { ASK_KEEP_STEP_COPY } from './askSetKeepStepCopy';
-import { askProjectConversationKey, readAskProjectConversation } from './host/askProjectConversations';
+import { ASK_WORK_TURN, ASK_WORK_UNDOING } from './askSetReplies';
+import { askProjectConversationKey, readAskProjectConversation, writeAskProjectConversation } from './host/askProjectConversations';
 import { useAskSetController } from './useAskSetController';
 
 vi.mock('./askSetHeldFix', async actual => ({
@@ -537,6 +538,36 @@ describe('One Undo for a whole Keep All', () => {
       expect(said).toBe(`${KEEP_UNDO_COPY.changedSince(['Photo 2'])} ${KEEP_UNDO_COPY.undoneFor(5)}`);
       expect(heads()).toEqual(['tile-1', 'edited-since', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
       expect(newest()).toBe(before);
+    });
+
+    it.each(['open', 'closed'] as const)('takes back only the photos named while the set is %s, and the next Undo takes the rest', async set => {
+      await installLibraryWrites();
+      const { hook } = mountController();
+      const before = await rate(1);
+      await draftAndKeepSix(hook);
+      const step = newest()!, kept = heads();
+      expect(step.kept?.asked).toBeTruthy();
+      if (set === 'closed') hook.unmount();
+      await act(async () => { await undoProjectGridChange(step, false, new Set(['photo-2', 'photo-5'])); });
+      expect(heads()).toEqual(kept.map((head, at) => at === 1 || at === 4 ? `tile-${at + 1}` : head));
+      expect(newest()).toBe(step);
+      expect(await step.kept!.still!()).toEqual(['photo-1', 'photo-3', 'photo-4', 'photo-6']);
+      await act(async () => { await undoProjectGridChange(step); });
+      expect(heads()).toEqual(['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
+      expect(newest()).toBe(before);
+    });
+
+    it('writes no line of its own under an Undo said in words, once the set is closed', async () => {
+      await installLibraryWrites();
+      const { hook } = mountController();
+      await draftAndKeepSix(hook);
+      const step = newest()!, key = askProjectConversationKey(SCOPE.id, step.createdAt);
+      hook.unmount();
+      const asked = { id: `${ASK_WORK_TURN}-1`, role: 'user' as const, text: 'undo that', reply: ASK_WORK_UNDOING };
+      writeAskProjectConversation(key, [asked]);
+      await act(async () => { await undoProjectGridChange(step); });
+      expect(heads()).toEqual(['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
+      expect(readAskProjectConversation(key)).toEqual([asked]);
     });
 
     it.each(['open', 'closed'] as const)('Stop while the set is %s leaves the rest of the Keep for the next Undo', async set => {

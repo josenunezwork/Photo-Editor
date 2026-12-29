@@ -31,7 +31,12 @@ export interface ProjectChange {
   readonly kept?: {
     /** The action's name for Edit, when the field alone does not say it. */
     readonly name?: string;
-    readonly undo: () => ProjectChangeUndo | Promise<ProjectChangeUndo>;
+    /** `only`: take these photos back and leave the rest of the step standing; asked for only where `still` is given. */
+    readonly undo: (only?: ReadonlySet<string>) => ProjectChangeUndo | Promise<ProjectChangeUndo>;
+    /** The photos this step still holds, for a step that can go back photo by photo. */
+    readonly still?: () => readonly string[] | Promise<readonly string[]>;
+    /** What the person asked Ask for, when Ask made the step. */
+    readonly asked?: string;
     /** Makes the same change again and returns it as a new one; null, writing nothing, when anything it rests on moved. */
     readonly redo: () => ProjectChange | null | Promise<ProjectChange | null>;
     /** What Redo says when this step can never be made again. */
