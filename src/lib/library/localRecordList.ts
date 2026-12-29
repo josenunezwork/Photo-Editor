@@ -8,7 +8,7 @@
  * value in a form of its own (a newer version's), which reads as empty here and is never overwritten.
  */
 
-import { storeText } from '@/lib/platform/storedList';
+import { storeText, tellNotStored } from '@/lib/platform/storedList';
 
 const ENVELOPE_VERSION = 1;
 const WRITE_SHRINK_RETRIES = 3;
@@ -110,7 +110,7 @@ export function createLocalRecordList<T extends { readonly at: number }>(options
       let kept = records;
       let rest: ReturnType<typeof unread>;
       try { rest = unread(target.getItem(key)); } catch { return false; }
-      if (!rest) return false;
+      if (!rest) { if (!keepAll) tellNotStored('newer'); return false; }
       for (let attempt = 0; ; attempt += 1) {
         // A list the person made: the caller tells a refusal.
         if (storeText(key, JSON.stringify({ ...rest.envelope, version: ENVELOPE_VERSION, [field]: [...kept, ...rest.rows] }), keepAll, target)) break;

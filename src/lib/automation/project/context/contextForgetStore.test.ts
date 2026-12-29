@@ -31,6 +31,13 @@ describe('context forget store', () => {
     expect(readContextForget('p', () => store)).toEqual([{ lookId: 'a', reason: 'r', at: 9 }]);
   });
 
+  it('never writes over the value of a newer version, and says that nothing was saved', () => {
+    const store = memory(), key = contextForgetKey('p', 'a', 'r');
+    store.map.set(key, '{"v":2,"until":9}');
+    expect(writeContextForget('p', { lookId: 'a', reason: 'r', at: 5 }, () => store)).toBe(false);
+    expect(store.map.get(key)).toBe('{"v":2,"until":9}');
+  });
+
   it('moves an existing Look and reason forward instead of adding a second entry', () => {
     const store = memory();
     writeContextForget('p', { lookId: 'a', reason: 'margin-text', at: 5 }, () => store);

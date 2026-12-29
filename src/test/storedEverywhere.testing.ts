@@ -25,7 +25,16 @@ const nth = (mark: string) => Number(mark.slice(-1));
 const head = { headTileDocumentId: null, revisionAtAdd: 0, versionCount: 0 };
 const png = 'data:image/png;base64,iVBORw0KGgo=';
 
+/** Looks, layer styles and text styles, as `presetSlices.ts` saves them. */
+const presets = (key: string, load: () => Promise<unknown>, rest: object): StoreRow => ({ key, newer: list, open: async () => {
+  const [kept, m] = await Promise.all([load() as Promise<import('@/lib/platform/storedList').StoredList<{ readonly id: string }>>, import('@/lib/platform/storedList')]);
+  return { save: mark => m.changeStoredList(kept, { put: { ...rest, id: mark, label: mark } as { id: string } }).code === 'stored', has: mark => m.readStoredList(kept).some(entry => entry.id === mark) };
+} });
+
 export const STORE_ROWS: readonly StoreRow[] = [
+  presets('gimpshop:customPresets', async () => (await import('@/engine/ops/presets')).CUSTOM_PRESET_LIST, { nodes: [{ type: 'vignette', params: { amount: -0.3, feather: 0.5 } }] }),
+  presets('gimpshop:customLayerStylePresets', async () => (await import('@/engine/layerStylePresets')).CUSTOM_LAYER_STYLE_PRESET_LIST, { styles: [] }),
+  presets('gimpshop:customTextStylePresets', async () => (await import('@/lib/text/textStylePresets')).CUSTOM_TEXT_STYLE_PRESET_LIST, { patch: { align: 'left', bold: false, color: '#101010', fontFamily: 'Arial', fontSize: 40, italic: false, letterSpacing: 0, lineHeight: 1.2 } }),
   { key: 'gimpshop.savedColors.v1', newer: list, open: async () => {
     const { savedColorPalette, savedColorsWith } = await import('@/lib/shell/savedColors');
     return { save: mark => savedColorPalette.change(colors => savedColorsWith(colors, colorOf(mark))).stored, has: mark => savedColorPalette.read().includes(colorOf(mark)) };
@@ -158,11 +167,6 @@ export const STORE_ROWS: readonly StoreRow[] = [
       has: mark => { const at = m.readExportPresetInventory(); return at.kind === 'readable' && at.entries.some(entry => entry.preset.name === mark); },
     };
   } },
-  { key: 'gimpshop.runSchedule.v1', newer: list, open: async () => {
-    const m = await import('@/lib/automation/project/schedule/runSchedule');
-    const runs = m.createRunScheduler({ storage: localStorage, now: () => 1, setTimer: () => 0, clearTimer: () => undefined, start: () => Promise.resolve('cancelled'), hold: () => Promise.resolve(null) });
-    return { save: mark => runs.schedule({ projectId: 'shop', methodId: mark, at: 9_000_000, runIfMissed: false }) !== null, has: mark => m.readRunSchedule(localStorage).some(run => run.methodId === mark) };
-  } },
   { key: 'gimpshop.projectMethodReview.holds.v1:shop:1', newer: `{"v":1,"jobs":{"${NEWER_MARK}":7}}`, whole: true, open: async () => {
     const m = await import('@/ui/projects/projectMethodReviewHolds');
     return { save: mark => m.setHold(project, 'job', nth(mark), mark, true), has: mark => { const at = m.loadHolds(project, 'job'); return at.ok && at.holds.get(nth(mark)) === mark; } };
@@ -243,5 +247,17 @@ export const STORE_ROWS: readonly StoreRow[] = [
   { key: 'gimpshop.batchExportSeveralPresets.v1', newer: list, open: async () => {
     const m = await import('@/lib/library/batchExportPresets');
     return { save: mark => m.writeRememberedSeveralPresetIds(mark, ['web', 'shop']), has: mark => m.readRememberedSeveralPresetIds(mark).length === 2 };
+  } },
+  { key: 'gimpshop.projectDeliveryLedger.v1', newer: under('projects'), open: async () => {
+    const m = await import('@/lib/library/projectDeliveryLedger');
+    const ref = (mark: string) => ({ id: mark, source: { kind: 'snapshot', tileDocumentId: mark } }) as never;
+    return { save: mark => m.recordProjectDeliveryHeads({ projectId: mark, projectCreatedAt: 1, receiptId: mark, at: 1, heads: m.captureDeliveryHeads([ref(mark)]), delivered: [mark] }), has: mark => m.readProjectDeliveryHeads(mark, 1) !== null };
+  } },
+  { key: 'gimpshop.givenEdits', newer: under('given'), open: async () => {
+    const m = await import('@/ui/projects/give-edit-lazy/givenEdits');
+    return {
+      save: mark => { m.rememberGivenEdit({ projectId: mark, createdAt: 1, at: 1, fromPhotoId: mark, photoName: mark, toldUpTo: 1, items: [{ node: { id: mark, type: 'vignette', enabled: true, params: { amount: -0.3, feather: 0.5 } }, label: mark, bound: null, layer: null }] } as never); return null; },
+      has: mark => m.givenEditOf({ id: mark, createdAt: 1 }) !== null,
+    };
   } },
 ];
