@@ -19,9 +19,11 @@ import { createSelectionFromMask, rasterizeRectangle, selectionValueAt } from '@
 import type { ToolId } from '@/model/toolRegistry';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { type LayerResourceBridge, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { useHistoryBrushStore } from '@/state/historyBrushStore';
 import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
 import type { WandSelectWorkerHost, WandSelectWorkerOutcome } from '@/tools/select/wandSelectWorkerHost';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
+import { paintRefusalCopy } from './paintRefusal';
 import { toolPressBlock } from './toolPressBlock';
 import {
   useCanvasInteraction,
@@ -124,6 +126,7 @@ function createMemoryPaintEnvironment(width: number, height: number) {
     opacity: number,
     erase: boolean,
     kind: 'layer' | 'mask',
+    preserveAlpha = false,
   ) => {
     const cr = Math.round(Math.min(1, Math.max(0, color[0])) * 255);
     const cg = Math.round(Math.min(1, Math.max(0, color[1])) * 255);
@@ -133,6 +136,7 @@ function createMemoryPaintEnvironment(width: number, height: number) {
         const cov = Math.min(1, Math.max(0, coverageAt(col, row) * opacity));
         if (cov <= 0) continue;
         const idx = ((rect.y + row) * width + (rect.x + col)) * 4;
+        if (preserveAlpha && (backup[idx + 3] ?? 0) === 0) continue;
         if (kind === 'mask') {
           const base = backup[idx] ?? 255;
           const next = Math.round(base + (cr - base) * cov);
@@ -234,7 +238,7 @@ function createMemoryPaintEnvironment(width: number, height: number) {
     replaceMask: vi.fn(),
     uploadMask: vi.fn(),
     applyMask: vi.fn(),
-    applyCoverage: vi.fn((layerId, kind, _w, _h, coverage, color, opacity, erase) => {
+    applyCoverage: vi.fn((layerId, kind, _w, _h, coverage, color, opacity, erase, _blendMode, effect) => {
       const dst = kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId);
       const before = dst.slice();
       compositeColor(
@@ -246,10 +250,11 @@ function createMemoryPaintEnvironment(width: number, height: number) {
         opacity,
         erase,
         kind,
+        Boolean(effect),
       );
       gpuGen += 1;
     }),
-    applyCoverageRegion: vi.fn((layerId, kind, backupId, _w, _h, rect, coverage, color, opacity, erase) => {
+    applyCoverageRegion: vi.fn((layerId, kind, backupId, _w, _h, rect, coverage, color, opacity, erase, _blendMode, effect) => {
       const dst = kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId);
       const backup = backups.get(backupId)?.data ?? dst.slice();
       compositeColor(
@@ -261,6 +266,7 @@ function createMemoryPaintEnvironment(width: number, height: number) {
         opacity,
         erase,
         kind,
+        Boolean(effect),
       );
       gpuGen += 1;
     }),
@@ -364,6 +370,22 @@ function createMemoryPaintEnvironment(width: number, height: number) {
     resampleDrawable: vi.fn(),
     invalidateEffectCache: vi.fn(),
     invalidateEffectCaches: vi.fn(),
+    readLayerPixelBounds: vi.fn((layer: Layer) => {
+      if (layer.type !== 'raster') return null;
+      const data = ensureLayer(layer.id);
+      let minX = width, minY = height, maxX = -1, maxY = -1;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          if ((data[(y * width + x) * 4 + 3] ?? 0) > 0) {
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      return maxX >= minX ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } : null;
+    }),
     captureHistogram: vi.fn(() => null),
     captureCompositeSample: vi.fn(() => null),
     getPerfStats: vi.fn(() => null),
@@ -2216,6 +2238,62 @@ describe('how a stroke feels under the hand', () => {
     expect(told()).toBe(1);
     hook.unmount();
   });
+
+  it.each(['smudge', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'historyBrush', 'liquify'] as const)(
+    'says once per layer why %s changed nothing on an empty layer, offers the photo below, and stays quiet beside a cut-out piece',
+    async (tool) => {
+      const { env, hook, at, showToast } = setup(tool, { liquifySize: 16 });
+      act(() => useEditorStore.getState().addLayer({ name: 'Empty' }));
+      const emptyId = useEditorStore.getState().document!.activeLayerId!;
+      env.fillLayer(emptyId, [0, 0, 0, 0]);
+      if (tool === 'historyBrush') {
+        act(() => useHistoryBrushStore.setState({ refusal: null, pixels: { layerId: emptyId, document: null, seeThrough: true } }));
+      }
+      hook.rerender();
+
+      const drag = (x1: number, y1: number, x2: number, y2: number) => act(() => {
+        hook.result.current.interaction.onPointerDown(at('pointerdown', x1, y1));
+        hook.result.current.interaction.onPointerMove(at('pointermove', x2, y2));
+        hook.result.current.interaction.endPointer(at('pointerup', x2, y2));
+      });
+      const expectedMessage = paintRefusalCopy.emptyLayer('Empty');
+      const told = () => showToast.mock.calls.filter(([message]) => message === expectedMessage);
+
+      // First drag on the empty layer changes no pixel and notifies once.
+      const beforeHistory = useEditorStore.getState().history;
+      drag(60, 60, 100, 80);
+      await vi.waitFor(() => expect(told()).toHaveLength(1));
+      expect(useEditorStore.getState().history).toBe(beforeHistory);
+
+      // A second drag on the same empty layer stays quiet.
+      drag(70, 70, 110, 90);
+      expect(told()).toHaveLength(1);
+
+      // Clicking the offered action selects the photo layer below.
+      const action = told()[0]![2] as { label: string; run: () => void };
+      expect(action.label).toBe('Select “Photo”');
+      act(action.run);
+      expect(useEditorStore.getState().document!.activeLayerId).toBe('photo');
+
+      // A stroke starting beside a cut-out piece (a layer with pixels elsewhere) stays quiet.
+      act(() => useEditorStore.getState().addLayer({ name: 'Cutout' }));
+      const cutoutId = useEditorStore.getState().document!.activeLayerId!;
+      const cutout = env.ensureLayer(cutoutId);
+      cutout.fill(0);
+      for (let y = 140; y < 170; y += 1) for (let x = 140; x < 170; x += 1) {
+        cutout.set([200, 120, 80, 255], (y * SIZE + x) * 4);
+      }
+      if (tool === 'historyBrush') {
+        act(() => useHistoryBrushStore.setState({ refusal: null, pixels: { layerId: cutoutId, document: null, seeThrough: true } }));
+      }
+      hook.rerender();
+      drag(20, 20, 50, 30);
+      expect(showToast.mock.calls.some(([message]) => message === paintRefusalCopy.emptyLayer('Cutout'))).toBe(false);
+
+      if (tool === 'historyBrush') act(() => useHistoryBrushStore.setState({ refusal: null, pixels: null }));
+      hook.unmount();
+    },
+  );
 
   it('heals along every point the browser reported, not just the last one of each frame', async () => {
     const { env, hook, at } = setup('heal');
