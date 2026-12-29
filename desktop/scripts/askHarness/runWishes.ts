@@ -68,8 +68,8 @@ interface Row {
 function happenedIn(error: ProgramBoxError, printed: string): string {
   const seen = printed ? ` It printed:\n${printed}` : ' It printed nothing.';
   const why = { time: `It took too long and was stopped: a program has ${PROGRAM_BOX_LIMITS.seconds.toString()} seconds, and up to ${PROGRAM_BOX_LIMITS.secondsPerStep.toString()} more for each file it reads. Work on smaller pictures, or look at some of the files first.`, memory: `It took more than ${(PROGRAM_BOX_LIMITS.memoryBytes / 1024 ** 3).toString()} GB of memory and was stopped. Keep fewer pictures at once, or smaller ones.`, result: `Its result was refused: ${error.detail}.`, input: `This is too much for one program: ${PROGRAM_BOX_LIMITS.files.toString()} files at most, and 480 MB for each.` }[error.code as 'time'] ?? error.detail;
-  const hint = /SyntaxError: (?:Unexpected (?:identifier|string)|Invalid or unexpected|missing \))/u.test(why) ? ' Often an apostrophe ends a text too early: write such sentences in “…” quotes or backticks.' : /before initialization/u.test(why) ? ' A variable cannot have the name of a command that is used beside it: give it another name.' : /ReferenceError/u.test(why) ? ' There are only the names of the page and plain JavaScript.' : '';
-  return `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${why}${hint}${seen}`;
+  const hint = /SyntaxError: (?:Unexpected (?:identifier|string)|Invalid or unexpected|missing \))/u.test(why) ? ' Often an apostrophe ends a text too early: write such sentences in “…” quotes or backticks.' : /Cannot access '\w+' before|TypeError: \w+ is not a function/u.test(why) ? ' A name of the page that you give to something of your own is no command any more: choose another name for yours.' : /ReferenceError/u.test(why) ? ' There are only the names of the page and plain JavaScript.' : '';
+  return `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${why}${hint && !/[.!?]$/u.test(why) ? '.' : ''}${hint}${seen}`;
 }
 
 // The key goes to the one who looks, never to the box; the writer's command brings its own.

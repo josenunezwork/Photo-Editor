@@ -341,12 +341,12 @@ export class Layer {
     if (on !== undefined) {
       if (typeof on !== 'string') { for (const part of on) this.setColor(color, { on: part }); return this; }
       const words = this.text, start = words?.indexOf(on) ?? -1;
-      if (words === null || !on || start < 0 || words.includes(on, start + 1)) throw new Error(`on is a part of the words of a text layer that stands there once. “${this.name}” ${words === null ? `is a ${kind}` : `says ${JSON.stringify(words)}`}.`);
+      if (words === null || !on || start < 0 || words.includes(on, start + 1)) throw new Error(`on is a part of the words of a text layer that stands there once, in the same capitals. “${this.name}” ${words === null ? `is a ${kind}` : `says ${JSON.stringify(words)}`}.`);
       this.doc.forgetTextIndex();
       return this.withDrawnWords(records.withColorOn(this.record, color, start, on.length), words);
     }
     if (kind !== 'text' && kind !== 'fill' && kind !== 'shape') throw new Error(`“${this.name}” is a ${kind} and has no color of its own. Change its pixels: layer.setPicture(change(layer.picture(), (r, g, b) => […])).`);
-    if (from === undefined ? colors.length > 1 : from !== 'all' && !colors.includes(from.toLowerCase())) throw new Error(`“${this.name}” has ${colors.length > 1 ? 'words in several colors' : 'the color'}: ${colors.join(', ')}. Say which one to change: setColor('${color}', { from: '${colors[0] ?? 'all'}' })${colors.length > 1 ? ", or from: 'all'" : ''}.`);
+    if (from === undefined ? colors.length > 1 : from !== 'all' && !colors.includes(from.toLowerCase())) throw new Error(`“${this.name}” has ${colors.length > 1 ? 'words in several colors' : 'the color'}: ${colors.join(', ')}. Say which one to change: setColor('${color}', { from: '${colors[0] ?? 'all'}' })${colors.length > 1 ? ", or from: 'all'" : ''}${kind === 'text' ? ", or on: 'only these words'" : ''}.`);
     this.doc.assertCanWritePixels('setColor');
     this.doc.noteColors();
     const pixels = records.readPixels(this.doc.file, this.record), only = pixels && records.onlyColor(pixels), one = from === undefined || from === 'all' ? null : from.toLowerCase();

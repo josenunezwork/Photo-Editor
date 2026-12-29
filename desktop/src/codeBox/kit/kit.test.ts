@@ -10,6 +10,7 @@ import type { Doc } from './kit';
 import { row } from './layout';
 import { areas, change, cut, fill, measure, resize, turn, type Picture } from './pictures';
 import * as own from './ownPlaces';
+import { signsInFile, signsInWords } from './signs';
 import { arrange, isScene, things } from './things';
 
 const pixels = (color: string) => { const { data, height, width } = fill(20, 10, color); return { width, height, data }; };
@@ -85,6 +86,14 @@ it('gives a color to some of the words, and the others keep theirs', () => {
   expect(() => words.setColor('#cc0000', { on: 'nothing' })).toThrow(/there once/u);
 });
 
+it('colors only the words that are named, and leaves the others in their style', () => {
+  doc.one('Words').setColor('#ff0000', { on: 'w SALE' });
+  doc.saveCopy('red.psd');
+  const { styleRuns } = readPsd(savedAs('red.psd'), { useImageData: true }).children![1]!.text!;
+  expect(styleRuns!.map(({ length, style: { fillColor, font } }) => [length, font!.name, Math.round((fillColor as { r: number }).r)])).toEqual([[2, 'Helvetica', 0], [2, 'Helvetica', 255], [4, 'Helvetica-Bold', 255], [4, 'Helvetica-Bold', 0]]);
+  expect(() => doc.one('Words').setColor('#ff0000', { on: 'sale' })).toThrow('stands there once');
+});
+
 it('does not let a program take away what it has just made, together with the group around it', () => {
   const outer = doc.group([doc.one('Dot'), doc.one('Words')], 'Old');
   doc.saveCopy('grouped.psd');
@@ -101,6 +110,27 @@ it('refuses numbers out of their range instead of bending them', () => {
   expect(() => doc.one('Dot').setEffects({ dropShadow: [{ opacity: 40 }] })).toThrow("dropShadow's opacity goes from 0 to 1");
   expect(() => turn(fill(2, 2, '#ffffff'), 45)).toThrow('90, 180 or 270');
   expect(folder.results).toEqual([]);
+});
+
+it('says what was handed over instead of a picture', () => {
+  const take = (what: unknown) => () => cut(what as Picture);
+  expect(take(Promise.resolve())).toThrow('put `await` before it');
+  expect(take({ left: 0, top: 0, right: 2, bottom: 2 })).toThrow('cut(picture, box)');
+  expect(take({ width: 2, height: 2, left: 0, top: 0, data: new Uint8ClampedArray(4) })).toThrow('2 x 2 x 4');
+});
+
+it('gives a sign of copies without a change, of new words nobody sees, of what runs off the page, and of a file that lost its layers', async () => {
+  const same = [{ name: 'fixed-c3.psd', from: 'c3.psd' }], other = await kit.openFile('a.psd');
+  expect(signsInWords({ same: [], made: 3, inFiles: [] })).toBe('');
+  expect(signsInWords({ same, made: 3, inFiles: [] })).toMatch(/^Careful: .*fixed-c3\.psd \(from c3\.psd\)\. The person has these files already/u);
+  expect(signsInWords({ same, made: 1, inFiles: [] })).toContain('`rename`');
+  expect(signsInFile('new.psd', doc, other)).toEqual([]);
+  other.one('Dot').move({ left: 30 });
+  expect(signsInFile('new.psd', doc, other)).toEqual([expect.stringContaining('“Dot” by 10 pixels')]);
+  other.group([other.one('Words')], 'Off').hidden = true;
+  other.one('Words').setText('New words');
+  other.one('Dot').remove();
+  expect(signsInFile('new.psd', doc, other)).toEqual([expect.stringContaining('“Off/Words” cannot be seen'), expect.stringContaining('of 3 layers that were seen, new.psd has 1 left')]);
 });
 
 it('never saves over a file that was handed in', () => {

@@ -16,8 +16,19 @@ export function inRange(value: unknown, least: number, most: number, name: strin
   if (typeof value !== 'number' || !(value >= least && value <= most)) throw new Error(`${name} goes from ${least.toString()} to ${most.toString()}, not ${String(value)}.${hint ? ` ${hint}` : ''}`);
   return value;
 }
+/** What was handed over instead of a picture, and how to come to one. */
+function whatItIs(value: unknown): string {
+  if (value instanceof Promise) return 'a promise: put `await` before it';
+  if (Array.isArray(value)) return 'a list: take one of it, like list[0]';
+  if (typeof value !== 'object' || value === null) return typeof value === 'string' ? `the text “${value.slice(0, 60)}”: read a file with await readPicture(name)` : String(value);
+  const { data, height, picture, width, ...rest } = value as Record<string, unknown>;
+  if (picture instanceof Function) return 'a layer: use layer.picture() or layer.draw()';
+  if (picture) return 'a thing: its picture is thing.picture';
+  if (data !== undefined) return `made by hand, and does not fit: data must be a Uint8ClampedArray of width x height x 4 (${String(width)} x ${String(height)} x 4). fill(width, height, color) gives one to write into`;
+  return 'left' in rest && 'right' in rest ? 'a box: cut(picture, box) gives the picture in it' : 'something else';
+}
 export function checkedPicture(picture: Picture): Picture {
-  if (!(picture?.data instanceof Uint8ClampedArray) || picture.data.length !== picture.width * picture.height * 4) throw new Error('This is no picture. Pictures come from await readPicture, fill, words, cut, resize, turn, change, layer.picture() and draw().');
+  if (!(picture?.data instanceof Uint8ClampedArray) || picture.data.length !== picture.width * picture.height * 4) throw new Error(`This is no picture, but ${whatItIs(picture)}. Pictures come from await readPicture, fill, words, cut, resize, turn, change, layer.picture() and draw().`);
   return picture;
 }
 

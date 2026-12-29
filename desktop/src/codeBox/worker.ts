@@ -85,6 +85,9 @@ function letters(text: string, { bold, color, font, size }: Lettering): Picture 
   return { width, height, left: 0, top: 0, data };
 }
 
+/** Pixels from a frame begin at any byte; programs read them four at a time, too, which works from every fourth one only. */
+const evenly = ({ buffer, byteLength, byteOffset }: Uint8Array<ArrayBuffer>): Uint8ClampedArray<ArrayBuffer> => (byteOffset % 4 ? new Uint8ClampedArray(buffer.slice(byteOffset, byteOffset + byteLength)) : new Uint8ClampedArray(buffer, byteOffset, byteLength));
+
 /** Whoever reads what a program printed, or its mistake, is told when that is not all. */
 const CUT_SHORT = `(cut off here: ${PROGRAM_BOX_LIMITS.printedLength.toString()} letters at most are shown. Print less for each file, or only some of them)`;
 const MOST_DETAIL = 1000;
@@ -97,7 +100,7 @@ function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFo
     read: async (name) => {
       const { header, payload } = await ask({ file: name });
       if (header.unread === true) return null;
-      return typeof header.width === 'number' ? { width: header.width, height: header.height as number, left: 0, top: 0, data: new Uint8ClampedArray(payload.buffer, payload.byteOffset, payload.byteLength) } : payload;
+      return typeof header.width === 'number' ? { width: header.width, height: header.height as number, left: 0, top: 0, data: evenly(payload) } : payload;
     },
     facts: async (name) => { const { header } = await ask({ facts: name }); return header.unread === true ? null : header.facts as ProgramBoxFacts; },
     readLayer: async id => (await ask({ layer: id })).payload.slice(),

@@ -6,7 +6,7 @@ const text = readFileSync(ASK_PROMPT, 'utf8'), at = text.indexOf('# Your task'),
 const note = (line) => { if (GEAR_LOG) appendFileSync(GEAR_LOG, `${line}\n`); };
 const last = task.slice(task.lastIndexOf('## Program ')), delivered = !/did: ?['"](?:refuse|ask)['"]/u.test(last.slice(0, last.lastIndexOf('```')));
 const files = new Set([...task.slice(0, task.indexOf('## Program ')).matchAll(/^(.+?\.ps[db])(?:, number \d+ on the sheet)?:$/gmu)].map(([, name]) => name)).size;
-if (isCheck && files !== 1 && !/: photo, \d+x\d+/u.test(task) && delivered) { note('skipped'); console.log(JSON.stringify({ result: 'KEEP', usage: { input_tokens: 0, output_tokens: 0 } })); process.exit(0); }
+if (isCheck && files !== 1 && !/: photo, \d+x\d+/u.test(task) && !last.includes('\nCareful: ') && delivered) { note('skipped'); console.log(JSON.stringify({ result: 'KEEP', usage: { input_tokens: 0, output_tokens: 0 } })); process.exit(0); }
 const gear = isLater ? GEAR_LATER : GEAR_FIRST, pictures = (ASK_PICTURES || ASK_PICTURE || '').split('\n').filter(Boolean);
 const kind = (bytes) => (bytes[0] === 0x89 ? 'image/png' : 'image/jpeg');
 const content = [...pictures.map((p) => { const bytes = readFileSync(p); return { type: 'image', source: { type: 'base64', media_type: kind(bytes), data: bytes.toString('base64') } }; }), { type: 'text', text: task }];
