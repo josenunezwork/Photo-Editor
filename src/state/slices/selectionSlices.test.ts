@@ -1,12 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { createBlankDocument, setDocumentSelection, type Document } from '@/model/Document';
-import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import { createSelectionFromMask, createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import {
   createSavedSelection,
   MAX_SAVED_SELECTION_DOCUMENTS,
   MAX_SAVED_SELECTIONS_PER_DOCUMENT,
   type SavedSelection,
+  MAX_SAVED_SELECTION_BYTES,
   MAX_SAVED_SELECTION_DOCUMENT_BYTES,
   MAX_SAVED_SELECTION_SESSION_BYTES,
 } from '@/model/SavedSelection';
@@ -287,6 +288,16 @@ describe('saved selection session budget', () => {
     expect(MAX_SAVED_SELECTION_DOCUMENT_BYTES * 4).toBe(MAX_SAVED_SELECTION_SESSION_BYTES);
     expect(test.slice.saveActiveSelection('Sky')).toBe('too-large');
     expect(test.state().savedSelections[document.id]).toBeUndefined();
+  });
+
+  it('names the selection itself, not a lack of room, when it alone is over the size of one entry', () => {
+    const side = Math.ceil(Math.sqrt(MAX_SAVED_SELECTION_BYTES + 1));
+    const data = new Float32Array(side * side);
+    for (let index = 0; index < data.length; index += 1) data[index] = index % 2 === 0 ? 0.25 : 0.75;
+    const soft = createSelectionFromNormalizedMask(side, side, data, 0, { x: 0, y: 0, w: side, h: side });
+    const test = harness(setDocumentSelection(createBlankDocument(side, side), soft));
+    expect(test.slice.saveActiveSelection('Soft')).toBe('too-detailed');
+    expect(test.entries()).toHaveLength(0);
   });
 
   it('admits the same save once the aggregate has room', () => {
