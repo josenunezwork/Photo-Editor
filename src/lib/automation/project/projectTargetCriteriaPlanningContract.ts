@@ -21,8 +21,6 @@ export const PROJECT_TARGET_CRITERIA_PLANNING_OUTCOMES = [
   'unsupported-criteria',
 ] as const;
 
-export type ProjectTargetCriteriaPlanningOutcome = typeof PROJECT_TARGET_CRITERIA_PLANNING_OUTCOMES[number];
-
 /** The entire provider request. Nothing else may be attached by an adapter. */
 export interface ProjectTargetCriteriaPlanningRequest {
   readonly criteriaText: string;

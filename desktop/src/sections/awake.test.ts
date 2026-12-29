@@ -15,3 +15,13 @@ it('[R2-b] says whether any run is held open, until the last one is released', a
   await ask('awake.release', taken[1]);
   expect(await ask('awake.status')).toEqual({ held: false });
 });
+
+it('gives every hold back when the page that took it is gone', async () => {
+  const stop = vi.fn();
+  const section = createSection({} as SectionContext, { blocker: { start: vi.fn(() => 7), stop }, onWindowClosed: () => undefined });
+  await (section.handlers['awake.hold'] as unknown as (request: unknown) => unknown)({});
+  expect(section.keepsAppAlive?.()).toBe('work');
+  section.pageGone?.();
+  expect(section.keepsAppAlive?.()).toBeNull();
+  expect(stop).toHaveBeenCalledWith(7);
+});

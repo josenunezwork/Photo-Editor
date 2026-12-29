@@ -56,6 +56,8 @@ export interface DesktopSection {
   initialHash?(): string | undefined;
   /** Run once on quit. */
   stop?(): Promise<void> | void;
+  /** The page was reloaded or crashed: what it had asked for and can no longer give back ends here. */
+  pageGone?(): void;
   /** Smoke checks; each name is reported as `section:<section>:<name>`. */
   smoke?(): Promise<Readonly<Record<string, boolean>>> | Readonly<Record<string, boolean>>;
   /** Why the app must outlive its closed window now: a run working (`work`), a watched folder (`watch`), or nothing. */

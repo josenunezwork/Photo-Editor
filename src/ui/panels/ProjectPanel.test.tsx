@@ -639,7 +639,7 @@ describe('ProjectPanel', () => {
 
     await chooseFromMenu(user, 'Export all photos in Campaign');
 
-    await waitFor(() => expect(mocks.readLinkedFile).toHaveBeenCalledExactlyOnceWith(ref.source, { prompt: true }));
+    await waitFor(() => expect(mocks.readLinkedFile).toHaveBeenCalledExactlyOnceWith(ref.source, { mustBe: ref, prompt: true }));
     await waitFor(() => expect(source.handle.getFile).toHaveBeenCalledTimes(reads));
     expect(mocks.ensureReadPermission).toHaveBeenCalledExactlyOnceWith(source.handle);
     expect(mocks.downloadBlob).toHaveBeenCalledTimes(reads);

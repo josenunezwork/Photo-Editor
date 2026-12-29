@@ -14,16 +14,6 @@ export const PAID_OUTLINE_ELIGIBLE_TOKENS: ReadonlySet<string> = new Set([
   'model-unsure', 'edge-disagreement', 'implausible-subject-size', 'contradicts-classical-mask',
 ]);
 
-/**
- * Never eligible, listed so the table is explicit. A busy scene, a person or animal, several products or a frame crop is
- * not an outline problem; source alpha already is the outline; an unavailable local model means the free route has not
- * answered yet.
- */
-export const PAID_OUTLINE_INELIGIBLE_TOKENS: ReadonlySet<string> = new Set([
-  'person-or-animal', 'more-than-one-product', 'cropped-at-source-frame',
-  'local-object-model-unavailable', 'local-segmenter-unavailable',
-]);
-
 /** Subject routes whose refusal a paid outline must not answer. */
 export const PAID_OUTLINE_INELIGIBLE_ROUTES: ReadonlySet<string> = new Set(['busy-scene', 'mark-evidence', 'source-alpha']);
 

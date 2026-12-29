@@ -14,15 +14,21 @@ import { ENGINE_DRAIN_WAIT_MS } from './engineSupervisor';
 import { createSection as createAwakeSection } from './sections/awake';
 import { aliveReason, quitSheet, type AliveReason } from './stayAlive';
 import {
+  ANSWER_PAGE_WAIT_MS,
   ENGINE_STOP_SETTLE_MS,
+  HUNG_PAGE_SHEET,
+  KEEP_EDITS_WAIT_MS,
   SECTION_STOP_SETTLE_MS,
+  createHungPageHandler,
   createStopThenQuitHandler,
   createUnloadGuard,
   createWindowCloseHandler,
   quitAnswerScript,
+  runPageScriptWithin,
   showHiddenWindow,
   stopSectionsWithin,
   unsavedChangesMessage,
+  type HungPageWindowLike,
   type UnloadKind,
 } from './main';
 
@@ -505,5 +511,240 @@ describe('leaving with unsaved edits that can be kept', () => {
     s.guard.windowClose();
     expect(s.unload()).toBe(false);
     await vi.waitFor(() => expect(s.asked).toHaveLength(2));
+  });
+});
+
+describe('hung page at quit and unresponsive sheet', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('bounds answerPage at 2 s alongside keepEdits at 10 s, clearing timers and catching crashes', async () => {
+    vi.useFakeTimers();
+    expect(ANSWER_PAGE_WAIT_MS).toBe(2_000);
+    expect(KEEP_EDITS_WAIT_MS).toBe(10_000);
+
+    const hanging = {
+      isDestroyed: () => false,
+      webContents: { isCrashed: () => false, executeJavaScript: vi.fn(() => new Promise<unknown>(() => undefined)) },
+    };
+    let done = false;
+    const waited = runPageScriptWithin(hanging, quitAnswerScript(true), ANSWER_PAGE_WAIT_MS, 'timed-out', () => 'ok')
+      .then((value) => { done = true; return value; });
+    await vi.advanceTimersByTimeAsync(ANSWER_PAGE_WAIT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await waited).toBe('timed-out');
+    expect(vi.getTimerCount()).toBe(0);
+
+    const crashed = {
+      isDestroyed: () => false,
+      webContents: { isCrashed: () => true, executeJavaScript: vi.fn(() => Promise.resolve(true)) },
+    };
+    expect(await runPageScriptWithin(crashed, quitAnswerScript(true), ANSWER_PAGE_WAIT_MS, false, value => value === true)).toBe(false);
+    expect(crashed.webContents.executeJavaScript).not.toHaveBeenCalled();
+
+    const failing = {
+      isDestroyed: () => false,
+      webContents: { isCrashed: () => false, executeJavaScript: vi.fn(() => Promise.reject(new Error('gone'))) },
+    };
+    expect(await runPageScriptWithin(failing, quitAnswerScript(true), ANSWER_PAGE_WAIT_MS, false, value => value === true)).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('Quit Anyway on a hung page quits after 2 s without a second Cmd+Q, giving unsaved edits their chance first', async () => {
+    vi.useFakeTimers();
+    const order: string[] = [];
+    const answers = [true, true];
+    let pageRefuses = true;
+    const willQuit = createStopThenQuitHandler({
+      stop: async () => { order.push('stop'); },
+      hideWindows: () => { order.push('hide'); },
+      app: { exit: (code) => { order.push(`exit ${String(code)}`); } },
+    });
+    const runQuit = (): void => {
+      order.push('quit');
+      const before = event();
+      guard.beforeQuit(before);
+      if (before.preventDefault.mock.calls.length > 0) return;
+      guard.windowClose();
+      if (pageRefuses) {
+        const refusal = event();
+        guard.willPreventUnload(refusal);
+        if (refusal.preventDefault.mock.calls.length === 0) return;
+        order.push('unload-allowed');
+      }
+      willQuit(event());
+    };
+    const guard = createUnloadGuard({
+      reason: () => 'work',
+      confirm: (kind, why, kept) => {
+        order.push(why === 'work' ? 'sheet:work' : `sheet:${kind}:kept=${String(kept)}`);
+        return answers.shift() ?? false;
+      },
+      answerPage: (answered) => {
+        order.push(`answerPage:${String(answered)}`);
+        // Hung page: never settles.
+        return new Promise<void>(() => undefined);
+      },
+      keepEdits: async () => {
+        order.push('keepEdits');
+        return false;
+      },
+      quit: runQuit,
+    });
+
+    // First Cmd+Q: work sheet -> Quit Anyway -> answerPage hangs, then times out at 2 s and proceeds to quit.
+    runQuit();
+    expect(order).toEqual(['quit', 'sheet:work', 'answerPage:true']);
+    // A second Cmd+Q while still waiting inside the 2 s window does not race ahead.
+    const dup = event();
+    guard.beforeQuit(dup);
+    expect(dup.preventDefault).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(ANSWER_PAGE_WAIT_MS - 1);
+    expect(order).toEqual(['quit', 'sheet:work', 'answerPage:true']);
+
+    // At 2 s, quit runs -> unsaved edits get keepEdits + unsaved sheet BEFORE unload and exit.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(order).toEqual([
+      'quit', 'sheet:work', 'answerPage:true',
+      'quit', 'keepEdits', 'sheet:quit:kept=false',
+      'quit', 'unload-allowed', 'hide', 'stop', 'exit 0',
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Also verify a completely unresponsive page that does not refuse unload exits on the first Cmd+Q after 2 s.
+    pageRefuses = false;
+    const directOrder: string[] = [];
+    const directGuard = createUnloadGuard({
+      reason: () => 'work',
+      confirm: () => { directOrder.push('sheet:work'); return true; },
+      answerPage: () => { directOrder.push('answerPage'); return new Promise<void>(() => undefined); },
+      quit: () => {
+        directOrder.push('quit');
+        const before = event();
+        directGuard.beforeQuit(before);
+        if (before.preventDefault.mock.calls.length === 0) directOrder.push('exited');
+      },
+    });
+    const first = event();
+    directGuard.beforeQuit(first);
+    expect(first.preventDefault).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(ANSWER_PAGE_WAIT_MS);
+    expect(directOrder).toEqual(['sheet:work', 'answerPage', 'quit', 'exited']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('Cancel on the unsaved-edits sheet after a timed-out work quit keeps the app open and stops nothing', async () => {
+    vi.useFakeTimers();
+    const order: string[] = [];
+    const answers = [true, false];
+    const runQuit = (): void => {
+      const before = event();
+      guard.beforeQuit(before);
+      if (before.preventDefault.mock.calls.length > 0) return;
+      guard.windowClose();
+      const refusal = event();
+      guard.willPreventUnload(refusal);
+      if (refusal.preventDefault.mock.calls.length > 0) order.push('exited');
+    };
+    const guard = createUnloadGuard({
+      reason: () => 'work',
+      confirm: (_kind, why, kept) => {
+        order.push(why === 'work' ? 'sheet:work' : `sheet:unsaved:kept=${String(kept)}`);
+        return answers.shift() ?? false;
+      },
+      answerPage: (answered) => {
+        order.push(`answerPage:${String(answered)}`);
+        return new Promise<void>(() => undefined);
+      },
+      keepEdits: async () => { order.push('keepEdits'); return true; },
+      quit: runQuit,
+    });
+
+    runQuit();
+    await vi.advanceTimersByTimeAsync(ANSWER_PAGE_WAIT_MS);
+    expect(order).toEqual(['sheet:work', 'answerPage:true', 'keepEdits', 'sheet:unsaved:kept=true', 'answerPage:false']);
+    expect(guard.isQuitting()).toBe(false);
+    await vi.advanceTimersByTimeAsync(ANSWER_PAGE_WAIT_MS);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a hung page asks Wait or Open Again, defaults to Wait, and Open Again kills and reloads a hung renderer', async () => {
+    vi.useFakeTimers();
+    expect(HUNG_PAGE_SHEET.buttons).toEqual(['Wait', 'Open Again']);
+    expect(HUNG_PAGE_SHEET.defaultId).toBe(0);
+    expect(HUNG_PAGE_SHEET.cancelId).toBe(0);
+
+    const goneListeners: Array<() => void> = [];
+    const log: string[] = [];
+    let crashed = false;
+    let visible = false;
+    const win: HungPageWindowLike = {
+      isDestroyed: () => false,
+      isVisible: () => visible,
+      show: () => { visible = true; log.push('show'); },
+      webContents: {
+        isCrashed: () => crashed,
+        reload: () => { crashed = false; log.push('reload'); },
+        forcefullyCrashRenderer: () => {
+          crashed = true;
+          log.push('kill');
+          // Simulate main's render-process-gone listener checking consumeReopening before our reload listener.
+          log.push(`reopening:${String(handler.consumeReopening())}`);
+          for (const listener of [...goneListeners]) listener();
+        },
+        once: (_event, listener) => { goneListeners.push(listener); },
+        removeListener: (_event, listener) => {
+          const index = goneListeners.indexOf(listener);
+          if (index >= 0) goneListeners.splice(index, 1);
+        },
+      },
+    };
+    let answerSheet!: (value: { readonly response: number }) => void;
+    const ask = vi.fn(() => new Promise<{ readonly response: number }>((resolve) => { answerSheet = resolve; }));
+    let quitting = false;
+    const handler = createHungPageHandler({
+      getWindow: () => win,
+      isSmoke: false,
+      isQuitting: () => quitting,
+      ask,
+      clearMenu: () => { log.push('clear-menu'); },
+    });
+
+    // Unresponsive shows the sheet once; a second event while open does not stack another sheet.
+    handler.onUnresponsive();
+    handler.onUnresponsive();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(log).toEqual(['show']);
+
+    // Choosing "Wait" does nothing, and a later unresponsive can ask again.
+    answerSheet({ response: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual(['show']);
+
+    // Choosing "Open Again" while still hung kills the wedged renderer and reloads once it exits.
+    handler.onUnresponsive();
+    expect(ask).toHaveBeenCalledTimes(2);
+    answerSheet({ response: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual(['show', 'clear-menu', 'kill', 'reopening:true', 'reload']);
+    expect(handler.consumeReopening()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // If the page recovered before "Open Again" was clicked, reload without killing.
+    handler.onUnresponsive();
+    handler.onResponsive();
+    answerSheet({ response: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log.slice(-2)).toEqual(['clear-menu', 'reload']);
+
+    // Skipped while quitting or under --smoke.
+    quitting = true;
+    handler.onUnresponsive();
+    expect(ask).toHaveBeenCalledTimes(3);
+
+    const smokeAsk = vi.fn();
+    createHungPageHandler({ getWindow: () => win, isSmoke: true, isQuitting: () => false, ask: smokeAsk, clearMenu: () => undefined }).onUnresponsive();
+    expect(smokeAsk).not.toHaveBeenCalled();
   });
 });

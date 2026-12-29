@@ -256,42 +256,7 @@ export function expandPlane(plane: FloatPlane, width: number, height: number): F
   return expandPlaneInto(plane, width, height, new Float32Array(width * height));
 }
 
-/** `G_0 = I`, `G_{l+1} = reduce(G_l)`. Returns exactly `depth` levels. */
-export function buildGaussianPyramid(plane: FloatPlane, depth: number): FloatPlane[] {
-  const levels: FloatPlane[] = [plane];
-
-  for (let level = 1; level < depth; level += 1) {
-    levels.push(reducePlane(levels[level - 1]));
-  }
-
-  return levels;
-}
-
-/**
- * `L_l = G_l - expand(G_{l+1})`, with the coarsest level kept as the raw Gaussian
- * residual so the collapse is exact rather than merely close.
- */
-export function buildLaplacianPyramid(plane: FloatPlane, depth: number): FloatPlane[] {
-  const gaussian = buildGaussianPyramid(plane, depth);
-  const levels: FloatPlane[] = [];
-
-  for (let level = 0; level < depth - 1; level += 1) {
-    const current = gaussian[level];
-    const coarser = expandPlane(gaussian[level + 1], current.width, current.height);
-    const data = new Float32Array(current.width * current.height);
-
-    for (let i = 0; i < data.length; i += 1) {
-      data[i] = current.data[i] - coarser.data[i];
-    }
-
-    levels.push({ width: current.width, height: current.height, data });
-  }
-
-  levels.push(gaussian[depth - 1]);
-  return levels;
-}
-
-/** Inverse of `buildLaplacianPyramid`: fold the residual back up through every band. */
+/** Inverse of a Laplacian pyramid: fold the residual back up through every band. */
 export function collapsePyramid(levels: readonly FloatPlane[]): FloatPlane {
   let current = levels[levels.length - 1];
 

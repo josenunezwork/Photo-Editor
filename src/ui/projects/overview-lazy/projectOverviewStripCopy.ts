@@ -30,6 +30,7 @@ export const PROJECT_OVERVIEW_STRIP_COPY = {
   showPhotos: 'Show Photos',
   exportPending: (count: number) => `Export ${countNoun(count, 'Photo')}…`,
   openRun: 'Open Run',
+  sayWhat: 'Say What They Are…',
 } as const;
 
 export function sinceVisitParts(since: SinceVisit): readonly string[] {
@@ -46,9 +47,8 @@ export function projectHealthWords(issue: ProjectHealthIssue): string {
   switch (issue.kind) {
     case 'unreadable': return issue.count === 1 ? `The file for “${issue.firstTitle}” was moved or deleted.`
       : `The files for “${issue.firstTitle}” and ${n(issue.count - 1)} more were moved or deleted.`;
-    case 'changed-outside': return issue.count === 1
-      ? `The file for “${issue.firstTitle}” was changed after you added it. This page shows the earlier picture; opening and exporting use the file as it is now.`
-      : `The files for “${issue.firstTitle}” and ${n(issue.count - 1)} more were changed after you added them. This page shows the earlier pictures; opening and exporting use the files as they are now.`;
+    case 'replaced': return issue.count === 1 ? `The file for “${issue.firstTitle}” was replaced after it was added.`
+      : `The files for “${issue.firstTitle}” and ${n(issue.count - 1)} more were replaced after they were added.`;
     case 'not-here': return `${photos(issue.count)} ${isAre(issue.count)} not on this device and cannot be exported from here.`;
     case 'export-short': return `The last export missed ${n(issue.missed)} of ${photos(issue.total)}.`;
     case 'run-failed': return 'The last look run failed.';

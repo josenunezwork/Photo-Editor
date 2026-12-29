@@ -139,7 +139,8 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     const store = useLibraryStore.getState();
     const written: LibraryDocumentRef[] = [];
     const summary = await ingestFilesToProject([{ file }], projectId,
-      { addDocumentToProject: store.addDocumentToProject, addDocumentsToProject: store.addDocumentsToProject },
+      // A photo that comes by itself is nobody's step: the person's Undo never takes it out.
+      { addDocumentToProject: (id, ref) => store.addDocumentToProject(id, ref, 'not-the-person') },
       { existingDocuments: currentProject(projectId)?.documents, onWritten: entries => { for (const entry of entries) written.push(entry.ref); } });
     const ref = written[0];
     if (ref) {
@@ -205,7 +206,12 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
         project: projectKey(project), startedBy: 'watch-folder', identity,
         targets: candidates, newTargets: newIds, modelOnDevice: await lookModelReady(entry.version.definition),
       });
-      if (!gate.ok) return gate.why === 'nothing-new' ? 'started' : 'not-turned-on';
+      if (!gate.ok) {
+        if (gate.why === 'nothing-new') return 'started';
+        // One photo without the look must not hold back the kept results of the others.
+        const alreadyRun = candidates.filter(id => !newIds.has(id));
+        return alreadyRun.length > 0 ? { alreadyRun } : 'not-turned-on';
+      }
       const ids = gate.targets;
       if (!watching()) return 'not-turned-on';
       // Reading the photos can take minutes: a pause or an untick meanwhile stops it, and no run starts.
@@ -251,6 +257,22 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       const ref = indexed.byId.get(documentId);
       return ref ? headOf(ref) : null;
     },
+    async keptPhotos() {
+      const project = currentProject(projectId);
+      if (!project) return null;
+      const [{ readProjectPhotoLooks }, { automationJobsDatabase }, { PROJECT_METHOD_EXPORTED_FIX_KINDS, validFixedPhotoIds }, { loadFixes }] = await Promise.all([
+        import('@/lib/automation/project/jobs/projectMethodCoverage'),
+        import('@/lib/automation/project/jobs/database'),
+        import('@/lib/automation/project/jobs/projectMethodFixedPhotos'),
+        import('@/ui/projects/projectMethodFixes'),
+      ]);
+      const fixes = loadFixes(project);
+      // "Keep my edit" in Review is a Keep too: such a photo is a result in the look's own export as well.
+      // Any look's Keep counts: drafts of the look that ran before can still be kept after the folder got another one.
+      const { states } = await readProjectPhotoLooks(project, automationJobsDatabase);
+      return new Set([...[...states].flatMap(([id, state]) => (state === 'kept' ? [id] : [])),
+        ...validFixedPhotoIds(project.documents, fixes.ok ? fixes.fixes : [], PROJECT_METHOD_EXPORTED_FIX_KINDS)]);
+    },
     async exportPhoto(documentId) {
       const ref = currentProject(projectId)?.documents.find(candidate => candidate.id === documentId);
       if (!ref) return null;
@@ -290,7 +312,7 @@ async function lookModelReady(definition: GeneralImageMethodDefinition): Promise
 function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'off' || b.kind === 'off') return true;
-  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.notStarted !== b.notStarted || a.removed !== b.removed || a.waiting !== b.waiting || a.asking !== b.asking) return false;
+  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.notStarted !== b.notStarted || a.removed !== b.removed || a.waiting !== b.waiting || a.asking !== b.asking || a.unreadable !== b.unreadable || a.unreadableFolders !== b.unreadableFolders) return false;
   return a.kind === 'paused' && b.kind === 'paused' ? a.reason === b.reason : true;
 }
 
@@ -463,8 +485,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
 
   // The running Look's name, from the running config; null while Looks load or when it is no longer saved.
   const runningLookName = active ? looks?.find(look => look.value === active.methodId)?.label ?? null : null;
-  // Not found, or no longer readable (a lost permission arrives as a plain failure): picking it again may be the way back.
-  const mayChooseAgain = status.kind === 'paused' && (status.reason === 'gone' || status.reason === 'failed');
+  // Not found, permission refused, damaged grants list, or a plain failure: picking it again may be the way back.
+  const mayChooseAgain = status.kind === 'paused' && (status.reason === 'gone' || status.reason === 'denied' || status.reason === 'grants-damaged' || status.reason === 'failed');
   const stateLabel = status.kind === 'watching' ? UI.stateWatching
     : status.kind === 'paused' && status.reason === 'gone' ? UI.stateMissing
       : status.kind === 'paused' && !hotFolderResumable(status.reason) ? UI.stateStopped : UI.statePaused;
@@ -489,7 +511,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
   // A folder that could not be opened, or whose record could not be read, says nothing about its photos.
   const noPhotos = status.kind !== 'off' && status.queued + status.done + status.failed + status.notStarted + status.removed === 0;
   const countsUnknown = status.kind === 'paused' && noPhotos
-    && (status.reason === 'gone' || status.reason === 'failed' || status.reason === 'ledger-damaged');
+    && (status.reason === 'gone' || status.reason === 'denied' || status.reason === 'grants-damaged' || status.reason === 'failed' || status.reason === 'ledger-damaged');
 
   const switchable = status.kind === 'watching' || (status.kind === 'paused' && hotFolderResumable(status.reason));
   // A folder that pauses itself turns this into Resume under a press meant for Pause, which would start it again.
@@ -583,6 +605,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ) : null}
                     {status.asking > 0 ? <p className="text-[12px] leading-5 text-primary">{COPY.asking(status.asking)}</p> : null}
                     {status.unreadable ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadable(status.unreadable)}</p> : null}
+                    {status.unreadableFolders ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadableFolders(status.unreadableFolders)}</p> : null}
                     <UnattendedTick
                       busy={tick.busy}
                       failed={tick.failed ?? false}
@@ -618,13 +641,16 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ]}
                   />}
                   {/* Their own row: four across would cut the labels off. */}
-                  {status.failed + status.notStarted > 0 ? <DialogStatRow
-                    label={UI.problemsLabel}
-                    stats={[
-                      ...(status.failed > 0 ? [{ label: UI.statFailed, value: countText(status.failed) }] : []),
-                      ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: countText(status.notStarted) }] : []),
-                    ]}
-                  /> : null}
+                  {status.failed + status.notStarted > 0 ? <>
+                    <DialogStatRow
+                      label={UI.problemsLabel}
+                      stats={[
+                        ...(status.failed > 0 ? [{ label: UI.statFailed, value: countText(status.failed) }] : []),
+                        ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: countText(status.notStarted) }] : []),
+                      ]}
+                    />
+                    <p className="text-[12px] leading-5 text-secondary">{COPY.tryAgain(status.kind === 'paused')}</p>
+                  </> : null}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
                   <SpokenProgress phase={`failed-${status.failed.toString()}-${status.notStarted.toString()}`}
                     text={COPY.counts(status.queued, status.done, status.failed, status.notStarted)} />

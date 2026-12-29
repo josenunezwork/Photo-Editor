@@ -9,6 +9,7 @@ import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension } from '@/lib/export/exportFormats';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { assertNoLayersLeftOut, reasonLeftAlone } from '@/lib/project/layersLeftOut';
+import { replacedFileError } from '@/lib/library/linkedSource';
 import { projectDocumentToFile } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { OpPreset } from '@/engine/ops/presets';
@@ -1000,6 +1001,8 @@ export async function materializeProjectDocuments(
           errors.push({ documentId: ref.id, message: 'Read permission was denied for "' + ref.title + '".', title: ref.title });
         } else {
           const file = await ref.source.handle.getFile();
+          const replaced = await replacedFileError(ref, file);
+          if (replaced) throw replaced;
           const witness = deps.handleWitnesses?.[ref.id];
           // Durable automation is byte-bound. Metadata v1 remains accepted by
           // spatial/legacy readers, but must never authorize reopening an

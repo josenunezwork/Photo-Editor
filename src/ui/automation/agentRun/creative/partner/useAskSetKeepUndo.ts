@@ -1,3 +1,4 @@
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import { acquireHubAskTransientLease, beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
@@ -167,7 +168,7 @@ async function linkedFileToLibraryThumbnail(file: File): Promise<string | null> 
   if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return null;
   let bitmap: ImageBitmap | null = null;
   try {
-    bitmap = await createImageBitmap(file, { colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none' });
+    bitmap = await createImageBitmap(await uprightImageSource(file), { colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none' });
     const maxEdge = Math.max(bitmap.width, bitmap.height);
     if (maxEdge <= 0) return null;
     const scale = Math.min(1, 256 / maxEdge);

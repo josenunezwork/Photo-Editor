@@ -159,7 +159,7 @@ describe('process-local context tickets and the synchronous final fence', () => 
       write = mutateProject('project', project => {
         order.push('brief-write');
         return { ...project, brief: { objective: 'Cool light', keep: [], avoid: [], successChecks: [], updatedAt: 2 } };
-      });
+      }, 'not-the-person');
       order.push('native-tail');
       return 'native-result';
     })).toMatchObject({ status: 'action-ran' });

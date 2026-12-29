@@ -152,7 +152,7 @@ If you have a product export from your shop, **Project options ▸ Match to a Pr
 
 ## Export
 
-When the photos are kept, the page offers **Export 6 Photos** with your last settings; **Change…** opens all of them. Before
+When the photos are kept, the page offers **Export 6 Photos** with this project’s own last settings, never another project’s; **Change…** opens all of them. In a project without settings of its own, a line names what another project was last exported with; **Use These** takes it over. If a preset this project uses was changed or deleted, the export window opens first and says what is different. Before
 that, **Export Photos…** stands at the top. While the page makes its own offer, you find it under **Project options**.
 
 - JPEG, PNG or WebP, at full size, a long edge, or a square (with **Enlarge Them** when smaller photos should fill the square), and if you like a second size in the same export.
@@ -184,7 +184,9 @@ logo on the open photo as its own layer. Kits stay on this device; **Save to Fil
 
 | To take back | Do this |
 | --- | --- |
-| A rating, a flag, a name, a product detail, Make Shop-Ready | **⌘Z** on the project's page |
+| The last thing done in a project: a rating, a flag, a name, notes, the color, added photos, a product detail, Make Shop-Ready | **⌘Z** on the project's page. What it cannot take back, it says, and the next **⌘Z** goes on to the step before |
+| The last thing done to a project on the Projects screen: a name, the color, Archive, Delete, dropped photos | **⌘Z** there |
+| Photos that are still being added | **⌘Z**, then **Stop and Keep Photos** or **Stop and Take Out** |
 | A look you kept, or an edit you saved | The details button (**…**) on the photo, then **Versions**: open an earlier one as a copy, or restore it |
 | Everything done to some photos | Select them, then **More ▸ Back to Original** |
 | Deleting a project | **Recently deleted** on the Projects screen, then **Restore** |
@@ -224,7 +226,7 @@ Firefox, need **Back Up Project** from time to time.
 ## In the desktop app
 
 - **Project options ▸ Watch Folder…** adds every photo you put into a folder to the project while the app is open. If you
-  tick it, your look runs on new photos too, as drafts.
+  tick it, your look runs on new photos too, as drafts. A result is written into the output folder only after you keep it.
 - **Project options ▸ Schedule…** runs a saved look at a time you choose, on photos that do not have it yet.
 
 ## When something is not right
@@ -235,6 +237,9 @@ Firefox, need **Back Up Project** from time to time.
 | *Another Creative Gates tab has the library database open* | Close the other tab, then **Try Again** |
 | *Permission to read the file was denied* | The browser asks again after a restart. Allow it, or open the project from the same folder |
 | *This photo's saved copy is no longer on this device* | The browser's storage was cleared, or the file moved. Add the file again |
+| *The files for “…” were replaced after they were added* | Click **Say What They Are…** and choose for each photo: the same product, or another photo. Until then no edit goes onto it, and an unedited one is not exported |
+| *Photos from an earlier version: nobody can check whether their files are still their own* | The export of originals says it once. Look at these photos if you copied new files over the old ones |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |
+| *Could not add* under **Watch Folder** | Make room or repair the file, then press **Pause** and **Resume**: these photos are tried again |
 
 A project holds up to 5,000 photos. Cloud backup exists only in the [hosted version](hosted-access.md).

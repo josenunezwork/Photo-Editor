@@ -26,7 +26,8 @@ import { registerCommandBottomEvictionResources, type HistoryState } from '@/sta
 import type { Compositor } from '@/engine/Compositor';
 import type { ReadbackPixels } from '@/engine/CompositorReadback';
 import { byteSizeText } from '@/lib/shell/byteFormat';
-import { estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeMemoryBlocked, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { workingRoomBytes } from '@/lib/platform/workingRoom';
+import { estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeMemoryBlocked, MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { stampVisibleSummary } from '@/lib/stampVisible';
@@ -53,12 +54,17 @@ function withExactMergeReadback<T>(compositor: Compositor, fn: () => T): T {
 /** Two 8-bit roundings, the merged pixels and then the photo made from them, move a channel this far at most. */
 const MERGE_ROUNDING = 3;
 
-/** Whether two documents composite to visibly different pixels. A photo too large to read at once is taken to differ. */
+/** The longest edge a photo too large to read at once is compared at. */
+const MERGE_COMPARE_EDGE = 2000;
+
+/** Whether two documents composite to visibly different pixels. */
 function compositesDiffer(compositor: Compositor, before: EditorDocument, after: EditorDocument): boolean {
-  if (before.width * before.height > ASYNC_LAYER_MERGE_MIN_PIXELS) return true;
+  const large = before.width * before.height > ASYNC_LAYER_MERGE_MIN_PIXELS;
   const read = (target: EditorDocument) => {
     compositor.invalidate();
-    return Uint8Array.from(withExactMergeReadback(compositor, () => compositor.readCompositePixelsSrgb(target)).data);
+    return Uint8Array.from(withExactMergeReadback(compositor, () => (large
+      ? compositor.captureCompositeSample(target, MERGE_COMPARE_EDGE)
+      : compositor.readCompositePixelsSrgb(target))).data);
   };
   const [first, second] = [read(before), read(after)];
   return first.some((value, index) => Math.abs(value - second[index]!) > MERGE_ROUNDING);
@@ -193,7 +199,7 @@ function reviewedMergePreflight(document: EditorDocument, ids: readonly string[]
     || !summary || summary.layerIds.length !== ids.length || ids.some((id) => !summary.layerIds.includes(id))) {
     return { summary: null, reason: 'selection' };
   }
-  return multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, document.width, document.height)
+  return multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, document.width, document.height, workingRoomBytes(MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES))
     ? { summary: null, reason: 'memory' } : { summary, reason: null };
 }
 
@@ -670,7 +676,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       kind,
     );
 
-    if (multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, currentDocument.width, currentDocument.height)) {
+    if (multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, currentDocument.width, currentDocument.height, workingRoomBytes(MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES))) {
       showToast(
         'Merging ' + countNoun(summary.layerIds.length, 'layer') + ' at '
         + dimensionText(currentDocument.width, currentDocument.height)

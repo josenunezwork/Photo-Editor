@@ -112,7 +112,7 @@ import { dismissProjectShopReady, isAnyProjectShopReadyRunning, isProjectShopRea
 import { rememberProjectShownOrder } from './projectShownOrder';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
-import { pickFolderSource } from '@/lib/platform/folderSource';
+import { folderSourceFailureReason, pickFolderSource } from '@/lib/platform/folderSource';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import {
   editsSinceAdded,
@@ -482,9 +482,9 @@ function recipeRefusalReason(documentCount: number, ingestBusy: boolean, keeping
 // folder-grant files) read the original file losslessly through `readLinkedFile`.
 export async function resolveProjectDocumentFile(ref: LibraryDocumentRef): Promise<File | null> {
   if (isAnyLinkedSource(ref.source)) {
-    const read = await readLinkedFile(ref.source, { prompt: true });
+    const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
     if (read.ok) return read.file;
-    if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
+    if ('error' in read) throw read.error;
     throw new Error(LINKED_FILE_PERMISSION_DENIED_ERROR);
   }
   return projectDocumentToFile(ref);
@@ -1327,8 +1327,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     release: () => setWorking(false),
     busy: () => documentWorkRef.current,
-    families: familyUndoPort,
-    // Asked with no step left: a Keep is a step only until the project is left or reloaded.
+    families: familyUndoPort, notify: actions?.showToast,
     undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length, askSet.undoAllCount) : resultRunTargetIds.some(id => photoResolvedStates.get(id) === 'kept') ? PROJECT_DOCUMENT_SELECTION_COPY.undoKeepInReview : null,
     noticeCard: () => noStatusRow.current ? actions?.showToast ?? null : null,
   });
@@ -1420,9 +1419,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [versionReviewFooterHost, setVersionReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork,
     change => void selection.undoMarks(change), selection.focusPhotos, selection.selectIds);
-  const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
+  const pageCovered = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || consistencyOpen || productList.open;
+  const versionInspectionBlocked = pageCovered || ingestPhase !== null;
   // Products takes the photo grid's place for this visit; which project it is open for is kept, so another project opens on its photos.
   const [productsOpenFor, setProductsOpenFor] = useState<string | null>(null);
   const productsOpen = productsOpenFor === project.id && project.documents.length > 0;
@@ -1473,7 +1473,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     photosInBox: box => (grid.scope.groupByProduct ? familyFocusPort.current?.photosInBox(box) : grid.photosInBox(box)) ?? [],
     select: selection.replace,
   });
-  const undoCovered = versionInspectionBlocked || restoreTarget !== null || photoRename.open;
+  const undoCovered = pageCovered || ingestPhase === 'preparing' || restoreTarget !== null || photoRename.open; // while photos arrive Undo answers
   useProjectGridUndo({
     covered: undoCovered,
     isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(), redoNewest: () => void selection.redoMarks(),
@@ -2469,9 +2469,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const originals = [...originalIds];
     let refuse = () => actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.stopped, 'error');
     try {
-      const [{ lookBatchExportSettings }, { createProjectMethodGroupDecisions }, decisionModel,
+      const [lookSettings, { createProjectMethodGroupDecisions }, decisionModel,
         { projectMethodRowsFromItems }, { automationJobsDatabase }, { PROJECT_METHOD_GROUP_DECISION_COPY }] = await Promise.all([
-        import('@/lib/library/batchExportSettings'),
+        import('@/lib/library/projectExportSettings').then(module => module.lookExportSettings(project.id, hasTransparency)),
         import('./project-methods-lazy/projectMethodGroupDecisions'),
         import('./project-methods-lazy/projectMethodNeedCheckModel'),
         import('./project-methods-lazy/projectMethodFlow'),
@@ -2528,7 +2528,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       const going = captured.photos.filter(photo => photoFixKinds.get(photo.ref.id) !== 'left-out');
       const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, going.filter(photo => 'originalDecision' in photo.disposition).length);
       exportReturnRef.current = returnToReview;
-      if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookBatchExportSettings(hasTransparency), lookName, label, guard)) {
+      if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookSettings, lookName, label, guard)) {
         exportReturnRef.current = null;
         if (going.length > 0) refuse();
         return;
@@ -2697,9 +2697,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           kind: 'returned', summary, sources,
           ...(preSkipped.length > 0 ? { preSkippedCount: preSkipped.length } : {}),
           scanLimitReached: owner.scanLimitReached,
-          ...(written.length > 0 ? { written } : {}),
+          ...(written.length > 0 && summary.added > 0 ? { written } : {}),
         });
-        const ids = written.map(entry => entry.id);
+        const ids = summary.added > 0 ? written.map(entry => entry.id) : [];
         const lands = ids.length > 0 && newPhotosRef.current.ready();
         if (lands) newPhotosRef.current.show(ids, false);
         const cleanImport = summary.added > 0 && !summary.stopped && summary.skipped.length === 0
@@ -2792,9 +2792,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
         const listed = await listGrantPhotos(folders, grantId, isIngestableFileName);
         if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
-        skippedDirectoriesAtMaxDepth = listed.skippedDirectoriesAtMaxDepth;
-        skippedImages = listed.skippedImages;
-        limitReached = listed.listingCut;
+        ({ skippedDirectoriesAtMaxDepth, unreadableDirectories, skippedImages, listingCut: limitReached } = listed);
         sources = listed.photos.map((photo) => ({
           file: new File([], photo.name, { lastModified: photo.modified }),
           folder: { grantId, path: photo.path, size: photo.size },
@@ -2858,11 +2856,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return;
       }
       await runIngest(owner, sources, preSkipped);
-    } catch {
+    } catch (error) {
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-        const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: null, stopped: false,
-          reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
-        if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.preparationFailed, 'error'));
+        const reason = folderSourceFailureReason(error, PROJECT_IMPORT_RESULT_COPY.preparationFailed);
+        const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: null, stopped: false, reason, scanLimitReached: owner.scanLimitReached });
+        if (!published) projectImportFeedback(() => actions?.showToast(reason, 'error'));
       }
     } finally {
       releaseIngest(owner);
@@ -3352,13 +3350,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       documents: quickExportDocuments, project: project.documents, decisions: photoDecisions, changedOnly: quickExportKind === 'export-changed',
     }) : null, [photoDecisions, photoLookSnapshot.status, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
-  const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
+  const quickExportFirst = quickExportKind === 'export' && stageModel.stage !== 'delivered';
+  const quickExportSummary = quickExportCode && quickExportKind ? quickExportCode.catalogueProjectExportSummary(project.id, quickExportDocuments.length, quickExportFirst) : null;
+  const quickExport = quickExportSummary !== null && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
-    summary: [quickExportLeftOut, quickExportCode.catalogueExportSummary(
-      quickExportCode.catalogueExportSettings(),
-      quickExportDocuments.length,
-      quickExportCode.catalogueExportPresets(project.id),
-    )].filter(Boolean).join(' · '),
+    summary: [quickExportLeftOut, quickExportSummary].filter(Boolean).join(' · '),
     split: PROJECT_STATUS_BAND_COPY.exportSplit(exportSplit(quickExportDocuments, photoDecisions)),
   } : null;
   const unsavedPhotoIdsNow = () => {
@@ -3382,6 +3378,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (photoLookSnapshot.status !== 'ready' || project.documents.some(ref => unsaved.has(ref.id) && (ref.flag !== 'reject' || quickExportDocuments.includes(ref)))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
       projectId: project.id,
+      first: quickExportFirst,
       documents: quickExportDocuments,
       namingUniverse: exportableProjectDocuments,
       projectName: project.name,
@@ -4199,9 +4196,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             return ref && ref.source.kind !== 'placeholder' ? [ref] : [];
           });
           if (refs.length === 0) return;
-          void import('@/lib/library/batchExportSettings').then(({ lookBatchExportSettings }) => {
+          void import('@/lib/library/projectExportSettings').then(module => module.lookExportSettings(project.id, hasTransparency)).then(settings => {
             exportReturnRef.current = returnToReview;
-            if (!reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName)) exportReturnRef.current = null;
+            if (!reviewSelectedExport(refs, settings, lookName)) exportReturnRef.current = null;
           });
         } : undefined}
         onOpenInAsk={openPhotoInAsk ? refId => { if (openPhotoInAsk(refId)) setMethodsOpen(null); } : undefined} /></Suspense> : null}
@@ -4500,7 +4497,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <p>{PROJECT_DELIVERY_LEDGER_COPY.meaning}</p>
           </div> : null,
         }}
-        below={bandBelow}
+        below={quickExportCode && quickExportKind && quickExportCode.lastUsedElsewhere(project.id) ? <>{bandBelow}<quickExportCode.LastUsedExportOffer band projectId={project.id} onUse={settings => quickExportCode.writeProjectExportSettings(project.id, { settings })} /></> : bandBelow}
         exportFiles={exportFiles} showingTodo={overviewShown === 'todo'}
         showChanged={changedDelivery.ids.size > 0 ? {
           active: showingChanged,

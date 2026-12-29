@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseGeneralImageLayerProgramReply } from './layerProgramContract';
 import {
-  GENERAL_IMAGE_VERIFIER_CALIBRATION,
   generalImageVerificationPreviewsAllowed,
-  synthesizeSingleTurnVerificationCritique,
 } from './boundedVerification';
 import {
   GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
@@ -33,7 +31,6 @@ import {
   isPrimitiveGatingForKind,
   parseCandidateRankResponse,
   parseReviewModelResponse,
-  rankCandidatesWithReviewer,
   reviewDefectArraySchema,
   reviewFindingsToDoubts,
   reviewDraft,
@@ -378,21 +375,6 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     expect(failedReview.doubts[0]?.gating).toBe(false);
   });
 
-  it('synthesizes legacy single-turn verification critiques compatibly', () => {
-    const gatingFail = synthesizeSingleTurnVerificationCritique({
-      measuredChecks: [],
-      modelChecks: [
-        { id: 'badge-removed', result: 'fail', observation: 'Corner badge residue remains.', defect: { x: 0.8, y: 0.8, width: 0.15, height: 0.15 }, alternateOperation: null },
-        { id: 'locker-unchanged', result: 'pass', observation: 'Locker intact.', defect: null, alternateOperation: null },
-      ],
-      scope: 'badge',
-      visualRequirementIds: ['req-1'],
-      calibration: GENERAL_IMAGE_VERIFIER_CALIBRATION,
-    });
-    expect(gatingFail.critique.verdict).toBe('revise');
-    expect(gatingFail.gatingIssues[0]).toContain('defect box x 80%–95%, y 80%–95%');
-  });
-
   it('builds one peak-density contact sheet, parses strict ranking replies, and attaches concrete fixes to look verdicts', async () => {
     const before = texturedRaster(600, 600);
     const candA: Raster = { width: 600, height: 600, data: before.data.slice() };
@@ -442,20 +424,6 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     // Rejects inconsistent ranking where winner is not first or unknown label is present.
     expect(parseCandidateRankResponse({ winner: 'B', ranking: ['A', 'B'], reason: 'Bad.', defectBox: null }, ['A', 'B'])).toBeNull();
     expect(parseCandidateRankResponse({ winner: 'C', ranking: ['C'], reason: 'Out of range.', defectBox: null }, ['A', 'B'])).toBeNull();
-
-    let calls = 0;
-    const ranked = await rankCandidatesWithReviewer(rankInput, async () => {
-      calls += 1;
-      return { winner: 'B', ranking: ['B', 'A'], reason: 'B is cleaner on the bevel.', defectBox: null };
-    });
-    expect(calls).toBe(1);
-    expect(ranked.usedReviewer).toBe(true);
-    expect(ranked.decision.winner).toBe('B');
-
-    // Transport error falls back cleanly to highest measured score ('B').
-    const fallback = await rankCandidatesWithReviewer(rankInput, async () => { throw new Error('offline'); });
-    expect(fallback.usedReviewer).toBe(false);
-    expect(fallback.decision.winner).toBe('B');
 
     const look = synthesizeVerdict({
       measuredDoubts: [],

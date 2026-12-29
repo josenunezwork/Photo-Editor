@@ -27,6 +27,7 @@ import { BUTTON_CHIP, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/butt
 import { publishAskProjectStandingLook } from '@/ui/projects/askProjectStanding';
 import { lookRequestRoute } from './lookRequestRoute';
 import { LOOK_ACTION_COLUMN_WIDTH, LOOK_FRAME_EDGE_CSS, LOOK_STRIP_MAX_HEIGHT_CSS } from './lookProposalLayout';
+import { useSampleOutlines } from './useSampleOutlines';
 import { LeftAloneLine, leftAloneLineShows, type LeftAloneLineProps } from './LeftAloneLine';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
@@ -522,6 +523,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     [adopt?.id]);
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
   const { waitsForModel } = proposal;
+  const outlines = useSampleOutlines(project, proposal, quiet);
   // A press refused for want of the model is asked about here, unless the page's question is already asking.
   const asksForModel = proposal.asksForModel && !waitsForModel;
   // The first look on a device waits on a one-time model download; say so instead of a sample count that does not move.
@@ -598,8 +600,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       : modelDownload ? COPY.downloadingModel(modelDownload)
       // Without the model nothing happens here: `modelQuestion` says why and holds the one button.
       : waitsForModel ? null
-      : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew(authoring.suggested.length) : step.reason === 'not-tried' ? COPY.changeNotTried
-        : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck(failedCount))
+      : step.kind === 'stuck' ? (step.reason === 'too-few' ? outlines ? `${COPY.found(authoring.suggested.length)} ${outlines.line}` : COPY.tooFew(authoring.suggested.length) : step.reason === 'not-tried' ? COPY.changeNotTried
+        : chips.adjusted ? COPY.changeLeftChecks(failedCount) : outlines ? `${COPY.notPassed(failedCount)} ${outlines.line}` : COPY.stuck(failedCount))
         : step.kind === 'sizing-fix' ? COPY.wideningMargin
           : trialProgress !== null && current ? COPY.trying(doneCount, samples.length)
             : chips.busy ? COPY.updating
@@ -730,7 +732,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </span> : null}
       {/* Samples that did not pass hold the button with its reason (title and refused press), never a silent dead button. */}
       {/* While `modelQuestion` asks for the download, its button is the one next step, so this one is not drawn. */}
-      {nothingToShow || nothingToRun || waitsForModel || asksForModel ? null : <button className={`${quiet ? SECONDARY : PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
+      {outlines?.button}
+      {nothingToShow || nothingToRun || waitsForModel || asksForModel || outlines ? null : <button className={`${quiet ? SECONDARY : PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
         {...busyRefusal(stuckHeld, () => void proposal.applyToAll(), stuckHeld ? COPY.stuck(failedCount) : undefined)} type="button">
         {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}
@@ -747,6 +750,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </div>
     </div>
     </div>
+    {outlines?.dialog}
     {largeShown !== null ? <LargePair currentId={largeShown} onClose={() => setLargeId(null)} onShow={setLargeId} samples={largeSamples} /> : null}
     {adjustable && adjustOpen ? <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2" data-catalogue-look-adjust-row id={adjustId}>
       <LookChips chips={chips} disabled={!proposal.canAdjust} onChip={chip => proposal.adjust(chip)} />

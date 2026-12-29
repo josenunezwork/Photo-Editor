@@ -5,6 +5,7 @@ export const ADJUSTMENT_CLIPBOARD_COPY = {
   give: 'Give This Edit to…',
   pasteOthers: 'Paste Adjustments to Other Photos…',
   nothingToCopy: 'There are no adjustments on this photo',
+  nothingToGive: 'There are no adjustments, words or placed pictures on this photo',
   nothingOnLayer: 'This layer has no adjustments',
   nothingCopied: 'Copy the adjustments of a photo first',
   noOthers: 'Open another photo first',

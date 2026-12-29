@@ -10,9 +10,8 @@
  * `unservedClausesReceiptParity.test.ts`, these tests pin the property
  * behaviourally: a feedback-bearing request must round-trip through EVERY
  * reader — the canonical wire parser, the local companion transport, the
- * hosted proxy transport, the hosted turn core, and the provider turn
- * builder. Add a turn-request field without teaching a reader and this file
- * fails.
+ * hosted turn core, and the provider turn builder. Add a turn-request field
+ * without teaching a reader and this file fails.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -29,7 +28,6 @@ import {
   type AgentPolicyFeedbackV1,
 } from './agentRunProtocol';
 import { requestAgentCompanionTurn } from '@/lib/automation/provider/agentCompanion';
-import { requestHostedAgentTurn, type HostedAgentTransportConfig } from '@/lib/automation/provider/hostedAgentTransport';
 import { runHostedAgentTurnV1 } from '@/lib/automation/provider/hostedAgentTurnCore';
 import { runAgentProviderTurnV1 } from './agentProviderTurn';
 import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
@@ -153,24 +151,7 @@ describe('feedback-bearing turn requests round-trip every reader (ADR 0031)', ()
     expect(wire.baselineReadResults).toEqual([BASELINE_READ]);
   });
 
-  it('reader 3 — the hosted proxy transport serializes the fields onto the wire', async () => {
-    const request = feedbackRequest();
-    const envelope = await finishEnvelope(request);
-    const config: HostedAgentTransportConfig = {
-      enabled: true,
-      supabaseAnonKey: 'sb_publishable_0123456789abcdefghijkl',
-      supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
-    };
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ proposal: envelope }), { headers: { 'content-type': 'application/json' }, status: 200 }));
-    await expect(requestHostedAgentTurn(request, { auth: { accessToken: 'session-jwt' }, config, fetcher: fetcher as unknown as typeof fetch })).resolves.toMatchObject({ proposal: { kind: 'finish' } });
-    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-    const wire = JSON.parse(String(init.body)) as Record<string, unknown>;
-    expect(wire.outcomeFeedback).toEqual(OUTCOME_FEEDBACK);
-    expect(wire.policyFeedback).toEqual(POLICY_FEEDBACK);
-    expect(wire.baselineReadResults).toEqual([BASELINE_READ]);
-  });
-
-  it('reader 4 — the hosted turn core accepts a feedback-bearing request', async () => {
+  it('reader 3 — the hosted turn core accepts a feedback-bearing request', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
       candidates: [{
         content: { parts: [{ functionCall: { args: { outcomeCode: 'completed' }, name: 'gimpshop_finish_agent_run' } }] },
@@ -186,7 +167,7 @@ describe('feedback-bearing turn requests round-trip every reader (ADR 0031)', ()
     expect(fetcher).toHaveBeenCalled();
   });
 
-  it('reader 5 — the provider turn builder accepts a feedback-bearing request', async () => {
+  it('reader 4 — the provider turn builder accepts a feedback-bearing request', async () => {
     const request = feedbackRequest();
     const response = await runAgentProviderTurnV1({
       idFactory: () => 'action-parity',

@@ -18,7 +18,6 @@ import {
   removalTargetHead,
   localProductRemovalRefusal,
   localRemovalProductCover,
-  namesProductAsRemovalTarget,
   plainFillMayReplace,
 } from './removalProductCover';
 
@@ -110,8 +109,6 @@ describe('local removal product cover', () => {
     expect(localRemovalProductCover(atlas, 'working', size, whole, { pick: 1 }, 'Remove the mailbox')).toBeNull();
     expect(localRemovalProductCover(atlas, 'working', size, whole, { pick: 1 }, INTENT)?.partId).toBe('product');
     expect(localRemovalProductCover(atlas, 'working', size, whole, { part: 'product:1' }, 'Remove the second unit')?.partId).toBe('product');
-    expect(namesProductAsRemovalTarget({ minus: [{ part: 'product' }, { part: 'numbers' }] }, { id: 'product' })).toBe(true);
-    expect(namesProductAsRemovalTarget({ intersect: [{ part: 'product' }, TEXT] }, { id: 'product' })).toBe(false);
   });
 
   it('ignores an unreliable product and pixels the write limit forbids', () => {

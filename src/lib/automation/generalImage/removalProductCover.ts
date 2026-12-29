@@ -137,11 +137,6 @@ function subjectRefs(where: MatteExpr): readonly PartRef[] {
   return [];
 }
 
-/** Whether `where` selects the product itself (alone, in a union, or less some detail), not something on it. */
-export function namesProductAsRemovalTarget(where: MatteExpr, part: Pick<PartAtlasPartMeta, 'id' | 'pick'>): boolean {
-  return subjectRefs(where).some(ref => 'part' in ref ? ref.part === part.id : part.pick !== undefined && ref.pick === part.pick);
-}
-
 /**
  * Whether a write is a removal of `product` (or of an object on it) rather than of something printed on it: its
  * `where` names the product, another product part, or an object part (`objectPart`, such as a find query's object)

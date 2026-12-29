@@ -125,7 +125,7 @@ function transactionHarness(
         marker();
         if (options.workError !== undefined) throw options.workError;
         return { ...value, name: 'Changed' };
-      });
+      }, 'not-the-person');
     }
     return runCreativeExampleTransactionV1('readwrite', (_projects, _rows, store) => {
       marker();
@@ -164,7 +164,7 @@ describe('custom Library transaction lifecycle', () => {
       const operation = path === 'project rows'
         ? saveProject(project())
         : path === 'project mutation'
-          ? mutateProject('project', (value) => value)
+          ? mutateProject('project', (value) => value, 'not-the-person')
           : runCreativeExampleTransactionV1('readonly', () => null);
 
       await expect(operation).rejects.toBe(raw);

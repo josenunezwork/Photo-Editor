@@ -79,20 +79,6 @@ export type ReviewLayerKind =
   | 'reframe-upscale'
   | 'unknown';
 
-export const REVIEW_LAYER_KINDS: readonly ReviewLayerKind[] = Object.freeze([
-  'adjust',
-  'patch-fill',
-  'patch-op',
-  'patch-inpaint',
-  'patch-asset',
-  'patch-generative',
-  'reframe-frame',
-  'reframe-crop',
-  'reframe-straighten',
-  'reframe-upscale',
-  'unknown',
-]);
-
 /** Three review prompt arms evaluated by KT4 (D5); `'matched-pairs-control'` is the default. */
 export type ReviewPromptArm = 'matched-pairs-control' | 'matched-pairs-only' | 'four-up-strip';
 export const DEFAULT_REVIEW_PROMPT_ARM: ReviewPromptArm = 'matched-pairs-control';
@@ -876,13 +862,6 @@ export const CALIBRATED_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTable = Objec
   }),
   cleanCoverageRate: 27 / 33,
 });
-
-/**
- * Dual-bar D4 gating is now the default: cells with both forged and saved two-family consensus metrics
- * must clear the D4 forged bars and agree with saved consensus within `D4_FORGED_REAL_MAX_GAP` (10 pp),
- * falling back to real consensus only when forged and real negatives disagree by more than 10 pp.
- */
-export const KT0_REAL_ONLY_GATING = false;
 
 export interface PrimitiveGatingDecision {
   readonly gating: boolean;
@@ -1739,43 +1718,6 @@ export function parseCandidateRankResponse(
     reason: row.reason.trim(),
     defectBox,
   });
-}
-
-export type CandidateRankTransport = (
-  payload: CandidateRankPromptPayload,
-  contactSheet: Raster,
-) => Promise<unknown>;
-
-/**
- * Ranks 2–4 rendered candidates using ONE contact-sheet reviewer call; fails safe to the top measured-score
- * candidate on any transport error or malformed model reply.
- */
-export async function rankCandidatesWithReviewer(
-  input: CandidateRankInput,
-  transport: CandidateRankTransport,
-): Promise<Readonly<{ decision: CandidateRankDecision; usedReviewer: boolean }>> {
-  const allowedLabels = input.candidates.map(c => c.label);
-  const byMeasured = [...input.candidates].sort((a, b) => b.measuredScore - a.measuredScore);
-  const fallbackDecision: CandidateRankDecision = Object.freeze({
-    winner: byMeasured[0]!.label,
-    ranking: Object.freeze(byMeasured.map(c => c.label)),
-    reason: 'Selected highest $0 measured-score candidate.',
-    defectBox: null,
-  });
-  if (allowedLabels.length <= 1) {
-    return Object.freeze({ decision: fallbackDecision, usedReviewer: false });
-  }
-  const payload = buildCandidateRankPromptPayload(input);
-  try {
-    const raw = await transport(payload, input.contactSheet);
-    const parsed = parseCandidateRankResponse(raw, allowedLabels);
-    if (parsed) {
-      return Object.freeze({ decision: parsed, usedReviewer: true });
-    }
-  } catch {
-    // Fail safe to measured winner.
-  }
-  return Object.freeze({ decision: fallbackDecision, usedReviewer: false });
 }
 
 /**

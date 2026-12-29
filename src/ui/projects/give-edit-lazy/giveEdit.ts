@@ -1,3 +1,4 @@
+import type { Compositor } from '@/engine/Compositor';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { documentWithAdjustments } from '@/lib/effect/copiedAdjustments';
@@ -8,17 +9,20 @@ import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { ProjectChange, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { findArchivedHeadVersion, planLinkedHeadAgain, planProjectHeadRevert, projectRevertLinkHoldsOriginal, type ProjectHeadRevertReceipt } from '@/lib/library/projectHeadRevert';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { loadProjectDocumentSnapshotHeaders } from '@/lib/library/projectDocuments';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LayersLeftOutError, reasonLeftAlone } from '@/lib/project/layersLeftOut';
 import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
-import type { CopiedAdjustment } from '@/state/adjustmentClipboardStore';
+import { shopReadyPort } from '@/lib/shell/shopReadyState';
+import type { CopiedAdjustment, PutOnPhoto } from '@/state/adjustmentClipboardStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { documentWithPutOn, drawPutOn, effectOfPutOn, loadFontsOf, type PutOnEffect } from '@/ui/dialogs/putOnPhoto';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { photosByReason } from '@/ui/projects/photosByReason';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
@@ -57,6 +61,8 @@ export interface PhotosEdit {
   readonly name: string;
   /** A photo that is in no tab: its document with the edit, whose pixels may be made on the canvas it was opened on. */
   readonly offscreen: (photo: OffscreenPhoto, now: PhotoNow) => Document | Promise<Document>;
+  /** Another file to put a stored photo's edit on, instead of opening the photo as it is. Such a photo is never edited in its tab. */
+  readonly fileFor?: (ref: LibraryDocumentRef) => Promise<File>;
   /** The photo in the editor's hands: puts the edit there with `commit`, or with a step of the editor's own under the same name. */
   readonly inEditor: (document: Document, now: PhotoNow, commit: (after: Document) => void) => void | Promise<void>;
 }
@@ -82,10 +88,13 @@ export interface PhotosEditRun {
   readonly atOnce?: number;
 }
 
-export interface GiveEditRun extends Omit<PhotosEditRun, 'edit'> { readonly items: readonly CopiedAdjustment[] }
+export interface GiveEditRun extends Omit<PhotosEditRun, 'edit'> { readonly items: readonly CopiedAdjustment[]; readonly putOn?: readonly PutOnPhoto[] }
 
-function withEdit(document: Document, items: readonly CopiedAdjustment[]): Document {
+/** `isMore`: something is put on the photo as well, so it need not lack the adjustments. */
+function withEdit(document: Document, items: readonly CopiedAdjustment[], isMore: boolean): Document {
+  if (isMore && items.length === 0) return document;
   const edited = documentWithAdjustments(document, items);
+  if (!edited.ok && edited.reason === 'already' && isMore) return document;
   if (!edited.ok) throw new PhotoRefused(edited.reason === 'already' ? COPY.already : edited.reason === 'lut' ? COPY.lut : COPY.noPicture);
   return edited.document;
 }
@@ -133,9 +142,10 @@ async function giveToPhoto(run: PhotosEditRun, { inEditor, readFile, offscreen }
   const { tabs, activeTabId } = useDocumentTabsStore.getState();
   const open = projectEditorSession(project.id, ref.id, tabs, activeTabId, useEditorStore.getState().document);
   const { source } = ref;
-  const linked = source.kind === 'handle' || source.kind === 'folder' ? await readFile(() => readLinkedFile(source, { prompt: true })) : null;
-  if (linked && !linked.ok) throw new PhotoRefused(COPY.unreadable);
-  const file = linked?.ok ? linked.file : null;
+  const linked = source.kind === 'handle' || source.kind === 'folder' ? await readFile(() => readLinkedFile(source, { mustBe: ref, prompt: true })) : null;
+  if (linked && !linked.ok) throw new PhotoRefused(linked.reason === 'replaced' ? linked.error.message : COPY.unreadable);
+  const file = linked?.ok ? linked.file : await run.edit.fileFor?.(ref) ?? null;
+  if (run.edit.fileFor && (open || !opensOffscreen(file))) throw new PhotoRefused(open ? COPY.unsaved : COPY.unreadable);
   const hub = { isolateDocument: true, preserveHubOnOpen: true } as const;
   let saved: LibraryDocumentRef;
   if (open) {
@@ -273,12 +283,41 @@ export async function editPhotos(run: PhotosEditRun, createOffscreen: () => Prom
     notes: photosByReason(inOrder(said).flatMap(({ notes, title }) => [...notes].map((reason) => ({ title, reason })))) };
 }
 
-/** Gives the copied adjustments to photos. */
-export const giveEditToPhotos = ({ items, ...run }: GiveEditRun, createOffscreen?: () => Promise<OffscreenPhotos>): Promise<GiveEditResult> => editPhotos({ ...run, edit: {
-  name: COPY.step,
-  offscreen: ({ document }) => withEdit(document, items),
-  inEditor: (document, _now, commit) => commit(withEdit(document, items)),
-} }, createOffscreen);
+/** By photo, what `putOn` would take away or cover there, read from the stored layers without a pixel. A linked file has none the app could read this fast. */
+export async function effectsOfPutOn(photos: readonly LibraryDocumentRef[], putOn: readonly PutOnPhoto[]): Promise<ReadonlyMap<string, PutOnEffect>> {
+  if (putOn.length === 0) return new Map();
+  const stored = photos.flatMap(({ id, source }) => (source.kind === 'snapshot' ? [{ id, tiles: source.tileDocumentId }] : []));
+  const [headers] = await Promise.all([loadProjectDocumentSnapshotHeaders(stored.map(({ tiles }) => tiles)), loadFontsOf(putOn)]);
+  return new Map(stored.flatMap(({ id, tiles }) => {
+    const document = headers.get(tiles)?.document;
+    return document ? [[id, effectOfPutOn(document, putOn)] as const] : [];
+  }));
+}
+
+/** Gives the copied adjustments, and what was put on the photo they come from, to photos. */
+export async function giveEditToPhotos({ items, putOn = [], ...run }: GiveEditRun, createOffscreen?: () => Promise<OffscreenPhotos>): Promise<GiveEditResult> {
+  if (putOn.length > 0) await loadFontsOf(putOn);
+  const went = new Map<string, readonly { readonly title: string; readonly reason: string }[]>();
+  const given = (document: Document, { id, title }: LibraryDocumentRef, renderer: () => Compositor): Document => {
+    const edited = withEdit(document, items, putOn.length > 0);
+    if (putOn.length === 0) return edited;
+    const { document: after, toDraw } = documentWithPutOn(edited, putOn);
+    drawPutOn(renderer(), toDraw);
+    went.set(id, COPY.putOnDid(effectOfPutOn(edited, putOn)).map((reason) => ({ title, reason })));
+    return after;
+  };
+  const result = await editPhotos({ ...run, edit: {
+    name: COPY.step,
+    offscreen: ({ document, renderer }, { ref }) => given(document, ref, () => renderer),
+    inEditor: (document, { ref }, commit) => commit(given(document, ref, () => {
+      const renderer = shopReadyPort()?.renderer();
+      if (!renderer) throw new PhotoRefused(COPY.unavailable);
+      return renderer;
+    })),
+  } }, createOffscreen);
+  const replaced = result.given.flatMap(({ refId }) => went.get(refId) ?? []);
+  return replaced.length === 0 ? result : { ...result, notes: [...result.notes, COPY.byPhoto(replaced).join('. ')] };
+}
 
 /** Where one photo stood when Undo left it, which is what Redo starts from. */
 interface TakenBack {

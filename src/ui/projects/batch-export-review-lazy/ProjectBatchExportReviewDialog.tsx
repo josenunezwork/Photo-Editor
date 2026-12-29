@@ -18,7 +18,6 @@ import {
   normalizeBatchExportSettings,
   altTextTemplateNeedsLook,
   parseAltTextTemplate,
-  readRememberedBatchExportSettings,
   renderBatchExportAltText,
   rememberLookExportChoices,
   writeRememberedBatchExportSettings,
@@ -31,6 +30,7 @@ import {
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
+import { startingExportSettings, writeProjectExportSettings, type ChangedPreset } from '@/lib/library/projectExportSettings';
 import {
   addBatchExportPreset,
   applyPresetToDraft,
@@ -39,8 +39,6 @@ import {
   readBatchExportPresets,
   unreadableBatchExportPresets,
   removeBatchExportPreset,
-  readRememberedSeveralPresetIds,
-  resolveRememberedSeveralPresets,
   updateBatchExportPreset,
   writeBatchExportPresets,
   writeRememberedSeveralPresetIds,
@@ -100,6 +98,8 @@ import { BatchExportAiMark } from './BatchExportAiMark';
 import { ExportFileSizeField } from './ExportFileSizeField';
 import { ExportFolderTemplateField } from './ExportFolderTemplateField';
 import { ExportSecondSize } from './ExportSecondSize';
+import { ChangedPresetsNote, LastUsedExportOffer } from './ExportStartNotes';
+import { projectExportStart } from './projectExportStart';
 import { exportEdgeOf, isTwoSizeExport, startingSecondEdge, twoSizePresets, writtenEdge } from './twoSizeExport';
 import { ExportSeveralPresets } from './ExportSeveralPresets';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
@@ -107,6 +107,8 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
+import { ReplacedFilesInExport } from './export-record/ReplacedFilesInExport';
+import { useReplacedInExport } from './export-record/useReplacedInExport';
 import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { useReplaceFilesQuestion } from './ReplaceFilesQuestion';
 
@@ -229,9 +231,10 @@ function folderTemplateProblemFor(
   return null;
 }
 
-/** This project's remembered several-preset ticks that still name at least two saved presets. */
-function rememberedSeveralIds(projectId: string | undefined, saved: readonly BatchExportPreset[]): string[] {
-  return projectId ? resolveRememberedSeveralPresets(saved, readRememberedSeveralPresetIds(projectId)).map(preset => preset.id) : [];
+/** This project's remembered several-preset ticks, and what is different about those presets since its last export. */
+function rememberedSeveral(projectId: string | undefined): { readonly ids: string[]; readonly changed: readonly ChangedPreset[] } {
+  const start = projectId ? projectExportStart(projectId) : null;
+  return { ids: start?.presets.map(preset => preset.id) ?? [], changed: start?.changed ?? [] };
 }
 
 /**
@@ -251,8 +254,8 @@ function resumedSeveralPresets(resume: BatchExportResume | undefined): { readonl
 }
 
 /** Replacing files is chosen for each export, so a resumed or supplied start never opens on it. */
-function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined): BatchExportSettings {
-  const settings = resume?.settings ?? initial ?? readRememberedBatchExportSettings();
+function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined, projectId: string | undefined): BatchExportSettings {
+  const settings = resume?.settings ?? initial ?? startingExportSettings(projectId);
   if (settings.conflictPolicy !== 'replace') return settings;
   const { conflictPolicy: _replace, ...rest } = settings;
   return rest;
@@ -575,7 +578,7 @@ export function ProjectBatchExportReviewDialog({
   const scopeOptions = useMemo(() => withRejectsLeftOut(suppliedScopeOptions), [suppliedScopeOptions]);
   const lookStatus = suppliedLookStatus ?? 'ready';
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
-    startingSettings(resume, initialSettings),
+    startingSettings(resume, initialSettings, projectId),
   );
   const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
   const [includeFixed, setIncludeFixed] = useState(true);
@@ -619,8 +622,9 @@ export function ProjectBatchExportReviewDialog({
   // preset row, which also drops ticks for presets no longer saved.
   const [savedPresets, setSavedPresets] = useState<readonly BatchExportPreset[]>(() => readBatchExportPresets());
   const [severalIds, setSeveralIds] = useState<string[]>(() =>
-    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, savedPresets),
+    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveral(projectId).ids,
   );
+  const [changedPresets, setChangedPresets] = useState<readonly ChangedPreset[]>(() => lookOnlyMode || resume ? [] : rememberedSeveral(projectId).changed);
   const [typedSecondEdge, setSecondEdge] = useState<number | null>(() => startingSecondEdge(resume, projectId));
   const secondEdge = typedSecondEdge === null ? null : writtenEdge(typedSecondEdge, draft);
   const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
@@ -693,6 +697,8 @@ export function ProjectBatchExportReviewDialog({
   }, [activeDocuments, lookStates, settledIds, unsavedPhotoIds]);
   const canChooseSource = !lookName && activeScope?.id !== 'kept' && appearance.distinctOriginal;
   const usesSavedAppearance = !canChooseSource || draft.sourceChoice === 'edited';
+  const replacedFiles = useReplacedInExport(activeDocuments, !usesSavedAppearance);
+  const goingOut = count - replacedFiles.leftOut.length;
   const showDimensions = draft.longEdgePreset === 'full' && usesSavedAppearance;
   const dimensionBuckets = useMemo(() => {
     const buckets = new Map<string, { width: number; height: number; count: number }>();
@@ -783,12 +789,12 @@ export function ProjectBatchExportReviewDialog({
 
   useEffect(() => {
     if (open) {
-      setDraft(startingSettings(resume, initialSettings));
+      setDraft(startingSettings(resume, initialSettings, projectId));
       const saved = readBatchExportPresets();
       setSavedPresets(saved);
-      setSeveralIds(
-        lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, saved),
-      );
+      const several = rememberedSeveral(projectId);
+      setSeveralIds(lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : several.ids);
+      setChangedPresets(lookOnlyMode || resume ? [] : several.changed);
       setSecondEdge(startingSecondEdge(resume, projectId));
     }
   }, [initialSettings, lookOnlyMode, open, projectId, resume, resumedSeveral]);
@@ -913,7 +919,7 @@ export function ProjectBatchExportReviewDialog({
     ? (severalPlan?.problem ?? null)
     : (templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid
       : twoSizes && exportEdgeOf(draft) === secondEdge ? COPY.secondSize.same : severalPlan?.problem ?? null));
-  const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
+  const mayExport = (severalActive ? count : goingOut) > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
   const altTextPreview = useMemo(() => {
     if (!altTextParse?.ok || altTextTemplateNeedsLook(altTextParse.parts, altTextLook)) return [];
     const seqDigits = Math.max(3, String(activeDocuments.length).length);
@@ -1034,6 +1040,12 @@ export function ProjectBatchExportReviewDialog({
     };
   };
 
+  const remember = (settings: BatchExportSettings): BatchExportSettings => {
+    if (!projectId) return writeRememberedBatchExportSettings(settings);
+    writeProjectExportSettings(projectId, { settings });
+    return normalizeBatchExportSettings(settings);
+  };
+
   const submit = (destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined) => {
     if (!mayExport) return;
     const lookOnly = lookOnlyMode;
@@ -1041,11 +1053,14 @@ export function ProjectBatchExportReviewDialog({
     // Two sizes are this screen's own settings twice, so they are remembered as one size is.
     const exportSettings = lookOnly || (presetRuns && !twoSizes)
       ? normalizeBatchExportSettings(draft)
-      : writeRememberedBatchExportSettings(draft);
+      : remember(draft);
     if (lookOnly) {
-      writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
+      remember(rememberLookExportChoices(draft, startingExportSettings(projectId)));
     } else if (projectId) {
-      writeRememberedSeveralPresetIds(projectId, presetRuns?.map(run => run.presetId) ?? []);
+      const ran = new Set(presetRuns?.map(run => run.presetId));
+      writeRememberedSeveralPresetIds(projectId, [...ran]);
+      // As this window showed them: another one may have changed a preset meanwhile, and the next press must notice.
+      writeProjectExportSettings(projectId, { presets: savedPresets.filter(preset => ran.has(preset.id)) });
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     const leftOut = resume ? null : exportLeftOutText(drawnGap.notInExport);
@@ -1201,9 +1216,10 @@ export function ProjectBatchExportReviewDialog({
     </>
   );
 
-  // Always the count and the place, unfinished photos or not: the callout above says those go out as they are.
-  const primaryLabel = twoSizes ? COPY.secondSize.confirm(count) : severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
-    : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
+  // Always the count and the place, unfinished photos or not: the callout above says those go out as they are, and names
+  // the photos on a replaced file, which are not counted. Several presets may each take another source, so there all count.
+  const primaryLabel = twoSizes ? COPY.secondSize.confirm(goingOut) : severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
+    : where === 'folder' ? COPY.saveToFolder(goingOut) : where === 'zip' ? COPY.zip(goingOut) : COPY.confirm(goingOut);
   if (scopeOptions?.length && scopeOptions.every(option => option.documents.length === 0)) {
     return (
       <Dialog
@@ -1268,6 +1284,8 @@ export function ProjectBatchExportReviewDialog({
         <div className="grid min-w-0 gap-2">
           <ExportPreviewStrip photos={activeDocuments} />
         </div>
+        <ChangedPresetsNote changed={changedPresets} several={severalActive} />
+        {projectId && !lookOnlyMode && !resume && !initialSettings ? <LastUsedExportOffer onUse={setDraft} projectId={projectId} /> : null}
         <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-photos`}>{COPY.groups.photos}</span>
         {folderError ? <p role="alert" className="text-secondary">{folderError}</p> : null}
@@ -1296,6 +1314,7 @@ export function ProjectBatchExportReviewDialog({
           </p>
         </div>
         <ExportGapLines count={summaryCount} gap={shownGap} onLeaveOut={leaveOut} split={split} />
+        <ReplacedFilesInExport files={replacedFiles} />
         {fixedExtras.length ? (
           <Checkbox
               aria-describedby={`${formId}-fixed-help`}
@@ -1709,12 +1728,13 @@ export function ProjectBatchExportReviewDialog({
           type="button"
         >
           <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform duration-150 ease-pro ${alsoWriteOpen ? 'rotate-90' : ''}`} strokeWidth={2} />
-          <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
+          <span className={`${GROUP_LABEL_CLASS} shrink-0 whitespace-nowrap`}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
             {COPY.moreOptionsSummary(
               null,
               draft.includeExportListCsv === true,
               draft.includeExportAuditCsv === true,
+              draft,
             )}
           </span>
         </button>

@@ -48,9 +48,6 @@ export {
 export type FailureBriefFinding = Pick<Doubt, 'from' | 'primitive' | 'about'>;
 export type FailureBriefTraceEvent = Pick<RegionalRepairTraceEvent, 'admitted' | 'gate'>;
 
-/** About 140 tokens at four characters per token. */
-export const FAILURE_BRIEF_MAX_CHARS = 560;
-
 /**
  * Exact host reason strings (attempt `reason`) and their codes. Strings that live in a shared constant are imported
  * from it (`sources/workerRefusalReasons.ts`, `layerProgramCopy.ts`); the rest exist only inline at one throw or
@@ -223,9 +220,4 @@ export function buildRepairFailureBrief(
 ): readonly FailureBriefEntry[] {
   const failed = attempts.some(entry => attemptEntry(entry) !== null) || trace.some(event => traceCode(event) !== null);
   return failed ? buildFailureBrief(attempts, trace, findings) : Object.freeze([]);
-}
-
-/** Wire form for `repair.failureBrief`; at most `FAILURE_BRIEF_MAX_CHARS` characters by construction. */
-export function serializeFailureBrief(brief: readonly FailureBriefEntry[]): string {
-  return JSON.stringify(brief);
 }

@@ -135,10 +135,11 @@ export async function prepareProjectPhoto({ ref, thumbnail, folderFile }: Projec
     if (!folderFile) return skipped('no-access');
     file = folderFile;
   }
-  // The folder File is already read: decode it directly (projectMethodSourceInput would ask the absent host again).
-  const source = ref.source.kind === 'folder' && file
+  // The File is already read and its hash is compared below: decode it directly (projectMethodSourceInput would ask the
+  // absent host for a folder file again, and read a changed file twice).
+  const source = file
     ? await readProjectMethodPixels({ kind: 'handle', id: ref.id, file }, { maxPixels: MAX_IDLE_PHOTO_PIXELS })
-    : await readProjectMethodSource({ documents: [ref] }, ref.id, { maxPixels: MAX_IDLE_PHOTO_PIXELS, file });
+    : await readProjectMethodSource({ documents: [ref] }, ref.id, { maxPixels: MAX_IDLE_PHOTO_PIXELS });
   const witness = await methodSampleWitness(ref.id, source);
   if (!witness) return skipped('unreadable');
   if (file && witness.originalByteDigest !== ref.sourceByteHash) return skipped('changed');

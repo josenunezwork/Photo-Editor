@@ -58,7 +58,7 @@ export async function flagProjectTriage(): Promise<void> {
     const { checkTriageFlags, writeTriageFlags } = await import('./projectTriageReview');
     const refused = await checkTriageFlags(view);
     if (refused) { refuse(refused); return; }
-    const { result, change } = await recordedWrite(view.projectId, () => writeTriageFlags(view), (written): ProjectChange | null => {
+    const { result, change } = await recordedWrite(view.projectId, step => writeTriageFlags(view, step), (written): ProjectChange | null => {
       // The write refuses unless every flag still is `previous`, so these are the replaced values.
       const changes = written?.status === 'changed' && view.offer ? view.offer.targets.filter(target => target.previous !== view.offer!.flag)
         .map(target => ({ id: target.id, before: target.previous ?? null, after: view.offer!.flag })) : [];

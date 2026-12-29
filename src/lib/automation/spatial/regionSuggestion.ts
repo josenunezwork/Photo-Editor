@@ -11,14 +11,6 @@ export const REGION_SUGGESTION_MAX_SUGGESTIONS = 4;
 export const REGION_SUGGESTION_MAX_COVERAGE_BP_SQUARED = 25_000_000;
 export const REGION_SUGGESTION_PLANNING_PROFILE = 'region-suggestion-v1' as const;
 
-export interface LocalRegionCleanupRect {
-  id: string;
-  leftBp: number;
-  topBp: number;
-  rightBp: number;
-  bottomBp: number;
-}
-
 export interface RegionSuggestionBindingV1 {
   requestId: string;
   projectId: string;
@@ -59,11 +51,6 @@ export interface RegionSuggestionArtifactV1 {
   outcome: RegionSuggestionProviderDto;
   createdAt: string;
   artifactFingerprint: string;
-}
-
-export interface CreateRegionSuggestionArtifactV1Input extends Omit<RegionSuggestionBindingV1, 'planningProfile'> {
-  providerOutcome: RegionSuggestionProviderDto;
-  createdAt: string;
 }
 
 type Plain = Record<string, unknown>;
@@ -366,41 +353,4 @@ export function regionSuggestionArtifactCorrelates(artifactValue: unknown, curre
     const binding = parseBinding(artifact.binding), current = parseBinding(currentBindingValue);
     return canonical(binding) === canonical(current);
   } catch { return false; }
-}
-
-export function isRegionSuggestionArtifactExpired(artifactValue: unknown, nowValue: unknown, maxAgeMs = 10 * 60 * 1000): boolean {
-  try {
-    const artifact = strictObject(artifactValue, ['kind', 'version', 'binding', 'outcome', 'createdAt', 'artifactFingerprint']);
-    const createdAt = Date.parse(iso(artifact.createdAt, 'createdAt'));
-    const now = Date.parse(iso(nowValue, 'now'));
-    if (!Number.isSafeInteger(maxAgeMs) || maxAgeMs < 0) fail('maxAgeMs');
-    return now < createdAt || now - createdAt > maxAgeMs;
-  } catch { return true; }
-}
-
-/**
- * This is intentionally a one-rectangle conversion only. It neither makes a
- * mask nor starts cleanup; callers still require their normal local review.
- */
-export async function acceptRegionSuggestionAsLocalRegion(
-  artifactValue: unknown,
-  indexValue: unknown,
-  currentBindingValue: unknown,
-  newRegionIdValue: unknown,
-  trustedNowValue: unknown,
-  maxAgeMs: unknown,
-): Promise<LocalRegionCleanupRect> {
-  // Snapshot all non-artifact inputs before verification can yield.
-  const currentBinding = parseBinding(currentBindingValue);
-  const index = integer(indexValue, 'suggestion index', 0, REGION_SUGGESTION_MAX_SUGGESTIONS - 1);
-  const newRegionId = id(newRegionIdValue, 'newRegionId');
-  const trustedNow = iso(trustedNowValue, 'now');
-  const maximumAge = integer(maxAgeMs, 'maxAgeMs', 0, Number.MAX_SAFE_INTEGER);
-  const artifact = await verifyRegionSuggestionArtifactV1(artifactValue);
-  if (Date.parse(trustedNow) < Date.parse(artifact.createdAt) || Date.parse(trustedNow) - Date.parse(artifact.createdAt) > maximumAge) fail('expired artifact');
-  if (canonical(artifact.binding) !== canonical(currentBinding)) fail('current binding');
-  const outcome = artifact.outcome;
-  if (outcome.outcome !== 'suggestions' || index >= outcome.suggestions.length) fail('suggestion index');
-  const suggestion = outcome.suggestions[index]!;
-  return frozenAsyncRecord({ id: newRegionId, leftBp: suggestion.leftBp, topBp: suggestion.topBp, rightBp: suggestion.rightBp, bottomBp: suggestion.bottomBp });
 }

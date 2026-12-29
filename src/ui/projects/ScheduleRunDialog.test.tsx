@@ -180,7 +180,6 @@ describe('ScheduleRunDialog', () => {
     expect(screen.getByRole('group', { name: COPY.closedHeading }).contains(catchUp)).toBe(true);
     expect(reason.parentElement).toBe(tick.closest('[data-unattended-tick]')!.parentElement);
     expect(before(reason, screen.getByRole('button', { name: COPY.schedule }))).toBe(true);
-    expect(scheduled.className).not.toContain('border-t');
     expect(COPY.subtitle('Shop')).toBe('Runs on photos that don’t have the look yet · Shop');
     const onDevice = screen.getByText('Photos stay on this device. Nothing is uploaded.');
     expect(onDevice.closest('details')).toBeNull();

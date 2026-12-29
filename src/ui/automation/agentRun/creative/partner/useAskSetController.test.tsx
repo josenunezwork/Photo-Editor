@@ -236,11 +236,15 @@ it('steers all three draft tiles, narrows the undo to that turn, and preserves d
 it('adds "a lot brighter" to the drafts instead of dropping what they hold', async () => {
   const { result } = renderHook(() => useAskSetController({ actions: null }));
   await act(() => result.current.startSetDraft(compile('make all photos warmer')));
-  const warmth = result.current.view.tiles.map(tile => tile.warmthScore);
+  const warmer = result.current.view.tiles;
   let taken = false;
   await act(async () => { taken = await result.current.handleFollowUp('a lot brighter'); });
   expect(taken).toBe(true);
-  expect(result.current.view.tiles.map(tile => tile.warmthScore)).toEqual(warmth);
+  // Warmth is measured on the brightened 8-bit picture, so it moves a little; dropped, it would be 0.
+  result.current.view.tiles.forEach((tile, index) => {
+    expect(tile.brightnessScore).toBeGreaterThan(warmer[index]!.brightnessScore * 1.1);
+    expect(tile.warmthScore).toBeGreaterThan(warmer[index]!.warmthScore * 0.9);
+  });
   // Adding only the half this device can do would drop the other half without a word.
   await act(async () => { taken = await result.current.handleFollowUp('sharper and remove my finger'); });
   expect(taken).toBe(false);

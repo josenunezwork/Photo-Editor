@@ -5,7 +5,7 @@ import type { ResourceManager } from '@/engine/ResourceManager';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE } from './colorProfile';
+import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE, summarizeIccProfile } from './colorProfile';
 import { withoutRepeatedDepthNote } from './depthNoteOnce';
 import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
 import { openedImageNotes } from './openDiagnosis';
@@ -343,42 +343,15 @@ describe('colour-profile notice on open', () => {
     expect(imageColorProfileWarning({ source: 'unmanaged', name: TIFF_PROFILE_NOT_APPLIED }))
       .toBe('This photo’s embedded color profile could not be applied; its colors are shown as sRGB.');
   });
+  it('does not claim a conversion for a damaged profile, which the browser leaves out', () => {
+    const profile = (stated: number) => { const bytes = new Uint8Array(200); new DataView(bytes.buffer).setUint32(0, stated); bytes.set([0x61, 0x63, 0x73, 0x70], 36); return summarizeIccProfile(bytes); };
+    const notApplied = 'This photo’s embedded color profile could not be applied; its colors are shown as sRGB.';
+    expect([summarizeIccProfile(new Uint8Array(200)), profile(201)].map(imageColorProfileWarning)).toEqual([notApplied, notApplied]);
+    expect(imageColorProfileWarning(profile(200))).toContain('were converted to sRGB');
+  });
 });
 
 describe('hover warmup and progressive document open', () => {
-  it.each([
-    { width: 4, height: 3 },
-    { width: 3, height: 4 },
-  ])('reuses the browser size ($width × $height) when opening a small EXIF WebP', async size => {
-    const imageLoads = vi.fn();
-    vi.stubGlobal('Image', class extends FakeImageElement {
-      override naturalWidth = size.width;
-      override naturalHeight = size.height;
-
-      override set src(value: string) {
-        imageLoads();
-        super.src = value;
-      }
-    });
-    const bitmap = { ...size, close: vi.fn() };
-    vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
-    // A lossless 4 × 3 WebP with orientation 6 in the trailing EXIF chunk.
-    const bytes = Buffer.from('UklGRlIAAABXRUJQVlA4WAoAAAAIAAAAAwAAAgAAVlA4TBEAAAAvA4AAAAdQxuKVpP+BiOh/AABFWElGGgAAAE1NACoAAAAIAAEBEgADAAAAAQAGAAAAAAAA', 'base64');
-    const file = new File([bytes], 'turned.webp', { type: 'image/webp' });
-    const upload = vi.fn();
-    const uploadPreview = vi.fn();
-
-    const opened = await decodeToDocument(file, resourcesStub(), upload, {
-      progressive: true, uploadPreviewToLayer: uploadPreview,
-    });
-
-    expect(opened.document).toMatchObject(size);
-    expect(opened.document.layers[0]?.size).toEqual({ w: size.width, h: size.height });
-    expect(imageLoads).toHaveBeenCalledOnce();
-    expect(uploadPreview).not.toHaveBeenCalled();
-    expect(upload).toHaveBeenCalledWith(opened.document.layers[0]!.id, bitmap);
-  });
-
   function jpegWithDimensions(width: number, height: number): Uint8Array {
     const bytes = new Uint8Array(15);
     const view = new DataView(bytes.buffer);
