@@ -17,7 +17,7 @@ import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { failureWords, filesWords, PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { nameOfResult, runOnFiles, saveResult } from './programBoxResults';
+import { nameOfResult, runOnFiles, saveResults } from './programBoxResults';
 
 export function ProgramBoxWindow() {
   return useProgramBoxWindow(state => state.open) ? <ProgramBoxSheet /> : null;
@@ -31,6 +31,7 @@ function ProgramBoxSheet() {
   const actions = useCanvasActions(), surfaceStyle = usePhotoSheetOverPanels(true), textRef = useRef<HTMLTextAreaElement>(null), filesRef = useRef<HTMLInputElement>(null);
   const [program, setProgram] = useState(''), [progress, setProgress] = useState<string | null>(null), [trouble, setTrouble] = useState<string | null>(null);
   const [results, setResults] = useState<readonly ProgramBoxResult[]>([]), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState(false);
   const runRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => runRef.current?.abort(), []);
@@ -44,7 +45,7 @@ function ProgramBoxSheet() {
     runRef.current = stop;
     // Here and not at the end: by then another run may have the box.
     stop.signal.addEventListener('abort', () => port.end(), { once: true });
-    setDraft(null); setResults([]); setTrouble(null); setShowsBefore(false); setProgress(COPY.photo);
+    setDraft(null); setSaved(false); setResults([]); setTrouble(null); setShowsBefore(false); setProgress(COPY.photo);
     try {
       if (files) {
         setTrouble(filesWords(await runOnFiles(port, files, program, found, stop.signal, at => setProgress(`${String(at + 1)} of ${String(files.length)}`)), files.length));
@@ -72,8 +73,14 @@ function ProgramBoxSheet() {
     }
   };
 
+  const save = async (wanted: readonly ProgramBoxResult[]) => {
+    setTrouble(null); setSaved(false);
+    try { await saveResults(wanted, at => setSaving(COPY.saving(at, wanted.length))); setSaved(true); }
+    catch (error) { setTrouble(error instanceof Error ? error.message : COPY.failed); }
+    finally { setSaving(null); }
+  };
   const keep = () => { const refusal = draft?.keep(); if (refusal) setTrouble(refusal); else close(); };
-  const busy = progress !== null, canRun = !busy && program.trim() !== '', files = results.filter(({ kind }) => kind !== 'layer');
+  const busy = progress !== null, canRun = !busy && saving === null && program.trim() !== '', files = results.filter(({ kind }) => kind !== 'layer');
 
   return (
     <Dialog footer={<PhotoSheetFooter canKeep={draft !== null && !busy} copy={COPY} onBefore={setShowsBefore} onCancel={close} onKeep={keep} showsBefore={showsBefore} />}
@@ -97,12 +104,17 @@ function ProgramBoxSheet() {
             {results.map((result, index) => (
               <li className="flex min-h-7 items-center justify-between gap-2" key={index}>
                 <span className="min-w-0 truncate">{nameOfResult(result)}</span>
-                {result.kind === 'layer' ? null : <button className={BUTTON_CHIP} onClick={() => void saveResult(result)} type="button">{COPY.save}</button>}
+                {result.kind === 'layer' ? null : <button className={BUTTON_CHIP} disabled={saving !== null} onClick={() => void save([result])} type="button">{COPY.save}</button>}
               </li>
             ))}
           </ul>
         ) : null}
-        {files.length > 1 ? <button className={`${BUTTON_SECONDARY} self-start`} onClick={() => { void (async () => { for (const one of files) await saveResult(one); })(); }} type="button">{COPY.saveAll}</button> : null}
+        {files.length > 0 ? (
+          <div className="flex items-center gap-2">
+            {files.length > 1 ? <button className={BUTTON_SECONDARY} disabled={saving !== null} onClick={() => void save(files)} type="button">{COPY.saveAll}</button> : null}
+            <span className="flex items-center gap-2 text-[12px] text-secondary" role="status">{saving ? <><BusyMark />{saving}</> : saved ? COPY.saved : null}</span>
+          </div>
+        ) : null}
       </div>
     </Dialog>
   );

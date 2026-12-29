@@ -1,8 +1,8 @@
 /** A program's results that are no layers: named so that none has the name of a file that was handed in, and saved by a press. */
 import { NO_ROOM_LEFT, PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
-import { downloadBlob } from '@/lib/export/exportFormats';
 import { encodeExactPngInWorker } from '@/lib/export/encoderWorker';
+import { saveToDownloads } from '@/lib/export/saveToDownloads';
 import { csvCell } from '@/lib/library/products-lazy/productListTable';
 
 /** The disk holds "Photo.psd", "photo.psd" and another Unicode form of it to be one file. */
@@ -87,15 +87,21 @@ export function nameOfResult(result: ProgramBoxResult): string {
 /** Words out of a file are never a formula (`csvCell`); a number stays a number, a negative one, too. */
 const cellText = (cell: string | number): string => (typeof cell === 'number' ? String(cell) : csvCell(cell));
 
+/** Settles when the file lies in Downloads; throws words for the person when it does not. */
 export async function saveResult(result: ProgramBoxResult): Promise<void> {
   if (result.kind === 'layer') return;
   if (result.kind === 'table') {
     const lines = [result.columns, ...result.rows].map(row => row.map(cellText).join(','));
-    void downloadBlob(new Blob([`\ufeff${lines.join('\r\n')}\r\n`], { type: 'text/csv' }), 'Table.csv');
-  } else if (result.kind === 'photoshop') void downloadBlob(new Blob([result.bytes as Uint8Array<ArrayBuffer>], { type: 'image/vnd.adobe.photoshop' }), result.name);
+    await saveToDownloads(new Blob([`\ufeff${lines.join('\r\n')}\r\n`], { type: 'text/csv' }), 'Table.csv');
+  } else if (result.kind === 'photoshop') await saveToDownloads(new Blob([result.bytes as Uint8Array<ArrayBuffer>], { type: 'image/vnd.adobe.photoshop' }), result.name);
   else await savePicture(result);
 }
 
 async function savePicture({ name, width, height, bytes }: Extract<ProgramBoxResult, { readonly kind: 'picture' }>): Promise<void> {
-  void downloadBlob(new Blob([await encodeExactPngInWorker({ width, height, data: bytes }) as Uint8Array<ArrayBuffer>], { type: 'image/png' }), `${name.replace(/\.(?:png|jpe?g|webp)$/iu, '')}.png`);
+  await saveToDownloads(new Blob([await encodeExactPngInWorker({ width, height, data: bytes }) as Uint8Array<ArrayBuffer>], { type: 'image/png' }), `${name.replace(/\.(?:png|jpe?g|webp)$/iu, '')}.png`);
+}
+
+/** One after the other, so that two hundred files are never encoded and held at once. */
+export async function saveResults(results: readonly ProgramBoxResult[], onFile: (at: number) => void): Promise<void> {
+  for (const [at, result] of results.entries()) { onFile(at); await saveResult(result); }
 }

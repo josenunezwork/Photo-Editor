@@ -43,6 +43,7 @@ export async function runProgramInBox(port: ProgramBoxPort, { file, bytes, progr
       if (answer.failed !== null) throw new ProgramBoxError(answer.failed);
       const { header, payload } = readBoxFrame(answer.frame);
       if (header.say === 'done') return results.finish();
+      if (header.say === 'unreadable') throw new ProgramBoxError('input', 'file');
       if (header.say === 'failed') {
         // The program can write both: the words must not write over the window, and a line that does not exist could carry words out of the file.
         const line = typeof header.line === 'number' && Number.isInteger(header.line) && header.line >= 1 && header.line <= lines ? header.line : null;

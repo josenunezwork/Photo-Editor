@@ -6,7 +6,8 @@ export const PROGRAM_BOX_COPY = {
   title: 'Run a Program', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'The program runs in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
   program: 'Program', photo: 'This Photo', files: 'Photoshop Files…', results: 'Results', shown: 'New layers shown',
-  changed: 'The photo has changed. Run the program again.', failed: 'The new layers could not be shown. Run the program again.',
+  saved: 'Saved in Downloads.', saving: (at: number, of: number) => `Saving ${String(at + 1)} of ${String(of)}`,
+  changed: 'The photo has changed. Run the program again.', failed: 'The new layers could not be shown. They may be too large.',
   occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.',
 } as const;
 
@@ -21,7 +22,7 @@ const FAILURES: Readonly<Record<ProgramBoxError['code'], string>> = {
 export function filesWords({ skipped, fullAfter }: FilesOutcome, of: number): string | null {
   const shown = skipped.slice(0, 3).map(({ name, error }) => `${name} (${failureWords(error).replace(/\.$/u, '')})`).join(', ');
   const left = skipped.length > 0 ? `Left out: ${shown}${skipped.length > 3 ? ` and ${String(skipped.length - 3)} more` : ''}.` : '';
-  const full = fullAfter ? `The results are as many as can be held. ${String(fullAfter.done)} of ${String(of)} files are done, the last is ${fullAfter.name}. Save these, then run the others.` : '';
+  const full = fullAfter ? `The results are as many as can be held. Done: ${String(fullAfter.done)} of ${String(of)}, the last is ${fullAfter.name}. Save these, then run the others.` : '';
   return [full, left].filter(Boolean).join(' ') || null;
 }
 

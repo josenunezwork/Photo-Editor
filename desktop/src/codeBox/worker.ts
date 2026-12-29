@@ -137,9 +137,11 @@ function closeInnerWall(): void {
 async function start(header: Record<string, unknown>, payload: Uint8Array): Promise<void> {
   try {
     const file = header.file as ProgramBoxFile;
-    const psd = file.kind === 'photoshop'
-      ? readPsd(payload.slice().buffer, { useRawData: true, useImageData: true, skipThumbnail: true, throwForMissingFeatures: false, logMissingFeatures: false })
-      : null;
+    let psd: Psd | null = null;
+    if (file.kind === 'photoshop') {
+      try { psd = readPsd(payload.slice().buffer, { useRawData: true, useImageData: true, skipThumbnail: true, throwForMissingFeatures: false, logMissingFeatures: false }); }
+      catch { reply({ say: 'unreadable' }); return; }
+    }
     const known: ProgramBoxFile = psd ? { ...file, width: psd.width, height: psd.height } : file;
     const box = makeBox(known, psd);
     if (PROGRAM_BOX_INNER_WALL) closeInnerWall();

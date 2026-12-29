@@ -1,10 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { packBoxFrame } from '@/lib/automation/generalImage/capability/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
 
 import { filesWords } from './programBoxCopy';
-import { runOnFiles } from './programBoxResults';
+import { runOnFiles, saveResults } from './programBoxResults';
+
+const downloads = vi.hoisted(() => ({ open: 0, most: 0, names: [] as string[] }));
+vi.mock('@/lib/export/saveToDownloads', () => ({
+  saveToDownloads: async (_blob: Blob, name: string) => {
+    downloads.most = Math.max(downloads.most, downloads.open += 1);
+    await Promise.resolve();
+    if (name === 'lost.psd') throw new Error('not there');
+    downloads.open -= 1;
+    downloads.names.push(name);
+  },
+}));
 
 type Reply = { readonly head: Record<string, unknown>; readonly bytes?: Uint8Array } | { readonly fails: string } | { readonly failed: 'time' };
 const files = (count: number): File[] => Array.from({ length: count }, (_, at) => new File([new Uint8Array(4)], `${String(at + 1)}.psd`));
@@ -63,6 +74,13 @@ describe('a program over many files', () => {
     expect((await run(fakePort(() => picture('p')), 200, { bytes: 20_000, results: 9 })).outcome).toMatchObject({ fullAfter: { done: 9 } });
     expect((await run(fakePort(() => picture('p')), 200, { bytes: 10, results: 9 })).outcome).toEqual({ skipped: [], fullAfter: { name: '2.psd', done: 2 } });
   });
+});
+
+it('saves many files one after the other, and says when one did not arrive', async () => {
+  const file = (name: string) => ({ kind: 'photoshop', name, bytes: new Uint8Array(4) }) as const;
+  await saveResults(Array.from({ length: 30 }, (_, at) => file(`${String(at)}.psd`)), () => undefined);
+  expect(downloads).toMatchObject({ most: 1, names: { length: 30 } });
+  await expect(saveResults([file('lost.psd'), file('after.psd')], () => undefined)).rejects.toThrow('not there');
 });
 
 describe('a program on the open photo', () => {
