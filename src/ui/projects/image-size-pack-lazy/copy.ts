@@ -2,7 +2,7 @@ import { formatBytes } from '@/lib/document/documentStats';
 import { LIMITS } from '@/lib/export/pngSizePack/contract';
 import { arrowText, countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 /** Where any number of photos, camera files among them, is made in sizes a person sets. */
-const PROJECT_WAY = `import them as a project and use ${arrowText('Project options', 'Destinations…')}`;
+const PROJECT_WAY = `import them as a project and use ${arrowText('Project options', 'Destinations')}`;
 export const COPY = {
   scope: 'Plain PNG and standard JPEG photos with no transparency, color profile or extra metadata. Anything else is skipped and left unchanged.',
   choose: 'Choose Photos…', replace: 'Replace…', targets: 'Sizes', add: 'Add Size', sizeLimit: `You can prepare up to ${countNoun(LIMITS.targets, 'size')} at once.`,
