@@ -19,8 +19,8 @@ export function projectUnsavedPhotoIds(project: LibraryProject, tabs: readonly D
     const receipt = readProjectCollectionSaveReceipt(document, project.id, ref.id);
     // A flattened copy can contain the saved appearance while its editable layers are still unsaved.
     if (ref.source.kind === 'snapshot' && receipt?.tileDocumentId === ref.source.tileDocumentId) continue;
-    // Saved, then put behind another version: the project still holds it.
-    if (receipt && ref.versions?.some(version => version.tileDocumentId === receipt.tileDocumentId)) continue;
+    // Saved, then put behind a version made elsewhere: the project still holds it. Behind this tab's own later save, it is an Undo.
+    if (receipt && link.head?.tileDocumentId === receipt.tileDocumentId && ref.versions?.some(version => version.tileDocumentId === receipt.tileDocumentId)) continue;
     if (documentTabHasUnsavedWork({ dirty: active ? liveDirty : tab.dirty, session: { document } }, [project])) unsaved.add(link.refId);
   }
   return unsaved;
