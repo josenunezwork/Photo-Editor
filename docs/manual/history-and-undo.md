@@ -3,6 +3,9 @@
 `⌘Z` takes back the last thing you did, `⇧⌘Z` brings it back. The **History** panel shows every step, so you can go back many
 at once, look at an earlier moment, or take out one single step.
 
+While a filter or a fill is still running, `⌘Z` stops it. While a draft from Ask waits on the photo, `⌘Z` puts the draft away,
+and `⇧⌘Z` brings it back. The step before stays.
+
 ## Go back
 
 Open **History**: in Pro it is in the dock at the right, in Essentials it is one of the four tabs there.
