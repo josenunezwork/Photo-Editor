@@ -36,14 +36,19 @@ export function sourceRasterEditSessionBlocksTransientDocument(
   return stroke !== null || clone !== null || liquify !== null;
 }
 
-/** Source snapshots/drafts must not survive a transient-document tab switch. */
+/**
+ * Source snapshots/drafts must not survive a transient-document tab switch. A recovery copy (`forCopy`) waits for those
+ * that have changed the photo's own state, not for open text: its words are only on the screen, for as long as somebody
+ * writes, and waiting for them would leave everything applied before without a copy.
+ */
 export function sourceDocumentDraftBlocksTransientDocument(input: {
   effectDraft: boolean;
   move: boolean;
   opacityDraft: boolean;
+  openText?: boolean;
   transform: boolean;
-}): boolean {
-  return input.move || input.transform || input.opacityDraft || input.effectDraft;
+}, forCopy = false): boolean {
+  return (input.openText === true && !forCopy) || input.move || input.transform || input.opacityDraft || input.effectDraft;
 }
 
 /** Never dispose the live session unless it is provably the transient document. */
