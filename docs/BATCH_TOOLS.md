@@ -227,7 +227,8 @@ It compares the photos as the app does in a project. A photo that is too dark, t
 others; one that is right already is copied byte for byte. The answer names each photo as `corrected` or `copied`, and
 says `look` where you should look once, because it was far off or has no plain background to go by. `would-wash-out` means that
 more light would have turned pale things plain white, so the photo stays a little darker than the others. `text-page` is a page
-of text, which is copied and never counted among the photos. The whole photo changes, the things in it too: when
+of text, which is copied and never counted among the photos. With a file of rules, or with too few photos to compare, it is
+changed like the others and only named. The whole photo changes, the things in it too: when
 their colors must stay as they are, use `catalogue:one-shape` or a look on white instead. With a file, its
 `caps` hold here too, and a photo that needed more says so. It takes four photos or more with a plain background.
 
