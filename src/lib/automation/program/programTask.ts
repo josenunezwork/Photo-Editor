@@ -49,13 +49,10 @@ export interface ProgramTask {
 
 /** Said with what the program made: before it counts, its writer looks at it with the eyes of the person. */
 const CHECK = [
-  'Nothing has reached the person yet. Check it now, as they would, against each word of what they said:',
-  '- Is every part of it done, to every file it is about? Would they see at once what they asked for, or is something covered, cut off or blurred? Follow the edges of what changed: no rim, no rest of the old, no hole.',
-  '- Is it the kind of file they expect? A picture is a .png or .jpg; a .psd is not, unless they work in one and want it back.',
-  '- What they did not name stays as it was: the size and the ground of a photo, shadows, other layers. Steps of 1 or 2 of 255 are rounding; nobody sees them.',
-  '- For a question: say to yourself first what you see in the pictures, then compare. What a program finds by a limit you guessed, or by a name, can be too little or too much: print the numbers before you choose one. What is plain to see needs no limit at all, `answer` alone will do.',
-  '- Does `say` hold a doubt, an “if” or a “may”? Settle it by looking closer or measuring, if the files can settle it.',
-  '- If you refused, asked, or left something out: do the files really not allow it, or did only your program not find it, or was a test of your own too strict? What only the person can know stays a question.',
+  'Nothing has reached the person yet. Look at it as they would:',
+  '- Is every part of what they said done, to every file it is about, and in the kind of file they expect? Is anything covered, cut off or blurred? Follow the edges of what changed: a rim, a rest of the old, a hole?',
+  '- What they did not name stays as it was: size, ground, shadows, other layers. Steps of 1 or 2 of 255 are rounding.',
+  '- If you refused, asked or left something out: do the files really not allow it, or was a test of your own too strict? What only the person can know stays a question.',
 ].join('\n');
 const AGAIN = 'If not, answer with the whole program written anew, in one ```js block; the files are as they were at the start. It may first look, without `answer`.';
 

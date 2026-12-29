@@ -32,7 +32,7 @@ export interface LookTools {
 /** A sheet of a look, by its place and what it shows; `programLook.ts` reads both out of the name. */
 const sheetName = (at: number, shows = ''): string => `${at.toString()} ${shows.replace(/[\\/:<>|?*".]+/gu, ' ').slice(0, 80)}.jpg`;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
-const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
+const ONE_PHOTO = 640, OF_MANY = 320, ONE_RESULT = 400, OF_SOME = 256, ACROSS = 4, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
 /** Of many results so many are told and shown one by one; a sheet that a program made to look at is shown as large as `LOOK`. */
 const ONE_BY_ONE = 3, LOOK = 1000;
 /** Letters of a look at many files, their names and all the rest: a whole question has 24,000. */
@@ -223,7 +223,7 @@ const UNSEEN_LAYERS = `the open photo looks as it did before: nothing of the new
 /** What a program made, compared with what was given by program and not by the writer's word: sentences, and one sheet of small pictures. Signs come last and are never cut off. */
 export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[], folders: readonly FolderRow[] = []): Promise<void> {
   const others: { readonly name: string; readonly key: string; readonly words: string; readonly picture: Picture }[] = [], looks: [Picture, string][] = [], isMany = rows.length > MANY;
-  const shown: Picture[][] = [], alone = rows.length === 1, edge = alone ? 560 : 300, lines: string[] = [], same: Signs['same'][number][] = [], inFiles: string[] = [];
+  const shown: Picture[][] = [], alone = rows.length === 1, edge = alone ? ONE_RESULT : OF_SOME, lines: string[] = [], same: Signs['same'][number][] = [], inFiles: string[] = [];
   let singly = 0;
   for (const row of rows) {
     try {
