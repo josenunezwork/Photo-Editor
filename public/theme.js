@@ -9,12 +9,15 @@
   root.style.colorScheme = theme;
   document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) { meta.content = theme === 'light' ? '#ececec' : '#1c1c1e'; });
 })(document.documentElement);
-/* Fetches the projects from the disk while the app loads; libraryReadAhead.test.ts says why, and pins the version. */
-if (window.indexedDB && indexedDB.databases) indexedDB.databases().then(function (all) {
-  if (!all.some(function (db) { return db.name === 'gimpshop-library' && db.version === 12; })) return;
-  indexedDB.open('gimpshop-library').onsuccess = function (event) {
-    var db = event.target.result;
-    db.transaction('projects').objectStore('projects').getAll();
+/* Reads the projects while the app loads; src/lib/library/projectsAhead.ts takes them, and pins the version. */
+window.projectsAhead = new Promise(function (done) {
+  var asked = window.indexedDB.open('gimpshop-library');
+  asked.onupgradeneeded = function () { asked.transaction.abort(); };
+  asked.onerror = done;
+  asked.onsuccess = function () {
+    var db = asked.result, read = db.version === 12 && db.transaction('projects').objectStore('projects').getAll();
+    if (read) read.onsuccess = read.onerror = function () { done(read.error ? 0 : read.result); };
+    else done();
     db.close();
   };
 }).catch(function () {});

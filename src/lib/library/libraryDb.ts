@@ -22,6 +22,7 @@
  * small dedicated zustand store.
  */
 
+import { PROJECTS_AHEAD_DB_VERSION, projectValues, takeProjectsAhead } from './projectsAhead';
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -169,9 +170,7 @@ const DB_NAME = 'gimpshop-library';
 // Version 11 moves large sets of linked-file handles into their own store on the next project write.
 // Version 12 adds the list of pictures each project uses (see projectPictureLists). It starts empty and fills as projects are read.
 // An installed database cannot be reopened by an earlier-version editor.
-/** `public/theme.js` reads ahead for this version only; change both together. */
-export const LIBRARY_DB_VERSION = 12;
-const DB_VERSION = LIBRARY_DB_VERSION;
+const DB_VERSION = PROJECTS_AHEAD_DB_VERSION;
 const PROJECTS_STORE = 'projects';
 const PROJECT_ROW_STORES = [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE, PROJECT_FILE_HANDLES_STORE, PROJECT_PICTURES_STORE];
 const PROJECT_STORAGE_REVISION_INDEX = 'byStorageRevision';
@@ -2018,8 +2017,9 @@ async function loadProjectsFromStorage(onClosed?: (closed: readonly ClosedLibrar
   }
 
   await libraryMutationQueue;
+  const ahead = await takeProjectsAhead();
   return libraryDb.transact(PROJECT_ROW_STORES, 'readonly', async (tx) => {
-    const values = await idbRequestResult<unknown[]>(tx.objectStore(PROJECTS_STORE).getAll(), 'Library store operation failed.');
+    const values = await projectValues(tx.objectStore(PROJECTS_STORE), PROJECT_STORAGE_REVISION_INDEX, ahead);
     const closed: ClosedLibraryProject[] = [];
     const rows = values.flatMap(value => {
       const row = readableProject(value);

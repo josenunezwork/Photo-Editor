@@ -974,9 +974,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrateLibrary: async (isCurrent) => {
     if (isCurrent && !isCurrent()) return false;
     // The start is reading the Library already: a second read of every project would only hold it up.
-    if (isCurrent && startReading) {
+    if (startReading) {
       await startReading;
-      return isCurrent() && get().hydrated;
+      return isCurrent ? isCurrent() && get().hydrated : undefined;
     }
     let startRead = () => {};
     if (!isCurrent) startReading = new Promise<void>(resolve => { startRead = resolve; });

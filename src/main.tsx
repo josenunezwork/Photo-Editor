@@ -10,6 +10,7 @@ import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceM
 import { useAgentWorkspaceStore } from './lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from './lib/shell/askEntryRouting';
 import { useEditorStore } from './state/editorStore';
+import { useLibraryStore } from './state/libraryStore';
 import { hostedAccessConfig } from './lib/hosted/config';
 import { isRetiredOfflineCacheName } from './lib/hosted/retiredOfflineCaches';
 import { bootPlatformHost } from './lib/platform/host/platformHost';
@@ -80,7 +81,10 @@ if (import.meta.env.PROD && hostedAccessEnabled) {
   }
 }
 
-function mount(): void {
+/** The longest the first drawing waits for the projects on this device. */
+const PROJECTS_FIRST_MS = 120;
+
+function draw(): void {
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
       <AppErrorBoundary>
@@ -90,7 +94,14 @@ function mount(): void {
   );
 }
 
-// A browser mounts synchronously, exactly as before; a desktop shell's host is installed first.
+/** Reads the projects first, so the Projects page is drawn once, with them, and not once empty and then again. */
+function mount(): void {
+  if (hostedAccessEnabled || !useEditorStore.getState().hubOpen) return draw();
+  const waited = new Promise<void>((resolve) => { setTimeout(resolve, PROJECTS_FIRST_MS); });
+  void Promise.race([useLibraryStore.getState().hydrateLibrary(), waited]).then(draw, draw);
+}
+
+// A browser starts at once; a desktop shell's host is installed first.
 void bootPlatformHost(mount);
 
 // Test-only agent driver (src/driver). The operand order is the guard: a default production build folds

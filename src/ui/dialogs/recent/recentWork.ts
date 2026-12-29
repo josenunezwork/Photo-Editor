@@ -104,6 +104,22 @@ function openedTab({ entry }: RecentFileWork, tabs: readonly DocumentTabSummary[
   return opened.length === 1 ? opened[0] : undefined;
 }
 
+const worked = new WeakMap<LibraryProject, readonly RecentPhotoWork[]>();
+
+/** A project's newest worked photos. A project changes by being replaced, so only the one just saved is looked through again. */
+function newestWorked(project: LibraryProject): readonly RecentPhotoWork[] {
+  let newest = worked.get(project);
+  if (!newest) {
+    newest = project.documents.flatMap(ref => {
+      const at = photoWorkedAt(ref);
+      return at === null ? [] : [{ ref, at }];
+    }).sort((a, b) => b.at - a.at).slice(0, PHOTOS_PER_PROJECT)
+      .map(({ ref, at }): RecentPhotoWork => ({ kind: 'photo', id: `photo:${project.id}:${ref.id}`, name: ref.title, at, project, ref }));
+    worked.set(project, newest);
+  }
+  return newest;
+}
+
 /** Every piece of work, unsaved work first and then the newest. */
 export function recentWork(
   entries: readonly RecentFileEntry[],
@@ -116,12 +132,8 @@ export function recentWork(
   const untouched: RecentProjectWork[] = [];
   for (const project of projects) {
     if (project.archivedAt !== undefined || project.deletedAt !== undefined) continue;
-    const worked: RecentPhotoWork[] = [];
-    for (const ref of project.documents) {
-      const at = photoWorkedAt(ref);
-      if (at !== null) worked.push({ kind: 'photo', id: `photo:${project.id}:${ref.id}`, name: ref.title, at, project, ref });
-    }
-    if (worked.length > 0) photos.push(...worked.sort((a, b) => b.at - a.at).slice(0, PHOTOS_PER_PROJECT));
+    const worked = newestWorked(project);
+    if (worked.length > 0) photos.push(...worked);
     else if (project.documents.length > 0) {
       untouched.push({ kind: 'project', id: `project:${project.id}`, name: project.name, project,
         at: Math.max(project.updatedAt, projectOpenedAt(project) ?? 0) });

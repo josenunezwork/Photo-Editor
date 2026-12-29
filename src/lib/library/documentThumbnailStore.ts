@@ -136,7 +136,8 @@ const REFERENCE_PREFIX = 'gimpshop-library-thumbnail:';
  * so no reader can mistake it for image bytes.
  */
 export function libraryThumbnailReference(projectId: string, refId: string, rev: string): string {
-  return `${REFERENCE_PREFIX}${[projectId, refId, rev].map(encodeURIComponent).join('/')}`;
+  // Written out: every photo of every project gets one at the start.
+  return `${REFERENCE_PREFIX}${encodeURIComponent(projectId)}/${encodeURIComponent(refId)}/${encodeURIComponent(rev)}`;
 }
 
 export interface LibraryThumbnailReference {
