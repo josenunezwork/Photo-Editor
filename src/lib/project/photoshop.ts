@@ -14,8 +14,9 @@ import {
   reserveDecodedBytes, reservePixelBytes, unpackLayer, usedMask, valueReader, type UnpackBudget,
 } from './photoshopUnpacking';
 import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, type MixingLoss } from './photoshopMixing';
+import { losesMaskSettings, photoshopMask } from './photoshopMaskExport';
 import { effectsLoss, importedMaskProperties, isFillLikeOpacity, maskLoss, maskSettingsLoss, shareOfThinMask } from './photoshopReadingLoss';
-import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
+import { drawShownPhotoshopLayer, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import {
@@ -1155,6 +1156,13 @@ function assertPhotoshopExportWorkingSet(
   );
 
   for (const layer of document.layers) {
+    if (layer.type === 'group' && includeMaskReadbacks && layer.hasMask) {
+      const { h, w } = layerSourceSize(layer);
+      const maskBytes = checkedRgba8BufferByteLength(w, h, `PSD mask "${layer.name}"`);
+      retainedReadbackBytes = checkedByteSum(retainedReadbackBytes, maskBytes, 'PSD export retained-mask estimate');
+      encodedChannelReserveBytes = checkedByteSum(encodedChannelReserveBytes, maskBytes, 'PSD export encoded-mask estimate');
+    }
+
     if (layer.type !== 'raster') {
       continue;
     }
@@ -2941,6 +2949,10 @@ function buildExportHierarchy(layers: readonly Layer[], warnings: PhotoshopWarni
   return children;
 }
 
+function noteLostMaskSettings(layer: Layer, warnings: PhotoshopWarning[]): void {
+  addWarning(warnings, 'mask-properties-not-exported', 'Mask invert, feather, and offset settings are not saved to PSD; the mask was exported with its raw pixels at the layer position.', 'lossy', layer);
+}
+
 function exportSiblings(parentId: string | null, context: ExportContext): PsdLayer[] {
   const siblings = context.childrenByParent.get(parentId) ?? [];
   const output: PsdLayer[] = [];
@@ -2978,10 +2990,11 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     };
 
     if (layer.type === 'group') {
-      // Only the raster path below writes `mask`; group masks and group effects never reach the file.
-      if (layer.hasMask) {
-        addWarning(context.warnings, 'group-mask-not-exported', 'Group masks are not written to the PSD; the group exports unmasked.', 'lossy', layer);
+      const maskPixels = layer.hasMask ? context.readMaskPixels?.(layer) ?? null : null;
+      if (layer.hasMask && !maskPixels) {
+        addWarning(context.warnings, 'group-mask-not-exported', 'The mask of this group could not be read, so all of the group shows.', 'lossy', layer);
       }
+      if (maskPixels && losesMaskSettings(layer)) noteLostMaskSettings(layer, context.warnings);
 
       if (layer.effects.some((effect) => effect.enabled)) {
         addWarning(context.warnings, 'adjustments-not-exported', 'Non-destructive editor effects are not written as Photoshop adjustments.', 'lossy', layer);
@@ -2990,6 +3003,8 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       output.push({
         ...common,
         children: exportSiblings(layer.id, context),
+        // The mask of a group lies on the picture, wherever the group was moved.
+        ...(maskPixels ? { mask: photoshopMask(layer, exportPixelData(maskPixels, maskPixels.width, maskPixels.height, `PSD mask "${layer.name}"`), 0, 0) } : {}),
         opened: !layer.collapsed,
       });
       context.exportedLayerIds.add(layer.id);
@@ -3028,25 +3043,10 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       const maskPixels = (shown ? shown.mask : context.readMaskPixels?.(layer)) ?? null;
 
       if (maskPixels) {
-        const maskData = exportPixelData(maskPixels, maskPixels.width, maskPixels.height, `PSD mask "${layer.name}"`);
-        exported.mask = {
-          defaultColor: 255,
-          disabled: !layer.maskEnabled,
-          fromVectorData: false,
-          imageData: maskData,
-          left,
-          positionRelativeToLayer: false,
-          top,
-        };
-        if (hasNonDefaultMaskProperties(written.maskProperties)) {
-          addWarning(
-            context.warnings,
-            'mask-properties-not-exported',
-            'Mask invert, feather, density, and offset settings are not saved to PSD; the mask was exported with its raw pixels at the layer position.',
-            'lossy',
-            layer,
-          );
-        }
+        // Drawn as shown, the layer has its settings in its pixels already.
+        const settings = { maskEnabled: layer.maskEnabled, maskProperties: written.maskProperties };
+        exported.mask = photoshopMask(settings, exportPixelData(maskPixels, maskPixels.width, maskPixels.height, `PSD mask "${layer.name}"`), left, top);
+        if (losesMaskSettings(settings)) noteLostMaskSettings(layer, context.warnings);
       } else {
         addWarning(context.warnings, 'mask-pixels-not-exported', 'The layer declares a mask, but no readable mask pixels were supplied; the mask was omitted.', 'lossy', layer);
       }

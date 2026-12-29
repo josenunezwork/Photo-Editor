@@ -472,7 +472,7 @@ describe('Photoshop PSD import', () => {
     const cmyk16 = source.slice();
     new DataView(cmyk16.buffer).setUint16(24, 4, false);
     new DataView(cmyk16.buffer).setUint16(22, 16, false);
-    expect(() => readPhotoshopHeader(cmyk16)).toThrow(/CMYK.*8 bits/);
+    expect(() => readPhotoshopHeader(cmyk16)).toThrow(/color mode that can’t be read here/);
 
     const indexed = source.slice();
     new DataView(indexed.buffer).setUint16(24, 2, false);
@@ -512,7 +512,7 @@ describe('Photoshop PSD import', () => {
 
     const unknownColorMode = source.slice();
     new DataView(unknownColorMode.buffer).setUint16(24, 6, false);
-    expect(() => readPhotoshopHeader(unknownColorMode)).toThrow('color mode 6 is not supported');
+    expect(() => readPhotoshopHeader(unknownColorMode)).toThrow('color mode that can’t be read here');
 
     expect(() => parsePhotoshopBuffer(source, { maxFileBytes: source.byteLength - 1 })).toThrow(/above the .* import limit/);
     expect(() => parsePhotoshopBuffer(source, { maxFileBytes: 0 })).toThrow(/positive safe integer/);
@@ -1677,6 +1677,21 @@ describe('Photoshop export fidelity reporting (round trip)', () => {
     const written = readPsd(result.data, { skipThumbnail: true, useImageData: true }).children?.[0];
     expect(written?.children).toHaveLength(1);
     expect(written?.mask).toBeUndefined();
+  });
+
+  it('keeps the mask of a group, and how dense it is', () => {
+    const group = { ...createGroupLayer({ hasMask: true, height: 1, id: 'masked', name: 'Masked', width: 2 }), maskProperties: { density: 0.6 } };
+    const child = createRasterLayer({ height: 1, id: 'child', name: 'Child', parentId: group.id, width: 2 });
+    const { data, warnings } = createPhotoshopDocument({
+      document: createDocument({ height: 1, layers: [group, child], name: 'Group export', width: 2 }),
+      readLayerPixels: () => pixels(2, 1),
+      readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 51, 51, 51, 255]) }),
+    });
+    const parsed = parsePhotoshopBuffer(data);
+    const again = parsed.document.layers[0]!;
+    expect(again).toMatchObject({ type: 'group', hasMask: true, maskEnabled: true, maskProperties: { density: 0.6 } });
+    expect(Array.from(parsed.maskAssets[again.id]!.data, (share) => Math.round(share * 255))).toEqual([255, 51]);
+    expect(warningCodes(warnings.filter(({ layerId }) => layerId === group.id))).toEqual([]);
   });
 
   it('reports annotations and layout frames as not exported', () => {
