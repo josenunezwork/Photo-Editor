@@ -42,7 +42,8 @@ export const PROJECT_STATUS_BAND_COPY = {
   exportAgain: 'Export Again…',
   /** One click, the remembered settings; Change… beside it opens the full export dialog. */
   exportNow: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,
-  exportAgainNow: 'Export Again',
+  /** With its number: the last export may have been two changed photos, and this sends them all. */
+  exportAgainNow: (count: number) => `Export ${countText(count)} Again`,
   exportChangedNow: (count: number) => `Export ${countText(count)} Changed`,
   exportChange: 'Change…',
   exportChangeLabel: 'Change export settings',
