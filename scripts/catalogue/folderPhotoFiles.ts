@@ -101,7 +101,10 @@ export class FolderRun {
   /** Counts a photo for the summary, once, whatever was made for it. */
   answered(photo: string, reused: boolean, problem: string | null): void {
     this.batch.record(photo, { reused, retries: 0, failed: null });
-    if (problem !== null) this.held.push({ photo, before: photo, status: 'abstained', stage: 'photo', action: 'Held', reasons: [problem], severity: [] });
+    if (problem === null) return;
+    this.held.push({ photo, before: photo, status: 'abstained', stage: 'photo', action: 'Held', reasons: [problem], severity: [] });
+    // Each time, so that the summary of a stopped run tells them from finished ones too.
+    this.batch.judge(this.held);
   }
 
   /** Writes a report over the one of an earlier run. */
@@ -119,7 +122,6 @@ export class FolderRun {
       moved += 1;
     }
     if (moved) console.error(`Pictures whose photo is no longer in the folder: ${String(moved)}, moved to ${join(this.beside, 'replaced')}.`);
-    this.batch.judge(this.held);
   }
 
   private async isAsMade({ file, sha256 }: Kept): Promise<boolean> {
