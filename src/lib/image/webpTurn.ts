@@ -2,23 +2,22 @@
  * Where a WebP says it is stored turned: the one place that reads it. Small, because the workers that make looks carry it
  * (`decodeBlobToSrgbBitmap`); the decoder with the photo's profile is in `turnedWebp.ts`.
  */
-import { readExifOrientation } from './fastHeaderProbe';
+import { readExifOrientation } from './jpegXmpOrientation';
 
-/** Larger than any Exif block; a longer one is damage. */
-const MAX_EXIF_BYTES = 16 * 1024 * 1024;
 const letters = (bytes: Uint8Array, at: number, length = 4) => String.fromCharCode(...bytes.subarray(at, at + length));
 
 /** Where the file's Exif block lies, and the orientation 2 to 8 it asks for. Null when the photo is stored upright. Reads part headers only. */
-export async function webpTurn(file: Blob): Promise<{ orientation: number; start: number; end: number } | null> {
+export async function webpTurn(file: Blob): Promise<{ orientation: number; start: number } | null> {
   const read = async (from: number, to: number) => new Uint8Array(await file.slice(from, to).arrayBuffer());
   for (let at = 12; at + 8 <= file.size;) {
-    const head = await read(at, at + 8);
+    const head = await read(at, at + 9);
+    // Only a WebP with parts and its Exif flag can be turned.
+    if (at === 12 && !(letters(head, 0) === 'VP8X' && head[8]! & 8)) return null;
     const size = new DataView(head.buffer).getUint32(4, true);
     if (letters(head, 0) === 'EXIF') {
-      if (size > MAX_EXIF_BYTES) return null;
       const block = await read(at + 8, at + 8 + size);
       const orientation = readExifOrientation(block, 0, block.length);
-      return orientation !== null && orientation > 1 ? { orientation, start: at, end: at + 8 + size } : null;
+      return orientation !== null && orientation > 1 ? { orientation, start: at } : null;
     }
     at += 8 + size + (size % 2);
   }
@@ -31,7 +30,6 @@ export function webpOrientation(bytes: Uint8Array): number {
   for (let at = 12; at + 8 <= bytes.length;) {
     const size = view.getUint32(at + 4, true);
     if (letters(bytes, at) === 'EXIF') {
-      if (size > MAX_EXIF_BYTES) return 1;
       const block = bytes.subarray(at + 8, at + 8 + size);
       return readExifOrientation(block, 0, block.length) ?? 1;
     }
@@ -45,25 +43,20 @@ export function webpWithoutTurn(file: Blob, { start }: { readonly start: number 
   return new Blob([file.slice(0, start), 'NONE', file.slice(start + 4)], { type: 'image/webp' });
 }
 
-/** What Exif orientation 2 to 8 does to a stored picture, as the first four numbers of a canvas transform. */
-const TURNS = [[-1, 0, 0, 1], [-1, 0, 0, -1], [1, 0, 0, -1], [0, 1, 1, 0], [0, 1, -1, 0], [0, -1, -1, 0], [0, -1, 1, 0]] as const;
-
 /** `file` itself, or the upright sRGB pixels of a WebP stored turned; the browser converts its profile. */
 export async function uprightWebpSource(file: Blob): Promise<Blob | ImageData> {
-  let head: Uint8Array;
   // A file that cannot be read is refused by the decoder, in its own words.
-  try { head = new Uint8Array(await file.slice(12, 21).arrayBuffer()); } catch { return file; }
-  // Only a WebP with parts and its Exif flag can be turned.
-  const turn = letters(head, 0) === 'VP8X' && head[8]! & 8 ? await webpTurn(file) : null;
+  const turn = await webpTurn(file).catch(() => null);
   if (!turn) return file;
-  const bitmap = await createImageBitmap(webpWithoutTurn(file, turn), { colorSpaceConversion: 'default', premultiplyAlpha: 'none' });
+  const bitmap = await createImageBitmap(webpWithoutTurn(file, turn));
   try {
-    const { width, height } = bitmap, [right, down] = turn.orientation < 5 ? [width, height] : [height, width];
-    const context = new OffscreenCanvas(right, down).getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-    if (!context) throw new Error('An sRGB decode surface is unavailable in this browser.');
+    const { width, height } = bitmap, { orientation } = turn, swapped = orientation > 4, [right, down] = swapped ? [height, width] : [width, height];
+    const context = new OffscreenCanvas(right, down).getContext('2d', { colorSpace: 'srgb' })!;
     // A decode readback, pixel for pixel: whole quarter turns and mirrors resample nothing.
-    const [a, b, c, d] = TURNS[turn.orientation - 2]!;
-    context.setTransform(a, b, c, d, a + c < 0 ? right : 0, b + d < 0 ? down : 0);
+    // Mirrored left to right: 2, 3, 6, 7; top to bottom: 3, 4, 7, 8; sides swapped: 5 to 8.
+    if (orientation % 4 > 1) context.transform(-1, 0, 0, 1, right, 0);
+    if ((orientation - 1) % 4 > 1) context.transform(1, 0, 0, -1, 0, down);
+    if (swapped) context.transform(0, 1, 1, 0, 0, 0);
     context.drawImage(bitmap, 0, 0);
     return context.getImageData(0, 0, right, down);
   } finally { bitmap.close(); }

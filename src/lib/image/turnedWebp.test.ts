@@ -44,7 +44,8 @@ it('reads a WebP that is stored turned upright, whatever the browser does with i
     getContext() {
       const out = new Uint8Array(12), { width: wide } = this;
       let m = [1, 0, 0, 1, 0, 0];
-      return { setTransform: (...next: number[]) => { m = next; }, getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: out }),
+      return { transform: (a: number, b: number, c: number, d: number, e: number, f: number) => { const [A, B, C, D, E, F] = m as [number, number, number, number, number, number];
+        m = [A * a + C * b, B * a + D * b, A * c + C * d, B * c + D * d, A * e + C * f + E, B * e + D * f + F]; }, getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: out }),
         drawImage: () => { for (let i = 0; i < 12; i += 1) { const x = i % 4 + 0.5, y = Math.floor(i / 4) + 0.5;
           out[Math.floor(m[1]! * x + m[3]! * y + m[5]!) * wide + Math.floor(m[0]! * x + m[2]! * y + m[4]!)] = i; } } };
     }

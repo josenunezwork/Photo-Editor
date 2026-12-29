@@ -1,9 +1,9 @@
 import { PNG_SIGNATURE } from './encodedDimensions';
+import { readExifOrientation } from './jpegXmpOrientation';
 
 const MAX_FAST_PROBE_BYTES = 512 * 1024;
 const MAX_TIFF_IFD_SLICE_BYTES = 128 * 1024;
 const MAX_HEADER_SEGMENTS = 1_024;
-const MAX_IFD_ENTRIES = 512;
 const MAX_TIFF_IFD_ENTRIES = 4_096;
 const EXIF_HEADER = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00] as const;
 const PNG_EXIF_CHUNK = [0x65, 0x58, 0x49, 0x66] as const;
@@ -49,45 +49,6 @@ function applyExifOrientation(width: number, height: number, orientation: number
     return { width: height, height: width };
   }
   return { width, height };
-}
-
-/** Orientation 1 to 8 of the Exif block at `start`, with or without its `Exif` heading, or null. */
-export function readExifOrientation(bytes: Uint8Array, start: number, end: number): number | null {
-  const limit = Math.min(end, bytes.byteLength);
-  const tiffBase = matchesBytes(bytes, start, EXIF_HEADER) ? start + EXIF_HEADER.length : start;
-  if (!hasRange(bytes, tiffBase, 8, limit)) return null;
-
-  const littleEndian = bytes[tiffBase] === 0x49 && bytes[tiffBase + 1] === 0x49;
-  const bigEndian = bytes[tiffBase] === 0x4d && bytes[tiffBase + 1] === 0x4d;
-  if (!littleEndian && !bigEndian) return null;
-
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint16(tiffBase + 2, littleEndian) !== 42) return null;
-
-  const ifdOffset = tiffBase + view.getUint32(tiffBase + 4, littleEndian);
-  if (ifdOffset < tiffBase || !hasRange(bytes, ifdOffset, 2, limit)) return null;
-
-  const entryCount = Math.min(view.getUint16(ifdOffset, littleEndian), MAX_IFD_ENTRIES);
-  for (let index = 0; index < entryCount; index += 1) {
-    const entry = ifdOffset + 2 + index * 12;
-    if (!hasRange(bytes, entry, 12, limit)) break;
-    if (view.getUint16(entry, littleEndian) !== TIFF_TAG_ORIENTATION) continue;
-
-    const type = view.getUint16(entry + 2, littleEndian);
-    const count = view.getUint32(entry + 4, littleEndian);
-    if (count < 1) return null;
-
-    let value = 0;
-    if (type === 3) {
-      value = view.getUint16(entry + 8, littleEndian);
-    } else if (type === 4) {
-      value = view.getUint32(entry + 8, littleEndian);
-    } else if (type === 1) {
-      value = bytes[entry + 8] ?? 0;
-    }
-    return value >= 1 && value <= 8 ? value : null;
-  }
-  return null;
 }
 
 function isJpegSofMarker(marker: number): boolean {

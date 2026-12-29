@@ -6,11 +6,12 @@
  * orientation. Exif wins when both declare one: a file with an Exif Orientation tag is never changed.
  * The scan stops at the first SOS, so only the header is read.
  */
-import { readExifOrientation } from './fastHeaderProbe';
 
 const XMP_HEADER = 'http://ns.adobe.com/xap/1.0/\0';
 const EXIF_HEADER = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00] as const;
+const TIFF_TAG_ORIENTATION = 0x0112;
 const TIFF_NAMESPACE = 'http://ns.adobe.com/tiff/1.0/';
+const MAX_IFD_ENTRIES = 512;
 
 /** Bytes a caller reads from the head of a file before asking; a header past this is left alone. */
 export const JPEG_XMP_ORIENTATION_HEAD_BYTES = 256 * 1024;
@@ -148,6 +149,31 @@ function exifOrientationSegment(orientation: number): Uint8Array {
   ];
   const length = 2 + EXIF_HEADER.length + tiff.length;
   return Uint8Array.from([0xff, 0xe1, length >> 8, length & 0xff, ...EXIF_HEADER, ...tiff]);
+}
+
+/** Orientation 1 to 8 of the Exif block at `start`, with or without its `Exif` heading, or null. */
+export function readExifOrientation(bytes: Uint8Array, start: number, limit: number): number | null {
+  const tiffBase = startsWith(bytes, start, EXIF_HEADER) ? start + EXIF_HEADER.length : start, end = Math.min(limit, bytes.length);
+  if (tiffBase + 8 > end) return null;
+  const little = bytes[tiffBase] === 0x49 && bytes[tiffBase + 1] === 0x49;
+  const big = bytes[tiffBase] === 0x4d && bytes[tiffBase + 1] === 0x4d;
+  if (!little && !big) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint16(tiffBase + 2, little) !== 42) return null;
+  const ifd = tiffBase + view.getUint32(tiffBase + 4, little);
+  if (ifd < tiffBase || ifd + 2 > end) return null;
+  const count = Math.min(view.getUint16(ifd, little), MAX_IFD_ENTRIES);
+  for (let index = 0; index < count; index += 1) {
+    const entry = ifd + 2 + index * 12;
+    if (entry + 12 > end) break;
+    if (view.getUint16(entry, little) !== TIFF_TAG_ORIENTATION) continue;
+    const type = view.getUint16(entry + 2, little);
+    const value = type === 3 ? view.getUint16(entry + 8, little)
+      : type === 4 ? view.getUint32(entry + 8, little)
+        : type === 1 ? bytes[entry + 8]! : 0;
+    return value >= 1 && value <= 8 ? value : null;
+  }
+  return null;
 }
 
 /** `prefix:Orientation="6"` or `<prefix:Orientation>6</prefix:Orientation>` for each prefix bound to the TIFF namespace. */
