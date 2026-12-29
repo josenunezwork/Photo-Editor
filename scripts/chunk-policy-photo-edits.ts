@@ -19,6 +19,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'agent-ask-numbers': [
     'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx',
     'src/ui/automation/agentRun/creative/partner/AskTapQuestion.tsx',
+    'src/lib/segmentation/findNamedThing.ts',
+    'src/ui/automation/agentRun/creative/partner/AskThingNumbers.tsx',
+    'src/ui/automation/agentRun/creative/partner/namedThingOnPhoto.ts',
+    'src/ui/automation/agentRun/creative/partner/useNamedThing.ts',
     'src/lib/hand/placesStain.ts',
     'src/lib/hand/stainEdge.ts',
     'src/ui/canvas/hand/numberSeats.ts',

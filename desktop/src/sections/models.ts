@@ -28,6 +28,7 @@ import { homedir, release } from 'node:os';
 import * as nodePath from 'node:path';
 
 import {
+  DESKTOP_MAX_NAMED_MASKS,
   DESKTOP_MAX_SEGMENT_MASKS,
   DESKTOP_MAX_TRANSFER_BYTES,
   DESKTOP_MODELS,
@@ -217,6 +218,7 @@ export interface SegmentAnswer {
   readonly height: number;
   readonly alpha: Uint8Array;
   readonly masks?: readonly DesktopSegmentMask[];
+  readonly named?: readonly DesktopSegmentMask[];
 }
 
 /** What one request writes and how its reply is read: a line, then optionally a fixed number of raw bytes. */
@@ -238,8 +240,8 @@ function parseLine(line: string): Record<string, unknown> {
 }
 
 export function isnetExchange(id: number, request: DesktopSegmentRequest): Exchange {
-  // IS-Net has no prompts; a box it would ignore is refused rather than dropped.
-  if (request.box !== undefined) throw codeError('bad-request');
+  // IS-Net has no prompts; a box or a word it would ignore is refused rather than dropped.
+  if (request.box !== undefined || request.text !== undefined) throw codeError('bad-request');
   return {
     frames: [`${JSON.stringify({ id, width: request.width, height: request.height })}\n`, request.rgba],
     lineLimit: HEADER_LINE_LIMIT,
@@ -268,6 +270,38 @@ export function samAlternativeCap(width: number, height: number): number {
   return Math.max(0, Math.min(SAM_MAX_MASKS, Math.floor(DESKTOP_MAX_TRANSFER_BYTES / (width * height)) - 1));
 }
 
+/** One mask of a reply line, checked. */
+function samMask(entry: unknown, pixels: number): DesktopSegmentMask {
+  const { alpha8Base64, score } = (entry ?? {}) as { alpha8Base64?: unknown; score?: unknown };
+  if (typeof alpha8Base64 !== 'string' || typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > 1) throw codeError('bad-reply');
+  const alpha = new Uint8Array(Buffer.from(alpha8Base64, 'base64'));
+  if (alpha.byteLength !== pixels) throw codeError('bad-reply');
+  return { alpha, score };
+}
+
+/** Plain words in, everything they fit out. The script knows this as mode `text`; no find is an answer, not a failure. */
+export function samTextExchange(id: number, request: DesktopSegmentRequest & { readonly text: string }): Exchange {
+  const { width, height, text } = request, pixels = width * height, requestId = `desktop-${id}`;
+  // Every find and all of them together have to fit one reply.
+  const most = Math.min(DESKTOP_MAX_NAMED_MASKS, Math.floor(DESKTOP_MAX_TRANSFER_BYTES / pixels) - 1);
+  if (most < 1) throw codeError('too-large');
+  const sha256 = createHash('sha256').update(request.rgba).digest('hex');
+  const rgbaBase64 = Buffer.from(request.rgba.buffer, request.rgba.byteOffset, request.rgba.byteLength).toString('base64');
+  return {
+    frames: [`${JSON.stringify({ version: SAM_VERSION, requestId, mode: 'text', source: { width, height, rgbaBase64, sha256 }, text })}\n`],
+    lineLimit: (DESKTOP_MAX_NAMED_MASKS + 1) * Math.ceil(pixels / 3) * 4 + 128 * 1024,
+    onLine: (line) => {
+      const reply = parseLine(line);
+      if (reply.requestId !== requestId || reply.sourceSha256 !== sha256 || reply.width !== width || reply.height !== height || !Array.isArray(reply.masks)) throw codeError('bad-reply');
+      const named = (reply.masks as unknown[]).slice(0, most).map(entry => samMask(entry, pixels)), union = reply.acceptedUnion as { alpha8Base64?: unknown } | undefined;
+      const alpha = union === undefined ? new Uint8Array(pixels) : samMask({ alpha8Base64: union.alpha8Base64, score: 0 }, pixels).alpha;
+      for (const mask of named) for (let i = 0; i < pixels; i += 1) if (mask.alpha[i]! > alpha[i]!) alpha[i] = mask.alpha[i]!;
+      return { width, height, alpha, named };
+    },
+    onBytes: () => { throw codeError('bad-reply'); },
+  };
+}
+
 export function samExchange(id: number, request: DesktopSegmentRequest): Exchange {
   const points = request.points ?? [];
   const { width, height, box } = request;
@@ -293,14 +327,10 @@ export function samExchange(id: number, request: DesktopSegmentRequest): Exchang
       if (reply.requestId !== requestId || reply.sourceSha256 !== sha256 || reply.width !== width || reply.height !== height || !Array.isArray(reply.masks)) throw codeError('bad-reply');
       const masks: DesktopSegmentMask[] = [];
       let best = -1;
-      for (const mask of reply.masks.slice(0, SAM_MAX_MASKS) as unknown[]) {
-        const entry = mask as { alpha8Base64?: unknown; score?: unknown } | null;
-        if (typeof entry?.alpha8Base64 !== 'string' || typeof entry.score !== 'number' || !Number.isFinite(entry.score)) throw codeError('bad-reply');
-        if (entry.score < 0 || entry.score > 1) throw codeError('bad-reply');
-        const alpha = new Uint8Array(Buffer.from(entry.alpha8Base64, 'base64'));
-        if (alpha.byteLength !== width * height) throw codeError('bad-reply');
-        if (best < 0 || entry.score > masks[best]!.score) best = masks.length;
-        masks.push({ alpha, score: entry.score });
+      for (const entry of reply.masks.slice(0, SAM_MAX_MASKS) as unknown[]) {
+        const mask = samMask(entry, width * height);
+        if (best < 0 || mask.score > masks[best]!.score) best = masks.length;
+        masks.push(mask);
       }
       if (best < 0) throw codeError('failed');
       // The best mask is its own copy, so a page that edits one alternative never edits `alpha`.
@@ -598,7 +628,8 @@ export function createModelsSection(deps: ModelsDeps): ModelsSection {
       'models.segment': async (request) => {
         if (!status(trust.request).available.includes(request.model)) throw codeError('unavailable');
         const id = ++nextId;
-        const exchange = request.model === 'isnet' ? () => isnetExchange(id, request) : () => samExchange(id, request);
+        const { text } = request;
+        const exchange = () => (request.model === 'isnet' ? isnetExchange(id, request) : text === undefined ? samExchange(id, request) : samTextExchange(id, { ...request, text }));
         return supervisors[request.model].segment(exchange);
       },
     },

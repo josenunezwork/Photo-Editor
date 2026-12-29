@@ -1,13 +1,14 @@
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { combineSelectionsOwned, createSelectionFromNormalizedMask, rasterizeEllipse, rasterizePolygon, type Selection } from '@/model/Selection';
+import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
 import type { AskClickCanvasPort, AskSpotStroke } from '@/ui/canvas/agent/askSpotPointPort';
 import { rasterizeRoughBrushStroke, type AskAreaPoint } from './area/askAreaBrushRaster';
-import { armClickOnPhoto, fadeAround, MOST_OF_THE_PHOTO, shareOfPhoto, thingUnderClick } from './armClickOnPhoto';
+import { armClickOnPhoto, fadeAround, MOST_OF_THE_PHOTO, readThrough, shareOfPhoto, thingUnderClick, type ReadPhoto } from './armClickOnPhoto';
 import { finderForTakingOut, guessRunsOn } from './takeOutFinder';
 
 /** `aim`: the next click on the photo is waited for. `unclear`: nothing stood apart under the last one. `refused`: the fill said why itself. */
@@ -80,13 +81,28 @@ function selectionsTouch(a: Selection, b: Selection): boolean {
   return false;
 }
 
+/** Takes a thing out that was found by its name, as a click on it would: with its rim and its fade, one step of Undo. False where the fill refused, or the photo is another one by now. */
+export async function takeOutFound(actions: CanvasActions, document: Document, thing: Selection, read: ReadPhoto, signal: AbortSignal, onTaken: (step: Command, place: Selection) => void): Promise<boolean> {
+  const { withSoftRim } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
+  const place = await fadeAround(read, withSoftRim(thing), signal), newest = () => useEditorStore.getState().history.undoStack.at(-1);
+  if (signal.aborted || useEditorStore.getState().document !== document) return false;
+  choosePhotoLayer();
+  const last = newest();
+  await actions.contentAwareFill({ clicked: place, signal }).catch(() => undefined);
+  const step = newest();
+  if (!step || step === last) return false;
+  onTaken(step, place);
+  return true;
+}
+
 /**
  * The next click on the photo takes out the whole thing under it, filled from what lies around it: one step of Undo, with
  * the open selection left as it is. `before` is the place an earlier click for the same thing filled; when this one touches
  * it, it is filled again with this one, so that nothing of the thing is copied back. A drag says itself what goes: nothing
- * is looked for, and no finder is asked about.
+ * is looked for, and no finder is asked about. `onFound` is told each click first: true where it was on a thing that is
+ * outlined already, which then goes as it is outlined.
  */
-export function armTakeOutByClick(actions: CanvasActions, before: Selection | null, onStage: (stage: TakeOutStage) => void, onTaken: (step: Command, place: Selection) => void, onEnded: () => void): (() => void) | null {
+export function armTakeOutByClick(actions: CanvasActions, before: Selection | null, onStage: (stage: TakeOutStage) => void, onTaken: (step: Command, place: Selection) => void, onEnded: () => void, onFound: (point: Readonly<{ x: number; y: number }>) => boolean = () => false): (() => void) | null {
   let search: AbortController | null = null;
   const newest = () => useEditorStore.getState().history.undoStack.at(-1);
   const take = async (point: Readonly<{ x: number; y: number }>, port: AskClickCanvasPort | null, painted: readonly AskAreaPoint[] | null = null) => {
@@ -107,7 +123,7 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
       choosePhotoLayer();
       // What was painted is taken as it is: the fade of a cable's shadow would run on over the lamp the cable comes out of.
       const { withSoftRim } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
-      const faded = painted ? found : await fadeAround(port, document, withSoftRim(found), own.signal);
+      const faded = painted ? found : await fadeAround(readThrough(port, document), withSoftRim(found), own.signal);
       if (own.signal.aborted) return;
       const place = (before && selectionsTouch(before, faded) ? combineSelectionsOwned(before, faded, 'add', document.width, document.height) : null) ?? faded;
       const last = newest();
@@ -122,7 +138,7 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
     }
   };
   const shown = strokeShown();
-  const release = armClickOnPhoto((point, port) => { void take(point, port); }, () => { shown.clear(); search?.abort(); onEnded(); }, {
+  const release = armClickOnPhoto((point, port) => { if (!onFound(point)) void take(point, port); }, () => { shown.clear(); search?.abort(); onEnded(); }, {
     draw: (host, points) => { if (!search) shown.draw(host, points); },
     end: (points, port) => { shown.clear(); if (points?.[0]) void take(points[0], port, points); },
   });

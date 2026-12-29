@@ -62,8 +62,11 @@ const OTHER_WORD: Readonly<Record<string, string>> = {
   bicycle: 'bike', bike: 'bicycle', cap: 'lid', carpet: 'rug', cord: 'cable', couch: 'sofa', cup: 'mug', cushion: 'pillow', lid: 'cap', mug: 'cup', napkin: 'cloth', painting: 'picture', picture: 'painting', pillow: 'cushion', sneaker: 'shoe', sofa: 'couch', trainer: 'shoe', wire: 'cable',
 };
 
+/** Someone who wants the coffee gone wants the cup gone with it. */
+const DRINK = /^(?:(coffee|tea|latte|cappuccino|espresso|cocoa)|(wine|beer|juice|water|lemonade))$/iu;
+
 /** A name taken apart: "the bottle on the left" is a bottle, left; "the box behind the shoe" is a box, beside a shoe. */
-export interface ReadName { readonly full: string; readonly noun: string; readonly side: Side | null; readonly beside: string | null; readonly isMany: boolean }
+export interface ReadName { readonly full: string; readonly noun: string; readonly side: Side | null; readonly beside: string | null; /** What stands beside it belongs to it: "the person with the umbrella". */ readonly isWith: boolean; readonly isMany: boolean }
 export function readThingName(name: string): ReadName | null {
   const full = name.toLowerCase().replace(/[.,;:!?"]+/gu, '').replace(/\s+/gu, ' ').trim().replace(DETERMINER, '');
   if (!full || full.length > 120) return null;
@@ -71,7 +74,7 @@ export function readThingName(name: string): ReadName | null {
   if (!stem) return null;
   const told = SIDES.find(([word]) => word.test(relation && ONLY_A_SIDE.test(tail) ? tail : LEADING_SIDE.exec(stem)?.[0] ?? ''));
   const noun = stem.replace(LEADING_SIDE, '');
-  return { full, noun, side: told?.[1] ?? null, beside: relation && tail && !ONLY_A_SIDE.test(tail) ? tail.replace(DETERMINER, '') : null, isMany: MANY.test(noun) && !A_PAIR.test(noun) };
+  return { full, noun, side: told?.[1] ?? null, beside: relation && tail && !ONLY_A_SIDE.test(tail) ? tail.replace(DETERMINER, '') : null, isWith: relation?.[1]?.toLowerCase() === 'with', isMany: MANY.test(noun) && !A_PAIR.test(noun) };
 }
 
 function placeOf(alpha: Uint8Array, width: number, height: number, sure: number): NamedPlace | null {
@@ -172,7 +175,8 @@ export async function findNamedThing(name: string, look: LookForWords, { width, 
     signal.throwIfAborted();
     return finds && { places: placesOf(finds, width, height), all: finds.all };
   };
-  let plain = await ask(read.noun);
+  const drink = takesOut ? DRINK.exec(read.noun) : null;
+  let plain = await ask(drink ? `${drink[1] ? 'cup' : 'glass'} of ${read.noun}` : read.noun);
   if (!plain) return null;
   const byFullName = read.full === read.noun ? null : (await ask(read.full))?.places ?? null;
   const last = read.noun.split(' ').at(-1)!, other = OTHER_WORD[last];
@@ -195,14 +199,20 @@ export async function findNamedThing(name: string, look: LookForWords, { width, 
 
   // From here on the place was said. A single one that fits is it, wherever it stands.
   const whole = withoutParts(places), named = byFullName ? withoutParts(byFullName).filter(({ sure }) => sure >= SURE) : [];
-  if (whole.length < 2) return answer(whole);
+  /** What is to go goes with what it carries: a person taken out of the photo leaves no umbrella in the air. */
+  const withItsOwn = async (place: NamedPlace): Promise<NamedThing> => {
+    const own = takesOut && read.isWith && read.beside ? (await ask(read.beside))?.places.filter(one => one.sure >= SURE && gapBetween(one, place) === 0) ?? [] : [];
+    const both = own.length > 0 ? together([place, ...own], undefined, width, height) : null;
+    return answer([both ? { ...both, sure: place.sure } : place]);
+  };
+  if (whole.length < 2) return whole[0] ? withItsOwn(whole[0]) : answer(whole);
   const alike = named.length === 1 ? whole.find(place => overlap(place, named[0]!).same >= SAME) ?? null : null;
   if (read.side) {
     const there = atSide(whole, read.side);
     if (there && (!alike || alike === there)) return answer([there]);
     return { found: 'ask', places: [...new Set([...(there ? [there] : []), ...(alike ? [alike] : []), ...whole])].slice(0, MOST_PLACES) };
   }
-  if (alike) return answer([alike]);
+  if (alike) return withItsOwn(alike);
   const beside = (await ask(read.beside!))?.places[0];
   if (beside) {
     const near = whole.filter(place => overlap(place, beside).same < SAME).sort((a, b) => gapBetween(a, beside) - gapBetween(b, beside)), [first, second] = near;

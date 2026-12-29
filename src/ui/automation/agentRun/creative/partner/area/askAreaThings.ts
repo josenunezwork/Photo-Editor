@@ -88,6 +88,10 @@ export function useAskAreaLitThing(): AskAreaThing | null {
 }
 
 const outlines = new WeakMap<AskAreaThing, AskAreaWashMask>();
+/** A thing found by its name is in no list: its outline comes with the size it was drawn at. */
+export function noteAskAreaThingSize(thing: AskAreaThing, width: number, height: number): void {
+  outlines.set(thing, { data: Float32Array.from(thing.alpha, value => value / 255), width, height });
+}
 /** The thing's outline as the photo's edges are drawn from (made once, when it is first lit). */
 export function askAreaThingWash(thing: AskAreaThing): AskAreaWashMask {
   let wash = outlines.get(thing);

@@ -9,6 +9,8 @@ const NAMED = '((?!(?:me|us|out|to)\\b)[^.!?;:]+?)';
 const WISHES = [
   new RegExp(`^${TAKE} ${NAMED}$`, 'u'),
   new RegExp(`^(?:take|get|cut|edit|paint|photoshop|airbrush|wipe) ${NAMED} (?:out|away|off)(?: (?:at|in|on|near|by) [^.!?;:,]+)?$`, 'u'),
+  // "Take the glasses off the table", but not what someone wears.
+  new RegExp(`^(?:take|get|wipe|clean) (?!(?:a|some|the) (?:bit|little|touch|lot|hint|edge)\\b)${NAMED} (?:off|from)(?: of)? (?:the|that|this|my) (?!.*\\b(?:person|people|man|woman|men|women|guy|girl|boy|kid|child|children|baby|model|bride|groom|lady)\\b)[^.!?;:,]+$`, 'u'),
   new RegExp(`^make ${NAMED} (?:disappear|vanish|go away|gone)$`, 'u'),
   new RegExp(`^(?:i (?:want|need)|i(?:'d| would) like|have|get) ${NAMED} ${GONE}$`, 'u'),
   new RegExp(`^((?:the|that|this|these|those|my|his|her) [^.!?;:]+?) ${GONE}$`, 'u'),
