@@ -5,8 +5,10 @@ import { isHelpRequest, parseBatchArgs, USAGE, UsageError } from './args';
 import { runMarketplaceBatch, type BatchResult, type LeftOutFile } from './pipeline';
 import { exitCodes } from '../run/exitCodes';
 import { CatalogueUsageError } from '../catalogue/spec';
+import { message } from '../catalogue/storage';
 
 const NAMES_SHOWN = 5;
+const isDiskFull = (error: unknown): boolean => (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC';
 
 function leftOutText(leftOut: readonly LeftOutFile[]): string {
   const part = (why: LeftOutFile['why'], one: string, many: string) => {
@@ -67,7 +69,8 @@ export async function main(given: readonly string[]): Promise<number> {
     return exitCode;
   } catch (error) {
     exit.threw(error);
-    process.stderr.write('marketplace:batch ' + (error instanceof CatalogueUsageError ? 'refused: ' : 'failed: ') + (error instanceof Error ? error.message : String(error)) + '\n');
+    process.stderr.write('marketplace:batch ' + (error instanceof CatalogueUsageError ? 'refused: ' : 'failed: ') + (isDiskFull(error) && !args.fresh
+      ? 'Not enough disk space. Finished photos are saved: free some space, then run the same command again to go on.' : message(error)) + '\n');
     return 2;
   }
 }
