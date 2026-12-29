@@ -1381,6 +1381,20 @@ describe('Photoshop PSD common-subset export', () => {
     expect(saved.warnings.filter(({ code }) => code === 'layer-mixed-otherwise').map(({ layerName }) => layerName)).toEqual(['Vivid']);
   });
 
+  it('draws a color fill layer, which has no pixels in the file', async () => {
+    const bytes = writePsdUint8Array({
+      width: 3, height: 2,
+      children: [{ name: 'Paper', vectorFill: { type: 'color', color: { r: 230, g: 220, b: 200 } } }, { name: 'Dot', left: 1, top: 1, imageData: psdPixels(1, 1) }],
+    } as Psd, { noBackground: true });
+    const read = parsePhotoshopBuffer(bytes);
+    const paper = read.document.layers[0]!;
+
+    expect(paper).toMatchObject({ name: 'Paper', type: 'raster', size: { w: 3, h: 2 } });
+    expect([...read.layerAssets[paper.id]!.data.subarray(20)]).toEqual([230, 220, 200, 255]);
+    expect(read.warnings.filter(({ layerName }) => layerName === 'Paper').map(({ code, loses }) => [code, loses])).toEqual([['vector-preview-only', 'editing']]);
+    expect((await readPhotoshopHandleSummary(new File([new Uint8Array(bytes)], 'paper.psd'))).layerCount).toBe(2);
+  });
+
   it('refuses mismatched source pixels instead of silently scaling them', () => {
     const layer = createRasterLayer({ height: 2, id: 'layer', name: 'Layer', width: 2 });
     const document = createDocument({ height: 2, layers: [layer], name: 'Bad pixels', width: 2 });

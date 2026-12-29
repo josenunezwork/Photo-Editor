@@ -3,6 +3,7 @@ import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { beginPsdInflate } from './psdCompressionAdapter';
 import { photoshopExportCopy } from './photoshopCopy';
+import { paintFill, plainFillColor } from './photoshopFillLayer';
 import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from './interchangeLossWarnings';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import type { SavedSelection } from '@/model/SavedSelection';
@@ -772,7 +773,7 @@ function countSummaryLayers(
     const specialKind = photoshopSpecialLayerKind(source);
     const hasLayerBounds = (source.right ?? 0) > (source.left ?? 0) && (source.bottom ?? 0) > (source.top ?? 0);
 
-    if (specialKind !== null && !source.text && !hasLayerBounds) {
+    if (specialKind !== null && !source.text && !hasLayerBounds && !plainFillColor(source)) {
       continue;
     }
 
@@ -1325,7 +1326,11 @@ function appendImportedSiblings(
     }
 
     const specialKind = photoshopSpecialLayerKind(source);
-    const pixelData = source.imageData;
+    const fill = plainFillColor(source);
+    // A fill that does not fit in memory is left out below, instead of refusing the file.
+    const canHoldFill = documentWidth * documentHeight * 4 <= context.maxDecodedBytes - context.outputBytes;
+    const pixelData = source.imageData
+      ?? (fill && canHoldFill ? paintFill(documentWidth, documentHeight, psdColorToHex(fill, context.warnings, { id, name })) : undefined);
 
     if (!pixelData && specialKind !== null && !source.text) {
       addWarning(context.warnings, `${specialKind}-without-preview-omitted`, `${capitalize(specialKind)} layer "${name}" has no raster preview and was omitted.`, 'lossy', { id, name }, 'part');
