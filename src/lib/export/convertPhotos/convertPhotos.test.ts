@@ -78,6 +78,18 @@ it.each(['jpeg', 'png', 'webp'] as const)('carries place and camera data from an
   expect([...readCameraData(new Uint8Array(await made.arrayBuffer())) as Uint8Array]).toEqual(upright);
 });
 
+it.each([['a JPEG', 0x0201, 0x0202], ['strips', 0x0111, 0x0117]])('leaves no byte of the old small preview, kept as %s, in the new file', async (_, start, length) => {
+  const secret = text('the photo as it was');
+  const block = [
+    ...text('MM'), ...number(42, 2), ...number(8), ...number(0, 2), ...number(14),
+    ...number(2, 2), ...[[start, 44], [length, secret.length]].flatMap(([tag, value]) => [...number(tag!, 2), ...number(4, 2), ...number(1), ...number(value!)]), ...number(0),
+    ...secret,
+  ];
+  const made = await withCameraData(new Blob([Uint8Array.from(EMPTY_FILES.jpeg)]), 'jpeg', Uint8Array.from(block), 1200, 1600);
+  expect(await made.text()).toContain('Exif');
+  expect(await made.text()).not.toContain('as it was');
+});
+
 it('works on a few photos at once, and goes on after one that breaks its worker', async () => {
   let atWork = 0;
   let most = 0;
