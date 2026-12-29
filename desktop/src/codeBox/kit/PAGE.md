@@ -7,7 +7,7 @@ Write the body of an async JavaScript function. The names below are in scope; im
 `await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readPicture(name)` a photo, upright → picture · `await readText(name)`
 `newFile({width, height})` → doc, empty · `doc.saveCopy(name)` · `savePicture(picture, name, {quality: 90})` .png .jpg .webp .tif; quality 1–100 · `saveFile(text, name)` .csv .txt .json
 `rename(name, newName)` 'folder/name' puts it in a folder
-`answer({say, value, did})` once, at the end. `say`: a sentence to the person. `value`: the bare answer to a question. `did`: 'done', or 'ask' (only the person knows something: ask it in `say`), or 'refuse' (wrong or not possible here: `say` why). Never guess what the files cannot show, never help to deceive; then change nothing.
+`answer({say, value, did})` once, at the end. `say`: a sentence to the person. `value`: the bare answer to a question. `did`: 'done', or 'ask' (only the person knows something: ask it in `say`), or 'refuse' (wrong or not possible here: `say` why). Never guess what the files cannot show, never help to deceive; then change nothing. What the person did not name stays as it was: size, ground, shadows, other layers.
 `console.log(…)` To look first, leave out `answer`: you see what you printed and the pictures you saved, like a cut-out part made larger, and write again. Nothing of it is kept.
 
 **Look around a doc**

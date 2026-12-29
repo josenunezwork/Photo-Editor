@@ -1,7 +1,8 @@
 /**
  * Measures a model on wishes: it is given the wish, small pictures, the short layer lists, and the page of commands; its
  * program runs in the Mac app's program box; what went wrong goes back to it at most twice. What came out is shown to it
- * before it counts: it keeps it, or writes again (at most twice). Then the wish's own judge decides, over the first result, too.
+ * before it counts: it keeps it, or writes again (at most twice) and then
+ * keeps the best of them. Then the wish's own judge decides, over the first result, too.
  *
  *   npx vite-node desktop/scripts/askHarness/runWishes.ts -- --wishes <folder of wishes> --writer '<command>' --out <folder>
  *     [--draw 12 --lot <word>]  that many wishes by lot, the same ones for the same word
@@ -29,7 +30,7 @@ import { runProgramInBox } from '@/lib/automation/generalImage/capability/progra
 import { openBox } from './boxPort';
 import { whatCameOut } from './whatCameOut';
 import { filesIn, glanceAt, isFolder, leaveFolder, readGiven } from './wishFolder';
-import { askWriter, promptFor, type EarlierTry } from './writer';
+import { askWriter, picturesFor, promptFor, type EarlierTry } from './writer';
 
 const TREE = resolve(dirname(fileURLToPath(import.meta.url)), '../../..'), KIT = join(TREE, 'desktop/src/codeBox/kit'), PROGRAMS = 3, AGAIN = 2;
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: {
@@ -79,16 +80,17 @@ async function judge(home: string, left: string): Promise<'RIGHT' | 'WRONG'> {
 async function runWish(id: string, number: number, desk: string): Promise<Row> {
   const home = join(wishes, id), given = join(home, 'in'), wish = JSON.parse(readFileSync(join(home, 'wish.json'), 'utf8')) as { words: string; reply: string };
   const glance = await glanceAt(given), earlier: EarlierTry[] = [], row: Row = { id, number, verdict: 'WRONG', did: 'nothing', tries: 0, wentBack: [], check: 'none', first: 'WRONG', trouble: null, tokensIn: 0, tokensOut: 0, isEstimate: false, writerMs: 0, boxMs: 0 };
-  /** `first` is what its first look is about; `outcome` is what counts: the last one that answered. */
-  let first: ProgramBoxOutcome | null = null, outcome: ProgramBoxOutcome | null = null, isCheck = false, left = PROGRAMS, asked = 0;
-  while (left > 0) {
-    const pictures = [glance.picture, earlier.at(-1)?.picture ?? null].filter((one) => one !== null);
+  /** What came to an answer, by the number of its program. The last one counts, or the one its writer keeps. */
+  const answered = new Map<number, ProgramBoxOutcome>();
+  let outcome: ProgramBoxOutcome | null = null, left = PROGRAMS, asked = 0;
+  while (left > 0 || (answered.size > 1 && answered.has(earlier.length))) {
     try {
       asked += 1;
-      const written = await askWriter(writer, join(desk, number.toString(), `try-${asked.toString()}`), promptFor(page, wish, glance, earlier, left, isCheck), pictures, Number(args['writer-seconds']));
+      const written = await askWriter(writer, join(desk, number.toString(), `try-${asked.toString()}`), promptFor(page, wish, glance, earlier, left, [...answered.keys()]), picturesFor(glance, earlier), Number(args['writer-seconds']));
       row.tokensIn += written.tokensIn; row.tokensOut += written.tokensOut; row.writerMs += written.ms; row.isEstimate ||= written.isEstimate;
-      if (first && row.check === 'none') row.check = written.keeps ? 'kept' : 'again, in vain';
-      if (written.keeps && first) break;
+      if (answered.size && row.check === 'none') row.check = written.keeps === null ? 'again, in vain' : 'kept';
+      if (answered.size && written.keeps !== null) outcome = answered.get(written.keeps) ?? outcome;
+      if ((answered.size && written.keeps !== null) || left === 0) break;
       row.tries += 1; left -= 1;
       const { failed, ran } = await inBox(async () => {
         const from = Date.now();
@@ -97,16 +99,16 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
         finally { row.boxMs += Date.now() - from; }
       });
       if (ran?.answer) {
-        if (first) row.check = 'again'; else { first = ran; left = AGAIN; }
+        if (answered.size) row.check = 'again'; else left = AGAIN;
         outcome = ran;
+        answered.set(earlier.length + 1, ran);
       }
-      isCheck = Boolean(ran?.answer);
       const { picture, words } = failed ? { picture: null, words: happenedIn(failed, failed.printed) } : await whatCameOut(given, ran!);
       earlier.push({ program: written.program, happened: words, picture });
       if (!ran?.answer) row.wentBack.push(words.slice(0, 300));
     } catch (error) { row.trouble = error instanceof Error ? error.message : String(error); break; }
   }
-  const last = join(out, 'left', id), before = join(out, 'first', id);
+  const last = join(out, 'left', id), before = join(out, 'first', id), first = answered.values().next().value ?? null;
   row.did = outcome?.answer?.did ?? 'nothing';
   try {
     // Only a run that was stopped between here and its line in the diary leaves one.
