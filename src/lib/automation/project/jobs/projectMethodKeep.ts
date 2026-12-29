@@ -209,8 +209,11 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   const checkedLooks = new WeakMap<GeneralImageMethodVersion, Promise<void>>();
   const renameChecks = new Map<string, Promise<boolean>>();
   let pool: import('./projectMethodBatchPool').ProjectMethodBatchPool | undefined;
+  // Only a write the device refused ends the rest: one photo too large to keep says nothing about the next.
+  let storageStopped = false;
   const keepPorts: ActiveProjectMethodKeepPorts = {
     ...ports,
+    onStorageRefusal: (ordinal, message) => { storageStopped = true; ports.onStorageRefusal?.(ordinal, message); },
     readSavedLooks: preparation?.lookahead ? createProjectMethodReader() : readProjectMethods,
     onlyRenamed: (earlier, later) => {
       // A digest names one verified definition, so one comparison serves every photo of this Keep.
@@ -245,12 +248,11 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
     return pending;
   };
   let firstCommitted = false;
-  let storageStopped = false;
   let done = 0;
   const keepStopping = () => stopping() || storageStopped;
   const remaining = new Set(selected.keys());
   const batch = !ports.durableLibraryJournal && onProgress && selected.length > 1
-    ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit', ports.onStorageRefusal) : null;
+    ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit', keepPorts.onStorageRefusal) : null;
   const tried: number[] = [];
   let refused: ReadonlySet<number> | undefined;
   const pending = new Set<Promise<void>>();
@@ -285,7 +287,6 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
           if (!admitted && (keepStopping() || failed)) return;
           outcomes[index] = outcome;
           done++;
-          if (selected.length > 1 && outcome === 'keep-storage') storageStopped = true;
           if (outcome === 'kept' && !firstCommitted) {
             firstCommitted = true;
             markProjectMethodTiming('keep.first-committed');

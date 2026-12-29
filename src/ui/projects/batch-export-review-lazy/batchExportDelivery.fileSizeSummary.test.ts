@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runControlledProjectExport } from '@/lib/library/batchExport';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportDestination, type BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { captureDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import { runConfiguredBatchExport, type ConfiguredBatchExportInput } from './batchExportDelivery';
@@ -9,6 +10,7 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import * as conversion from './convertBatchExportFile';
 import * as keptPictures from './keptMethodPictures';
 import type { PresetExportRun } from './exportPresetBatch';
+import * as ownExports from './replaceOwnExports';
 
 /** Five synthetic photos; no photo data is read. */
 const photos: LibraryDocumentRef[] = Array.from({ length: 5 }, (_, index) => ({
@@ -216,4 +218,24 @@ describe('kept photos whose look could not be drawn again', () => {
     expect(opened).not.toHaveBeenCalled();
     expect(lines).toEqual([]);
   });
+});
+
+it('names files an earlier export left behind, but not after an export of only some photos', async () => {
+  mockConversion(new Set());
+  const look = vi.spyOn(ownExports, 'findEarlierExportFilesNotWritten').mockResolvedValue(['old.jpg']);
+  const settings: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, conflictPolicy: 'replace' };
+  const lines: string[] = [], onFilesStayed = (line: string) => { lines.push(line); };
+  await runConfiguredBatchExport(exportInput({ kind: 'folder', directory: memoryDirectory().handle }, { settings, onFilesStayed }));
+  expect(lines).toEqual([COPY.earlierExportFiles(['old.jpg'])]);
+
+  // The other four are in the folder as they should be: this export was a part, and nothing is left over.
+  recordProjectDeliveryHeads({
+    projectId: project.id, projectCreatedAt: project.createdAt, receiptId: 'r1', at: 2,
+    heads: captureDeliveryHeads(photos), delivered: photos.map(ref => ref.id),
+  });
+  await runConfiguredBatchExport(exportInput({ kind: 'folder', directory: memoryDirectory().handle }, {
+    settings, onFilesStayed, refs: photos.slice(0, 1), names: names().slice(0, 1),
+  }));
+  expect(look).toHaveBeenCalledOnce();
+  expect(lines).toHaveLength(1);
 });

@@ -18,6 +18,7 @@ import {
   type BatchExportListRow,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
+import { isAsDelivered, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { KnownOriginals } from '@/lib/library/knownOriginals';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { BATCH_EXPORT_FAILURE_COPY, BatchExportRefusal, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
@@ -697,6 +698,17 @@ interface SingleExportResult {
   readonly settled?: (Omit<SettledExportPart, 'index'> & { readonly receiptId: string }) | null;
 }
 
+/**
+ * Whether photos outside this export still have a good file from an earlier one. Then the export was only a part of the
+ * project, such as the changed photos, and what else lies in the folder is not left over.
+ */
+function leavesGoodFiles(project: LibraryProject, refs: readonly LibraryDocumentRef[]): boolean {
+  const delivered = readProjectDeliveryHeads(project.id, project.createdAt)?.heads;
+  if (!delivered) return false;
+  const going = new Set(refs.map(ref => ref.id));
+  return project.documents.some(ref => !going.has(ref.id) && isAsDelivered(ref, delivered[ref.id]));
+}
+
 async function runSingleConfiguredBatchExport(
   input: ConfiguredBatchExportInput,
   part?: {
@@ -886,6 +898,8 @@ async function runSingleConfiguredBatchExport(
     && batchExportConflictPolicy(settings) === 'replace'
     && outcome?.termination === 'completed'
     && outcome.summary.succeeded > 0
+    && !input.onPartsSettled
+    && !leavesGoodFiles(project, refs)
     ? (await findEarlierExportFilesNotWritten(destination.directory, [...writtenFolderPaths, ...manifestNames]).catch(() => []))
       .map(name => `${recordPathPrefix}${name}`)
     : [];
