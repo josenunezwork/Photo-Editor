@@ -121,7 +121,7 @@ export async function withContinuedBatch<T, R>(
       await live.open(root);
       const result = await work(journal, run);
       const withdrawn = await withdrawRemovedPhotos(root, journal, photo => run.has(photo));
-      if (withdrawn) log(`${withdrawn} ${withdrawn === 1 ? 'picture' : 'pictures'} of photos that are no longer in the photo folder moved to ${REPLACED}/ in --out.`);
+      if (withdrawn) log(`Pictures whose photo is no longer in the photo folder: ${withdrawn}, moved to ${REPLACED}/ in --out.`);
       await live.end();
       await report(true);
       return result;
