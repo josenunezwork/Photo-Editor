@@ -2,6 +2,7 @@
 import { view } from '@/lib/automation/askChain/shown';
 import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { closePlaces, type Close, type Place } from './pairs';
 
@@ -48,7 +49,7 @@ export function questionFor(wish: string, { before, given, known, name, now }: F
   const seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: 'the one this comes from, as it was given' }] : []), { pixels: now, words: 'the finished one' }];
   return {
     for: 'result', page: LOOK_PAGE,
-    words: [`The person said: “${wish}”`, `The finished picture is “${name}”, ${now.width.toString()}x${now.height.toString()}. ${seen.map(({ words }, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, known, close.ground ? `It is see-through where nothing is. In the close-ups it lies on a ${close.ground} ground, only so that its edge can be seen.` : '', lines.length ? `Then ${lines.length.toString()} ${lines.length === 1 ? 'close-up' : 'close-ups'}${close.isPair ? ', before on the left, now on the right' : ''}:\n${lines.join('\n')}` : 'There are no close-ups: answer with an empty list for "places".'].filter(Boolean).join('\n\n'),
+    words: [`The person said: “${wish}”`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${seen.map(({ words }, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, known, close.ground ? `It is see-through where nothing is. In the close-ups it lies on a ${close.ground} ground, only so that its edge can be seen.` : '', lines.length ? `Then ${lines.length.toString()} ${lines.length === 1 ? 'close-up' : 'close-ups'}${close.isPair ? ', before on the left, now on the right' : ''}:\n${lines.join('\n')}` : 'There are no close-ups: answer with an empty list for "places".'].filter(Boolean).join('\n\n'),
     pictures: [...seen.map(({ pixels }) => view(pixels, '').pixels), ...close.places.map(({ picture }) => picture)],
   };
 }
