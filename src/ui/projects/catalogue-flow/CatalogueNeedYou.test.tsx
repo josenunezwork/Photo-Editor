@@ -396,7 +396,7 @@ it('a photo answered in Show the Product asks nothing more after the window is c
     await waitFor(() => expect(answers).toHaveLength(2));
     await act(async () => view.rerender(page([1, 2])));
     watch.disconnect();
-    expect(seen.every(line => line === 'cropped-at-edge')).toBe(true);
+    expect([...new Set(seen)].filter(line => line !== 'cropped-at-edge')).toEqual([]);
 
     // Refused for its outline again: storage keeps the old reason, the page says the new one.
     await act(async () => answers[1]!(['outline-ragged']));
