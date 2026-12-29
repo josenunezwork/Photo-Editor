@@ -573,9 +573,11 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
       { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: new Array(65).fill({ x: 0, y: 0, positive: true }) },
       { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: null },
       { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), path: '/tmp/a.png' },
+      ...['', ' spoon', 'a\nb', 'gpj\u202eexe', 'x'.repeat(121), 7].map(text => ({ model: 'sam31', width: 2, height: 1, rgba: new Uint8Array(8), text })),
+      { model: 'sam31', width: 2, height: 1, rgba: new Uint8Array(8), text: 'spoon', points: [{ x: 1, y: 0, positive: true }] },
     ],
     goodReply: { width: 2, height: 1, alpha: new Uint8Array(2) },
-    badReplies: [{ width: 2, height: 1, alpha: new Uint8Array(3) }, { width: 2, height: 1, alpha: [0, 0] }, { width: 2, height: 1, alpha: new Uint8Array(2), score: 1 }],
+    badReplies: [{ width: 2, height: 1, alpha: new Uint8Array(2), named: [{ alpha: new Uint8Array(3), score: 1 }] }, { width: 2, height: 1, alpha: new Uint8Array(2), named: [], masks: [] }, { width: 2, height: 1, alpha: new Uint8Array(3) }, { width: 2, height: 1, alpha: [0, 0] }, { width: 2, height: 1, alpha: new Uint8Array(2), score: 1 }],
   },
   'files.dragOut': {
     good: { name: 'cut out.png', bytes: BYTES },

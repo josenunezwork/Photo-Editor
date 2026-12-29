@@ -300,6 +300,18 @@ describe('models section: SAM box prompts and alternatives (desk-samcontract)', 
     return { sent, pending };
   }
 
+  it('passes plain words to the child and answers everything they fit, or nothing', async () => {
+    const named = [{ alpha8Base64: fill(255), score: 0.9 }, { alpha8Base64: fill(20), score: 0.6 }];
+    const { sent, pending } = await exchange({ text: 'wooden spoon' }, named);
+    expect(sent).toMatchObject({ mode: 'text', text: 'wooden spoon' });
+    const reply = await pending as Reply & { named: { alpha: Uint8Array; score: number }[] };
+    expect(reply.named.map(mask => [mask.alpha[0], mask.score])).toEqual([[255, 0.9], [20, 0.6]]);
+    expect(parseResponse('models.segment', { ok: true, value: reply }).ok).toBe(true);
+    const nothing = await (await exchange({ text: 'dog' }, [])).pending;
+    expect(nothing).toEqual({ width: 4, height: 2, alpha: new Uint8Array(8), named: [] });
+    expect(await codeOf(harness().call('models.segment', { ...isnetRequest(), text: 'dog' }))).toBe('bad-request');
+  });
+
   it('passes a box, alone, to the child as two normalised corners and answers its four alternatives in order', async () => {
     const masks = [{ alpha8Base64: fill(10), score: 0.3 }, { alpha8Base64: fill(20), score: 0.95 }, { alpha8Base64: fill(30), score: 0.6 }, { alpha8Base64: fill(40), score: 0 }];
     const { sent, pending } = await exchange({ box: { x0: 1, y0: 0, x1: 3, y1: 2 } }, masks);
