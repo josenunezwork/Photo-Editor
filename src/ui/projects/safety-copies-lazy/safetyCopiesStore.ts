@@ -448,7 +448,7 @@ function computerLabelsOf(all: readonly SafetyCopy[], localDeviceId: string, loc
     if (named && named !== localDeviceName && nameCounts.get(named) === 1) {
       labels.set(id, named);
     } else if (otherDevices.length === 1) {
-      labels.set(id, 'Another computer');
+      labels.set(id, 'another computer');
     } else {
       labels.set(id, `Computer ${otherIndex.toString()}`);
       otherIndex += 1;
@@ -485,7 +485,7 @@ export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ f
         diffSummary = describeSafetyCopyDiff(candidateDiff);
       }
     }
-    const fromComputer = computerLabels.get(copy.deviceId) ?? 'Another computer';
+    const fromComputer = computerLabels.get(copy.deviceId) ?? 'another computer';
     copies.push({
       id,
       copy,
