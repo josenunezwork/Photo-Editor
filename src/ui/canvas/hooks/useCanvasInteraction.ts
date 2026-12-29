@@ -257,7 +257,6 @@ import { useCanvasInteractionState, type CanvasInteractionState } from './useCan
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
-import { followAskSpotPress } from '../agent/askSpotPointPort';
 import { useCropPutAway } from './useCropPutAway';
 import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
@@ -359,6 +358,7 @@ import {
   circleItRingGestureFinishedV1,
   type LassoTraceMode,
   type CanvasInteractionResult,
+  followAskSpotPress,
 } from './canvasInteractionPorts';
 import type { PendingAsyncTileCommit, PaintFrameFlushPort, ConvolveFinishPorts } from './layerSessionMachines';
 export { type CanvasInteractionPorts, type InlineTextEditSettlement, circleItRingGestureFinishedV1 } from './canvasInteractionPorts';

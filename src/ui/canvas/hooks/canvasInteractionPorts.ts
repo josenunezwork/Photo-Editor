@@ -118,6 +118,13 @@ export interface CircleItRingPortV1 {
   readonly onRingCancelled?: () => void;
 }
 
+/** Follows a press for Ask that is a click until it has left its start by 6 px of the screen. Whether it is a drag by now. */
+export function followAskSpotPress(press: { readonly start: LocalPoint; dragged: boolean; readonly trail: LocalPoint[] }, onScreen: LocalPoint, onPhoto: LocalPoint): boolean {
+  if (Math.hypot(onScreen.x - press.start.x, onScreen.y - press.start.y) > 6) press.dragged = true;
+  press.trail.push(onPhoto);
+  return press.dragged;
+}
+
 /**
  * CR7 Cut 2 — the consent boundary of the whole ring assist, as a predicate.
  *
