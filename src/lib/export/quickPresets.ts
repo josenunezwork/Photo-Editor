@@ -4,6 +4,7 @@ import { unreadableRowTexts } from '@/lib/platform/storedList';
 import { normalizeExportMetadata, type ExportMetadata } from './metadata';
 import type { ExportFormat } from './exportFormats';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
+import { photoProject } from './photoProject';
 import type { ExportBackground } from './summary';
 import { clampExportScale, normalizeImageDpi } from './resolution';
 
@@ -131,6 +132,12 @@ export const QUICK_EXPORT_PRESETS: readonly QuickExportPreset[] = [
 const MAX_FILES = 8;
 const PRESETS_KEY = 'gimpshop:export-quick-presets:v1';
 const LAST_KEY = 'gimpshop:export-last-used:v1';
+/** The same for a project's photos: a photo never goes out as one of another project did. */
+const PROJECT_LAST_KEY_PREFIX = 'gimpshop.projectPhotoExport.v1:';
+function lastKeyFor(documentId: string | null | undefined): string {
+  const projectId = documentId ? photoProject.of(documentId) : undefined;
+  return projectId ? PROJECT_LAST_KEY_PREFIX + projectId : LAST_KEY;
+}
 
 interface ExportMetadataOwner {
   readonly documentId: string;
@@ -261,12 +268,14 @@ export function clearRequestedExportPreset(): void { requestedPreset = null; }
 
 /** How this photo itself went out last. */
 export const lastExportOf = (documentId: string): QuickExportPreset | null => parsePreset(lastOfPhoto.get(documentId)?.preset ?? ofSizes.exports?.read(documentId));
-/** How this photo went out last, else how the last photo did, by itself. */
+/** How this photo went out last, else how the last photo of its project did (or the last one outside projects), by itself. */
 export function loadLastExportPreset(documentId?: string | null): QuickExportPreset | null {
-  const last = parsePreset(read(LAST_KEY));
-  if (!last || !documentId) return last;
+  const last = parsePreset(read(lastKeyFor(documentId)));
+  if (!documentId) return last;
+  const own = lastExportOf(documentId);
+  if (own || !last) return own;
   const { withSizes: _withSizes, ...alone } = last;
-  return lastExportOf(documentId) ?? alone;
+  return alone;
 }
 export function loadLastExportMetadata(owner: ExportMetadataOwner): ExportMetadata | undefined {
   const authored = lastOfPhoto.get(owner.documentId)?.authored ?? lastAuthoredMetadata;
@@ -275,7 +284,7 @@ export function loadLastExportMetadata(owner: ExportMetadataOwner): ExportMetada
   }
   return undefined;
 }
-/** Without `documentId` it counts for every photo. */
+/** Without `documentId` it counts for every photo outside projects. */
 export function saveLastExportPreset(
   preset: QuickExportPreset,
   authored?: AuthoredExportMetadata,
@@ -287,7 +296,7 @@ export function saveLastExportPreset(
   let values: ExportMetadata | null;
   try { values = normalizeExportMetadata(authored?.values); }
   catch { return false; }
-  if (!write(LAST_KEY, settings)) return false;
+  if (!write(lastKeyFor(documentId), settings)) return false;
   lastAuthoredMetadata = authored && values ? { ...authored, values } : undefined;
   if (documentId) {
     lastOfPhoto.set(documentId, { preset: settings, authored: lastAuthoredMetadata });

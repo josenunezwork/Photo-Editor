@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_DOCUMENT_COPY = Object.freeze({
   noEditToRepeat: 'Make an edit on this photo first',
-  chooseForEdit: 'Choose the photos that get the adjustments of this one.',
+  chooseForEdit: 'Choose the photos that get the edit of this one.',
   noOtherOpenPhotos: 'Open another photo to try this edit there.',
   repeatMarkedArea: 'This edit uses the area you marked. Mark an area on another photo before applying it there.',
   noNextPhoto: (project?: string | null) => project ? `This is the last photo in “${project}”.` : 'This is the last open photo.',
