@@ -25,36 +25,6 @@ export type HistoryReplayNotice =
       readonly steps: readonly HistoryReplayTakenStep[];
     };
 
-const SHOWN_STEP_LIMIT = 3;
-
-function joinStepNames(labels: readonly string[]): string {
-  const clean = labels.map((label) => label.trim().replace(/\.+$/u, '')).filter(Boolean);
-  const rest = clean.length - SHOWN_STEP_LIMIT;
-  const shown = rest > 0 ? [...clean.slice(0, SHOWN_STEP_LIMIT), `${rest} more ${rest === 1 ? 'step' : 'steps'}`] : clean;
-  if (shown.length < 2) return shown[0] ?? '';
-  return `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
-}
-
-/** Plain sentence shared by the visible quiet line and the screen-reader live region. */
-export function formatHistoryReplayNotice(notice: HistoryReplayNotice): string {
-  if (notice.kind === 'waiting') {
-    return notice.direction === 'undo' ? 'Undoing…' : 'Redoing…';
-  }
-  const groups: Array<{ direction: HistoryDirection; labels: string[] }> = [];
-  for (const step of notice.steps) {
-    const previous = groups.at(-1);
-    if (previous && previous.direction === step.direction) previous.labels.push(step.label);
-    else groups.push({ direction: step.direction, labels: [step.label] });
-  }
-  const clauses = groups.map((group, index) => {
-    const verb = index === 0
-      ? (group.direction === 'undo' ? 'Undid' : 'Redid')
-      : (group.direction === 'undo' ? 'undid' : 'redid');
-    return `${verb} ${joinStepNames(group.labels)}`;
-  });
-  return clauses.length > 0 ? `${clauses.join(', then ')}.` : '';
-}
-
 // Module-level status so the queue owns the flag without adding fields to editorStore.
 let publishedReplayNotice: HistoryReplayNotice | null = null;
 let nextReplayNoticeId = 0;
@@ -172,39 +142,21 @@ export function createHistoryReplayQueue(ports: HistoryReplayQueuePorts) {
     ownWaitCheck = null;
   };
 
-  const abandonRun = (): void => {
+  /** `finished` says the steps were taken; otherwise the wait was given up, and its line only goes away. */
+  const endRun = (finished: boolean): void => {
     const run = activeRun;
     activeRun = null;
     releaseOwnWaitHooks();
     if (!run) return;
     clearTimeout(run.showTimer);
-    run.showTimer = undefined;
-    if (run.pendingCounted) {
-      run.pendingCounted = false;
-      pendingReplayCount = Math.max(0, pendingReplayCount - 1);
-    }
-    if (run.waitingNoticeId !== null && publishedReplayNotice?.id === run.waitingNoticeId) {
-      setPublishedReplayNotice(null);
-    }
-  };
-
-  const finishRun = (): void => {
-    const run = activeRun;
-    activeRun = null;
-    releaseOwnWaitHooks();
-    if (!run) return;
-    clearTimeout(run.showTimer);
-    run.showTimer = undefined;
-    if (run.pendingCounted) {
-      run.pendingCounted = false;
-      pendingReplayCount = Math.max(0, pendingReplayCount - 1);
-    }
-    if (run.hadQueuedPress && run.takenSteps.length >= 2) {
-      setPublishedReplayNotice({ id: ++nextReplayNoticeId, kind: 'taken', steps: [...run.takenSteps] });
+    if (run.pendingCounted) pendingReplayCount -= 1;
+    if (finished && run.hadQueuedPress && run.takenSteps.length >= 2) {
+      setPublishedReplayNotice({ id: ++nextReplayNoticeId, kind: 'taken', steps: run.takenSteps });
     } else if (run.waitingNoticeId !== null && publishedReplayNotice?.id === run.waitingNoticeId) {
       setPublishedReplayNotice(null);
     }
   };
+  const abandonRun = (): void => { endRun(false); };
 
   const directionOf = (step: QueuedHistoryStep): HistoryDirection => {
     if (step === 'undo' || step === 'redo') return step;
@@ -306,7 +258,7 @@ export function createHistoryReplayQueue(ports: HistoryReplayQueuePorts) {
         }
       }
     } finally {
-      if (queuedHistorySteps === null) finishRun();
+      if (queuedHistorySteps === null) endRun(true);
     }
   };
 

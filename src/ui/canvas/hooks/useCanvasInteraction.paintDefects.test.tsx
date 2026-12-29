@@ -23,7 +23,7 @@ import { useHistoryBrushStore } from '@/state/historyBrushStore';
 import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
 import type { WandSelectWorkerHost, WandSelectWorkerOutcome } from '@/tools/select/wandSelectWorkerHost';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
-import { paintRefusalCopy } from './paintRefusal';
+import { emptyLayerCopy } from './emptyLayerStroke';
 import { toolPressBlock } from './toolPressBlock';
 import {
   useCanvasInteraction,
@@ -457,6 +457,7 @@ function createMemoryPaintEnvironment(width: number, height: number) {
         dispose: () => { record.disposed = true; },
       };
     }),
+    isContextLost: () => false,
   } as unknown as Compositor;
 
   return {
@@ -2243,6 +2244,7 @@ describe('how a stroke feels under the hand', () => {
     'says once per layer why %s changed nothing on an empty layer, offers the photo below, and stays quiet beside a cut-out piece',
     async (tool) => {
       const { env, hook, at, showToast } = setup(tool, { liquifySize: 16 });
+      const settled = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 90); }); });
       act(() => useEditorStore.getState().addLayer({ name: 'Empty' }));
       const emptyId = useEditorStore.getState().document!.activeLayerId!;
       env.fillLayer(emptyId, [0, 0, 0, 0]);
@@ -2256,7 +2258,7 @@ describe('how a stroke feels under the hand', () => {
         hook.result.current.interaction.onPointerMove(at('pointermove', x2, y2));
         hook.result.current.interaction.endPointer(at('pointerup', x2, y2));
       });
-      const expectedMessage = paintRefusalCopy.emptyLayer('Empty');
+      const expectedMessage = emptyLayerCopy.emptyLayer('Empty');
       const told = () => showToast.mock.calls.filter(([message]) => message === expectedMessage);
 
       // First drag on the empty layer changes no pixel and notifies once.
@@ -2267,6 +2269,7 @@ describe('how a stroke feels under the hand', () => {
 
       // A second drag on the same empty layer stays quiet.
       drag(70, 70, 110, 90);
+      await settled();
       expect(told()).toHaveLength(1);
 
       // Clicking the offered action selects the photo layer below.
@@ -2288,7 +2291,8 @@ describe('how a stroke feels under the hand', () => {
       }
       hook.rerender();
       drag(20, 20, 50, 30);
-      expect(showToast.mock.calls.some(([message]) => message === paintRefusalCopy.emptyLayer('Cutout'))).toBe(false);
+      await settled();
+      expect(showToast.mock.calls.some(([message]) => message === emptyLayerCopy.emptyLayer('Cutout'))).toBe(false);
 
       if (tool === 'historyBrush') act(() => useHistoryBrushStore.setState({ refusal: null, pixels: null }));
       hook.unmount();

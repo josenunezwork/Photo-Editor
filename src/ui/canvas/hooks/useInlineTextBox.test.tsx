@@ -675,7 +675,7 @@ describe('inline text crash persistence and missing-font notice', () => {
     );
 
     // Let the first dynamic import settle before advancing the debounce clock.
-    await Promise.resolve();
+    await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(TYPED_WORDS_PAUSE_MS + 50);
     await whenInlineTextDraftStoreSettled();
     const saved = await readStoredInlineTextDrafts(Date.now());
@@ -684,7 +684,7 @@ describe('inline text crash persistence and missing-font notice', () => {
 
     sessionRef.current = null;
     rerender({ currentEdit: null });
-    await Promise.resolve();
+    await vi.dynamicImportSettled();
     await whenInlineTextDraftStoreSettled();
     expect(await readStoredInlineTextDrafts(Date.now())).toEqual([]);
   });
@@ -729,12 +729,12 @@ describe('inline text crash persistence and missing-font notice', () => {
 
     // Typing more letters with the same missing font does not repeat the notice.
     rerender({ currentEdit: { ...edit, draft: 'Posters', currentText: { ...edit.currentText, content: 'Posters' } } });
-    await Promise.resolve();
+    await vi.dynamicImportSettled();
     expect(showToast).toHaveBeenCalledTimes(1);
 
     // Built-in fallback fonts stay quiet.
     rerender({ currentEdit: { ...edit, currentText: { ...edit.currentText, fontFamily: 'Inter, system-ui, sans-serif' } } });
-    await Promise.resolve();
+    await vi.dynamicImportSettled();
     expect(showToast).toHaveBeenCalledTimes(1);
   });
 });

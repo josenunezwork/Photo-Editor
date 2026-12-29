@@ -9,7 +9,6 @@ import { createHistoryState, type Command, type CommandSpillController, type His
 import {
   createHistoryReplayQueue,
   dismissHistoryReplayNotice,
-  formatHistoryReplayNotice,
   getHistoryReplayNotice,
   HISTORY_REPLAY_TAKEN_HIDE_MS,
   HISTORY_REPLAY_WAIT_SHOW_MS,
@@ -18,6 +17,7 @@ import {
   subscribeHistoryReplayNotice,
 } from '@/state/historyReplayQueue';
 import { EditorNoticeSeatContext } from '@/ui/layout/EditorNoticeSeat';
+import { formatHistoryReplayNotice } from '@/ui/layout/historyReplaySentence';
 import { HistoryTransitionAnnouncer } from '@/ui/layout/HistoryTransitionAnnouncer';
 
 function makeCommand(label: string): Command {

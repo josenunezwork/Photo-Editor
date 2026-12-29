@@ -29,7 +29,7 @@ import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { deepCopiesBytes, eightBitDocument } from './deepHalfPixelPack';
-import { editableSnapshotTransientLimitBytes, hasExpandedSnapshotRoom, projectSnapshotRecordLimitBytes } from './projectSnapshotLimits';
+import { editableSnapshotTransientLimitBytes, hasExpandedSnapshotRoom, projectSnapshotRecordLimitBytes } from './projectSnapshotRoom';
 import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import {
@@ -116,17 +116,17 @@ export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTE
 /** Reserved resource id for the flattened full-document raster. */
 export { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID };
 
-const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE, reuseConnection: true });
+export const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE, reuseConnection: true });
 
 let snapshotMutationQueue: Promise<void> = Promise.resolve();
 
-function enqueueSnapshotMutation<T>(work: () => Promise<T>): Promise<T> {
+export function enqueueSnapshotMutation<T>(work: () => Promise<T>): Promise<T> {
   const pending = snapshotMutationQueue.then(work, work);
   snapshotMutationQueue = pending.then(() => undefined, () => undefined);
   return pending;
 }
 
-function idbAvailable(): boolean {
+export function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
@@ -266,7 +266,7 @@ export function assembleSnapshotPixelBuffer(
   return { width, height, data: blitRgbaTiles(tiles, width, height, tileSize) };
 }
 
-function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, label: string): void {
+export function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, label: string): void {
   if (pixels.width !== width || pixels.height !== height || pixels.data.byteLength !== width * height * 4) {
     throw new Error(`Snapshot ${label} pixels do not match the expected ${width}×${height} dimensions.`);
   }
@@ -277,7 +277,7 @@ function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, l
  * (`embeddedColorProfile`, selection data) are represented by their byte length
  * rather than serialized, mirroring `sessionRecovery.ts`'s estimate.
  */
-function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelections?: readonly SavedSelection[]): number {
+export function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelections?: readonly SavedSelection[]): number {
   const json = JSON.stringify(document, (_key, value) => (
     ArrayBuffer.isView(value) ? { byteLength: value.byteLength } : value
   ));
@@ -289,7 +289,7 @@ function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelectio
   return new TextEncoder().encode(json ?? '').byteLength + typedArrayBytes;
 }
 
-function rgbaBytes(width: number, height: number): number {
+export function rgbaBytes(width: number, height: number): number {
   return width * height * 4;
 }
 
@@ -707,138 +707,6 @@ export async function saveProjectDocumentSnapshotAtIdV1(input: ProjectDocumentSn
   return saveProjectDocumentSnapshotWithIdentity(input, expectedNewTileDocumentId, true, hashScope);
 }
 
-/** Inputs for {@link saveStreamingProjectDocumentSnapshotAtIdV1}: each plane is read on demand and dropped once stored. */
-export interface StreamingProjectDocumentSnapshotInput {
-  readonly document: Document; readonly savedSelections?: readonly SavedSelection[]; readonly fidelity: SnapshotFidelity;
-  readonly readComposite: () => Promise<PixelBuffer | null>; readonly readLayerPixels: (layer: Layer) => Promise<PixelBuffer | null>;
-  readonly readLayerDeepPixels?: (layer: Layer) => Promise<PixelBuffer | null>; readonly readMaskPixels?: (layer: Layer) => Promise<PixelBuffer | null>;
-  readonly assertStillValid?: () => void;
-}
-
-async function putOneLibraryCasResource(entry: StoredRecoveryResourceRecord): Promise<void> {
-  const key = `__cas__:${entry.contentHash}`;
-  const write = async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(PROJECT_SNAPSHOT_TILE_DATABASE, 2);
-      req.onupgradeneeded = () => { for (const name of ['manifests', 'tiles', 'documents']) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name); };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error ?? new Error('Unable to open snapshot tile database.'));
-    });
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('tiles', 'readwrite'), store = tx.objectStore('tiles');
-        let writeError: unknown;
-        store.getKey(key).onsuccess = (event) => {
-          if ((event.target as IDBRequest).result !== undefined) return;
-          try { store.put(entry, key); } catch (error) { writeError = error; tx.abort(); }
-        };
-        tx.oncomplete = () => resolve();
-        tx.onerror = (event) => {
-          const reqErr = (event?.target as { error?: unknown } | null)?.error;
-          reject(writeError ?? tx.error ?? (reqErr instanceof DOMException ? reqErr : null) ?? new Error('Unable to store snapshot pixel resource.'));
-        };
-        tx.onabort = tx.onerror;
-      });
-    } finally { db.close(); }
-  };
-  try { await write(); } catch (error) { if (!isQuotaExceededError(error) || await clearGridDerivatives() === 0) throw error; await write(); }
-}
-
-/** Streams one snapshot into `gimpshop-library-tiles` one plane at a time (read, encode, store, drop) then commits atomically. */
-export async function saveStreamingProjectDocumentSnapshotAtIdV1(
-  input: StreamingProjectDocumentSnapshotInput, expectedNewTileDocumentId: string,
-): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
-  if (!idbAvailable()) throw new Error('IndexedDB is unavailable; cannot persist a project document snapshot.');
-  if (typeof expectedNewTileDocumentId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(expectedNewTileDocumentId)) throw new Error('The requested snapshot identity is invalid.');
-  const { document, fidelity, assertStillValid } = input;
-  const savedSelections = input.savedSelections !== undefined ? normalizeSnapshotSavedSelections(input.savedSelections) : undefined;
-  const metaBytes = metadataBytes(document, savedSelections);
-  const recordError = projectSnapshotBudgetError(estimateProjectSnapshotBytes(document, fidelity) + snapshotSavedSelectionsBytes(savedSelections), 0);
-  if (recordError) throw new Error(recordError);
-
-  const savedAt = Date.now();
-  // Write-ahead reservation before plane 1 so a mid-save kill lets tile-integrity reconciliation sweep orphan CAS keys.
-  const reservation = await reserveFreshTileProvisioningV1(expectedNewTileDocumentId, savedAt);
-  const knownHashes = await listProjectSnapshotCasHashes();
-  const resourceRefs: Record<string, ProjectDocumentSnapshotResourceRef> = {}, orderedResourceIds: string[] = [], releasePins: Array<() => void> = [];
-  let wroteAnyCas = false, droppedDeep = false, committed = false, handoffToPersist = false, incrementalWriteBytes = metaBytes, logicalPixelBytes = 0;
-
-  const streamOne = async (id: string, kind: RecoveryPixelEncodeInputKind, w: number, h: number, label: string,
-    readFn: () => Promise<PixelBuffer | null>, required: boolean): Promise<boolean> => {
-    assertStillValid?.();
-    let pixels = await readFn();
-    assertStillValid?.();
-    if (!pixels) { if (required) throw new Error(`Editable project snapshot capture is incomplete: ${label} is unavailable.`); return false; }
-    assertPixelBuffer(pixels, w, h, label);
-    const encoded = await encodeSnapshotResourceOffThread({ kind, width: w, height: h, pixels: pixels.data, knownHashes, transferInput: true });
-    pixels = null;
-    releasePins.push(snapshotStore.pinInFlightResources([encoded.contentHash]));
-    if (!encoded.alreadyStored && encoded.compressed) {
-      const { contentHash, format, rawByteLength, byteLength, compression, compressedChecksum, compressed: data } = encoded;
-      await putOneLibraryCasResource({ contentHash, format, width: encoded.width, height: encoded.height, rawByteLength, byteLength, compression, compressedChecksum, data, savedAt });
-      wroteAnyCas = true; knownHashes.add(contentHash); incrementalWriteBytes += byteLength;
-    }
-    resourceRefs[id] = { contentHash: encoded.contentHash, format: encoded.format, width: encoded.width, height: encoded.height };
-    orderedResourceIds.push(id);
-    return true;
-  };
-
-  try {
-    const planes: Array<readonly [string, RecoveryPixelEncodeInputKind, number, number, string, () => Promise<PixelBuffer | null>]> = [
-      [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, 'rgba8', document.width, document.height, 'composite', input.readComposite],
-    ];
-    if (fidelity === 'editable') {
-      for (const layer of document.layers) {
-        const { w, h } = layerSourceSize(layer);
-        if (layer.type === 'raster') planes.push([projectSnapshotLayerSourceResourceId(layer.id), 'rgba8', w, h, `layer "${layer.name}" source`, () => input.readLayerPixels(layer)]);
-        if (layer.hasMask) planes.push([projectSnapshotLayerMaskResourceId(layer.id), 'mask-rgba8', w, h, `layer "${layer.name}" mask`, () => input.readMaskPixels?.(layer) ?? Promise.resolve(null)]);
-      }
-    }
-    for (const [id, kind, w, h, label, readFn] of planes) { await streamOne(id, kind, w, h, label, readFn, true); logicalPixelBytes += rgbaBytes(w, h); }
-    let storedDepth: 16 | undefined;
-    if (document.bitDepth === 16 && fidelity === 'editable' && input.readLayerDeepPixels && deepCopiesBytes(document.layers, logicalPixelBytes + metaBytes) !== null) {
-      const deepIds: string[] = [];
-      let completeDeep = true;
-      for (const layer of document.layers) {
-        if (layer.type !== 'raster') continue;
-        const { w, h } = layerSourceSize(layer), deepId = projectSnapshotLayerDeepResourceId(layer.id);
-        try {
-          if (!await streamOne(deepId, 'rgba8', w * 2, h, `layer "${layer.name}" 16-bit source`, () => input.readLayerDeepPixels!(layer), false)) { completeDeep = false; break; }
-          deepIds.push(deepId);
-        } catch { assertStillValid?.(); completeDeep = false; break; }
-      }
-      if (completeDeep) storedDepth = 16;
-      else if (deepIds.length > 0) {
-        droppedDeep = true;
-        const drop = new Set(deepIds);
-        for (const id of drop) delete resourceRefs[id];
-        for (let i = orderedResourceIds.length - 1; i >= 0; i -= 1) if (drop.has(orderedResourceIds[i]!)) orderedResourceIds.splice(i, 1);
-      }
-    }
-    assertStillValid?.();
-    const prepared: PreparedProjectDocumentSnapshot = {
-      document: { ...document, ...storedAdjustmentAreas(document) }, ...(savedSelections !== undefined ? { savedSelections } : {}),
-      ...(storedDepth === 16 ? { storedDepth: 16 as const } : {}), fidelity, casWrites: [], resourceRefs, orderedResourceIds,
-    };
-    handoffToPersist = true;
-    const saved = await persistWithDepthIfItFits(prepared, expectedNewTileDocumentId, true, async () => reservation);
-    committed = true;
-    return saved;
-  } catch (error) {
-    const quota = isQuotaExceededError(error) ? new StorageFullError(STORAGE_FULL_OPERATION.savePhoto, incrementalWriteBytes) : null;
-    if (!handoffToPersist) {
-      try { await cancelFreshTileProvisioningV1(expectedNewTileDocumentId, reservation); }
-      catch (cleanupCause) { throw Object.assign(quota ?? new Error('Snapshot creation failed and its provisioning cleanup needs a retry.'), { creationCause: error, cleanupCause }); }
-    }
-    throw quota ?? error;
-  } finally {
-    for (const release of releasePins) release();
-    if ((!committed && wroteAnyCas) || droppedDeep) {
-      await enqueueSnapshotMutation(() => snapshotStore.deleteDocument(committed ? `${expectedNewTileDocumentId}:deep-sweep` : expectedNewTileDocumentId)).catch(() => undefined);
-    }
-  }
-}
-
 /**
  * One batch's list of the stored pixel-resource hashes, shared by every save in the batch. Without it
  * each save lists every stored hash again, which makes a large import quadratic in the photos stored.
@@ -860,7 +728,7 @@ function scopedStoredHashes(scope: ProjectSnapshotHashScope, relist = false): Pr
 }
 
 /** The 16-bit copies are never why a version cannot be stored: where there is no room for them, it holds 8 bits. */
-async function persistWithDepthIfItFits(prepared: PreparedProjectDocumentSnapshot,
+export async function persistWithDepthIfItFits(prepared: PreparedProjectDocumentSnapshot,
   tileDocumentId: string, createOnly: boolean,
   reserveFresh = reserveFreshTileProvisioningV1): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   try {
@@ -914,7 +782,7 @@ export function listProjectSnapshotCasHashes(): Promise<Set<string>> {
  * Hashes and deflates one resource off the main thread. The worker runs the same codec, so the stored
  * bytes are identical; if the worker is lost the codec runs here so a save never fails for that reason.
  */
-async function encodeSnapshotResourceOffThread(
+export async function encodeSnapshotResourceOffThread(
   request: EncodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
 ): Promise<EncodedRecoveryPixelResource> {
   try {

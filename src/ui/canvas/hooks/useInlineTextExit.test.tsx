@@ -202,6 +202,8 @@ it('reopens saved crash-recovery typed words as a draft when a recovered photo l
 
   // Leaving (Apply or Cancel) clears the pre-crash draft record.
   act(() => result.current.leave());
-  await whenInlineTextDraftStoreSettled();
-  expect(await readStoredInlineTextDrafts()).toEqual([]);
+  await vi.waitFor(async () => {
+    await whenInlineTextDraftStoreSettled();
+    expect(await readStoredInlineTextDrafts()).toEqual([]);
+  });
 });

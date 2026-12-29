@@ -1,5 +1,5 @@
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
-import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
@@ -20,20 +20,10 @@ export const paintRefusalCopy = {
   maskSelected: 'This tool works on the layer’s pixels, and its mask is selected.',
   editPixels: 'Edit Pixels',
   showLayer: 'Show Layer',
-  emptyLayer: (name: string) => {
-    const trimmed = name.trim();
-    return trimmed
-      ? `“${trimmed}” is empty. This tool only changes pixels already on the layer.`
-      : 'This layer is empty. This tool only changes pixels already on the layer.';
-  },
-  selectPhotoLayer: (name: string) => {
-    const trimmed = name.trim();
-    return trimmed && trimmed.length <= 22 ? `Select “${trimmed}”` : 'Select Photo Layer';
-  },
 } as const;
 
 /** Runs against the live store: the notice can outlive the document or layer it was about. */
-function onLiveLayer(documentId: string, layerId: string, run: (state: ReturnType<typeof useEditorStore.getState>) => void): () => void {
+export function onLiveLayer(documentId: string, layerId: string, run: (state: ReturnType<typeof useEditorStore.getState>) => void): () => void {
   return () => {
     const live = useEditorStore.getState();
     if (live.document?.id === documentId && live.document.activeLayerId === layerId) run(live);
@@ -81,52 +71,4 @@ export function showLayerAction(document: Document, layer: Layer): ToastAction |
   const shown = { ...layer, visible: true };
   if (!layerHasVisibleAncestry({ ...document, layers: document.layers.map((item) => (item.id === layer.id ? shown : item)) }, shown)) return undefined;
   return { label: paintRefusalCopy.showLayer, run: onLiveLayer(document.id, layer.id, (live) => live.setLayerVisibility(layer.id, true)) };
-}
-
-/** Nearest visible, unlocked pixel layer (preferring layers below) that can receive pixel-altering strokes. */
-function nearestEditablePixelLayer(
-  document: Document,
-  layer: Layer,
-  isLayerEmpty?: (candidate: Layer) => boolean,
-): Layer | null {
-  const index = document.layers.findIndex((item) => item.id === layer.id);
-  const below = index > 0 ? document.layers.slice(0, index).reverse() : [];
-  const above = index >= 0 ? document.layers.slice(index + 1) : document.layers;
-  for (const candidate of [...below, ...above]) {
-    if (
-      candidate.id === layer.id
-      || candidate.type !== 'raster'
-      || candidate.text
-      || candidate.vector
-      || candidate.smartObject
-      || !layerHasVisibleAncestry(document, candidate)
-      || layerHasLockedAncestry(document, candidate)
-      || isLayerEmpty?.(candidate)
-    ) continue;
-    return candidate;
-  }
-  return null;
-}
-
-/**
- * Shown once per layer after a stroke that only alters existing pixels changed nothing on an empty layer.
- * Offers to select the nearest editable pixel layer below (or above) so the next drag works immediately.
- */
-export function emptyLayerRefusal(
-  document: Document,
-  layer: Layer,
-  isLayerEmpty?: (candidate: Layer) => boolean,
-): { readonly message: string; readonly action?: ToastAction } {
-  const target = nearestEditablePixelLayer(document, layer, isLayerEmpty);
-  return {
-    message: paintRefusalCopy.emptyLayer(layer.name),
-    ...(target ? {
-      action: {
-        label: paintRefusalCopy.selectPhotoLayer(target.name),
-        run: onLiveLayer(document.id, layer.id, (live) => {
-          if (live.document?.layers.some((item) => item.id === target.id)) live.setActiveLayer(target.id);
-        }),
-      },
-    } : {}),
-  };
 }

@@ -1,11 +1,10 @@
-import type { CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 
-import {
-  formatHistoryReplayNotice,
-  type HistoryReplayNotice as HistoryReplayNoticeState,
-} from '@/state/historyReplayQueue';
+import type { HistoryReplayNotice as HistoryReplayNoticeState } from '@/state/historyReplayQueue';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+
+import { formatHistoryReplayNotice } from './historyReplaySentence';
 
 const NOTICE_MOTION_STYLE = {
   '--mo-arrive': 'var(--mo-enter)',
@@ -14,11 +13,12 @@ const NOTICE_MOTION_STYLE = {
 
 /**
  * Quiet status line for slow disk-backed Undo/Redo replays. Loaded on demand so start-up
- * pays nothing for it; the mounted live region in `HistoryTransitionAnnouncer` reads the
- * same sentence once, so this visible line intentionally carries no live-region role.
+ * pays nothing for it; `say` gives the same sentence once to the mounted live region in
+ * `HistoryTransitionAnnouncer`, so this visible line intentionally carries no live-region role.
  */
-export function HistoryReplayNotice({ notice }: Readonly<{ notice: HistoryReplayNoticeState }>) {
+export function HistoryReplayNotice({ notice, say }: Readonly<{ notice: HistoryReplayNoticeState; say: (sentence: string) => void }>) {
   const message = formatHistoryReplayNotice(notice);
+  useEffect(() => { say(message); }, [message, notice.id, say]);
   return (
     <EditorNotice>
       <div

@@ -3332,7 +3332,21 @@ describe('the project page sections of waves 3 and 4', () => {
   it('keeps the slow Undo/Redo replay notice out of the boot chunk', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/ui/layout/HistoryReplayNotice.tsx', mode)).toBe('menu-rare-history-replay-notice');
+      expect(manualChunkForPinnedSource('/project/src/ui/layout/historyReplaySentence.ts', mode)).toBe('menu-rare-history-replay-notice');
     }
     expect(emittedChunkFileName('menu-rare-history-replay-notice')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
+  it('keeps crash copies of typed words, the empty-layer line and the streaming save out of the boot chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const [source, chunk] of [
+        ['ui/canvas/hooks/inlineTextDraftFollow.ts', 'menu-rare-typed-words'],
+        ['ui/canvas/hooks/inlineTextDraftRestore.ts', 'menu-rare-typed-words'],
+        ['ui/canvas/hooks/inlineTextDraftStore.ts', 'menu-rare-typed-words'],
+        ['ui/canvas/hooks/emptyLayerStroke.ts', 'menu-rare-empty-layer'],
+        ['ui/canvas/hooks/streamPhotoAtSave.ts', 'menu-rare-stream-save'],
+        ['lib/library/streamProjectDocument.ts', 'menu-rare-stream-save'],
+      ]) expect(manualChunkForPinnedSource(`/project/src/${source}`, mode)).toBe(chunk);
+    }
   });
 });

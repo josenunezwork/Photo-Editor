@@ -49,7 +49,6 @@ import {
   saveProjectDocumentSnapshot,
   saveProjectDocumentSnapshotDetailed,
   saveProjectDocumentSnapshotAtIdV1,
-  saveStreamingProjectDocumentSnapshotAtIdV1,
   prepareProjectDocumentSnapshot,
   savePreparedProjectDocumentSnapshot,
   savePreparedLinkedProjectDocumentSnapshots,
@@ -59,6 +58,7 @@ import {
   snapshotBytesForRefs,
   withProjectSnapshotDeletionQueue,
 } from './projectDocuments';
+import { saveStreamingProjectDocumentSnapshotAtIdV1 } from './streamProjectDocument';
 import { primeDeviceMemoryFromHost, resetDeviceMemoryForTests } from '@/lib/platform/deviceMemoryBudget';
 import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
