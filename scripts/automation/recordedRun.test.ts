@@ -1,7 +1,7 @@
 import { access, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { basename, dirname, join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { summarizeRoleProgramCatalogue } from '@/lib/automation/generalImage/catalogueLayerRunner';
 import { buildCatalogueFramingRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { ROLE_PROGRAM_SCHEMA, type CataloguePhotoMeasurement, type RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
@@ -17,6 +17,18 @@ import { recordedAutomationFromDraftV1 } from '@/ui/panels/recorded-lazy/recorde
 import { decodeSource } from '../marketplaceBatch/decode';
 import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { recordedCatalogueHold, recordedRunReport, runRecordedAutomation, type RecordedRunReport } from './recordedRun';
+
+/** On a USB stick (exFAT) macOS puts a `._` file beside every folder it makes. */
+const stick = vi.hoisted(() => ({ on: false }));
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  return { ...fs, mkdir: async (...args: Parameters<typeof fs.mkdir>) => {
+    const made = await fs.mkdir(...args);
+    const path = String(args[0]);
+    if (stick.on) await fs.writeFile(join(dirname(path), '._' + basename(path)), '');
+    return made;
+  } };
+});
 
 let dir = '';
 const lines: string[] = [];
@@ -89,6 +101,13 @@ describe('automation:run', () => {
     expect(report.counts).toEqual({ photos: 3, released: 3, held: 0 });
     expect(report.rows.map((row: { input: string }) => row.input)).toEqual(['a.png', 'b.png', 'c.png']);
     expect(report.rows[0].sha256).toMatch(/^[0-9a-f]{64}$/u);
+  }, 120_000);
+
+  it('writes to a USB stick, where macOS adds a file beside every new folder', async () => {
+    const file = await write('stick.json', automationJson(false));
+    stick.on = true;
+    try { expect(await run(file, 'stick')).toBe(0); } finally { stick.on = false; }
+    expect(await readdir(join(dir, 'stick'))).toEqual(expect.arrayContaining(['a-result.png', 'b-result.png', 'c-result.png', 'report.json']));
   }, 120_000);
 
   it('holds every photo as needs-the-app when a step changes text', async () => {
