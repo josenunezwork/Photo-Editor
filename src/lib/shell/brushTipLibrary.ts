@@ -1,3 +1,4 @@
+import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
 import { MAX_BRUSH_TIP_EDGE } from '@/tools/paint/brushTip';
 
 export const MAX_CUSTOM_BRUSH_TIPS = 24;
@@ -47,7 +48,8 @@ export function loadBrushTipLibrary(storage: BrushTipStorage | null = browserSto
 export function persistBrushTipLibrary(tips: readonly StoredBrushTip[], storage: BrushTipStorage | null = browserStorage()): boolean {
   if (!storage) return true;
   try {
-    storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, JSON.stringify(normalizeStoredBrushTips(tips)));
+    storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, listJsonKeepingUnreadable(normalizeStoredBrushTips(tips),
+      storage.getItem(BRUSH_TIP_LIBRARY_STORAGE_KEY), row => normalizeStoredBrushTips([row])[0] ?? null));
     return true;
   } catch {
     return false;
