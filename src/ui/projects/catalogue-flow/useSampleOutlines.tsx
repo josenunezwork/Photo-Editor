@@ -47,7 +47,7 @@ export function useSampleOutlines(project: LibraryProject, { authoring, step, ch
         },
       }));
   }, [assessedOptions, background, documentById, passingKey, project, stuck, used]);
-  const { found, finding, markWrong } = useFoundOutlines(`${project.id} samples ${background}`, candidates, stuck);
+  const { found, finding, markWrong, turned, turn } = useFoundOutlines(`${project.id} samples ${background}`, candidates, stuck);
   if (!stuck || (!finding && found.length + passing.length < 3)) return null;
   const looked = async (right: readonly FoundOutline[], wrong: readonly FoundOutline[]) => {
     const kept = (await Promise.all(right.map(({ id, keep }) => keep().then(() => [id], () => [])))).flat();
@@ -60,6 +60,6 @@ export function useSampleOutlines(project: LibraryProject, { authoring, step, ch
     line: found.length ? COPY.sampleReady(found.length) : COPY.finding,
     button: <button className={`${quiet ? SECONDARY : PRIMARY} w-full`} data-sample-outlines-check="true" disabled={!found.length} onClick={() => setOpen(true)} type="button">{COPY.sampleCheck}</button>,
     dialog: open ? <Suspense fallback={null}><FoundOutlinesDialog finding={finding} found={found} onClose={() => setOpen(false)}
-      onLooked={(right, wrong) => void looked(right, wrong)} samples={3 - passing.length} /></Suspense> : null,
+      onLooked={(right, wrong) => void looked(right, wrong)} onTurn={turn} turned={turned} samples={3 - passing.length} /></Suspense> : null,
   };
 }

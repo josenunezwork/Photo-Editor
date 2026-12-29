@@ -17,7 +17,7 @@ const FoundOutlinesDialog = lazy(() => import('@/ui/projects/project-methods-laz
 
 /**
  * One look for all held photos whose outline is there already: they are found ahead, the person presses the wrong ones,
- * and only then the look runs on the rest. The wrong ones, and those without an outline, go to `onShow`.
+ * and only then the look runs on the rest. The wrong ones go to `onShow`; those without an outline stay held, with their own buttons.
  */
 export function HeldOutlinesLine({ project, jobId, held, waiting, onShow }: {
   readonly project: LibraryProject;
@@ -61,8 +61,7 @@ export function HeldOutlinesLine({ project, jobId, held, waiting, onShow }: {
     }
     if (!last) return;
     setOpen(false);
-    // The pressed ones first; those without an outline follow only when the window opens anyway.
-    if (wrongIds.length || outlines.asked.some(id => pressed.current.has(id))) show([...wrongIds, ...outlines.asked]);
+    show([...wrongIds, ...outlines.asked.filter(id => pressed.current.has(id))]);
   };
   // Held for its size now, say, a photo stands under that reason with its own answers.
   const still = work.still.filter(id => held.some(({ documentRefId }) => documentRefId === id)), mendable = still.filter(id => inputs.has(id));
@@ -75,6 +74,6 @@ export function HeldOutlinesLine({ project, jobId, held, waiting, onShow }: {
       : finding && !work.running ? <p className="flex items-center gap-1.5"><BusyMark size={14} />{COPY.finding}</p> : null}
     {still.length && !work.running ? <><p role="status">{work.notSaved ? COPY.notSaved : COPY.still(still.length)}</p>
       {mendable.length ? <button className={TEXT_LINK} disabled={waiting} onClick={() => show(mendable)} type="button">{COPY.show}</button> : null}</> : null}
-    {open ? <Suspense fallback={null}><FoundOutlinesDialog finding={finding} found={found} onClose={() => setOpen(false)} onLooked={looked} /></Suspense> : null}
+    {open ? <Suspense fallback={null}><FoundOutlinesDialog finding={finding} found={found} onClose={() => setOpen(false)} onLooked={looked} onTurn={outlines.turn} turned={outlines.turned} /></Suspense> : null}
   </div>;
 }

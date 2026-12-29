@@ -13,7 +13,7 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel', () => 
 
 afterEach(cleanup);
 
-it('stores and runs nothing before the person has looked, then only the outlines they left, and hands on the wrong ones', async () => {
+it('stores and runs nothing before the person has looked, then only the outlines they left, and hands on the wrong ones alone', async () => {
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }));
   // `cut` would be held even with a yes; `torn` starts out marked wrong.
   const looks: Record<string, object> = { good: { places: [place], stop: null, faults: [] }, bad: { places: [], stop: null, faults: [] },
@@ -29,9 +29,14 @@ it('stores and runs nothing before the person has looked, then only the outlines
   fireEvent.click(wrong);
   expect(review.keepShownOutline).not.toHaveBeenCalled();
   expect(review.runWithShownOutline).not.toHaveBeenCalled();
+  // Closing the page keeps what was pressed.
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(document.querySelector('[data-found-outline]')).toBeNull());
+  fireEvent.click(await screen.findByRole('button', { name: 'Check Them Together' }));
+  expect((await screen.findByRole('button', { name: 'bad: the outline is wrong' })).getAttribute('aria-pressed')).toBe('true');
 
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use the Other 1' })));
   expect(review.keepShownOutline).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documentRefId: 'good' }), expect.objectContaining({ places: [place] }));
   await waitFor(() => expect(review.runWithShownOutline).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documentRefId: 'good' })));
-  expect(onShow.mock.calls[0]![0].map((row: ProjectMethodResultRow) => row.documentRefId)).toEqual(['bad', 'torn', 'cut']);
+  expect(onShow.mock.calls[0]![0].map((row: ProjectMethodResultRow) => row.documentRefId)).toEqual(['bad', 'torn']);
 });
