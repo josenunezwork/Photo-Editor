@@ -16,7 +16,6 @@ export interface GeneralImageMethodPreparedReferenceCapability {
   readonly ready: boolean;
   readonly models: readonly GeneralImageMethodRegionPreparationModel[];
 }
-export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_HISTORICAL_SCHEMA = 'general-image-method-region-preparation-v1' as const;
 export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA = 'general-image-method-region-preparation-v2' as const;
 export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_PROOF_REVISION = 'sam-support-reuse-v1' as const;
 export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION = 'sam-text-region-preparation-v2' as const;

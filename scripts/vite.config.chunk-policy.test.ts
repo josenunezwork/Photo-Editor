@@ -1617,7 +1617,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/sources/index.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/sources/inpaintSource.ts': ['agent-image-core', 'agent-image-program'],
   'src/lib/automation/generalImage/sources/layerSourceComposite.ts': ['agent-image-core', 'agent-image-program'],
-  'src/lib/automation/generalImage/sources/miganSource.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/sources/missedSiblingHotspots.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/sources/missedSiblingProtection.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/sources/nearMissRefinement.ts': ['agent-image-program', 'agent-image-core'],

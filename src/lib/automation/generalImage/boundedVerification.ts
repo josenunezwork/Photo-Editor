@@ -7,50 +7,9 @@ import {
   type GeneralImageVerificationScope,
 } from './criticCoverageKernel';
 import { GENERAL_IMAGE_MAX_OPERATIONS, isGeneralImageOperationKind, type GeneralImageOperationKind } from './operationRegistry';
-import type { Primitive } from './layerProgramTypes';
 import {
   GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, type GeneralImageModelRequest, type GeneralImagePreview, type GeneralImageProposal,
 } from './types';
-
-/** Maps legacy bounded-verification check ids to the unified six-primitive D4 review vocabulary. */
-export function mapVerificationCheckToPrimitive(checkId: string): Primitive {
-  switch (checkId) {
-    case 'badge-removed':
-    case 'text-removed':
-    case 'surface-mark-removed':
-    case 'background-replaced':
-      return 'edit-effect';
-    case 'background-clean':
-    case 'edge-integration':
-    case 'surface-reconstructed':
-      return 'seam';
-    case 'locker-unchanged':
-    case 'product-faithful':
-    case 'hardware-and-labels':
-    case 'hardware-preserved':
-    case 'people-room-preserved':
-    case 'people-and-product-intact':
-    case 'background-preserved':
-    case 'outside-unchanged':
-    case 'surrounding-detail-preserved':
-    case 'geometry-faithful':
-    case 'product-fidelity':
-    case 'no-invented-detail':
-      return 'protected-detail';
-    case 'finish':
-    case 'glass-plausibility':
-    case 'interior-realism':
-    case 'lighting-match':
-    case 'floor-shadow':
-    case 'sharpness':
-      return 'surface';
-    case 'target-dimensions':
-    case 'framing':
-      return 'composition';
-    default:
-      return 'intent';
-  }
-}
 
 export interface GeneralImagePreservationCheck {
   readonly id: string;
@@ -138,20 +97,6 @@ export function parseGeneralImageVerificationChecks(value: unknown): readonly Ge
   return checks;
 }
 
-export function generalImageVerificationProposalAllowed(
-  proposal: GeneralImageProposal,
-  request: Pick<GeneralImageModelRequest, 'goal' | 'userDirections' | 'verification'>,
-): boolean {
-  if (!request.verification) return proposal.kind !== 'verification';
-  if (proposal.kind !== 'verification') return false;
-  const expected = generalImageVerificationRubric(request);
-  const checks = parseGeneralImageVerificationChecks(proposal.checks);
-  const alternatives = request.verification.alternateOperations;
-  return checks !== null && checks.length === expected.length
-    && checks.every(check => expected.some(({ id }) => id === check.id)
-      && (check.alternateOperation === null || alternatives.includes(check.alternateOperation)));
-}
-
 function overviewMatches(view: GeneralImagePreview, frame: { width: number; height: number }): boolean {
   const scale = Math.min(1, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE / Math.max(frame.width, frame.height));
   return view.width === Math.max(1, Math.round(frame.width * scale))
@@ -207,10 +152,6 @@ export const GENERAL_IMAGE_VERIFIER_CALIBRATION: GeneralImageVerifierCalibration
   'overlay/product-faithful': { matched: 29, consensus: 29 },
 });
 
-export function generalImageVerificationScopeKey(_goal: string, _userDirections: readonly string[]): string {
-  return 'general';
-}
-
 export function generalImageVerificationFindings(
   checks: readonly GeneralImageVerificationCheck[], scope: string, calibration = GENERAL_IMAGE_VERIFIER_CALIBRATION,
 ) {
@@ -223,33 +164,6 @@ export function generalImageVerificationFindings(
       && proof.matched / proof.consensus >= GENERAL_IMAGE_VERIFIER_AGREEMENT ? gating : advisory).push(check);
   }
   return { gating, advisory };
-}
-
-/** True when at least one check in this verification request is calibrated to gate Ready or repair. */
-export function generalImageVerificationScopeHasGatingCheck(
-  request: Pick<GeneralImageModelRequest, 'goal' | 'userDirections' | 'verification'>,
-  scope: string,
-  calibration = GENERAL_IMAGE_VERIFIER_CALIBRATION,
-): boolean {
-  return generalImageVerificationRubric(request).some(({ id }) => {
-    const key = `${scope}/${id}`;
-    const proof = Object.hasOwn(calibration, key) ? calibration[key] : undefined;
-    return proof !== undefined && proof.consensus >= GENERAL_IMAGE_VERIFIER_MIN_CONSENSUS
-      && proof.matched <= proof.consensus && proof.matched / proof.consensus >= GENERAL_IMAGE_VERIFIER_AGREEMENT;
-  });
-}
-
-export function reconcileBoundedVerification(
-  verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, issues: readonly string[],
-): Extract<GeneralImageProposal, { kind: 'critique' }> {
-  if (issues.length === 0) return verdict;
-  const { uncertainReason: _uncertainReason, ...review } = verdict;
-  return {
-    ...review,
-    ...(verdict.verdict === 'accept' || verdict.verdict === 'uncertain'
-      ? { verdict: 'revise' as const, summary: issues[0]!, metRequirementIds: [] } : {}),
-    issues: [...new Set([...verdict.issues, ...issues])],
-  };
 }
 
 export interface GeneralImageSingleTurnReviewResult {

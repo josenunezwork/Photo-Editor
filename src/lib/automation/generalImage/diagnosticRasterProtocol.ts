@@ -1,9 +1,7 @@
-import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { digestDiagnosticRaster } from './diagnosticRasterDigest';
-import { decodeGeneralImagePixels } from './pixels';
-import { parseGeneralImageAsset, parseGeneralImageExperimentDiagnostic, parseGeneralImageProgramReport } from './protocol';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImagePixels } from './types';
-import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA as SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS as LIMITS, GENERAL_IMAGE_DIAGNOSTIC_RASTER_DIGEST_DOMAIN, type GeneralImageDiagnosticRasterCapability, type GeneralImageDiagnosticRasterProposal, type GeneralImageDiagnosticRasterRequest, type GeneralImageDiagnosticRasterDescriptor, type GeneralImageDiagnosticRasterRecord, type GeneralImageDiagnosticRasterResult, type GeneralImageDiagnosticRasterRetireRequest, type GeneralImageDiagnosticRasterRetireResult } from './diagnosticRasterTypes';
+import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA as SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS as LIMITS, GENERAL_IMAGE_DIAGNOSTIC_RASTER_DIGEST_DOMAIN, type GeneralImageDiagnosticRasterCapability, type GeneralImageDiagnosticRasterProposal, type GeneralImageDiagnosticRasterDescriptor } from './diagnosticRasterTypes';
 
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
@@ -27,15 +25,6 @@ export function parseGeneralImageDiagnosticRasterProposal(value: unknown): Gener
   return v?.kind === 'diagnostic-raster' && rect && text(v.program, GENERAL_IMAGE_LIMITS.maxProgramCharacters) && text(v.explanation, 8000) && text(v.label, LIMITS.maxLabelCharacters) && text(v.encoding, LIMITS.maxEncodingCharacters)
     ? Object.freeze({ kind: 'diagnostic-raster', program: v.program, explanation: v.explanation, rect, label: v.label, encoding: v.encoding }) : null;
 }
-export function parseGeneralImageDiagnosticRasterRequest(value: unknown): GeneralImageDiagnosticRasterRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'sourceDigest', 'assets', 'program', 'rect', 'label', 'encoding'] });
-  const raw = v ? readDenseDataArray(v.assets, 2) : null;
-  const assets = raw?.map(parseGeneralImageAsset), rect = v ? parseGeneralImageDiagnosticRasterRect(v.rect) : null;
-  const source = assets?.[0], mask = assets?.[1];
-  if (!v || v.version !== SCHEMA || !id(v.taskId) || !count(v.intentEpoch) || !hash(v.sourceDigest) || !assets || !source || source.role !== 'source' || assets.some(asset => asset === null) || assets.length === 2 && (!mask || mask.role !== 'mask' || mask.id === source.id || mask.width !== source.width || mask.height !== source.height)
-    || !rect || rect.x + rect.width > source.width || rect.y + rect.height > source.height || !text(v.program, GENERAL_IMAGE_LIMITS.maxProgramCharacters) || !text(v.label, LIMITS.maxLabelCharacters) || !text(v.encoding, LIMITS.maxEncodingCharacters)) return null;
-  return Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, sourceDigest: v.sourceDigest, assets: Object.freeze(assets as NonNullable<typeof source>[]), program: v.program, rect, label: v.label, encoding: v.encoding });
-}
 const descriptorKeys = ['version', 'id', 'taskId', 'intentEpoch', 'sourceDigest', 'sourceWidth', 'sourceHeight', 'permissionDigest', 'rect', 'width', 'height', 'rasterDigest', 'label', 'encoding'] as const;
 export function parseGeneralImageDiagnosticRasterDescriptor(value: unknown): GeneralImageDiagnosticRasterDescriptor | null {
   const v = readExactDataRecord(value, { required: descriptorKeys }), rect = v ? parseGeneralImageDiagnosticRasterRect(v.rect) : null;
@@ -43,40 +32,6 @@ export function parseGeneralImageDiagnosticRasterDescriptor(value: unknown): Gen
     || !rect || rect.x + rect.width > v.sourceWidth || rect.y + rect.height > (v.sourceHeight as number) || v.width !== rect.width || v.height !== rect.height || !hash(v.rasterDigest) || !text(v.label, LIMITS.maxLabelCharacters) || !text(v.encoding, LIMITS.maxEncodingCharacters)) return null;
   return Object.freeze({ ...v, rect }) as unknown as GeneralImageDiagnosticRasterDescriptor;
 }
-export function describeGeneralImageDiagnosticRaster(record: GeneralImageDiagnosticRasterRecord): GeneralImageDiagnosticRasterDescriptor {
-  const descriptor = parseGeneralImageDiagnosticRasterDescriptor(Object.fromEntries(descriptorKeys.map(key => [key, record[key]])));
-  if (!descriptor) throw new Error('Invalid diagnostic raster descriptor.');
-  return descriptor;
-}
-export function parseGeneralImageDiagnosticRasterRecord(value: unknown): GeneralImageDiagnosticRasterRecord | null {
-  const v = readExactDataRecord(value, { required: [...descriptorKeys, 'rgbaBase64', 'report'] });
-  const descriptor = v ? parseGeneralImageDiagnosticRasterDescriptor(Object.fromEntries(descriptorKeys.map(key => [key, v[key]]))) : null;
-  const report = v ? parseGeneralImageProgramReport(v.report) : null;
-  if (!v || !descriptor || !report || typeof v.rgbaBase64 !== 'string' || v.rgbaBase64.length > Math.ceil(descriptor.width * descriptor.height * 4 / 3) * 4) return null;
-  const bytes = decodeGeneralImagePixels({ width: descriptor.width, height: descriptor.height, rgbaBase64: v.rgbaBase64 });
-  if (!bytes) return null;
-  let opaque = true; for (let index = 3; index < bytes.length; index += 4) if (bytes[index] !== 255) { opaque = false; break; }
-  bytes.fill(0);
-  return opaque ? Object.freeze({ ...descriptor, rgbaBase64: v.rgbaBase64, report: Object.freeze(report) }) : null;
-}
-export function parseGeneralImageDiagnosticRasterResult(value: unknown): GeneralImageDiagnosticRasterResult | null {
-  const image = readExactDataRecord(value, { required: ['kind', 'record'] });
-  if (image?.kind === 'diagnostic-raster') { const record = parseGeneralImageDiagnosticRasterRecord(image.record); return record ? Object.freeze({ kind: 'diagnostic-raster', record }) : null; }
-  const refusal = readExactDataRecord(value, { required: ['kind', 'diagnostic'] });
-  const diagnostic = refusal ? parseGeneralImageExperimentDiagnostic(refusal.diagnostic) : null;
-  return refusal?.kind === 'refused' && diagnostic ? Object.freeze({ kind: 'refused', diagnostic: Object.freeze(diagnostic) }) : null;
-}
 export function digestGeneralImageDiagnosticRaster(pixels: GeneralImagePixels): Promise<string> {
   return digestDiagnosticRaster(pixels, LIMITS.maxCropEdge, GENERAL_IMAGE_DIAGNOSTIC_RASTER_DIGEST_DOMAIN);
-}
-
-export function parseGeneralImageDiagnosticRasterRetireRequest(value: unknown): GeneralImageDiagnosticRasterRetireRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'sourceDigest'] });
-  return v?.version === SCHEMA && id(v.taskId) && count(v.intentEpoch) && hash(v.sourceDigest)
-    ? Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, sourceDigest: v.sourceDigest }) : null;
-}
-export function parseGeneralImageDiagnosticRasterRetireResult(value: unknown): GeneralImageDiagnosticRasterRetireResult | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'sourceDigest', 'retired'] });
-  const request = v ? parseGeneralImageDiagnosticRasterRetireRequest({ version: v.version, taskId: v.taskId, intentEpoch: v.intentEpoch, sourceDigest: v.sourceDigest }) : null;
-  return request && v?.retired === true ? Object.freeze({ ...request, retired: true }) : null;
 }

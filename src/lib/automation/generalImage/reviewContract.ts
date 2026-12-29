@@ -79,20 +79,6 @@ export type ReviewLayerKind =
   | 'reframe-upscale'
   | 'unknown';
 
-export const REVIEW_LAYER_KINDS: readonly ReviewLayerKind[] = Object.freeze([
-  'adjust',
-  'patch-fill',
-  'patch-op',
-  'patch-inpaint',
-  'patch-asset',
-  'patch-generative',
-  'reframe-frame',
-  'reframe-crop',
-  'reframe-straighten',
-  'reframe-upscale',
-  'unknown',
-]);
-
 /** Three review prompt arms evaluated by KT4 (D5); `'matched-pairs-control'` is the default. */
 export type ReviewPromptArm = 'matched-pairs-control' | 'matched-pairs-only' | 'four-up-strip';
 export const DEFAULT_REVIEW_PROMPT_ARM: ReviewPromptArm = 'matched-pairs-control';
@@ -876,13 +862,6 @@ export const CALIBRATED_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTable = Objec
   }),
   cleanCoverageRate: 27 / 33,
 });
-
-/**
- * Dual-bar D4 gating is now the default: cells with both forged and saved two-family consensus metrics
- * must clear the D4 forged bars and agree with saved consensus within `D4_FORGED_REAL_MAX_GAP` (10 pp),
- * falling back to real consensus only when forged and real negatives disagree by more than 10 pp.
- */
-export const KT0_REAL_ONLY_GATING = false;
 
 export interface PrimitiveGatingDecision {
   readonly gating: boolean;

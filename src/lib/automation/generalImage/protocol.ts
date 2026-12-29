@@ -57,7 +57,7 @@ import { decodeGeneralImagePixels, generalImageByteLength, isValidGeneralImagePi
 import { parseGeneralImageCompositionPlan } from './compositionProtocol';
 import { GENERAL_IMAGE_METHOD_LIMITS } from './methodTypes';
 import { GENERAL_IMAGE_REGION_LIMITS } from './regionTypes';
-import { GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, type GeneralImageRegionChainProposal, type GeneralImageRegionChainRequest, type GeneralImageRegionChainResult } from './types';
+import { GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, type GeneralImageRegionChainProposal, type GeneralImageRegionChainRequest } from './types';
 import { parseGeneralImageRegionOperation, parseGeneralImageRegionPrompt, parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, GENERAL_IMAGE_PREVIEW_EDGE, GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT, GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, type GeneralImageBrowserGeometryMeasurement, type GeneralImageInspectionRect, type GeneralImageLocalRepairScope, type GeneralImageOpenFindingBox, type GeneralImagePriorOpenFinding, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageImageEditDispatch, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageRegionMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePartialPreview, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementProof, type GeneralImageMethodRequirement, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageVerifiedFacts, type GeneralImageWorkerStatus } from './types';
@@ -815,16 +815,6 @@ export function parseGeneralImageRegionChainRequest(value: unknown): GeneralImag
     ? { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, assets } : null;
 }
 
-export function parseGeneralImageRegionChainResult(value: unknown): GeneralImageRegionChainResult | null {
-  const v = readExactDataRecord(value, { required: ['attemptedSteps', 'regions', 'evictedRegionIds', 'targetRegionId', 'feedback'] });
-  const regions = v ? readDenseDataArray(v.regions, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS)?.map(parseGeneralImageRegionResource) : null;
-  const evicted = v ? readDenseDataArray(v.evictedRegionIds, GENERAL_IMAGE_REGION_LIMITS.maxRegions + GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS * 4) : null;
-  if (!v || !regions || !regions.every((region): region is NonNullable<typeof region> => region !== null) || !evicted?.every(id)
-    || !count(v.attemptedSteps, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS) || regions.length > v.attemptedSteps || !text(v.feedback)
-    || new Set(regions.map(region => region.id)).size !== regions.length || regions.some(region => evicted.includes(region.id))
-    || !(v.targetRegionId === null || id(v.targetRegionId) && regions.some(region => region.id === v.targetRegionId))) return null;
-  return { attemptedSteps: v.attemptedSteps, regions, evictedRegionIds: evicted, targetRegionId: v.targetRegionId, feedback: v.feedback };
-}
 function numericMeasurements(value: unknown): Readonly<Record<string, number>> | null {
   if (!isExactDataRecord(value)) return null;
   const entries = Object.entries(value);
