@@ -4,6 +4,8 @@ import type { AskMessage } from './askPresentationTypes';
 
 /** The id a Check Consistency fix's turn starts with; the stored thread keeps ids, so a reload still tells it from typed words. */
 export const ASK_FIX_TURN = 'ask-fix';
+/** Marks a turn answered from Ask's own work: its stored answer stands, whatever the same words would find now. */
+export const ASK_WORK_TURN = 'ask-work';
 
 export type AskSetReplyHandler = (reply: string, drafted: boolean, actionId?: string, savedPhotos?: readonly StoredAskSavedPhoto[],
   /** The set closed: what was drafted is kept or gone, so the request holds no open draft. */ closed?: boolean) => void;

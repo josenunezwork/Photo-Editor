@@ -9,7 +9,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { getProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import { readProjectWorkState, type ProjectWorkState, type ProjectWorkStep } from '@/ui/projects/projectWorkState';
 import { askKeepReceipt } from './askDocumentConversations';
-import { placeOfNamedStep, projectChangesOf, type AskWorkPlace, type AskWorkWords } from './askWorkState';
+import { placeOfNamedStep, projectChangesOf, type AskWorkWords } from './askWorkState';
 
 /** Every line Ask says about its own work. Each number and name in it comes from `readProjectWorkState` or History. */
 const COPY = {
@@ -144,7 +144,10 @@ export function answerWorkQuestion(question: WorkQuestion, state: ProjectWorkSta
       const needs = [drafts ? COPY.drafts(drafts) : '', heldIds.length ? `Held for a check: ${withNames(state, heldIds)}.` : '', readyToKeep ? `${COPY.ready(readyToKeep)}.` : '', state.unsavedIds.length ? `Not saved: ${titlesOf(state, state.unsavedIds)}.` : ''];
       return sentence(needs) || (readyToKeep === null ? 'Whether results of a look wait could not be read. No photo is held.' : 'None. No photo is held, and nothing waits for Keep.');
     }
-    case 'before': return sentence([newest ? `Before the last step, ${stepOn(newest)}, ${steps[1] ? `the newest step was ${stepOn(steps[1])}` : 'no step was made since you opened this project'}.` : COPY.noSteps, COPY.lookBefore]);
+    case 'before': {
+      const earlier = newest && steps.slice(1).filter(step => step.photoIds.some(id => newest.photoIds.includes(id)));
+      return sentence([newest ? `The last step was ${stepOn(newest)}. Before it, ${newest.photoIds.length === 1 ? 'that photo' : 'those photos'} ${earlier?.length ? `had ${list(earlier.map(stepName))}` : 'had no other step since you opened this project'}.` : COPY.noSteps, COPY.lookBefore]);
+    }
     case 'undoable': {
       const can = steps.filter(step => step.canUndo);
       return can.length ? `Undo can take back, newest first: ${list(can.map(stepOn))}.` : COPY.nothingToUndo;
@@ -176,20 +179,22 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState): Promis
   if (!menu || menu.projectId !== state.projectId || menu.busy) return COPY.notHere;
   const heard: string[] = [], answer = (message: string) => { heard.push(message); };
   if (wish.kind === 'redo') { await menu.redo({ answer }); return heard.join(' ') || COPY.nothingToRedo; }
-  const newest = steps[0];
+  // An edit made in the editor is undone there. It stands in the list, but it holds back nothing under it.
+  const can = steps.filter(step => step.canUndo), newest = can[0];
   if (wish.kind === 'less') return newest ? COPY.less(stepName(newest)) : COPY.nothingToUndo;
-  if (!newest) return COPY.nothingToUndo;
+  const isPlain = wish.steps === 1 && wish.photos === 'all' && wish.except === null;
+  if (!newest || isPlain && newest !== steps[0]) { await menu.undo({ answer }); return heard.join(' ') || COPY.nothingToUndo; }
   let count = 1;
-  if (typeof wish.steps === 'number') count = Math.min(wish.steps, steps.length);
-  else if (wish.steps === 'all') count = steps.length;
+  if (typeof wish.steps === 'number') count = Math.min(wish.steps, can.length);
+  else if (wish.steps === 'all') count = can.length;
   else if (wish.steps === 'asks') {
-    count = steps.reduce((last, step, at) => step.asked === null ? last : at + 1, 0);
+    count = can.reduce((last, step, at) => step.asked === null ? last : at + 1, 0);
     if (count === 0) return `Nothing was undone. ${stepsLine(state, 0)}`;
-    if (steps.slice(0, count).some(step => step.asked === null)) return COPY.mixed(count);
+    if (can.slice(0, count).some(step => step.asked === null)) return COPY.mixed(count);
   } else {
-    const at = placeOfNamedStep(wish.steps, steps), step = steps[at];
+    const at = placeOfNamedStep(wish.steps, can), step = can[at];
     if (!step) return `Nothing was undone. ${sentence([COPY.noneNamed(wish.steps.said.replace(/^(?:the|that) /u, '')), `The newest is ${stepOn(newest)}.`])}`;
-    if (at > 0) return COPY.under(stepOn(step), list(steps.slice(0, at).map(stepOn)), at + 1);
+    if (at > 0) return COPY.under(stepOn(step), list(can.slice(0, at).map(stepOn)), at + 1);
     if (step.asked && splitWishes(step.asked).length > 1) return COPY.oneStep(stepName(step));
   }
   let only: ReadonlySet<string> | undefined;
@@ -201,20 +206,22 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState): Promis
     if (!chosen.length) return COPY.notInStep;
     only = new Set(chosen);
   }
-  const names = steps.slice(0, count).map(stepName), said: string[] = [];
-  for (let at = 0; at < count; at += 1) {
+  const said: string[] = [];
+  for (let taken = 0; taken < count;) {
     const before = projectChangesOf(state.projectId)[0];
     heard.length = 0;
-    await menu.undo({ answer, ...(only ? { only } : {}) });
-    said.push(`${names[at]!}: ${heard.join(' ') || COPY.failed}`);
+    await menu.undo({ answer, ...(only && !before?.cannot ? { only } : {}) });
+    const stands = projectChangesOf(state.projectId)[0] === before;
+    if (!before?.cannot) { said.push(`${stepName(can[taken]!)}: ${heard.join(' ') || COPY.failed}`); taken += 1; }
     // A step that stands, or an answer that never came, ends it: the next press would take back something nobody named.
-    if (!only && (!heard.length || projectChangesOf(state.projectId)[0] === before)) break;
+    if (stands || !heard.length) break;
   }
-  return sentence([...said, only ? `${titlesOf(state, [...only])}.` : '', typeof wish.steps === 'number' && wish.steps > steps.length ? COPY.onlySoMany(steps.length) : '']);
+  return sentence([...said, only ? `${titlesOf(state, [...only])}.` : '', typeof wish.steps === 'number' && wish.steps > can.length ? COPY.onlySoMany(can.length) : '']);
 }
 
 /** Ask's answer to words that `readAskWorkWords` took. It sends nothing and asks no model. */
-export async function answerAskWorkWords(words: AskWorkWords, place: AskWorkPlace): Promise<string> {
+export async function answerAskWorkWords(words: AskWorkWords): Promise<string> {
+  const { place } = words;
   const refId = place.documentId ? getProjectDocumentLink(place.documentId)?.refId ?? null : null;
   if ('question' in words && place.documentId !== null) {
     const { question } = words, ofPhoto = question.about === 'one-photo' ? question.photo === 'selected' && !question.sent

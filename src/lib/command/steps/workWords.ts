@@ -79,6 +79,9 @@ const SENT_FORM = new RegExp(`^(?:did ${YOU} (?:export|send)|(?:were|are|have)) 
 const ONE_PHOTO = new RegExp(`^what (?:did ${YOU} do|have ${YOU} done|happened|did ${YOU} change|have ${YOU} changed) (?:to|with|on|in|about) (?<photo>${SELECTED}|${PHOTOS})$`, 'u');
 const ONE_SENT = new RegExp(`^(?:was|were|is|are|did ${YOU} (?:export|send)|have ${YOU} (?:exported|sent)|has|have) (?<photo>${SELECTED}|${PHOTOS})(?: (?:already|been))*(?: (?:exported|sent|delivered|out|gone out))?(?: (?:already|yet))?$`, 'u');
 
+/** "Sharpen" and "sharpened" are the step "sharpening". */
+const stepNoun = (name: string): string => name.replace(/en(?:ed)?$/u, 'ening');
+
 export function readWorkQuestion(text: string): WorkQuestion | null {
   const said = plainSentence(text);
   if (!said || said.length > 120) return null;
@@ -88,10 +91,10 @@ export function readWorkQuestion(text: string): WorkQuestion | null {
   const out = /\b(?:export|send|exported|sent|delivered|out)\b/u.test(said) ? ONE_SENT.exec(said)?.groups?.photo : undefined, went = out ? photosNamed(out) : null;
   if (went === 'selected' || went && went !== 'all' && went.length === 1) return { about: 'one-photo', photo: went === 'selected' ? went : went[0]!, sent: true };
   const sent = SENT_FORM.exec(said)?.groups?.name;
-  if (sent) return { about: 'named', named: { said: sent, brings: false }, sent: true };
+  if (sent) return { about: 'named', named: { said: stepNoun(sent), brings: false }, sent: true };
   for (const form of NAMED_FORMS) {
     const groups = form.exec(said)?.groups;
-    if (groups?.name) return { about: 'named', named: { said: groups.more ?? groups.name, brings: false }, sent: false };
+    if (groups?.name) return { about: 'named', named: { said: stepNoun(groups.more ?? groups.name), brings: false }, sent: false };
   }
   return null;
 }

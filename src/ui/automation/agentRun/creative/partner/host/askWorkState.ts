@@ -5,6 +5,9 @@ import { projectChangeName } from '@/lib/library/projectChangeNames';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { projectChangesNewestFirst } from '@/state/projectUndoStack';
+import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { ASK_WORK_TURN } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
+import { currentAskProject } from './askProjectContext';
 
 /** Where the words were said: a project page, or an open photo that may belong to a project. */
 export interface AskWorkPlace {
@@ -13,7 +16,16 @@ export interface AskWorkPlace {
   /** Drafts of Ask on the grid that nobody has kept or discarded. */
   readonly drafts: number;
 }
-export type AskWorkWords = { readonly question: WorkQuestion } | { readonly takeBack: WorkTakeBack };
+export type AskWorkWords = { readonly place: AskWorkPlace } & ({ readonly question: WorkQuestion } | { readonly takeBack: WorkTakeBack });
+
+export const wasAnsweredFromWork = (messages: readonly Pick<AskMessage, 'id' | 'text'>[], text: string): boolean =>
+  messages.some(message => message.text === text && message.id.startsWith(ASK_WORK_TURN));
+
+export const askWorkPlace = (project: { readonly thread: object | null } | null, scopeId: string | null, documentId: string | null,
+  set: { readonly view: { readonly open: boolean; readonly settled: boolean }; readonly draftCounts: () => { readonly drafts: number } }): AskWorkPlace => ({
+  projectId: project ? scopeId ?? currentAskProject()?.id ?? null : null, documentId: project?.thread ? null : documentId,
+  drafts: set.view.open && !set.view.settled ? set.draftCounts().drafts : 0,
+});
 
 export const projectChangesOf = (projectId: string): readonly ProjectChange[] => {
   const project = useLibraryStore.getState().projects.find(({ id }) => id === projectId);
@@ -32,26 +44,26 @@ const OF_ONE_PHOTO: ReadonlySet<WorkQuestion['about']> = new Set(['last-step', '
  * Whether Ask answers these words from what it did and how the project stands, on the device and without a model. An
  * open photo's own "undo that" stays with `askTakeBackAction`, and so do words said over live drafts with their set.
  */
-export function readAskWorkWords(text: string, { projectId, documentId, drafts }: AskWorkPlace): AskWorkWords | null {
+export function readAskWorkWords(text: string, place: AskWorkPlace): AskWorkWords | null {
+  const { projectId, documentId, drafts } = place;
   const question = readWorkQuestion(text);
-  if (question) return projectId !== null || documentId !== null && OF_ONE_PHOTO.has(question.about) ? { question } : null;
+  if (question) return projectId !== null || documentId !== null && OF_ONE_PHOTO.has(question.about) ? { place, question } : null;
   if (projectId === null || documentId !== null || drafts > 0) return null;
   const takeBack = readWorkTakeBack(text);
   if (!takeBack) return null;
   const steps = projectChangesOf(projectId).map(change => ({ name: projectChangeName(change), asked: change.kept?.asked ?? null }));
-  if (takeBack.kind === 'less') return steps[0]?.asked ? { takeBack } : null;
+  if (takeBack.kind === 'less') return steps[0]?.asked ? { place, takeBack } : null;
   // "Bring back the panels" may be a command of the app: only "undo" and "revert" speak of a step whatever they name.
   if (takeBack.kind === 'undo' && typeof takeBack.steps === 'object' && placeOfNamedStep(takeBack.steps, steps) < 0 && !/\b(?:undo|revert)\b/iu.test(text)) return null;
-  return { takeBack };
+  return { place, takeBack };
 }
 
 
-/** Takes the turn when the words are about Ask's own work: records them and answers in the thread. False leaves them to Ask's other readers. */
-export function answerAskWork(text: string, place: AskWorkPlace, record: (text: string) => (reply: string, drafted: boolean) => void, isMounted: () => boolean): boolean {
-  const words = readAskWorkWords(text, place);
+/** Records the turn and answers it in the thread. False, with nothing recorded, when the words were not read as Ask's own work. */
+export function answerAskWork(words: AskWorkWords | null, record: () => (reply: string, drafted: boolean) => void, isMounted: () => boolean): boolean {
   if (!words) return false;
-  const answer = record(text);
-  void import('./askWorkStateTurn').then(turn => turn.answerAskWorkWords(words, place))
+  const answer = record();
+  void import('./askWorkStateTurn').then(turn => turn.answerAskWorkWords(words))
     .then(line => { if (isMounted()) answer(line, false); }, () => { if (isMounted()) answer(ASK_TAKE_BACK_COPY.undoFailed, false); });
   return true;
 }
