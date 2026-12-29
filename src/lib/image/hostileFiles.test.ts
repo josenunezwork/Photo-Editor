@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { openDecodeReason } from '@/ui/canvas/hooks/openImportCopy';
 import { PhotoshopLimitError } from '@/lib/project/photoshop';
+import { assertReadableColorMode } from '@/lib/project/photoshopColorModes';
 import { PhotoshopBackdrop, placedPixels } from '@/lib/project/photoshopMixing';
 import { unpackLayer } from '@/lib/project/photoshopUnpacking';
 import { beginPsdInflate, inflate } from '@/lib/project/psdCompressionAdapter';
@@ -53,6 +54,12 @@ describe('image files built to exhaust the editor', () => {
 
   it('reports a Photoshop file over the memory limit as too large, not damaged', () => {
     expect(openDecodeReason(new PhotoshopLimitError('Unable to read PSD: Exceeded memory limit'), 'a.psd')).toBe('too-large');
+  });
+
+  it('reports a Photoshop file in a color mode it cannot read as that, not damaged', () => {
+    let refusal: unknown;
+    try { assertReadableColorMode(7, 8); } catch (error) { refusal = error; }
+    expect(openDecodeReason(refusal, 'a.psd')).toBe('color-mode');
   });
 
   it('stops a Photoshop channel at the memory limit', () => {

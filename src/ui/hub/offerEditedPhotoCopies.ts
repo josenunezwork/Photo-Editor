@@ -26,7 +26,7 @@ async function addCopies({ projectId, sources }: EditedPhotosFound, showToast: S
   });
   const { addDocumentToProject, addDocumentsToProject } = useLibraryStore.getState();
   // Without `existingDocuments` nothing is left out: the person has just asked for these.
-  const summary = await ingestFilesToProject(copies, projectId, { addDocumentToProject, addDocumentsToProject });
+  const summary = await ingestFilesToProject(copies, projectId, { addDocumentToProject, addDocumentsToProject }, { onProgress: () => undefined });
   showToast(ingestSummaryToast(summary, projectNow(projectId)?.name), summary.added > 0 ? 'success' : 'error');
 }
 

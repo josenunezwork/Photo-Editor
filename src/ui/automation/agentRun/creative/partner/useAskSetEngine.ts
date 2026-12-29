@@ -479,7 +479,7 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               const ref = project?.documents.find(item => item.id === source.ref.id);
               if (!ref) return false;
               if (source.kind === 'snapshot') return ref.source.kind === 'snapshot' && ref.source.tileDocumentId === source.tileDocumentId;
-              const read = await readLinkedFile(ref.source, { prompt: true });
+              const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
               if (!read.ok && 'error' in read) throw read.error;
               if (!read.ok) return false;
               const file = read.file;

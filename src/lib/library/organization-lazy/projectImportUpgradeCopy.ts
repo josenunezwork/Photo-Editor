@@ -81,7 +81,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
   closeDialog: 'Close',
   dialogDescription:
     'Each selected photo gets the new file as its current version. Ratings, flags and details stay on the photo, and the current photo stays in Versions. You can undo this.',
-  selectAll: 'Select All Safe Matches',
+  selectLookAlikes: (count: number): string => `Select ${count.toLocaleString()} That Look Alike`,
   clearSelection: 'Clear Selection',
   selectionSummary: (selected: number, total: number): string =>
     `${selected.toLocaleString()} of ${total.toLocaleString()} selected`,
@@ -102,6 +102,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     afterHeight: number,
   ): string =>
     `Replace “${title}” (${arrowText(dimensionText(beforeWidth, beforeHeight), dimensionText(afterWidth, afterHeight))})`,
+  lookNote: 'Nothing is ticked for you. Look whether each new file shows the same product: another color or label is easy to miss.',
   copyMatchNote: 'Named as a copy: check it is the same photo',
   differentPictureNote: 'Looks like a different picture',
   uncomparedPictureNote: 'Couldn’t compare these pictures',
@@ -179,6 +180,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     cloudBackup: 'Cloud backup is enabled for this project.',
     missingBytes: 'The saved photo data could not be verified, so both copies were kept.',
     unreadableFile: 'The linked file on disk could not be read.',
+    replacedFile: 'Its file was replaced after the photo was added.',
     changed: 'This photo changed after import, so both copies were kept.',
     undoOpenInEditor: 'Close any open tab for these photos before undoing.',
     undoChanged: 'One of the replaced photos changed since replacing, so Undo kept your newer work.',

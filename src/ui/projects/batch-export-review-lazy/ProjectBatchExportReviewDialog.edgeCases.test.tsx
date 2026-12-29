@@ -22,6 +22,11 @@ import {
   type ConfirmedBatchExportReview,
 } from './ProjectBatchExportReviewDialog';
 
+const replaced = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock('@/ui/projects/replaced-files-lazy/useReplacedPhotos', () => ({
+  useReplacedPhotos: (photos: readonly LibraryDocumentRef[]) => photos.filter(({ id }) => replaced.ids.includes(id)),
+}));
+
 const makePhoto = (id: string): LibraryDocumentRef => ({
   id,
   title: `${id}.png`,
@@ -48,6 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  replaced.ids = [];
   vi.unstubAllGlobals();
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
   window.localStorage.removeItem(BATCH_EXPORT_PRESETS_STORAGE_KEY);
@@ -55,6 +61,18 @@ afterEach(() => {
 });
 
 describe('ProjectBatchExportReviewDialog edge cases', () => {
+  it('counts on its button only the photos that go out, and is off when none does', () => {
+    const photos = ['p1', 'p2', 'p3'].map((id): LibraryDocumentRef => ({ ...makePhoto(id), sourceByteHash: 'a'.repeat(64), source: { kind: 'handle', handle: { kind: 'file', name: `${id}.png` } as FileSystemFileHandle } }));
+    replaced.ids = ['p1', 'p2'];
+    const show = (shown: readonly LibraryDocumentRef[]) => render(
+      <TooltipPrimitive.Provider><ProjectBatchExportReviewDialog documents={shown} lookStates={new Map()} open onCancel={vi.fn()} onConfirm={vi.fn()} projectName="Mugs" scope="All photos" /></TooltipPrimitive.Provider>);
+    show(photos);
+    expect(primary().textContent).toBe(COPY.zip(1));
+    cleanup();
+    show(photos.slice(0, 2));
+    expect(primary().disabled).toBe(true);
+  });
+
   it('captures auditContext in multi-preset export when a ticked preset enables export-audit.csv', async () => {
     const user = userEvent.setup();
     const photos = [makePhoto('p1'), makePhoto('p2')];

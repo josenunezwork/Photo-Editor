@@ -258,7 +258,8 @@ export async function readTiffPhotoshopLayers(bytes: Uint8Array, documentName: s
     if (!layersMatchComposite(parsed, composite)) return null;
     // The stored name is the title the flat path would store, not the PSD reader's sanitised one.
     const document = { ...parsed.document, name: documentName };
-    return { parsed: { ...parsed, document, compositeAsset: composite }, composite };
+    // They were just compared, more strictly than on screen.
+    return { parsed: { ...parsed, canCompareLayers: false, document, compositeAsset: composite }, composite };
   } catch {
     return null;
   }

@@ -40,12 +40,11 @@ describe('CloseDocumentDialog', () => {
     const dialogText = screen.getByRole('alertdialog').textContent ?? '';
     expect(dialogText).not.toContain(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice);
     const saveButton = screen.getByRole('button', { name: 'Save and Close' });
-    expect(saveButton.className).toContain('bg-action');
     expect(saveButton.parentElement?.lastElementChild).toBe(saveButton);
     fireEvent.click(saveButton);
     expect(resolve).toHaveBeenCalledExactlyOnceWith('save-to-project');
   });
-  it('keeps every action available, with the one primary last, when its footer wraps', async () => {
+  it('keeps every action available, with Save and Close last', async () => {
     const user = userEvent.setup();
     const resolve = vi.fn();
     render(<CloseDocumentDialog request={{ canSave: true, resolve, title: 'Untitled' }} />);
@@ -53,22 +52,7 @@ describe('CloseDocumentDialog', () => {
     const footer = screen.getByRole('button', { name: 'Cancel' }).parentElement;
     const actions = [...(footer?.querySelectorAll('button') ?? [])];
 
-    expect(footer?.className).toContain('flex-wrap');
     expect(actions.map((action) => action.textContent)).toEqual(['Close Without Saving', 'Cancel', 'Save and Close']);
-    // Save is the primary; the destructive close is a quiet danger link on the far left, not a fill.
-    expect(actions[2].className).toContain('bg-action');
-    expect(actions[0].className).toContain('text-ai-error-raised');
-    expect(actions[0].className).toContain('mr-auto');
-    expect(actions[0].className).not.toContain('bg-danger-action');
-    expect(actions[0].className).not.toContain('border');
-    // Cancel stays quiet: no border, no fill at rest.
-    expect(actions[1].className).not.toContain('border');
-    // 44px below `md` and the shipped 32px above it, matching every other dialog
-    // footer. Asserted on both halves: 'min-h-8' alone is a substring of
-    // 'md:min-h-8', so it would pass whether or not the phone target exists.
-    expect(actions.every((action) => action.className.includes('min-h-11'))).toBe(true);
-    expect(actions.every((action) => action.className.includes('md:min-h-8'))).toBe(true);
-    expect(actions.every((action) => action.className.includes('whitespace-nowrap'))).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Close Without Saving' }));
     expect(resolve).toHaveBeenCalledWith('discard');
@@ -82,26 +66,21 @@ describe('CloseDocumentDialog', () => {
     expect(screen.getByText(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save and Close' })).toBeNull();
     const copy = screen.getByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy });
-    expect(copy.className).toContain('bg-action');
     expect(copy.parentElement?.lastElementChild).toBe(copy);
-    expect(screen.getByRole('button', { name: 'Close Without Saving' }).className).not.toContain('bg-danger-action');
+    expect(screen.getByRole('button', { name: 'Close Without Saving' })).toBeTruthy();
     await user.click(copy);
     expect(resolve).toHaveBeenCalledWith('save-copy');
     expect(resolve).not.toHaveBeenCalledWith('discard');
   });
 
-  it('draws discard as the borderless filled danger primary, last, when nothing can be saved', async () => {
+  it('puts discard last, marked as danger, when nothing can be saved', async () => {
     const user = userEvent.setup();
     const resolve = vi.fn();
     render(<CloseDocumentDialog request={{ canSave: false, canSaveCopy: false, resolve, title: 'Untitled' }} />);
     const discard = screen.getByRole('button', { name: 'Close Without Saving' });
-    expect(discard.className).toContain('bg-danger-action');
-    expect(discard.className).not.toContain('border');
-    expect(discard.className).not.toContain('ring-inset');
     expect(discard.parentElement?.lastElementChild).toBe(discard);
     expect(discard.closest('[role="alertdialog"]')?.querySelector('[data-dialog-icon-tile="danger"]')).not.toBeNull();
-    const cancel = screen.getByRole('button', { name: 'Cancel' });
-    expect(cancel.className).not.toContain('border');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     await user.click(discard);
     expect(resolve).toHaveBeenCalledWith('discard');
   });

@@ -27,7 +27,7 @@ export async function readLinkedFileToOpen(source: AnyLinkedSource, name: string
   const opening = beginOpening(name, 'reading');
   try {
     for (;;) {
-      const read = await readLinkedFile(source, { prompt: true }).catch((): LinkedReadResult => ({ ok: false, reason: 'unavailable' }));
+      const read = await readLinkedFile(source, { mustBe: 'whatever-is-there', prompt: true }).catch((): LinkedReadResult => ({ ok: false, reason: 'unavailable' }));
       if (read.ok) return { kind: 'file', file: read.file, handle: linkedFileHandle(source), isLinkedFile: true };
       if (read.reason === 'cancelled') return { kind: 'cancelled' };
 

@@ -1,6 +1,7 @@
 import { initializeCanvas, readPsd, writePsdUint8Array, type Layer as PsdLayer, type Psd } from 'ag-psd';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { writeLayeredPsd } from '@/../scripts/bench/compat/writers';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
@@ -8,6 +9,7 @@ import { MAX_EMBEDDED_ICC_PROFILE_BYTES, createDocumentColorSettings } from '@/l
 import { createSrgbConverter, parseIccProfile, srgbEncode } from '@/lib/image/tiffIcc';
 import { SRGB_D50_COLORANTS, SRGB_PARA, buildTestIccProfile, curvGamma } from '@/lib/image/tiffIcc.testing';
 import { textLayerCss, textLayerHtmlCss } from '@/lib/text/textCss';
+import { plainFillColor } from './photoshopFillLayer';
 import { photoshopExportCopy } from './photoshopReadingLoss';
 import {
   createAdjustmentLayer,
@@ -25,6 +27,7 @@ import {
   extractPsdIccProfile,
   parsePhotoshopBuffer,
   parsePhotoshopFile,
+  photoshopAsOnePicture,
   photoshopCapabilityReport,
   photoshopDownloadName,
   photoshopWarningSummary,
@@ -476,11 +479,11 @@ describe('Photoshop PSD import', () => {
     const cmyk16 = source.slice();
     new DataView(cmyk16.buffer).setUint16(24, 4, false);
     new DataView(cmyk16.buffer).setUint16(22, 16, false);
-    expect(() => readPhotoshopHeader(cmyk16)).toThrow(/CMYK.*8 bits/);
+    expect(() => readPhotoshopHeader(cmyk16)).toThrow(/color mode that can’t be read here/);
 
-    const indexed = source.slice();
-    new DataView(indexed.buffer).setUint16(24, 2, false);
-    expect(() => readPhotoshopHeader(indexed)).toThrow(/Indexed/);
+    const multichannel = source.slice();
+    new DataView(multichannel.buffer).setUint16(24, 7, false);
+    expect(() => readPhotoshopHeader(multichannel)).toThrow(/color mode that can’t be read here/);
 
     const oversized = source.slice();
     new DataView(oversized.buffer).setUint32(18, 20_000, false);
@@ -516,7 +519,7 @@ describe('Photoshop PSD import', () => {
 
     const unknownColorMode = source.slice();
     new DataView(unknownColorMode.buffer).setUint16(24, 6, false);
-    expect(() => readPhotoshopHeader(unknownColorMode)).toThrow('color mode 6 is not supported');
+    expect(() => readPhotoshopHeader(unknownColorMode)).toThrow('color mode that can’t be read here');
 
     expect(() => parsePhotoshopBuffer(source, { maxFileBytes: source.byteLength - 1 })).toThrow(/above the .* import limit/);
     expect(() => parsePhotoshopBuffer(source, { maxFileBytes: 0 })).toThrow(/positive safe integer/);
@@ -1452,6 +1455,19 @@ describe('Photoshop PSD common-subset export', () => {
     expect(warningCodes(result.warnings)).toContain('adjustment-layer-not-exported');
   });
 
+  it('saves without the masks of groups, and says so, where only they would make the file too large', () => {
+    const groups = ['a', 'b'].map((id) => createGroupLayer({ hasMask: true, height: 400, id, name: id, width: 400 }));
+    const layer = createRasterLayer({ height: 400, id: 'photo', name: 'Photo', parentId: 'a', width: 400 });
+    const save = (maxWorkingSetBytes?: number) => createPhotoshopDocument({
+      document: createDocument({ height: 400, layers: [...groups, layer], name: 'Large', width: 400 }), maxWorkingSetBytes,
+      readLayerPixels: () => pixels(400, 400), readMaskPixels: () => pixels(400, 400),
+    });
+    expect(warningCodes(save().warnings)).not.toContain('group-mask-not-exported');
+    const tight = save(21 * 1024 * 1024);
+    expect(tight.warnings.filter(({ code }) => code === 'group-mask-not-exported').map(({ layerId }) => layerId)).toEqual(['a', 'b']);
+    expect(parsePhotoshopBuffer(tight.data).document.layers).toHaveLength(3);
+  });
+
   it('rejects an oversized aggregate export working set before invoking any readback', () => {
     const layer = createRasterLayer({
       hasMask: true,
@@ -1625,6 +1641,37 @@ describe('Photoshop PSD common-subset export', () => {
   });
 });
 
+describe('Fill and mask density of a PSD layer', () => {
+  const read = (layer: Partial<PsdLayer>) => {
+    const half = { width: 2, height: 2, data: new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255]) };
+    const bytes = writePsdUint8Array({ width: 2, height: 2, imageData: psdPixels(2, 2), children: [
+      { name: 'Ground', imageData: psdPixels(2, 2) },
+      { name: 'Top', imageData: psdPixels(2, 2), ...layer, ...(layer.mask ? { mask: { left: 0, top: 0, right: 2, bottom: 2, defaultColor: 0, imageData: half, ...layer.mask } } : {}) },
+    ] }, { noBackground: true });
+    const { document, warnings } = parsePhotoshopBuffer(bytes);
+    return { top: document.layers[1]!, told: warnings.filter(({ layerName }) => layerName === 'Top').map(({ code, loses }) => `${code} ${loses ?? ''}`) };
+  };
+
+  it('takes Fill into the opacity where nothing tells the two apart, and says so elsewhere', () => {
+    const plain = read({ fillOpacity: 0.4 });
+    expect(plain.top).toMatchObject({ opacity: 0.4, blendMode: 'legacy-normal' });
+    expect(plain.told).toEqual(['fill-opacity-not-imported editing']);
+    expect(read({ fillOpacity: 0.4, opacity: 0.6 }).top.opacity).toBeCloseTo(0.24, 5);
+    for (const layer of [{ blendMode: 'linear burn' }, { effects: { solidFill: [{ enabled: true, present: true, color: { r: 1, g: 2, b: 3 }, opacity: 1 }] } }] as Partial<PsdLayer>[]) {
+      const kept = read({ ...layer, fillOpacity: 0.4 });
+      expect(kept.top.opacity).toBe(1);
+      expect(kept.told).toContain('fill-opacity-not-imported look');
+    }
+  });
+
+  it('keeps the density of a mask, and mixes the layer as see-through', () => {
+    const thin = read({ mask: { userMaskDensity: 0.6 } });
+    expect(thin.top).toMatchObject({ hasMask: true, blendMode: 'legacy-normal', maskProperties: { density: 0.6 } });
+    expect(thin.told).toEqual([]);
+    expect(read({ mask: { userMaskFeather: 5 } }).told).toEqual(['mask-properties-not-editable look']);
+  });
+});
+
 describe('Photoshop export fidelity reporting (round trip)', () => {
   it('reopens an editor-locked layer as a full lock without a partial-lock warning', () => {
     const layer = createRasterLayer({ height: 1, id: 'locked', locked: true, name: 'Locked', width: 1 });
@@ -1664,6 +1711,21 @@ describe('Photoshop export fidelity reporting (round trip)', () => {
     const written = readPsd(result.data, { skipThumbnail: true, useImageData: true }).children?.[0];
     expect(written?.children).toHaveLength(1);
     expect(written?.mask).toBeUndefined();
+  });
+
+  it('keeps the mask of a group, and how dense it is', () => {
+    const group = { ...createGroupLayer({ hasMask: true, height: 1, id: 'masked', name: 'Masked', width: 2 }), maskProperties: { density: 0.6 } };
+    const child = createRasterLayer({ height: 1, id: 'child', name: 'Child', parentId: group.id, width: 2 });
+    const { data, warnings } = createPhotoshopDocument({
+      document: createDocument({ height: 1, layers: [group, child], name: 'Group export', width: 2 }),
+      readLayerPixels: () => pixels(2, 1),
+      readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 51, 51, 51, 255]) }),
+    });
+    const parsed = parsePhotoshopBuffer(data);
+    const again = parsed.document.layers[0]!;
+    expect(again).toMatchObject({ type: 'group', hasMask: true, maskEnabled: true, maskProperties: { density: 0.6 } });
+    expect(Array.from(parsed.maskAssets[again.id]!.data, (share) => Math.round(share * 255))).toEqual([255, 51]);
+    expect(warningCodes(warnings.filter(({ layerId }) => layerId === group.id))).toEqual([]);
   });
 
   it('reports annotations and layout frames as not exported', () => {
@@ -1855,6 +1917,129 @@ function flatPsd(width: number, height: number, mode: number, planes: number[][]
   return out;
 }
 
+describe('the finished picture at the end of a PSD', () => {
+  const width = 5, height = 4, box = { left: 1, top: 0, width: 1, height: 1 };
+  const planes = (count: number) => Array.from({ length: count }, (_, channel) => Array.from({ length: width * height }, (_value, at) => 40 + channel * 50 + at));
+  const file = (mode: number, channels: number, isLayered: boolean, isPacked: boolean): Uint8Array => {
+    const picture = planes(channels), colors = mode === 1 || mode === 2 ? 1 : mode === 4 ? 4 : 3;
+    const raw = Buffer.from(writeLayeredPsd({
+      width, height, depth: 8, mode, picture, colorModeData: mode === 2 ? new Uint8Array(768).fill(9) : undefined,
+      layers: isLayered ? [{ name: 'Box', ...box, planes: Array.from({ length: colors + 1 }, () => [200]) }] : [],
+    }));
+    if (!isPacked) return new Uint8Array(raw);
+    const rows = picture.flatMap((plane) => Array.from({ length: height }, (_, y) => Buffer.from([width - 1, ...plane.slice(y * width, (y + 1) * width)])));
+    return new Uint8Array(Buffer.concat([raw.subarray(0, raw.length - width * height * channels - 2), Buffer.from([0, 1]), ...rows.map(() => Buffer.from([0, width + 1])), ...rows]));
+  };
+  const kinds = [['RGB', 3, 3], ['gray', 1, 1], ['Indexed', 2, 1]] as const;
+
+  it.each(kinds.flatMap(([name, mode, channels]) => [false, true].map((isPacked) => [name, isPacked ? 'packed' : 'raw', mode, channels, isPacked] as const)))(
+    'refuses %s without layers, %s, wherever it was cut off', (_name, _how, mode, channels, isPacked) => {
+      const whole = file(mode, channels, false, isPacked);
+      expect(() => parsePhotoshopBuffer(whole)).not.toThrow();
+      for (let end = 1; end < whole.length; end += 1) expect(() => parsePhotoshopBuffer(whole.slice(0, end))).toThrow();
+    });
+
+  it('refuses a cut-off photo that has only an empty layer beside its picture', () => {
+    const whole = writePsdUint8Array({ width: 4, height: 4, imageData: psdPixels(4, 4) }, { noBackground: true });
+    expect(parsePhotoshopBuffer(whole).document.layers).toHaveLength(1);
+    expect(() => parsePhotoshopBuffer(whole.slice(0, -9))).toThrow('This file ends too early.');
+  });
+
+  it('opens a file that was cut off after its layers with them, and says so', () => {
+    const whole = file(3, 3, true, false);
+    const { canCompareLayers, compositeAsset, document, warnings } = parsePhotoshopBuffer(whole.slice(0, -7));
+    expect(document.layers.map(({ name }) => name)).toEqual(['Box']);
+    expect({ canCompareLayers, compositeAsset }).toEqual({ canCompareLayers: false, compositeAsset: null });
+    expect(warningCodes(warnings)).toEqual(['finished-picture-cut-off']);
+    expect(parsePhotoshopBuffer(whole)).toMatchObject({ canCompareLayers: true, warnings: [] });
+  });
+
+  it.each([['RGB', 3, 4], ['RGB', 3, 5], ['gray', 1, 2], ['CMYK', 4, 5]] as const)('takes a saved selection in %s for no transparency (mode %i, %i channels)', (_name, mode, channels) => {
+    for (const isPacked of [false, true]) {
+      const pixels = Array.from(parsePhotoshopBuffer(file(mode, channels, true, isPacked)).compositeAsset!.data);
+      expect(new Set(pixels.filter((_, index) => index % 4 === 3))).toEqual(new Set([255]));
+      if (mode !== 4) expect(pixels.slice(4, 7)).toEqual(mode === 1 ? [41, 41, 41] : [41, 91, 141]);
+    }
+  });
+});
+
+describe('PSD files that are not RGB', () => {
+  /** One value per channel as the file stores it: a ground of 3 by 1 and a box on its middle pixel. */
+  const inMode = (mode: number, under: number[], over: number[], colorModeData?: Uint8Array): Uint8Array => {
+    const isLayered = mode !== 2;
+    return writeLayeredPsd({
+      width: 3, height: 1, depth: 8, mode, colorModeData, picture: under.map((value, channel) => [value, over[channel]!, value]),
+      layers: isLayered ? [
+        { name: 'Ground', left: 0, top: 0, width: 3, height: 1, planes: [...under, 255].map((value) => [value, value, value]) },
+        { name: 'Box', left: 1, top: 0, width: 1, height: 1, planes: [...over, 128].map((value) => [value]) },
+      ] : [],
+    });
+  };
+  const table = Uint8Array.from({ length: 768 }, (_, at) => (at % 256 === 1 ? [200, 90, 40][Math.floor(at / 256)]! : 194));
+
+  it.each([
+    ['CMYK', 4, [200, 200, 200, 255], [250, 90, 40, 255], [200, 200, 200], [250, 90, 40]],
+    ['Duotone', 8, [200], [60], [200, 200, 200], [60, 60, 60]],
+    ['Lab', 9, [200, 128, 128], [130, 170, 170], [194, 194, 194], [195, 88, 51]],
+  ] as const)('opens %s with its layers', (_name, mode, under, over, ground, box) => {
+    const bytes = inMode(mode, [...under], [...over]);
+    const before = bytes.slice();
+    const { document, layerAssets, warnings } = parsePhotoshopBuffer(bytes);
+    expect(document.layers.map(({ name, offset }) => [name, offset.x])).toEqual([['Ground', 0], ['Box', 1]]);
+    expect(Array.from(layerAssets[document.layers[0]!.id]!.data.subarray(0, 4))).toEqual([...ground, 255]);
+    expect(Array.from(layerAssets[document.layers[1]!.id]!.data)).toEqual([...box, 128]);
+    expect(warnings.map(({ code, loses }) => `${code} ${loses ?? ''}`)).toEqual(['color-mode-converted look']);
+    // The header is changed for a moment while it is read.
+    expect(bytes).toEqual(before);
+  });
+
+  it('opens Indexed with the colors of its table', () => {
+    const { document, layerAssets } = parsePhotoshopBuffer(inMode(2, [0], [1], table));
+    expect(Array.from(layerAssets[document.layers[0]!.id]!.data)).toEqual([194, 194, 194, 255, 200, 90, 40, 255, 194, 194, 194, 255]);
+  });
+
+  it('opens a CMYK file as one picture when its layers cannot be read', async () => {
+    const bytes = inMode(4, [200, 200, 200, 255], [250, 90, 40, 255]);
+    bytes[Buffer.from(bytes).indexOf('8BIMnorm')] = 0;
+    const { document, warnings } = parsePhotoshopBuffer(bytes);
+    expect(document.layers).toHaveLength(1);
+    expect(warnings.find(({ code }) => code === 'cmyk-composite-only')?.loses).toBe('part');
+    const file = { arrayBuffer: () => Promise.resolve(bytes.buffer), name: 'print.psd', size: bytes.length } as unknown as File;
+    expect(await readPhotoshopHandleSummary(file)).toMatchObject({ layerCount: 1, width: 3 });
+  });
+
+  it('can open a CMYK file as the picture it was saved as, where its layers came without their adjustment', () => {
+    const parsed = parsePhotoshopBuffer(writeLayeredPsd({
+      width: 1, height: 1, depth: 8, mode: 4, picture: [[250], [240], [230], [255]],
+      layers: [
+        { name: 'Ground', left: 0, top: 0, width: 1, height: 1, planes: [[5], [15], [25], [255], [255]] },
+        { name: 'Invert', left: 0, top: 0, width: 0, height: 0, planes: [[], [], [], [], []], blocks: Buffer.from('8BIMnvrt\0\0\0\0', 'latin1') },
+      ],
+    }));
+    expect(parsed).toMatchObject({ canCompareLayers: true, document: { layers: [{ name: 'Ground' }] } });
+    const { canCompareLayers, document, layerAssets, warnings } = photoshopAsOnePicture(parsed);
+    expect(document.layers.map(({ id }) => Array.from(layerAssets[id]!.data))).toEqual([[250, 240, 230, 255]]);
+    expect(warnings.map(({ code, loses }) => `${code} ${loses ?? ''}`)).toEqual(['layers-look-different part', 'color-mode-converted look']);
+    expect(canCompareLayers).toBe(false);
+  });
+
+  it('reads the inks of a color fill in percent', () => {
+    expect(plainFillColor({ vectorFill: { type: 'color', color: { c: 0, m: 100, y: 0, k: 100 } } })).toEqual({ c: 0, m: 255, y: 0, k: 255 });
+  });
+
+  it('leaves the see-through color of an Indexed file see-through', () => {
+    const plain = Buffer.from(inMode(2, [0], [1], table)), at = 26 + 4 + 768;
+    const block = Buffer.from([...Buffer.from('8BIM'), 0x04, 0x17, 0, 0, 0, 0, 0, 2, 0, 1]), size = Buffer.alloc(4);
+    size.writeUInt32BE(block.length);
+    const { document, layerAssets } = parsePhotoshopBuffer(new Uint8Array(Buffer.concat([plain.subarray(0, at), size, block, plain.subarray(at + 4)])));
+    expect(Array.from(layerAssets[document.layers[0]!.id]!.data.filter((_, index) => index % 4 === 3))).toEqual([255, 0, 255]);
+  });
+
+  it('refuses Multichannel in plain words', () => {
+    expect(() => parsePhotoshopBuffer(inMode(7, [1, 2, 3], [4, 5, 6]))).toThrow('Save it as RGB in the program it came from.');
+  });
+});
+
 describe('CMYK and PSB import (compat corpus classes)', () => {
   it('imports a raw 8-bit CMYK composite with the naive conversion', () => {
     // Stored inverted: 255 = no ink. Pixels: paper white, solid K, cyan 100%, half K.
@@ -1879,7 +2064,7 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     expect(Array.from(parsed.layerAssets[layer!.id]!.data)).toEqual([255, 255, 255, 0, 128, 128, 128, 200]);
   });
 
-  it('imports a PackBits-compressed CMYK PSB composite and reports it as composite-only', () => {
+  it('imports a PackBits-compressed CMYK PSB composite', () => {
     // 3x2 image. Row 0 of each plane is a repeat run (control -2 = 3 copies), row 1 a literal run.
     const width = 3;
     const height = 2;
@@ -1918,7 +2103,7 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     expect(data.slice(0, 12)).toEqual([255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]);
     // Row 1: K stored 255, 0, 51 -> R = C*K/255 = 10, 0, 6 ; G,B = 255*K/255.
     expect(data.slice(12)).toEqual([10, 255, 255, 255, 0, 0, 0, 255, 6, 51, 51, 255]);
-    expect(warningCodes(parsed.warnings)).toContain('cmyk-composite-only');
+    expect(warningCodes(parsed.warnings)).toContain('composite-fallback');
   });
 
   it('imports a version 2 (PSB) file under the PSD guards', () => {

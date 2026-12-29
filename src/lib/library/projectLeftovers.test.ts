@@ -78,7 +78,7 @@ function keysOf({ id, createdAt }: Key): string[] {
   return [`gimpshop.projectMethodReview.holds.v1:${id}:${createdAt}`, `gimpshop.projectMethodGroupDecisions:${scoped}`, `gimpshop.projectMethodGroupDecisionReasons:${scoped}`,
     `gimpshop.projectMethodFixes.v1:${id}:${createdAt}`, `gimpshop:ask-project-conversation:v1:${id}:${createdAt}`];
 }
-const idKeysOf = (id: string) => [`gimpshop.hotFolder.v1:${id}`, `gimpshop.projectContextPreselect.v1:${JSON.stringify([id])}`,
+const idKeysOf = (id: string) => [`gimpshop.hotFolder.v1:${id}`, ...['', 'SeeThrough', 'Ordinary'].map(kind => `gimpshop.projectPhotoExport${kind}.v1:${id}`), `gimpshop.projectContextPreselect.v1:${JSON.stringify([id])}`,
   ...['projectContextForget', 'projectContextNotes', 'photoSceneLog', 'projectMethodReviewLedger'].map(name => `gimpshop.${name}.v1:${JSON.stringify([id, 'look'])}`)];
 
 function open(name: string): Promise<IDBDatabase> {

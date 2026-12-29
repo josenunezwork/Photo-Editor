@@ -168,6 +168,23 @@ it('still saves the whole photo to a project file while the card refuses', async
   expect(Object.keys(file).filter(name => name.endsWith('.png'))).toHaveLength(1);
 });
 
+it('says that a photo is too large for its layers, and does not blame the graphics card', async () => {
+  const layers = ['a', 'b', 'c', 'd'].map(id => createRasterLayer({ id, name: id, width: 8660, height: 5773 }));
+  document = createDocument({ id: 'photo', name: 'Photo', width: 8660, height: 5773, layers });
+  useEditorStore.getState().setDocument(document, { dirty: true });
+  const { card, save, showToast } = app();
+  card.refuses = false;
+  expect(await save()).toBe(false);
+  expect(showToast.mock.lastCall!.slice(0, 2)).toEqual([COPY.tooLargeWithLayers, 'error']);
+  expect(await photos()).toEqual([]);
+
+  // Its small picture is still drawn: without one the save ends as a refusal of the graphics card.
+  const captureCompositeSample = vi.fn(() => pixels(1));
+  capturePhotoAtSave(document, { compositor: { captureCompositeSample } as unknown as Compositor, savedSelections: undefined, tabId: 'source',
+    holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast });
+  expect(captureCompositeSample).toHaveBeenCalledOnce();
+});
+
 it('defers reading 50 MP layered photos on a >= 16 GB Mac instead of reading all layers at once, while refusing on web and 8 GB', async () => {
   const GIB = 1024 ** 3;
   const bigLayers = Array.from({ length: 5 }, (_, i) => createRasterLayer({ id: `l-${i}`, name: `Layer ${i}`, width: 8660, height: 5773 }));

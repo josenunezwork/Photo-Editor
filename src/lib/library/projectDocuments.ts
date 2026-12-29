@@ -32,6 +32,7 @@ import { deepCopiesBytes, eightBitDocument } from './deepHalfPixelPack';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTES } from './projectSnapshotLimits';
 import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { macWorkRoomBytes, workingRoomBytes } from '@/lib/platform/workingRoom';
 import {
   normalizeSnapshotSavedSelections,
   projectSnapshotLayerDeepResourceId,
@@ -81,6 +82,7 @@ import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storage
 import {
   claimTileDeletion,
   completeTileDeletion,
+  releaseRemovedTiles,
   failTileDeletion,
   loadProjects,
   reconcileTileIntegrity,
@@ -91,6 +93,7 @@ import {
   claimFreshTileDeletionV1,
   type TileIntegrityReconcileReport,
 } from './libraryDb';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { collectDocumentTileIds } from './tileIntegrity';
 import { clearGridDerivatives, deleteGridDerivative } from './projectGridDerivativeStore';
 // For the store's delete: an `import()` of that file itself would put all its names into the chunk the thumbnail worker carries.
@@ -121,35 +124,14 @@ export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTE
  */
 const MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES = 2 * 1024 * 1024 * 1024;
 
-const GIB = 1024 ** 3;
-const WEB_NUMBERS_RAM_BYTES = 8 * GIB;
-const MIN_MAC_RAM_BYTES = 16 * GIB;
-const MAC_RAM_FRACTION = 1 / 8;
-const MAC_WINDOW_CAP_BYTES = 6 * GIB;
-
-/**
- * Working-memory room matching `workingRoomBytes` (cx/mb-u5-macunbound): browsers and 8 GB machines keep `webBytes`;
- * desktop hosts with 16 GB+ scale with RAM up to `most` and the 6 GiB window cap. Pure and worker-safe.
- */
-function snapshotWorkingRoomBytes(webBytes: number, ramBytes: number | null, most = Infinity): number {
-  if (ramBytes === null || !(ramBytes >= MIN_MAC_RAM_BYTES)) return webBytes;
-  const room = Math.min(MAC_WINDOW_CAP_BYTES, Math.floor(ramBytes * MAC_RAM_FRACTION));
-  return Math.max(webBytes, Math.min(most, room, Math.floor(webBytes * (ramBytes / WEB_NUMBERS_RAM_BYTES))));
-}
-
-/** True when the desktop host has enough RAM (>= 16 GB) to stream large layered snapshots beyond browser defaults. */
-function hasExpandedSnapshotRoom(ramBytes: number | null): boolean {
-  return ramBytes !== null && ramBytes >= MIN_MAC_RAM_BYTES;
-}
-
 /** Transient working-memory limit for editable snapshot capture: 640 MiB on web/8 GB, scaled by RAM on >= 16 GB desktop. */
 function editableSnapshotTransientLimitBytes(ramBytes: number | null): number {
-  return snapshotWorkingRoomBytes(MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, ramBytes);
+  return workingRoomBytes(MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, undefined, ramBytes);
 }
 
 /** Per-snapshot logical limit: 1 GiB on web/8 GB, up to 2 GiB on >= 16 GB desktop. */
 function projectSnapshotRecordLimitBytes(ramBytes: number | null): number {
-  return snapshotWorkingRoomBytes(MAX_PROJECT_SNAPSHOT_RECORD_BYTES, ramBytes, MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES);
+  return workingRoomBytes(MAX_PROJECT_SNAPSHOT_RECORD_BYTES, MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES, ramBytes);
 }
 
 /** Reserved resource id for the flattened full-document raster. */
@@ -571,7 +553,7 @@ function assessFidelityCapacity(
   const estimatedBytes = estimateProjectSnapshotBytes(document, fidelity);
   const ramBytes = readHostDeviceMemoryBytes();
   // Desktop hosts with >= 16 GB RAM stream editable saves one plane at a time against `workingRoomBytes`; browsers and 8 GB keep 640 MiB / 1 GiB.
-  const transientBytes = hasExpandedSnapshotRoom(ramBytes) ? estimateStreamingSnapshotTransientBytes(document) : estimatedBytes;
+  const transientBytes = macWorkRoomBytes(ramBytes) !== null ? estimateStreamingSnapshotTransientBytes(document) : estimatedBytes;
   const transientLimitExceeded = fidelity === 'editable' && transientBytes > editableSnapshotTransientLimitBytes(ramBytes);
   const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > projectSnapshotRecordLimitBytes(ramBytes);
   const availableBytes = originAvailableBytes !== null ? originAvailableBytes : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
@@ -654,6 +636,7 @@ export async function assessProjectSnapshotCapacity(
   if (decision !== 'blocked') {
     return { decision, aggregateBytes, availableBytes, requested, flattenedAlternative };
   }
+  if (!requested.recordLimitExceeded && await releaseTakenOutPhotos().catch(() => 0) > 0) return assessProjectSnapshotCapacity(document, fidelity);
   const reclaimable = await inspectReclaimableLibraryBytes();
   const blockedMessage = requested.recordLimitExceeded
     ? PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE
@@ -1190,8 +1173,9 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         const available = (estimate: NonNullable<typeof originEstimate>) => Math.max(0,
           Math.max(0, estimate.quotaBytes - originHeadroomBytes(estimate.quotaBytes)) - estimate.usageBytes);
         let availableBytes = available(originEstimate);
-        // Kept grid previews are a cache: their space goes back to photos before a save is refused.
-        if (incrementalWriteBytes > availableBytes && await clearGridDerivatives() > 0) {
+        for (const free of ROOM_MAKERS) {
+          if (incrementalWriteBytes <= availableBytes) break;
+          if (await free() === 0) continue;
           originEstimate = await estimateBrowserStorage({ fresh: true }) ?? originEstimate;
           availableBytes = available(originEstimate);
         }
@@ -1206,9 +1190,9 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         }
         noteStoredBytes(incrementalWriteBytes);
       } else {
-        const aggregate = await aggregateSnapshotBytes(tileDocumentId);
-        const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
-        if (budgetError) {
+        let aggregate = await aggregateSnapshotBytes(tileDocumentId);
+        if (projectSnapshotBudgetError(estimatedBytes, aggregate) && await releaseTakenOutNow() > 0) aggregate = await aggregateSnapshotBytes(tileDocumentId);
+        if (projectSnapshotBudgetError(estimatedBytes, aggregate)) {
           const availableBytes = Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregate);
           const reclaimable = await inspectReclaimableLibraryBytes();
           throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
@@ -1253,8 +1237,11 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         try {
           await save();
         } catch (error) {
-          // The browser refused for space: free the kept grid previews and try once more.
-          if (!isQuotaExceededError(error) || await clearGridDerivatives() === 0) throw error;
+          // The browser refused for space: free what nobody would miss first, and try again.
+          if (!isQuotaExceededError(error)) throw error;
+          let freed = 0;
+          for (const free of ROOM_MAKERS) freed += await free();
+          if (freed === 0) throw error;
           await save();
         }
       } catch (error) {
@@ -1821,6 +1808,41 @@ async function deleteSnapshotsAndGridDerivatives(tileDocumentIds: readonly strin
   for (const id of tileDocumentIds) await deleteGridDerivative(id);
 }
 
+/** A photo being saved goes in between two groups. */
+const RELEASED_AT_ONCE = 20;
+async function releaseTakenOut(turn: (work: () => Promise<number>) => Promise<number>, only?: ReadonlySet<string>): Promise<number> {
+  for (let freed = 0; ;) {
+    const now = await turn(() => releaseRemovedTiles(deleteSnapshotsAndGridDerivatives, RELEASED_AT_ONCE, only));
+    freed += now;
+    if (now < RELEASED_AT_ONCE) return freed;
+  }
+}
+/** Inside the snapshot queue only: it does not wait for its turn. */
+const releaseTakenOutNow = () => releaseTakenOut(work => work());
+/** Before a save is refused: kept grid previews are a cache, then photos taken out by Undo, whose Redo then says it is too late. */
+const ROOM_MAKERS: readonly (() => Promise<number>)[] = [() => clearGridDerivatives(), () => releaseTakenOutNow()];
+
+/** Deletes the pixels of photos that Undo took out, of all or of these; a photo being saved goes in between. A Redo that comes later says so and changes nothing. */
+export async function releaseTakenOutPhotos(only?: ReadonlySet<string>): Promise<number> {
+  return idbAvailable() ? releaseTakenOut(enqueueSnapshotMutation, only) : 0;
+}
+
+/** Tells every window that this one can still bring photos back, until the returned function is called or the window closes. */
+export async function holdRedoPhotos(): Promise<() => void> {
+  const locks = globalThis.navigator?.locks;
+  if (!locks) return () => undefined;
+  return new Promise(granted => {
+    locks.request(scopedResourceName(PROCESS_RESOURCE_NAMES.redoPhotos), { mode: 'shared' },
+      () => new Promise<void>(release => { granted(release); })).catch(() => granted(() => undefined));
+  });
+}
+
+/** Also true when it cannot be known: the pixels then stay for their day. */
+async function isRedoHeldInAnyWindow(): Promise<boolean> {
+  const held = (await globalThis.navigator?.locks?.query?.().catch(() => null))?.held;
+  return held?.some(({ name }) => name === scopedResourceName(PROCESS_RESOURCE_NAMES.redoPhotos)) ?? true;
+}
+
 /** Legacy best-effort wrapper. Integrity maintenance uses the strict variant. */
 export async function deleteProjectDocumentSnapshot(tileDocumentId: string): Promise<void> {
   if (!idbAvailable()) {
@@ -1852,6 +1874,8 @@ export async function reconcileProjectDocumentTileIntegrity(
   }
   await snapshotMutationQueue;
   const report = await reconcileTileIntegrity(await snapshotStore.listDocumentIds(), now);
+  // The window that took these out was closed or loaded again, and its Redo went with it.
+  if (!await isRedoHeldInAnyWindow()) await releaseTakenOutPhotos();
   const leaseOwner = createId('tile-integrity-worker');
   const deletedTileIds: string[] = [];
   // Bound a pathological/corrupt inventory while still draining ordinary

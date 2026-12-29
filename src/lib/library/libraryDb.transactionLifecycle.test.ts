@@ -79,7 +79,14 @@ function transactionHarness(
   const projects = {
     get: vi.fn(() => requestResult(project(), options.requestError)),
     getAll: vi.fn(() => requestResult(path === 'project rows' ? [] : [project()], options.requestError)),
+    getAllKeys: vi.fn(() => requestResult<IDBValidKey[]>([])),
     put,
+  } as unknown as IDBObjectStore;
+  const projectPictures = {
+    get: vi.fn(() => requestResult(undefined)),
+    getAllKeys: vi.fn(() => requestResult<IDBValidKey[]>([])),
+    index: vi.fn(() => ({ getAllKeys: vi.fn(() => requestResult<IDBValidKey[]>([])) })),
+    put: vi.fn(() => requestResult<IDBValidKey>('project')),
   } as unknown as IDBObjectStore;
   const examples = {
     getAll: vi.fn(() => requestResult<unknown[]>([])),
@@ -90,6 +97,7 @@ function transactionHarness(
   } as unknown as IDBObjectStore;
   const stores: Record<string, IDBObjectStore> = {
     projects,
+    projectPictures,
     creativeExamples: examples,
     creativeContinuity: continuity,
     imageMethods: { getAll: vi.fn(() => requestResult<unknown[]>([])) } as unknown as IDBObjectStore,
@@ -125,7 +133,7 @@ function transactionHarness(
         marker();
         if (options.workError !== undefined) throw options.workError;
         return { ...value, name: 'Changed' };
-      });
+      }, 'not-the-person');
     }
     return runCreativeExampleTransactionV1('readwrite', (_projects, _rows, store) => {
       marker();
@@ -164,7 +172,7 @@ describe('custom Library transaction lifecycle', () => {
       const operation = path === 'project rows'
         ? saveProject(project())
         : path === 'project mutation'
-          ? mutateProject('project', (value) => value)
+          ? mutateProject('project', (value) => value, 'not-the-person')
           : runCreativeExampleTransactionV1('readonly', () => null);
 
       await expect(operation).rejects.toBe(raw);
