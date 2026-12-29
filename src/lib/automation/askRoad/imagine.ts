@@ -12,6 +12,7 @@ import { readChanges, type ChangeLook } from '@/lib/automation/askChain/reply';
 import { boxAt, MOST_EDGE, outlined, roomy, told, view, type View } from '@/lib/automation/askChain/shown';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { CHANGES_PAGE, drawWords } from '@/lib/automation/askChain/words';
+import { quoted } from '@/lib/automation/programBox/seenWords';
 
 import { askTwice, type Imagine, type ImagineAsk, type Tooled, type ToolPorts } from './contract';
 import { opaque } from './opaque';
@@ -57,7 +58,7 @@ async function wantedOf(here: Pixels, drawn: Pixels, share: Float32Array, { word
     const area = roomy(one, size, 0.25), marked = cutCover(at.map((is) => (is === n + 1 ? 255 : 0)), size.width, area), first = view(outlined(cut(here, area), marked), '', undefined, PAIR, true);
     return { area, first, pixels: beside(first.pixels, view(outlined(cut(now, area), marked), '', undefined, PAIR, true).pixels) };
   });
-  const look = await askTwice(ports, { for: 'changes', model: 'small', page: CHANGES_PAGE, words: `The person said: “${wish}”\nThe image model was told: “${words}”\n${pairs.length.toString()} ${pairs.length === 1 ? 'pair' : 'pairs'}.`, pictures: pairs.map(({ pixels }) => pixels) }, (answer) => readChanges(answer, pairs.length), signal);
+  const look = await askTwice(ports, { for: 'changes', model: 'small', page: CHANGES_PAGE, words: `The person said: ${quoted(wish)}\nThe image model was told: “${words}”\n${pairs.length.toString()} ${pairs.length === 1 ? 'pair' : 'pairs'}.`, pictures: pairs.map(({ pixels }) => pixels) }, (answer) => readChanges(answer, pairs.length), signal);
   if (!look.read) return no('Nobody could say which of the changes were wanted. Nothing was changed.', look.usd);
   if (!look.read.some(({ isWanted }) => isWanted)) return no(`imagine “${words}”: nothing of what it changed was wanted: ${look.read.map(({ see }) => see).join('; ')}.`, look.usd);
   at.forEach((n, p) => { if (n && !look.read![n - 1]!.isWanted && !always[p]) share[p] = 0; });

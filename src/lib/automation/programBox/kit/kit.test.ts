@@ -112,7 +112,7 @@ it('does not let a program take away what it has just made, together with the gr
 it('refuses numbers out of their range instead of bending them', () => {
   expect(() => { kit.savePicture(fill(2, 2, '#ffffff'), 'a.jpg', { quality: 0.9 }); }).toThrow('quality goes from 1 to 100');
   expect(() => doc.one('Dot').setEffects({ dropShadow: [{ opacity: 40 }] })).toThrow("dropShadow's opacity goes from 0 to 1");
-  expect(() => turn(fill(2, 2, '#ffffff'), 45)).toThrow('90, 180 or 270');
+  expect(() => turn(fill(2, 2, '#ffffff'), 500)).toThrow('degrees goes from -360 to 360');
   expect(folder.results).toEqual([]);
 });
 

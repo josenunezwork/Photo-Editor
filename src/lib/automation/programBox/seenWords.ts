@@ -1,5 +1,8 @@
 /** Words both halves of a look use: the closed box (src/lib/automation/programBox/kit) and the app around it. */
 
+/** The person's own words. A closing quote right behind a number reads as inches: “write: Snare 14 x 6.5”. */
+export const quoted = (words: string): string => `“${words}${/\d$/u.test(words) ? '\n' : ''}”`;
+
 /** How a sign begins that a program did something else than it says (kit/signs.ts). Its writer looks once more when a line begins so. */
 export const CAREFUL = 'Careful: ';
 export const signsOf = (words: string): string[] => words.split('\n').filter(line => line.startsWith(CAREFUL));

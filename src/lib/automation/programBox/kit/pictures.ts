@@ -165,18 +165,63 @@ export function measure(picture: Picture): Measured {
   return { box: inkBox(picture), filled: weight / 255 / Math.max(1, width * height), color: color && colorText(color), name: color && colorName(color), brightness: color && (color[0]! * 0.2126 + color[1]! * 0.7152 + color[2]! * 0.0722) / 255 };
 }
 
-/** Quarter turns, clockwise. */
+const SIDES = ['top', 'right', 'bottom', 'left'];
+/** Turns clockwise: quarter turns to the pixel; any other angle about the middle of where it lies, with soft edges. */
 export function turn(picture: Picture, degrees: number): Picture {
   const { data, height, left, top, width } = checkedPicture(picture);
-  if (![90, 180, 270].includes(degrees)) throw new Error(`turn takes 90, 180 or 270 degrees, clockwise, not ${String(degrees)}. Other turns are not possible here: say so.`);
+  const { cutOff, name } = picture as Picture & { readonly name?: string; readonly cutOff?: readonly string[] };
+  inRange(degrees, -360, 360, 'degrees', 'It is clockwise, in degrees.');
   if (!data.length) return picture;
-  const isUpright = degrees === 180, out = blankPicture(isUpright ? width : height, isUpright ? height : width, left, top);
-  // Bytes that came with a message may start anywhere; four at a time they are read only from every fourth place.
-  const bytes = data.byteOffset % 4 ? data.slice() : data, from = new Uint32Array(bytes.buffer, bytes.byteOffset, width * height), to = new Uint32Array(out.data.buffer);
-  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) {
-    to[degrees === 90 ? x * height + height - 1 - y : isUpright ? width * height - 1 - at : (width - 1 - x) * height + y] = from[at]!;
+  // Clockwise, what was cut off at the top is cut off at the right.
+  const quarter = ((degrees % 360) + 360) % 360, carried = { ...(name === undefined ? {} : { name }), ...(cutOff === undefined ? {} : { cutOff: cutOff.map((side) => SIDES[(SIDES.indexOf(side) + Math.floor(quarter / 90)) % 4] ?? side) }) };
+  if (quarter === 0) return { width, height, left, top, data: data.slice(), ...carried };
+  if (quarter === 90 || quarter === 180 || quarter === 270) {
+    const isUpright = quarter === 180, out = blankPicture(isUpright ? width : height, isUpright ? height : width, left, top);
+    // Bytes that came with a message may start anywhere; four at a time they are read only from every fourth place.
+    const bytes = data.byteOffset % 4 ? data.slice() : data, from = new Uint32Array(bytes.buffer, bytes.byteOffset, width * height), to = new Uint32Array(out.data.buffer);
+    for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) {
+      to[quarter === 90 ? x * height + height - 1 - y : isUpright ? width * height - 1 - at : (width - 1 - x) * height + y] = from[at]!;
+    }
+    return { ...out, ...carried };
   }
-  return out;
+  const angle = degrees * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+  // Match source parity so (width - outWidth) / 2 is an exact integer and the center does not drift by half a pixel.
+  let outWidth = Math.ceil(Math.abs(width * cos) + Math.abs(height * sin)) + 2;
+  let outHeight = Math.ceil(Math.abs(width * sin) + Math.abs(height * cos)) + 2;
+  if ((outWidth - width) % 2 !== 0) outWidth += 1;
+  if ((outHeight - height) % 2 !== 0) outHeight += 1;
+  const out = blankPicture(outWidth, outHeight, left + (width - outWidth) / 2, top + (height - outHeight) / 2);
+  for (let y = 0; y < outHeight; y += 1) {
+    for (let x = 0; x < outWidth; x += 1) {
+      const dx = x + 0.5 - outWidth / 2, dy = y + 0.5 - outHeight / 2;
+      const u = dx * cos + dy * sin + width / 2 - 0.5, v = -dx * sin + dy * cos + height / 2 - 0.5;
+      const x0 = Math.floor(u), y0 = Math.floor(v);
+      if (x0 < -1 || y0 < -1 || x0 >= width || y0 >= height) continue;
+      let sumR = 0, sumG = 0, sumB = 0, sumA = 0;
+      for (let j = 0; j <= 1; j += 1) {
+        const py = y0 + j;
+        if (py < 0 || py >= height) continue;
+        const wy = j ? v - y0 : 1 - v + y0;
+        for (let i = 0; i <= 1; i += 1) {
+          const px = x0 + i;
+          if (px < 0 || px >= width) continue;
+          const at = (py * width + px) * 4, alpha = data[at + 3]! * (i ? u - x0 : 1 - u + x0) * wy;
+          sumA += alpha;
+          sumR += data[at]! * alpha;
+          sumG += data[at + 1]! * alpha;
+          sumB += data[at + 2]! * alpha;
+        }
+      }
+      if (sumA > 0) {
+        const to = (y * outWidth + x) * 4;
+        out.data[to] = sumR / sumA;
+        out.data[to + 1] = sumG / sumA;
+        out.data[to + 2] = sumB / sumA;
+        out.data[to + 3] = sumA;
+      }
+    }
+  }
+  return { ...out, ...carried };
 }
 
 export interface Area extends Box { readonly width: number; readonly height: number; readonly pixels: number; readonly color: string; readonly name: string }

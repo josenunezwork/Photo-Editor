@@ -28,7 +28,8 @@ async function look({ jpeg, port, signal }: LookTools, files: readonly string[],
   return { words: [...results.flatMap(one => (one.kind === 'file' ? [new TextDecoder().decode(one.bytes)] : [])), printed].filter(Boolean).join('\n'), pictures };
 }
 
-export const lookAtFiles = (tools: LookTools, files: readonly string[]): Promise<Look> => look(tools, files, 'await showGiven();', tools.readFile);
+/** `each`: every one of a few photos as a picture of its own, for a writer that reads places off them. */
+export const lookAtFiles = (tools: LookTools, files: readonly string[], each = false): Promise<Look> => look(tools, files, each ? 'await showGiven({each: true});' : 'await showGiven();', tools.readFile);
 
 const isPhotoshop = (name: string): boolean => /\.ps[db]$/iu.test(name), endingOf = (name: string): string => /\.[^./]+$/u.exec(name)?.[0] ?? '';
 

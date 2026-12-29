@@ -31,7 +31,7 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `setEffects(effects)` all of them, in ag-psd's words: `{...layer.effects, dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]}`; null for none
 
 **Pictures** are `{width, height, left, top, data}`, RGBA bytes. Places in one count from its own corner; `left top` are for `doc.add`. These give new ones:
-`fill(width, height, color)`, or 'transparent' · `words(text, {size, color, font, bold})` · `turn(picture, 90 | 180 | 270)` clockwise
+`fill(width, height, color)`, or 'transparent' · `words(text, {size, color, font, bold})` · `turn(picture, degrees)` clockwise, by any angle
 `cut(picture, {left, top, right, bottom})`; no box: trims clear edges; `cut(picture, box, {round: 'inside' | 'around'})` a circle in or around the box · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
 `widen(picture, {left, top, right, bottom})` more pixels on each side, its even ground going on; refused where a thing reaches that edge
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
@@ -42,7 +42,7 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `arrange(photo, things)` them in this new order
 `row(pictures, {gap, down, align, color})` side by side
 
-Not possible: new text or adjustment layers (copy one), other turns, `Buffer`, `require`. Sentences with an apostrophe go into "…".
+Not possible: new text or adjustment layers (copy one), `Buffer`, `require`. Sentences with an apostrophe go into "…".
 
 ```js
 const doc = await openFile('shop.psd'), logo = doc.one('Logo');

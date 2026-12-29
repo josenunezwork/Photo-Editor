@@ -13,7 +13,7 @@ import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
 
 import type { ToolPorts } from './contract';
-import { finishedIn } from './finishedIn';
+import { finishedIn, tooSmall } from './finishedIn';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob } from './passes';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
@@ -97,7 +97,10 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
       },
       lookAt: async (outcome) => {
         if (!usesTools || outcome.answer?.did !== 'done') { const seen = await glance(outcome); isPlain = outcome.answer !== null && look === 'never' && !signsOf(seen.words).length; return seen; }
-        const finished = await finishedIn(outcome, files, photo, lists), seen = await Promise.all(finished.map(async (one) => ({ finished: one, looked: await lookAt(wish, one, async (question) => (await ports.ask({ ...question, model: 'small' }, signal)).text, ALSO) })));
+        const finished = await finishedIn(outcome, files, photo, lists), given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
+          const looked = await lookAt(wish, one, async (question) => (await ports.ask({ ...question, model: 'small' }, signal)).text, ALSO), small = tooSmall(one.now, given, wish);
+          return { finished: one, looked: small ? { ...looked, doubts: [{ place: null, why: small }, ...looked.doubts ?? []] } : looked };
+        }));
         last = { program, outcome, looks: seen.map(({ looked }) => looked) };
         judged.push(last);
         return sentBack(seen, memory, jpeg);

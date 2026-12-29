@@ -52,7 +52,9 @@ function wordsFrom(value: unknown, called: string): string {
 export function seen(photo: Picture, at: readonly number[]): number[] {
   const { height, width } = checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
   if (!numbers(at, 4) && !numbers(at, 2)) throw new Error('seen(photo, [left, top, right, bottom]) or seen(photo, [x, y]): numbers read off the small picture.');
-  return at.map((one, n) => Math.round(Math.min(n % 2 ? height : width, Math.max(0, one * by))));
+  // What lies outside of the small picture can only be real pixels already.
+  const isReal = at.some((one, n) => one > (n % 2 ? height : width) / by * 1.03);
+  return at.map((one, n) => Math.round(Math.min(n % 2 ? height : width, Math.max(0, one * (isReal ? 1 : by)))));
 }
 
 /** `awaited` tells who forgot to wait. */

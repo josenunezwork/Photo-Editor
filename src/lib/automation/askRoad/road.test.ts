@@ -49,6 +49,12 @@ it('sends back what was found with its pictures, takes the large model for the t
   expect([end.program.includes('all of it'), end.looks[0]!.doubts!.length]).toEqual([true, 1]);
 });
 
+it('finds without eyes that a photo came back much smaller', async () => {
+  const { mine } = job({ writes: [js(HAND.replace('savePicture(done,', 'savePicture(resize(done, {width: 40}),')), js(HAND)] }), end = await takeRoad(mine);
+  expect(promptOf(mine, 1)).toContain("the photo's own size");
+  expect(end.outcome.results[0]).toMatchObject({ width: 80 });
+});
+
 it('keeps what it had when the last program only fails', async () => {
   const { mine } = job({ finds: [[true]], writes: [js(HAND), js("throw new Error('one')"), js("throw new Error('two')")] }), end = await takeRoad(mine);
   expect([end.outcome.answer?.say, end.looks[0]!.doubts!.length]).toEqual(['The hand is gone.', 1]);

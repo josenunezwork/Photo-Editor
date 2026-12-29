@@ -16,6 +16,7 @@ import { blankPicture, checkedPicture as checked, colorText, fill, inRange, read
 import { sameTo, stretchMiddle } from './layout';
 import * as records from './records';
 import { wordsDrawnAnew } from './redraw';
+import { checkWhole, rememberLayer } from './whole';
 
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
@@ -289,6 +290,7 @@ export class Layer {
     if (kind === 'adjustment') throw new Error(`“${this.name}” is an adjustment layer and shows no picture. Use doc.add(picture, { name }).`);
     if (kind !== 'picture' && !turnIntoPicture) throw new Error(`“${this.name}” is a ${kind}: as a plain picture it can no longer be edited as one. ${kind === 'text' ? 'For other words use setText(), for another size resize({ width }). ' : ''}If that is wanted: setPicture(picture, { turnIntoPicture: true }).`);
     this.doc.noteColors();
+    rememberLayer(this, picture);
     return this.become(records.withPixels(this.doc.file, this.record, checked(picture), kind !== 'picture'), false);
   }
   /** As it shows alone on a clear canvas, with mask and opacity. */
@@ -533,7 +535,7 @@ export class Doc {
   add(picture: Picture, { name, left = picture.left, top = picture.top }: { name: string; left?: number; top?: number }): Layer {
     this.assertCanWritePixels('add');
     this.noteColors();
-    return this.lay({ ...checked(picture), left: Math.round(left), top: Math.round(top) }, name);
+    return rememberLayer(this.lay({ ...checked(picture), left: Math.round(left), top: Math.round(top) }, name), picture);
   }
   lay(picture: Picture, name: string): Layer {
     const [record] = records.makeRecords(this.file, { name, id: this.freshId() }, picture);
@@ -568,11 +570,13 @@ export class Doc {
   /** The finished picture of all that is shown. */
   draw(): Picture {
     if (this.file.depth !== 8 || this.file.mode !== 3) this.assertCanWritePixels('draw');
+    checkWhole(this.width, this.height, inOrder(this.inside));
     return drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable()));
   }
 
   /** A copy under a new name. Without a name, for the picture that is open: its new and changed layers, as new layers on top. */
   saveCopy(path?: string): SaveReport {
+    checkWhole(this.width, this.height, inOrder(this.inside));
     if (path === undefined) return this.giveLayers();
     const { file, original } = this, now = this.inside.flatMap((layer) => recordsOf(layer)), notes = [...this.notes];
     const save = (parts: PsdParts): SaveReport => {

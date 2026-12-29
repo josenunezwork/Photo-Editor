@@ -3,6 +3,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Finished } from '@/lib/automation/askLook/look';
 import { sheetOf, smaller } from '@/lib/automation/programBox/kit/looks';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 /** More than these are not looked at one by one; that is told, never passed over. */
 export const MOST_LOOKED_AT = 6;
@@ -15,6 +16,14 @@ function shareLeft(was: Pixels, now: Pixels): number {
   let same = 0, all = 0;
   for (let at = 0; at < was.data.length; at += EACH * 4) { all += 1; if (Math.abs(was.data[at]! - now.data[at]!) <= SAME && Math.abs(was.data[at + 1]! - now.data[at + 1]!) <= SAME && Math.abs(was.data[at + 2]! - now.data[at + 2]!) <= SAME && now.data[at + 3]! > 250) same += 1; }
   return same / all;
+}
+
+/** Somebody who names a size, or wants it small, gets it. */
+const NAMES_A_SIZE = /\d{3}|\b(?:small|half|quarter|shrink|reduce|resize|thumb|icon|web|e?-?mail)/iu;
+/** A program that worked on a small copy hands back a small photo, and nobody asked for that. */
+export function tooSmall({ height, width }: Pixels, given: readonly Pixels[], wish: string): string | null {
+  const from = NAMES_A_SIZE.test(wish) ? undefined : given.find((one) => width < one.width * 0.7 && Math.abs(width / height - one.width / one.height) < 0.02);
+  return from ? `It is only ${dimensionText(width, height)}, and the photo it is made of is ${dimensionText(from.width, from.height)}: work in the photo's own size.` : null;
 }
 
 export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string): Promise<Finished[]> {

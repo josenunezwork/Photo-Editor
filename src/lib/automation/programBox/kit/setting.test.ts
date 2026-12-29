@@ -74,6 +74,16 @@ it('gives a thing on a wall a shadow of its own shape, and not one on the floor'
   expect([alpha(200, 404) > 20, alpha(304, 250) > 20, alpha(304, 390) > 20, alpha(200, 460) < 6]).toEqual([true, true, true, true]);
 });
 
+it('reckons a place on the small picture into the photo, and leaves real pixels as they are', () => {
+  const { seen } = makeCommands({ names: [], ask: () => Promise.reject(new Error('none')) } as unknown as KitFolder).names as unknown as { seen(photo: Picture, at: number[]): number[] }, photo = box(1280, 960);
+  expect([seen(photo, [100, 50, 300, 200]), seen(photo, [320, 240]), seen(photo, [900, 100, 1200, 800])]).toEqual([[200, 100, 600, 400], [640, 480], [900, 100, 1200, 800]]);
+});
+
+it('knows after a quarter turn on which side the photo cut a thing off', () => {
+  const { turn } = kit(), drum: Picture & { cutOff: string[] } = { ...box(20, 10), cutOff: ['bottom', 'left'] };
+  expect([90, 180, 270, 360].map((degrees) => (turn(drum, degrees) as typeof drum).cutOff)).toEqual([['left', 'top'], ['top', 'right'], ['right', 'bottom'], ['bottom', 'left']]);
+});
+
 it('stands no thing free that the photo itself cuts off, and says what is to be done', () => {
   const names = kit(), doc = names.newFile({ width: 400, height: 400 }), pouch = { ...box(100, 200), name: 'the pouch', cutOff: ['bottom'] };
   doc.add(names.stand(pouch, { centerX: 200, foot: 300 }), { name: 'Pouch' });
