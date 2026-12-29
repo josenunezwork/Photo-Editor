@@ -347,3 +347,66 @@ describe('Merge Layers and Merge Visible', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
+
+describe('merging a layer that reaches past the photo', () => {
+  const size = { height: 4, width: 6 };
+  type Target = { width: number; height: number; layers: readonly { id: string; offset: { x: number; y: number } }[] };
+
+  /** Draws opaque layers where they lie; `lit` adds what a vignette would, by the size of the canvas. */
+  function painter(lit = false) {
+    const kept = new Map<string, { width: number; height: number; data: Uint8Array }>();
+    const uploadPixelsToLayer = (id: string, width: number, height: number, data: Uint8Array) => { kept.set(id, { data, height, width }); };
+    const readCompositePixelsSrgb = ({ height, layers, width }: Target) => {
+      const data = new Uint8Array(width * height * 4);
+      for (const { id, offset } of layers) {
+        const source = kept.get(id)!;
+        for (let y = 0; y < source.height; y += 1) for (let x = 0; x < source.width; x += 1) {
+          const [toX, toY, from] = [x + offset.x, y + offset.y, (y * source.width + x) * 4];
+          if (toX < 0 || toY < 0 || toX >= width || toY >= height || source.data[from + 3] === 0) continue;
+          data.set([source.data[from]! + (lit ? width * 5 : 0), source.data[from + 1]!, 0, 255], (toY * width + toX) * 4);
+        }
+      }
+      return { data, height, width };
+    };
+    return Object.assign(makeCompositor().compositor, { caps: { maxTextureSize: 64 }, readCompositePixelsSrgb, uploadPixelsToLayer });
+  }
+
+  function open(compositor: ReturnType<typeof painter>, barAt = -3) {
+    const layer = (id: string, tint: number, x: number, width: number) => {
+      const made = createRasterLayer({ height: 2, id, name: id, offset: { x, y: 1 }, width });
+      compositor.uploadPixelsToLayer(id, width, 2, Uint8Array.from({ length: width * 8 }, (_, at) => [tint, 10 + (at >> 2), 0, 255][at % 4]!));
+      return made;
+    };
+    const document = createDocument({ activeLayerId: 'bar', layers: [layer('square', 40, 2, 2), layer('bar', 90, barAt, 5)], name: 'Past the edge', ...size });
+    const showToast = vi.fn();
+    useEditorStore.getState().setResourceBridge(makeMaskBridge());
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().setLayerSelection(['square', 'bar'], 'bar');
+    const { result } = renderHook(() => useLayerMergeActions(makePorts({ compositorRef: { current: compositor }, showToast })));
+    return { document, merge: result.current, showToast };
+  }
+  const movedBy = (document: Target, x: number): Target => ({ ...document, layers: document.layers.map((layer) => ({ ...layer, offset: { ...layer.offset, x: layer.offset.x + x } })) });
+
+  it.each(['mergeDown', 'mergeLayers'] as const)('keeps its outer part through %s, so moved back it is all there', (action) => {
+    const compositor = painter();
+    const { document, merge, showToast } = open(compositor);
+    if (action === 'mergeDown') merge.mergeDown(); else merge.mergeLayers('selected');
+    const after = useEditorStore.getState().document!;
+    expect(after.layers).toHaveLength(1);
+    for (const x of [0, 3]) expect(compositor.readCompositePixelsSrgb(movedBy(after, x))).toEqual(compositor.readCompositePixelsSrgb(movedBy(document, x)));
+    expect(String(showToast.mock.calls[0]?.[0])).not.toContain('cut off');
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers).toEqual(document.layers);
+  });
+
+  it.each([['the canvas size changes the picture', painter(true), -3], ['it is larger than the graphics card can hold', painter(), -100]] as const)(
+    'leaves the photo as it is and says what is cut off when %s', (_why, compositor, barAt) => {
+      const { document, merge, showToast } = open(compositor, barAt);
+      const wanted = compositor.readCompositePixelsSrgb(document), upload = vi.spyOn(compositor, 'uploadPixelsToLayer');
+      merge.mergeDown();
+      const [layer] = useEditorStore.getState().document!.layers;
+      expect(layer).toMatchObject({ offset: { x: 0, y: 0 }, size: { h: size.height, w: size.width } });
+      expect(upload.mock.calls.at(-1)?.[3]).toEqual(wanted.data);
+      expect(String(showToast.mock.calls[0]?.[0])).toContain('What lay outside the photo is cut off.');
+    });
+});
