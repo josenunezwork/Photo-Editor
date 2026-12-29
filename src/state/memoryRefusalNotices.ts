@@ -21,7 +21,7 @@ export function createMemoryRefusalNotices(get: () => NoticeState, set: (notices
   /** Steps kept on this device's disk could not be read back. The next press tries again, but the files may be gone for good. */
   const tellStepsUnread = (direction: 'undo' | 'redo' | 'jump'): void => {
     const name = direction === 'undo' ? 'Undo' : direction === 'redo' ? 'Redo' : 'History';
-    tellRefusedEdit(`${name} could not read a step from this device’s storage, so your photo stayed as it is. Try again. If it fails again, the step may be gone: stored steps can be lost when the disk is full. Editing and exporting still work.`);
+    tellRefusedEdit(`${name} could not read a step stored on this device, so your photo is unchanged. Try again. If it fails again, the step may be gone, as can happen when the disk is full.`);
   };
 
   /** The photo's memory limit refused an edit, or the History step `during`. */
