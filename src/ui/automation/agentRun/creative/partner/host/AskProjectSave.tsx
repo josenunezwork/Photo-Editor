@@ -86,7 +86,8 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   const dirtyInProject = !(tabId !== null && savedProjectTabIds.has(tabId))
     && documentTabHasUnsavedWork({ dirty: editorDirty, session: { document } }, projects);
   const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
-  if (followingId === document.id || !dirtyInProject && !stale && !notice) return otherwise;
+  // Stale with nothing unsaved here: the notice on the canvas says it, and there is no save to review.
+  if (followingId === document.id || !dirtyInProject && !notice) return otherwise;
   const openNextPhoto = async (projectId: string, fromRefId: string, nextRefId: string) => {
     const latestProject = useLibraryStore.getState().projects.find(item => item.id === projectId);
     const latestNext = latestProject?.documents.find(item => item.id === nextRefId);
@@ -192,7 +193,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   if (handOff && !nextFailed && !notice) return handOff;
   // The thread's note: a quiet sentence, then one filled step under it; Ask's header never moves.
   return <>{handOff}<section data-ask-project-save="true" className="mt-1 grid min-w-0 gap-1 px-1 text-[11px] leading-4 text-muted">
-    {stale && (dirtyInProject || notice) ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
+    {stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
       busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject && !seated
       // The sentence on its own line, then the step: Save & Next Photo filled with Save quiet beside it, or Save filled alone.
