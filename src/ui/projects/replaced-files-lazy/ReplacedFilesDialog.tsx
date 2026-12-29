@@ -19,6 +19,8 @@ import { readFileNow, settleReplacedFiles, type FileNow, type ReplacedFileAnswer
 
 type Read = { readonly now: FileNow; readonly looks: 'alike' | 'different' | 'uncompared' } | { readonly reason: string };
 const GROUPS = ['different', 'uncompared', 'alike'] as const;
+/** What one press may say of a whole group. That files which look different are the same product is said photo by photo. */
+const GROUP_ANSWERS = { alike: ['same', 'another'], uncompared: ['same', 'another'], different: ['another'] } as const satisfies Record<typeof GROUPS[number], readonly ReplacedFileAnswer[]>;
 const READ_AT_ONCE = 3;
 const NOTICE_MS = 30_000;
 
@@ -28,7 +30,9 @@ async function readAndCompare(ref: LibraryDocumentRef, folders: Map<string, Prom
     const nowId = `${ref.id}:now`;
     const looks = await compareThumbnailsLookDifferent([{ existingId: ref.id, incomingId: nowId }], [ref, { ...ref, id: nowId, thumbnail: now.thumbnail }]).catch(() => null);
     const isDifferent = looks?.get(ref.id);
-    return { now, looks: isDifferent === undefined ? 'uncompared' : isDifferent ? 'different' : 'alike' };
+    // An edited photo is known by its edit alone: that its file looks different says nothing about the product.
+    const isUncompared = isDifferent === undefined || (isDifferent && ref.source.kind === 'snapshot');
+    return { now, looks: isUncompared ? 'uncompared' : isDifferent ? 'different' : 'alike' };
   } catch (error) {
     return { reason: error instanceof PhotoRefused ? error.message : COPY.refused.unreadable };
   }
@@ -154,7 +158,7 @@ export function ReplacedFilesDialog({ onClose, photos, project }: { onClose: () 
             {looks ? (
               <div className="flex min-h-8 items-center gap-1">
                 <h3 className="mr-auto text-[12px] font-medium text-secondary">{COPY[looks](rows.length)}</h3>
-                {rows.length > 1 ? (['same', 'another'] as const).map((choice) => (
+                {rows.length > 1 ? GROUP_ANSWERS[looks].map((choice) => (
                   <button className="btn btn-ghost focus-ring mo-press h-7 rounded px-2 text-[12px] text-secondary hover:bg-button-fill hover:text-primary" key={choice}
                     onClick={() => answer(rows.map(({ id }) => id), choice)} type="button">{choice === 'same' ? COPY.allSame : COPY.allAnother}</button>
                 )) : null}
