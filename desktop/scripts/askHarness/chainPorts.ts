@@ -1,6 +1,6 @@
 /** What a chain may call, outside the app: the cut-out model and the fill of this tree, and Claude through a command. */
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
@@ -145,3 +145,16 @@ export function folderStore(folder: string): ChainStore {
     },
   };
 }
+
+type RunProgram = NonNullable<ChainPorts['program']>;
+/** One box: programs of jobs that run side by side wait for each other. */
+export function oneAtATime(run: RunProgram): RunProgram {
+  let isFree: Promise<unknown> = Promise.resolve();
+  return (ask, signal) => { const mine = isFree.then(() => run(ask, signal)); isFree = mine.catch(() => undefined); return mine; };
+}
+/** Leaves each program and what became of it in the folder of its job. */
+export const programsIn = (folder: string, run: RunProgram): RunProgram => async (ask, signal) => {
+  const made = await run(ask, signal), n = readdirSync(folder).filter((name) => /^program-\d+\.js$/u.test(name)).length + 1;
+  writeFileSync(join(folder, `program-${n.toString()}.js`), `${ask.program}\n/* ${made.say.replaceAll('*/', '* /')} */\n`);
+  return made;
+};

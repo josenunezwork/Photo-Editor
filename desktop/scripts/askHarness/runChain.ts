@@ -14,9 +14,11 @@ import { parseArgs } from 'node:util';
 import { runChain } from '@/lib/automation/askChain/conductor';
 import { remembered } from '@/lib/automation/askChain/memory';
 import { flat } from '@/lib/automation/askChain/picture';
+import { programPort } from '@/lib/automation/askChain/programPort';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
-import { answersIn, askClaude, folderStore, localTools, madeUp, paintBy, recordedIn, takeSecrets } from './chainPorts';
+import { openBox } from './boxPort';
+import { answersIn, askClaude, folderStore, localTools, madeUp, oneAtATime, paintBy, programsIn, recordedIn, takeSecrets } from './chainPorts';
 import { Purse } from './purse';
 
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, steer: { type: 'string', default: 'small' }, effort: { type: 'string', default: 'low' }, 'at-once': { type: 'string', default: '4' }, cap: { type: 'string', default: '15' }, 'picture-cap': { type: 'string', default: '20' }, 'made-up': { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, recorded: { type: 'boolean', default: false } } });
@@ -26,7 +28,7 @@ mkdirSync(out, { recursive: true });
 const list = args['made-up'] ? JSON.parse(readFileSync(args['made-up'], 'utf8')) as Record<string, Parameters<typeof madeUp>[0]> : null;
 let isPaused = false;
 const painter = args.painter ? paintBy(resolve(args.painter), join(dirname(out), 'paid'), env, purse) : null;
-const tools = localTools(), next = readdirSync(jobs).filter((id) => existsSync(join(jobs, id, 'job.json')) && (!args.only || args.only.split(',').includes(id)) && !existsSync(join(out, id, 'result.json')));
+const tools = localTools(), box = await openBox(), inBox = oneAtATime(programPort(box.port)), next = readdirSync(jobs).filter((id) => existsSync(join(jobs, id, 'job.json')) && (!args.only || args.only.split(',').includes(id)) && !existsSync(join(out, id, 'result.json')));
 
 await Promise.all(Array.from({ length: Number(args['at-once']) }, async () => {
   for (let id = next.shift(); id; id = next.shift()) {
@@ -36,7 +38,7 @@ await Promise.all(Array.from({ length: Number(args['at-once']) }, async () => {
     const texts = new Map(job.files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => [name, readFileSync(join(home, 'in', name), 'utf8')]));
     try {
       const live = askClaude({ asker, env, desk: join(desk, 'asked'), effort: args.effort, purse }), ask = list ? madeUp(list[id] ?? {}) : remembered(args.recorded ? null : live, answersIn(join(dirname(out), 'answers', args.effort)));
-      const end = await runChain({ wish: job.words, pictures, texts }, { ...tools, ask, ...(painter ? { paint: recordedIn(desk, painter) } : {}) }, folderStore(desk), { signal: AbortSignal.timeout(15 * 60_000), steer: args.steer === 'large' ? 'large' : 'small' });
+      const end = await runChain({ wish: job.words, pictures, texts }, { ...tools, ask, program: programsIn(desk, inBox), ...(painter ? { paint: recordedIn(desk, painter) } : {}) }, folderStore(desk), { signal: AbortSignal.timeout(15 * 60_000), steer: args.steer === 'large' ? 'large' : 'small' });
       if (end.picture) { const { data, height, width } = flat(end.picture); await saveHandImage(join(desk, 'result.png'), width, height, data); }
       if (end.did === 'paused') { isPaused = true; console.log(`${id} paused: ${end.say} Run it again to go on.`); return; }
       writeFileSync(join(desk, 'result.json'), JSON.stringify({ did: end.did, say: end.say, wrong: end.wrong, states: end.states.length, layers: end.picture?.stack.map(({ name, origin }) => `${name} (${origin})`) ?? [], usd: end.usd, ms: Date.now() - from, refusals: end.refusals }, null, 1));
@@ -46,3 +48,4 @@ await Promise.all(Array.from({ length: Number(args['at-once']) }, async () => {
   }
 }));
 tools.close();
+box.close();

@@ -1,0 +1,77 @@
+/** What a program in a job in steps finds beside the box's own kit: things cut out before, and what one does with them. */
+
+/** For the page of whoever steers. */
+export const PROGRAM_PAGE = `- {"do": "program", "of": picture, "as": "…"} and after the JSON object the program in a \`\`\`js block: for everything that is arranging, measuring, turning, coloring or lettering. It cannot invent what is not there. "of": the picture it goes on from; leave it out when it makes a new one. The body of an async function; these are there, places in REAL pixels (sizes stand in the list of states):
+  \`await photo('table')\` a picture of the state · \`await thing('jar')\` what lies under a mask, cut out clean, at its place in its picture · \`await readText('prices.csv')\`
+  A picture is {width, height, left, top, data}. \`fill(width, height, '#rrggbb')\` an even ground · \`words('Text', {size, color, bold})\` lettering, size in pixels · \`resize(p, {width} or {height})\` · \`cut(p, {left, top, right, bottom})\` · \`tilt(p, degrees)\` clockwise, about its middle · \`recolor(p, '#rrggbb')\` another color, light and shade stay; to lay it over the very picture it was cut from, \`await recolored('table', 'jar', '#rrggbb')\`, which leaves no old color at the edge · \`change(p, (r, g, b, a, x, y) => [r, g, b, a])\` · \`measure(p).color\` its average color
+  \`stand(p, {height or width, centerX, foot})\` as large as you say, its lowest point at y = foot; refuses to enlarge more than 1.3 times · \`shadow(p, {strength: 0.35, toRight: 0.3})\` a soft shadow on the ground for a thing that stands there, to be laid below it
+  \`done({width, height, layers: [ … ]})\` once, at the end: the layers from the bottom up, each \`{...picture, name: 'Jar'}\` with its left and top. Each thing, each shadow, each line of text is a layer of its own. When it goes on from "of", the first layer is \`await photo(…)\` unchanged.
+  \`console.log(…)\` without \`done\`: you read what it printed. Reckon sizes and places from what the things measure, and leave air: nothing cut off, nothing touching that should not.
+  To make a picture wider: a larger frame, over an even ground in the color of the floor the photo at its place; then "paint" one empty side after the other ("the floor goes on").
+`;
+
+/** Runs in the box in front of the program, with the kit's own names in scope. */
+export const PRELUDE = `const photo = async (name) => ({...await readPicture(name + '.png'), name});
+const places__ = JSON.parse(await readText('things.json'));
+const thing = async (name) => { if (!places__[name]) throw new Error('There is no thing “' + name + '”. There are: ' + (Object.keys(places__).join(', ') || 'none; cut one out first') + '.'); return {...await readPicture(name + '.cut.png'), left: places__[name].left, top: places__[name].top, name}; };
+const recolored = async (of, name, color) => {
+  if (!places__[name]) await thing(name);
+  const own = {...await readPicture(name + '.own.png'), name}, {left, top} = places__[name], under = await photo(of), fresh = recolor(own, color), out = blank__(own.width, own.height, left, top);
+  for (let p = 0; p < own.width * own.height; p += 1) { const a = own.data[p * 4 + 3] / 255, x = p % own.width + left, y = Math.floor(p / own.width) + top; if (!a || x >= under.width || y >= under.height) continue; const at = (y * under.width + x) * 4; for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = under.data[at + c] + a * (fresh.data[p * 4 + c] - own.data[p * 4 + c]); out.data[p * 4 + 3] = 255; }
+  return {...out, name};
+};
+const foot__ = (p) => { for (let y = p.height - 1; y >= 0; y -= 1) for (let x = 0; x < p.width; x += 1) if (p.data[(y * p.width + x) * 4 + 3] >= 128) return y + 1; return p.height; };
+const blank__ = (width, height, left, top) => ({width, height, left, top, data: new Uint8ClampedArray(width * height * 4)});
+const tilt = (p, degrees) => {
+  const a = degrees * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), w = Math.ceil(Math.abs(p.width * c) + Math.abs(p.height * s)) + 2, h = Math.ceil(Math.abs(p.width * s) + Math.abs(p.height * c)) + 2, out = blank__(w, h, Math.round((p.left || 0) + (p.width - w) / 2), Math.round((p.top || 0) + (p.height - h) / 2));
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const dx = x + 0.5 - w / 2, dy = y + 0.5 - h / 2, u = dx * c + dy * s + p.width / 2 - 0.5, v = -dx * s + dy * c + p.height / 2 - 0.5, x0 = Math.floor(u), y0 = Math.floor(v), sum = [0, 0, 0, 0];
+    if (x0 < -1 || y0 < -1 || x0 >= p.width || y0 >= p.height) continue;
+    for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const px = x0 + i, py = y0 + j; if (px < 0 || py < 0 || px >= p.width || py >= p.height) continue; const by = (i ? u - x0 : 1 - u + x0) * (j ? v - y0 : 1 - v + y0), at = (py * p.width + px) * 4, al = p.data[at + 3] * by; sum[3] += al; for (let k = 0; k < 3; k += 1) sum[k] += p.data[at + k] * al; }
+    if (sum[3] > 0) { const at = (y * w + x) * 4; for (let k = 0; k < 3; k += 1) out.data[at + k] = sum[k] / sum[3]; out.data[at + 3] = sum[3]; }
+  }
+  return {...out, name: p.name};
+};
+const stand = (p, {width, height, centerX, foot}) => {
+  const all = cut(p), by = height ? height / all.height : width ? width / all.width : 1;
+  if (by > 1.3) throw new Error('“' + (p.name || 'It') + '” is ' + all.width + 'x' + all.height + ' and would be enlarged ' + by.toFixed(1) + ' times: it gets soft. Make everything smaller.');
+  const now = by === 1 ? all : resize(all, {width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)), fit: 'stretch'});
+  return {...now, left: Math.round(centerX - now.width / 2), top: Math.round(foot - foot__(now)), name: p.name};
+};
+const blur__ = (a, w, h, r) => { for (let n = 0; n < 3; n += 1) for (const [len, lines, step, next] of [[w, h, 1, w], [h, w, w, 1]]) { const line = new Float32Array(len); for (let l = 0; l < lines; l += 1) { let sum = 0; for (let i = -r; i <= r; i += 1) sum += i >= 0 && i < len ? a[l * next + i * step] : 0; for (let i = 0; i < len; i += 1) { line[i] = sum / (2 * r + 1); sum += (i + r + 1 < len ? a[l * next + (i + r + 1) * step] : 0) - (i - r >= 0 ? a[l * next + (i - r) * step] : 0); } for (let i = 0; i < len; i += 1) a[l * next + i * step] = line[i]; } } return a; };
+const shadow = (p, {strength = 0.35, toRight = 0.3} = {}) => {
+  const f = foot__(p), flat = 0.16, soft = Math.max(3, Math.round(Math.max(p.width, p.height) * 0.025)), room = soft * 4, lean = Math.round(Math.abs(toRight) * p.height * 0.5), w = p.width + lean + room * 2, up = Math.round(p.height * flat) + room, h = up + room, ox = room + (toRight < 0 ? lean : 0), wide = new Float32Array(w * h), near = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const back = (up - y - 0.5) / flat;
+    if (back < 0) continue;
+    const sy = Math.round(f - 1 - back), sx = Math.round(x - ox - toRight * back * 0.5);
+    if (sy < 0 || sx < 0 || sx >= p.width) continue;
+    const al = p.data[(sy * p.width + sx) * 4 + 3] / 255;
+    wide[y * w + x] = al * (1 - 0.75 * back / p.height);
+    if (back < p.height * 0.05) near[y * w + x] = al;
+  }
+  blur__(wide, w, h, soft); blur__(near, w, h, Math.max(1, Math.round(soft / 3)));
+  const out = blank__(w, h, (p.left || 0) - ox, (p.top || 0) + f - up);
+  for (let i = 0; i < w * h; i += 1) out.data[i * 4 + 3] = Math.round(255 * Math.min(0.85, strength * wide[i] + strength * 0.9 * near[i]));
+  return {...out, name: 'Shadow of ' + (p.name || 'it')};
+};
+const lab__ = (r, g, b) => { const l = [r, g, b].map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }), m = [0.4122214708 * l[0] + 0.5363325363 * l[1] + 0.0514459929 * l[2], 0.2119034982 * l[0] + 0.6806995451 * l[1] + 0.1073969566 * l[2], 0.0883024619 * l[0] + 0.2817188376 * l[1] + 0.6299787005 * l[2]].map(Math.cbrt); return [0.2104542553 * m[0] + 0.793617785 * m[1] - 0.0040720468 * m[2], 1.9779984951 * m[0] - 2.428592205 * m[1] + 0.4505937099 * m[2], 0.0259040371 * m[0] + 0.7827717662 * m[1] - 0.808675766 * m[2]]; };
+const rgb__ = (L, a, b) => { const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3; return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].map((v) => 255 * (v <= 0.0031308 ? 12.92 * Math.max(0, v) : 1.055 * v ** (1 / 2.4) - 0.055)); };
+const recolor = (p, color) => {
+  const [L, A, B] = lab__(...[1, 3, 5].map((n) => parseInt(color.slice(n, n + 2), 16))), mean = [0, 0, 0];
+  let all = 0;
+  for (let i = 0; i < p.data.length; i += 16) { const al = p.data[i + 3]; if (al < 200) continue; lab__(p.data[i], p.data[i + 1], p.data[i + 2]).forEach((v, k) => { mean[k] += v; }); all += 1; }
+  const [l, a, b] = mean.map((v) => v / Math.max(1, all));
+  return {...change(p, (r, g, bl, al) => { const [x, y, z] = lab__(r, g, bl), light = x < l ? x * L / l : L + (x - l) * (1 - L) / (1 - l), full = Math.min(1.25, Math.max(0.25, x > l ? 1 - (x - l) / (1 - l) * 0.8 : light / L)); return [...rgb__(light, A * full + (y - a) * 0.25, B * full + (z - b) * 0.25), al]; }), left: p.left, top: p.top, name: p.name};
+};
+let isDone__ = false;
+const done = ({width, height, layers}) => {
+  if (isDone__) throw new Error('done() comes once, at the end.');
+  if (!(width > 0) || !(height > 0) || !Array.isArray(layers) || !layers.length) throw new Error('done() needs width, height and layers from the bottom up.');
+  layers.forEach((one, n) => { if (!one || !one.data || one.data.length !== one.width * one.height * 4) throw new Error('Layer ' + (n + 1) + ' is no picture. Did you forget await?'); });
+  layers.forEach((one, n) => savePicture({width: one.width, height: one.height, left: 0, top: 0, data: one.data}, 'layer-' + n + '.png'));
+  saveFile(JSON.stringify({width: Math.round(width), height: Math.round(height), layers: layers.map((one, n) => ({name: String(one.name || 'Layer ' + (n + 1)), left: Math.round(one.left || 0), top: Math.round(one.top || 0)}))}), 'layers.json');
+  isDone__ = true;
+  answer({say: 'done'});
+};
+`;

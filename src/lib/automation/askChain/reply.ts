@@ -61,9 +61,14 @@ function outlinesIn(raw: Record<string, unknown>, of: string, find: FindView, gi
 }
 
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}$/u, KINDS = ['gone', 'there', 'unchanged', 'text', 'size', 'look'] as const;
-function stepFrom(raw: unknown, find: FindView): Step | string {
+function stepFrom(raw: unknown, find: FindView, programs: string[]): Step | string {
   if (!isRecord(raw)) return 'A step is a JSON object with "do".';
   const kind = text(raw.do), of = text(raw.of), as = text(raw.as);
+  if (kind === 'program') {
+    const program = text(raw.program) || (programs.shift() ?? '');
+    if (!NAME.test(as)) return '"program" needs "as": a new name of letters and digits.';
+    return program ? { do: kind, of, program, as } : 'After the JSON object the program comes in a block that begins with ```js and ends with ```.';
+  }
   if (kind !== 'cutout' && kind !== 'mask' && kind !== 'fill' && kind !== 'paint') return `There is no step "${kind}". There are only those on the page, and the ends finish, ask, stop.`;
   if (!of) return `"${kind}" needs "of": the name of a picture.`;
   if (!NAME.test(as)) return `"${kind}" needs "as": a new name of letters and digits.`;
@@ -87,7 +92,8 @@ function stepFrom(raw: unknown, find: FindView): Step | string {
 /** A step put as an object into "do" is that step: there is only one thing it can mean. */
 const unwrapped = (raw: unknown): unknown => (isRecord(raw) && isRecord(raw.do) ? { ...raw, ...raw.do } : raw);
 export function readReply(answer: string, find: FindView): Crossed<Reply> {
-  const raw = unwrapped(jsonIn(answer)), back = (say: string): Crossed<never> => refused('model to step', say);
+  // A program stands behind the object; braces in it are none of the object's.
+  const programs = [...answer.matchAll(/```(?:js|javascript)[^\S\n]*\n([\s\S]*?)```/gu)].map(([, body]) => body!.trim()), raw = unwrapped(jsonIn(answer.replace(/```(?:js|javascript)[^\S\n]*\n[\s\S]*?(?:```|$)/gu, ''))), back = (say: string): Crossed<never> => refused('model to step', say);
   if (!isRecord(raw)) return back('Answer with one JSON object, as the page says.');
   /** A picture that a step before this one will make lies as the one it is made of. */
   const from0 = new Map<string, string>(), said = /\d+/u.exec(text(raw.from) || String(typeof raw.from === 'number' ? raw.from : ''))?.[0], from = said === undefined ? null : Number(said), findNow: FindView = (on, of) => find(on, from0.get(of) ?? of, from);
@@ -102,7 +108,7 @@ export function readReply(answer: string, find: FindView): Crossed<Reply> {
   const isLook = parts.length === 1 && !text(last.do) && show.length > 0;
   const kind = text(last.do), isEnd = kind === 'finish' || kind === 'ask' || kind === 'stop';
   for (const one of isEnd ? parts.slice(0, -1) : isLook ? [] : parts) {
-    const step = stepFrom(one, findNow);
+    const step = stepFrom(one, findNow, programs);
     if (typeof step === 'string') return back(step);
     if (step.do === 'fill' || step.do === 'paint') from0.set(step.as, from0.get(step.of) ?? step.of);
     steps.push(step);
@@ -149,5 +155,5 @@ export function readResultLook(answer: string, asked: number): ResultLook | null
   if (!isRecord(raw) || !Array.isArray(raw.lines)) return null;
   const said = raw.lines as unknown[], other = complaintIn(raw.other);
   if (other === undefined) return null;
-  return { lines: Array.from({ length: asked }, (_, n) => { const one = said[n]; return isRecord(one) ? { passed: isYes(one.is) === true, see: text(one.see).slice(0, 300), at: seenAt(one) } : { passed: false, see: 'not answered', at: null }; }), other };
+  return { lines: Array.from({ length: asked }, (_, n) => { const one = said[n]; return isRecord(one) ? { passed: isYes(one.is) === true || (isYes(one.is) === false && isYes(one.shows) === false), see: text(one.see).slice(0, 300), at: seenAt(one) } : { passed: false, see: 'not answered', at: null }; }), other };
 }

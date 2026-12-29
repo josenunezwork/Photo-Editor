@@ -1,0 +1,104 @@
+import { expect, it } from 'vitest';
+
+import type { ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
+
+import { CHAIN_LIMITS, runChain, type ChainEnd } from './conductor';
+import { layersOf } from './layers';
+import { blank, flat } from './picture';
+import { PRELUDE } from './programKit';
+import { lifted, programPort, unmixed } from './programPort';
+import { readReply } from './reply';
+import { steerPage } from './words';
+import type { ChainPorts, ModelAsk, PaintAsk, Pixels, ProgramAsk, ProgramLayer, ProgramMade, State } from './types';
+
+const W = 160, H = 120, inThing = (x: number, y: number): boolean => x >= 60 && x < 90 && y >= 40 && y < 70;
+const even = (width: number, height: number, color: readonly number[]): Pixels => { const out = blank(width, height); for (let p = 0; p < width * height; p += 1) out.data.set([...color, 255], p * 4); return out; };
+const photo = (): Pixels => { const out = even(W, H, [200, 180, 150]); for (let p = 0; p < W * H; p += 1) if (inThing(p % W, Math.floor(p / W))) out.data.set([30, 30, 40, 255], p * 4); return out; };
+const LINES = [{ kind: 'there', words: 'The thing stands there' }], CUT = { doneWhen: LINES, do: 'cutout', of: 'photo', box: [40, 20, 110, 90], thing: 'the thing', as: 'thing' };
+const on = (of: string, as = 'made'): string => `${JSON.stringify({ doneWhen: LINES, do: 'program', of, as })}\n\`\`\`js\nconst a = {b: '}'};\n\`\`\``, FINISH = { do: 'finish', picture: 'made', say: 'Done.' };
+const layer = (name: string, pixels: Pixels, left = 0, top = 0): ProgramLayer => ({ name, pixels, left, top });
+const made = (width: number, height: number, layers: ProgramLayer[], read: string[] = ['photo']): ProgramMade => ({ made: { width, height, layers }, say: '', isLook: false, read });
+
+interface Run { readonly end: ChainEnd; readonly asked: ModelAsk[]; readonly saved: State[]; readonly programs: ProgramAsk[] }
+async function run(steers: readonly unknown[], answers: readonly ((ask: ProgramAsk) => ProgramMade)[], ports: Partial<ChainPorts> = {}, looks: unknown[] = []): Promise<Run> {
+  const asked: ModelAsk[] = [], saved: State[] = [], programs: ProgramAsk[] = [], left = [...steers], next = [...answers], results = [...looks];
+  const end = await runChain({ wish: 'Do it', pictures: [{ name: 'photo', pixels: photo() }], texts: new Map([['prices.csv', 'mug;12']]) }, {
+    ask: (one) => { asked.push(one); const said = one.for === 'steer' ? left.shift() ?? { do: 'stop', say: 'no more' } : one.for === 'mask' ? { whole: true, only: true, solid: true, shadow: 'none', see: '' } : one.for === 'hunt' ? { faults: [] } : results.shift() ?? { lines: [{ is: 'yes', see: '' }], other: null }; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0.001, ms: 1 }); },
+    cutout: (part) => Promise.resolve(new Uint8Array(part.width * part.height).map((_, p) => (part.data[p * 4]! < 100 ? 255 : 0))), fill: () => Promise.resolve(null),
+    program: (ask) => { programs.push(ask); return Promise.resolve(next.shift()!(ask)); }, ...ports,
+  }, { save: (state) => { saved.push(state); return Promise.resolve(); }, note: () => Promise.resolve() }, { signal: new AbortController().signal, limits: { ...CHAIN_LIMITS, askMs: 60 } });
+  return { end, asked, saved, programs };
+}
+const news = ({ asked }: Run, n: number): string => asked.filter((one) => one.for === 'steer')[n]!.words;
+
+it('lays what a program made over the photo, which stays, and hands it things cut out before', async () => {
+  const done = await run([CUT, on('photo'), FINISH], [(ask) => { const [thing] = ask.things; return made(W, H, [layer('photo', ask.pictures.get('photo')!()), layer('Thing', lifted(thing!), 10, 10)], ['photo', 'thing']); }]), picture = done.end.picture!;
+  expect([done.end.did, picture.stack.map(({ name, origin }) => [name, origin])]).toEqual(['done', [['photo', 'photo'], ['Thing', 'drawn']]]);
+  expect([done.programs[0]!.program, [...done.programs[0]!.texts.keys()], done.programs[0]!.things.map(({ name }) => name)]).toEqual(["const a = {b: '}'};", ['prices.csv'], ['thing']]);
+  expect(layersOf(picture, photo())).toMatchObject({ ok: true, value: { frame: null, hidesPhoto: false, layers: [{ name: 'Thing' }] } });
+});
+
+it('sends back a photo that is not as it was, an empty layer, one outside, a layer of the wrong size, and nothing at all', async () => {
+  const other = even(W, H, [201, 180, 150]), small = even(20, 20, [9, 9, 9]), tries: [string, ProgramLayer[]][] = [
+    ['The first layer is not “photo” as it was', [layer('photo', other), layer('a', small)]], ['is empty', [layer('photo', photo()), layer('a', blank(20, 20))]],
+    ['lies outside', [layer('photo', photo()), layer('a', small, 500, 5)]], ['fewer or more pixels', [layer('photo', photo()), layer('a', { ...small, width: 21 })]], ['laid nothing over', [layer('photo', photo())]],
+  ];
+  for (const [say, layers] of tries) { const sent = await run([on('photo')], [() => made(W, H, layers)]); expect([sent.saved.length, news(sent, 1)]).toEqual([1, expect.stringContaining(say)]); }
+  const huge = await run([on('')], [() => made(90_000, 10, [layer('a', small)])]);
+  expect(news(huge, 1)).toContain('is not possible');
+});
+
+it('says what is cut off and what covers another, and never covers what was to stay', async () => {
+  const small = even(30, 30, [9, 9, 9]), said = await run([on('', 'made')], [() => made(300, 100, [layer('Ground', even(300, 100, [240, 240, 240])), layer('Mug', small, 20, 20), layer('Vase', small, 40, 20), layer('Bowl', small, 285, 20)])]);
+  expect(news(said, 1)).toMatch(/“Bowl” is cut off at the right[\s\S]*“Vase” covers something/u);
+  const kept = await run([CUT, { do: 'fill', of: 'photo', masks: [], outline: [[5, 5], [15, 5], [15, 15], [5, 15]], keep: ['thing'], as: 'clean' }, on('clean')], [(ask) => made(W, H, [layer('clean', ask.pictures.get('clean')!()), layer('Text', small, 62, 42)], ['clean'])], { fill: (whole, roles) => { const out = { ...whole, data: whole.data.slice() }; roles.forEach((role, p) => { if (role === 1) out.data.set([90, 180, 150, 255], p * 4); }); return Promise.resolve(out); } });
+  expect(news(kept, 3)).toContain('It covers “thing”');
+});
+
+it('takes a look for a look and not for a failure, tells an error with its line, and stops after four that failed', async () => {
+  const looked = await run([on('photo'), FINISH], [() => ({ made: null, say: 'It printed:\n1200', isLook: true, read: [] })]);
+  expect([news(looked, 1), looked.end.refusals]).toEqual([expect.stringContaining('1200'), { 'model to step': 1 }]);
+  const bad = (n: number): ProgramMade => ({ made: null, say: `It stopped in line ${n.toString()}: broke`, isLook: false, read: [] }), steps = [1, 2, 3, 4, 5].map((n) => `{"doneWhen": ["x"], "do": "program", "as": "p${n.toString()}"}\n\`\`\`js\nx(${n.toString()})\n\`\`\``), failed = await run(steps, [1, 2, 3, 4, 5].map((n) => () => bad(n)));
+  expect([failed.programs.length, news(failed, 1), news(failed, 5)]).toEqual([4, expect.stringContaining('line 1: broke'), expect.stringContaining('failed four times')]);
+});
+
+it('judges a new picture beside the photos it was made from, and puts a fault at its place', async () => {
+  const small = even(60, 60, [9, 9, 9]), layers = [layer('Ground', even(400, 300, [240, 240, 240])), layer('Mug', small, 200, 100)];
+  const sent = await run([on(''), FINISH], [() => made(400, 300, layers, [])], {}, [{ lines: [{ is: 'no', see: 'a rim', on: 2, box: [200, 100, 220, 120] }], other: null }]), look = sent.asked.find((one) => one.for === 'result')!;
+  expect([look.pictures.length, look.words.includes('really 400x300'), sent.end.wrong]).toEqual([3, true, ['Line 1 is not true yet: a rim, at [200, 100, 220, 120]']]);
+});
+
+it('gives an image model no clear pixel of a frame that is still empty', async () => {
+  const parts: PaintAsk[] = [], paint: ChainPorts['paint'] = (ask) => { parts.push(ask); const patch = even(ask.part.width, ask.part.height, [180, 160, 130]); ask.hole.forEach((is, p) => { if (!is) patch.data[p * 4 + 3] = 0; }); return Promise.resolve({ patch, placed: 'known', shift: 0, usd: 0.04, isNew: true }); };
+  const wide = await run([on('', 'wide'), { do: 'paint', of: 'wide', outline: [[164, 4], [296, 4], [296, 116], [164, 116]], words: 'The floor goes on.', as: 'made' }], [(ask) => made(300, 120, [layer('photo', ask.pictures.get('photo')!())])], { paint });
+  expect([parts.length, parts[0]!.part.data.every((value, at) => at % 4 !== 3 || value === 255)]).toEqual([1, true]);
+  expect(wide.saved.at(-1)!.pictures.get('made')!.stack.map(({ origin }) => origin)).toEqual(['photo', 'painted']);
+});
+
+it('reads a program behind its object, with braces of its own', () => {
+  const read = readReply('{"do": "program", "as": "a"}\n```js\nif (x) { y(); }\n```', () => 'none');
+  expect(read).toMatchObject({ ok: true, value: { steps: [{ do: 'program', of: '', program: 'if (x) { y(); }' }] } });
+  expect(readReply('{"do": "program", "as": "a"}', () => 'none')).toMatchObject({ ok: false, say: expect.stringContaining('```js') as string });
+});
+
+it('offers programs only where there is a box', () => { expect([steerPage(true, true).includes('"do": "program"'), steerPage(true, false).includes('program"'), steerPage(false, true).includes('{')]).toEqual([true, false, true]); });
+
+it('gives a program nothing but what it was handed, and lifts a thing without its ground at the edge', async () => {
+  const from = photo(), cover = new Uint8Array(W * H).map((_, p) => (inThing(p % W, Math.floor(p / W)) ? 255 : inThing(p % W + 1, Math.floor(p / W)) ? 140 : 0)), thing = lifted({ name: 't', box: { left: 55, top: 35, right: 95, bottom: 75 }, cover, from: () => from });
+  expect([...thing.data.subarray((10 * 40 + 4) * 4, (10 * 40 + 4) * 4 + 4)]).toEqual([30, 30, 40, 128]);
+  const frames: Uint8Array[] = [], port: ProgramBoxPort = { start: (frame) => { frames.push(frame); return Promise.resolve({ frame: null, failed: 'time' }); }, step: () => Promise.resolve({ frame: null, failed: 'time' }), end: () => undefined };
+  const said = await programPort(port)({ program: 'photo("x")', pictures: new Map([['photo', () => from]]), things: [], texts: new Map() }, new AbortController().signal), sent = new TextDecoder().decode(frames[0]);
+  expect([said, sent.includes('photo.png'), sent.includes('things.json')]).toEqual([{ made: null, isLook: false, read: [], say: 'It stopped: It took too long and was stopped.' }, true, true]);
+  expect(flat({ name: '', width: 1, height: 1, stack: [] }).data.length).toBe(4);
+});
+
+it('tells how much of an edge is the thing by the two colors that meet there, also where the mask is too small', () => {
+  const from = even(40, 20, [230, 220, 210]), cover = new Uint8Array(800);
+  for (let p = 0; p < 800; p += 1) { const x = p % 40, share = x < 20 ? 1 : x === 20 ? 0.5 : 0; for (let c = 0; c < 3; c += 1) from.data[p * 4 + c] = [180, 80, 40][c]! * share + from.data[p * 4 + c]! * (1 - share); cover[p] = x < 18 ? 255 : 0; }
+  const { data } = unmixed({ name: 't', box: { left: 0, top: 0, right: 40, bottom: 20 }, cover, from: () => from }), at = (x: number): number[] => [...data.subarray((400 + x) * 4, (400 + x) * 4 + 4)];
+  expect([at(10)[3], at(19)[3], at(21)[3]]).toEqual([255, 255, 0]);
+  expect(at(20)[3]! / 255).toBeCloseTo(0.5, 1);
+  expect(at(20).slice(0, 3)).toEqual([180, 80, 40]);
+});
+
+it('has a kit that is a program itself', () => { expect(() => new Function(`return async () => {${PRELUDE}{}}`)).not.toThrow(); });

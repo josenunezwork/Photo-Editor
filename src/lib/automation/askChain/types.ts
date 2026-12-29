@@ -83,7 +83,9 @@ export type Step =
   | { readonly do: 'mask'; readonly of: string; readonly thing: string; readonly as: string; readonly outlines: Outlines; readonly plus: readonly string[]; readonly minus: readonly string[] }
   | { readonly do: 'fill'; readonly of: string; readonly masks: readonly string[]; readonly outlines: Outlines; /** Areas in which small things lie about: they go, their ground stays. */ readonly bits: Outlines; readonly keep: readonly string[]; readonly as: string }
   /** `words`: what an image model is to do there. */
-  | { readonly do: 'paint'; readonly of: string; readonly masks: readonly string[]; readonly outlines: Outlines; readonly keep: readonly string[]; readonly words: string; readonly as: string };
+  | { readonly do: 'paint'; readonly of: string; readonly masks: readonly string[]; readonly outlines: Outlines; readonly keep: readonly string[]; readonly words: string; readonly as: string }
+  /** `of`: the picture it goes on from; empty when it makes a new one. */
+  | { readonly do: 'program'; readonly of: string; readonly program: string; readonly as: string };
 export type StepKind = Step['do'];
 
 /** What crosses a joint, or why it does not, with the step that would mend it. */
@@ -104,6 +106,13 @@ export interface PaintAsk { readonly part: Pixels; readonly hole: Uint8Array; /*
 /** Its answer, laid over `part`: of the same size, clear outside of the hole, except where the model's change goes on from it (the finger the outline forgot), and never in `keep`. `placed`: whether enough points told how it lies. */
 export interface Painted { readonly patch: Pixels; readonly placed: 'known' | 'unknown'; readonly shift: number; readonly usd: number; readonly isNew: boolean }
 
+/** A thing that was cut out before, for a program: what `cover` holds of a picture. */
+export interface ProgramThing { readonly name: string; readonly box: Box; readonly cover: Uint8Array; readonly from: () => Pixels }
+/** All that a program may ask for, by name. */
+export interface ProgramAsk { readonly program: string; readonly pictures: ReadonlyMap<string, () => Pixels>; readonly things: readonly ProgramThing[]; readonly texts: ReadonlyMap<string, string> }
+export interface ProgramLayer { readonly name: string; readonly left: number; readonly top: number; readonly pixels: Pixels }
+export interface ProgramMade { readonly made: (Size & { /** From the bottom up. */ readonly layers: readonly ProgramLayer[] }) | null; /** What it printed, or why it made nothing. */ readonly say: string; /** It only looked, and nothing went wrong. */ readonly isLook: boolean; /** The names of what it read. */ readonly read: readonly string[] }
+
 /** What the conductor may call. A part takes values and gives values; none knows another, and none sees a state. */
 export interface ChainPorts {
   ask(ask: ModelAsk, signal: AbortSignal): Promise<ModelAnswer>;
@@ -113,6 +122,8 @@ export interface ChainPorts {
   fill(photo: Pixels, roles: Uint8Array, signal: AbortSignal): Promise<Pixels | null>;
   /** Paid, and never twice for the same question: the reply is on disk before anybody uses it. Absent where there is no image model. */
   paint?(ask: PaintAsk, signal: AbortSignal): Promise<Painted>;
+  /** Code a model wrote, in the program box and nowhere else. Absent where there is no box. */
+  program?(ask: ProgramAsk, signal: AbortSignal): Promise<ProgramMade>;
 }
 /** Holds the states of one job. What was saved is there after a crash. */
 export interface ChainStore {
