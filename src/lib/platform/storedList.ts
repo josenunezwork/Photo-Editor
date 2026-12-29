@@ -79,10 +79,12 @@ export function listJsonKeepingUnreadable(rows: readonly unknown[], raw: string 
 
 /**
  * `next` with the rows another window stored since this one last read or wrote the list (`seen`, by id). Each keeps its
- * place behind the row it is stored after, so it stays put however often this window saves.
+ * place behind the row it is stored after, so it stays put however often this window saves. A row this window has seen
+ * stored and that is stored no longer was deleted elsewhere, and goes here too.
  */
 export function withRowsOfOtherWindows<Row>(next: readonly Row[], stored: readonly Row[], seen: readonly string[], idOf: (row: Row) => string): Row[] {
-  const merged = [...next];
+  const kept = new Set(stored.map(idOf));
+  const merged = next.filter(row => kept.has(idOf(row)) || !seen.includes(idOf(row)));
   let at = 0;
   for (const row of stored) {
     const id = idOf(row);
