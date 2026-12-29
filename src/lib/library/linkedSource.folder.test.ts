@@ -65,6 +65,8 @@ describe('readLinkedFile on a folder ref', () => {
     expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
     fakeFolders({ code: 'denied' });
     expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
+    fakeFolders({ code: 'damaged' });
+    expect(await readLinkedFile(SOURCE, { mustBe: 'whatever-is-there', prompt: false })).toMatchObject({ ok: false, reason: 'no-access' });
   });
 
   it('rejects other shell failures', async () => {

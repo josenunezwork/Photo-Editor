@@ -11,7 +11,9 @@ export type FolderDates = ReadonlyMap<string, LinkedFileDate>;
 
 export async function datesInFolder(grantId: string): Promise<FolderDates> {
   const listed = await getPlatformHost().folders?.entries({ grantId, maxDepth: MAX_DEPTH, maxFiles: MAX_FILES });
-  return new Map(listed?.ok ? listed.value.flatMap((entry) => (entry.kind === 'folder' ? [] : [[entry.path, { size: entry.size, modified: entry.modified }] as const])) : []);
+  const listing = listed?.ok ? listed.value : [];
+  const entries = 'truncated' in listing ? listing.entries : listing;
+  return new Map(entries.flatMap((entry) => (entry.kind === 'folder' ? [] : [[entry.path, { size: entry.size, modified: entry.modified }] as const])));
 }
 
 /** One listing serves the photos of an export that are read within this time. */

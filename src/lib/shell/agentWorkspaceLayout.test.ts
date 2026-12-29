@@ -5,13 +5,10 @@ import {
   AGENT_WORKSPACE_DEFAULT_WIDTH,
   AGENT_WORKSPACE_MAX_WIDTH,
   AGENT_WORKSPACE_MIN_WIDTH,
-  AGENT_WORKSPACE_REGION_IDS,
   AGENT_WORKSPACE_SHORT_MAX_HEIGHT,
-  agentWorkspaceRegionLabel,
   agentWorkspaceUsesSheet,
   clampAgentWorkspaceWidth,
   closeAgentWorkspace,
-  isAgentWorkspaceRegionId,
   isNarrowAgentWorkspace,
   isShortAgentWorkspace,
   loadAgentWorkspaceLedgerOpen,
@@ -134,21 +131,6 @@ describe('agent workspace park channel', () => {
     useAgentWorkspaceStore.getState().setParkable(false);
     expect(useAgentWorkspaceStore.getState().parkRun).toBeNull();
     expect(useAgentWorkspaceStore.getState().parkable).toBe(false);
-  });
-});
-
-describe('agent workspace regions', () => {
-  it('names exactly the three stacked regions', () => {
-    expect([...AGENT_WORKSPACE_REGION_IDS]).toEqual(['intake', 'stream', 'decision']);
-    expect(agentWorkspaceRegionLabel('intake')).toBe('Agent Run');
-    expect(agentWorkspaceRegionLabel('stream')).toBe('Watch');
-    expect(agentWorkspaceRegionLabel('decision')).toBe('Decide');
-  });
-
-  it('recognizes only its own region ids', () => {
-    expect(isAgentWorkspaceRegionId('stream')).toBe(true);
-    expect(isAgentWorkspaceRegionId('ledger')).toBe(false);
-    expect(isAgentWorkspaceRegionId(3)).toBe(false);
   });
 });
 

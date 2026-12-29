@@ -24,10 +24,6 @@ export function cropAspectRatioValue(preset: CropAspectRatioPreset, document: { 
   return width / height;
 }
 
-export function centeredCropRect(preset: CropAspectRatioPreset, document: { width: number; height: number }) {
-  return centeredRectForRatio(cropAspectRatioValue(preset, document), document);
-}
-
 /** The largest rectangle of `ratio` centred in the document; `null` means the document's own ratio. */
 export function centeredRectForRatio(ratio: number | null, document: { width: number; height: number }) {
   ratio ??= document.width / document.height;

@@ -1,6 +1,5 @@
 import type { AutomationJobTargetResult } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { exactTimeText } from '@/lib/shell/timeFormat';
 
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
 
@@ -85,8 +84,4 @@ export function automationJobTargetResultStatus(row: AutomationJobTargetResult):
 export function automationJobTargetResultsPageSummary(page: number, pageCount: number, rowCount: number): string {
   if (pageCount <= 1) return countNoun(rowCount, 'photo');
   return `Page ${(page + 1).toLocaleString()} of ${pageCount.toLocaleString()} · ${countNoun(rowCount, 'photo')}`;
-}
-
-export function automationJobTargetResultsCapturedAt(updatedAt: number): string {
-  return `Captured run update: ${exactTimeText(updatedAt, { seconds: true })}`;
 }

@@ -89,7 +89,6 @@ let pending = null as Promise<boolean> | null;
 let disabled = false;
 let sourceOverride = null as ModuleSource | null;
 let calls = 0;
-let anisotropicLanes = null as readonly [number, number] | null;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
 type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'clahe'
   | 'catmullRom' | 'detailTransfer' | 'harmonicSor' | 'exemplar';
@@ -547,14 +546,6 @@ export function anisotropicDiffusionWasm(
     const code = ex.anisotropic_rgba(src, dst, width, height, iterations, tab, lambda);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
     freeAll(ex, ptrs, lengths);
-    anisotropicLanes = null;
-    const counts = out && ex.anisotropic_lane_counts ? ex.alloc(16) : 0;
-    if (counts) {
-      ex.anisotropic_lane_counts!(counts);
-      const [vector, scalar] = new Float64Array(ex.memory.buffer, counts, 2);
-      anisotropicLanes = [vector!, scalar!];
-      ex.free(counts, 16);
-    }
     return out;
   });
 }
@@ -979,14 +970,6 @@ export function filtersWasmCallCount(): number {
   return calls;
 }
 
-/**
- * Test hook: `[vector, scalar]` pixel updates (pixels x channels x iterations) of the last WASM anisotropic call,
- * or null when it did not run in WASM or the module predates the counter.
- */
-export function anisotropicLaneCountsForTests(): readonly [number, number] | null {
-  return anisotropicLanes;
-}
-
 /** Test and bench hook: force the JS path (`enabled: false`) or restore the default. */
 export function setFiltersWasmEnabled(enabled: boolean): void {
   disabled = !enabled;
@@ -1001,6 +984,5 @@ export function resetFiltersWasmForTests(source: ModuleSource | null = null): vo
   disabled = false;
   sourceOverride = source;
   calls = 0;
-  anisotropicLanes = null;
   latched = {};
 }
