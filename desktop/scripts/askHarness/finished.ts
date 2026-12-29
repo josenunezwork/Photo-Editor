@@ -1,7 +1,7 @@
 /** The finished pictures of a program, each with what it is compared with: what the one who looks at them is handed. */
 import type { Finished } from '@/lib/automation/askLook/look';
 import type { ProgramBoxGiven, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
-import { sourceOf } from '@/lib/automation/program/programLook';
+import { sourceOf } from '@/lib/automation/program/manyNames';
 
 import type { Picture } from '../../src/codeBox/kit/pictures';
 import { makeCommands } from '../../src/codeBox/kit/commands';

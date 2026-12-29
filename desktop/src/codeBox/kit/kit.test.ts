@@ -5,6 +5,7 @@ import { packBoxFrame, readBoxFrame } from '../../../../src/lib/automation/gener
 
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd, type LayerRecord } from './container';
+import { groupDoubles, smallCopyOf } from './doubles';
 import type { KitFolder } from './folder';
 import { widen } from './ground';
 import type { Doc } from './kit';
@@ -292,8 +293,8 @@ it('counts places in a part from its own corner, whatever was done to it, and st
 });
 
 it('tells signs to the end and never cuts them off, says what is cut off, and fits into what the box prints', async () => {
-  const printed: string[] = [], photo = fill(40, 30, '#336699'), list = Array.from({ length: 900 }, (_, line) => `${line.toString()},a row of a list`).join('\n');
-  const tools: LookTools = { names: ['a.csv', 'b.csv', 'c.csv'], openFile: () => Promise.reject(new Error('none')), readPicture: () => Promise.resolve(photo), readText: () => Promise.resolve(list), print: (line) => { printed.push(line); }, savePicture: () => undefined };
+  const printed: string[] = [], sheets: string[] = [], told: string[] = [], photo = fill(40, 30, '#336699'), list = Array.from({ length: 900 }, (_, line) => `${line.toString()},a row of a list`).join('\n');
+  const tools: LookTools = { names: ['a.csv', 'b.csv', 'c.csv'], openFile: () => Promise.reject(new Error('none')), readPicture: () => Promise.resolve(photo), readText: () => Promise.resolve(list), print: (line) => { printed.push(line); }, savePicture: (_picture, name) => { sheets.push(name); }, saveFile: (text) => { told.push(text); } };
   await showGiven(tools);
   expect(printed.join('\n').length).toBeLessThan(8_000);
   expect(printed.join('\n')).toContain('only the first 60 of 900 lines; readText gives all');
@@ -301,4 +302,32 @@ it('tells signs to the end and never cuts them off, says what is cut off, and fi
   await showCameOut(tools, Array.from({ length: 200 }, (_, n) => ({ name: `${n.toString()}.png`, now: `now/${n.toString()}.png`, before: 'before/a.png', from: 'a.png' })));
   expect(printed.join('\n').length).toBeLessThan(8_000);
   expect(printed.at(-1)).toMatch(/^Careful: nothing at all is changed in 0\.png \(from a\.png\)/u);
+  expect(sheets).toEqual(['1 the first ones.jpg', '2 the others.jpg']);
+});
+
+it('shows every one of many photos with its number, up to five sheets, and names the ones it did not show', async () => {
+  const printed: string[] = [], sheets: Picture[] = [], told: string[] = [], photo = fill(40, 30, '#336699'), list = ['code,price', ...Array.from({ length: 90 }, (_, line) => `WT-${(line + 100).toString()},${line === 70 ? '' : '4.50'}`)].join('\n');
+  const tools = (count: number): LookTools => ({ names: [...Array.from({ length: count }, (_, n) => `shelf ${(n + 1).toString()}.jpg`), 'prices.csv'], openFile: () => Promise.reject(new Error('none')), readPicture: () => Promise.resolve(photo), readText: () => Promise.resolve(list), print: (line) => { printed.push(line); }, savePicture: (picture) => { sheets.push(picture); }, saveFile: (text) => { told.push(text); } });
+  await showGiven(tools(57));
+  expect(sheets).toHaveLength(2);
+  expect(told[0]).toContain('It is the number in the name of its file');
+  expect(told[0]).toContain('57 shelf 57.jpg 40x30');
+  expect(printed.join('\n')).toContain('price: empty in 1 rows');
+  sheets.length = 0; printed.length = 0;
+  await showGiven(tools(230));
+  expect(sheets).toHaveLength(5);
+  expect(printed.join('\n')).toContain('On no sheet, so you have not seen them (30): shelf 201.jpg');
+});
+
+it('tells a writer that only Photoshop can draw the new words, so that it does not put a picture in their place', async () => {
+  const printed: string[] = [], note = '“Dish 1”: the words are changed, but the file still shows the old ones until Photoshop opens it and updates the text.';
+  const tools: LookTools = { names: [], openFile: () => Promise.reject(new Error('none')), readPicture: () => Promise.resolve(fill(4, 4, '#ffffff')), readText: () => Promise.resolve(''), print: (line) => { printed.push(line); }, savePicture: () => undefined, saveFile: () => undefined };
+  await showCameOut(tools, [{ name: 'menu-new.png', now: 'now/0.png', before: null, from: null, notes: [note] }]);
+  expect(printed[0]).toContain('The new words of “Dish 1” are in the file, but only Photoshop can draw them');
+});
+
+it('knows a photo that was made smaller, and not one that only looks alike', () => {
+  const photo = change(fill(900, 600, '#808080'), (_r, _g, _b, a, x, y) => [x / 4, Math.floor(x / 90) % 2 * 200, Math.floor(y / 40) * 16, a]);
+  const alike = change(photo, (r, g, b, a, x, y) => (Math.hypot(x - 450, y - 300) < 60 ? [255, 255, 255, a] : [r, g, b, a]));
+  expect(groupDoubles([smallCopyOf('small', resize(photo, { width: 410 })), smallCopyOf('alike', alike), smallCopyOf('large', photo), smallCopyOf('tiny', resize(photo, { width: 130 }))])).toEqual([['large', 'small', 'tiny']]);
 });

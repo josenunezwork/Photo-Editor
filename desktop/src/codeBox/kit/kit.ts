@@ -416,6 +416,8 @@ const topFirst = (layers: readonly Layer[]): Layer[] => [...layers].reverse().fl
 
 const SHOWN = ['place', 'text', 'fonts', 'color', 'look', 'effects'] as const;
 /** What a person should know about the copy. The box tells them, too, whatever the program does with it. */
+/** How the note of a layer ends whose new words only Photoshop can draw. */
+export const OLD_WORDS = ': the words are changed, but the file still shows the old ones until Photoshop opens it and updates the text.';
 export interface SaveReport { readonly notes: string[] }
 
 export class Doc {
@@ -573,7 +575,7 @@ export class Doc {
     const looks = (list: readonly LayerRecord[]): readonly unknown[] => list.flatMap((record) => [...lookOf(record), null]), before = looks(original.records), after = looks(now);
     const looksTheSame = before.length === after.length && before.every((part, index) => part === after[index]) && file.width === original.width && file.height === original.height;
     if (!isChanged) return save({ ...file, records: original.records });
-    for (const layer of this.all()) if (staleRecords.has(layer.record)) notes.push(`“${layer.name}”: the words are changed, but the file still shows the old ones until Photoshop opens it and updates the text.`);
+    for (const layer of this.all()) if (staleRecords.has(layer.record)) notes.push(`“${layer.name}”${OLD_WORDS}`);
     const parts: PsdParts = { ...file, records: now, resources: keptResources(file.resources, original.records, now, notes) };
     return save({ ...parts, ...(looksTheSame ? {} : this.finished(parts, notes)) });
   }

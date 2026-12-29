@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { doneNote, doubtsOf, type DoneNote, type MadeFile } from '@/lib/automation/askLook/done';
 import { lookAt, type Looked } from '@/lib/automation/askLook/look';
 import type { ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
-import { sourceOf } from '@/lib/automation/program/programLook';
+import { sourceOf } from '@/lib/automation/program/manyNames';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 import type { Picture } from '../../src/codeBox/kit/pictures';

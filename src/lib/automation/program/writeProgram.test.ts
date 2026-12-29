@@ -14,8 +14,8 @@ const aiThatSays = (...replies: string[]) => ({
 const click = (isActive: boolean) => { vi.stubGlobal('navigator', { userActivation: { isActive } }); };
 const answered: ProgramBoxOutcome = { results: [], printed: '', answer: { did: 'done', say: 'Done.', value: null } };
 const wish = (ai: PlatformAiSection, run: (program: string) => Promise<ProgramBoxOutcome>, look: 'never' | 'always' = 'never') => writeProgram({
-  ask: askConnected(ai, consentToWrite(writer, 'photo')), look, lookAt: ({ answer }) => Promise.resolve({ words: `It came out: ${String(answer?.say)}`, picture: null }), page: 'PAGE',
-  task: { words: 'Blue, please', about: 'a.jpg: photo', hasPicture: false }, picture: null, run, onStep: () => undefined, signal: new AbortController().signal,
+  ask: askConnected(ai, consentToWrite(writer, 'photo')), look, lookAt: ({ answer }) => Promise.resolve({ words: `It came out: ${String(answer?.say)}`, pictures: [] }), page: 'PAGE',
+  task: { words: 'Blue, please', about: 'a.jpg: photo', pictures: 0 }, pictures: [], run, onStep: () => undefined, signal: new AbortController().signal,
 });
 const block = (code: string) => `\`\`\`js\n${code}\n\`\`\``;
 
@@ -58,9 +58,9 @@ it('shows a writer its result where its gear says so, and gives the person only 
 });
 
 it('goes back once when our own code finds a sign, also where nobody looks, and keeps the first result when the mend fails', async () => {
-  const says = (say: string) => Promise.resolve({ ...answered, answer: { ...answered.answer!, say } }), look = (words: string) => ({ lookAt: () => Promise.resolve({ words, picture: null }) });
+  const says = (say: string) => Promise.resolve({ ...answered, answer: { ...answered.answer!, say } }), look = (words: string) => ({ lookAt: () => Promise.resolve({ words, pictures: [] }) });
   const ask = (...replies: string[]) => writeProgram({
-    ask: askConnected(aiThatSays(...replies), consentToWrite(writer, 'photo')), look: 'never', ...look('new.psd, new\nCareful: of 3 layers new.psd has 1 left.'), page: 'PAGE', task: { words: 'Blue, please', about: 'a.psd', hasPicture: false }, picture: null,
+    ask: askConnected(aiThatSays(...replies), consentToWrite(writer, 'photo')), look: 'never', ...look('new.psd, new\nCareful: of 3 layers new.psd has 1 left.'), page: 'PAGE', task: { words: 'Blue, please', about: 'a.psd', pictures: 0 }, pictures: [],
     run: program => (program === 'bad()' ? Promise.reject(new ProgramBoxError('program', 'No.', 1, '')) : says(program)), onStep: () => undefined, signal: new AbortController().signal,
   });
   await expect(ask(block('one()'), 'KEEP')).resolves.toMatchObject({ program: 'one()' });

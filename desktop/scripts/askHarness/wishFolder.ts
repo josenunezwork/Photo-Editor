@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import type { ProgramBoxFacts, ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 
+import { leftAlone } from '@/lib/automation/program/manyNames';
+
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu;
@@ -39,7 +41,7 @@ export async function leaveFolder(given: string, to: string, outcome: ProgramBox
     else if (result.kind === 'photoshop' || result.kind === 'file') writeFileSync(place(result.name), result.bytes);
   }
   const { did = 'done', say = '', value = null } = outcome?.answer ?? {}, notes = results.flatMap((one) => (one.kind === 'photoshop' ? one.notes.map((note) => `${one.name}: ${note}`) : []));
-  writeFileSync(join(part, 'reply.json'), JSON.stringify({ did, say: [say, ...notes].join('\n'), value, files: results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), ...(rests ? { rests } : {}) }, null, 1));
+  writeFileSync(join(part, 'reply.json'), JSON.stringify({ did, say: [say, leftAlone(filesIn(given), results, say) ?? '', ...notes].filter(Boolean).join('\n'), value, files: results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), ...(rests ? { rests } : {}) }, null, 1));
   renameSync(part, to);
 }
 export const isFolder = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();

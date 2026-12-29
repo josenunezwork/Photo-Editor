@@ -64,8 +64,8 @@ export interface WishJob {
   readonly ask: AskWriter;
   readonly page: string;
   readonly task: ProgramTask;
-  /** The files as given, small. Null when there is none or the person keeps it back: then no picture of a result goes, either. */
-  readonly picture: SeenPicture | null;
+  /** The files as given, small. None when there is none or the person keeps them back: then no picture of a result goes, either. */
+  readonly pictures: readonly SeenPicture[];
   readonly run: (program: string) => Promise<ProgramBoxOutcome>;
   /** What a program made, as its writer sees it. Where nobody looks, our own code still does: a sign that something went wrong goes back once. */
   readonly lookAt: (outcome: ProgramBoxOutcome) => Promise<Look>;
@@ -79,20 +79,20 @@ export interface WrittenProgram { readonly program: string; readonly outcome: Pr
 const NO_PROGRAM = 'Nothing ran: your answer held no whole ```js block. Answer with the program alone; to refuse or ask, let the program say it with `answer`.';
 
 /** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
-export async function writeProgram({ ask, look, lookAt, onStep, page, picture, run, signal, task }: WishJob): Promise<WrittenProgram> {
+export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, run, signal, task }: WishJob): Promise<WrittenProgram> {
   const earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
   let failure: ProgramBoxError | WriterError = new WriterError('no-program');
   for (let left = PROGRAMS_FOR_A_WISH; ;) {
     const isCheck = answered.size > 0;
     onStep(answered.has(earlier.length) ? 'looking' : earlier.length > 0 ? 'mending' : 'writing');
-    const text = await ask(promptFor(page, task, earlier, left, [...answered.keys()]), picturesFor(picture, earlier), signal);
+    const text = await ask(promptFor(page, task, earlier, left, [...answered.keys()]), picturesFor(pictures, earlier), signal);
     const kept = isCheck ? keptIn(text) : null;
     // A number nobody gave means the last one that came to an answer.
     if (kept !== null) return answered.get(kept) ?? [...answered.values()].at(-1)!;
     if (left === 0) return [...answered.values()].at(-1)!;
     left -= 1;
     const program = programIn(text), number = earlier.length + 1;
-    let happened = NO_PROGRAM, seen: SeenPicture | null = null;
+    let happened = NO_PROGRAM, seen: readonly SeenPicture[] = [];
     if (program !== '') {
       onStep('running');
       try {
@@ -105,20 +105,20 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, picture, r
             if (!seenByUs || signsOf(seenByUs.words).length === 0) return { program, outcome };
             answered.set(number, { program, outcome });
             left = 1;
-            earlier.push({ program, happened: seenByUs.words, picture: picture ? seenByUs.picture : null });
+            earlier.push({ program, happened: seenByUs.words, pictures: pictures.length > 0 ? seenByUs.pictures : [] });
             continue;
           }
           if (answered.size === 0) left = PROGRAMS_AFTER_A_LOOK;
           answered.set(number, { program, outcome });
         } else failure = new WriterError('not-kept');
-        ({ picture: seen, words: happened } = await lookAt(outcome));
+        ({ pictures: seen, words: happened } = await lookAt(outcome));
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || signal.aborted || ['cancelled', 'busy', 'unavailable'].includes(error.code)) throw error;
         failure = error;
         happened = happenedIn(error, error.printed);
       }
     } else if (!isCheck) failure = new WriterError('no-program');
-    earlier.push({ program, happened, picture: picture ? seen : null });
+    earlier.push({ program, happened, pictures: pictures.length > 0 ? seen : [] });
     if (left > 0 || (answered.size > 1 && answered.has(number))) continue;
     // The mend after a sign failed: the result it was about is still there for the person, who sees it before anything is kept.
     if (look === 'never' && answered.size > 0) return [...answered.values()].at(-1)!;

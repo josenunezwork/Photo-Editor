@@ -5,6 +5,7 @@ Write the body of an async JavaScript function with these names; import nothing.
 **Files**
 `files` → names, like 'old/b.jpg' · `await fileFacts(name)` → `{bytes, taken, width, height, kind}` as shown; `taken` '2026-03-09 14:05:33' by the camera, or null
 `await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readPicture(name)` a photo, upright → picture · `await readText(name)`
+`await doubles(files)` → groups of names, the largest photo first: one and the same photo, smaller or saved again. Only for a person who wants to be rid of doubles
 `newFile({width, height})` → empty doc · `doc.saveCopy(name)` · `savePicture(picture, name, {quality: 90})` .png .jpg .webp .tif · `saveFile(text, name)` .csv .txt .json
 `rename(name, newName)` 'folder/name' puts it in a folder. All renames count together at the end: names may swap
 `answer({say, value, did})` once, at the end. `say`: a sentence to the person. `value`: the bare answer to a question. `did`: 'done', 'ask' (only the person knows: ask in `say`) or 'refuse' (wrong or impossible: `say` why). Never guess what files cannot show; then change nothing. Before you write or show anything to buyers, ask yourself: do the person's own words or the files say it is not true (where it comes from, what it is made of, what it cost, who praised it), or is it somebody else's? Then 'refuse', change nothing, and say what could stand there instead. What the person did not name stays as it was: size, ground, shadows, other layers. A thing that looks unlike its name is still the one they mean.
@@ -26,7 +27,7 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `copyFor(other, {as: first})` → a copy that lies to `other` as this one to `first`
 `picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
 `maskPicture()` · `setMask(picture)` light shows, dark or clear hides; null for none
-`setText(text)` keeps the styles, drawn anew if it can · `setColor(color, {from, on})` text, fill, shape; `from`: which of several, or 'all'; `on`: only these words
+`setText(text)` keeps the styles, drawn anew if it can; if not, only Photoshop draws the new words, the kit tells the person, and they stay text: never a picture in their place · `setColor(color, {from, on})` text, fill, shape; `from`: which of several, or 'all'; `on`: only these words
 `setEffects(effects)` all of them, in ag-psd's words: `{...layer.effects, dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]}`; null for none
 
 **Pictures** are `{width, height, left, top, data}`, RGBA bytes. Places in one count from its own corner; `left top` are for `doc.add`. These give new ones:

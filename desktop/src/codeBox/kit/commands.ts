@@ -2,11 +2,12 @@
 import type { ProgramBoxFacts } from '../../../../src/lib/automation/generalImage/capability/programBox';
 
 import { Doc } from './kit';
+import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
 import { checkNames, findName, giveResult, movesOf, quoted, type KitFolder } from './folder';
 import { blankPicture, checkedPicture, cut, fill, inRange, readColor, resize, turn, type Picture } from './pictures';
 import { row } from './layout';
 import { widen } from './ground';
-import { showCameOut, showGiven, type CameOutRow } from './looks';
+import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
 import * as records from './records';
 import * as own from './ownPlaces';
 import { splitPsd } from './container';
@@ -156,15 +157,21 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     } catch { return String(value); }
   };
   const print = (...values: unknown[]): void => { folder.print(values.map(shown).join(' ')); };
-  const tools = { names: folder.names, openFile, print: folder.print, readPicture, readText, savePicture };
+  const tools = { names: folder.names, openFile, print: folder.print, readPicture, readText, savePicture, saveFile };
+  const doubles = async (paths: readonly string[] = folder.names): Promise<string[][]> => {
+    if (!Array.isArray(paths)) throw new Error('doubles takes a list of names, like files.');
+    const all: SmallCopy[] = [];
+    for (const path of paths as readonly string[]) if (PICTURE.test(path)) all.push(smallCopyOf(path, await readPicture(path)));
+    return groupDoubles(all);
+  };
   return {
     said: () => { checkNames(folder); return said; },
     names: {
-      showGiven: () => showGiven(tools), showCameOut: (rows: readonly CameOutRow[]) => showCameOut(tools, rows),
+      showGiven: () => showGiven(tools), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn, row, widen, ...own,
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), ...own,
     },
   };
 }

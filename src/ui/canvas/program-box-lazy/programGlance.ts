@@ -34,7 +34,7 @@ export async function glanceAtOpen(document: Document): Promise<Look> {
     'Its layers, top first, each as large as the canvas:',
     ...[...layers].reverse().map(({ groups, name, opacity, visible }) => `${[...groups, name].join('/')}${visible ? '' : ', hidden'}${opacity < 1 ? `, opacity ${opacity.toFixed(2)}` : ''}`),
   ].join('\n');
-  return { words, picture: small && { jpeg: await jpeg({ ...small, bytes: small.data }), width: small.width, height: small.height } };
+  return { words, pictures: small ? [{ jpeg: await jpeg({ ...small, bytes: small.data }), width: small.width, height: small.height }] : [] };
 }
 
 export const glanceAtFiles = (files: readonly File[], port: ProgramBoxPort, signal: AbortSignal): Promise<Look> => lookAtFiles(toolsFor(port, files, signal), files.map(({ name }) => name));

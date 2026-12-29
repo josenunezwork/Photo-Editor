@@ -108,6 +108,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/generalImage/capability/programBox.ts',
     'src/lib/automation/generalImage/capability/programBoxFacts.ts',
     'src/lib/automation/generalImage/capability/programBoxRun.ts',
+    'src/lib/automation/program/manyNames.ts',
     'src/lib/automation/program/programLook.ts',
     'src/lib/automation/program/programTask.ts',
     'src/lib/automation/program/seenWords.ts',

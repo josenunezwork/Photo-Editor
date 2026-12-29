@@ -1,4 +1,5 @@
 import type { ProgramBoxError } from '@/lib/automation/generalImage/capability/programBox';
+import { isPicture, MOST_SEEN } from '@/lib/automation/program/manyNames';
 import { turnsFor } from '@/lib/automation/program/programTask';
 import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
@@ -7,7 +8,7 @@ export const PROGRAM_BOX_COPY = {
   title: 'Run a Program', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'The program runs in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
   program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', results: 'Results', shown: 'New layers shown',
-  wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: 'Send this small picture, too', showSent: 'Show All That Is Sent', adds: 'Claude’s own program on this Mac adds the e-mail address of your account and which system this Mac runs, as it does with everything you ask it.',
+  wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: (count: number) => (count === 1 ? 'Send this small picture, too' : 'Send these small pictures, too'), showSent: 'Show All That Is Sent', adds: 'Claude’s own program on this Mac adds the e-mail address of your account and which system this Mac runs, as it does with everything you ask it.',
   looking: 'Looking at the result', writing: 'Writing the program', mending: 'Mending the program', showProgram: 'Show the Program', ownProgram: 'Write a Program Yourself',
   three: (all: number) => `These are the first three of ${String(all)}. Do they look right?`, doAll: (all: number) => `Do All ${String(all)}`,
   answer: 'Your answer', sendAnswer: 'Send Answer and Try', buttons: 'Your Buttons', keepButton: 'Save as a Button', buttonName: 'Name of the button', saveButton: 'Save', buttonKept: (name: string) => `“${name}” is one of your buttons now. It runs without asking a model.`,
@@ -21,14 +22,15 @@ const SHORT_NAMES: Readonly<Record<string, string>> = { codex: 'Codex', agy: 'An
 export const writerName = ({ id, label }: ProgramWriter): string => gearOf(id).name ?? SHORT_NAMES[id] ?? label;
 
 /** The sentence over the button that sends. */
-export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, hasPicture: boolean): string {
+export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, pictures: number): string {
+  const seen = files?.filter(({ name }) => isPicture(name)).length ?? 0;
   const has = (kind: RegExp): boolean => files?.some(({ name }) => kind.test(name)) ?? false;
-  const parts = ['your words', files ? (files.length === 1 ? 'the name and size of the file' : 'the names and sizes of the files') : 'the names of the layers', ...(files?.length === 1 && has(/\.(?:png|jpe?g|webp|tiff?)$/iu) ? ['the places and colors of the things on it'] : []), ...(has(/\.ps[db]$/iu) ? ['the places, colors and words of their layers'] : []), ...(has(/\.(?:csv|txt|json|md)$/iu) ? ['the first 60 lines of your lists'] : []), ...(hasPicture ? ['the small picture below'] : [])];
+  const parts = ['your words', files ? (files.length === 1 ? 'the name and size of the file' : 'the names and sizes of the files') : 'the names of the layers', ...(files?.length === 1 && has(/\.(?:png|jpe?g|webp|tiff?)$/iu) ? ['the places and colors of the things on it'] : []), ...(has(/\.ps[db]$/iu) ? ['the places, colors and words of their layers'] : []), ...(has(/\.(?:csv|txt|json|md)$/iu) ? ['the first 60 lines of your lists'] : []), ...(pictures === 0 ? [] : [seen === 0 || files?.length === 1 ? 'the small picture below' : seen > MOST_SEEN ? `the first ${String(MOST_SEEN)} of your ${String(seen)} photos, small, as below` : seen > 1 ? `all ${String(seen)} photos, small, as below` : 'the small picture below'])];
   const what = `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
   if (writer.kind === 'local') return `${writerName(writer)} reads ${what}. All of it stays on this Mac.`;
   const { look } = gearOf(writer.id), name = writerName(writer);
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
-  const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(hasPicture ? ['small pictures of it, with the changed part close up'] : [])];
+  const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
   return `${name} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac.\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.`;
 }
 

@@ -83,13 +83,13 @@ function ProgramBoxSheet() {
     const port = programBoxPort(), stop = new AbortController();
     if (!hasWriter || !port || (!files && !document)) return undefined;
     const looking = files ? glanceAtFiles(three ?? files, port, stop.signal) : glanceAtOpen(document!);
-    void looking.then((seen) => { if (!stop.signal.aborted) setGlance(seen); }, () => { if (!stop.signal.aborted) setGlance({ words: 'Nothing could be read.', picture: null }); })
+    void looking.then((seen) => { if (!stop.signal.aborted) setGlance(seen); }, () => { if (!stop.signal.aborted) setGlance({ words: 'Nothing could be read.', pictures: [] }); })
       // The next run has the box from its start.
       .finally(() => { if (files && !stop.signal.aborted) port.end(); });
     return () => stop.abort();
   }, [document, files, hasWriter, three]);
 
-  const task = (hasPicture: boolean): ProgramTask => ({ words: wish.trim(), about: glance?.words ?? '', hasPicture, answers, ...(three && files ? { allFiles: files.length } : {}) });
+  const task = (pictures: number): ProgramTask => ({ words: wish.trim(), about: glance?.words ?? '', pictures, answers, ...(three && files ? { allFiles: files.length } : {}) });
 
   /** One program over the open photo (`over` null) or over files; what it looked at is written down by the app. */
   const runOver = async (port: ProgramBoxPort, text: string, over: readonly File[] | null, signal: AbortSignal, looked: Set<string>, unread: Set<string>): Promise<ProgramBoxOutcome> => {
@@ -138,7 +138,7 @@ function ProgramBoxSheet() {
       });
       setProgram(text);
       const { answer, printed } = outcome, results = answer && answer.did !== 'done' ? [] : outcome.results, layers = results.filter((one): one is LayerResult => one.kind === 'layer');
-      const said = [answer?.say ?? printed, ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], looked, unread, results))].filter(Boolean);
+      const said = [answer?.say ?? printed, ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], looked, unread, results, answer?.say))].filter(Boolean);
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
       if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
       setDraft(typeof opened === 'string' ? null : opened); setShowsBefore(false);
@@ -165,7 +165,7 @@ function ProgramBoxSheet() {
     const first = over && !isAll ? firstThree(over) : null;
     void begin(first ?? over, first !== null, false, async (_port, _stop, runIt) => ({ program: text, outcome: await runIt(text) }));
   };
-  const send = (picture: SeenPicture | null) => {
+  const send = (pictures: readonly SeenPicture[]) => {
     const { ai } = getPlatformHost();
     if (!ai || !writer || !glance) return;
     const said = asks && reply.trim() !== '' ? [...answers, { asked: asks, said: reply.trim() }] : answers;
@@ -173,7 +173,7 @@ function ProgramBoxSheet() {
     const consent = consentToWrite(writer, document?.id ?? 'files');
     setAnswers(said); setReply('');
     void begin(three ?? files, three !== null, true, (port, signal, runIt) => writeProgram({
-      ask: askConnected(ai, consent, piece => liveRef.current?.piece(piece)), look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, files ? null : document, three ?? files ?? [], port, signal), page, picture, signal, task: { ...task(picture !== null), answers: said }, run: (text) => {
+      ask: askConnected(ai, consent, piece => liveRef.current?.piece(piece)), look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, files ? null : document, three ?? files ?? [], port, signal), page, pictures, signal, task: { ...task(pictures.length), answers: said }, run: (text) => {
         setProgram(text);
         // Another photo is open now: no mend can help, and the same program may run on this one without a model.
         if (!files && useEditorStore.getState().document !== document) throw new WriterError('changed');
@@ -232,7 +232,7 @@ function ProgramBoxSheet() {
         </> : null}
         {busy || live.end === 'stopped' || (live.end === 'finished' && live.tiles.length > 6) ? <AskLive documentId={liveOn} now={live} onStop={() => runRef.current?.abort()} sources={sources} /> : <AskLivePlaces documentId={liveOn} isOver places={live.places} />}
         {/* Hidden and not gone while it works: a picture the person keeps back stays kept back. */}
-        {writer && writers && !(ended && !asks && ended.wish === wish) ? <div hidden={busy}><WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
+        {writer && writers && !(ended && !asks && ended.wish === wish) ? <div hidden={busy}><WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={pictures => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(pictures), [], PROGRAMS_FOR_A_WISH)}`}
             ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} writer={writer} writers={writers} /></div> : null}
         {trouble && !hasChanged ? <p className={`${SMALL} text-primary [overflow-wrap:anywhere]`} role="alert">{trouble}</p> : null}
         {ended && ended.said.length > 0 ? <div className={`${SMALL} flex max-h-40 flex-col gap-1 overflow-y-auto whitespace-pre-wrap text-primary [overflow-wrap:anywhere]`} role="status">{ended.said.map((words, index) => <p key={index}>{words}</p>)}</div> : null}

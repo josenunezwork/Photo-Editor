@@ -5,13 +5,17 @@
  */
 import { PROGRAM_BOX_LIMITS } from '../../../../src/lib/automation/generalImage/capability/programBox';
 import { beginningOf } from '../../../../src/lib/automation/program/seenWords';
-import type { Doc } from './kit';
+import { groupsOf, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET } from '../../../../src/lib/automation/program/manyNames';
+import { OLD_WORDS, type Doc } from './kit';
+import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './many';
 import { signsInFile, signsInWords, type Signs } from './signs';
 import { isScene, numbered, things, thingsInWords } from './things';
 import { blankPicture, cut, fill, resize, type Box, type Picture } from './pictures';
 
 /** What came out of a program, by the names it is handed over with: the result, and what it was made of. */
-export interface CameOutRow { readonly name: string; readonly now: string; readonly before: string | null; readonly from: string | null; /** The given Photoshop file it is, byte for byte. */ readonly same?: string | null; /** New layers of the open picture, whose size `of` is: all of them lie on `before`. */ readonly layers?: readonly { readonly now: string; readonly left: number; readonly top: number; readonly width: number }[]; readonly of?: number }
+export interface CameOutRow { readonly name: string; readonly now: string; readonly before: string | null; readonly from: string | null; /** The given Photoshop file it is, byte for byte. */ readonly same?: string | null; /** New layers of the open picture, whose size `of` is: all of them lie on `before`. */ readonly layers?: readonly { readonly now: string; readonly left: number; readonly top: number; readonly width: number }[]; readonly of?: number; /** What the kit says of this copy, for the person. */ readonly notes?: readonly string[]; /** A program saved it only to look at it. */ readonly isLook?: boolean }
+/** Pictures that went into a folder, with the numbers they had on the first sheets. */
+export interface FolderRow { readonly folder: string; readonly photos: readonly { readonly number: string; readonly now: string }[] }
 
 export interface LookTools {
   readonly names: readonly string[];
@@ -20,14 +24,18 @@ export interface LookTools {
   readonly readText: (name: string) => Promise<string>;
   readonly print: (line: string) => void;
   readonly savePicture: (picture: Picture, name: string, how: { quality: number }) => void;
+  /** For the names of many files: more than the box prints. */
+  readonly saveFile: (text: string, name: string) => void;
 }
 
-/** The one picture a look gives back. */
-export const SEEN = 'what the writer sees.jpg';
+/** A sheet of a look, by its place and what it shows; `programLook.ts` reads both out of the name. */
+const sheetName = (at: number, shows = ''): string => `${at.toString()} ${shows.replace(/[\\/:<>|?*".]+/gu, ' ').slice(0, 80)}.jpg`;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
-const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4, MOST_PHOTOS = 40, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
-/** More photos than a sheet of large ones holds are shown smaller, so that none goes unseen. */
-const ON_A_LARGE_SHEET = 12, OF_VERY_MANY = 192, ACROSS_MANY = 5;
+const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
+/** Of many results so many are told and shown one by one; a sheet that a program made to look at is shown as large as `LOOK`. */
+const ONE_BY_ONE = 3, LOOK = 1000;
+/** Letters of a look at many files, their names and all the rest: a whole question has 24,000. */
+const MOST_OF_MANY = 10_000;
 /** Letters of a whole look: the box prints no more, and its own sentence about that needs some. */
 const MOST_WORDS = PROGRAM_BOX_LIMITS.printedLength - 300;
 const SHOW = { show: ['place', 'text', 'fonts', 'color', 'look', 'effects'] } as const;
@@ -73,15 +81,18 @@ function withThings(photo: Picture): { readonly words: string; readonly picture:
   };
 }
 
-/** One picture at 640 pixels, or up to forty on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. */
-export async function showGiven({ names, openFile, print, readPicture, readText, savePicture }: LookTools): Promise<void> {
-  const pictures = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length, isAlone = pictures === 1, isMany = pictures > ON_A_LARGE_SHEET, small: Picture[] = [];
-  let left = MOST_WORDS;
-  const tell = (line: string): void => { print(line); left -= line.length + 1; };
-  /** Puts a picture on the sheet, while there is room, and says where it is. */
+/** A list as the writer sees it; of one that is cut off also its odd rows, which nobody would look for. */
+const listOf = (text: string): string => { const words = beginningOf(text), odd = words === text.trimEnd() ? null : oddInTable(text); return odd ? `${words}\n${odd}` : words; };
+const LAYERS = { show: ['place', 'text', 'color', 'look', 'effects'] } as const;
+
+/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. */
+export async function showGiven(tools: LookTools): Promise<void> {
+  const { names, openFile, print, readPicture, readText, savePicture } = tools, pictures = names.filter(isPicture).length, isAlone = pictures === 1, small: Picture[] = [];
+  if (pictures > MANY) return showMany(tools);
+  const { say, tell } = teller(print, MOST_WORDS);
+  /** Puts a picture on the sheet and says where it is. */
   const see = (picture: Picture): string => {
-    if (small.length >= MOST_PHOTOS) return ', not on the sheet: look at it with a program that saves a small copy and gives no answer';
-    small.push(smaller(picture, isAlone ? ONE_PHOTO : isMany ? OF_VERY_MANY : OF_MANY));
+    small.push(smaller(picture, isAlone ? ONE_PHOTO : OF_MANY));
     return isAlone ? '' : `, number ${small.length.toString()} on the sheet`;
   };
   for (const name of names.filter((one) => PHOTO.test(one))) {
@@ -90,19 +101,56 @@ export async function showGiven({ names, openFile, print, readPicture, readText,
       if (isAlone) { const seen = withThings(photo); small.push(seen.picture); tell(`${size}${seen.words}`); } else tell(`${size}${see(photo)}`);
     } catch { tell(`${name}: cannot be read`); }
   }
-  /** While there is room its words, then a beginning of them, then only that it is there and how to read it. */
-  const say = (name: string, words: string, whole: string): void => {
-    const room = left - name.length - 100, shown = words.length <= room ? words : room > 200 ? `${words.slice(0, room)}\n(cut off here for want of room; ${whole} gives all)` : '';
-    tell(shown ? `${name}:\n${shown}` : `${name}: not shown here for want of room; ${whole} gives all`);
-  };
   for (const name of names.filter((one) => !PHOTO.test(one))) {
     try {
-      if (!PHOTOSHOP.test(name)) { say(name, beginningOf(await readText(name)), 'readText'); continue; }
+      if (!PHOTOSHOP.test(name)) { say(name, listOf(await readText(name)), 'readText'); continue; }
       const doc = await openFile(name), shown = drawn(doc);
-      say(`${name}${shown ? see(shown) : ''}`, doc.list({ show: ['place', 'text', 'color', 'look', 'effects'] }), 'openFile and doc.list');
+      say(`${name}${shown ? see(shown) : ''}`, doc.list(LAYERS), 'openFile and doc.list');
     } catch (error) { tell(`${name}: ${why(error)}`); }
   }
-  if (small.length) savePicture(small.length > 1 ? isMany ? sheetOf(small, OF_VERY_MANY, ACROSS_MANY) : sheetOf(small) : over(small[0]!, () => 255), SEEN, { quality: 88 });
+  if (small.length) savePicture(small.length > 1 ? sheetOf(small) : over(small[0]!, () => 255), sheetName(1), { quality: 88 });
+}
+
+/** `say`: while there is room its words, then a beginning of them, then only that it is there and how to read it. */
+function teller(print: (line: string) => void, most: number): { readonly tell: (line: string) => void; readonly say: (name: string, words: string, whole: string) => void } {
+  let left = most;
+  const tell = (line: string): void => { print(line); left -= line.length + 1; };
+  return { tell, say: (name, words, whole) => {
+    const room = left - name.length - 100, shown = words.length <= room ? words : room > 200 ? `${words.slice(0, room)}\n(cut off here for want of room; ${whole} gives all)` : '';
+    tell(shown ? `${name}:\n${shown}` : `${name}: not shown here for want of room; ${whole} gives all`);
+  } };
+}
+
+/** Every picture small, on sheets of forty, with its number; Photoshop files with the same layers as a group, the odd ones by name. */
+async function showMany({ names, openFile, print, readPicture, readText, saveFile, savePicture }: LookTools): Promise<void> {
+  const small: Numbered[] = [], unseen: string[] = [], listed: string[] = [], troubles: string[] = [], lists: [string, string][] = [], docs: { readonly name: string; readonly layers: string; readonly words: string }[] = [], { areOwn, of } = numbersFor(names);
+  const see = (picture: Picture | null, name: string, size: string): void => {
+    const number = of.get(name)!;
+    if (picture && small.length < MOST_SEEN) small.push({ number, picture: smallOf(picture) }); else unseen.push(name);
+    listed.push(`${number} ${name} ${size}`);
+  };
+  for (const name of names) {
+    try {
+      if (PHOTO.test(name)) { const photo = await readPicture(name); see(photo, name, sizeOf(photo)); }
+      else if (PHOTOSHOP.test(name)) {
+        const doc = await openFile(name);
+        docs.push({ name, layers: doc.all().map(({ kind, name: called, path }) => `${path} ${called} ${kind}`).join('\n'), words: doc.list(LAYERS) });
+        see(drawn(doc), name, `${doc.width.toString()}x${doc.height.toString()}`);
+      } else lists.push([name, listOf(await readText(name))]);
+    } catch (error) { troubles.push(`${name}: ${PHOTO.test(name) ? 'cannot be read' : why(error)}`); }
+  }
+  let told = 0, letters = 0;
+  while (told < listed.length && letters + listed[told]!.length < MOST_OF_MANY * 0.7) { letters += listed[told]!.length + 1; told += 1; }
+  const head = `Each picture has its number in its upper left corner. ${areOwn ? 'It is the number in the name of its file' : 'It is its place in `files`: picture 12 is files[11]. The person does not know these numbers: `say` and `value` give the names of the files'}. Where a picture leaves you in doubt, decide, and name it in \`say\`: nobody looks through all of them again. Number, name, size:\n${listed.slice(0, told).join('\n')}${told < listed.length ? `\n(${(listed.length - told).toString()} more; \`files\` and fileFacts give all)` : ''}`;
+  saveFile(head, 'names.txt');
+  const { say, tell } = teller(print, Math.min(MOST_WORDS, MOST_OF_MANY - head.length));
+  if (unseen.length) tell(`On no sheet, so you have not seen them (${unseen.length.toString()}): ${namesOf(unseen, 20)}. Look at them with a program that saves a sheet of them and gives no answer.`);
+  if (troubles.length) tell(troubles.length > 20 ? `${troubles.slice(0, 20).join('\n')}\n(${(troubles.length - 20).toString()} more cannot be read)` : troubles.join('\n'));
+  for (const [name, words] of lists) say(name, words, 'readText');
+  // While there is room each is shown: words that differ from file to file are what a wish is about.
+  const fits = docs.reduce((sum, { words }) => sum + words.length, 0) <= MOST_WORDS / 2;
+  for (const [, some] of groupsOf(docs, ({ layers, name }) => (fits ? name : layers))) say(some[0]!.name, `${some[0]!.words}${some.length > 1 ? `\nLayers of the same names and kinds, with words, places and looks of their own, in ${(some.length - 1).toString()} more: ${namesOf(some.slice(1).map(({ name }) => name))}` : ''}`, 'openFile and doc.list');
+  numberedSheets(small, sheetOf).forEach((sheet, index) => { savePicture(sheet, sheetName(index + 1), { quality: 88 }); });
 }
 
 /** Said when little of a picture is painted: small in the sheet, an empty one looks like a finished one. */
@@ -159,25 +207,51 @@ export async function bothOf({ before, layers, name: made, now, of }: CameOutRow
   return { words: `${old ? ` layers before (-) and now (+):${layersThatDiffer(old.list(SHOW), doc.list(SHOW))}` : ` layers:\n${doc.list(SHOW)}`}${after ? '' : '\nIt cannot be drawn here.'}`, before: old && drawn(old), after, signs: signsInFile(made, old, doc) };
 }
 
+/** Its writer must not take the old picture of a text for a mistake, and put a picture in the place of the words. */
+function onlyInPhotoshop(notes: readonly string[]): string {
+  const layers = notes.flatMap((note) => (note.endsWith(OLD_WORDS) ? [note.slice(0, -OLD_WORDS.length)] : []));
+  return layers.length ? `\nThe new words of ${namesOf(layers)} are in the file, but only Photoshop can draw them: until it opens the file, the picture shows the old ones. That is as it should be, and the person is told. Leave them as text; a picture of words in their place would be a mistake.` : '';
+}
+
 /** What a program made, compared with what was given by program and not by the writer's word: sentences, and one sheet of small pictures. Signs come last and are never cut off. */
-export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[]): Promise<void> {
+export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[], folders: readonly FolderRow[] = []): Promise<void> {
+  const others: { readonly name: string; readonly key: string; readonly words: string; readonly picture: Picture }[] = [], looks: [Picture, string][] = [], isMany = rows.length > MANY;
   const shown: Picture[][] = [], alone = rows.length === 1, edge = alone ? 560 : 300, lines: string[] = [], same: Signs['same'][number][] = [], inFiles: string[] = [];
+  let singly = 0;
   for (const row of rows) {
     try {
       const { after, before, signs = [], words } = await bothOf(row, tools), change = before && after ? difference(before, after) : null;
       const from = row.same ?? (!row.layers && row.from !== null && !PHOTOSHOP.test(row.name) && change?.isSame && endingOf(row.from) === endingOf(row.name) ? row.from : null);
       if (from) same.push({ name: row.name, from });
       inFiles.push(...signs);
+      if (row.isLook && after) {
+        looks.push([onSquares(smaller(after, LOOK)), row.name]);
+        lines.push(`${row.name}: ${sizeOf(after)}, shown${Math.max(after.width, after.height) > LOOK ? ` at ${LOOK.toString()} pixels` : ' as large as it is'}.`);
+        continue;
+      }
+      const redraws = onlyInPhotoshop(row.notes ?? []);
+      if (isMany && singly >= ONE_BY_ONE) {
+        const said = `${after ? `${sizeOf(after)}${clearShare(after) ? ', mostly clear and empty' : ''}` : 'cannot be drawn here'}, ${endingOf(row.name).slice(1)}${words}${redraws}`;
+        others.push({ name: row.name, key: said.replace(/\d+/gu, '#'), words: said, picture: after ? smallOf(onSquares(smallOf(after))) : blankPicture(1, 1) });
+        continue;
+      }
+      singly += 1;
       let seen = '';
       if (after && shown.length < MOST_SHOWN) {
         const close = (picture: Picture): Picture => { const part = cut(picture, change!.part!), by = Math.min(4, edge / Math.max(part.width, part.height)); return onSquares(resize(part, { width: Math.max(1, Math.round(part.width * by)) })); };
         shown.push([...(before ? [onSquares(smaller(before, edge))] : []), onSquares(smaller(after, edge)), ...(change?.part ? [close(before!), close(after)] : [])]);
         seen = ` On the sheet: ${before ? 'before, now' : 'now'}${change?.part ? ', then the changed part of both, close' : ''}.`;
       }
-      lines.push(`${row.name}, new${row.from === null ? '' : `, from ${row.from}`}: ${change ? change.words : after ? sizeOf(after) : ''}${after && !row.layers ? clearShare(after) : ''}.${seen}${words}`);
+      lines.push(`${row.name}, new${row.from === null ? '' : `, from ${row.from}`}: ${change ? change.words : after ? sizeOf(after) : ''}${after && !row.layers ? clearShare(after) : ''}.${seen}${words}${redraws}`);
     } catch (error) { lines.push(`${row.name}, new: ${why(error)}`); }
   }
-  if (shown.length && shown.length < rows.length) lines.unshift(`On the sheet are the first ${shown.length.toString()} pictures; for others, look with a program that saves a small sheet of them and gives no answer.`);
+  if (!isMany && shown.length && shown.length < rows.length - looks.length) lines.unshift(`On the sheet are the first ${shown.length.toString()} pictures; for others, look with a program that saves a small sheet of them and gives no answer.`);
+  const small = spread(others, ON_A_SHEET), number = new Map(small.map((one, index) => [one, index + 1]));
+  if (others.length) {
+    // Every group is named; of very many odd ones only the first are told whole.
+    const groups = groupsOf(others, ({ key }) => key).map(([, some]) => (some.length === 1 ? `${some[0]!.name}: ${some[0]!.words}` : `${some.length.toString()} more alike, each ${some[0]!.words}\n  They are: ${namesOf(some.map(({ name }) => name), 400)}`));
+    lines.push(...groups.slice(0, MANY), ...(groups.length > MANY ? [`${(groups.length - MANY).toString()} more results, each with a change of its own; look at them with a program that prints what you doubt.`] : []), `On the sheet “the others”, ${small.length < others.length ? `${small.length.toString()} of these ${others.length.toString()}, from the darkest to the lightest` : 'these'}: ${small.map((one) => `${number.get(one)!.toString()} ${one.name}`).join(', ')}.`);
+  }
   const signs = same.length || inFiles.length ? signsInWords({ same, made: rows.filter(({ layers }) => !layers).length, inFiles }).slice(0, MOST_WORDS / 2) : '';
   let left = MOST_WORDS - signs.length, told = 0;
   for (const line of lines) { if (line.length >= left) break; tools.print(line); left -= line.length + 1; told += 1; }
@@ -186,5 +260,11 @@ export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[])
   const across = Math.max(...shown.map(({ length }) => length), 0), wide = alone ? 2 : across > 2 ? 4 : Math.max(1, across), blank = blankPicture(1, 1);
   // Several results: each begins a row of its own, unless all of them are single pictures.
   const cells = alone || across === 1 ? shown.flat() : shown.flatMap((row) => [...row, ...Array.from({ length: wide - row.length }, () => blank)]);
-  if (cells.length) tools.savePicture(sheetOf(cells, edge, across === 1 && !alone ? 4 : wide), SEEN, { quality: 88 });
+  const sheets: [Picture, string][] = [...looks, ...(cells.length ? [[sheetOf(cells, edge, across === 1 && !alone ? 4 : wide), looks.length || others.length || folders.length ? 'the first ones' : ''] as [Picture, string]] : []), ...numberedSheets(small.map((one) => ({ number: number.get(one)!, picture: one.picture })), sheetOf).map((sheet): [Picture, string] => [sheet, 'the others'])];
+  for (const { folder, photos } of folders) {
+    const inside: Numbered[] = [];
+    for (const { now, number: called } of photos) try { inside.push({ number: called, picture: smallOf(await tools.readPicture(now)) }); } catch { /* It is named among those that cannot be read. */ }
+    sheets.push(...numberedSheets(inside, sheetOf).map((sheet): [Picture, string] => [sheet, `folder ${folder}`]));
+  }
+  sheets.forEach(([sheet, shows], index) => { tools.savePicture(sheet, sheetName(index + 1, shows), { quality: 88 }); });
 }
