@@ -9,6 +9,7 @@ import { boxOfLayer } from '@/ui/canvas/ask-live-lazy/AskLivePlaces';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
 import { ASK_FACE_COPY as COPY } from './askFaceCopy';
+import { AskFaceCaption } from './AskFaceTable';
 
 const RING = '0 0 0 2px var(--door), 0 0 0 3px rgb(0 0 0 / 45%)', LENS = 208, GAP = 16;
 
@@ -53,7 +54,9 @@ export function AskFaceLens({ bottom, documentId, doubt, onFine, onMend }: { rea
     {at.line ? <div aria-hidden="true" className="pointer-events-none absolute z-[8] h-0.5" style={{ background: 'var(--door)', left: at.line.left, width: at.line.width, top: at.line.top }} /> : null}
     <section aria-label={doubt.why} className="mo-reveal absolute z-[9] flex flex-col gap-2 rounded-panel bg-panel p-2.5 text-[13px] leading-[18px] text-primary shadow-xl" data-ask-face-doubt="true" style={{ left: at.left, top: at.top, width: LENS }}>
       <p className="px-0.5 [overflow-wrap:anywhere]">{doubt.why}</p>
-      {doubt.picture ? <AskLivePictureView className="max-h-[260px] w-full rounded-inner bg-inset object-contain" key={doubt.why} label={`${COPY.before}, ${COPY.now}`} load={doubt.picture} /> : null}
+      {doubt.before && doubt.picture ? [doubt.before, doubt.picture].map((load, at) => (
+        <figure className="relative" key={`${doubt.why} ${String(at)}`}><AskLivePictureView className="max-h-[126px] w-full rounded-inner bg-inset object-cover" label={at === 0 ? COPY.before : COPY.now} load={load} /><AskFaceCaption>{at === 0 ? COPY.before : COPY.now}</AskFaceCaption></figure>
+      )) : doubt.picture ? <AskLivePictureView className="max-h-[260px] w-full rounded-inner bg-inset object-contain" key={doubt.why} label={`${COPY.before}, ${COPY.now}`} load={doubt.picture} /> : null}
       <div className="flex flex-wrap gap-2">
         <button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={onFine} type="button">{COPY.fine}</button>
         <button className={BUTTON_SECONDARY} onClick={onMend} type="button">{doubt.mendUsd ? COPY.mendFor(doubt.mendUsd) : COPY.mend}</button>

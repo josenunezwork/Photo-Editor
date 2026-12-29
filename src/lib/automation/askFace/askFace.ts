@@ -2,7 +2,7 @@
  * Ask as one place: what a person says, sees and answers, and what the work behind it (the road) owes them. The view
  * (src/ui/canvas/ask-face-lazy) knows no program, no box and no model; it calls an `AskRoad` and shows its events.
  */
-import { nextAskLive, NOTHING_LIVE, type AskLiveBox, type AskLiveDoubt, type AskLiveEvent, type AskLiveNow, type AskLivePlace } from '@/lib/automation/askLive/askLiveEvents';
+import { nextAskLive, NOTHING_LIVE, type AskLiveBox, type AskLiveDoubt, type AskLiveEvent, type AskLiveNow, type AskLivePicture, type AskLivePlace } from '@/lib/automation/askLive/askLiveEvents';
 
 /** `files`: null for the open photo. `pictures`: false when the person keeps the small pictures back. */
 export interface AskWish { readonly words: string; readonly files: readonly File[] | null; readonly pictures: boolean }
@@ -33,8 +33,8 @@ export interface AskPlan {
   readonly files?: number;
 }
 
-/** `box`: where it is on the open photo. `mendUsd`: what mending it is about to cost; 0 or none: nothing. */
-export interface AskFaceDoubt extends AskLiveDoubt { readonly box?: AskLiveBox; readonly mendUsd?: number }
+/** `box`: where it is on the open photo. `before`: the same place as it was; `picture` is then the place now, alone. `mendUsd`: what fixing it is about to cost; 0 or none: nothing. */
+export interface AskFaceDoubt extends AskLiveDoubt { readonly box?: AskLiveBox; readonly before?: AskLivePicture; readonly mendUsd?: number }
 
 export type AskFaceEvent =
   | AskLiveEvent
@@ -57,8 +57,8 @@ export interface AskRoadRun {
   agree(mostUsd: number): void;
   /** In the click on Stop. What was there stays. */
   stop(): void;
-  /** “Still wrong?”, the answer to a question, a thing to be left out: goes on from here and begins with `started`. */
-  still(words: string): void;
+  /** “Still wrong?”, the answer to a question, a thing to be left out: goes on from here and begins with `started`. `agreedUsd`: the price that stood on the pressed button, 0 under plain words. What costs more comes back as a plan first. */
+  still(words: string, agreedUsd: number): void;
   /** While it is held down the photo shows how it was. */
   before(shows: boolean): void;
   /** Null: kept, as one step of Undo, or saved. Otherwise a sentence why not. `leaveOut`: files the person does not want. */
