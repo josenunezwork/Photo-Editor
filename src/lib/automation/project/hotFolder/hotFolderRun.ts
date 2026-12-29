@@ -99,6 +99,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let asking = new Set<string>();
   // Files whose Replace was refused, not tried again until the person answers (`recheck`).
   let refusedReplace = new Set<string>();
+  /** Files that could not be added before the person last pressed Start or Resume: read once more. */
+  let tryAgain = new Set<string>();
   // Photos whose writes are held while a move that is not a Keep changes them (`holdWhile`).
   const holding = new Map<string, number>();
 
@@ -252,10 +254,15 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (!stillWatching()) return;
         if (!file) continue;
         const output = await writeOutput(key, path, entry.output, file);
+        if (output) {
+          // Saved with each file, also when a pause arrived meanwhile: a written result the saved ledger does not name is
+          // somebody else's file to the next start, which would write it again under a second name.
+          record(key, { ...entry, state: 'done', output });
+          written.push({ path, documentId: entry.documentId, output, head });
+          await saveLedger();
+        }
         if (!running) return;
         if (!output) continue;
-        record(key, { ...entry, state: 'done', output });
-        written.push({ path, documentId: entry.documentId, output, head });
         if (now() - flushedAt >= HOT_FOLDER_WRITTEN_FLUSH_MS) flush();
       }
     } finally {
@@ -275,7 +282,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
 
     const candidates = listed.value.filter(entry => entry.kind === 'file'
       && isHotFolderCandidate(entry.path, sub, deps.isIngestable)
-      && isNewToHotFolderLedger(ledger, entry.path, entry.size, entry.modified));
+      && (isNewToHotFolderLedger(ledger, entry.path, entry.size, entry.modified) || tryAgain.has(entry.path)));
     const ready: typeof candidates = [];
     const nextSeen = new Map<string, Pending>();
     for (const entry of candidates) {
@@ -311,6 +318,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (!stillWatching()) break;
       const read = await folders.read({ grantId, path: entry.path });
       if (!stillWatching()) break;
+      tryAgain.delete(entry.path);
       if (!read.ok) {
         if (read.code === 'gone') { await pauseFor('gone'); return; }
         // Moved away or still locked: tried again on a later change.
@@ -372,6 +380,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
 
         // Not allowed to start by itself: the photos wait as they are, with no retry loop.
         else if (result === 'not-turned-on') { /* Tried again on the next change, check, recheck() or Resume. */ }
+        else if (typeof result === 'object') {
+          for (const [path, entry] of waiting) if (result.alreadyRun.includes(entry.documentId!)) record(path, { ...entry, submitted: true });
+        }
         else for (const [path, entry] of waiting) record(path, { ...entry, state: 'failed' });
       }
     }
@@ -458,6 +469,13 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (deps.projectDeleted()) { await pauseFor('project-deleted'); return; }
       if (!await loadLedger()) return;
       if (!running || epoch !== startEpoch) return;
+      // The cause may be gone (a full device, a look that was missing), and only the person's press asks again.
+      tryAgain = new Set();
+      for (const [key, entry] of Object.entries(ledger.entries)) {
+        if (entry.state !== 'failed' || entry.submitted) continue;
+        if (!entry.documentId) tryAgain.add(key);
+        else if (deps.photoHead(entry.documentId) !== null) record(key, { ...entry, state: 'queued' });
+      }
       const watched = await folders.watch({ grantId });
       if (!stillWatching()) {
         if (watched.ok) await folders.unwatch({ grantId }).catch(() => undefined);

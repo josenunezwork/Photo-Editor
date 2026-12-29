@@ -560,6 +560,19 @@ describe('hot folder: a look not allowed to start by itself', () => {
     expect(h.hot.pendingKeptIds()).toEqual(new Set(['doc1', 'doc2']));
     expect(h.added).toEqual(['a.jpg', 'b.jpg']);
   });
+
+  it('writes the kept results of the photos the person ran by hand, while another still waits', async () => {
+    const h = harness();
+    h.deps.runLook = async () => ({ alreadyRun: ['doc1'] });
+    h.folder.put('a.jpg', 'a');
+    h.folder.put('b.jpg', 'b');
+    await h.hot.start();
+    await h.tick();
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ done: 1, waiting: 1 });
+    expect(h.folder.files.has(`${OUT}/a.png`)).toBe(true);
+  });
 });
 
 describe('hot folder: a file that comes back with new contents', () => {
@@ -881,6 +894,70 @@ describe('hot folder: written files', () => {
     await h.hot.idle();
     expect(text(h.folder, `${OUT}/a.png`)).toBe('result-doc1');
     expect(text(h.folder, `${OUT}/b.png`)).toBe('result-doc2');
+  });
+});
+
+describe('hot folder: closing, pausing and trying again', () => {
+  const RESULTS = [`${OUT}/a.png`, `${OUT}/b.png`, `${OUT}/c.png`];
+  const results = (folder: FakeFolder) => [...folder.files.keys()].filter(path => path.startsWith(`${OUT}/`) && path !== LEDGER);
+  /** Three photos added, run and kept, with nothing written yet. */
+  const threeKept = async () => {
+    const h = harness();
+    for (const name of ['a.jpg', 'b.jpg', 'c.jpg']) h.folder.put(name, name);
+    await h.hot.start();
+    await h.tick();
+    for (const id of h.heads.keys()) h.heads.set(id, 'kept');
+    return h;
+  };
+
+  it('closed while results are written: the next start writes only the missing ones, none a second time', async () => {
+    const h = await threeKept();
+    // The third export never ends: the app is gone by then.
+    let third = (): void => undefined;
+    const reached = new Promise<void>((resolve) => { third = resolve; });
+    h.deps.exportPhoto = async (id) => {
+      if (id !== 'doc3') return new File([id], 'out.png');
+      third();
+      return new Promise<never>(() => undefined);
+    };
+    void h.hot.collectKept();
+    await reached;
+    expect(results(h.folder)).toEqual(RESULTS.slice(0, 2));
+    const relaunched = createHotFolder(CONFIG, { ...h.deps, exportPhoto: async id => new File([id], 'out.png') });
+    await relaunched.start();
+    expect(results(h.folder)).toEqual(RESULTS);
+  });
+
+  it('paused during a write, then closed: that result is not written a second time', async () => {
+    const h = await threeKept();
+    const { write } = h.folder.section;
+    Object.assign(h.folder.section, { write: async (request: Parameters<typeof write>[0]) => {
+      const reply = await write(request);
+      if (request.path === RESULTS[0]) void h.hot.pause();
+      return reply;
+    } });
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'person' });
+    await createHotFolder(CONFIG, h.deps).start();
+    expect(results(h.folder)).toEqual(RESULTS);
+  });
+
+  it('a photo that could not be added, and a look that did not start, are tried again when the person starts it again', async () => {
+    let room = false;
+    const h = harness(undefined, { run: () => (room ? 'started' : 'failed') });
+    const { addPhoto } = h.deps;
+    h.deps.addPhoto = async file => (file.name === 'a.jpg' && !room ? { kind: 'failed' } : addPhoto(file));
+    h.folder.put('a.jpg', 'a');
+    h.folder.put('b.jpg', 'b');
+    await h.hot.start();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ failed: 1, notStarted: 1 });
+    await h.hot.pause();
+    room = true;
+    await h.hot.start();
+    await h.tick();
+    expect(h.added).toEqual(['b.jpg', 'a.jpg']);
+    expect(h.hot.status()).toMatchObject({ failed: 0, notStarted: 0, queued: 2 });
   });
 });
 

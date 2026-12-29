@@ -62,8 +62,9 @@ export type HotFolderAddResult =
 /**
  * `busy`: tried again a debounce later. `not-turned-on`: the Look may not start by itself; the photos
  * wait, queued and not submitted, until the folder changes, its next regular check, `recheck()` or a Resume.
+ * `alreadyRun`: the same, but the person ran the Look on these ones by hand, so their kept results are written.
  */
-export type HotFolderRunResult = 'started' | 'busy' | 'not-turned-on' | 'failed';
+export type HotFolderRunResult = 'started' | 'busy' | 'not-turned-on' | 'failed' | { readonly alreadyRun: readonly string[] };
 
 /** A file already in the project that came back under the same name with a new size or modified time. */
 export interface HotFolderReshotFile {

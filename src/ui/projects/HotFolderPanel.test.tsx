@@ -525,6 +525,12 @@ describe('a watched folder\'s run', () => {
     expect(await deps().runLook(ids, () => true)).toBe('started');
     expect(submit).not.toHaveBeenCalled();
   });
+
+  it('without the tick, one photo left out does not hold back the kept results of the others', async () => {
+    fake.newIds = ['photo-1'];
+    expect(await deps().runLook(ids, () => true)).toEqual({ alreadyRun: ids.filter(id => id !== 'photo-1') });
+    expect(submit).not.toHaveBeenCalled();
+  });
 });
 
 describe('a watched folder\'s kept results', () => {
