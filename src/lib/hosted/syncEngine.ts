@@ -827,9 +827,6 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       if (!snapshot) {
         throw new Error(`“${ref.title}” could not be read for backup.`);
       }
-      if (snapshot.depthUnreadable) {
-        throw new Error(`“${ref.title}” could not be backed up in 16 bits because its 16-bit copy cannot be read.`);
-      }
       let archive: Uint8Array;
       try {
         archive = await codec.snapshotToSyncArchive(snapshot);

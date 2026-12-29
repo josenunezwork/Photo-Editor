@@ -233,9 +233,8 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
           countedOn: () => new Set([...byProject.values()].flatMap(other => other.projectId === project.id ? [] : Object.values(other.photos).map(photo => photo.file))),
           readSnapshot: async id => {
             const snapshot = await loadProjectDocumentSnapshot(id, Infinity);
-            if (!snapshot || snapshot.depthUnreadable) return null;
             // One picture of the photo after the other: side by side, each takes its full size in memory several times.
-            return snapshotToSyncArchive(snapshot, { maxObjectBytes: Infinity, sameBytesEachTime: true, encodePixels: encodeExactPngInWorker });
+            return snapshot && snapshotToSyncArchive(snapshot, { maxObjectBytes: Infinity, sameBytesEachTime: true, encodePixels: encodeExactPngInWorker });
           },
           ...(isQuiet ? {} : { onPhoto: (done: number, total: number) => set({ copying: { name: project.name, done, total } }) }),
         });
