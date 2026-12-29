@@ -25,7 +25,7 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_CHIP, BUTTON_ICON, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
-import { filesLeftBehind, FinishedFiles, leaveBehind, type UnsavedFile } from './finishedFiles';
+import { filesLeftBehind, FinishedFiles, isReplaced, leaveBehind, type UnsavedFile } from './finishedFiles';
 import { picturePacker } from './packedPictures';
 import { failureWords, plainSay, PROGRAM_BOX_COPY as COPY, writerName, writerTrouble } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
@@ -47,7 +47,7 @@ const page = Object.values(import.meta.glob<string>('/src/lib/automation/program
 const close = (): void => useProgramBoxWindow.setState({ open: false });
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 /** What a run left: its results, what is said about them, and the program, which may still run on all files or become a button. */
-interface Ended { readonly run: number; readonly over: readonly File[]; readonly program: string; readonly results: readonly ProgramBoxResult[]; readonly said: readonly string[]; readonly asks: string | null; readonly isFirstThree: boolean; readonly isRight: boolean; /** The files a run that was stopped had not come to: the same program can go on with them. */ readonly others?: readonly File[]; /** The wish it answers, and about what: other words, or the same about another photo, may be sent again. */ readonly wish: string; readonly subject: Subject }
+interface Ended { readonly run: number; readonly over: readonly File[]; readonly program: string; readonly results: readonly ProgramBoxResult[]; readonly said: readonly string[]; readonly asks: string | null; readonly isFirstThree: boolean; readonly isRight: boolean; /** Set when these are the files of a run that did not come to its end: the ones it had not come to, with which the same program can go on. The wish is still open then. */ readonly others?: readonly File[]; /** The wish it answers, and about what: other words, or the same about another photo, may be sent again. */ readonly wish: string; readonly subject: Subject }
 
 const SMALL = 'text-[12px] leading-4';
 /** So often a file at which the program does not come on is left out, and the program begins again; then it is the program. */
@@ -58,7 +58,7 @@ interface Record { readonly looked: Set<string>; readonly unread: Set<string>; r
 /** A run without its layers: they are kept, or belong to a photo that has changed. Its files are there all the same. */
 function filesOf(run: Ended | null): Ended | null {
   const results = run?.results.filter(({ kind }) => kind !== 'layer') ?? [];
-  return run && results.length > 0 ? { ...run, results, said: [], asks: null, isRight: false } : null;
+  return run && results.length > 0 ? { ...run, results, said: [], asks: null, isRight: false, others: [] } : null;
 }
 
 function ProgramBoxSheet() {
@@ -78,15 +78,15 @@ function ProgramBoxSheet() {
   const sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => smallPhoto(file)])), [files]);
   const three = useMemo(() => (files ? firstThree(files) : null), [files]), writer = writers?.find(({ id }) => id === writerId) ?? null;
   /** A question belongs to the wish, and to the photo or files, it was asked about: otherwise there is nothing to answer. */
-  const isAnswered = ended !== null && ended.wish === wish && ended.subject === subject, asks = isAnswered ? ended.asks : null;
+  const isAnswered = ended !== null && !ended.others && ended.wish === wish && ended.subject === subject, asks = isAnswered ? ended.asks : null;
   /** The files of a run that lie nowhere but here. The first three of many are made again with all of them. */
   const unsavedIn = (run: Ended | null): readonly UnsavedFile[] => (run && !run.isFirstThree ? run.results.flatMap(result => (result.kind === 'layer' || inDownloads.has(result) ? [] : [{ result, from: result.kind === 'move' ? run.over.find(({ name }) => name === result.from) ?? null : null, subject: run.subject }])) : []);
   const earlierUnsaved = earlier.filter(({ result }) => !inDownloads.has(result));
-  /** What would be lost with the window. Results of a later try over the same files took the place of the earlier ones. */
-  const mine = unsavedIn(ended), unsaved = [...mine, ...earlierUnsaved.filter(one => ended === null || ended.results.length === 0 || one.subject !== ended.subject)], unsavedRef = useRef(unsaved);
+  /** What would be lost with the window. */
+  const mine = unsavedIn(ended), unsaved = [...mine, ...earlierUnsaved.filter(one => !isReplaced(one, ended))], unsavedRef = useRef(unsaved);
   useEffect(() => { unsavedRef.current = unsaved; });
   /** Another run, other files or another photo take the place of what is shown: its files stay within reach. */
-  const putAside = (): void => { if (mine.length > 0) setEarlier(all => [...all.filter(one => one.subject !== ended?.subject), ...mine]); };
+  const putAside = (): void => { if (mine.length > 0) setEarlier(all => [...all.filter(one => !isReplaced(one, ended)), ...mine]); };
 
   // Its photo was closed, or the app went elsewhere: nobody was asked, so the next window offers the files. Stop comes first, for it brings what is finished so far.
   useEffect(() => () => { runRef.current?.abort(); leaveBehind(unsavedRef.current); }, []);
@@ -176,7 +176,8 @@ function ProgramBoxSheet() {
     const together = (): void => { if (before.length > 0) setEarlier(some => some.filter(({ result }) => !before.includes(result))); };
     /** What was finished before the run ended is shown in its place. False when there is nothing, or the program lied about its results. */
     const showFinished = (text: string, canGoOn: boolean): boolean => {
-      const made = tries.current.forPerson(over?.map(({ name }) => name) ?? []);
+      // The first three of many are made again with all of them.
+      const made = isFirstThree ? [] : tries.current.forPerson(over?.map(({ name }) => name) ?? []);
       if (made.length === 0) return false;
       const touched = touchedBy(made, over?.map(({ name }) => name) ?? []), others = canGoOn ? (over ?? []).filter(({ name }) => !touched.has(name) && !record.unread.has(name) && !record.stoppedAt.has(name)) : [];
       const left: Ended = { run: (runs.current += 1), over: all, program: text, results: [...before, ...made], said: [COPY.stoppedEarly(before.length + made.length), ...(record.unread.size + record.stoppedAt.size > 0 ? recordOf([], record.looked, record.unread, made, '', record.stoppedAt) : [])], asks: null, isFirstThree: false, isRight: false, others, wish, subject };

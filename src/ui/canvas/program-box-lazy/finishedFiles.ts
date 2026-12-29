@@ -32,4 +32,6 @@ export interface UnsavedFile { readonly result: ProgramBoxResult; readonly from:
 let leftBehind: readonly UnsavedFile[] = [];
 export const filesLeftBehind = (): readonly UnsavedFile[] => leftBehind;
 /** They belong to no photo or files of the next window, so nothing there takes their place. */
-export const leaveBehind = (files: readonly UnsavedFile[]): void => { leftBehind = files.map(one => ({ ...one, subject: 'a window before' })); };
+export const leaveBehind = (files: readonly UnsavedFile[]): void => { leftBehind = [...new Map(files.map(one => [one.result, { ...one, subject: 'a window before' }])).values()]; };
+/** A later try over the same photo or files made a file of the same name. */
+export const isReplaced = ({ result, subject }: UnsavedFile, later: { readonly subject: Subject; readonly results: readonly ProgramBoxResult[] } | null): boolean => later !== null && later.subject === subject && later.results.some(({ name }) => name === result.name);
