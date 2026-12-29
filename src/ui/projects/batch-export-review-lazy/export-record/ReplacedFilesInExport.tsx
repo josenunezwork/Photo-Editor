@@ -3,11 +3,11 @@ import { useId, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
 
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { ExportNameList } from '@/ui/projects/batch-export-review-lazy/export-record/ExportGapLines';
 import { RESERVE_LABEL, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { REPLACED_FILES_COPY as COPY } from '@/ui/projects/replaced-files-lazy/replacedFilesCopy';
+import { useReplacedPhotos } from '@/ui/projects/replaced-files-lazy/useReplacedPhotos';
 
-import { REPLACED_FILES_COPY as COPY } from './replacedFilesCopy';
-import { useReplacedPhotos } from './useReplacedPhotos';
+import { ExportNameList } from './ExportGapLines';
 
 /** Says before the export which photos lie on a replaced file: those left out, and those that go out as edited before. */
 export function ReplacedFilesInExport({ originals, photos }: {
@@ -16,17 +16,19 @@ export function ReplacedFilesInExport({ originals, photos }: {
 }): JSX.Element | null {
   const id = useId();
   const [shown, setShown] = useState(false);
-  const replaced = useReplacedPhotos(photos);
+  const replaced = useReplacedPhotos(photos, '', true);
   const inExport = replaced.filter((ref) => photos.some((photo) => photo.id === ref.id));
   const leftOut = inExport.filter(({ source }) => originals || source.kind !== 'snapshot');
-  const earlier = inExport.filter((ref) => !leftOut.includes(ref));
-  if (inExport.length === 0) return null;
+  // The person already said that the file of these is another photo; an edited one goes out as it should.
+  const isAnswered = ({ linkedFile }: LibraryDocumentRef) => linkedFile?.another !== undefined;
+  const earlier = inExport.filter((ref) => !leftOut.includes(ref) && !isAnswered(ref));
+  if (leftOut.length + earlier.length === 0) return null;
   return (
     <div aria-live="polite" className="grid gap-1.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary" data-batch-export-replaced="true">
       <div className="flex items-start gap-x-2">
         <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
         <p className="min-w-0 grow" id={`${id}-line`}>
-          {[leftOut.length > 0 ? COPY.export.leftOut(leftOut.length) : null, earlier.length > 0 ? COPY.export.earlier(earlier.length) : null, COPY.export.say].filter(Boolean).join(' ')}
+          {[leftOut.length > 0 ? COPY.export.leftOut(leftOut.length) : null, earlier.length > 0 ? COPY.export.earlier(earlier.length) : null, [...leftOut, ...earlier].every(isAnswered) ? null : COPY.export.say].filter(Boolean).join(' ')}
         </p>
         <button aria-controls={`${id}-names`} aria-describedby={`${id}-line`} aria-expanded={shown} className={TEXT_LINK} onClick={() => setShown((before) => !before)} type="button">
           <span className={RESERVE_LABEL} data-reserve={COPY.export.show}>{shown ? COPY.export.hide : COPY.export.show}</span>

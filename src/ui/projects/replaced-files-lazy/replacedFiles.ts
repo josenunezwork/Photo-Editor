@@ -18,9 +18,9 @@ export async function datesInFolder(grantId: string): Promise<ReadonlyMap<string
 /**
  * Never asks for permission. A photo stored before the file's size and date were is read only when the file is dated after
  * it was added, so that opening an old project does not read all its files: an older file copied over is found, and
- * refused, when it is written to or delivered.
+ * refused, when it is written to or delivered. `answered` also finds those the person called another photo.
  */
-export async function findReplacedPhotos(documents: readonly LibraryDocumentRef[], signal: AbortSignal): Promise<readonly LibraryDocumentRef[]> {
+export async function findReplacedPhotos(documents: readonly LibraryDocumentRef[], signal: AbortSignal, answered = false): Promise<readonly LibraryDocumentRef[]> {
   const folders = new Map<string, ReturnType<typeof datesInFolder>>();
   const isReplaced = async (ref: LibraryDocumentRef): Promise<boolean> => {
     const facts = linkedFileFacts(ref);
@@ -35,14 +35,18 @@ export async function findReplacedPhotos(documents: readonly LibraryDocumentRef[
     if (source.kind === 'folder') {
       if (!folders.has(source.grantId)) folders.set(source.grantId, datesInFolder(source.grantId));
       const now = (await folders.get(source.grantId)!).get(source.path);
-      if (!now || isAnswered(now) || (facts.size === undefined && now.modified <= ref.addedAt)) return false;
+      if (!now) return false;
+      if (isAnswered(now)) return answered;
+      if (facts.size === undefined && now.modified <= ref.addedAt) return false;
       if (facts.size !== undefined && facts.size !== now.size) return true;
       if (facts.modified === now.modified) return false;
       const file = await read();
       return file !== null && !await isSameLinkedFile(facts, file, now.modified);
     }
     const file = await read();
-    if (!file || isAnswered({ size: file.size, modified: file.lastModified }) || (facts.size === undefined && file.lastModified <= ref.addedAt && !wasLinkedFileRead(facts, file))) return false;
+    if (!file) return false;
+    if (isAnswered({ size: file.size, modified: file.lastModified })) return answered;
+    if (facts.size === undefined && file.lastModified <= ref.addedAt && !wasLinkedFileRead(facts, file)) return false;
     return !await isSameLinkedFile(facts, file, file.lastModified);
   };
   const found = new Set<string>();

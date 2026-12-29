@@ -108,8 +108,8 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
+import { ReplacedFilesInExport } from './export-record/ReplacedFilesInExport';
 import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
-import { ReplacedFilesInExport } from '@/ui/projects/replaced-files-lazy/ReplacedFilesInExport';
 import { useReplaceFilesQuestion } from './ReplaceFilesQuestion';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
