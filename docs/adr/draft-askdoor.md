@@ -24,6 +24,7 @@ on the owner's order that Ask should reach for code where it has no command.
 - A program changes no file and no photo by itself: new layers are a draft with Keep and one Undo, everything else is saved as a
   new file on a press.
 - An answer without a program in it is never run.
+- A draft never lands on another photo: it ends when its photo changes. Run Again uses the same program there and sends nothing.
 
 ## Limits, and why
 - **The web has no box**, so it has no such button (draft-codebox.md). The web keeps Ask as it is.
