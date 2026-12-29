@@ -1,3 +1,4 @@
+// @ts-expect-error The package has types for this file and forgets to export them.
 import FDBKeyRange from 'fake-indexeddb/lib/FDBKeyRange';
 import { beforeEach, expect, vi } from 'vitest';
 import { setResourceScope } from '@/lib/platform/resourceScope';

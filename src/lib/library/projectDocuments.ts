@@ -175,13 +175,13 @@ export function idbAvailable(): boolean {
  * their finite leases never age behind earlier snapshot work.
  */
 export async function withProjectSnapshotDeletionQueue<T>(
-  work: (deleteNow: (tileDocumentId: string) => Promise<void>) => Promise<T>,
+  work: (deleteNow: (tileDocumentIds: readonly string[]) => Promise<void>) => Promise<T>,
 ): Promise<T> {
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot delete project document snapshots.');
   }
   return enqueueSnapshotMutation(() => work(
-    (tileDocumentId) => deleteSnapshotAndGridDerivative(tileDocumentId),
+    deleteSnapshotsAndGridDerivatives,
   ));
 }
 
@@ -554,6 +554,7 @@ export interface ProjectSnapshotFidelityCapacity {
  */
 export interface ProjectSnapshotCapacityAssessment {
   decision: 'save-requested' | 'offer-flattened' | 'blocked' | 'storage-unavailable';
+  /** What the stored pictures add up to; null when the browser says how much room there is, so nothing was added up. */
   aggregateBytes: number | null;
   availableBytes?: number | null;
   reclaimableBytes?: number;
@@ -617,15 +618,13 @@ export async function assessProjectSnapshotCapacity(
     };
   }
 
-  let aggregateBytes: number;
+  let aggregateBytes: number | null = null;
   let originAvailableBytes: number | null = null;
   try {
     await snapshotMutationQueue;
-    const [measuredAggregate, originEstimate] = await Promise.all([
-      aggregateSnapshotBytes(''),
-      estimateBrowserStorage(),
-    ]);
-    aggregateBytes = measuredAggregate;
+    const originEstimate = await estimateBrowserStorage();
+    // Adding up every stored picture is only for a browser that does not say how much room it has.
+    if (!originEstimate || originEstimate.quotaBytes <= 0) aggregateBytes = await aggregateSnapshotBytes('');
     if (originEstimate && originEstimate.quotaBytes > 0) {
       const usableQuota = Math.max(0, originEstimate.quotaBytes - originHeadroomBytes(originEstimate.quotaBytes));
       originAvailableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
@@ -641,10 +640,10 @@ export async function assessProjectSnapshotCapacity(
   }
   const availableBytes = originAvailableBytes !== null
     ? originAvailableBytes
-    : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
-  const requested = assessFidelityCapacity(document, fidelity, aggregateBytes, originAvailableBytes);
+    : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - (aggregateBytes ?? 0));
+  const requested = assessFidelityCapacity(document, fidelity, aggregateBytes ?? 0, originAvailableBytes);
   const flattenedAlternative = fidelity === 'editable'
-    ? assessFidelityCapacity(document, 'flattened', aggregateBytes, originAvailableBytes)
+    ? assessFidelityCapacity(document, 'flattened', aggregateBytes ?? 0, originAvailableBytes)
     : null;
   const decision = requested.canSave
     ? 'save-requested'
@@ -715,7 +714,7 @@ export async function discardFreshProjectDocumentSnapshotV1(receipt: Authoritati
     const claim = await claimFreshTileDeletionV1(receipt.tileDocumentId, fence, createId('snapshot-discard'));
     if (!claim) return { status: 'retained', reason: 'referenced-or-moved' };
     try {
-      await deleteNow(receipt.tileDocumentId);
+      await deleteNow([receipt.tileDocumentId]);
       await completeTileDeletion(claim.tileDocumentId, claim.fence);
       freshSnapshotReceipts.delete(receipt);
       return { status: 'deleted' };
@@ -746,8 +745,7 @@ export async function saveProjectDocumentSnapshotAtIdV1(input: ProjectDocumentSn
 }
 
 /**
- * One batch's list of the stored pixel-resource hashes, shared by every save in the batch. Without it
- * each save lists every stored hash again, which makes a large import quadratic in the photos stored.
+ * One batch's list of stored pixel-resource hashes, shared by every save in the batch.
  * Start each batch with an empty object; the saves fill it. The list is only a hint: a save whose
  * listed hash has since been deleted (a discarded photo, a peer tab) lists again and prepares anew.
  */
@@ -755,9 +753,32 @@ export interface ProjectSnapshotHashScope {
   stored?: Promise<Set<string>>;
 }
 
+/** Pixel hashes this session read or wrote, newest last. The photo being saved was opened here, so its unchanged pixels are among them. */
+const sessionHashes = new Set<string>();
+const SESSION_HASHES = 400;
+
+function noteSessionHashes(hashes: Iterable<string>): void {
+  for (const hash of hashes) {
+    sessionHashes.delete(hash);
+    sessionHashes.add(hash);
+  }
+  for (const hash of sessionHashes) {
+    if (sessionHashes.size <= SESSION_HASHES) break;
+    sessionHashes.delete(hash);
+  }
+}
+
+/**
+ * The hashes a save need not compress again: those of this session that are still stored. Only a hint, so one that is
+ * missing costs a compression, never a wrong save; listing every stored hash instead costs each save the whole Library.
+ */
+export function knownSnapshotHashes(): Promise<Set<string>> {
+  return snapshotStore.storedCasHashes(sessionHashes);
+}
+
 function scopedStoredHashes(scope: ProjectSnapshotHashScope, relist = false): Promise<Set<string>> {
   if (relist || !scope.stored) {
-    const listing = listProjectSnapshotCasHashes();
+    const listing = knownSnapshotHashes();
     scope.stored = listing;
     // A failed listing is not kept, so the next save in the batch lists again.
     listing.catch(() => { if (scope.stored === listing) scope.stored = undefined; });
@@ -770,7 +791,7 @@ export async function persistWithDepthIfItFits(prepared: PreparedProjectDocument
   tileDocumentId: string, createOnly: boolean,
   reserveFresh = reserveFreshTileProvisioningV1): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   try {
-    return await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly, false, reserveFresh);
+    return await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly, reserveFresh);
   } catch (error) {
     if (prepared.storedDepth !== 16 || !(error instanceof ProjectSnapshotCapacityError || error instanceof StorageFullError)) throw error;
     return persistPreparedProjectDocumentSnapshot(withoutDeepCopies(prepared), tileDocumentId, createOnly);
@@ -783,7 +804,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
     throw new Error('IndexedDB is unavailable; cannot persist a project document snapshot.');
   }
   if (!hashScope) {
-    const knownHashes = await listProjectSnapshotCasHashes();
+    const knownHashes = await knownSnapshotHashes();
     return persistWithDepthIfItFits(await prepareProjectDocumentSnapshotOffThread(input, knownHashes), tileDocumentId, createOnly);
   }
   let prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope));
@@ -1093,7 +1114,7 @@ async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSna
 /** Only the Keep publisher can provision and attach these prepared resources. */
 export function savePreparedProjectDocumentSnapshot(snapshot: PreparedProjectDocumentSnapshot):
   Promise<AuthoritativeSavedProjectDocumentSnapshot> {
-  return persistPreparedProjectDocumentSnapshot(snapshot, createId('library-doc'), true, true);
+  return persistPreparedProjectDocumentSnapshot(snapshot, createId('library-doc'), true);
 }
 
 /** Saves two linked-photo snapshots in dependency order under one reservation scan. */
@@ -1110,13 +1131,13 @@ export async function savePreparedLinkedProjectDocumentSnapshots(original: Prepa
   try {
     if (!canContinue()) return null;
     // The result can reuse CAS resources written by its original.
-    savedOriginal = await persistPreparedProjectDocumentSnapshot(original, originalId, true, true, async (id, now) => {
+    savedOriginal = await persistPreparedProjectDocumentSnapshot(original, originalId, true, async (id, now) => {
       const [archiveFence, editedFence] = await reserveFreshTileProvisioningBatch([id, resultId], now);
       resultFence = editedFence!;
       return archiveFence!;
     });
     if (!canContinue()) return null;
-    savedResult = await persistPreparedProjectDocumentSnapshot(result, resultId, true, true, async () => resultFence!);
+    savedResult = await persistPreparedProjectDocumentSnapshot(result, resultId, true, async () => resultFence!);
     return { original: savedOriginal, result: savedResult };
   } finally {
     if (!savedResult) {
@@ -1128,17 +1149,16 @@ export async function savePreparedLinkedProjectDocumentSnapshots(original: Prepa
 }
 
 async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectDocumentSnapshot,
-  tileDocumentId: string, createOnly: boolean, reuseConcurrentWrites = false,
+  tileDocumentId: string, createOnly: boolean,
   reserveFresh = reserveFreshTileProvisioningV1): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   const { document, fidelity, orderedResourceIds, savedSelections, storedDepth } = snapshot;
   const resourceRefs = { ...snapshot.resourceRefs };
   const savedAt = Date.now();
   const metaBytes = metadataBytes(document, savedSelections);
   const uniqueHashes = [...new Set(Object.values(resourceRefs).map(ref => ref.contentHash))];
-  // Another Keep may already have saved a raster prepared concurrently by this worker.
+  // A raster that is stored already, by another photo or a save beside this one, is not written again.
   const casWrites = new Map(snapshot.casWrites.map(entry => [entry.contentHash, entry]));
-  const reused = reuseConcurrentWrites ? uniqueHashes : uniqueHashes.filter(hash => !casWrites.has(hash));
-  const byteLengthByHash = await snapshotStore.casResourceByteLengths(reused);
+  const byteLengthByHash = await snapshotStore.casResourceByteLengths(uniqueHashes);
   for (const [hash, entry] of casWrites) {
     if (byteLengthByHash.has(hash)) casWrites.delete(hash);
     else byteLengthByHash.set(hash, entry.byteLength);
@@ -1248,6 +1268,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         }
         throw error;
       }
+      noteSessionHashes(uniqueHashes);
       const receipt = { tileDocumentId, estimatedBytes, fidelity, ...(storedDepth === 16 ? { storedDepth: 16 as const } : {}) };
       if (reservation !== null) { Object.freeze(receipt); freshSnapshotReceipts.set(receipt, reservation); }
       return receipt;
@@ -1301,26 +1322,18 @@ export async function snapshotBytesForRefs(refs: readonly LibraryDocumentRef[]):
     return 0;
   }
 
-  let records: Array<TileDocumentRecord>;
   try {
     await snapshotMutationQueue;
-    records = await snapshotStore.loadDocuments();
+    const records = await snapshotStore.loadDocumentsById([...snapshotIds]);
+    let total = 0;
+    for (const record of records.values()) {
+      const bytes = record?.estimatedBytes ?? 0;
+      if (Number.isFinite(bytes) && bytes >= 0) total += bytes;
+    }
+    return total;
   } catch {
     return null;
   }
-
-  const bytesById = new Map<string, number>();
-  for (const record of records) {
-    const bytes = record.estimatedBytes;
-    bytesById.set(record.documentId, Number.isFinite(bytes) && bytes >= 0 ? bytes : 0);
-  }
-
-  let total = 0;
-  for (const id of snapshotIds) {
-    total += bytesById.get(id) ?? 0;
-  }
-
-  return total;
 }
 
 function isValidSnapshotResourceRef(value: unknown): value is ProjectDocumentSnapshotResourceRef {
@@ -1359,6 +1372,7 @@ async function loadResourceBuffer(
     const cached = cache?.take(ref.contentHash);
     if (cached?.width === ref.width && cached.height === ref.height) return cached;
     const loaded = await snapshotStore.loadCasResource(ref.contentHash);
+    if (loaded) noteSessionHashes([ref.contentHash]);
     if (!loaded || loaded.format !== ref.format || loaded.width !== ref.width || loaded.height !== ref.height) {
       return null;
     }
@@ -1796,13 +1810,13 @@ export async function deleteProjectDocumentSnapshotStrict(tileDocumentId: string
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot delete a project document snapshot.');
   }
-  await enqueueSnapshotMutation(() => deleteSnapshotAndGridDerivative(tileDocumentId));
+  await enqueueSnapshotMutation(() => deleteSnapshotsAndGridDerivatives([tileDocumentId]));
 }
 
-/** A deleted snapshot's kept grid preview goes with it. */
-async function deleteSnapshotAndGridDerivative(tileDocumentId: string): Promise<void> {
-  await snapshotStore.deleteDocument(tileDocumentId);
-  await deleteGridDerivative(tileDocumentId);
+/** Deleted snapshots' kept grid previews go with them. */
+async function deleteSnapshotsAndGridDerivatives(tileDocumentIds: readonly string[]): Promise<void> {
+  await snapshotStore.deleteDocuments(tileDocumentIds);
+  for (const id of tileDocumentIds) await deleteGridDerivative(id);
 }
 
 /** Legacy best-effort wrapper. Integrity maintenance uses the strict variant. */
@@ -1835,8 +1849,7 @@ export async function reconcileProjectDocumentTileIntegrity(
     throw new Error('IndexedDB is unavailable; cannot reconcile project document snapshots.');
   }
   await snapshotMutationQueue;
-  const records = await snapshotStore.loadDocuments();
-  const report = await reconcileTileIntegrity(records.map((record) => record.documentId), now);
+  const report = await reconcileTileIntegrity(await snapshotStore.listDocumentIds(), now);
   const leaseOwner = createId('tile-integrity-worker');
   const deletedTileIds: string[] = [];
   // Bound a pathological/corrupt inventory while still draining ordinary

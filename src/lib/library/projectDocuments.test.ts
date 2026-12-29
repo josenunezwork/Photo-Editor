@@ -974,7 +974,7 @@ describe('project document snapshots', () => {
     expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
 
-  it('renews every remaining eager claim between successive physical deletes', async () => {
+  it('deletes a project’s pictures together while their claims hold', async () => {
     const fixture = twoLayerDocument();
     const saved = await Promise.all(Array.from({ length: 3 }, () => saveProjectDocumentSnapshotDetailed({
       document: fixture.document,
@@ -1020,11 +1020,13 @@ describe('project document snapshots', () => {
 
     let clock = 100;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
-    const originalDelete = IndexedDbTileStore.prototype.deleteDocument;
+    const originalDelete = IndexedDbTileStore.prototype.deleteDocuments;
     const competingClaims: Awaited<ReturnType<typeof claimTileDeletion>>[] = [];
-    const deleteSpy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument')
-      .mockImplementation(async function (this: IndexedDbTileStore, tileDocumentId: string): Promise<void> {
-        await originalDelete.call(this, tileDocumentId);
+    const deletedTogether: number[] = [];
+    const deleteSpy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocuments')
+      .mockImplementation(async function (this: IndexedDbTileStore, tileDocumentIds: readonly string[]): Promise<void> {
+        deletedTogether.push(tileDocumentIds.length);
+        await originalDelete.call(this, tileDocumentIds);
         clock += Math.floor(TILE_DELETE_LEASE_MS * 0.6);
         competingClaims.push(await claimTileDeletion('competing-renewal-worker', clock));
       });
@@ -1035,7 +1037,8 @@ describe('project document snapshots', () => {
       nowSpy.mockRestore();
     }
 
-    expect(competingClaims).toEqual([null, null, null]);
+    expect(deletedTogether).toEqual([3]);
+    expect(competingClaims).toEqual([null]);
     await expect(Promise.all(saved.map(({ tileDocumentId }) => (
       loadProjectDocumentSnapshot(tileDocumentId)
     )))).resolves.toEqual([null, null, null]);
@@ -1121,7 +1124,7 @@ describe('project document snapshots', () => {
     let clock = 100;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
     try {
-      const deleteSpy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument')
+      const deleteSpy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocuments')
         .mockRejectedValueOnce(new Error('forced tile delete failure'));
       try {
         await expect(deleteProjectWithTileIntegrity('project-delete-retry', clock)).resolves
@@ -1176,12 +1179,12 @@ describe('project document snapshots', () => {
     let clock = 100;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
     try {
-      const deleteSpy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument')
+      const deleteSpy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocuments')
         .mockRejectedValueOnce(new Error('forced eager tile deletion failure'));
       try {
         await expect(deleteProjectWithTileIntegrity('project-delete-claim-failure', clock)).resolves
           .toMatchObject({ id: 'project-delete-claim-failure' });
-        expect(deleteSpy).toHaveBeenCalledWith(saved.tileDocumentId);
+        expect(deleteSpy).toHaveBeenCalledWith([saved.tileDocumentId]);
       } finally {
         deleteSpy.mockRestore();
       }
@@ -1621,7 +1624,7 @@ describe('preallocated fresh project snapshots', () => {
 
   it('reports failed discard and leaves a fenced retry for reconciliation', async () => {
     const output = await saveProjectDocumentSnapshotAtIdV1(input(), 'journal-output');
-    const spy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument').mockRejectedValueOnce(new Error('storage failure'));
+    const spy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocuments').mockRejectedValueOnce(new Error('storage failure'));
     await expect(discardFreshProjectDocumentSnapshotV1(output)).rejects.toThrow('storage failure');
     spy.mockRestore();
     expect((await loadTileMaintenanceRecords())[0]).toMatchObject({ tileDocumentId: 'journal-output', phase: 'candidate', attemptCount: 1 });

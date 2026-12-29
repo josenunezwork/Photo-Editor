@@ -1123,6 +1123,17 @@ export class IndexedDbTileStore {
     return values;
   }
 
+  /** The ids of every stored document, without reading one. */
+  async listDocumentIds(): Promise<string[]> {
+    const db = await this.open();
+    try {
+      const keys = await idbRequest<IDBValidKey[]>(db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).getAllKeys());
+      return keys.filter(key => typeof key === 'string');
+    } finally {
+      this.release(db);
+    }
+  }
+
   /**
    * Admission and every resource read share one readonly transaction. The
    * synchronous callback admits the selected document before resource reads; no
@@ -1898,6 +1909,20 @@ export class IndexedDbTileStore {
     }
   }
 
+  /** Which of these hashes are stored. Asks for each by key and reads no pixels. */
+  async storedCasHashes(hashes: Iterable<string>): Promise<Set<string>> {
+    const wanted = [...new Set(hashes)];
+    if (wanted.length === 0) return new Set();
+    const db = await this.open();
+    try {
+      const store = db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE);
+      const keys = await Promise.all(wanted.map((hash) => idbRequest(store.getKey(casResourceKey(hash)))));
+      return new Set(wanted.filter((_, index) => keys[index] !== undefined));
+    } finally {
+      this.release(db);
+    }
+  }
+
   /** Stored byte lengths of the named resources; a missing or invalid record is left out. */
   async casResourceByteLengths(hashes: Iterable<string>): Promise<Map<string, number>> {
     const wanted = [...new Set(hashes)].filter((hash) => typeof hash === 'string' && hash.length > 0);
@@ -2027,10 +2052,10 @@ export class IndexedDbTileStore {
         : undefined;
       const manifestCheck = options.mode === 'create-only' && range
         ? manifests.getKey(range)
-        : manifests.getAllKeys();
+        : manifests.getAllKeys(range);
       const tileCheck = options.mode === 'create-only' && range
         ? tiles.getKey(range)
-        : tiles.getAllKeys();
+        : tiles.getAllKeys(range);
       const identityCheck = options.mode === 'create-only' ? documents.getKey(record.documentId) : null;
       const inventoryCheck = options.maxAggregateBytes !== undefined ? documents.getAll() : null;
       const expectedReads = 2 + Number(!!identityCheck) + Number(!!inventoryCheck) + missingFromWriteBatch.length;
@@ -2105,65 +2130,45 @@ export class IndexedDbTileStore {
     });
   }
 
-  async deleteDocument(documentId: string): Promise<void> {
+  deleteDocument(documentId: string): Promise<void> {
+    return this.deleteDocuments([documentId]);
+  }
+
+  /**
+   * Deletes documents with the pixels nothing else uses, in one transaction. Whether a raster is shared can only be read
+   * from every description, so a caller with several to delete gives them together: that is read once, not once for each.
+   */
+  async deleteDocuments(documentIds: readonly string[]): Promise<void> {
+    if (documentIds.length === 0) return;
     const db = await this.open();
     const databaseName = this.databaseName;
-    const hasResources = db.objectStoreNames.contains(RESOURCE_STORE);
-    const manifests = await idbRequest<IDBValidKey[]>(db.transaction(MANIFEST_STORE, 'readonly').objectStore(MANIFEST_STORE).getAllKeys());
-    const tileKeys = await idbRequest<IDBValidKey[]>(db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE).getAllKeys());
-    const matching = manifests.filter((key) => typeof key === 'string' && key.startsWith(documentId + ':')) as string[];
-    const matchingTileKeys = tileKeys.filter((key) => typeof key === 'string' && key.startsWith(documentId + ':'));
-    const casTileKeys = tileKeys.filter((key): key is string => typeof key === 'string' && key.startsWith(CAS_RESOURCE_PREFIX));
-
+    const deleted = new Set(documentIds);
     await new Promise<void>((resolve, reject) => {
-      const storeNames = hasResources
-        ? [DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE, RESOURCE_STORE]
-        : [DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE];
-      const transaction = db.transaction(storeNames, 'readwrite');
-      const documentStore = transaction.objectStore(DOCUMENT_STORE);
-      const manifestStore = transaction.objectStore(MANIFEST_STORE);
-      const tileStore = transaction.objectStore(TILE_STORE);
-      if (!hasResources && casTileKeys.length === 0) {
-        documentStore.delete(documentId);
-        for (const key of matching) manifestStore.delete(key);
-        for (const key of matchingTileKeys) tileStore.delete(key);
-      } else {
-        const resourceStore = hasResources ? transaction.objectStore(RESOURCE_STORE) : null;
-        const allDocumentsReq = documentStore.getAll();
-        const allResourceKeysReq = resourceStore ? resourceStore.getAllKeys() : null;
-        const expectedReads = allResourceKeysReq ? 2 : 1;
-        let reads = 0;
-
-        const finishDelete = () => {
-          reads += 1;
-          if (reads !== expectedReads) return;
-          documentStore.delete(documentId);
-          for (const key of matching) manifestStore.delete(key);
-          for (const key of matchingTileKeys) tileStore.delete(key);
-
-          const remainingDocs = (allDocumentsReq.result as TileDocumentRecord<unknown>[]).filter(
-            (doc) => doc.documentId !== documentId,
-          );
-          const referenced = collectReferencedResourceHashes(remainingDocs, databaseName);
-          if (resourceStore && allResourceKeysReq) {
-            for (const key of allResourceKeysReq.result) {
-              if (typeof key === 'string' && !referenced.has(key)) {
-                resourceStore.delete(key);
-              }
-            }
-          }
-          for (const key of casTileKeys) {
-            const hash = key.slice(CAS_RESOURCE_PREFIX.length);
-            if (!referenced.has(hash)) {
-              tileStore.delete(key);
-            }
-          }
-        };
-
-        allDocumentsReq.onsuccess = finishDelete;
-        if (allResourceKeysReq) allResourceKeysReq.onsuccess = finishDelete;
-      }
-
+      const hasResources = db.objectStoreNames.contains(RESOURCE_STORE);
+      const transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE, ...(hasResources ? [RESOURCE_STORE] : [])], 'readwrite');
+      const documents = transaction.objectStore(DOCUMENT_STORE);
+      const tiles = transaction.objectStore(TILE_STORE);
+      const resources = hasResources ? transaction.objectStore(RESOURCE_STORE) : null;
+      const inventory = documents.getAll();
+      const casKeys = tiles.getAllKeys(IDBKeyRange.bound(CAS_RESOURCE_PREFIX, '__cas__;', false, true));
+      const resourceKeys = resources?.getAllKeys();
+      // Requests answer in order, so the last one has all three.
+      (resourceKeys ?? casKeys).onsuccess = () => {
+        for (const id of deleted) {
+          const own = IDBKeyRange.bound(`${id}:`, `${id};`, false, true);
+          documents.delete(id);
+          transaction.objectStore(MANIFEST_STORE).delete(own);
+          tiles.delete(own);
+        }
+        const referenced = collectReferencedResourceHashes(
+          (inventory.result as TileDocumentRecord<unknown>[]).filter((doc) => !deleted.has(doc.documentId)), databaseName);
+        for (const key of resourceKeys?.result ?? []) {
+          if (typeof key === 'string' && !referenced.has(key)) resources!.delete(key);
+        }
+        for (const key of casKeys.result) {
+          if (!referenced.has((key as string).slice(CAS_RESOURCE_PREFIX.length))) tiles.delete(key);
+        }
+      };
       transaction.oncomplete = () => {
         this.release(db);
         resolve();

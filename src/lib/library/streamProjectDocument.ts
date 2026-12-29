@@ -11,7 +11,7 @@ import type { SavedSelection } from '@/model/SavedSelection';
 import { deepCopiesBytes } from './deepHalfPixelPack';
 import { cancelFreshTileProvisioningV1, reserveFreshTileProvisioningV1 } from './libraryDb';
 import {
-  assertPixelBuffer, encodeSnapshotResourceOffThread, enqueueSnapshotMutation, estimateProjectSnapshotBytes, idbAvailable, listProjectSnapshotCasHashes,
+  assertPixelBuffer, encodeSnapshotResourceOffThread, enqueueSnapshotMutation, estimateProjectSnapshotBytes, idbAvailable, knownSnapshotHashes,
   metadataBytes, persistWithDepthIfItFits, projectSnapshotBudgetError, projectSnapshotLayerMaskResourceId, projectSnapshotLayerSourceResourceId,
   rgbaBytes, snapshotStore,
   type AuthoritativeSavedProjectDocumentSnapshot, type PreparedProjectDocumentSnapshot, type ProjectDocumentSnapshotResourceRef,
@@ -75,7 +75,7 @@ export async function saveStreamingProjectDocumentSnapshotAtIdV1(
   const savedAt = Date.now();
   // Write-ahead reservation before plane 1 so a mid-save kill lets tile-integrity reconciliation sweep orphan CAS keys.
   const reservation = await reserveFreshTileProvisioningV1(expectedNewTileDocumentId, savedAt);
-  const knownHashes = await listProjectSnapshotCasHashes();
+  const knownHashes = await knownSnapshotHashes();
   const resourceRefs: Record<string, ProjectDocumentSnapshotResourceRef> = {}, orderedResourceIds: string[] = [], releasePins: Array<() => void> = [];
   let wroteAnyCas = false, droppedDeep = false, committed = false, handoffToPersist = false, incrementalWriteBytes = metaBytes, logicalPixelBytes = 0;
 
@@ -89,7 +89,8 @@ export async function saveStreamingProjectDocumentSnapshotAtIdV1(
     const encoded = await encodeSnapshotResourceOffThread({ kind, width: w, height: h, pixels: pixels.data, knownHashes, transferInput: true });
     pixels = null;
     releasePins.push(snapshotStore.pinInFlightResources([encoded.contentHash]));
-    if (!encoded.alreadyStored && encoded.compressed) {
+    const isStored = encoded.alreadyStored || (await snapshotStore.storedCasHashes([encoded.contentHash])).size > 0;
+    if (!isStored && encoded.compressed) {
       const { contentHash, format, rawByteLength, byteLength, compression, compressedChecksum, compressed: data } = encoded;
       await putOneLibraryCasResource({ contentHash, format, width: encoded.width, height: encoded.height, rawByteLength, byteLength, compression, compressedChecksum, data, savedAt });
       wroteAnyCas = true; knownHashes.add(contentHash); incrementalWriteBytes += byteLength;

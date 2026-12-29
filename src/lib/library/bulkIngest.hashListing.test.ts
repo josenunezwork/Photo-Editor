@@ -58,7 +58,7 @@ function collectingDeps(): { deps: IngestDeps; refs: LibraryDocumentRef[] } {
   };
 }
 
-describe('stored pixel hashes during a snapshot import', () => {
+describe('known pixel hashes during a snapshot import', () => {
   it('stores the same pixel resources as listing before every photo', async () => {
     const sources = await photoSources(30);
     // Two photos whose pixels match an earlier one: the batch hint must reuse, not rewrite, their resource.
@@ -75,7 +75,7 @@ describe('stored pixel hashes during a snapshot import', () => {
     }
   });
 
-  it('lists again when a listed resource was deleted since, instead of failing the save', async () => {
+  it('prepares a photo anew when a resource it counted on was deleted since, instead of failing the save', async () => {
     const layer = createRasterLayer({ name: 'Background', width: 2, height: 2 });
     const document = createDocument({ name: 'Photo', width: 2, height: 2, layers: [layer] });
     const composite: PixelBuffer = { width: 2, height: 2, data: new Uint8Array(16).fill(77) };
@@ -87,9 +87,9 @@ describe('stored pixel hashes during a snapshot import', () => {
     expect(await discardFreshProjectDocumentSnapshotV1(first)).toEqual({ status: 'deleted' });
     expect((await scope.stored)?.size).toBeGreaterThan(0);
 
-    const listing = vi.spyOn(IndexedDbTileStore.prototype, 'listCasResourceHashes');
+    const wholeList = vi.spyOn(IndexedDbTileStore.prototype, 'listCasResourceHashes');
     const second = await saveProjectDocumentSnapshotAtIdV1(input, 'second-photo', scope);
-    expect(listing).toHaveBeenCalledTimes(1);
+    expect(wholeList).not.toHaveBeenCalled();
     expect((await loadProjectDocumentSnapshot(second.tileDocumentId))?.composite.data).toEqual(composite.data);
   });
 });

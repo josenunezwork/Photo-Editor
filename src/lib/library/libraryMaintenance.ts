@@ -49,6 +49,9 @@ interface MaintenancePort {
   pendingError(project: LibraryProject, operationId: string, cause: unknown): Error;
 }
 
+/** Pictures deleted in one transaction. One lease (two minutes) covers a group many times over. */
+const DELETIONS_AT_ONCE = 100;
+
 /** Module-private composition: importing maintenance alone confers no database access. */
 export function createLibraryMaintenance(port: MaintenancePort) {
   /**
@@ -710,12 +713,19 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     tileDocumentId: string,
     fence: number,
   ): Promise<boolean> {
+    return completeTileDeletions([{ tileDocumentId, fence }]);
+  }
+
+  /** True when every one of them was still leased at its fence. */
+  function completeTileDeletions(claims: readonly Pick<TileDeletionClaim, 'tileDocumentId' | 'fence'>[]): Promise<boolean> {
     return port.transact((rows, store) => {
-      const record = rows.maintenance.get(tileDocumentId);
-      if (!record || record.phase !== 'deleting' || record.fence !== fence) return false;
-      store.delete(record.id);
-      return true;
-    }, undefined, { pictures: () => new Set([tileDocumentId]) });
+      const leased = claims.filter(({ tileDocumentId, fence }) => {
+        const record = rows.maintenance.get(tileDocumentId);
+        return record?.phase === 'deleting' && record.fence === fence;
+      });
+      for (const { tileDocumentId } of leased) store.delete(tileMaintenanceId(tileDocumentId));
+      return leased.length === claims.length;
+    }, undefined, { pictures: () => new Set(claims.map(claim => claim.tileDocumentId)) });
   }
 
   /** Returns a matching lease to candidate state with capped exponential backoff. */
@@ -787,35 +797,24 @@ export function createLibraryMaintenance(port: MaintenancePort) {
    */
   async function drainProjectTileDeletions(
     claims: readonly TileDeletionClaim[],
-    deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
+    deleteSnapshotsNow: (tileDocumentIds: readonly string[]) => Promise<void>,
   ): Promise<void> {
     let pending = [...claims];
-    while (pending.length > 0) {
-      let renewed: TileDeletionClaim[];
-      try {
-        renewed = await renewTileDeletionClaims(pending, Date.now());
-      } catch {
-        return;
-      }
-      const claim = renewed[0];
-      if (!claim) return;
-      pending = renewed.slice(1);
-      try {
-        await deleteSnapshotNow(claim.tileDocumentId);
-      } catch {
+    try {
+      while (pending.length > 0) {
+        const group = await renewTileDeletionClaims(pending.slice(0, DELETIONS_AT_ONCE), Date.now());
+        pending = pending.slice(DELETIONS_AT_ONCE);
+        if (group.length === 0) continue;
         try {
-          await failTileDeletion(claim.tileDocumentId, claim.fence, Date.now());
+          await deleteSnapshotsNow(group.map(claim => claim.tileDocumentId));
+          await completeTileDeletions(group);
         } catch {
-          return;
+          if (group.length === 1) await failTileDeletion(group[0]!.tileDocumentId, group[0]!.fence, Date.now());
+          // One that cannot go must not keep the others.
+          else for (const claim of group) await drainProjectTileDeletions([claim], deleteSnapshotsNow);
         }
-        continue;
       }
-      try {
-        await completeTileDeletion(claim.tileDocumentId, claim.fence);
-      } catch {
-        return;
-      }
-    }
+    } catch { /* The leases run out and the next start's check goes on from here. */ }
   }
 
   async function reconcileTileIntegrity(

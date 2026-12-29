@@ -70,7 +70,7 @@ describe('kept grid previews and photo storage', () => {
     estimate.mockResolvedValue(null);
     const { deleteProjectDocumentSnapshotStrict, withProjectSnapshotDeletionQueue } = await import('./projectDocuments');
     await deleteProjectDocumentSnapshotStrict('gone');
-    await withProjectSnapshotDeletionQueue(async (deleteNow) => { await deleteNow('drained'); });
+    await withProjectSnapshotDeletionQueue(async (deleteNow) => { await deleteNow(['drained']); });
     expect(store.deleted).toEqual(['gone', 'drained']);
   });
 });
