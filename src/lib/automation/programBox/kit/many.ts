@@ -5,7 +5,7 @@ import { groupsOf, MANY, namesOf, ON_A_SHEET } from '@/lib/automation/programBox
 import { fill, resize, type Picture } from './pictures';
 import { numbered } from './things';
 
-const SMALL = 192;
+const SMALL = 128;
 export interface Numbered { readonly number: number | string; readonly picture: Picture }
 
 /** Small enough to keep by the hundred. */
@@ -19,7 +19,7 @@ export function numberedSheets(all: readonly Numbered[], sheetOf: (pictures: rea
       const from = (y * picture.width + x) * 4, a = picture.data[from + 3]! / 255;
       for (let channel = 0; channel < 3; channel += 1) cell.data[(y * SMALL + x) * 4 + channel] = picture.data[from + channel]! * a + 255 * (1 - a);
     }
-    return numbered(cell, [{ left: 0, right: 0, top: 0, number }], 1, 3);
+    return numbered(cell, [{ left: 0, right: 0, top: 0, number }], 1, 2);
   });
   return Array.from({ length: Math.ceil(cells.length / ON_A_SHEET) }, (_, sheet) => sheetOf(cells.slice(sheet * ON_A_SHEET, (sheet + 1) * ON_A_SHEET), SMALL, 5));
 }

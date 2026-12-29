@@ -32,7 +32,7 @@ export interface LookTools {
 /** A sheet of a look, by its place and what it shows; `programLook.ts` reads both out of the name. */
 const sheetName = (at: number, shows = ''): string => `${at.toString()} ${shows.replace(/[\\/:<>|?*".]+/gu, ' ').slice(0, 80)}.jpg`;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
-const ONE_PHOTO = 640, OF_MANY = 320, ONE_RESULT = 400, OF_SOME = 256, ACROSS = 4, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
+const ONE_PHOTO = 448, OF_MANY = 224, ONE_RESULT = 400, OF_SOME = 256, ACROSS = 4, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
 /** Of many results so many are told and shown one by one; a sheet that a program made to look at is shown as large as `LOOK`. */
 const ONE_BY_ONE = 3, LOOK = 1000;
 /** Letters of a look at many files, their names and all the rest: a whole question has 24,000. */
@@ -88,7 +88,7 @@ const LAYERS = { show: ['place', 'text', 'color', 'look', 'effects'] } as const;
 /** All that is told of a file whose kind the card over the button does not name (`sentWords`). */
 const NO_LIST = 'no picture and no list, so nothing of it is shown here; if it holds words, readText gives them';
 
-/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. */
+/** One picture at 448 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. */
 export async function showGiven(tools: LookTools): Promise<void> {
   const { names, openFile, print, readPicture, readText, savePicture } = tools, pictures = names.filter(isPicture).length, isAlone = pictures === 1, small: Picture[] = [];
   if (pictures > MANY) return showMany(tools);

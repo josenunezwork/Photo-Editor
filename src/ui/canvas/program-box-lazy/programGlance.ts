@@ -11,7 +11,7 @@ import { unpacked } from './packedPictures';
 import { describeForProgram } from './programBoxDraft';
 import { readForProgram } from './programBoxResults';
 
-const EDGE = 640;
+const EDGE = 448;
 const jpeg: LookTools['jpeg'] = async ({ bytes, height, width }) => new Uint8Array(await (await encodeInWorker({ width, height, data: bytes }, { format: 'jpeg', quality: 0.88 })).arrayBuffer());
 
 function toolsFor(port: ProgramBoxPort, files: readonly File[], signal: AbortSignal): LookTools {
