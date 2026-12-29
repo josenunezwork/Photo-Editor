@@ -3,7 +3,7 @@
 /** For the page of whoever steers. */
 export const PROGRAM_PAGE = `- {"do": "program", "of": picture, "as": "…"} and after the JSON object the program in a \`\`\`js block: for everything that is arranging, measuring, turning, coloring to a value you know (#rrggbb) or lettering. It cannot invent what is not there. "of": the picture it goes on from; leave it out when it makes a new one. The body of an async function; these are there, places in REAL pixels, not in those of the pictures you see (real sizes stand in the list of states; what you take with \`thing\` has its real place already):
   \`await photo('table')\` a picture of the state · \`await thing('jar')\` what lies under a mask, cut out clean, at its place in its picture · \`await readText('prices.csv')\`
-  A picture is {width, height, left, top, data}. \`fill(width, height, '#rrggbb')\` an even ground · \`words('Text', {size, color, bold})\` lettering, size in pixels · \`resize(p, {width} or {height})\` · \`cut(p, {left, top, right, bottom})\` · \`tilt(p, degrees)\` clockwise, about its middle · \`recolor(p, '#rrggbb')\` another color, light and shade stay; to lay it over the very picture it was cut from, \`await recolored('table', 'jar', '#rrggbb')\`, which leaves no old color at the edge · \`colorOf(p)\` the color one would call a thing by, as '#rrggbb'; a mean of all pixels is always too gray · \`change(p, (r, g, b, a, x, y) => [r, g, b, a])\` · \`measure(p).color\` its average color (to give one thing the color of another, cut out both and measure the other: \`measure(await thing('green mug')).color\`)
+  A picture is {width, height, left, top, data}. \`fill(width, height, '#rrggbb')\` an even ground · \`words('Text', {size, color, bold})\` lettering, size in pixels · \`resize(p, {width} or {height})\` · \`cut(p, {left, top, right, bottom})\` · \`tilt(p, degrees)\` clockwise, about its middle · \`straight(await photo('table'), [[x, y], [x, y], [x, y], [x, y]], {width, height})\` for anything flat with four corners (a card, a book, a sheet, a frame, a box front, a screen): takes it out by its corners (top left, top right, bottom right, bottom left, in real pixels, as well as you can tell; it finds the exact edges itself) and gives it back upright, level and clean, as if seen from the front. No mask is needed for that · \`recolor(p, '#rrggbb')\` another color, light and shade stay; to lay it over the very picture it was cut from, \`await recolored('table', 'jar', '#rrggbb')\`, which leaves no old color at the edge · \`colorOf(p)\` the color one would call a thing by, as '#rrggbb'; a mean of all pixels is always too gray · \`change(p, (r, g, b, a, x, y) => [r, g, b, a])\` · \`measure(p).color\` its average color (to give one thing the color of another, cut out both and measure the other: \`measure(await thing('green mug')).color\`)
   \`stand(p, {height or width, centerX, foot})\` as large as you say, its lowest point at y = foot; refuses to enlarge more than 1.3 times · \`shadow(p, {strength: 0.5, toRight: 0.3})\` a soft shadow on the ground for a thing that stands there, to be laid below it
   \`done({width, height, layers: [ … ]})\` once, at the end: the layers from the bottom up, each \`{...picture, name: 'Jar'}\` with its left and top. Each thing, each shadow, each line of text is a layer of its own. When it goes on from "of", the first layer is \`await photo(…)\` unchanged.
   \`console.log(…)\` without \`done\`: you read what it printed. Reckon sizes and places from what the things measure, and leave air: nothing cut off, nothing touching that should not.
@@ -19,6 +19,44 @@ const recolored = async (of, name, color) => {
   const own = {...await readPicture(name + '.own.png'), name}, {left, top} = places__[name], under = await photo(of), fresh = recolor(own, color), out = blank__(own.width, own.height, left, top);
   for (let p = 0; p < own.width * own.height; p += 1) { const a = own.data[p * 4 + 3] / 255, x = p % own.width + left, y = Math.floor(p / own.width) + top; if (!a || x >= under.width || y >= under.height) continue; const at = (y * under.width + x) * 4; for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = under.data[at + c] + a * (fresh.data[p * 4 + c] - own.data[p * 4 + c]); out.data[p * 4 + 3] = 255; }
   return {...out, name};
+};
+// Where the straight edge from a to b really runs: along it the strongest step within reach is looked for, and a line is laid through most of them.
+const edge__ = (p, a, b, reach) => {
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / long, dy = (b[1] - a[1]) / long, nx = -dy, ny = dx, all = [];
+  const at = (x, y) => { const i = (Math.min(p.height - 1, Math.max(0, Math.round(y))) * p.width + Math.min(p.width - 1, Math.max(0, Math.round(x)))) * 4; return [p.data[i], p.data[i + 1], p.data[i + 2]]; };
+  const side = (x, y, s, from) => { const sum = [0, 0, 0]; for (let k = 1; k <= 3; k += 1) for (let m = -2; m <= 2; m += 1) at(x + nx * (from + s * k) + dx * m * 2, y + ny * (from + s * k) + dy * m * 2).forEach((v, c) => { sum[c] += v / 15; }); return sum; };
+  for (let n = 0; n <= 60; n += 1) {
+    const t = 0.06 + 0.88 * n / 60, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+    let best = 0, where = 0;
+    for (let off = -reach; off <= reach; off += 1) { const one = side(x, y, -1, off), other = side(x, y, 1, off), step = Math.max(...one.map((v, c) => Math.abs(v - other[c]))) * (1 - 0.35 * Math.abs(off) / reach); if (step > best) { best = step; where = off; } }
+    if (best > 14) all.push([t * long, where]);
+  }
+  let line = [0, 0], most = 0;
+  for (let i = 0; i < all.length; i += 1) for (let j = i + 8; j < all.length; j += 1) { const k = (all[j][1] - all[i][1]) / (all[j][0] - all[i][0]), m = all[i][1] - k * all[i][0], near = all.filter(([t, off]) => Math.abs(k * t + m - off) <= 1.5).length; if (near > most) { most = near; line = [k, m]; } }
+  if (most < 20) line = [0, 0];
+  const point = (t) => { const off = line[0] * t + line[1]; return [a[0] + dx * t + nx * off, a[1] + dy * t + ny * off]; };
+  return [point(0), point(long)];
+};
+const straight = (p, corners, {width, height}) => {
+  if (!Array.isArray(corners) || corners.length !== 4) throw new Error('straight() needs four corners: top left, top right, bottom right, bottom left of the thing itself.');
+  const reach = Math.max(6, Math.round(Math.max(p.width, p.height) * 0.018)), sides = corners.map((one, n) => edge__(p, one, corners[(n + 1) % 4], reach));
+  const meet = ([a, b], [c, d]) => { const den = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]), one = a[0] * b[1] - a[1] * b[0], other = c[0] * d[1] - c[1] * d[0]; return [(one * (c[0] - d[0]) - (a[0] - b[0]) * other) / den, (one * (c[1] - d[1]) - (a[1] - b[1]) * other) / den]; };
+  const q = corners.map((one, n) => { const found = meet(sides[(n + 3) % 4], sides[n]); return found.every(Number.isFinite) && Math.hypot(found[0] - one[0], found[1] - one[1]) < reach * 2.5 ? found : one; });
+  // A pixel inside, so that nothing of the ground comes with it.
+  const mid = [0, 1].map((k) => q.reduce((sum, one) => sum + one[k] / 4, 0)), [a, b, c, d] = q.map((one) => { const far = Math.hypot(one[0] - mid[0], one[1] - mid[1]); return one.map((v, k) => v + (mid[k] - v) * 2 / far); });
+  const sx = a[0] - b[0] + c[0] - d[0], sy = a[1] - b[1] + c[1] - d[1], x1 = b[0] - c[0], y1 = b[1] - c[1], x2 = d[0] - c[0], y2 = d[1] - c[1], den = x1 * y2 - x2 * y1, g = (sx * y2 - x2 * sy) / den, h = (x1 * sy - sx * y1) / den;
+  const m = [b[0] - a[0] + g * b[0], d[0] - a[0] + h * d[0], a[0], b[1] - a[1] + g * b[1], d[1] - a[1] + h * d[1], a[1]], out = blank__(Math.round(width), Math.round(height), 0, 0), many = Math.max(1, Math.min(3, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / width)));
+  for (let y = 0; y < out.height; y += 1) for (let x = 0; x < out.width; x += 1) {
+    const sum = [0, 0, 0];
+    for (let j = 0; j < many; j += 1) for (let i = 0; i < many; i += 1) {
+      const u = (x + (i + 0.5) / many) / out.width, v = (y + (j + 0.5) / many) / out.height, w = g * u + h * v + 1, px = Math.min(p.width - 1.001, Math.max(0, (m[0] * u + m[1] * v + m[2]) / w - 0.5)), py = Math.min(p.height - 1.001, Math.max(0, (m[3] * u + m[4] * v + m[5]) / w - 0.5)), x0 = Math.floor(px), y0 = Math.floor(py), fx = px - x0, fy = py - y0, at = (y0 * p.width + x0) * 4, row = p.width * 4;
+      for (let k = 0; k < 3; k += 1) sum[k] += (p.data[at + k] * (1 - fx) + p.data[at + 4 + k] * fx) * (1 - fy) + (p.data[at + row + k] * (1 - fx) + p.data[at + row + 4 + k] * fx) * fy;
+    }
+    const to = (y * out.width + x) * 4;
+    for (let k = 0; k < 3; k += 1) out.data[to + k] = sum[k] / many / many;
+    out.data[to + 3] = 255;
+  }
+  return {...out, name: p.name};
 };
 const foot__ = (p) => { for (let y = p.height - 1; y >= 0; y -= 1) for (let x = 0; x < p.width; x += 1) if (p.data[(y * p.width + x) * 4 + 3] >= 128) return y + 1; return p.height; };
 const blank__ = (width, height, left, top) => ({width, height, left, top, data: new Uint8ClampedArray(width * height * 4)});

@@ -44,9 +44,10 @@ export function belowPatches(picture: Picture, hole: Uint8Array): Below {
   return { picture: { ...picture, stack: stack.filter((piece) => piece.origin === 'photo' || piece.pixels.data.some((value, at) => (at & 3) === 3 && value > 0)) }, hole: all, gone };
 }
 
-const MOST_GOING = 0.7;
+const MOST_GOING = 0.7, MOST_ON = 0.5;
 /** The things and the lettering a program laid over the picture, each as marks in its size: they lie exactly there, and stay. Without shadows and grounds, and without those of which most lies in `hole`. */
 export function laidOver({ height, stack, width }: Picture, hole?: Uint8Array): Uint8Array[] {
+  const asked = hole?.reduce((sum, is) => sum + (is ? 1 : 0), 0) ?? 0;
   return stack.flatMap(({ gone, left, name, pixels, source, top }) => {
     if (gone || source || /shadow/iu.test(name) || (pixels.width >= width && pixels.height >= height)) return [];
     const cover = new Uint8Array(width * height);
@@ -57,6 +58,7 @@ export function laidOver({ height, stack, width }: Picture, hole?: Uint8Array): 
       cover[p] = 1; all += 1;
       if (hole?.[p]) going += 1;
     }
-    return all && going <= all * MOST_GOING ? [cover] : [];
+    // A place that lies on the thing itself is about the thing.
+    return all && going <= all * MOST_GOING && (!hole || going < asked * MOST_ON) ? [cover] : [];
   });
 }

@@ -8,8 +8,8 @@ const list = (names: readonly string[]): string => (names.length < 2 ? names.joi
 
 export const CHAIN_COPY = {
   region: 'Do this in steps', photoAlt: 'Your photo', quote: (words: string) => `“${words}”`,
-  price: (canPaint: boolean) => `Usually about 10 cents, at most about 50. The photo goes to Anthropic${canPaint ? ', parts of it to Google' : ''}.`,
-  goes: (canPaint: boolean) => `Sent are your words, the photo made small, and close views of the places that change.${canPaint ? ' Google gets only a part that has to be painted anew.' : ''} Nothing is sent before you press Send.`,
+  price: (canPaint: boolean) => `Usually about 10 to 20 cents, at most about 50. The photo goes to Anthropic${canPaint ? ' and to Google' : ''}.`,
+  goes: (canPaint: boolean) => `Anthropic gets your words, the photo made small, and close views of the places that change.${canPaint ? ' Google gets your words and the whole photo, up to 2,048 pixels, or a part of it, to draw on. Only what you asked for is taken from that; the rest of your photo stays as it is.' : ''} Nothing is sent before you press Send.`,
   send: 'Send', dont: 'Don’t send', goOn: 'Go On', drop: 'Drop', keep: 'Keep', before: 'Before', stop: 'Stop', undo: 'Undo', answer: 'Your answer',
   underWay: `This was under way when ${APP_NAME} closed. It goes on where it was, and what was answered before is not paid again.`,
   otherPhoto: 'The photo is not as it was when this began, so it starts anew. Nothing was sent.',
@@ -35,6 +35,8 @@ export function stepWords(state: State): string | null {
   if (state.parent === null) return null;
   const piece = state.shows === null ? undefined : state.pictures.get(state.shows)?.stack.at(-1);
   if (piece) {
+    if (state.did.startsWith('draw')) return `Had this drawn, and kept only what was asked for: ${piece.name}`;
+    if (state.did.startsWith('program')) { const names = [...new Set((state.pictures.get(state.shows!)?.stack ?? []).filter(({ gone, name, source }) => !gone && !source && !/shadow/iu.test(name)).map(({ name }) => name))]; return names.length ? `Put together: ${list(names.slice(0, 6))}${names.length > 6 ? ` and ${(names.length - 6).toString()} more` : ''}` : 'Put it together'; }
     const things = /^Without (?<names>.+)$/u.exec(piece.name)?.groups?.names?.split(', ') ?? [], named = things.filter((name) => name !== 'bits');
     if (piece.origin === 'painted') return named.length ? `Had the place of ${list(named)} painted anew` : 'Had a place painted anew';
     if (piece.origin === 'filled') return things.length ? `Took out ${list([...named, ...(things.length > named.length ? ['small bits'] : [])])} and filled the place` : 'Filled a place';

@@ -79,3 +79,8 @@ it('gives back what should have stayed inside of a place that is wanted', async 
   const { end } = await run([DRAW, FINISH], [{ places: [{ see: 'the spoon is gone', wanted: true, but: [{ what: 'the mug', box: [262, 100, 330, 185] }] }] }], { paint: (ask) => Promise.resolve(wide(ask)), cutout }), now = flat(end.picture!), at = (x: number, y: number): number[] => [...now.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3)];
   expect([at(220, 100), at(75, 75), at(180, 60)]).toEqual([[30, 90, 60], [10, 200, 10], [10, 200, 10]]);
 });
+
+it('looks at what was made before it asks or gives up', async () => {
+  const right = await run([DRAW, { do: 'ask', say: 'Where is the spoon?' }], [said(true, false)]), none = await run([{ doneWhen: DRAW.doneWhen, do: 'ask', say: 'Which spoon?' }], []);
+  expect([right.end.did, right.end.say, none.end.did, none.end.say]).toEqual(['done', 'It is done as you asked.', 'ask', 'Which spoon?']);
+});

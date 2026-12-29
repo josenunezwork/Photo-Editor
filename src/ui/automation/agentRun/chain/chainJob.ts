@@ -64,6 +64,7 @@ export function createChainJob({ canPaint, document: { height, id: documentId, n
       ask: async (one, given) => { const answer = await ask(one, given); count(answer.usd); return answer; },
       cutout: (photo, given) => orStopped(ports.cutout(photo, given), given),
       fill: (photo, roles, given) => orStopped(ports.fill(photo, roles, given), given),
+      ...(ports.program ? { program: (one, given) => orStopped(ports.program!(one, given), given) } : {}),
       ...(paint ? { paint: async (one, given) => {
         sum.paints += 1;
         try { const made = await orStopped(paint(one, given), given); count(made.usd); return made; } catch (error) { if (isRecord(error) && typeof error.usd === 'number') count(error.usd); throw error; }

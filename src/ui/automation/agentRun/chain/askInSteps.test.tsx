@@ -81,7 +81,7 @@ it('reads and sends nothing before Send, and says the price and who gets the pho
   const { gone, job } = show(lent([CUT, FILL, FINISH]));
   await act(() => findJob({ name: opened.name, width: W, height: H }));
   expect([asked.length, reads, state(job).show]).toEqual([0, 0, 'card']);
-  expect(document.querySelector('[data-ask-chain-price]')!.textContent).toMatch(/10 cents.*50.*Anthropic/u);
+  expect(document.querySelector('[data-ask-chain-price]')!.textContent).toMatch(/20 cents.*50.*Anthropic/u);
   press('Don’t send');
   expect([gone.mock.calls.length, asked.length, await findJob({ name: opened.name, width: W, height: H })]).toEqual([1, 0, null]);
 });

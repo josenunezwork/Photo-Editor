@@ -149,3 +149,14 @@ it('takes the ground out of an outline drawn by hand, and leaves a thing alone t
   const cover = new Uint8Array(W * H).map((_, p) => (p % W >= 57 && p % W < 93 && p >= 37 * W && p < 73 * W ? 255 : 0)), out = trimmed(photo(), cover)!;
   expect([out.every((value, p) => (value > 0) === inThing(p % W, Math.floor(p / W))), trimmed(even(W, H, [200, 180, 150]), cover)]).toEqual([true, null]);
 });
+
+it('takes a flat thing out by its corners, finds its edges, and sets it straight', async () => {
+  // A card that lies askew on gray: white, with a red corner at its top left.
+  const w = 400, h = 300, card = [[100, 60], [300, 90], [280, 240], [80, 210]], all = even(w, h, [120, 120, 120]), left = (a: number[], b: number[], x: number, y: number): boolean => (b[0]! - a[0]!) * (y - a[1]!) - (b[1]! - a[1]!) * (x - a[0]!) >= 0;
+  for (let p = 0; p < w * h; p += 1) { const x = p % w, y = Math.floor(p / w); if (card.every((one, n) => left(one, card[(n + 1) % 4]!, x, y))) all.data.set(Math.hypot(x - 100, y - 60) < 40 ? [220, 20, 20, 255] : [250, 250, 250, 255], p * 4); }
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the kit is a program of ours, run here as the box runs it
+  const go = new Function('readText', `return (async () => {${PRELUDE}; return straight;})()`) as (read: () => Promise<string>) => Promise<(p: Pixels, corners: number[][], size: object) => Pixels>;
+  const straight = await go(() => Promise.resolve('{}')), out = straight(all, card.map(([x, y], n) => [x! + (n % 2 ? 3 : -3), y! + (n < 2 ? -3 : 4)]), { width: 200, height: 150 }), at = (x: number, y: number): number[] => [...out.data.subarray((y * 200 + x) * 4, (y * 200 + x) * 4 + 3)];
+  expect([at(1, 1), at(198, 1), at(198, 148), at(1, 148), at(100, 1), at(1, 75)].map(([, g]) => g! > 200)).toEqual([false, true, true, true, true, true]);
+  expect(at(100, 75)).toEqual([250, 250, 250]);
+});

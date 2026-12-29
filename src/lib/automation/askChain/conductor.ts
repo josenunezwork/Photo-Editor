@@ -454,15 +454,16 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
       news = said.join('\n');
       if (!reply.end || !isDone) continue;
       const { do: how, picture: name, say } = reply.end, picture = name === null ? state.pictures.get(state.near ?? '') ?? main : state.pictures.get(name) ?? states.at(-1)!.pictures.get(name);
-      if (how !== 'finish') return end(how, say);
+      // It may ask or give up only over nothing: what was made is looked at once before that.
+      if (how !== 'finish' && (best || !picture || states[0]!.pictures.has(picture.name))) return end(how, say);
       if (!picture) { news = `${news}\n${await back(refused('model to step', `There is no picture “${name!}”.`))}`; continue; }
       const wrong = await judged(picture);
       if (wrong === null) { news = await back(refused('picture to looker', 'The one who judges gave no clear answer. Finish again.')); continue; }
       if (wrong === 'as given') { news = await back(refused('picture to looker', `“${picture.name}” is as it was given: nothing was done to it.`)); continue; }
       // Of two that are equally wrong the one with less done to it.
       if (!best || wrong.length < best.wrong.length) best = { picture, wrong };
-      if (!wrong.length) return end('done', say, picture);
-      news = `${news}\nYou said it is finished. Somebody else looked at “${picture.name}” and says:\n- ${wrong.map(({ say: one }) => one).join('\n- ')}\nMend these places in that picture ("of": "${picture.name}") and touch no other.`;
+      if (!wrong.length) return end('done', how === 'finish' ? say : 'It is done as you asked.', picture);
+      news = `${news}\n${how === 'finish' ? 'You said it is finished.' : 'You have made something already.'} Somebody else looked at “${picture.name}” and says:\n- ${wrong.map(({ say: one }) => one).join('\n- ')}\nMend these places in that picture ("of": "${picture.name}") and touch no other.`;
       // The places that were named, sharp: whoever is to mend them must see them.
       if (!show.length) show = wrong.flatMap(({ at }) => (at ? [{ file: picture.name, box: roomy(at, picture, 0.6), of: picture }] : [])).slice(0, 2);
     }
