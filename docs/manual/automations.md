@@ -82,4 +82,4 @@ npm --silent run hand -- adjust edited.jpg --stroke 1 --strength 0.7
 
 The first command prints the guide and a picture of your photo, with a number on each place the app found for that wish.
 Each result comes with `edited.sheet.jpg`, before beside after. The untouched photo and every stroke stay in `edited.jpg.hand.json` beside the output so later rounds replay cleanly from
-the original, keeping its size, color profile and camera data. Each plan belongs to one photo at a time.
+the original, keeping its size, color profile and camera data, with the place where it was taken. Each plan belongs to one photo at a time.
