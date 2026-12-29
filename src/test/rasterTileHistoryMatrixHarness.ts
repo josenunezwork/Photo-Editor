@@ -1061,7 +1061,7 @@ export function executeOrderedToolPairMatrix(
         const sel = rasterizeRectangle(selRect, { width: currentDoc.width, height: currentDoc.height, antialias: false });
         const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer)!;
         const prepared = prepareSelectionFill(liveLayer, sourcePixels, sel, 'smooth');
-        if ('message' in prepared) throw new Error(`Selection fill skipped: ${prepared.message}`);
+        if ('skip' in prepared) throw new Error(`Selection fill skipped: ${prepared.skip.message}`);
         const filled = fillSmooth({ width: prepared.region.w, height: prepared.region.h, data: prepared.pixels }, prepared.state, { seed: 1 });
         if (!filled) throw new Error('Selection fill found no known pixel beside the hole');
         const result = applySelectionFill(prepared, filled);
