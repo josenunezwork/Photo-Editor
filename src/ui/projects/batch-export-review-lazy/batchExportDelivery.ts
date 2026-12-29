@@ -247,8 +247,8 @@ export async function createFolderDelivery(
       } : { ...facts, policy });
       if (result.status === 'stopped') return false;
       if (result.status === 'skipped-existing') {
-        // A manifest left alone is not an error; a photo left alone is reported as not exported.
-        if (notifyWritten) throw new BatchExportRefusal(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name));
+        // A manifest left alone is not an error; a photo left alone by "Skip it" is reported as already there, not a fault.
+        if (notifyWritten) throw new BatchExportRefusal(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name), { skippedExisting: true });
         return true;
       }
       // Without its receipt the file only counts as somebody's next time, so a full or blocked store stops nothing.

@@ -27,11 +27,19 @@ export function useProjectOverview(project: LibraryProject, looks: {
   readonly resolvedStates: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
   readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly status: ProjectPhotoLookStatus;
-}, sameContent: ReadonlySet<string> | undefined): ProjectOverviewView {
+}, sameContent: ReadonlySet<string> | undefined, writtenByReceipt?: ReadonlyMap<string, ReadonlySet<string>>): ProjectOverviewView {
   const receipts = useSyncExternalStore(subscribeExports, readProjectExportActivity, readProjectExportActivity);
   const read = () => readProjectDeliveryHeads(project.id, project.createdAt);
   const heads = useSyncExternalStore(subscribeExports, read, read);
-  const receipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt) ?? null;
+  const rawReceipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt) ?? null;
+  const interruptedDelivered = rawReceipt?.outcome === 'interrupted' ? writtenByReceipt?.get(rawReceipt.id) : undefined;
+  const receipt = useMemo(() => {
+    if (!rawReceipt || rawReceipt.outcome !== 'interrupted' || !interruptedDelivered || interruptedDelivered.size <= rawReceipt.requested) {
+      return rawReceipt;
+    }
+    const requested = Math.min(rawReceipt.total, interruptedDelivered.size);
+    return { ...rawReceipt, requested, unrequested: Math.max(0, rawReceipt.total - requested - rawReceipt.failed - (rawReceipt.skippedExisting ?? 0)) };
+  }, [interruptedDelivered, rawReceipt]);
   // Each Keep starts a fresh read; the earlier states stay on show meanwhile, so the numbers do not blink out.
   const key = `${project.createdAt.toString()}:${project.id}`;
   const readFor = useRef<string | null>(null);
@@ -39,7 +47,9 @@ export function useProjectOverview(project: LibraryProject, looks: {
   const looksKnown = looks.status !== 'unavailable' && readFor.current === key;
   const { states, resolvedStates, fixKinds } = looks;
   const overview = useMemo(() => projectOverview({
-    documents: project.documents, lookStates: states, resolvedStates, fixKinds, looksKnown, receipt, heads, ...(sameContent ? { sameContent } : {}),
-  }), [project.documents, states, resolvedStates, fixKinds, looksKnown, receipt, heads, sameContent]);
+    documents: project.documents, lookStates: states, resolvedStates, fixKinds, looksKnown, receipt, heads,
+    ...(sameContent ? { sameContent } : {}),
+    ...(interruptedDelivered ? { interruptedDelivered } : {}),
+  }), [project.documents, states, resolvedStates, fixKinds, looksKnown, receipt, heads, sameContent, interruptedDelivered]);
   return { overview, receipt, receipts, heads };
 }

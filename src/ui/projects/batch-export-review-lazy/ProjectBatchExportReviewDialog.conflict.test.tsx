@@ -220,6 +220,31 @@ describe('export dialog: folder choices', () => {
     expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies['keep-both']);
     expect(screen.queryByText(COPY.conflictReplaceWarning)).toBeNull();
   });
+
+  it('finishing an interrupted folder export opens on Folder… and Skip it without overwriting the remembered conflict choice', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={[photo('a'), photo('b'), photo('c')]}
+        interruptedDestination="folder"
+        lookStates={new Map()}
+        onCancel={vi.fn()}
+        onConfirm={onConfirm}
+        open
+        projectName="Catalogue"
+        scope={PROJECT_COPY.retryScope}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+    expect(screen.getByRole('combobox', { name: COPY.whereLabel }).textContent).toContain(COPY.whereOptions.folder);
+    expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies.skip);
+    expect(screen.getByText(COPY.resumeFolderHelp)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(onConfirm.mock.calls[0]![0].settings.conflictPolicy).toBe('skip');
+    expect(readRememberedBatchExportSettings().conflictPolicy).toBeUndefined();
+  });
 });
 
 it('puts Save to in the body above More options, with the file-exists choice directly under it, and not in the footer', async () => {

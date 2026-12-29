@@ -6,6 +6,7 @@ import { batchExportBaseName } from '@/lib/library/batchExportNames';
 import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
 import type { Sha256Hex } from '@/lib/automation/core/digest';
 import {
+  createExportRecordStream,
   exportContentKeysFromRecord,
   writeExportRecord,
   type ExportRecordPort,
@@ -106,11 +107,12 @@ export function projectBandExportRun(
   readonly label: string;
   readonly problem: boolean;
   readonly canRetryRemaining?: boolean;
+  readonly skippedExisting?: number;
 } | null {
   const exportOutcomes = selectionResult?.operation.kind === 'export' ? selectionResult.outcomes : null;
-  const problemOutcomes = exportOutcomes?.filter(outcome =>
+  const problemOutcomes = exportOutcomes?.filter(outcome => !outcome.skippedExisting && (
     outcome.status === 'unconfirmed' || outcome.status === 'skipped' || outcome.status === 'not-attempted'
-    || outcome.status === 'missing' || outcome.status === 'absent') ?? [];
+    || outcome.status === 'missing' || outcome.status === 'absent')) ?? [];
   const selectionProblem = problemOutcomes.length > 0;
   if (!exportView && exportResultInBand) {
     return {
@@ -135,15 +137,19 @@ export function projectBandExportRun(
       ...(canRetryRemaining ? { canRetryRemaining: true } : {}),
     };
   }
+  const skippedExisting = exportView.skippedExisting ?? 0;
   const viewProblem = !(exportView.phase === 'completed' && exportView.failed === 0 && exportView.unrequested === 0);
   const problem = viewProblem || selectionProblem;
   let label: string;
   if (exportView.phase === 'unconfirmed') {
     label = projectBatchExportUnconfirmedDetail(exportView.delivery);
+  } else if (!problem && skippedExisting > 0) {
+    label = COPY.skippedExistingResult(exportView.requested, skippedExisting);
   } else if (!viewProblem && selectionProblem && exportOutcomes) {
     const succeeded = exportOutcomes.filter(o => o.status === 'written' || o.status === 'download-requested').length;
     const unrequested = exportOutcomes.filter(o => o.status === 'not-attempted').length;
-    const failed = exportOutcomes.length - succeeded - unrequested;
+    const alreadyThere = exportOutcomes.filter(o => o.skippedExisting === true).length;
+    const failed = exportOutcomes.length - succeeded - unrequested - alreadyThere;
     const firstReason = problemOutcomes.find(o => o.reason)?.reason;
     const base = COPY.result(succeeded, failed, unrequested);
     label = firstReason ? `${base} ${firstReason}` : base;
@@ -158,6 +164,7 @@ export function projectBandExportRun(
     label,
     problem,
     ...(canRetryRemaining ? { canRetryRemaining: true } : {}),
+    ...(!problem && skippedExisting > 0 ? { skippedExisting } : {}),
   };
 }
 interface ExportOwner {
@@ -272,26 +279,49 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const sourceChecks = new Map<string, Promise<void>>();
     let workCurrent: (() => boolean) | null = reservation.current;
     // Counts seen by the export itself, kept even after this view stops presenting progress.
-    let settledCounts = { requested: 0, failed: 0 };
+    let settledCounts = { requested: 0, failed: 0, skippedExisting: 0 };
     let receiptRecorded = false;
     const receiptId = newProjectExportReceiptId();
     // Head witnesses as the export started; settlement records only the photos it delivered.
     const deliveryHeads = captureDeliveryHeads(documents);
-    // The record of which files went out (ADR 0307): a tee on the export's own hand-offs, written after it settles.
+    // The record of which files went out (ADR 0307): a tee on the export's own hand-offs, streamed for folder exports
+    // so a closed browser still leaves durable `exported` rows naming the photos already saved.
     const recordDb = () => import('@/lib/automation/project/record/projectRecordHandle').then(m => m.projectRecord());
     const projectKey = { projectId: targetId, projectCreatedAt: createdAt };
-    const tee = teeProjectExport(deps);
     const folderName = deps.delivery?.folderName;
     const contentAtStart = exportContentKeysFromRecord(recordDb)(projectKey, documents).catch(() => new Map<string, string | null>());
+    const stream = deps.delivery?.kind === 'folder' && !recordHold
+      ? createExportRecordStream({
+        port: recordDb,
+        project: projectKey,
+        receiptId,
+        contentKeys: contentAtStart,
+        onFlushed: delivered => {
+          recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered });
+        },
+      })
+      : null;
+    const tee = teeProjectExport(deps, undefined, undefined, stream?.push);
+    const onPageHide = () => {
+      if (!stream) return;
+      void stream.flush();
+      const unrecorded = [...stream.seenIds].filter(id => !stream.writtenIds.has(id));
+      if (unrecorded.length > 0) {
+        recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered: unrecorded });
+      }
+    };
+    if (stream && typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
     const projectPhotoIds = liveProject.documents.map(ref => ref.id);
     // Written now, or held for an archive saved later (several presets in one ZIP); built now either way.
     const record = (write: () => void, receipt?: ProjectExportReceipt) => { if (recordHold) recordHold.hold(write, receipt); else write(); };
     const writeRecord = (outcome: 'completed' | 'stopped' | 'unconfirmed', result: ControlledProjectExportResult | null) => record(() => {
+      stream?.close();
       void writeExportRecord({ port: recordDb, project: projectKey, receiptId, destination: deps.delivery?.kind ?? 'downloads', outcome,
-        projectPhotoIds, askedIds: documents.map(ref => ref.id), result, tee, contentKeys: contentAtStart });
+        projectPhotoIds, askedIds: documents.map(ref => ref.id), result, tee, contentKeys: contentAtStart,
+        ...(stream ? { alreadyWritten: stream.writtenIds } : {}) });
     });
     // One local receipt per attempt, written at settlement and before any departure return.
-    const recordReceipt = (outcome: ProjectExportActivityOutcome, counts: { requested: number; failed: number; unrequested: number }) => {
+    const recordReceipt = (outcome: ProjectExportActivityOutcome, counts: { requested: number; skippedExisting?: number; failed: number; unrequested: number }) => {
       if (receiptRecorded) return null;
       receiptRecorded = true;
       const receipt: ProjectExportReceipt = { id: receiptId, projectId: targetId, projectCreatedAt: createdAt, at: Date.now(),
@@ -404,8 +434,13 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         pendingSourceCheck: ref => sourceChecks.get(ref.id),
         sourceChangedReason: COPY.sourceChanged,
         progress: ({ finishing, ...progress }) => {
-          settledCounts = { requested: progress.requested, failed: progress.failed };
-          inFlight?.update({ requested: deps.delivery?.kind === 'zip' ? 0 : progress.requested, failed: progress.failed });
+          const skipped = progress.skippedExisting ?? 0;
+          settledCounts = { requested: progress.requested, failed: progress.failed, skippedExisting: skipped };
+          inFlight?.update({
+            requested: deps.delivery?.kind === 'zip' ? 0 : progress.requested,
+            failed: progress.failed,
+            ...(skipped > 0 ? { skippedExisting: skipped } : {}),
+          });
           if (!attempt.current()) return;
           const running = !attempt.stopped;
           if (running && isExportFinishing(attempt.view.pace) && !finishing) return;
@@ -428,7 +463,15 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       });
       // Before any departure return: files already written stay written when the person has left the page.
       onSettled?.({ receiptId, result, delivered: deliveredPhotoIds(documents, result) });
-      const receipt = recordReceipt(result.termination, { requested: result.summary.succeeded, failed: result.summary.failed.length, unrequested: result.unrequested });
+      const skippedExisting = result.summary.failed.filter(item => item.skippedExisting).length;
+      const realFailures = result.summary.failed.filter(item => !item.skippedExisting);
+      const realFailed = realFailures.length;
+      const receipt = recordReceipt(result.termination, {
+        requested: result.summary.succeeded,
+        ...(skippedExisting > 0 ? { skippedExisting } : {}),
+        failed: realFailed,
+        unrequested: result.unrequested,
+      });
       if (recordHold && receipt) {
         recordHold.capture?.({
           receipt, deliveryHeads, port: recordDb, project: projectKey, projectPhotoIds,
@@ -442,13 +485,13 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         }
         writeRecord(result.termination, result);
       }
-      noticeAway({ outcome: result.termination, exported: result.summary.succeeded, toCheck: result.summary.failed.length });
+      noticeAway({ outcome: result.termination, exported: result.summary.succeeded, toCheck: realFailed });
       if (!attempt.current()) return null;
-      const failure = result.summary.failed[0];
+      const failure = realFailures[0];
       const savedName = result.termination === 'completed' && !result.manifestIssue && result.summary.succeeded > 0
         ? lastDownloadName : null;
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
-        failed: result.summary.failed.length, unrequested: result.unrequested, phase: result.termination, pace: null,
+        failed: realFailed, ...(skippedExisting > 0 ? { skippedExisting } : {}), unrequested: result.unrequested, phase: result.termination, pace: null,
         ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged
           ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged)
           : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull, deps.delivery?.kind, failure.authored) } : {}),
@@ -457,9 +500,12 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       return { ...result, current: attempt.current, ...(folderName ? { folderName } : {}) };
     } catch {
       // No outcome came back: the receipt says unconfirmed and keeps only the counts the export reported.
-      const { requested, failed } = settledCounts;
+      const { requested, failed, skippedExisting } = settledCounts;
       onSettled?.({ receiptId, result: null, delivered: [] });
-      const receipt = recordReceipt('unconfirmed', { requested, failed, unrequested: Math.max(0, documents.length - requested - failed) });
+      const receipt = recordReceipt('unconfirmed', {
+        requested, ...(skippedExisting > 0 ? { skippedExisting } : {}), failed,
+        unrequested: Math.max(0, documents.length - requested - skippedExisting - failed),
+      });
       if (recordHold && receipt) {
         recordHold.capture?.({
           receipt, deliveryHeads, port: recordDb, project: projectKey, projectPhotoIds,
@@ -477,6 +523,8 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       return null;
     } finally {
       attempt.pending = false;
+      stream?.close();
+      if (stream && typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
       inFlight?.end();
       clearRunningProjectExport(receiptId);
       attempt.wakeLock.release();

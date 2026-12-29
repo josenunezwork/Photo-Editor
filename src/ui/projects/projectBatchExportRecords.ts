@@ -60,9 +60,11 @@ export function recordAggregatePresetExport(
   const { askedIds } = options;
   const total = askedIds?.length ?? first.receipt.total;
   const deliveredSet = new Set(options.delivered);
-  const failedCount = options.merged ? options.merged.summary.failed.length : first.receipt.failed;
-  const requestedCount = options.filesSaved ? Math.min(Math.max(0, total - failedCount), deliveredSet.size) : 0;
-  const unrequestedCount = Math.max(0, total - requestedCount - failedCount);
+  const allFailed = options.merged ? options.merged.summary.failed : [];
+  const skippedExistingCount = options.merged ? allFailed.filter(failure => failure.skippedExisting).length : (first.receipt.skippedExisting ?? 0);
+  const failedCount = options.merged ? allFailed.length - skippedExistingCount : first.receipt.failed;
+  const requestedCount = options.filesSaved ? Math.min(Math.max(0, total - failedCount - skippedExistingCount), deliveredSet.size) : 0;
+  const unrequestedCount = Math.max(0, total - requestedCount - skippedExistingCount - failedCount);
   recordProjectExportReceipt({
     id: receiptId,
     projectId: first.receipt.projectId,
@@ -71,6 +73,7 @@ export function recordAggregatePresetExport(
     delivery: first.receipt.delivery,
     total,
     requested: requestedCount,
+    ...(skippedExistingCount > 0 ? { skippedExisting: skippedExistingCount } : {}),
     failed: failedCount,
     unrequested: unrequestedCount,
     outcome: options.outcome,
