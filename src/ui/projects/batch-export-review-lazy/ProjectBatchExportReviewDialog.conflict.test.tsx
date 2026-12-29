@@ -53,7 +53,9 @@ beforeEach(() => {
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.releasePointerCapture ??= () => undefined;
   Element.prototype.scrollIntoView ??= () => undefined;
-  vi.stubGlobal('showDirectoryPicker', vi.fn(async () => ({ kind: 'directory' })));
+  vi.stubGlobal('showDirectoryPicker', vi.fn(async () => ({
+    kind: 'directory', getFileHandle: async () => { throw new DOMException('Missing', 'NotFoundError'); },
+  })));
 });
 afterEach(() => {
   cleanup();
@@ -137,7 +139,7 @@ describe('export dialog: folder choices', () => {
     expect(onConfirm.mock.calls[1]![0].destination).toEqual({ kind: 'zip' });
     await chooseWhere(user, COPY.whereOptions.folder);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(2) }));
-    await vi.waitFor(() => expect(onConfirm.mock.calls[2]![0].destination).toEqual({ kind: 'folder', directory: { kind: 'directory' } }));
+    await vi.waitFor(() => expect(onConfirm.mock.calls[2]![0].destination).toEqual({ kind: 'folder', directory: expect.objectContaining({ kind: 'directory' }) }));
   });
 
   it('shows the conflict selector only when Where is Folder… and hides it on ZIP', async () => {

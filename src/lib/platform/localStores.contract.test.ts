@@ -22,6 +22,7 @@ const NAME_FROM_CALLER: Readonly<Record<string, string>> = {
   'src/lib/export/pngSizePack/delivery.ts: .getDirectoryHandle(receipt.directory': 'a folder the person picked on disk',
   'src/ui/projects/batch-export-review-lazy/batchExportDelivery.ts: .getDirectoryHandle(folder': 'a folder the person picked on disk',
   'src/ui/projects/batch-export-review-lazy/batchExportDelivery.ts: .getDirectoryHandle(run.folderName': 'a folder the person picked on disk',
+  'src/ui/projects/batch-export-review-lazy/replaceOwnExports.ts: .getDirectoryHandle(name': 'a subfolder of the folder the person picked',
   'src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx: .getDirectoryHandle(folderName': 'a folder the person picked on disk',
 };
 

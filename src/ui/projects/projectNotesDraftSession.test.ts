@@ -189,6 +189,26 @@ describe('project notes tab-session draft', () => {
     expect(save).toHaveBeenCalledTimes(2);
   });
 
+  it('stores words typed without a pause every few seconds, so a crash cannot take them all', async () => {
+    vi.useFakeTimers();
+    try {
+      seedProject();
+      const save = vi.fn(async (_id: string, notes: string) => { persistNotes(notes); });
+      let typed = '';
+      for (let word = 0; word < 45; word += 1) {
+        typed += `word${word.toString()} `;
+        editProjectNotesDraft(projectId, typed, save, vi.fn());
+        await vi.advanceTimersByTimeAsync(300);
+      }
+      expect(save).toHaveBeenCalledTimes(4);
+      expect(useLibraryStore.getState().projects[0]?.notes).toContain('word38 ');
+      await vi.advanceTimersByTimeAsync(600);
+      expect(useLibraryStore.getState().projects[0]?.notes).toBe(typed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('stops asking to confirm leaving once the project a failed draft belongs to is gone', async () => {
     seedProject('stored');
     const save = vi.fn(async () => { throw new Error('Storage unavailable.'); });

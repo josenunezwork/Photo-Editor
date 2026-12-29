@@ -314,6 +314,48 @@ export function writeFlatPsd(spec: FlatPsdSpec): Uint8Array {
   return new Uint8Array(out);
 }
 
+// ---------- Layered PSD in any color mode (raw planes), for what ag-psd does not write ----------
+
+export interface PlanarLayer {
+  readonly name: string;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  /** One plane per color channel in the file's stored sense, then alpha. */
+  readonly planes: readonly (readonly number[])[];
+}
+
+export function writeLayeredPsd(spec: {
+  readonly width: number; readonly height: number; readonly depth: 8 | 16; readonly mode: number;
+  readonly colorModeData?: Uint8Array; readonly picture: readonly (readonly number[])[]; readonly layers: readonly PlanarLayer[];
+}): Uint8Array {
+  const bytes = spec.depth / 8;
+  const u16 = (value: number): Buffer => { const out = Buffer.alloc(2); out.writeInt16BE(value << 16 >> 16); return out; };
+  const u32 = (value: number): Buffer => { const out = Buffer.alloc(4); out.writeUInt32BE(value); return out; };
+  const plane = (values: readonly number[]): Buffer => (bytes === 1 ? Buffer.from(values) : Buffer.concat(values.map((value) => u16(value))));
+  const block = (data: Buffer): Buffer => Buffer.concat([u32(data.length), data]);
+  const records = spec.layers.map(({ height, left, name, planes, top, width }) => {
+    const title = Buffer.alloc(Math.ceil((name.length + 1) / 4) * 4);
+    title[0] = name.length;
+    title.write(name, 1, 'latin1');
+    return Buffer.concat([
+      u32(top), u32(left), u32(top + height), u32(left + width), u16(planes.length),
+      ...planes.map((_, index) => Buffer.concat([u16(index === planes.length - 1 ? -1 : index), u32(2 + width * height * bytes)])),
+      Buffer.from('8BIMnorm', 'latin1'), Buffer.from([255, 0, 0, 0]), block(Buffer.concat([u32(0), u32(0), title])),
+    ]);
+  });
+  let info = Buffer.concat([u16(spec.layers.length), ...records, ...spec.layers.flatMap(({ planes }) => planes.map((values) => Buffer.concat([u16(0), plane(values)])))]);
+  if (info.length % 4) info = Buffer.concat([info, Buffer.alloc(4 - info.length % 4)]);
+  // Photoshop keeps deeper layers in a block of their own and leaves the usual place empty.
+  const layers = spec.layers.length === 0 ? Buffer.alloc(0)
+    : spec.depth === 8 ? Buffer.concat([block(info), u32(0)]) : Buffer.concat([u32(0), u32(0), Buffer.from('8BIMLr16', 'latin1'), block(info)]);
+  return new Uint8Array(Buffer.concat([
+    Buffer.from('8BPS', 'latin1'), u16(1), Buffer.alloc(6), u16(spec.picture.length), u32(spec.height), u32(spec.width), u16(spec.depth), u16(spec.mode),
+    block(Buffer.from(spec.colorModeData ?? [])), u32(0), block(layers), u16(0), ...spec.picture.map(plane),
+  ]));
+}
+
 // ---------- JPEG APP segments ----------
 
 /** Inserts `segments` (each a full marker segment) right after SOI and any JFIF APP0. */

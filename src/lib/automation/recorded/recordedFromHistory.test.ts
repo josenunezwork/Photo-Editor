@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
+import { CUSTOM_PRESET_LIST, type OpPreset } from '@/engine/ops/presets';
 import type { PartAtlas, PartAtlasPartMeta } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
   digestLookPresetSnapshotV1,
@@ -28,6 +28,8 @@ import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationT
 import { canonicalRecordedAutomationJsonV1, importRecordedAutomationFileV1, parseStoredRecordedAutomationV1 } from './recordedAutomationValidation';
 import { isRecordedLookMissing, resolveRecordedLookPreset } from './recordedEffectRender';
 import { recordedFromHistoryV1 } from './recordedFromHistory';
+
+const storeLooks = (looks: readonly OpPreset[]) => localStorage.setItem(CUSTOM_PRESET_LIST.key, JSON.stringify(looks));
 import { buildRecordedStepContextV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from './recordedStepContext';
 
 type Rect = readonly [number, number, number, number];
@@ -192,7 +194,7 @@ describe('recordedFromHistoryV1', () => {
         { type: 'color-temperature', params: { temperature: 0.2, tint: 0.05 } },
       ],
     };
-    persistCustomPresets([custom]);
+    storeLooks([custom]);
     try {
       const stack = [minted('Apply Warm Studio', { type: 'apply-look-preset', presetId: custom.id }, 'operator-apply-look')];
       const result = recordedFromHistoryV1(stack, all(stack), new Map([[0, nothingSelected]]));
@@ -218,15 +220,15 @@ describe('recordedFromHistoryV1', () => {
       expect(isRecordedLookMissing(step.literal, step.look)).toBe(false);
 
       // Stored Look edited under the same id -> uses the carried copy, not the changed stored one.
-      persistCustomPresets([{ ...custom, nodes: [{ type: 'exposure', params: { exposure: -0.9, blackLevel: 0 } }] }]);
+      storeLooks([{ ...custom, nodes: [{ type: 'exposure', params: { exposure: -0.9, blackLevel: 0 } }] }]);
       expect(resolveRecordedLookPreset(custom.id, step.look)?.nodes).toEqual(custom.nodes);
 
       // Stored Look deleted (or moved to another device) -> still resolves from the carried copy.
-      persistCustomPresets([]);
+      storeLooks([]);
       expect(isRecordedLookMissing(step.literal, step.look)).toBe(false);
       expect(resolveRecordedLookPreset(custom.id, step.look)).toEqual(custom);
     } finally {
-      persistCustomPresets([]);
+      storeLooks([]);
     }
   });
 
@@ -236,7 +238,7 @@ describe('recordedFromHistoryV1', () => {
       label: 'Portable Studio',
       nodes: [{ type: 'exposure', params: { exposure: 0.2, blackLevel: 0 } }],
     };
-    persistCustomPresets([custom]);
+    storeLooks([custom]);
     try {
       const snapshot = materializeLookPresetSnapshotV1({
         schemaVersion: LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION,
@@ -257,7 +259,7 @@ describe('recordedFromHistoryV1', () => {
       expect(json).not.toBeNull();
       expect(parseStoredRecordedAutomationV1(JSON.parse(json!)).ok).toBe(true);
     } finally {
-      persistCustomPresets([]);
+      storeLooks([]);
     }
   });
 });

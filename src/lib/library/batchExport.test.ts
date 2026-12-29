@@ -73,6 +73,7 @@ describe('batchExportBaseName', () => {
     expect(batchExportBaseName('Spring 2.0')).toBe('Spring 2.0');
     expect(batchExportBaseName('Shot 2.1.jpg')).toBe('Shot 2.1');
     expect(batchExportBaseName('clip.mp4')).toBe('clip');
+    expect(['lamp.black', 'lamp.white.JPG', 'St.Moritz'].map(batchExportBaseName)).toEqual(['lamp.black', 'lamp.white', 'St.Moritz']);
     expect(batchExportBaseName('CON.1')).toBe('_CON.1');
   });
 });

@@ -90,6 +90,8 @@ import {
 } from './libraryDb';
 import { collectDocumentTileIds } from './tileIntegrity';
 import { clearGridDerivatives, deleteGridDerivative } from './projectGridDerivativeStore';
+// For the store's delete: an `import()` of that file itself would put all its names into the chunk the thumbnail worker carries.
+export { clearGridDerivatives };
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Storage Constants and Snapshot Types   — The durable tile database, size ceilings, resource ids and snapshot shapes.

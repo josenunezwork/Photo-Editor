@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { ConvertPlan } from '@/lib/export/convertPhotos/convertPhotosModel';
@@ -97,6 +98,14 @@ afterEach(() => {
   URL.revokeObjectURL = originalRevokeObjectUrl;
   useDocumentTabsStore.setState(initialTabs, true);
   useEditorStore.setState(initialEditor, true);
+});
+
+it('stops reading once the dropped photos are in, so more can be added', async () => {
+  const files = [new File([new Uint8Array(4)], 'mug.jpg', { type: 'image/jpeg' })];
+  render(<StrictMode><ConvertPhotosDialog dropped={{ files, handles: Promise.resolve([null]) }} onClose={vi.fn()} /></StrictMode>);
+  expect(screen.getByText('Reading…')).toBeTruthy();
+  await screen.findByText('mug.jpg');
+  await waitFor(() => { expect(screen.queryByText('Reading…')).toBeNull(); });
 });
 
 it('streams open tabs one at a time, strips double extensions, recovers from failures without shifting tab tracking, and disables camera-data switch', async () => {

@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { readBatchExportPresets } from '@/lib/library/batchExportPresets';
+import { readBatchExportPresets, writeBatchExportPresets } from '@/lib/library/batchExportPresets';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -93,4 +93,17 @@ it('does not carry an open delete confirm over to a preset saved afterwards', as
   expect(screen.queryByText(COPY.presets.deleteConfirmBody('A'))).toBeNull();
   expect(readBatchExportPresets()).toHaveLength(2);
   expect(screen.getByRole('button', { name: COPY.presets.deleteLabel('B') })).toBeTruthy();
+});
+
+it('keeps a preset another window saved while this one was open', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  await saveAs(user, 'Site');
+  const [site] = readBatchExportPresets();
+  writeBatchExportPresets([site!, { ...site!, id: 'other-window', name: 'Shop' }]);
+  await saveAs(user, 'Print');
+  expect(readBatchExportPresets().map(preset => preset.name)).toEqual(['Site', 'Shop', 'Print']);
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel('Print') }));
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteConfirmLabel('Print') }));
+  expect(readBatchExportPresets().map(preset => preset.name)).toEqual(['Site', 'Shop']);
 });

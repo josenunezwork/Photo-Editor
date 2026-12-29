@@ -32,7 +32,7 @@ import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
-import { downloadBlob } from '@/lib/export/exportFormats';
+import { saveToDownloads } from '@/lib/export/saveToDownloads';
 import { isAnyLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
@@ -409,7 +409,7 @@ export function ProjectPanel() {
     try {
       const result = await batchExport.run(project, PROJECT_BATCH_EXPORT_COPY.all, project.documents, {
         resolveFile: resolveDocumentFile,
-        download: (file, fileName) => downloadBlob(file, fileName),
+        download: saveToDownloads,
       }, { current: () => mountedRef.current && batchExportOwnerRef.current === request });
       if (result?.termination === 'completed' && result.current()) {
         actions.showToast(summarizeProjectExport(result.summary), projectExportTone(result.summary));

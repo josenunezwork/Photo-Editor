@@ -1,6 +1,6 @@
 import type { VectorPath, VectorSubpath } from '@/model/VectorContent';
 import { isRecord } from '@/lib/guards';
-import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
+import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
 import { vectorPathBounds } from '@/lib/vector/vector';
 import { parseSvgPathData, svgPathData } from '@/lib/vector/svgPathData';
 

@@ -39,6 +39,8 @@ import type { Command } from '@/state/history';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
+import { followProjectPhotos } from '@/ui/projects/openPhotoFollowsProject';
+import { rememberOpenPhotoKeep } from '@/ui/projects/openPhotoOwnWork';
 import { projectEditorSession, projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
 import { isUnreadableProjectRefusal, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { refreshProjectPhotoCache, saveProjectEdit } from '@/ui/projects/saveProjectEdit';
@@ -276,6 +278,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
   setStoredUndoAllProgress({ actionId: batch.actionId, done: 0, total, stop });
   const endHubKeep = useEditorStore.getState().hubOpen ? beginHubKeep() : null;
   let undoneCount = 0;
+  const undonePhotoIds = new Set<string>();
   let stoppedByStorage = false;
   const leftAlone: UndoAllLeftAlone[] = [];
 
@@ -391,6 +394,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
                 refreshProjectPhotoCache(locked.project);
                 removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
                 undoneCount += 1;
+                undonePhotoIds.add(entry.refId);
               } else if (refusal === 'version-slots-full') {
                 leftAlone.push({ name, reason: 'slots-full' });
               } else if (refusal === 'head-moved' || refusal === 'ref-missing' || refusal === 'version-missing' || refusal === 'project-moved') {
@@ -421,6 +425,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
         removeAskSetKeepBatchEntry(batch.projectId, item.entry.refId, item.entry.keptTileDocumentId);
       }
     }
+    if (undonePhotoIds.size > 0) await followProjectPhotos(batch.projectId, undonePhotoIds);
     let replyText: string;
     if (controller.signal.aborted) {
       replyText = UNDO_ALL_COPY.replyUndoAllStopped(undoneCount, total, leftAlone);
@@ -849,6 +854,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           };
         }
 
+        if (tabUndoReceipt) rememberOpenPhotoKeep(tabUndoReceipt.command, savedRef);
         internal.undoReceipt = {
           ...(tabUndoReceipt ? { tabUndo: tabUndoReceipt } : {}),
           ...(projectRestore ? { projectRestore } : {}),
