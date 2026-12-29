@@ -2984,6 +2984,7 @@ const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
 const CULL_PREVIEW_SOURCES: readonly string[] = [
   'src/ui/projects/CullPreviewCanvas.tsx',
   'src/ui/projects/CullPreviewPane.tsx',
+  'src/ui/projects/CullRejectOthersButton.tsx',
   'src/ui/projects/cullModeCopy.ts',
   'src/ui/projects/cullPersistenceCopy.ts',
   'src/ui/projects/cullPreviewCache.ts',
