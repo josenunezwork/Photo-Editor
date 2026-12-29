@@ -69,6 +69,8 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/ui/canvas/agent/generalImage/generalImageNativeStageResources.ts',
   // On the page only the engine's patch fills call it; Smooth Fill reads its random numbers inside a worker.
   'src/lib/patchMatch.ts',
+  // On the page only the engine cleans specks; Find Specks does it in its worker.
+  'src/lib/specks/cleanSpecks.ts',
 ] as const);
 
 /**
@@ -77,6 +79,7 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
  * `AGENT_LEAF_SOURCE_PATHS` in `chunk-policy.ts`; in the engine's core they would close an import cycle.
  */
 export const IMAGE_ENGINE_ASK_SOURCE_PATHS = Object.freeze([
+  'src/lib/automation/generalImage/collectionJournalProblem.ts',
   'src/lib/automation/generalImage/directPicture.ts',
   'src/lib/automation/generalImage/discovery.ts',
   'src/lib/automation/generalImage/engineProblem.ts',

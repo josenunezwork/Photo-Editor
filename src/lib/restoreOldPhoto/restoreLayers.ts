@@ -6,6 +6,7 @@ import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/La
 import { createSavedSelection } from '@/model/SavedSelection';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { RESTORE_FAULTS } from '@/lib/repairChoices';
+import { REPAIR_LAYER_NAMES } from '@/lib/layer/repairLayerNames';
 import type { Point } from '@/model/types';
 
 import type { Rect } from './patches';
@@ -119,6 +120,6 @@ export function restoreLayers(old: OldPhoto, pictures: Readonly<Partial<Record<P
     if (!old.faults.some((fault) => fault.id === id) || (id === 'angle' && !place.isStraight)) return [];
     if (id === 'angle' || id === 'dust' || id === 'lines' || id === 'faintLines' || id === 'torn') { const layer = raster(id); return layer ? [{ id, layer }] : []; }
     const nodes = effects(id), rims = id === 'stains' ? raster(id) : null;
-    return nodes.length ? [...(rims ? [{ id, layer: { ...rims, name: 'Stain Edges' } }] : []), { id, layer: createAdjustmentLayer({ name: RESTORE_NAMES[id], width, height, effects: nodes, parentId }) }] : [];
+    return nodes.length ? [...(rims ? [{ id, layer: { ...rims, name: REPAIR_LAYER_NAMES.stainEdges } }] : []), { id, layer: createAdjustmentLayer({ name: RESTORE_NAMES[id], width, height, effects: nodes, parentId }) }] : [];
   });
 }

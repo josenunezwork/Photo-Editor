@@ -1,6 +1,6 @@
-import { inpaintDetailed } from '@/lib/patchMatch';
+import { loadTextureFillWasm, type TextureFillNative } from '@/lib/fill/textureFillWasm';
 import { labelComponents, type MaskComponent } from '@/lib/pixelOps/connectedComponents';
-import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
+import { cleanSpeckPatch } from '@/lib/specks/cleanSpecks';
 import type { ComponentLocalReplay, PixelRect, Raster, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 
 /**
@@ -10,7 +10,7 @@ import type { ComponentLocalReplay, PixelRect, Raster, RgbCrop } from '@/lib/aut
 export const COMPONENT_LOCAL_FILL = Object.freeze({
   /** Larger components are not specks; the whole mask is left to the other candidates (unless `partial`). */
   maxComponentPx: 64,
-  /** Components at most this wide use a 5 px patch and the short collar. */
+  /** Components at most this wide use the short collar. */
   smallComponentPx: 16,
   /** Components closer than this heal together, so neither samples the other's pixels. */
   clusterGapPx: 8,
@@ -154,8 +154,6 @@ export interface ComponentLocalFillResult {
   readonly crop: RgbCrop;
   readonly clusters: number;
   readonly components: number;
-  /** Clusters whose Poisson seam correction ran (the rest keep the PatchMatch synthesis). */
-  readonly blended: number;
   /**
    * With `partial`: ROI-sized, 1 on the pixels of components too large to heal, whose crop pixels are the frame's own.
    * Null when every component healed.
@@ -164,15 +162,66 @@ export interface ComponentLocalFillResult {
   readonly leftComponents: number;
 }
 
+let native: TextureFillNative | null = null;
+
+/** Fetches the fill's native loops. Whoever is about to heal awaits it; without them the same bytes only come slower. */
+export async function preloadComponentLocalFill(): Promise<void> {
+  native ??= await loadTextureFillWasm();
+}
+
+/** Whether `least` patches of the fill's size hold no excluded pixel. */
+function hasCleanPatches(exclude: Uint8Array, width: number, height: number, least: number): boolean {
+  const size = 7;
+  const column = new Int32Array(width);
+  let found = 0;
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    for (let x = 0; x < width; x++) {
+      row = exclude[y * width + x] ? 0 : row + 1;
+      column[x] = row >= size ? column[x]! + 1 : 0;
+      if (column[x]! >= size && ++found >= least) return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Heals each speck cluster of `alpha` (ROI-sized, positioned at `roi` in `frame`) from its own clean collar with
- * PatchMatch confined to unmarked, unexcluded frame pixels, then corrects the seam with a linear-light screened
- * Poisson solve. Collars are clamped to the frame, so a speck on the frame edge samples inward. Returns null when the
- * mask is not a set of specks or any cluster has no clean source.
+ * Heals each speck cluster of `alpha` (ROI-sized, positioned at `roi` in `frame`) from its own clean collar with the
+ * fill Find Specks uses, which copies from unmarked, unexcluded frame pixels only and evens its own seam. Collars are
+ * clamped to the frame, so a speck on the frame edge samples inward. Returns null when the mask is not a set of specks
+ * or any cluster has no clean source.
  */
 export function componentLocalFill(
   frame: Raster, roi: PixelRect, alpha: Uint8Array, options: ComponentLocalFillOptions = {},
 ): ComponentLocalFillResult | null {
+  const run = healClusters(frame, roi, alpha, options);
+  for (;;) {
+    const step = run.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** The same heal in slices of about 40 ms, so hundreds of specks do not stop the window. Null once `signal` aborts. */
+export async function componentLocalFillInSlices(
+  frame: Raster, roi: PixelRect, alpha: Uint8Array, options: ComponentLocalFillOptions, signal?: AbortSignal,
+): Promise<ComponentLocalFillResult | null> {
+  await preloadComponentLocalFill();
+  const run = healClusters(frame, roi, alpha, options);
+  let since = performance.now();
+  while (!signal?.aborted) {
+    const step = run.next();
+    if (step.done) return step.value;
+    if (performance.now() - since < 40) continue;
+    await new Promise<void>(resolve => { setTimeout(resolve); });
+    since = performance.now();
+  }
+  return null;
+}
+
+/** `componentLocalFill`, stopping after each cluster. */
+function* healClusters(
+  frame: Raster, roi: PixelRect, alpha: Uint8Array, options: ComponentLocalFillOptions,
+): Generator<undefined, ComponentLocalFillResult | null, undefined> {
   const frameCount = frame.width * frame.height;
   if (frame.data.length !== frameCount * 4 || alpha.length !== roi.width * roi.height
     || roi.x < 0 || roi.y < 0 || roi.x + roi.width > frame.width || roi.y + roi.height > frame.height) return null;
@@ -193,74 +242,44 @@ export function componentLocalFill(
   }
   const { collarSteps, minSourcePatches } = COMPONENT_LOCAL_FILL;
   const { smallComponentPx, collarPx } = scaledLimits(scale, options.maxComponentPx);
-  // Native grain is `scale` times coarser; a working-size patch cannot lock onto it. Measured on planted specks.
-  const nativePatchGrowth = 2 * Math.round(1.5 * (Math.min(scale, 4) - 1));
-  let blended = 0;
-  for (let c = 0; c < plan.clusters.length; c++) {
-    const { box, componentIds } = plan.clusters[c]!;
+  for (const { box, componentIds } of plan.clusters) {
     const small = Math.max(box.width, box.height) <= smallComponentPx;
     const members = new Set(componentIds);
-    let healed = null as { image: Raster; hole: Uint8Array; window: PixelRect; guarded: boolean } | null;
+    const mask = new Uint8Array(box.width * box.height);
+    for (let i = 0; i < mask.length; i++) {
+      const p = (box.y + Math.floor(i / box.width)) * roi.width + box.x + i % box.width;
+      if (alpha[p]! > 0 && members.has(plan.labels[p]!)) mask[i] = 1;
+    }
+    let healed: Uint8Array | null = null;
     for (let step = 1; step <= collarSteps && !healed; step++) {
       const pad = (small ? collarPx.small : collarPx.medium) * step;
       const left = Math.max(0, roi.x + box.x - pad), top = Math.max(0, roi.y + box.y - pad);
-      const right = Math.min(frame.width, roi.x + box.x + box.width + pad);
-      const bottom = Math.min(frame.height, roi.y + box.y + box.height + pad);
-      const window = { x: left, y: top, width: right - left, height: bottom - top };
-      const data = new Uint8ClampedArray(window.width * window.height * 4);
-      const hole = new Uint8Array(window.width * window.height);
-      const exclude = new Uint8Array(window.width * window.height);
-      for (let y = 0; y < window.height; y++) {
-        for (let x = 0; x < window.width; x++) {
-          const fx = window.x + x, fy = window.y + y, i = y * window.width + x, f = fy * frame.width + fx;
-          data.set(frame.data.subarray(f * 4, f * 4 + 4), i * 4);
-          const rx = fx - roi.x, ry = fy - roi.y;
-          const inRoi = rx >= 0 && ry >= 0 && rx < roi.width && ry < roi.height;
-          if (inRoi && members.has(plan.labels[ry * roi.width + rx]!) && alpha[ry * roi.width + rx]! > 0) hole[i] = 1;
+      const width = Math.min(frame.width, roi.x + box.x + box.width + pad) - left;
+      const height = Math.min(frame.height, roi.y + box.y + box.height + pad) - top;
+      const surround = new Uint8Array(width * height * 4);
+      const exclude = new Uint8Array(width * height);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const fx = left + x, fy = top + y, i = y * width + x, f = fy * frame.width + fx;
+          surround.set(frame.data.subarray(f * 4, f * 4 + 3), i * 4);
+          // The fill reads alpha as "may be used"; here `exclude` says that, and a see-through mark is healed too.
+          surround[i * 4 + 3] = 255;
           if (marked(fx, fy) || options.excludedFrame?.[f] || frame.data[f * 4 + 3]! < 240) exclude[i] = 1;
         }
       }
-      const { image, validSources } = inpaintDetailed({ ...window, data }, hole, {
-        patchSize: (small ? 5 : 7) + nativePatchGrowth, iterations: small ? 4 : 6, seed: (options.seed ?? 1) + c, excludeSourceMask: exclude,
-      });
-      if (validSources < minSourcePatches) continue;
-      // A seam against a protected or transparent neighbour would pull that colour into the speck.
-      let guarded = false;
-      for (let i = 0; i < hole.length && !guarded; i++) {
-        if (!hole[i]) continue;
-        const x = i % window.width, y = Math.floor(i / window.width);
-        for (let dy = -1; dy <= 1 && !guarded; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = x + dx, ny = y + dy;
-            if (nx < 0 || ny < 0 || nx >= window.width || ny >= window.height) continue;
-            const j = ny * window.width + nx;
-            if (exclude[j] && !marked(window.x + nx, window.y + ny)) { guarded = true; break; }
-          }
-        }
-      }
-      healed = { image: { ...window, data: Uint8Array.from(image.data) }, hole, window, guarded };
+      if (!hasCleanPatches(exclude, width, height, minSourcePatches)) continue;
+      healed = cleanSpeckPatch({
+        surround: { x: left, y: top, w: width, h: height },
+        rect: { x: roi.x + box.x, y: roi.y + box.y, w: box.width, h: box.height }, mask,
+      }, surround, [{ left, top, width, height, mask: exclude }], native, options.seed);
     }
     if (!healed) return null;
-    const { image, hole, window, guarded } = healed;
-    let result = image;
-    // On a native grid the seam solve flattens fine texture (a 4x weave: truth MAE 3.05 without, 8.49 with).
-    if (!guarded && scale === 1) try {
-      const draft = { ...image, data: Uint8Array.from(image.data, (v, i) => i % 4 === 3 && hole[i >> 2] ? 255 : v) };
-      const seam = screenedPoissonBlend(draft, hole.map(v => v ? 255 : 0));
-      result = seam.raster;
-      if (seam.raster !== draft) blended++;
-    } catch {
-      // A seam the solver cannot measure (a transparent side) keeps the PatchMatch synthesis.
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i]) continue;
+      const o = ((box.y + Math.floor(i / box.width)) * roi.width + box.x + i % box.width) * 4;
+      out.set(healed.subarray(i * 4, i * 4 + 4), o);
     }
-    for (let i = 0; i < hole.length; i++) {
-      if (!hole[i]) continue;
-      const x = window.x + i % window.width - roi.x, y = window.y + Math.floor(i / window.width) - roi.y;
-      const o = (y * roi.width + x) * 4;
-      out[o] = result.data[i * 4]!;
-      out[o + 1] = result.data[i * 4 + 1]!;
-      out[o + 2] = result.data[i * 4 + 2]!;
-      out[o + 3] = 255;
-    }
+    yield;
   }
   const replay = scale === 1 ? componentLocalReplay(frame, roi, alpha, options) : undefined;
   let left = null as Uint8Array | null;
@@ -274,7 +293,6 @@ export function componentLocalFill(
       ...(replay ? { componentLocalReplay: replay } : {}) }),
     clusters: plan.clusters.length,
     components: plan.components,
-    blended,
     left,
     leftComponents: plan.left.length,
   });

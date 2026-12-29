@@ -40,6 +40,9 @@ export interface ChunkPolicyModuleInfo {
   readonly dynamicImporters: readonly string[];
   /** The transformed source, when the build has it; `startupIconFiles` reads import names from it. */
   readonly code?: string | null;
+  /** What the module imports with a plain `import` and with `import()`; only `createCanvasChunkRule` reads them. */
+  readonly importedIds?: readonly string[];
+  readonly dynamicallyImportedIds?: readonly string[];
 }
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
@@ -60,6 +63,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/project/jobs/batchResultPreviews.ts',
   'src/lib/automation/project/jobs/database.ts',
   'src/lib/automation/project/jobs/goalEnvelope.ts',
+  'src/lib/automation/project/jobs/newerVersionJobRow.ts',
   'src/lib/automation/project/jobs/projectBatchReport.ts',
   'src/lib/automation/project/jobs/projectMethodTypes.ts',
   'src/lib/automation/project/jobs/types.ts',
@@ -117,6 +121,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
   'menu-rare-measure': ['src/ui/canvas/measure/MeasureOptionsBar.tsx', 'src/ui/canvas/measure/MeasureOverlay.tsx', 'src/ui/canvas/measure/makeSizeLine.ts', 'src/ui/canvas/measure/measureEdgeSnap.ts', 'src/ui/canvas/measure/measureUnits.ts', 'src/ui/canvas/measure/sizeLineActions.ts', 'src/ui/canvas/measure/sizeLineStyle.ts'],
   'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
+  // A save waits for it, and without it stores the picture of the live layers.
+  'menu-rare-stored-picture': ['src/ui/canvas/snapshot/storedLayersPicture.ts'],
   'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/canvas/put-behind-lazy/readEdge.ts', 'src/ui/ModelQuestionCard.tsx'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
@@ -302,6 +308,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-shortcuts': ['src/ui/dialogs/ShortcutsDialog.copy.ts', 'src/ui/dialogs/ShortcutsDialog.tsx'],
   'menu-rare-canvas-dialogs': [
     'src/lib/document/trimScan.ts',
+    'src/lib/shell/guideLayout.ts',
     'src/ui/dialogs/CanvasEdgesOnPhoto.tsx',
     'src/ui/dialogs/CanvasSizeDialog.tsx',
     'src/ui/dialogs/DuplicateLayerDialog.tsx',
@@ -356,7 +363,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   // Offers a download, so it needs the network anyway.
   'menu-rare-model-offer': ['src/ui/projects/away/ObjectModelAskLine.tsx'],
-  'menu-rare-approved-mask': ['src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'],
   'menu-rare-designs': ['src/lib/design/designCatalog.ts', 'src/lib/design/designColorSets.ts', 'src/ui/designs/DesignColorStrip.tsx', 'src/ui/designs/DesignDrawing.tsx', 'src/ui/designs/DesignPickerDialog.tsx', 'src/ui/designs/createDesignDocument.ts', 'src/ui/designs/designSamplePhotos.ts'],
   // Runs in the decode worker, so it stays apart from the collage window, which would bring the whole editor into the worker.
   'menu-rare-collage-decode': ['src/lib/image/collageDecode.ts', 'src/lib/image/collagePhotoSize.ts'],
@@ -454,7 +460,6 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/shell/awayTitlePrefix.ts',
   'src/lib/shell/canvasDraftPresence.ts',
   'src/lib/shell/modelQuestion.ts',
-  'src/lib/shell/runProgressTitle.ts',
   'src/lib/shell/shopReadyState.ts',
   'src/model/sizeLineIdentity.ts',
   'src/state/historyRecordingStore.ts',
@@ -466,6 +471,9 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/ui/canvas/hooks/fileOpenRefusal.ts',
   'src/ui/canvas/hooks/graphicsCaughtUp.ts',
   'src/ui/canvas/selectionRefinementCopy.ts',
+  'src/ui/canvas/hooks/toolPressBlock.ts',
+  'src/ui/canvas/hooks/toolPressBlockCopy.ts',
+  'src/ui/canvas/lockRefusal.ts',
   'src/ui/canvas/toolCanvas.ts',
   'src/ui/canvas/trimCopy.ts',
   'src/ui/layout/menuBar/personCommands.ts',
@@ -632,7 +640,6 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/pictureRest.ts',
   'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/toolOptionControls.ts',
-  'src/lib/text/fontPresence.ts',
   'src/model/Histogram.ts',
   'src/tools/paint/brush.ts',
   'src/tools/paint/quickMaskStroke.ts',
@@ -784,6 +791,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/layerNames.ts',
   'src/lib/command/oldPhotoRequest.ts',
   'src/lib/command/paletteCommandData.ts',
+  'src/lib/command/projectExportWish.ts',
   'src/lib/command/spotHealRequest.ts',
   'src/lib/command/steps/namedTakeBack.ts',
   'src/lib/command/steps/plainFollowUp.ts',
@@ -903,7 +911,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/review/agentObservation.ts',
   'src/lib/automation/agent/agentRunBudget.ts',
   'src/lib/automation/agent/run/agentConversation.ts',
-  'src/automationRuntime/proposalPreviewCoordinator.ts',
   'src/lib/automation/agent/run/agentRunRestorePoint.ts',
   'src/lib/automation/agent/trust/agentInstantSession.ts',
   'src/lib/automation/agent/local/agentLocalPlannerLexicon.ts',
@@ -1739,6 +1746,32 @@ export function isEagerReachable(
   cache: Map<string, boolean>,
 ): boolean {
   return walk(id, getInfo, cache, new Set()).eager;
+}
+
+const CANVAS_ENTRY = '/src/ui/canvas/CanvasView.tsx';
+
+/**
+ * The sources only the canvas brings: `CanvasView` imports them, and nothing the start can reach, now or later, does so
+ * without passing through the canvas. They load together right after the first picture (`EditorStage`), so they travel in
+ * one file; left to Rollup they fall into dozens, and every install pays for the seams. A source that recovery or the
+ * project page reads too stays out, or those would wait for the canvas. Derived from the import graph: nobody keeps a list.
+ */
+export function createCanvasChunkRule(): (id: string, getInfo: GetChunkPolicyModuleInfo, ids: () => Iterable<string>) => boolean {
+  let canvas: Set<string> | null = null;
+  return (id, getInfo, ids) => {
+    if (canvas === null) {
+      const all = [...ids()];
+      const isCanvas = (each: string) => each.endsWith(CANVAS_ENTRY);
+      const elsewhere = new Set(all.filter((each) => getInfo(each)?.isEntry));
+      for (const each of elsewhere) {
+        const info = getInfo(each);
+        for (const imported of [...info?.importedIds ?? [], ...info?.dynamicallyImportedIds ?? []]) if (!isCanvas(imported)) elsewhere.add(imported);
+      }
+      canvas = new Set(all.filter(isCanvas));
+      for (const each of canvas) for (const imported of getInfo(each)?.importedIds ?? []) if (!elsewhere.has(imported)) canvas.add(imported);
+    }
+    return canvas.has(id) && id.includes('/src/') && !id.includes('/src/ui/icons/');
+  };
 }
 
 function walk(

@@ -10,7 +10,7 @@ import {
 import { destinationExportSettings, destinationNameClashes } from '@/lib/library/deliverables/destinationSettings';
 import type { DestinationDelivery } from '@/lib/library/deliverables/deliveryState';
 import { projectDeliveryStore } from '@/lib/library/deliverables/deliveryStore';
-import { isTooSmall, photoAccess, preflight, type PhotoAccess } from '@/lib/library/deliverables/preflight';
+import { canvasPaddingSides, isTooSmall, photoAccess, preflight, type PhotoAccess } from '@/lib/library/deliverables/preflight';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -27,10 +27,12 @@ import { DeliveryReportView } from './DeliveryReportView';
 import { deliveryRun, type PlannedDelivery } from './deliveryRun';
 import { DestinationEditor, draftProblems, type DestinationDraft } from './DestinationEditor';
 import { CheckLines, DestinationPane } from './DestinationPane';
+import { hasVisibleEdgeBand, sampleThumbnailEdges, type BorderEdgeColors } from './edgeBackgroundCheck';
 
 const STARTER_IDS = Object.keys(DESTINATION_STARTERS) as DestinationStarterId[];
 const NO_ACCESS: ReadonlyMap<string, PhotoAccess> = new Map();
-type Editing = { readonly id: string | null; readonly draft: DestinationDraft };
+const NO_EDGES: ReadonlyMap<string, BorderEdgeColors> = new Map();
+type Editing = { readonly id: string | null; readonly from?: ProjectDestination; readonly draft: DestinationDraft };
 
 export interface DestinationsWindowProps extends ProjectDeliverablesProps {
   readonly deliveries: readonly DestinationDelivery[];
@@ -65,9 +67,11 @@ export function DestinationsWindow({
 
   // Which linked files open, read once per window and project: a question to the browser, never a permission request.
   const [access, setAccess] = useState<ReadonlyMap<string, PhotoAccess> | null>(null);
+  const [edgeColors, setEdgeColors] = useState<ReadonlyMap<string, BorderEdgeColors>>(NO_EDGES);
   useEffect(() => {
     const controller = new AbortController();
     void photoAccess(universe, controller.signal).then(found => { if (!controller.signal.aborted) setAccess(found); });
+    void sampleThumbnailEdges(universe, controller.signal).then(found => { if (!controller.signal.aborted) setEdgeColors(found); });
     return () => controller.abort();
   }, [universe]);
   const checking = access === null || !lookReady;
@@ -76,11 +80,18 @@ export function DestinationsWindow({
     const { destination } = delivery;
     // Held photos are asked for too, so the checks and the report name them; the checks keep them out.
     const wanted = delivery.photos.filter(({ state }) => state !== 'left-out' && (state !== 'current' || again === destination.id)).map(photo => photo.ref);
-    const checked = preflight({ recipe: destination.recipe, wanted, elsewhere, decisions, unsavedIds: unsaved, access: access ?? NO_ACCESS });
+    const bg = destination.recipe.background ?? (destination.recipe.format === 'jpeg' ? '#ffffff' : null);
+    const edgeBandIds = destination.recipe.shape === 'canvas' && bg !== null && edgeColors.size > 0
+      ? new Set(wanted.filter(ref => {
+        const edges = edgeColors.get(ref.id);
+        return edges !== undefined && hasVisibleEdgeBand(edges, canvasPaddingSides(ref, destination.recipe), bg);
+      }).map(ref => ref.id))
+      : undefined;
+    const checked = preflight({ recipe: destination.recipe, wanted, elsewhere, decisions, unsavedIds: unsaved, access: access ?? NO_ACCESS, edgeBandIds });
     const skipped = skipSmall.has(destination.id) ? checked.ready.filter(ref => isTooSmall(ref, destination.recipe)) : [];
     const skippedIds = new Set(skipped.map(ref => ref.id));
     return { delivery, preflight: checked, skippedIds, photos: checked.ready.filter(ref => !skippedIds.has(ref.id)) };
-  }), [access, again, decisions, deliveries, elsewhere, skipSmall, unsaved]);
+  }), [access, again, decisions, deliveries, edgeColors, elsewhere, skipSmall, unsaved]);
 
   // A destination deleted in another tab falls back to the overview.
   const one = place.at === 'one' ? planned.find(entry => entry.delivery.destination.id === place.id) ?? null : null;
@@ -146,7 +157,7 @@ export function DestinationsWindow({
       recipe: { ...editing.draft.recipe, nameTemplate: editing.draft.recipe.nameTemplate.trim() }, createdAt: before?.createdAt ?? now, updatedAt: now,
     };
     setSaving(true);
-    const saved = await projectDeliveryStore().saveDestination(destination).catch(() => false);
+    const saved = await projectDeliveryStore().saveDestination(destination, editing.from).catch(() => false);
     if (!mounted.current) return;
     setSaving(false);
     setSaveError(!saved);
@@ -163,15 +174,22 @@ export function DestinationsWindow({
 
   const unionLines = useMemo(() => {
     const union = new Map<string, Set<string>>();
+    let edgeBandAllWhite = true;
     for (const entry of planned) for (const check of entry.preflight.checks) {
       if (check.id === 'padded') continue;
+      if (check.id === 'edge-band') {
+        const bg = entry.delivery.destination.recipe.background ?? (entry.delivery.destination.recipe.format === 'jpeg' ? '#ffffff' : null);
+        if (bg !== '#ffffff') edgeBandAllWhite = false;
+      }
       const ids = union.get(check.id) ?? new Set<string>();
       for (const id of check.photoIds) ids.add(id);
       union.set(check.id, ids);
     }
     return [...union].map(([id, ids]) => ({
-      key: id, photoIds: [...ids], warn: id === 'draft' || id === 'elsewhere' || id === 'unreadable',
-      text: id === 'small' ? COPY.checks.smallAny(ids.size) : COPY.checks.line(id as 'draft', ids.size, DESTINATION_STARTERS.full),
+      key: id, photoIds: [...ids], warn: id === 'draft' || id === 'elsewhere' || id === 'unreadable' || id === 'edge-band',
+      text: id === 'small' ? COPY.checks.smallAny(ids.size)
+        : id === 'edge-band' ? COPY.checks.edgeBandAny(ids.size, edgeBandAllWhite)
+        : COPY.checks.line(id as 'draft', ids.size, DESTINATION_STARTERS.full),
     }));
   }, [planned]);
 
@@ -236,7 +254,7 @@ export function DestinationsWindow({
                 onSkipSmall={skip => setSkipSmall(current => { const next = new Set(current); if (skip) next.add(one.delivery.destination.id); else next.delete(one.delivery.destination.id); return next; })}
                 again={again === one.delivery.destination.id} onAgain={on => setAgain(on ? one.delivery.destination.id : null)}
                 selectedIds={selectedIds} onChoose={(ids, choice) => { projectDeliveryStore().choose(key, one.delivery.destination.id, ids, choice).catch(() => setRunError(COPY.choiceFailed)); }}
-                onShow={onShowPhotos} onEdit={() => setEditing({ id: one.delivery.destination.id, draft: { name: one.delivery.destination.name, recipe: one.delivery.destination.recipe } })} />
+                onShow={onShowPhotos} onEdit={() => setEditing({ id: one.delivery.destination.id, from: one.delivery.destination, draft: { name: one.delivery.destination.name, recipe: one.delivery.destination.recipe } })} />
                 : <div className="min-h-0 overflow-y-auto pr-1" data-destinations-overview="true">
                   <table className="w-full text-left text-[12px]">
                     <thead><tr className="text-[11px] text-muted">
@@ -285,7 +303,9 @@ function OverviewRow({ delivery, onOpen }: { delivery: DestinationDelivery; onOp
     </th>
     <td className={number}><span className={waiting > 0 ? 'font-semibold text-primary' : 'text-muted'}>{waiting.toLocaleString('en-US')}</span>
       {counts.changed > 0 ? <p className="text-[11px] leading-4 text-muted">{COPY.split(counts.changed, counts.never)}</p> : null}</td>
-    <td className={number + ' text-secondary'}>{counts.current.toLocaleString('en-US')}</td>
+    <td className={number + ' text-secondary'}>{counts.current.toLocaleString('en-US')}
+      {delivery.overCap > 0 && destination.recipe.maxFileKb !== null && destination.recipe.format !== 'png'
+        ? <p className="text-[11px] leading-4 text-primary">{COPY.strip.overCap(delivery.overCap, destination.recipe.maxFileKb)}</p> : null}</td>
     <td className={number + ' text-secondary'}>{counts['left-out'].toLocaleString('en-US')}</td>
     <td className={number + ' text-secondary'}>{lastAt === null ? COPY.table.neverLast : formatRecentRelativeTime(lastAt, Date.now())}</td>
   </tr>;

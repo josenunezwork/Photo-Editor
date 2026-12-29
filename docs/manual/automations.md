@@ -55,8 +55,10 @@ For people who use the terminal, in a checkout of the project with `npm install`
 npm --silent run automation:run -- --automation shop.automation.json --in photos --out result
 ```
 
-`--recursive` takes folders inside the folder too. The output folder must be new or empty. You get one PNG for each photo
-that came out clean, and a `report.json` that names every photo that did not, with the reason:
+`--recursive` takes folders inside the folder too. The output folder must be new or empty. Two photos whose
+results would have the same name (`shoe.png` and `shoe.jpg`) stop the run before anything is written: rename one of them.
+You get one PNG for each photo that came out clean, and a `report.json` that names every photo that did not, with the
+reason, and everything in the folder that was left out, such as links and other kinds of files:
 
 | Reason | Meaning |
 | --- | --- |

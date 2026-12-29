@@ -416,6 +416,50 @@ describe('compositeVariant admission', () => {
   });
 });
 
+describe('a drawing the graphics card refuses half-way', () => {
+  /** The real drawing loop over two targets that remember which layers they hold. */
+  function drawingHarness(document: Document) {
+    const harness = makeHarness(document);
+    const { compositor, fbA, fbB, binds, gl } = harness;
+    const holds = new Map<FakeFramebuffer, string[]>([[fbA, []], [fbB, []]]);
+    const card = { full: false };
+    vi.mocked(gl.gl.clear).mockImplementation(() => { holds.set(binds.at(-1) === 'A' ? fbA : fbB, []); });
+    Reflect.deleteProperty(compositor, 'renderLayerSequence');
+    Object.assign(compositor, {
+      resources: { getTexture: () => null, getMask: () => null },
+      resizingLayerIds: [],
+      cachedComposite: null,
+      prefixComposite: null,
+      penultimateComposite: null,
+      drawnEntries: (keys: readonly string[]) => ({ keys, reach: [] }),
+      drawLayerEntry: (read: FakeFramebuffer, write: FakeFramebuffer, layer: Layer) => {
+        if (card.full && layer.type === 'adjustment') throw new Error('no room');
+        holds.set(write, [...holds.get(read)!, layer.id]);
+        return { framebuffer: write, drawCount: 1 };
+      },
+    });
+    return { card, draw: (next: Document) => holds.get(compositor.compositeVariant(next, 'full')) };
+  }
+  const adjustment = (id: string) => createAdjustmentLayer({ id, name: id, width: 512, height: 512, effects: [exposureNode()] });
+
+  it.each([
+    ['the same photo', [] as string[]],
+    ['the photo after one more edit', ['cooler']],
+  ])('leaves %s to be drawn whole again', (_, added) => {
+    const document = paintDocument([adjustment('warmer')]);
+    const { card, draw } = drawingHarness(document);
+    expect(draw(document)).toEqual(['L', 'warmer']);
+
+    card.full = true;
+    const [photo, warmer] = document.layers;
+    expect(() => draw({ ...document, layers: [{ ...photo!, opacity: 0.5 }, warmer!] })).toThrow('no room');
+
+    card.full = false;
+    const next = added.length ? { ...document, layers: [...document.layers, ...added.map(adjustment)] } : document;
+    expect(draw(next)).toEqual(['L', 'warmer', ...added]);
+  });
+});
+
 describe('scissor space-discipline helpers', () => {
   it('withScissorDisabled carves out layer-space work and restores on both paths', () => {
     const { compositor, gl } = makeHarness(paintDocument());

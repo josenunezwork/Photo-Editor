@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument, replaceLayers } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 import { paintLockRefusal } from '@/ui/canvas/lockRefusal';
-import { liveContentRefusal, maskSelectedRefusal, showLayerAction } from './paintRefusal';
+import { liveContentRefusal, maskSelectedRefusal, refuseRedrawnLayer, showLayerAction } from './paintRefusal';
 
 const state = () => useEditorStore.getState();
 
@@ -33,6 +33,18 @@ describe('paint refusals offer the step that makes the next press work', () => {
     for (const tool of ['eraser', 'dodgeBurn', 'smudge', 'blurSharpen'] as const) {
       expect(liveContentRefusal(document, text, tool).action.label).toBe('Rasterize');
     }
+  });
+
+  it('a fill is refused on a layer that draws its pixels anew, and allowed on a photo', () => {
+    const photo = createRasterLayer({ name: 'Photo', width: 64, height: 64 });
+    const text = { ...photo, text: createTextContent(64, 64) };
+    const smart = { ...photo, smartObject: {} } as unknown as typeof photo;
+    const document = replaceLayers(createBlankDocument(64, 64, 'a'), [photo], photo.id);
+    const notify = vi.fn();
+    expect(refuseRedrawnLayer(notify, document, photo)).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+    for (const layer of [text, smart]) expect(refuseRedrawnLayer(notify, document, layer)).toBe(notify.mock.lastCall?.[0]);
+    expect(notify).toHaveBeenCalledTimes(2);
   });
 
   it('a pixels-only tool on a mask offers to switch to the pixels', () => {

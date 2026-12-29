@@ -1,5 +1,6 @@
 import { APP_SLUG } from '@/lib/brand';
 import { hexToRgba, normalizeHexColor, rgbToHsv } from '@/lib/color/color';
+import { storedRows } from '@/lib/platform/storedList';
 import { countNoun } from './copyFormat';
 
 export const MAX_SAVED_COLORS = 24;
@@ -42,10 +43,6 @@ export function savedPaletteReceiptMessage(receipt: SavedPaletteReceiptCopy): st
   return receipt.evicted.length
     ? 'Saved ' + added + '; replaced ' + receipt.evicted.map((color) => color.toUpperCase()).join(', ') + '; ' + finalCount + '.'
     : 'Saved ' + added + '; ' + finalCount + '.';
-}
-
-function readStorage(): Storage | null {
-  return typeof window === 'undefined' ? null : window.localStorage;
 }
 
 export function normalizeSavedColors(colors: readonly string[]): string[] {
@@ -140,28 +137,8 @@ function savedColorSortKey(color: string): { neutral: number; primary: number; s
   return { neutral, primary: hsv.h, secondary: 1 - hsv.s };
 }
 
-/** The `localStorage` getter itself throws when site data is blocked, so it is read inside the try. */
-export function loadSavedColors(): string[] {
-  try {
-    const raw = readStorage()?.getItem(SAVED_COLORS_KEY);
-    if (!raw) {
-      return [];
-    }
-
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? normalizeSavedColors(parsed.filter((entry): entry is string => typeof entry === 'string')) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Throws when storage refuses the write; callers report the save as unconfirmed rather than lose it silently. */
-export function persistSavedColors(colors: readonly string[]): void {
-  const storage = readStorage();
-
-  if (!storage) {
-    return;
-  }
-
-  storage.setItem(SAVED_COLORS_KEY, JSON.stringify(normalizeSavedColors(colors)));
-}
+/** The person's palette. A refused change is not kept; whoever made it says so. */
+export const savedColorPalette = storedRows<string>({
+  key: SAVED_COLORS_KEY, strict: true, tidy: normalizeSavedColors,
+  row: entry => typeof entry === 'string' ? normalizeHexColor(entry) : null,
+});

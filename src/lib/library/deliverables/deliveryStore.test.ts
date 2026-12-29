@@ -63,6 +63,14 @@ describe('the delivery store', () => {
     expect([...read.deliveries.get('a')!.keys()]).toEqual(['x']);
   });
 
+  it('keeps what another window changed in a destination beside the change saved here', async () => {
+    const shown = destination('a');
+    await store.saveDestination(shown);
+    await store.saveDestination({ ...shown, name: 'Shop', recipe: { ...shown.recipe, quality: 71 } }, shown);
+    await store.saveDestination({ ...shown, recipe: { ...shown.recipe, background: '#aabbcc' } }, shown);
+    expect((await store.read(project)).destinations).toMatchObject([{ name: 'Shop', recipe: { ...shown.recipe, quality: 71, background: '#aabbcc' } }]);
+  });
+
   it('keeps what a later build added to a destination when this one saves it', async () => {
     const saved = destination('a');
     await store.saveDestination(saved);

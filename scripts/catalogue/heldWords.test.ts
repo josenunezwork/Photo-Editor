@@ -17,6 +17,19 @@ it('says in words what holds a photo, and which file to look at', () => {
     .toEqual(['Scene or person, not one product', 'Logo or mark could not be removed', 'Low contrast against background', 'Uncertain product outline', 'Detached pieces outside product', 'Framing check failed']);
 });
 
+it('says what the last stage found, and calls only a person a scene', () => {
+  const guess = 'qualification:framing(segmentation=needs-a-check:more-than-one-product,fill=0.8)';
+  const held = (methodReasons: string[], ...prepared: string[]) => heldWords({ source: 'a.jpg', status: 'held', reasons: [...prepared, ...methodReasons], methodReasons });
+  expect(held(['room-scene:ground-not-plain', 'not-separated'], guess)).toContain('background is not plain');
+  expect(held(['not-separated'], guess)).toContain('could not be told from what is behind it');
+  expect(held(['more-than-one-product'], guess)).toContain('more than one product');
+  expect(held(['not-separated'], 'room-scene:lifestyle-source')).toContain('a scene or a person');
+  expect(held(['loose-piece', 'more-than-one-product'])).toContain('something small');
+  const residue = { source: 'a.jpg', status: 'held', reasons: ['render:background-residual', 'logo-uncertain'], methodReasons: ['logo-uncertain'] };
+  expect(heldWords({ ...residue, draft: { stage: 'prepare', outputs: [] } })).toContain('old background');
+  expect(heldWords({ ...residue, draft: { stage: 'first-outline', outputs: [] } })).toContain('Something like a logo');
+});
+
 it('formats syscall permission errors accurately without hardcoding flags and quotes shell metacharacters', () => {
   expect(message(Object.assign(new Error('EACCES'), { code: 'EACCES', syscall: 'mkdir', path: '/ro/out' }))).toContain('Cannot write to "/ro/out"');
   expect(message(Object.assign(new Error('EACCES'), { code: 'EACCES', syscall: 'open', path: '/in/a.jpg' }))).toContain('Cannot access "/in/a.jpg"');

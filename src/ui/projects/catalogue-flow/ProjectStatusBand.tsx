@@ -5,10 +5,14 @@ import { MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { photoStanding, type PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import {
+  captureDeliveryHeads,
   diffProjectDeliveryState,
+  isAsDelivered,
   readProjectDeliveryHeads,
+  recordProjectDeliveryHeads,
   subscribeProjectDeliveryLedger,
 } from '@/lib/library/projectDeliveryLedger';
 import {
@@ -21,6 +25,7 @@ import {
 import { withoutSameContent, type ExportWrittenNames, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
+import { useFolderBehind } from '@/ui/projects/export-record/useFolderBehind';
 
 import { Tooltip } from '@/ui/primitives';
 import { BEFORE_COPY, BEFORE_HOLD_MS } from '@/ui/primitives/beforeCompare';
@@ -32,14 +37,16 @@ import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 import { GHOST, GHOST_TOGGLE, PRIMARY, SECTION_HEADING, TEXT_LINK, TINTED } from '@/ui/projects/projectButtonStyles';
 import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
-import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
+import { projectDeliverableDocuments, projectDeliveryDiffDocuments, wasWholeExport, withoutCulledRejects } from '@/ui/projects/projectDeliverableDocuments';
+import { finishedPhotos } from '@/ui/projects/projectExportPlan';
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
 import type { ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { PROJECT_STATUS_BAND_COPY as COPY, RESULT_GRID_COPY } from './projectStatusBandCopy';
 import {
   projectStatusBandFillsPrimary, projectStatusBandShown, nextRunPace, runPaceLine, RUNNING_STALL_MS,
-  type CatalogueDetail, type CatalogueRunSplit, type CatalogueStage, type RunPace,
+  type CatalogueDetail, type CatalogueRunSplit, type CatalogueStage, type CatalogueStageInputs, type RunPace,
 } from './catalogueStage';
 import { useHeldAfterSwap, useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
 import { useExportHeldUnderPointer } from './exportHeldUnderPointer';
@@ -63,13 +70,80 @@ export interface CatalogueDelivery {
   readonly writtenNames?: ExportWrittenNames;
   /** Photos that would come out the same as they were last written. */
   readonly sameContent?: ReadonlySet<string>;
+  /** Photo ids recorded as exported under each receipt id (from the project record). */
+  readonly writtenByReceipt?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** With nothing changed since the last export: what to say of folders written before it. */
+  readonly foldersNote?: string;
+  /** Remaining deliverable photos when the newest export was interrupted; absent otherwise. */
+  readonly interruptedRemaining?: readonly LibraryDocumentRef[];
+  /** Photos recorded in the project record for this interrupted export that may not be in the ledger yet. */
+  readonly interruptedWritten?: readonly LibraryDocumentRef[];
 }
 
 /**
- * The newest export receipt for this project on this device and what changed since, read the way the old
- * delivery receipt bar read it: held photos and photos left out are not delivered by the next export, and culled
- * rejects never exported were left out on purpose, so they never count as changed.
+ * Copies unmodified photos already recorded in the project record for an interrupted export into the local
+ * delivery ledger if `localStorage` lagged behind IndexedDB when the browser closed.
  */
+export function syncInterruptedDeliveryHeads(
+  project: Pick<LibraryProject, 'id' | 'createdAt'>,
+  delivery: Pick<CatalogueDelivery, 'receipt' | 'interruptedWritten'> | null,
+): void {
+  if (!delivery?.interruptedWritten?.length || delivery.receipt.outcome !== 'interrupted') return;
+  const existing = readProjectDeliveryHeads(project.id, project.createdAt);
+  const missing = delivery.interruptedWritten.filter(ref => existing?.heads[ref.id] === undefined
+    && ref.addedAt <= delivery.receipt.at
+    && !(ref.versions ?? []).some(version => version.savedAt > delivery.receipt.at));
+  if (missing.length === 0) return;
+  recordProjectDeliveryHeads({
+    projectId: project.id,
+    projectCreatedAt: project.createdAt,
+    receiptId: delivery.receipt.id,
+    at: delivery.receipt.at,
+    heads: captureDeliveryHeads(missing),
+    delivered: missing.map(ref => ref.id),
+  });
+}
+
+/**
+ * Builds the Export Photos review request for finishing an interrupted export (syncing any
+ * unmodified streamed photos that `localStorage` missed into the delivery ledger first), or null.
+ */
+export function interruptedExportRequest(
+  project: Pick<LibraryProject, 'id' | 'createdAt'>,
+  delivery: CatalogueDelivery | null,
+  lookStates: ReadonlyMap<string, ProjectPhotoLookState>,
+) {
+  if (delivery?.status !== 'interrupted' || !delivery.interruptedRemaining?.length) return null;
+  syncInterruptedDeliveryHeads(project, delivery);
+  return {
+    documents: delivery.interruptedRemaining,
+    lookStates,
+    scope: PROJECT_BATCH_EXPORT_COPY.retryScope,
+    interruptedDestination: delivery.receipt.delivery,
+    ...(delivery.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
+  };
+}
+
+/** Projects a `CatalogueDelivery` into the status band's `delivery` input. */
+export function catalogueDeliveryStageInput(
+  delivery: CatalogueDelivery | null,
+  untouched: number,
+  unsaved: number,
+  when: string,
+  summary: string,
+): CatalogueStageInputs['delivery'] {
+  if (!delivery) return null;
+  return {
+    when,
+    summary,
+    changed: delivery.changed?.length ?? null,
+    ...(delivery.interruptedRemaining?.length ? { interrupted: true } : {}),
+    originalsToSend: delivery.originalsToSend,
+    ...(delivery.foldersNote ? { foldersNote: delivery.foldersNote } : {}),
+    ...(untouched ? { untouched } : {}),
+    unsaved,
+  };
+}
 export function useCatalogueDelivery(
   project: Pick<LibraryProject, 'id' | 'createdAt'>,
   documents: readonly LibraryDocumentRef[],
@@ -78,16 +152,54 @@ export function useCatalogueDelivery(
   const receipts = useSyncExternalStore(subscribeDelivery, readProjectExportActivity, readProjectExportActivity);
   const heads = useSyncExternalStore(subscribeDelivery,
     () => readProjectDeliveryHeads(project.id, project.createdAt), () => readProjectDeliveryHeads(project.id, project.createdAt));
-  const receipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt);
+  const rawReceipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt);
   const exportRecord = useExportRecord(project, documents);
+  const interrupted = useMemo(() => {
+    if (!rawReceipt || rawReceipt.outcome !== 'interrupted') return null;
+    const writtenIds = new Set<string>(exportRecord.writtenByReceipt.get(rawReceipt.id) ?? []);
+    if (heads && heads.receiptId === rawReceipt.id) {
+      for (const ref of documents) {
+        if (isAsDelivered(ref, heads.heads[ref.id])) writtenIds.add(ref.id);
+      }
+    }
+    const deliverable = withoutCulledRejects(projectDeliverableDocuments(documents, decisions)).documents;
+    const finished = finishedPhotos(documents, decisions);
+    const finishedIds = new Set(finished.map(ref => ref.id));
+    const base = finished.length === rawReceipt.total && [...writtenIds].every(id => finishedIds.has(id))
+      ? finished
+      : deliverable;
+    const remaining = wasWholeExport(rawReceipt.total, documents, finished, decisions) ? base.filter(ref => !writtenIds.has(ref.id)) : [];
+    const writtenRefs = writtenIds.size > 0 ? documents.filter(ref => writtenIds.has(ref.id)) : [];
+    return { writtenIds, remaining, writtenRefs };
+  }, [decisions, documents, exportRecord.writtenByReceipt, heads, rawReceipt]);
+  const receipt = useMemo(() => {
+    if (!rawReceipt || !interrupted || interrupted.writtenIds.size <= rawReceipt.requested) return rawReceipt;
+    const requested = Math.min(rawReceipt.total, interrupted.writtenIds.size);
+    return { ...rawReceipt, requested, unrequested: Math.max(0, rawReceipt.total - requested - rawReceipt.failed - (rawReceipt.skippedExisting ?? 0)) };
+  }, [interrupted, rawReceipt]);
   const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, decisions, heads), heads).changedOrNew, exportRecord.sameContent) : null,
     [documents, heads, decisions, exportRecord.sameContent]);
   const originalsToSend = changed?.filter(ref => heads?.heads[ref.id] === undefined && photoStanding(ref.id, decisions) === 'original').length ?? 0;
   // An interrupted export leaves no record of its files, so the newest record is an earlier export's.
   const record = receipt?.outcome === 'interrupted' ? null : exportRecord.last;
-  const { sameContent } = exportRecord;
-  const writtenNames = exportRecord.writtenNames;
-  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, originalsToSend, record, ...(writtenNames?.size ? { writtenNames } : {}), ...(sameContent.size ? { sameContent } : {}) } : null, [changed, originalsToSend, receipt, record, sameContent, writtenNames]);
+  const { sameContent, writtenNames, writtenByReceipt } = exportRecord;
+  const folderExports = receipts.filter(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt
+    && entry.delivery === 'folder' && entry !== rawReceipt).length;
+  const behind = useFolderBehind(project, documents, folderExports > 0 && changed?.length === 0 && record !== null, exportRecord);
+  const foldersNote = behind === 'unknown' ? COPY.foldersUnknown : behind ? COPY.folderBehind(behind.name, behind.count) : undefined;
+  return useMemo(() => receipt ? {
+    receipt,
+    status: projectExportReceiptStatus(receipt),
+    changed,
+    originalsToSend,
+    record,
+    ...(writtenNames?.size ? { writtenNames } : {}),
+    ...(sameContent.size ? { sameContent } : {}),
+    ...(writtenByReceipt.size ? { writtenByReceipt } : {}),
+    ...(foldersNote ? { foldersNote } : {}),
+    ...(interrupted?.remaining.length ? { interruptedRemaining: interrupted.remaining } : {}),
+    ...(interrupted?.writtenRefs.length ? { interruptedWritten: interrupted.writtenRefs } : {}),
+  } : null, [changed, foldersNote, interrupted, originalsToSend, receipt, record, sameContent, writtenByReceipt, writtenNames]);
 }
 
 // In the export review's chunk: it loads when the person asks for the list, never with the band.
@@ -526,7 +638,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
   const exportsRemaining = primary?.kind === 'export' && primary.retryRemaining === true && handlers.onRetryExport !== undefined;
   const quickAgain = model.stage === 'delivered';
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
-    : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
+    : quickAgain ? COPY.exportAgainNow(quick.count) : COPY.exportNow(quick.count);
 
   // An Export that sends more than results says so beside the button, in its hint and in its name.
   const quickSplit = quick?.split ?? null;

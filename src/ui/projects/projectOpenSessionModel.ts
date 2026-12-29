@@ -2,7 +2,7 @@ import type { Document } from '@/model/Document';
 import type { DocumentTabsState } from '@/state/documentTabsStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
-import { projectCollectionSavepointMatches } from './projectCollectionSaveState';
+import { projectHoldsWork, showsPhotoAsOpened } from './projectCollectionSaveState';
 import { getProjectDocumentLink, type ProjectDocumentLink } from './projectDocumentLinkage';
 
 /** Origin links identify a session, never equality with a saved Library head. */
@@ -42,7 +42,7 @@ export function projectOpenSessionIndex(
       ? refs.get(link.refId) : null;
     if (!link || !reference) return;
     const rawDirty = current ? liveDirty && tabs.savedDocumentByTabId.get(tab.id) !== document : tab.dirty;
-    const savedInProject = projectCollectionSavepointMatches(document, [project]);
+    const savedInProject = projectHoldsWork(document, [project]) || (!rawDirty && showsPhotoAsOpened(document, [project]));
     const target: ProjectOpenSessionTarget = {
       projectId: project.id, projectCreatedAt: project.createdAt, refId: reference.id,
       photoAddedAt: reference.addedAt, sourceKind: reference.source.kind, head: projectPhotoHead(reference), tabId: tab.id,

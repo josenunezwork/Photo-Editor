@@ -577,7 +577,8 @@ export type StandardLayerEdgeReplay =
       declined?: StandardLayerEdgeReplay;
       /**
        * A mixed patch: working-ROI cells (non-zero) another candidate filled. Keep runs that candidate's replay
-       * (`declined`, with that candidate's `donorDetail`) there and heals the rest of the step natively.
+       * (`declined`, with that candidate's `donorDetail`; without one the patch is resampled) there and heals the rest
+       * of the step natively.
        */
       donorRegion?: Uint8Array;
       donorDetail?: DetailTransferMode;

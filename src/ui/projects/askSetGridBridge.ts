@@ -95,14 +95,17 @@ export function askSetHiddenDrafts(results: Pick<AskSetGridResults, 'byRef'>, sh
 
 /**
  * A set photo's caption: its state with the number Ask calls it by, then where its crop sits; with no draft, why. A set
- * of one has no number, and says only what its plain state word would not.
+ * of one has no number, and says only what its plain state word would not. A frame that cuts the product says so in
+ * place of the state, because a narrow tile shows only the caption's start.
  */
 export function askSetTileWord(result: Pick<AskSetGridResult, 'number' | 'note' | 'crop' | 'keepNote'>, stateWord: string | null): string | undefined {
   if (result.keepNote) return [result.keepNote.short, result.number === null ? null : `#${result.number}`].filter(Boolean).join(' · ');
+  const number = result.number === null ? null : `#${result.number}`;
+  if (stateWord && result.crop === 'product-cut') return [ASK_SET_GRID_COPY.cropNote['product-cut'], number].filter(Boolean).join(' · ');
   const crop = result.crop ? ASK_SET_GRID_COPY.cropNote[result.crop] : null;
   const word = stateWord ?? (result.note && ASK_SET_GRID_COPY.tileNote[result.note]);
   if (!word || result.number === null && !crop && result.note !== 'failed' && result.note !== 'no-line') return undefined;
-  return [word, result.number === null ? null : `#${result.number}`, stateWord ? crop : null].filter(Boolean).join(' · ');
+  return [word, number, stateWord ? crop : null].filter(Boolean).join(' · ');
 }
 
 // ── The bridge between Ask's set controller and the project grid ─────────────

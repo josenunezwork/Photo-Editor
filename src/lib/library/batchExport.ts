@@ -19,11 +19,9 @@ import type { LibraryDocumentRef } from './types';
 import {
   BATCH_EXPORT_FAILURE_COPY,
   BatchExportRefusal,
-  batchExportFirstFailureDetail,
   PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY,
 } from './batchExportCopy';
 import { isWebpRefusal } from '@/lib/export/exportDeliveryCopy';
-import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 
 export {
@@ -63,6 +61,8 @@ export interface BatchExportFailure {
   storageFull?: true;
   /** True when `reason` came from a closed authored export refusal safe to display verbatim. */
   authored?: true;
+  /** True when the photo was left alone by the person's own "Skip it" choice, not a failure. */
+  skippedExisting?: true;
 }
 
 /** Aggregate outcome of a project export run. */
@@ -70,50 +70,6 @@ export interface BatchExportSummary {
   total: number;
   succeeded: number;
   failed: BatchExportFailure[];
-}
-
-/**
- * One-line, user-facing summary of a batch export outcome. Pure so the exact
- * copy is pinned by unit tests.
- */
-export function summarizeProjectExport(summary: BatchExportSummary): string {
-  if (summary.total === 0) {
-    return 'This project has no documents to export.';
-  }
-
-  if (summary.failed.length === 0) {
-    return summary.total === 1
-      ? 'Exported 1 document.'
-      : `Exported all ${countNoun(summary.total, 'document')}.`;
-  }
-
-  const firstFailure = summary.failed[0];
-  const failureDetail = firstFailure
-    ? ' ' + batchExportFirstFailureDetail(firstFailure.title, firstFailure.reason, firstFailure.storageFull, undefined, firstFailure.authored)
-    : '';
-
-  if (summary.succeeded === 0) {
-    const message = summary.total === 1
-      ? 'Could not export the document.'
-      : `Could not export any of the ${countNoun(summary.total, 'document')}.`;
-    return message + failureDetail;
-  }
-
-  return `Exported ${countText(summary.succeeded)} of ${countNoun(summary.total, 'document')}. `
-    + `${summary.failed.length.toString()} could not be exported.` + failureDetail;
-}
-
-/** Tone the panel should use for a completed export, derived from the summary. */
-export function projectExportTone(summary: BatchExportSummary): 'success' | 'error' | 'info' {
-  if (summary.total === 0) {
-    return 'info';
-  }
-
-  if (summary.failed.length === 0) {
-    return 'success';
-  }
-
-  return summary.succeeded === 0 ? 'error' : 'info';
 }
 
 /** Injected side effects so the orchestrator stays free of IndexedDB / DOM. */
@@ -160,6 +116,7 @@ export interface ControlledProjectExportProgress {
   processed: number;
   requested: number;
   failed: number;
+  skippedExisting?: number;
   current: { id: string; title: string } | null;
   /** Set once every photo is handled and the archive or the export list is still being saved. */
   finishing?: 'zip' | 'folder';
@@ -232,11 +189,15 @@ export async function runControlledProjectExport(
       if (ref && !prepared.has(entry)) prepared.set(entry, prepare(ref));
     }
   };
-  const publish = (entry: BatchExportPlanEntry | null, finishing?: 'zip' | 'folder') => control.progress({
-    total: documents.length, processed, requested: succeeded, failed: failed.length,
-    current: entry ? { id: entry.id, title: entry.title } : null,
-    ...(finishing ? { finishing } : {}),
-  });
+  const publish = (entry: BatchExportPlanEntry | null, finishing?: 'zip' | 'folder') => {
+    const skippedExisting = failed.filter(item => item.skippedExisting).length;
+    control.progress({
+      total: documents.length, processed, requested: succeeded, failed: failed.length - skippedExisting,
+      ...(skippedExisting > 0 ? { skippedExisting } : {}),
+      current: entry ? { id: entry.id, title: entry.title } : null,
+      ...(finishing ? { finishing } : {}),
+    });
+  };
 
   const skipped: BatchExportFailure[] = [];
   const written: BatchExportPlanEntry[] = [];
@@ -259,6 +220,7 @@ export async function runControlledProjectExport(
     reason: error instanceof Error ? error.message : DELIVERY_COPY.failed,
     ...(error instanceof StorageFullError ? { storageFull: true as const } : {}),
     ...(error instanceof BatchExportRefusal || error instanceof DownloadNotSavedError || isWebpRefusal(error) ? { authored: true as const } : {}),
+    ...(error instanceof BatchExportRefusal && error.skippedExisting ? { skippedExisting: true as const } : {}),
   });
   const skip = (entry: BatchExportPlanEntry, reason: string, extra?: { storageFull?: true; authored?: true }) => {
     skipped.push({ id: entry.id, title: entry.title, reason, ...extra });

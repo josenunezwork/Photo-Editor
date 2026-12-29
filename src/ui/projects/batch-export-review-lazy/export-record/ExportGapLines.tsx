@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { TriangleAlert } from 'lucide-react';
 
@@ -29,8 +29,8 @@ export function ExportNameList({ names, label }: { readonly names: readonly stri
 }
 
 /**
- * The two facts an export must not hide: which project photos stay behind and why, and which photos in it go out
- * without a kept look. Each is one sentence with the names a press away; with `count` the first one also says how many
+ * The facts an export must not hide: which project photos stay behind and why, which photos in it go out without a
+ * kept look, and which go out with an earlier look than the one last applied. Each is one sentence with the names a press away; with `count` the first one also says how many
  * go out, and says so when nothing stays behind. The only action is leaving the unfinished photos out;
  * exporting them anyway is the sheet's own primary button.
  */
@@ -44,7 +44,6 @@ export function ExportGapLines({ gap, count, split, onLeaveOut }: {
 }): JSX.Element | null {
   const id = useId();
   const [outShown, setOutShown] = useState(false);
-  const [unfinishedShown, setUnfinishedShown] = useState(false);
   const outToggle = useRef<HTMLButtonElement>(null);
   // Leaving photos out removes the pressed button; focus goes to the count that just rose instead of being dropped.
   const refocus = useRef(false);
@@ -54,10 +53,10 @@ export function ExportGapLines({ gap, count, split, onLeaveOut }: {
     refocus.current = false;
     if (unfinishedCount === 0) outToggle.current?.focus();
   }, [unfinishedCount]);
-  const { notInExport, unfinishedInExport } = gap;
+  const { notInExport, unfinishedInExport, earlierLookInExport } = gap;
   const leftOut = exportLeftOutText(notInExport);
   const summary = count ? COPY.exportSummary(count, leftOut, split) : leftOut;
-  if (summary === null && unfinishedCount === 0) return null;
+  if (summary === null && unfinishedCount === 0 && earlierLookInExport.length === 0) return null;
 
   return (
     <div aria-live="polite" className="grid gap-2" data-batch-export-gap="true">
@@ -88,30 +87,43 @@ export function ExportGapLines({ gap, count, split, onLeaveOut }: {
         </div>
       ) : null}
       {unfinishedCount > 0 ? (
-        <div className={CALLOUT_CLASS} data-batch-export-gap-line="unfinished">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-            <p className={`${ROW_CLASS} min-w-0 grow basis-60 flex-nowrap items-start`}>
-              <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
-              <span id={`${id}-unfinished`}>{COPY.unfinished(unfinishedCount)}</span>
-              <button aria-controls={`${id}-unfinished-names`} aria-describedby={`${id}-unfinished`} aria-expanded={unfinishedShown}
-                className={TEXT_LINK} onClick={() => setUnfinishedShown(shown => !shown)} type="button">
-                <span className={RESERVE_LABEL} data-reserve={COPY.show}>{unfinishedShown ? COPY.hide : COPY.show}</span>
-              </button>
-            </p>
-            <button className={SECONDARY} onBlur={() => { refocus.current = false; }} onClick={() => {
-              refocus.current = true;
-              onLeaveOut(unfinishedInExport.map(photo => photo.id));
-            }} type="button">
-              {COPY.leaveOut(unfinishedCount)}
-            </button>
-          </div>
-          {unfinishedShown ? (
-            <div className="mo-reveal" id={`${id}-unfinished-names`}>
-              <ExportNameList label={COPY.unfinished(unfinishedCount)} names={unfinishedInExport.map(photo => photo.title)} />
-            </div>
-          ) : null}
-        </div>
+        <GapCallout line="unfinished" names={unfinishedInExport.map(photo => photo.title)} text={COPY.unfinished(unfinishedCount)}>
+          <button className={SECONDARY} onBlur={() => { refocus.current = false; }} onClick={() => {
+            refocus.current = true;
+            onLeaveOut(unfinishedInExport.map(photo => photo.id));
+          }} type="button">
+            {COPY.leaveOut(unfinishedCount)}
+          </button>
+        </GapCallout>
       ) : null}
+      {/* No Leave Out here: in a folder exported before, a photo left out is a file with the old look that stays. */}
+      {earlierLookInExport.length > 0 ? (
+        <GapCallout line="earlier-look" names={earlierLookInExport.map(photo => photo.title)} text={COPY.earlierLook(earlierLookInExport.length)} />
+      ) : null}
+    </div>
+  );
+}
+
+/** A sentence the person should read before exporting, its photos a press away, and what can be done about it here. */
+function GapCallout({ line, names, text, children }: {
+  readonly line: string; readonly names: readonly string[]; readonly text: string; readonly children?: ReactNode;
+}): JSX.Element {
+  const id = useId();
+  const [shown, setShown] = useState(false);
+  return (
+    <div className={CALLOUT_CLASS} data-batch-export-gap-line={line}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <p className={`${ROW_CLASS} min-w-0 grow basis-60 flex-nowrap items-start`}>
+          <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+          <span id={`${id}-text`}>{text}</span>
+          <button aria-controls={`${id}-names`} aria-describedby={`${id}-text`} aria-expanded={shown}
+            className={TEXT_LINK} onClick={() => setShown(value => !value)} type="button">
+            <span className={RESERVE_LABEL} data-reserve={COPY.show}>{shown ? COPY.hide : COPY.show}</span>
+          </button>
+        </p>
+        {children}
+      </div>
+      {shown ? <div className="mo-reveal" id={`${id}-names`}><ExportNameList label={text} names={names} /></div> : null}
     </div>
   );
 }

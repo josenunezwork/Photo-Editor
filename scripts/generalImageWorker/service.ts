@@ -33,7 +33,7 @@ import { createWorkerSceneModelTools, rememberedSceneSamAnswer, SceneSamMemo, Sc
 import { IMAGE_REQUEST_FEATURE_HEADERS, showsMoreThanAsked } from './markedPhotoRequest';
 import { framedMaskCoversOriginal, prepareFramedImageEdit } from '@/lib/automation/generalImage/framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
-import { GENERAL_IMAGE_MARKED_PHOTO_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER } from '@/lib/automation/generalImage/types';
 import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, parseGeneralImageNewerModelsHeader } from '@/lib/automation/generalImage/providerState';
 import { formatGeneralImageEngineProblemHeader, GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus, type GeneralImageEngineProblem, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
@@ -41,7 +41,7 @@ import type { DesktopPicturesReport } from '@/lib/platform/host/desktopBridgeCon
 import { RESTART_HOLD_PATH, createRestartHold } from './restartHold';
 import { localWorkerComputePool, WorkerComputeCleanupUncertainError, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
-import { createDirectPictureRoutes, DIRECT_PICTURE_HEADER, type DirectPictureBackend } from './directPictureRoute';
+import { createDirectPictureRoutes, type DirectPictureBackend } from './directPictureRoute';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { MethodAuthorTransport } from './methodAuthoring';
@@ -133,6 +133,8 @@ import { NativeReadiness } from './nativeReadiness';
 import { GeneralImageChildCapacity } from './childCapacity';
 import { GeneralImageCollectionBroker } from './collectionBroker';
 import type { CollectionJournal } from './collectionJournal';
+import { answerCollectionJournalSetAside, COLLECTION_JOURNAL_PROBLEM_HEADER, isCollectionJournalSetAsideRoute, type CollectionJournalState } from './collectionJournalState';
+import { EXPOSED_STATUS_HEADERS } from './exposedStatusHeaders';
 import { finiteChildContext, type FiniteChildReservation } from './finiteChildContext';
 import { GENERAL_IMAGE_COLLECTION_SCHEMA } from '@/lib/automation/generalImage/collection/collectionTypes';
 import { parseGeneralImageCollectionAdmission, parseGeneralImageCollectionResume, parseGeneralImageCollectionParentRequest, parseGeneralImageCollectionItemAdmission, parseGeneralImageCollectionContinue, parseGeneralImageCollectionItemResultRequest, parseGeneralImageCollectionRetireRequest } from '@/lib/automation/generalImage/collection/collectionProtocol';
@@ -216,7 +218,7 @@ export interface GeneralImageWorkerServiceOptions {
   /** What a copied start or restart command does with settings typed for this start; sent with every problem. */
   readonly restart?: GeneralImageEngineRestart;
   readonly maxActiveTasks?: number;
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; /** What jobs in steps may ask (chainService.ts); without it `can` says what is missing. */ readonly chain?: ChainMeans; /** For a worker with no ledger on disk: the shared record its charges are also added to. Off unless named, so a test or stand-in engine never adds pretend charges. */ readonly uncappedSpendLogPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; /** Why photo sets are off, and the way back; its journal is used when none is given. */ readonly collectionJournalState?:CollectionJournalState; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; /** What jobs in steps may ask (chainService.ts); without it `can` says what is missing. */ readonly chain?: ChainMeans; /** For a worker with no ledger on disk: the shared record its charges are also added to. Off unless named, so a test or stand-in engine never adds pretend charges. */ readonly uncappedSpendLogPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
 /** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
 export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
@@ -251,19 +253,7 @@ function local(address: string | undefined): boolean { return address === HOST |
 function send(response: ServerResponse, status: number, value: unknown, origin?: string): void {
   if (response.destroyed || response.writableEnded) return;
   if (response.headersSent) { response.end(); return; }
-  const exposed = [IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, ...[
-    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MARKED_PHOTO_HEADER, DIRECT_PICTURE_HEADER,
-    GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
-    GENERAL_IMAGE_LAYER_RANK_HEADER,
-    GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
-    GENERAL_IMAGE_LAYER_SOURCES_HEADER,
-    GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
-    GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
-    GENERAL_IMAGE_PROVIDER_STATE_HEADER,
-    GENERAL_IMAGE_NEWER_MODELS_HEADER,
-    GENERAL_IMAGE_ENGINE_PROBLEM_HEADER,
-    REQUEST_ID_HEADER,
-  ].filter(header => response.hasHeader(header))];
+  const exposed = [IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, ...EXPOSED_STATUS_HEADERS.filter(header => response.hasHeader(header))];
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
   response.end(JSON.stringify(value));
 }
@@ -878,7 +868,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   let statusControls = 0; let cancelControls = 0; let spendControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const capacity=new GeneralImageChildCapacity();
   const restartHold=createRestartHold(()=>({requests:pending+chain.going(),tasks:grants.size,settlingTasks:admittingTasks+backgroundRetirements.size+cancelControls,sets:collection?.openSets??0,paidCalls:paidCallRunner.pendingCount()}));
-  const collection=options.collectionJournal ? new GeneralImageCollectionBroker(options.collectionJournal,capacity) : null;
+  const journalAtStart=options.collectionJournal??options.collectionJournalState?.journal();
+  let collection=journalAtStart ? new GeneralImageCollectionBroker(journalAtStart,capacity) : null;
   const nativeRunners=[options.sam31].flatMap(runner=>runner?.warmup?[{warmup:(signal:AbortSignal)=>runner.warmup!(signal),close:()=>runner.close()}]:[]);
   if(options.lamaNative){const lama=options.lamaNative;nativeRunners.push({warmup:signal=>lama.warmup(signal),close:()=>lama.close()});}
   const nativeReadiness=new NativeReadiness({runners:nativeRunners,withNativePermit:async(operation,signal)=>{const release=await scheduler.acquireNative(signal);try{return await operation();}finally{release();}}});
@@ -1701,8 +1692,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const capabilityAuthorStatus = request.method === 'GET' && path === capabilityAuthorPath;
       const capabilityAuthorRun = request.method === 'POST' && path === capabilityAuthorPath;
       const ownerSettingsRoute = isOwnerSettingsRoute(request.method, path);
-      const isSpendControl = ownerSettingsRoute || (request.method === 'GET' && path === '/v1/spend/ledger') || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
-      const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status', '/v1/chain/can'].includes(path)) || (request.method === 'GET' && path.startsWith('/v1/chain/paint/')) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop'));
+      const isSpendControl = ownerSettingsRoute || (request.method === 'GET' && path === '/v1/spend/ledger')
+        || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
+      const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status', '/v1/chain/can'].includes(path)) || (request.method === 'GET' && path.startsWith('/v1/chain/paint/')) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop')) || isCollectionJournalSetAsideRoute(request.method, path);
       const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/chain/ask', '/v1/chain/paint', '/v1/direct-picture/agree', '/v1/direct-picture', '/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count', '/v1/sam/scene-query', '/v1/layer-source', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (request.method === 'POST' && requestUrl.pathname + requestUrl.search === RESTART_HOLD_PATH) { const held = restartHold.take(); send(response, held ? 200 : 409, { held }, origin); return; }
       if (isOperation) { if (restartHold.held()) { send(response, 503, { code: 'worker-closing' }, origin); return; } restartHold.used(); }
@@ -1778,6 +1770,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           // the closed form only, so the Send card can say it before anything is sent.
           const engineProblem = generalImageEngineProblemForStatus(backendStatus, ready, Date.now(), options.runner.quarantineState?.() === 'recovering');
           if (engineProblem) setEngineProblem(response, engineProblem);
+          const journalProblem = options.collectionJournalState?.statusHeader();
+          if (journalProblem) response.setHeader(COLLECTION_JOURNAL_PROBLEM_HEADER, journalProblem);
           const newerModels = parseGeneralImageNewerModelsHeader(backendNewerModels?.join(',') ?? null);
           if (newerModels) response.setHeader(GENERAL_IMAGE_NEWER_MODELS_HEADER, newerModels.join(','));
           for (const [header, feature] of [...IMAGE_REQUEST_FEATURE_HEADERS, ...directPictures.features]) response.setHeader(header, feature);
@@ -1827,6 +1821,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const readOperationBody = () => readBody(request, isControl ? (path==='/v1/collection/stop'?2048:isSpendControl?1024:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
       let value = await (path === '/v1/turn' ? timeImageWorkerPhase('turn-body', readOperationBody) : readOperationBody());
       if (!beforeDeadline()) throw new Error('cancelled');
+      if (isCollectionJournalSetAsideRoute(request.method, path)) {
+        const answer = options.collectionJournalState
+          ? await answerCollectionJournalSetAside(options.collectionJournalState, value, journal => { collection = new GeneralImageCollectionBroker(journal, capacity); })
+          : { status: 404, body: { code: 'not-found' } };
+        send(response, answer.status, answer.body, origin); return;
+      }
       if (path === '/v1/sam/scene-query') {
         const inline = parseGeneralImageSceneSamRequest(value);
         const sourceRef = inline ? null : parseGeneralImageSceneSamSourceRefRequest(value);
@@ -2202,7 +2202,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if(path==='/v1/collection/register-reference'){
           const registration=parseGeneralImageCollectionReferenceRegistrationRequest(value);
           if(!registration){send(response,400,{code:'invalid-request'},origin);return;}
-          const handle=collection.beginReferenceRegistration(registration);
+          const sets=collection,handle=sets.beginReferenceRegistration(registration);
           if(!handle){send(response,409,{code:'collection-reference-unavailable'},origin);return;}
           operation.collectionParentKey=JSON.stringify([registration.collectionId,registration.manifestDigest,registration.ledgerId,registration.admissionId,registration.executionEpoch]);
           operation.collectionEpochKey=JSON.stringify([registration.collectionId,registration.manifestDigest,registration.ledgerId,registration.executionEpoch]);
@@ -2210,7 +2210,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           try{
             if(signal.aborted)controller.abort();
             if(!beforeDeadline())return;
-            const receipt=await runWorkerRaster(signal, () => collection.registerReference(handle,registration,signal));
+            const receipt=await runWorkerRaster(signal, () => sets.registerReference(handle,registration,signal));
             if(signal.aborted)controller.abort();
             if(beforeDeadline())send(response,receipt?200:409,receipt??{code:'collection-reference-unavailable'},origin);
           }catch(error){if(signal.aborted)controller.abort();throw error;}
@@ -2379,14 +2379,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if(!parsed||!grant||!collection||child?.kind!=='collection'||grant.experiments>=GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.experiments){send(response,409,{code:'task-unavailable'},origin);return;}
         const current=await routingPolicy(controller.signal);
         if(!current||!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.modelPolicy!==JSON.stringify(current.policy)){send(response,409,{code:'routing-policy-changed'},origin);return;}
-        const consumed=await collection.consumeRepair(parsed,controller.signal);
+        const sets=collection,consumed=await sets.consumeRepair(parsed,controller.signal);
         if(!consumed||!await validMethodExecution(consumed.request,grant.assets)||!beforeDeadline(grant)||!collection.current(consumed.child)){if(consumed)collection.finish(consumed.child);send(response,409,{code:'task-unavailable'},origin);return;}
         const dispatchPolicy=await routingPolicy(controller.signal);
         if(!dispatchPolicy||grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy)||!beforeDeadline(grant)||!collection.current(consumed.child)){collection.finish(consumed.child);send(response,409,{code:'routing-policy-changed'},origin);return;}
         grant.experiments++;operation.computeStarted=true;
         try{
           const outcome=parseGeneralImageExperimentOutcome(await options.runner.experiment(consumed.request,controller.signal));
-          if(!outcome||outcome.kind!=='candidate'||!await runWorkerRaster(controller.signal, () => collection.candidate(consumed.child,outcome.pixels))){collection.finish(consumed.child);if(beforeDeadline(grant))send(response,502,{code:'invalid-worker-result'},origin);return;}
+          if(!outcome||outcome.kind!=='candidate'||!await runWorkerRaster(controller.signal, () => sets.candidate(consumed.child,outcome.pixels))){collection.finish(consumed.child);if(beforeDeadline(grant))send(response,502,{code:'invalid-worker-result'},origin);return;}
           if(outcome&&beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response,200,{variant:consumed.variant,outcome},origin);
         }catch(error){collection.finish(consumed.child);throw error;}
         return;

@@ -168,3 +168,18 @@ it('says that a copied look leaves its lighting match behind, and only then', as
   expect((await prepareImportedProjectLook(matched.definition))?.lightingLeftOut).toBe(true);
   expect((await prepareImportedProjectLook((await handBuiltMethodVersion(settings)).definition))?.lightingLeftOut).toBeUndefined();
 });
+
+it('names what a look written by an older version loses, and nothing when only a step\'s fingerprint is old', async () => {
+  const { definition } = await handBuiltMethodVersion({ name: 'Mug', request: 'White', margin: 0.1, background: '#ffffff', shadow: 'keep',
+    size: { width: 45, height: 45 }, whenTooSmall: 'keep-size' });
+  if (definition.schema !== 'general-image-method-v6') throw new Error('unexpected schema');
+  const { artifact } = definition;
+  const look = (step: { revision?: string; digest?: string }, written: object = {}) => prepareImportedProjectLook({ ...definition,
+    artifact: { ...artifact, helpers: artifact.helpers.map((helper, index) => index ? helper : { ...helper, ...step }), ...written } });
+  const written = { subjectPrompt: 'the red mug',
+    checks: artifact.checks.map(check => check.metric === 'subject-position' ? { ...check, tolerance: 0.01 } : check) };
+
+  expect((await look({ revision: 'older-1' }, written))?.partsLeftOut).toEqual(['product', 'checks']);
+  expect((await look({ revision: 'older-1' }))?.partsLeftOut).toBeUndefined();
+  expect((await look({ digest: 'b'.repeat(64) }, written))?.partsLeftOut).toBeUndefined();
+});

@@ -85,3 +85,47 @@ export async function findUnknownFiles(
   }
   return { unknown, staying };
 }
+
+/**
+ * After a "Replace it" export into `root`, finds files still in those folders that our receipts prove this app wrote
+ * earlier (exact SHA-256 match) and that this export did not write. Read-only: never deletes or alters any file.
+ */
+export async function findEarlierExportFilesNotWritten(
+  root: FileSystemDirectoryHandle,
+  writtenPaths: readonly string[],
+  evidence: Pick<ReplaceEvidenceSource, 'receipts'> = REPLACE_EVIDENCE,
+): Promise<readonly string[]> {
+  const writtenByFolder = new Map<string, Set<string>>();
+  writtenByFolder.set('', new Set());
+  for (const path of writtenPaths) {
+    const slash = path.lastIndexOf('/');
+    const folder = slash < 0 ? '' : path.slice(0, slash);
+    const name = slash < 0 ? path : path.slice(slash + 1);
+    const set = writtenByFolder.get(folder) ?? new Set<string>();
+    set.add(folderNameKey(name));
+    writtenByFolder.set(folder, set);
+  }
+  const leftover: string[] = [];
+  for (const [folder, writtenKeys] of writtenByFolder) {
+    let directory = root;
+    try {
+      for (const part of folder ? folder.split('/') : []) directory = await directory.getDirectoryHandle(part);
+    } catch { continue; }
+    const receipts = evidence.receipts(directory);
+    const recorded = await receipts.list?.().catch(() => null);
+    if (!recorded || recorded.size === 0) continue;
+    try {
+      for await (const name of directory.keys()) {
+        const key = folderNameKey(name);
+        if (writtenKeys.has(key)) continue;
+        const marks = recorded.get(key);
+        if (!marks?.size) continue;
+        const handle = await directory.getFileHandle(name).catch(() => null);
+        if (!handle) continue;
+        const hash = await handle.getFile().then(sha256Blob).catch(() => null);
+        if (hash && marks.has(hash)) leftover.push(folder ? `${folder}/${name}` : name);
+      }
+    } catch { /* An unreadable folder simply reports no leftover files. */ }
+  }
+  return leftover.sort((a, b) => a.localeCompare(b));
+}

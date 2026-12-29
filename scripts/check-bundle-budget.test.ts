@@ -809,7 +809,7 @@ describe('evaluateBundleBudget', () => {
 
   it('pins the ADR 0162 experience-tied ceilings, per-change alarms, and first-use caps', () => {
     expect(ENTRY_HARD_CEILING_GZIP_BYTES).toBe(450 * KB);
-    expect(BOOT_HARD_CEILING_GZIP_BYTES).toBe(960 * KB);
+    expect(BOOT_HARD_CEILING_GZIP_BYTES).toBe(655 * KB);
     expect(PRECACHE_JS_HARD_CEILING_GZIP_BYTES).toBe(2_720 * KB);
     expect(PRECACHE_TOTAL_RAW_CEILING_BYTES).toBe(10_000 * KB);
     expect(ENTRY_ALARM_DELTA_GZIP_BYTES).toBe(10 * KB);
@@ -845,7 +845,6 @@ describe('evaluateBundleBudget', () => {
       'src/ui/dialogs/colorRangeSelection.',
       'src/ui/canvas/overlay/RecoveryReviewDialog.',
       'src/lib/automation/agent/agentImageInspection.',
-      'src/lib/automation/agent/execution/agentExactResourceCommand.',
       'src/lib/image/open.',
       'src/lib/image/colorProfile.',
       'src/lib/image/fastHeaderProbe.',
@@ -1055,7 +1054,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       const modeBudget = defaultBundleBudgetForMode(mode);
       expect(modeBudget.entryGzipBytes).toBe(450 * KB);
-      expect(modeBudget.bootGzipBytes).toBe(960 * KB);
+      expect(modeBudget.bootGzipBytes).toBe(655 * KB);
       expect(modeBudget.precachedGzipBytes).toBe(2_720 * KB);
       expect(modeBudget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
       expect(modeBudget.firstUseClosureHardCeilingGzipBytes).toBe(1_830 * KB);
@@ -1067,12 +1066,12 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     const movedSha = 'b'.repeat(40);
     const baselineTotals = {
       entryGzipBytes: 285 * KB,
-      bootGzipBytes: 650 * KB,
+      bootGzipBytes: 600 * KB,
       precacheJsGzipBytes: 1_550 * KB,
     };
     const grownTotals = {
       ...baselineTotals,
-      bootGzipBytes: 680 * KB,
+      bootGzipBytes: 630 * KB,
     };
 
     const withoutAllowance = evaluateGrowthAlarms(grownTotals, baselineTotals, baseSha, []);
@@ -1098,7 +1097,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     const baseSha = 'c'.repeat(40);
     const baselineTotals = {
       entryGzipBytes: 420 * KB,
-      bootGzipBytes: 930 * KB,
+      bootGzipBytes: 625 * KB,
       precacheJsGzipBytes: 2_450 * KB,
     };
     const allowance: BundleGrowthAllowance = {
@@ -1106,11 +1105,11 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       date: '2026-11-18',
       group: 'boot',
       maxGrowthGzipBytes: 40 * KB,
-      reason: 'Allowance exceeding remaining 30 kB distance to 960 kB boot ceiling',
+      reason: 'Allowance exceeding remaining 30 kB distance to 655 kB boot ceiling',
     };
     const evaluation = evaluateGrowthAlarms(baselineTotals, baselineTotals, baseSha, [allowance]);
     expect(evaluation.errors).toEqual([
-      expect.stringContaining('exceeding the remaining distance to the 960.00 kB hard ceiling (30.00 kB)'),
+      expect.stringContaining('exceeding the remaining distance to the 655.00 kB hard ceiling (30.00 kB)'),
     ]);
   });
 
@@ -2150,25 +2149,6 @@ describe('the offline worker of a finished build', () => {
     }
   });
 
-  it('is part of the check that a release runs', () => {
-    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-stamp-cli-'));
-    try {
-      mkdirSync(resolve(dist, 'assets'));
-      writeFileSync(resolve(dist, 'index.html'), `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('standalone')}" /><script type="module" src="./assets/index-a.js"></script>`);
-      writeFileSync(resolve(dist, 'assets/index-a.js'), 'app');
-      writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
-      writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./', './index.html', './assets/index-a.js']));
-      writeFileSync(resolve(dist, 'sw.js'), readFileSync(resolve(import.meta.dirname, '..', 'public', 'sw.js')));
-      const run = spawnSync(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/check-bundle-budget.ts', dist], {
-        encoding: 'utf8', env: { ...process.env, VITEST: '' },
-      });
-      expect(run.status).toBe(1);
-      expect(run.stdout + run.stderr).toContain('sw.js was never stamped');
-    } finally {
-      rmSync(dist, { recursive: true, force: true });
-    }
-  }, 60_000);
-
   it('fails the CLI bundle guard when an emitted worker statically imports assets/editor-core', () => {
     const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-worker-closure-cli-'));
     try {
@@ -2186,6 +2166,7 @@ describe('the offline worker of a finished build', () => {
       });
       expect(run.status).toBe(1);
       expect(run.stdout + run.stderr).toContain('Worker evaluated-closure & page-chunk fence: FAIL');
+      expect(run.stdout + run.stderr).toContain('sw.js was never stamped');
       expect(run.stdout + run.stderr).toContain('assets/editor-core');
     } finally {
       rmSync(dist, { recursive: true, force: true });

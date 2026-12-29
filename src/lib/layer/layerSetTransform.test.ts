@@ -167,6 +167,14 @@ describe('the frame', () => {
     expect(frameSize(next).h).toBeCloseTo(50, 6);
   });
 
+  it('sizes around its middle for the Free Transform row', () => {
+    const turned = mappedFrame(box(10, 20, 100, 50), rotationMap({ x: 0, y: 0 }, 0.5));
+    const next = mappedFrame(turned, frameSizeMap(turned, 200, 100, 'middle')!);
+    expect(frameCenter(next).x).toBeCloseTo(frameCenter(turned).x, 6);
+    expect(frameCenter(next).y).toBeCloseTo(frameCenter(turned).y, 6);
+    expect(frameSize(next).w).toBeCloseTo(200, 6);
+  });
+
   it('covers the same layers after a move', () => {
     const moved = mappedLayer(layer('a', 1, 2, 3, 4), translationMap(10, 20))!;
     expect(layerContentBounds(moved)).toEqual({ x: 11, y: 22, w: 3, h: 4 });

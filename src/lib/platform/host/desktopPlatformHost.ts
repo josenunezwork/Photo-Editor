@@ -132,7 +132,7 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
       : null,
     memory: has('memory') ? Object.freeze({ limits: call('memory.limits') }) : null,
     ai: has('ai') ? Object.freeze({ list: call('ai.list'), run: call('ai.run'), cancel: call('ai.cancel') }) : null,
-    photos: has('photos') ? Object.freeze({ pick: call('photos.pick') }) : null,
+    photos: has('photos') ? Object.freeze({ pick: call('photos.pick'), next: call('photos.next') }) : null,
     login: has('login') ? Object.freeze({ get: call('login.get'), set: call('login.set') }) : null,
     accounts: has('accounts')
       ? Object.freeze({

@@ -7,8 +7,7 @@ import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, canonicalStableJson, typ
 import type { OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
 import { compileAgentProcedureV3, parseAgentProcedureV3 } from '@/lib/automation/procedure/agentProcedureV3';
 import { runAgentProcedureInterpreterV3, type AgentProcedureInterpreterStateV3 } from '@/lib/automation/procedure/agentProcedureInterpreterV3';
-import { createAdaptiveOpacityEnvelope } from '@/lib/automation/project/jobs/adaptiveCanary';
-import { fingerprintAdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
+import { fingerprintAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
 import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope } from '@/lib/automation/project/jobs/adaptiveResolver';
 import { assertAdaptiveEnvelopeFingerprint, buildProjectBatchSubmission, decodeProjectBatchPlan, validateProjectBatchSubmissionReview } from '@/lib/automation/project/jobs/projectBatchPlan';
 import { prepareProjectBatchExecution } from '@/lib/automation/project/jobs/projectBatchExecutor';
@@ -221,6 +220,19 @@ async function r3(): Promise<EvidenceLadderRungResult> {
   const kinds = first.receipts.map(item => item.kind);
   const exact = first.status === 'review-required' && second?.status === 'complete' && second.receipts.length === first.receipts.length && revision === 11 && mutations.length === 1 && kinds.join('|') === 'inspection|branch|mutation|assertion';
   return productResult('R3', 'v3-checked-local-resume', 'product-module-synthetic-adapter', exact, { kinds, revision, mutationCount: mutations.length, resumeReceiptCount: second?.receipts.length ?? 0 }, { mutationCount: 0, turnCount: 2, profile: 'procedure-m' });
+}
+async function createAdaptiveOpacityEnvelope(targetCount: number): Promise<AdaptiveGoalEnvelopeV1> {
+  const normalized = ['gimpshop/adaptive-opacity-v1', { operation: 'set-layer-opacity', min: 1, max: 9999, metric: 'opacity-basis-points', comparator: 'gte', value: 1, tolerance: 0, maxTargets: Math.min(Math.max(targetCount, 0), 1000), maxMutationsPerTarget: 1, maxSamples: 1 }];
+  const bytes = new TextEncoder().encode(JSON.stringify(normalized));
+  const digestBytes = await crypto.subtle.digest('SHA-256', bytes);
+  const goalDigest = [...new Uint8Array(digestBytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return Object.freeze({
+    version: 'adaptive-goal-envelope-v1', profileId: 'project-l', goalDigest,
+    operations: Object.freeze([Object.freeze({ operation: 'set-layer-opacity', parameterBounds: Object.freeze([Object.freeze({ key: 'opacityBps', min: 1, max: 9_999, unit: 'basis-points' })]) })]),
+    requiredPostconditions: Object.freeze([Object.freeze({ metric: 'opacity-basis-points', comparator: 'gte', value: 1, tolerance: 0 })]),
+    measurement: Object.freeze({ scope: 'active-layer' as const, metrics: Object.freeze(['opacity-basis-points' as const]), maxSamples: 1 }),
+    maxTargets: Math.min(Math.max(targetCount, 0), 1000), maxMutationsPerTarget: 1,
+  });
 }
 async function r4(): Promise<EvidenceLadderRungResult> {
   const envelope = await createAdaptiveOpacityEnvelope(2); const fingerprint = await fingerprintAdaptiveGoalEnvelopeV1(envelope); const ids = ['first', 'second'];

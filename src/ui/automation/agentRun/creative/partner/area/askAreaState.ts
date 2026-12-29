@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { useSyncExternalStore } from 'react';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
 import type { CanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
@@ -533,21 +534,13 @@ export function hasMarkedAskAreaBefore(): boolean {
 
 function rememberMarkedAskArea(): void {
   markedOnceThisSession = true;
-  try {
-    globalThis.localStorage?.setItem(MARKED_ONCE_KEY, '1');
-  } catch {
-    // Session-only is the fallback.
-  }
+  storeText(MARKED_ONCE_KEY, '1');
 }
 
 /** Test seam: forgets that an area was ever marked. */
 export function resetMarkedAskAreaMemory(): void {
   markedOnceThisSession = false;
-  try {
-    globalThis.localStorage?.removeItem(MARKED_ONCE_KEY);
-  } catch {
-    // Nothing stored.
-  }
+  storeText(MARKED_ONCE_KEY, null);
 }
 
 /** True when a mark exists for this photo but no longer lines up because the photo's size changed. */

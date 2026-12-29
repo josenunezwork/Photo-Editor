@@ -271,6 +271,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/lib/shell/toneAdjustmentEntry.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/layer/lutEffect.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/layer/repairLayerNames.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/layer/repairLayers.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/effect/untouchedEffect.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/text/textLinePlace.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/shell/canvasDraftUndo.ts', mode)).toBe('editor-core');
@@ -353,7 +355,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
     }
     expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentImageInspection.ts')).toBe('agent-run');
-    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/execution/agentExactResourceCommand.ts')).toBe('agent-run');
   });
 
   it('co-locates the asynchronous readback pieces fetched together for layer thumbnails', () => {
@@ -1090,14 +1091,15 @@ describe('manualChunks dispatches every source pin through the shared resolver',
   // this source-level assertion independent of the pin registry so a future
   // per-root arm or a second resolver call cannot silently change precedence.
   it('calls the resolver once and returns its first matching pin before vendor routing', () => {
-    const manualChunksStart = viteConfigSource.indexOf('manualChunks(id, { getModuleInfo }) {');
+    const manualChunksStart = viteConfigSource.indexOf('manualChunks(id, { getModuleIds, getModuleInfo }) {');
     const manualChunksEnd = viteConfigSource.indexOf('\n        },', manualChunksStart);
     expect(manualChunksStart).toBeGreaterThan(-1);
     expect(manualChunksEnd).toBeGreaterThan(manualChunksStart);
 
     const manualChunksSource = viteConfigSource.slice(manualChunksStart, manualChunksEnd);
-    expect(manualChunksSource).toContain(
-      'const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);\n          if (pinnedChunk !== undefined) return pinnedChunk;',
+    // Only the canvas's own file comes between the two, and only for the pins of the start.
+    expect(manualChunksSource).toMatch(
+      /const pinnedChunk = manualChunkForPinnedSource\(id, cspBuildMode\);\n(?: *\/\/.*\n)* *if \(\(pinnedChunk === undefined \|\| pinnedChunk === 'editor-core' \|\| pinnedChunk === 'start-up-shared'\) && isCanvasOnly\(.*\)\) return 'canvas-core';\n *if \(pinnedChunk !== undefined\) return pinnedChunk;/,
     );
     expect(manualChunksSource.match(/manualChunkForPinnedSource\(id, cspBuildMode\)/g)).toHaveLength(1);
     expect(manualChunksSource.indexOf('if (pinnedChunk !== undefined) return pinnedChunk;'))
@@ -1363,6 +1365,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/collection/collectionStoredRecords.ts': ['agent-image-collection', 'agent-image-core'],
   'src/lib/automation/generalImage/collection/collectionTypes.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
   'src/lib/automation/generalImage/collection/collectionUnreadable.ts': ['agent-image-collection', 'agent-image-core'],
+  'src/lib/automation/generalImage/collectionJournalProblem.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/colorRegionQuery.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/compositeGenerativeGrounding.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/compositeProductProtection.ts': ['agent-pixel-math', 'agent-image-core'],
@@ -1899,6 +1902,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/collection/CollectionEditionPanel.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionIndividualControls.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionInspection.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/collection/CollectionJournalNotice.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionLearningOption.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionMethodSettings.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionNumericRepairHistory.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
@@ -2050,7 +2054,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/projectBriefEditorCopy.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/projectBriefProtection.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
   'src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts': ['agent-image-program', 'agent-image-task'],
   'src/ui/canvas/agent/generalImage/generalImageCanvasSafety.ts': ['agent-image-core', 'agent-image-task'],
   'src/ui/canvas/agent/generalImage/generalImageLivePreview.ts': ['agent-image-core', 'agent-image-task'],
@@ -2312,9 +2315,9 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/ProjectPanelExport.tsx' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/replaceRule.ts' },
-  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportReceipts.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/knownOriginals.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectFileAiMark.ts' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
@@ -2728,6 +2731,7 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
   }
   expect(manualChunkForPinnedSource('/repo/src/lib/library/thumbnailBudget.ts')).toBe('worker-codec-core');
   expect(manualChunkForPinnedSource('/repo/src/lib/platform/tileStore.ts')).toBe('tile-store');
+  expect(manualChunkForPinnedSource('/repo/src/lib/platform/resourceIntegrityVerify.ts')).toBe('recovery-worker-client');
   expect(manualChunkForPinnedSource('/repo/src/lib/image/fastHeaderProbe.ts')).toBe('project-thumbnail-shared');
   expect(manualChunkForPinnedSource('/repo/src/lib/image/downsamplePixelBuffer.ts')).toBe('project-thumbnail-shared');
   expect(manualChunkForPinnedSource('/repo/src/lib/library/projectGridDerivativeStore.ts')).toBe('project-thumbnail-shared');
@@ -2918,6 +2922,7 @@ const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
 const CULL_PREVIEW_SOURCES: readonly string[] = [
   'src/ui/projects/CullPreviewCanvas.tsx',
   'src/ui/projects/CullPreviewPane.tsx',
+  'src/ui/projects/CullRejectOthersButton.tsx',
   'src/ui/projects/cullModeCopy.ts',
   'src/ui/projects/cullPersistenceCopy.ts',
   'src/ui/projects/cullPreviewCache.ts',

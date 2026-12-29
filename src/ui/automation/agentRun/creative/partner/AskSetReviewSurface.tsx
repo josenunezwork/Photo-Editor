@@ -43,7 +43,10 @@ import { AskTip } from './AskTip';
 import { AskSetEnginePhotoChoice, type AskSetEnginePhoto } from './AskSetEnginePhotoChoice';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
 import { ASK_SET_UNDO_ALL_COPY as UNDO_ALL_COPY } from './askSetKeepAllBatch';
-import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine, isWishForOneSet } from './askSetReviewCopy';
+import { AskSetFirstThree, AskSetFirstThreeActions } from './AskSetFirstThree';
+import { photoPointFromClick, type PhotoPoint } from './photoPointFromClick';
+import { FIRST_THREE_COPY } from './pickFirstThree';
+import { ASK_SET_REVIEW_COPY as COPY, POINT_FIX_MISS_COPY, askSetEngineWords, isSendableToEngine, wayWithoutEngine } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
 import { ASK_SET_TILE_CONTROL_SELECTOR } from './askSetTileKeys';
@@ -97,6 +100,10 @@ export interface AskSetReviewSurfaceProps {
   readonly onToggleChecked: (tileId: string, checked: boolean) => void;
   readonly onKeepTile: (tileId: string) => void;
   readonly onKeepAll: () => void;
+  /** The answers to the first three of a large set; the review shows those photos while `view.sample.three` is set. */
+  readonly onGoOn?: () => void;
+  readonly onChangeWish?: () => void;
+  readonly onStopFirstThree?: () => void;
   readonly onUndoAll?: () => void;
   readonly onToggleSkipTile: (tileId: string) => void;
   /** Sends a photo the engine stopped on back to the engine queue. */
@@ -205,8 +212,6 @@ const SET_TILE_WORKING_ENERGY = energyView('working');
  */
 const STOPPED_DRAFT_RETAINED_NOTE = 'The task stopped. The previous draft is ready to keep.';
 
-type PhotoPoint = { readonly x: number; readonly y: number };
-
 function CompareUnavailable() {
   return <p role="status" className="p-4 text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loadFailed}</p>;
 }
@@ -227,19 +232,6 @@ function KeptBadge({ draw }: Readonly<{ draw: boolean }>) {
   </span>;
 }
 
-/** Maps a click to normalized photo coordinates, honouring object-contain letterboxing; null outside or before decode. */
-function photoPointFromClick(img: HTMLImageElement | null, clientX: number, clientY: number): PhotoPoint | null {
-  if (!img) return null;
-  const rect = img.getBoundingClientRect();
-  const { naturalWidth, naturalHeight } = img;
-  if (rect.width <= 0 || rect.height <= 0 || naturalWidth <= 0 || naturalHeight <= 0) return null;
-  const scale = Math.min(rect.width / naturalWidth, rect.height / naturalHeight);
-  const width = naturalWidth * scale, height = naturalHeight * scale;
-  const x = (clientX - rect.left - (rect.width - width) / 2) / width;
-  const y = (clientY - rect.top - (rect.height - height) / 2) / height;
-  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
-}
-
 /** A needs-check draft on a plain backdrop whose cutout a point can redo: ready, not skipped, and not busy. */
 function canPointFix(tile: AskSetTileView | undefined): boolean {
   return Boolean(
@@ -256,7 +248,7 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
 
 /** A failed Keep or Undo leaves one of these notes; the row has no note line, so such a photo keeps the full tile. */
 const COMPACT_ROW_FAILURE_NOTES: ReadonlySet<string> = new Set([
-  COPY.noteSaveFailed, COPY.noteUndoFailed, COPY.noteCapacityFull, COPY.notePointNotFixed, COPY.engineBatchUnavailable,
+  COPY.noteSaveFailed, COPY.noteUndoFailed, COPY.noteCapacityFull, ...Object.values(POINT_FIX_MISS_COPY), COPY.engineBatchUnavailable,
   COPY.noteLayersLeftOut, ASK_SET_COPY.changed, ...Object.values(PROJECT_PHOTO_TAB_COPY),
 ]);
 /** Every refused Undo ("Not undone: …", including the project revert's link-changed note) starts with this. */
@@ -1901,6 +1893,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   };
   escapeRef.current = escapeReview;
 
+  const three = view.sample?.three;
   const surface = (
     <section
       ref={surfaceRef}
@@ -1947,11 +1940,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       <header className="relative flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-panel px-3 py-2">
         <div className={inline ? 'min-w-0 flex-1' : 'min-w-[min(220px,100%)] flex-1'}>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
-            <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
-              data-ask-set-photo-count={waitingForTiles ? undefined : 'true'}>{scopeLine}</p>
+            <h2 id={headingId} className="text-[13px] font-semibold text-primary">{three ? FIRST_THREE_COPY.title(view.tiles.length, view.sample!.total) : COPY.title}</h2>
+            {three ? null : <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
+              data-ask-set-photo-count={waitingForTiles ? undefined : 'true'}>{scopeLine}</p>}
           </div>
-          {headerStatus.line === headerStatus.full && !engineStripSays
+          {three ? <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{FIRST_THREE_COPY.chosen}</p> : headerStatus.line === headerStatus.full && !engineStripSays
             ? <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{headerStatus.full}</p>
             : !headerStatus.line || allKept || engineStripSays
               // The scope line above already says "12 kept", and an empty set has nothing to count: spoken only.
@@ -1969,7 +1962,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             ? <p data-ask-set-flatten-note="true" className="text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedHeaderNote}</p> : null}
         </div>
 
-        <div data-ask-set-toolbar="true"
+        {three ? null : <div data-ask-set-toolbar="true"
           onFocus={() => { toolbarFocused.current = true; }}
           onBlur={event => {
             // A button removed or greyed while focused leaves focus on <body>; only a real move away clears the memory.
@@ -2115,7 +2108,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               <X size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
             </button>
           </AskTip>
-        </div>
+        </div>}
         {progressShare !== null ? (
           <div data-ask-set-progress="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden bg-input" aria-hidden="true">
             <ProgressFill percent={progressShare * 100} tone="bg-ask" />
@@ -2145,7 +2138,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {COPY.engineNotice(engineWords)}{' '}
               {!setupOpen || canReviewEngine ? <>{engineState === 'origin-refused' ? engineStatus.label : engineStatus.sentence}{' '}</> : null}
               {COPY.engineSharing}
-            </> : isWishForOneSet(view.intent!.originalText) ? COPY.matchedInProject : COPY.engineUnavailableInBuild}</p>
+            </> : wayWithoutEngine(view.intent!.originalText) ?? COPY.engineUnavailableInBuild}</p>
             {canReviewEngine && !nothingToRun ? <>
               <p className="text-[11px] text-secondary">
                 {formattedEngineCost === null
@@ -2213,6 +2206,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       >
         {waitingForTiles ? null : view.tiles.length === 0 ? (
           <div data-ask-set-empty="true" className="grid h-full place-content-center"><DialogEmptyState message={ASK_SET_COPY.empty} spot="photoSet" /></div>
+        ) : three ? (
+          <AskSetFirstThree tiles={view.tiles} three={three} disabled={busy} onToggleSkip={handleToggleSkipTile} onInspect={handleInspectTile100} />
         ) : !inline && mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={busy} onInspect={handleInspectTile100} />
@@ -2252,6 +2247,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           />
         )}
       </div>
+
+      {three ? <AskSetFirstThreeActions rest={three.rest} ready={view.sample?.ready === true && !busy} onGoOn={() => props.onGoOn?.()} onChangeWish={() => props.onChangeWish?.()} onStop={props.onStopFirstThree ?? onClose} /> : null}
 
       {view.inspection ? (
         <InspectionOverlay

@@ -1,5 +1,8 @@
 import { IDENTITY_HOMOGRAPHY, maxCornerDisplacement, warpRgbaHomography } from '@/lib/align/photoAlign';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { MATCH_COLOR_LUT_ID, matchColorLutTitle } from '@/lib/effect/effectName';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { linearRgbOfLab, oklabOf } from '@/lib/color/oklab';
 import { invertHomography, type Homography } from '@/lib/homography';
 import type { LineUpDocumentPlan } from '@/lib/layer/lineUpDocumentPlan';
 import { createMatchColorCube } from '@/lib/matchColor';
@@ -52,6 +55,35 @@ export async function readLayerPixels(doc: Document, layer: Layer, revOffset: nu
   return { width: read.width, height: read.height, data: new Uint8ClampedArray(read.data.buffer, read.data.byteOffset, read.data.length) };
 }
 
+/** So near to the usual difference (in Oklab) both photos show the same thing in another light. */
+const SAME_THING = 0.05;
+/** At least this share of the overlap is compared as it is, so photos in very different light are still matched. */
+const LEAST_SHARE = 0.4;
+
+/**
+ * Where the photos differ in more than the light (one mug in red and in blue, a wall painted since), the still photo gets
+ * the moved one's own color in the usual light. Compared as they are, the match would pull the blue mug toward the red
+ * one; left out, the pale ground alone would set the contrast and turn a black mug gray.
+ */
+function keepOtherColors(still: Uint8ClampedArray, moved: Uint8ClampedArray): void {
+  const at: number[] = [], own: (readonly number[])[] = [], steps: number[][] = [[], [], []];
+  const labAt = (data: Uint8ClampedArray, i: number) => oklabOf(srgbToLinearChannel(data[i]! / 255), srgbToLinearChannel(data[i + 1]! / 255), srgbToLinearChannel(data[i + 2]! / 255));
+  for (let i = 0; i < still.length; i += 4) {
+    if (still[i + 3] === 0) continue;
+    const a = labAt(still, i), b = labAt(moved, i);
+    at.push(i); own.push(b);
+    for (let c = 0; c < 3; c += 1) steps[c]!.push(a[c]! - b[c]!);
+  }
+  const usual = steps.map((all) => Float64Array.from(all).sort()[all.length >> 1] ?? 0);
+  const off = Float64Array.from(at, (_, n) => Math.hypot(...usual.map((u, c) => steps[c]![n]! - u)));
+  const limit = Math.max(SAME_THING, Float64Array.from(off).sort()[Math.floor(off.length * LEAST_SHARE)] ?? 0);
+  at.forEach((i, n) => {
+    if (off[n]! <= limit) return;
+    const [l, a, b] = own[n]!;
+    linearRgbOfLab(l! + usual[0]!, a! + usual[1]!, b! + usual[2]!).forEach((v, c) => { still[i + c] = linearToSrgbChannel(Math.min(1, Math.max(0, v))) * 255; });
+  });
+}
+
 async function buildOverlapLut(baseSmall: RgbaImage, movSmall: RgbaImage, backFullH: Homography, docW: number, docH: number, baseName: string): Promise<LutAsset | null> {
   const refS = downsampleRgba(baseSmall, 320), movS = downsampleRgba(movSmall, 320);
   const sx = docW / refS.width, sy = docH / refS.height, ix = refS.width / docW, iy = refS.height / docH;
@@ -60,6 +92,7 @@ async function buildOverlapLut(baseSmall: RgbaImage, movSmall: RgbaImage, backFu
   const rD = new Uint8ClampedArray(refS.data), mD = new Uint8ClampedArray(warped.data);
   let shared = 0;
   for (let i = 3; i < rD.length; i += 4) { if (rD[i]! > 128 && mD[i]! > 128) shared += 1; else { rD[i] = 0; mD[i] = 0; } }
+  keepOtherColors(rD, mD);
   return shared >= 64 ? await createLutAsset(createId(MATCH_COLOR_LUT_ID), createMatchColorCube({ width: refS.width, height: refS.height, data: mD }, { width: refS.width, height: refS.height, data: rD }, matchColorLutTitle(baseName))) : null;
 }
 
@@ -104,7 +137,8 @@ export async function commitLineUp(session: SessionData, plan: LineUpDocumentPla
     );
     return (res as DocumentCommitWitness | undefined) ?? null;
   }
-  const witness = live.commitDocumentChange('Line Up Photos', session.source, plan.commitDocument);
+  const publish = () => live.commitDocumentChange('Line Up Photos', session.source, plan.commitDocument);
+  const witness = plan.move ? publishPointMove(plan.move, publish) : publish();
   if (witness && plan.croppedInCommit) fitToWindow?.();
   return witness;
 }

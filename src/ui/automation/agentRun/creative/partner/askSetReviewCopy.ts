@@ -34,6 +34,35 @@ function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly str
   ].join(' · ');
 }
 
+/** Why a click on the product did not redo its cutout. The earlier draft stays in every case. */
+export type PointFixMiss = 'person' | 'people-only' | 'not-found' | 'more-than-one' | 'part-only' | 'busy-scene' | 'cut-off' | 'edge-unclear' | 'interrupted' | 'failed';
+
+export const POINT_FIX_MISS_COPY: Readonly<Record<PointFixMiss, string>> = {
+  person: 'Not cut out: a person or pet may be in this photo. Skip it to leave it as is.',
+  'people-only': 'Not cut out: you asked for photos of people only. Ask again for the products to include this one.',
+  'not-found': 'No product was found where you clicked. Click the middle of it.',
+  'more-than-one': 'Not cut out: the product touches another one there. Click a part that stands alone, or skip this photo.',
+  'part-only': 'Only a part of the product was found there. Click the middle of it.',
+  'busy-scene': 'The background is too busy to cut the product out. Skip this photo to leave it as is.',
+  'cut-off': 'The product runs out of the photo, so it can’t be centered. Skip this photo, or ask again without centering.',
+  'edge-unclear': 'The product was found, but its edge isn’t clear enough. Click another part of it, or skip this photo.',
+  interrupted: 'The cutout was interrupted. Click the product again.',
+  failed: 'The cutout couldn’t be redone just then. Click the product again.',
+};
+
+/** The check's own answer about the cutout, as the reason a person reads. */
+export function pointFixMissFor(matteReason: string | null): PointFixMiss {
+  switch (matteReason) {
+    case 'person-or-pet': return 'person';
+    case 'no-subject': return 'not-found';
+    case 'more-than-one-product': return 'more-than-one';
+    case 'incomplete-subject': return 'part-only';
+    case 'busy-scene': return 'busy-scene';
+    case 'cropped-at-source-frame': return 'cut-off';
+    default: return 'edge-unclear';
+  }
+}
+
 /** Photo numbers as a person would write them: "#2, #4–#9", so a change to 60 photos never lists 60 numbers. */
 export function photoNumbers(ordinals: readonly number[]): string {
   const runs: [number, number][] = [];
@@ -210,7 +239,6 @@ export const ASK_SET_REVIEW_COPY = {
     : 'Show Before, then click the product to redo its cutout.',
   noteFixingCutout: 'Redoing the cutout where you clicked…',
   notePointFixed: (note: string) => `${note} · cutout redone where you clicked`,
-  notePointNotFixed: 'Couldn’t isolate the product. Try clicking inside it.',
   noteCapacityFull: 'Version limit reached — existing versions preserved',
   noteLayersLeftOut: LAYERS_LEFT_OUT_MESSAGE,
   keepSmallerVersion: 'Keep Smaller Version',
@@ -223,6 +251,8 @@ export const ASK_SET_REVIEW_COPY = {
   engineSharing: 'Nothing leaves this device unless you send it.',
   /** Asked beside open photos, which a project's page is needed for and no engine. */
   matchedInProject: 'Photos are made to match on a project’s page, on this device. Open the project of these photos, or make one from them, and ask there: “make them all look the same”.',
+  /** People, cables, reflections: a click or a stroke says which one is meant, so it is one photo's work and needs no engine. */
+  takenOutOnePhoto: 'Things are taken out one photo at a time, on this device. Open a photo, ask there (“remove the person”), then click it or paint over it.',
   engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, sharper, white background…)',
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
     `About ${totalFormattedCost} for ${countNoun(totalPhotos, 'photo')}.`,
@@ -410,6 +440,15 @@ export const ASK_SET_REVIEW_COPY = {
 const MATCH_THE_REST_RE = /^(?:please )?match (?:(?:all )?(?:the )?(?:others?|other photos|rest) (?:to|with) (?:this|it)\b|(?:the )?(?:light|colou?rs?|backgrounds?|sizes?) (?:of|in|on|across) all\b)/iu;
 /** Photos that should look like one set: a project's page does it on this device. */
 export const isWishForOneSet = (asked: string): boolean => readSetMatchRequest(asked) !== null || MATCH_THE_REST_RE.test(asked.trim());
+
+const TAKE_OUT_RE = /^(?:(?:please|can you|could you) )*(?:(?:remove|erase|delete|get rid of|take (?:out|away)|clean up|clear) \S|take .+ (?:out|away)\b)/iu;
+const OTHER_WORK_RE = /\b(?:backgrounds?|backdrops?|replace|put|add|make|change|turn|instead|then)\b/iu;
+/** Only taking things out of the photos, with no other work beside it. */
+const isWishToTakeOut = (asked: string): boolean => TAKE_OUT_RE.test(asked.trim()) && !OTHER_WORK_RE.test(asked);
+
+/** What to do about a wish that no draft on this device answers, where it needs no engine either; null for the engine's own work. */
+export const wayWithoutEngine = (asked: string): string | null =>
+  isWishForOneSet(asked) ? ASK_SET_REVIEW_COPY.matchedInProject : isWishToTakeOut(asked) ? ASK_SET_REVIEW_COPY.takenOutOnePhoto : null;
 
 /**
  * The words the set engine runs on: the set's engine step, or, for photos the person sent to the engine one

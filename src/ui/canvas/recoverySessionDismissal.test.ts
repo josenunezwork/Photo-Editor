@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { recoveryRestoreBatchSummary } from './recoverySessionCopy';
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+const RECOVERY_HOST = readFileSync(fileURLToPath(new URL('./recoveryReviewHost.tsx', import.meta.url)), 'utf8');
 const RECOVERY_DIALOG = readFileSync(fileURLToPath(new URL('./overlay/RecoveryReviewDialog.tsx', import.meta.url)), 'utf8');
 const RECOVERY_HOOK = readFileSync(fileURLToPath(new URL('./hooks/useRecoveryReview.ts', import.meta.url)), 'utf8');
 
@@ -28,7 +29,8 @@ describe('recovery checkpoint review', () => {
     expect(close).toContain('controllerRef.current.request = null;');
     expect(close).toContain('controllerRef.current.offered = [];');
     expect(close).not.toContain('clearRecoverySession');
-    expect(CANVAS_VIEW).toContain('onClose={recoveryReview.close}');
+    expect(RECOVERY_HOST).toContain('const review = useRecoveryReview(');
+    expect(RECOVERY_HOST).toContain('onClose={review.close}');
   });
 
   it('requires a separate exact deletion review and explicit confirmation', () => {
@@ -52,16 +54,15 @@ describe('recovery checkpoint review', () => {
 
   it('reports attempted, restored and retained checkpoint counts accurately', () => {
     const deferredRunner = sourceSlice(CANVAS_VIEW, 'deferred recovery cleanup runner', 'const runDeferredRecoveryCleanup = useCallback', 'const autosaveRecovery = useCallback');
-    const restore = sourceSlice(CANVAS_VIEW, 'restore callback', 'const restoreSessions = useCallback', 'const recoveryReview = useRecoveryReview');
+    const restore = sourceSlice(CANVAS_VIEW, 'restore callback', 'const restoreSessions = useCallback', 'const recoveryReview = useRecoveryOnCanvas');
     expect(deferredRunner).toContain('void clearRecoveryCheckpointAfterCompletedAction(');
     expect(deferredRunner).toContain('entry.witness,');
     expect(restore).toContain('await restoreRecoveryBatch(sessions, async (session) => {');
-    expect(restore).toContain('const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);');
+    expect(restore).toContain('const cleanup = cleanupEntryFor(session);');
+    expect(readFileSync('src/ui/canvas/recoveryDeferredCleanup.ts', 'utf8')).toContain('const witness = recoveryCheckpointWitnessFromOffer(session);\n  if (witness) return { tabId: witness.tabId, witness };');
     expect(restore).toContain('onPermanentPublication: (publication) => { restoredTabId = publication.tabId; },');
     expect(restore).toContain('if (opened) {');
-    expect(restore).toContain('if (cleanupWitness && !keepCheckpoint && restoredTabId) {');
-    expect(restore).toContain('deferredRecoveryCleanupRef.current.enqueue(restoredTabId, {');
-    expect(restore).toContain('witness: cleanupWitness,');
+    expect(restore).toContain('if (cleanup && !keepCheckpoint && restoredTabId) deferredRecoveryCleanupRef.current.enqueue(restoredTabId, cleanup);');
     expect(restore).toContain("return opened ? 'restored' : 'unconfirmed';");
     expect(restore).toContain('recoveryRestoreBatchSummary(result.statuses)');
     expect(restore).toContain('if (controls.canPresent())');

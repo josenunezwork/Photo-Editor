@@ -1,10 +1,26 @@
 /** Photo names from product data. A name is what the project shows and exports use; files on disk keep theirs. */
-import type { LibraryDocumentRef, LibraryProductShot } from '@/lib/library/types';
-import { photoShotId, type ProductRow } from '@/lib/library/productSheet';
+import type { LibraryDocumentRef, LibraryProductShot, LibraryProject } from '@/lib/library/types';
+import { familyIdOf, photoShotId, readProductSheet, type ProductRow } from '@/lib/library/productSheet';
 import type { PhotoNaming } from './productEdits';
+import { compactCode } from './productListTable';
 import { foldSearchText } from '@/lib/library/searchFold';
+import { storeText } from '@/lib/platform/storedList';
 
 export const DEFAULT_NAME_PATTERN = '{code}_{shot}_{n}';
+export const PRODUCT_RENAME_PATTERN_KEY = 'gimpshop.productRenamePattern.v1';
+
+export function readSavedRenamePattern(): string | null {
+  try {
+    const stored = globalThis.localStorage?.getItem(PRODUCT_RENAME_PATTERN_KEY);
+    return typeof stored === 'string' && stored.trim().length > 0 && stored.length <= 200 ? stored : null;
+  } catch { return null; }
+}
+
+export function saveRenamePattern(pattern: string): void {
+  const trimmed = pattern.trim();
+  if (!trimmed || trimmed.length > 200) return;
+  storeText(PRODUCT_RENAME_PATTERN_KEY, pattern);
+}
 export const NAME_PARTS = ['code', 'name', 'variant', 'shot', 'n'] as const;
 type NamePart = (typeof NAME_PARTS)[number];
 const MAX_NAME = 256;
@@ -76,4 +92,23 @@ export function planPhotoNames(
     clashes: new Set(changes.filter(change => seen.get(foldSearchText(change.after))! > 1).map(change => change.after)),
     unchanged,
   };
+}
+
+/** Photos whose product number changed in an import while their title still carries the old number. */
+export function countPhotosNamedByOldCode(before: LibraryProject, after: LibraryProject): number {
+  const codeMap = (project: LibraryProject) => new Map(readProductSheet(project).products.flatMap(product => (product.code ? [[product.id, product.code] as const] : [])));
+  const beforeCodes = codeMap(before), afterCodes = codeMap(after);
+  const codeOf = (photo: LibraryDocumentRef, codes: ReadonlyMap<string, string>) => codes.get(familyIdOf(photo) ?? '') ?? photo.product?.sku ?? null;
+  const earlier = new Map(before.documents.map(photo => [photo.id, photo]));
+  let stale = 0;
+  for (const photo of after.documents) {
+    const prev = earlier.get(photo.id);
+    if (!prev) continue;
+    const oldCode = compactCode(codeOf(prev, beforeCodes) ?? '');
+    const newCode = compactCode(codeOf(photo, afterCodes) ?? '');
+    if (oldCode.length < 2 || !newCode || oldCode === newCode) continue;
+    const title = compactCode(photo.title);
+    if (title.includes(oldCode) && (oldCode.includes(newCode) || !title.includes(newCode))) stale += 1;
+  }
+  return stale;
 }

@@ -19,7 +19,8 @@ export function alphaPixelsToSelection(width: number, height: number, pixels: Ui
 }
 
 export function textToSelection(text: TextContent, width: number, height: number): Selection {
-  return alphaPixelsToSelection(width, height, renderTextToPixels(text, width, height));
+  // A copy: this drawing goes on no layer, so it must not count as the one that made the layer's letters.
+  return alphaPixelsToSelection(width, height, renderTextToPixels({ ...text }, width, height));
 }
 
 export function centeredTextPosition(

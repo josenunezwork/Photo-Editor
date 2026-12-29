@@ -40,8 +40,10 @@ import { clearProjectTriage } from '@/ui/projects/projectTriageActions';
 import { onlySoManyPhotosHere } from '@/ui/projects/photoNameList';
 import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';
 import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
-import { ASK_SET_REVIEW_COPY as COPY, isWishForOneSet } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY, wayWithoutEngine } from './askSetReviewCopy';
 import { askSetGridHosted, askSetNeedsPanel } from './askSetGridResults';
+import { FIRST_THREE_COPY, pickFirstThree, type CarriedSetWords, type PhotoToChoose } from './pickFirstThree';
+import type { FirstThreePhoto } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import type {
   AskSetResolvedScope,
   AskSetSample,
@@ -77,7 +79,7 @@ import {
   deliveredTileTone,
 } from './askSetTilePure';
 import { askSetInstructions } from './askSetInstructions';
-import { MAX_ASK_SET_PHOTOS, type AskActiveScope } from './askSetProjectScope';
+import { showsThreeFirst, MAX_ASK_SET_PHOTOS, type AskActiveScope } from './askSetProjectScope';
 import type { AskSetSettledJudgement, PreservedKeptRecord } from './askSetTypes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
@@ -483,8 +485,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const internal = internalMapRef.current.get(entry.id);
       if (!internal) return 'dropped';
       internal.drafted = false;
-      // A Retry of a photo the person point-fixed cuts it again from the point they chose.
-      const chosen = mode === 'retry' ? internal.chosenPoint : undefined;
+      // A Retry of a photo the person point-fixed cuts it again from the point they chose, and so does the whole set
+      // after its first three; no other photo of a new set has a point.
+      const chosen = internal.chosenPoint;
       try {
         const read = await analyzeSetTarget(entry, ctx, inputs, signal, mode, chosen);
         if (read === 'aborted') return 'aborted';
@@ -791,7 +794,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         /** Draft only the first photo the request covers, and remember the rest (`AskSetSample`). */
         readonly firstOnly?: boolean;
         /** The words in effect on a sample, carried to the whole set it stood for. */
-        readonly sampleWords?: readonly string[];
+        readonly sampleWords?: readonly CarriedSetWords[];
+        /** The person said Go On: the whole set, without these open photos, and with the products they pointed at on the first three. */
+        readonly rest?: { readonly leftOut: ReadonlySet<string>; readonly points: ReadonlyMap<string, NonNullable<InternalTileData['chosenPoint']>> };
       },
     ) => {
       const actionReply = captureReply();
@@ -836,10 +841,13 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const offerProjectId = only ? { offerProjectId: only.projectId } : {};
       const targets = resolveAskSetTargets({ words: compiled.scope, onDevice: compiled.engineStepWords === null, facts: bindFacts, via: bindVia, remembered: chosenScopeRef.current,
         override: requestedScopeOverride, only, excludeCurrentPhoto: compiled.excludeCurrentPhoto });
-      const { scope: chosenScope, project, photos: chosenProjectDocs, tabs: docTabs, selectedIds, hubFocusRequest } = targets;
+      const { scope: chosenScope, project, photos: chosenProjectDocs, selectedIds, hubFocusRequest } = targets;
+      const rest = prepOptions?.rest, docTabs = rest ? targets.tabs.filter(tab => !rest.leftOut.has(tab.tabId)) : targets.tabs;
       const tabsState = useDocumentTabsStore.getState();
       const sampling = Boolean(prepOptions?.firstOnly) && chosenProjectDocs.length > 1;
       const targetCount = chosenScope === 'tabs' ? docTabs.length : chosenProjectDocs.length;
+      // Photos already kept from this very set were seen: a wider scope then goes straight on.
+      const threeFirst = !sampling && !rest && showsThreeFirst(compiled, targetCount) && !(prepOptions?.preserveKept && keptRecordsRef.current.size > 0);
       // A crop these drafts cannot carry is refused before the lifecycle moment too, and drafts already made stay. Words
       // left for the image engine are its own to answer where this build has it.
       if (compiled.directAdjustmentWords !== null && !askSetIntentReshapes(compiled) && setWordsReshapePhotos(compiled.directAdjustmentWords)) {
@@ -924,7 +932,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       // The scope rule binds the set: its project (or the tabs), where it started, and the photo it started beside.
       const binding = bindAskSet(bindFacts, { via: bindVia, scope: chosenScope, ...offerProjectId });
       bindingRef.current = binding;
-      const rawTargets: AskSetPrepTarget[] = [];
+      let rawTargets: AskSetPrepTarget[] = [];
 
       if (chosenScope === 'tabs') {
         for (const tab of docTabs) {
@@ -961,6 +969,18 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
 
       // The tab scope reads nothing; a Stop or close before this point still ends the run here.
       if (prepAbortRef.current !== abort || abort.signal.aborted) return;
+      // A reference photo named by its place is found among all of them, also while only three are drafted.
+      const everyTarget: readonly AskSetPrepTarget[] = rawTargets;
+      let three: readonly FirstThreePhoto[] | null = null;
+      if (threeFirst) {
+        const draw = actionsRef.current?.sampleAskSetDocument;
+        const pictures: readonly PhotoToChoose[] = chosenScope !== 'tabs' ? rawTargets.map(({ id, initialThumb }) => ({ id, thumbnail: initialThumb }))
+          : docTabs.map(({ tabId, doc }) => ({ id: tabId, thumbnail: null, ...(draw ? { draw: maxEdge => draw(doc, maxEdge) } : {}) }));
+        const named = compiled.referenceLook?.target, reference = named === 'first' ? rawTargets[0]?.id : typeof named === 'object' ? rawTargets[named.ordinal - 1]?.id : undefined;
+        three = await pickFirstThree(pictures.filter(({ id }) => id !== reference), compiled, abort.signal);
+        if (!three || prepAbortRef.current !== abort || abort.signal.aborted) return;
+        rawTargets = three.flatMap(({ id }) => everyTarget.find(target => target.id === id) ?? []);
+      }
       // The reference-photo question is settled before the tiles show: a set that must ask has no run to retry.
       let clarifyReference = false;
       if (compiled.referenceLook?.target === 'current' && !referenceDocument) {
@@ -975,9 +995,10 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const carriedTone = preserveKept && carriedJudgement?.toneSettled
         ? { samples: [...frozenToneSamplesRef.current.values()], target: carriedJudgement.toneTarget } : null;
       tearDownReplacedSet(preserveKept);
-      for (const words of prepOptions?.sampleWords ?? []) appendSetFollowUpWords(followUpLogRef.current, 'all', words);
-      const sample: AskSetSample | null = sampling && project
-        ? { projectId: project.id, scope: chosenScope, refIds: chosenProjectDocs.map(ref => ref.id), intent: compiled, reply } : null;
+      const placesOf = (ids: readonly string[]) => ids.flatMap(id => { const at = rawTargets.findIndex(target => target.id === id); return at < 0 ? [] : [at + 1]; });
+      for (const { words, only: onlyIds, not } of prepOptions?.sampleWords ?? []) appendSetFollowUpWords(followUpLogRef.current, onlyIds ? placesOf(onlyIds) : 'all', words, placesOf(not));
+      const sample: AskSetSample | null = three ? { projectId: chosenScope === 'tabs' ? null : project?.id ?? null, scope: chosenScope, refIds: everyTarget.map(({ id }) => id), intent: compiled, reply, three }
+        : sampling && project ? { projectId: project.id, scope: chosenScope, refIds: chosenProjectDocs.map(ref => ref.id), intent: compiled, reply } : null;
       setSample(sample);
       // Finishing a sample is the same request: it leaves the remembered scope as sending it whole would have.
       if ((requestedScopeOverride && !prepOptions?.sampleWords) || compiled.scope !== 'auto') {
@@ -1043,7 +1064,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
             const refOrdinal = refSpec.target === 'first' || refSpec.target === 'current'
               ? 1
               : refSpec.target.ordinal;
-            const refEntry = rawTargets[refOrdinal - 1];
+            const refEntry = everyTarget[refOrdinal - 1];
             if (refEntry) {
               try {
                 const refPixels = await readWorkingPixelsForTarget(refEntry, project);
@@ -1147,6 +1168,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           steerWords: [],
           undoReceipt: null,
           defaultNote: COPY.notePreparing,
+          ...(rest?.points.has(entry.id) ? { chosenPoint: rest.points.get(entry.id)! } : {}),
         });
         return {
           id: entry.id,
@@ -1201,7 +1223,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         setReplyRef.current = null;
         if (engineOnly && unkeptTargetCount > 0) {
           pendingEngineReplyRef.current = reply;
-          reply(isWishForOneSet(compiled.originalText) ? COPY.matchedInProject : COPY.replyNeedsEngine(unkeptTargetCount), false);
+          reply(wayWithoutEngine(compiled.originalText) ?? COPY.replyNeedsEngine(unkeptTargetCount), false);
         }
         return;
       }
@@ -1311,6 +1333,10 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       // With the project's grid on screen the drafts are painted there, so the panel says one line and points at it.
       const onGrid = activeCompiled.scope !== 'tabs' && scopeRef.current !== 'tabs' && askSetGridHosted(boundProjectId())
         && !askSetNeedsPanel({ tiles: settledTiles, inspection: null, engineRunning: false, engineStarted: false });
+      if (sample?.three) {
+        reply(withInstructions(FIRST_THREE_COPY.reply(sample.refIds.length, settledTiles.filter(tile => !tile.skipped && (tile.subjectReview || !tile.afterUrl) && !tile.noChange).length)), true);
+        return;
+      }
       if (sample && outcomes.drafts > 0) {
         reply(withInstructions(ASK_SET_GRID_COPY.leftOut(ASK_SET_SCOPE_COPY.sampleReply(sample.refIds.length), activeCompiled.engineStepWords)), true);
         setSample({ ...sample, saidTotal: sample.refIds.length });

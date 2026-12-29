@@ -8,7 +8,11 @@ export const PROJECT_METHOD_AUTO_RESUME_REFUSAL_COPY: Readonly<Record<AutoResume
   'uncertain-ledger': 'It didn’t continue on its own because the last photo’s result couldn’t be confirmed.',
   'attempt-limit': 'It didn’t continue on its own because it has restarted too many times.',
   'no-progress': 'It didn’t continue on its own because the last restarts prepared no photos.',
-  'sources-need-access': 'It didn’t continue on its own because some photos need access again.',
+  'photos-need-access': 'It didn’t continue on its own because some photos need access again. Resume asks for it, or names the photos it leaves out.',
+  'photo-gone': 'It didn’t continue on its own because a remaining photo left this project or isn’t on this device. Resume can’t finish it: run the look again.',
+  'project-gone': 'It didn’t continue on its own because the project it was made for is gone. Run the look again in a project with these photos.',
+  'library-unreadable': 'It didn’t continue on its own because your projects couldn’t be read just then. Resume tries again.',
+  'sources-need-access': 'It didn’t continue on its own because some photos couldn’t be reached. Resume says what is missing.',
   'control-pending': 'It didn’t continue on its own because a Pause or Cancel was waiting.',
   'stopped-by-quit': 'It didn’t continue on its own because the app was quit while it was working.',
 });

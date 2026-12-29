@@ -8,6 +8,8 @@ import {
   type AgentDocumentGeometryResourcePlanEntry,
 } from '@/engine/agentDocumentGeometryResources';
 import type { Document } from '@/model/Document';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import { buildDocumentGeometryDocumentV1, isRepresentableAgentRecipeDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { parseAgentResizeCanvasV1, type AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
@@ -269,8 +271,10 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
       && state.history.undoStack[state.history.undoStack.length - 1] === publishedCommand;
   };
 
+  const move = planDocumentGeometry(beforeDocument, { kind: request.operation });
   const exact = await executeExactAgentDocumentCommand<{ revisionBefore: number; revisionAfter: number }>({
     expectedDocument: beforeDocument,
+    ...(move.kind === 'planned' ? { withPublication: (publish) => publishPointMove(move, publish) } : {}),
     executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
     isolationToken: token,
     signal: options.signal,

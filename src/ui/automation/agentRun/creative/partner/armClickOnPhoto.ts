@@ -2,7 +2,7 @@ import { growSelectionRound } from '@/lib/selection/roundSelectionResize';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import { bindAskSpotPoint, type AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
+import { bindAskSpotPoint, type AskClickCanvasPort, type AskSpotStroke } from '@/ui/canvas/agent/askSpotPointPort';
 
 /** A thing that covers more of the photo than this is the ground around the thing that was meant. */
 export const MOST_OF_THE_PHOTO = 0.4;
@@ -19,10 +19,9 @@ export function shareOfPhoto({ data }: Selection): number {
   return on / data.length;
 }
 
-/** The whole thing under a point of the photo, found on this device; undefined where nothing stands apart there. */
-export async function thingUnderClick(port: AskClickCanvasPort, document: Document, point: Readonly<{ x: number; y: number }>, signal: AbortSignal): Promise<Selection | undefined> {
+/** The whole thing under a point of the photo, found on this device; undefined where nothing stands apart there. `seen` gets every answer, the smallest first. */
+export async function thingUnderClick(port: AskClickCanvasPort, document: Document, point: Readonly<{ x: number; y: number }>, signal: AbortSignal, seen: Selection[] = []): Promise<Selection | undefined> {
   const { findThingAtClick } = await import('@/ui/canvas/segmentation-lazy/thingAtClick');
-  const seen: Selection[] = [];
   await findThingAtClick(port.renderer, document, point, thing => { seen.push(thing); }, port.redraw, signal);
   const [first] = seen, whole = seen.at(-1);
   return first && whole && shareOfPhoto(whole) > shareOfPhoto(first) * WHOLE ? first : whole;
@@ -67,12 +66,12 @@ export async function wholeToTakeOut(port: AskClickCanvasPort, document: Documen
 
 /**
  * The next clicks on the photo go to `onPoint`. The Healing Brush lends its press, as it does for Ask's spots; another
- * tool or another photo ends it. Null while the photo cannot be edited.
+ * tool or another photo ends it. `drag` takes what is painted over instead. Null while the photo cannot be edited.
  */
-export function armClickOnPhoto(onPoint: (point: Readonly<{ x: number; y: number }>, port: AskClickCanvasPort | null) => void, onEnded: () => void): (() => boolean) | null {
+export function armClickOnPhoto(onPoint: (point: Readonly<{ x: number; y: number }>, port: AskClickCanvasPort | null) => void, onEnded: () => void, drag: AskSpotStroke | null = null): (() => boolean) | null {
   const { document: photo, activeTool: toolBefore } = useEditorStore.getState();
   if (!photo) return null;
-  const unbind = bindAskSpotPoint(onPoint);
+  const unbind = bindAskSpotPoint(onPoint, drag);
   if (!unbind) return null;
   const { setActiveTool, updateToolOptions } = useEditorStore.getState();
   if (toolBefore !== 'heal') setActiveTool('heal');

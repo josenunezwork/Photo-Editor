@@ -16,15 +16,12 @@ import {
   type SelectionScopedAdjustmentPlanV1,
 } from './local/agentSelectionScopedAdjustmentPlan';
 import type { AgentAddAdjustmentV1 } from './agentAdjustment';
-import {
-  deriveProposalStrengthVariants,
-  fingerprintProposalStrengthSourceV2,
-  type ProposalPreviewableRequestV1,
-} from '@/automationRuntime/proposalPreviewCoordinator';
+import type { ProposalPreviewableRequestV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
 import {
   consumeAgentProposalStrengthReleaseV1,
   mintAgentProposalStrengthReleaseV1,
 } from './trust/agentProposalStrengthRelease';
+import { statedProposalFingerprint } from './trust/agentProposalStrengthRelease.testFixtures';
 import { AGENT_RUN_PLAN_VERSION, type AgentRunPlanStateV1 } from './run/agentRunPlan';
 import type { AgentPlanStepV1 } from './agentRunProtocol';
 import { createDocument, type Document } from '@/model/Document';
@@ -1397,12 +1394,9 @@ describe('the operator-released magnitude', () => {
   }
 
   async function derivedAt(permille: number) {
-    const derivation = await deriveProposalStrengthVariants(
-      previewRequest(5_000),
-      { strengthsPermille: [permille] },
-    );
-    if (derivation.code !== 'derived') throw new Error(`expected derived, got ${derivation.code}`);
-    return derivation.variants[0]!;
+    // Strength moves the 50% away from full opacity.
+    const { family, proposal } = previewRequest(10_000 - 5 * permille);
+    return { proposal, fingerprint: await statedProposalFingerprint(family, proposal) };
   }
 
   /**
@@ -1413,8 +1407,7 @@ describe('the operator-released magnitude', () => {
   async function releasedToken(permille = 1_200) {
     const document = documentFixture();
     const frameProof = Object.freeze({ lease: 'frame-1' });
-    const sourceFingerprint = await fingerprintProposalStrengthSourceV2(previewRequest(5_000));
-    if (sourceFingerprint === null) throw new Error('expected a source fingerprint');
+    const sourceFingerprint = await statedProposalFingerprint('set-layer-properties', previewRequest(5_000).proposal);
     const released = await derivedAt(permille);
     const minted = await mintAgentProposalStrengthReleaseV1({
       source: 'local-planner',
@@ -1554,7 +1547,7 @@ describe('the operator-released magnitude', () => {
     // still not this option's authority. The two amendments never merge.
     const document = documentFixture();
     const frameProof = Object.freeze({ lease: 'frame-2' });
-    const sourceFingerprint = await fingerprintProposalStrengthSourceV2(previewRequest(5_000));
+    const sourceFingerprint = await statedProposalFingerprint('set-layer-properties', previewRequest(5_000).proposal);
     const released = await derivedAt(1_200);
     const step = Object.freeze({
       tool: 'gimpshop.set_layer_properties', targetKind: 'active-layer', operation: 'opacity',
@@ -1570,7 +1563,7 @@ describe('the operator-released magnitude', () => {
       authority: { kind: 'approved-plan-step', planBefore, planAfter, step, cursorBefore: 0, cursorAfter: 1 },
       runId: 'run-1', actionId: 'action-1', documentId: DOCUMENT_ID, expectedDocument: document,
       expectedRevision: 4, documentGeneration: 7, sourceProposal: previewRequest(5_000).proposal,
-      sourceProposalFingerprint: sourceFingerprint!, releasedProposal: released.proposal,
+      sourceProposalFingerprint: sourceFingerprint, releasedProposal: released.proposal,
       releasedProposalFingerprint: released.fingerprint, strengthPermille: 1_200,
       displayedFrameProof: frameProof, displayedFrameLive: true,
     });
@@ -1579,7 +1572,7 @@ describe('the operator-released magnitude', () => {
       token: minted.release, source: 'local-planner', runId: 'run-1', actionId: 'action-1',
       documentId: DOCUMENT_ID, currentDocument: document, currentRevision: 4, documentGeneration: 7,
       planBefore, planAfter, step, cursorBefore: 0, cursorAfter: 1,
-      approvedProposal: released.proposal, sourceProposalFingerprint: sourceFingerprint!,
+      approvedProposal: released.proposal, sourceProposalFingerprint: sourceFingerprint,
       displayedFrameProof: frameProof,
     }).ok).toBe(true);
     expect(classifyAgentExecutionCall(callFor(released.proposal), options({

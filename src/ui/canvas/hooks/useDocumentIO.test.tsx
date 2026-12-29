@@ -2297,6 +2297,37 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(ports.showToast).not.toHaveBeenCalled();
   });
 
+  it.each(['close', 'open'] as const)('a refusal during %s writes away the photos left earlier and loads the photo after all', async (way) => {
+    const photos = ['Earlier', 'Source', 'Target'].map((name) => createBlankDocument(8, 8, name));
+    const tabs = photos.map((photo, index) => {
+      useEditorStore.getState().setDocument(photo, { dirty: index === 0 });
+      return sessionTab(photo.name.toLowerCase(), useEditorStore.getState().captureDocumentSession());
+    });
+    useEditorStore.getState().restoreDocumentSession(tabs[1]!.session!);
+    useDocumentTabsStore.getState().publish(tabs, 'source');
+    vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint').mockResolvedValue({ outcome: 'cleared', witness: null });
+    const [before, leaving, next] = photos.map((photo) => photo.layers[0]!.id) as [string, string, string];
+    const stored = new Set([next]);
+    const refuseUnlessAlone = () => {
+      if (!stored.has(before) || !stored.has(leaving)) throw new TextureRefusedError('The graphics card has room for one photo.');
+    };
+    const ports = lifecyclePorts(photos[1]!);
+    ports.compositorRef.current = { caps: { maxTextureSize: 4096 }, invalidate: vi.fn(), clearLayer: vi.fn(), resources: {
+      createLayerTexture: vi.fn(refuseUnlessAlone), dispose: vi.fn(),
+      pageLayerResource: vi.fn(async (id: string) => { stored.add(id); return true; }),
+      hydrateLayerResource: vi.fn(async (id: string) => { if (id === next) refuseUnlessAlone(); stored.delete(id); }),
+      isLayerResourcePaged: (id: string) => stored.has(id),
+    } } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    if (way === 'close') await result.current.closeDocumentTab('source');
+    else await result.current.createNewDocumentInTab({ width: 8, height: 8, dpi: 72, fill: 'white', name: 'New' });
+
+    expect(useEditorStore.getState().document?.name).toBe(way === 'close' ? 'Target' : 'New');
+    expect(stored.has(before)).toBe(true);
+    expect(ports.showToast).not.toHaveBeenCalled();
+  });
+
   it.each(['red', 'green', 'blue'] as const)('retains a %s-only paint target across tab switches', async (channel) => {
     const source = createBlankDocument(8, 8, 'Source');
     const target = createBlankDocument(8, 8, 'Target');
@@ -2402,10 +2433,15 @@ describe('useDocumentLifecycle close ordering', () => {
       ports.compositorRef.current = { invalidate: vi.fn(), resources: { hydrateLayerResource, isLayerResourcePaged: () => true } } as never;
     }
     const { result } = renderHook(() => useDocumentLifecycle(ports));
-    await result.current.switchDocumentTab('Target');
+    const refusals: unknown[] = [];
+    // The tab strip offers to try again after a refusal. Before the change that can never work, so a person is only told.
+    await result.current.switchDocumentTab('Target', lost === 'before it' ? (seen) => {
+      if (seen.phase === 'settled' && seen.outcome.disposition === 'refused') refusals.push(seen.outcome);
+    } : undefined);
 
     expect(useDocumentTabsStore.getState()).toMatchObject({ activeTabId: 'Source', busy: false });
     expect(useEditorStore.getState().document).toBe(photo);
+    expect(refusals).toEqual([]);
     expect(showToast).toHaveBeenCalledTimes(1);
   });
 

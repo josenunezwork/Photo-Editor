@@ -60,7 +60,8 @@ export function ProjectDuplicateDialog({ view, close, openCopy }: {
   const pending = view.phase === 'pending';
   const text = pending ? COPY.duplicatePending(view.source.name)
     : view.phase === 'created' ? COPY.duplicateCreated(view.source.name, view.copy.name, view.copy.count)
-    : view.phase === 'unavailable' ? COPY.duplicateUnavailable(view.source.name) : COPY.duplicateUnconfirmed;
+    : view.phase === 'unavailable' ? COPY.duplicateUnavailable(view.source.name)
+    : view.phase === 'unconfirmed' && view.reason ? view.reason : COPY.duplicateUnconfirmed;
   const copyTarget = view.phase === 'created' ? view.copy : null;
   return <Dialog description={COPY.duplicateSemantics} descriptionClassName="sr-only" dismissable={false} icon={Copy} initialFocusRef={status}
     onOpenChange={() => {}} open role="alertdialog" showCloseButton={false} subtitle={view.source.name} title={COPY.duplicateTitle} tone="tool">
@@ -74,7 +75,6 @@ export function ProjectDuplicateDialog({ view, close, openCopy }: {
     </div>
     <p aria-live="polite" aria-atomic="true" className="focus-ring mt-3 rounded text-[13px] leading-5 text-primary" ref={status} tabIndex={-1}>{text}</p>
     {pending ? <p className="mt-1 text-[11px] leading-4 text-muted">{COPY.duplicatePendingNotice}</p> : null}
-    {view.phase === 'unconfirmed' && view.reason ? <p className="mt-2 break-words rounded bg-danger-surface p-2 text-[12px] text-primary" role="alert">{view.reason}</p> : null}
     {view.phase === 'created' ? <div data-project-duplicate-copy={view.copy.id}>
       {view.openUnavailable ? <p className="mt-2 text-[12px] text-secondary" role="alert">{COPY.duplicateCopyUnavailable}</p> : null}
     </div> : null}

@@ -56,6 +56,7 @@ function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', w
   let capturedUndo: (() => void) | null = null;
   let capturedOptions: Record<string, unknown> | undefined;
   const state = {
+    savedSelections: {},
     document: before,
     resourceBridge: {},
     history: { estimatedMemoryBytes: 0 },

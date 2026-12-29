@@ -82,7 +82,7 @@ export const DOCUMENT_DEPTH_COPY = {
   depthUnusable: (layers: number): string =>
     `The 16-bit values of ${countNoun(layers, 'layer')} in this photo are damaged or do not match its 8-bit pixels, so ${layersWere(layers)} opened in 8 bits.`,
   duplicateReduced: (layers: number): string =>
-    `The copy was too large to keep 16 bits per channel, so ${layersWere(layers)} copied in 8 bits. The original still has 16.`,
+    `There was no room to keep 16 bits per channel in the copy, so ${layersWere(layers)} copied in 8 bits. The original still has 16.`,
   savedReduced: (fileName: string, layers: number): string =>
     `“${fileName}” was too large to keep 16 bits per channel, so ${layersWere(layers)} saved in 8 bits. The open photo still has 16. The document stays unsaved. Export a 16-bit TIFF to keep them.`,
 };

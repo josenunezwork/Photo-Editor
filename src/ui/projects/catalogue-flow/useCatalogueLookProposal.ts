@@ -5,6 +5,7 @@ import type { ProjectMethodSubjectFraming } from '@/lib/library/projectPhotoPrep
 import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { usePlainPhotoCheck } from '@/ui/projects/away/usePlainPhotoCheck';
 import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
 import { documentContentVersionKey } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
@@ -17,6 +18,7 @@ import { handBuiltLookSuggestions, reviseHandBuiltLook, type HandBuiltLookRevisi
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
+import { keepableSizeSuggestionNote, largestKeepableProjectMethodSize, unkeepableSizeMessage, type ProjectMethodKeepPhoto } from './keepableLookSize';
 import { nextProposalStep, PROPOSAL_MAX_SIZING_FIXES, type ProposalStep } from './catalogueLookProposalSteps';
 import type { LookChip, LookSizeChoice } from './catalogueLookChips';
 import { useCatalogueLookChips } from './useCatalogueLookChips';
@@ -132,6 +134,25 @@ export function smallerSizeChoice(widening: MarginWidening, choices: readonly Lo
   return best;
 }
 
+/** Suggestion chip string for a keepable size, understood verbatim by `reviseHandBuiltLook`. */
+function keepableSizeSuggestionText(size: Size): string {
+  return size.width === size.height ? `${size.width} px square` : dimensionText(size.width, size.height);
+}
+
+/** Reads an explicit pixel size from typed words so even sizes above `handBuiltSizeIssue` keep their aspect ratio. */
+function requestedTypedSize(words: string, fallback: Size): Size {
+  const normalized = words.toLowerCase().replace(/×/g, 'x').replace(/(\d+(?:\.\d+)?)k\b/g, (_, n: string) => String(Math.round(Number(n) * 1000)));
+  const pair = /\b(\d{1,7})\s*(?:px\s*)?(?:x|by|\*)\s*(\d{1,7})\b/.exec(normalized);
+  if (pair) {
+    const width = Number(pair[1]), height = Number(pair[2]);
+    if (Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0) return { width, height };
+  }
+  const square = /\bsquare\s+(?:at\s+|of\s+)?(\d{1,7})\b|\b(\d{1,7})\s*(?:px\s*)?square\b/.exec(normalized);
+  const edge = Number(square?.[1] ?? square?.[2]);
+  if (Number.isSafeInteger(edge) && edge > 0) return { width: edge, height: edge };
+  return fallback;
+}
+
 /**
  * Drives the Make These Consistent authoring hook with no dialog mounted: picks the suggested samples, tries the
  * default look on them on this device and repairs what the dialog would offer to repair, then, on the person's
@@ -149,6 +170,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   const [substitutesUsed, setSubstitutesUsed] = useState(0);
   const [committing, setCommitting] = useState(false);
   const [widening, setWidening] = useState<MarginWidening | null>(null);
+  const [suggestedSizeCap, setSuggestedSizeCap] = useState<Size | null>(null);
+  const [keepSizeRefusal, setKeepSizeRefusal] = useState<string | null>(null);
   const saveStarted = useRef(false);
   const lookSaved = useRef(false);
   const live = useRef(true);
@@ -208,6 +231,16 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     }
   };
   const photos = useMemo(() => projectMethodPhotos(project), [project]);
+  const keepPhotos = useMemo<readonly ProjectMethodKeepPhoto[]>(() => {
+    const active = leftAloneIds?.size ? photos.filter(ref => !leftAloneIds.has(ref.id)) : photos;
+    const list = active.length ? active : photos;
+    return list.filter(ref => ref.width > 0 && ref.height > 0).map(ref => ({
+      width: ref.width,
+      height: ref.height,
+      layerCount: ref.layerCount,
+      ...(ref.storageBytes !== undefined ? { storageBytes: ref.storageBytes } : {}),
+    }));
+  }, [photos, leftAloneIds]);
   const editedIds = useMemo(() => new Set(photos.filter(hasOwnEdit).map(ref => ref.id)), [photos]);
   // When every non-rejected photo is already edited, the strip does not come by itself; Looks… in the header still opens.
   const allPhotosEdited = useMemo(() => {
@@ -280,7 +313,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
       authoring.setSettings?.(NEW_LOOK_SETTINGS);
       authoring.setVersion?.(null);
       authoring.resetProof?.();
-      setTried(false); setAwaiting(null); setSizingFixesUsed(0); setSubstitutesUsed(0); setWidening(null); setNote(null); setView('samples');
+      setTried(false); setAwaiting(null); setSizingFixesUsed(0); setSubstitutesUsed(0); setWidening(null); setNote(null); setSuggestedSizeCap(null); setKeepSizeRefusal(null); setView('samples');
     }
   }, [editedKey, editedIds, tried, chips.adjusted, committing, allPhotosEdited, samples, authoring]);
   const trying = availability === 'available' && (trialProgress !== null || awaiting !== null || chips.busy);
@@ -330,18 +363,39 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   }, [awaiting, trialProgress, message]);
 
   const stepKey = step.kind === 'substitute' ? `${step.kind}:${step.refId}:${step.replacementId}` : step.kind;
-  const latest = useRef({ authoring, step });
-  latest.current = { authoring, step };
+  const latest = useRef({ authoring, step, keepPhotos });
+  latest.current = { authoring, step, keepPhotos };
   useEffect(() => {
     if (committing) return;
-    const { authoring: a, step: s } = latest.current;
+    const { authoring: a, step: s, keepPhotos: setPhotos } = latest.current;
     switch (s.kind) {
       case 'choose-size': a.chooseOneSizeForAll(); return;
-      case 'try':
-        setTried(true); setAwaiting('start');
+      case 'try': {
+        const desiredSize = a.settings?.size ?? HAND_BUILT_DEFAULTS.size;
+        const keepFit = setPhotos.length > 0
+          ? largestKeepableProjectMethodSize(desiredSize, setPhotos, {
+            shadow: a.settings?.shadow ?? HAND_BUILT_DEFAULTS.shadow,
+          })
+          : null;
+        setTried(true);
+        setKeepSizeRefusal(null);
         a.pinSamples();
+        if (keepFit?.capped) {
+          if (keepFit.size) {
+            setSuggestedSizeCap(keepFit.size);
+            setAwaiting('start');
+            void a.tryOnSamples({ ...a.settings, size: keepFit.size });
+          } else {
+            setSuggestedSizeCap(null);
+            setKeepSizeRefusal(unkeepableSizeMessage(desiredSize, null));
+          }
+          return;
+        }
+        setSuggestedSizeCap(null);
+        setAwaiting('start');
         void a.tryOnSamples();
         return;
+      }
       case 'sizing-fix':
         if (!a.sizingFix) return;
         setSizingFixesUsed(used => used + 1); setAwaiting('start'); setNote(null);
@@ -385,25 +439,101 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     });
   }, [committing, allAccepted, proof, saving, save]);
 
+  const activeSettings = chips.adjusted ? authoring.settings : (version ? handBuiltSettingsOf(version) : null) ?? authoring.settings;
+  const activeSize = activeSettings?.size ?? HAND_BUILT_DEFAULTS.size;
+  const { width: activeWidth, height: activeHeight } = activeSize;
+  const activeShadow = activeSettings?.shadow ?? HAND_BUILT_DEFAULTS.shadow;
+  const hasActiveLook = tried || Boolean(version);
+  const currentKeepFit = useMemo(() => (
+    hasActiveLook && keepPhotos.length > 0
+      ? largestKeepableProjectMethodSize({ width: activeWidth, height: activeHeight }, keepPhotos, { shadow: activeShadow })
+      : null
+  ), [hasActiveLook, keepPhotos, activeWidth, activeHeight, activeShadow]);
+  const checkKeepableChoice = (nextSize: Size, nextShadow: HandBuiltMethodSettings['shadow'] | undefined) => {
+    if (!keepPhotos.length) return null;
+    const fit = largestKeepableProjectMethodSize(nextSize, keepPhotos, {
+      shadow: nextShadow ?? HAND_BUILT_DEFAULTS.shadow,
+    });
+    return fit.capped ? fit : null;
+  };
+  const guardedChips = useMemo(() => ({
+    ...chips,
+    revise: (next: HandBuiltMethodSettings, followsPhotos: boolean) => {
+      const nextSize = next.size ?? HAND_BUILT_DEFAULTS.size;
+      const capped = checkKeepableChoice(nextSize, next.shadow);
+      if (capped) {
+        setKeepSizeRefusal(unkeepableSizeMessage(nextSize, capped.size));
+        return false;
+      }
+      setKeepSizeRefusal(null);
+      return chips.revise(next, followsPhotos);
+    },
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- checkKeepableChoice closes over keepPhotos.
+  }), [chips, keepPhotos]);
+
   // Without the model the authoring view is idle: a press would save nothing and never end.
-  const ready = step.kind === 'ready' && !committing && mayRun;
+  // A look whose size cannot be kept on this device is never offered as ready.
+  const ready = step.kind === 'ready' && !committing && mayRun && !currentKeepFit?.capped;
   // Chips work once the first try has settled (or on a change of their own); never while the look is being saved.
   const canAdjust = !committing && mayRun && Boolean(version) && samples.length > 0
     && (step.kind === 'ready' || step.kind === 'stuck' || chips.busy);
-  const adjust = (chip: LookChip) => canAdjust && chips.choose(chip);
-  const undoChange = () => { if (canAdjust) chips.undo(); };
+  const adjust = (chip: LookChip) => {
+    if (!canAdjust) return false;
+    if (chip.kind === 'size') {
+      const nextSize = chip.value === 'photos' ? (authoring.photoDefaults?.size ?? HAND_BUILT_DEFAULTS.size) : HAND_BUILT_SIZES[chip.value];
+      const capped = checkKeepableChoice(nextSize, authoring.settings.shadow);
+      if (capped) { setKeepSizeRefusal(unkeepableSizeMessage(nextSize, capped.size)); return false; }
+    } else if (chip.kind === 'shadow' && chip.on) {
+      const nextSize = authoring.settings.size ?? HAND_BUILT_DEFAULTS.size;
+      const capped = checkKeepableChoice(nextSize, 'add');
+      if (capped) { setKeepSizeRefusal(unkeepableSizeMessage(nextSize, capped.size)); return false; }
+    }
+    setKeepSizeRefusal(null);
+    return chips.choose(chip);
+  };
+  const undoChange = () => { if (canAdjust) { setKeepSizeRefusal(null); chips.undo(); } };
   /**
    * A typed change: read on this device into whole settings, then made through the chips' own path (one change, one
    * try of the same samples, one Undo Change step). Null while the look cannot be changed; the reply says what happened.
    */
   const reviseByWords = (words: string): HandBuiltLookRevision | null => {
     if (!canAdjust) return null;
-    const result = reviseHandBuiltLook({ words, settings: authoring.settings, photoSize: authoring.photoDefaults.size });
+    const result = reviseHandBuiltLook({ words, settings: authoring.settings, photoSize: authoring.photoDefaults?.size });
     if (result.kind === 'undo') {
-      if (chips.canUndo) { chips.undo(); return result; }
+      if (chips.canUndo) { setKeepSizeRefusal(null); chips.undo(); return result; }
       return { kind: 'refusal', reply: COPY.nothingToUndo, suggestions: handBuiltLookSuggestions(authoring.settings) };
     }
-    if (result.kind === 'change') chips.revise(result.settings, result.followsPhotos);
+    if (result.kind === 'change') {
+      const nextSize = result.settings.size ?? HAND_BUILT_DEFAULTS.size;
+      const capped = checkKeepableChoice(nextSize, result.settings.shadow);
+      if (capped) {
+        const reply = unkeepableSizeMessage(nextSize, capped.size);
+        setKeepSizeRefusal(reply);
+        const suggestions = [
+          ...(capped.size ? [keepableSizeSuggestionText(capped.size)] : []),
+          ...handBuiltLookSuggestions(authoring.settings),
+        ].slice(0, 3);
+        return { kind: 'refusal', reply, suggestions };
+      }
+      setKeepSizeRefusal(null);
+      chips.revise(result.settings, result.followsPhotos);
+      return result;
+    }
+    if (result.kind === 'refusal' && keepPhotos.length > 0 && /too large/i.test(result.reply)) {
+      const wanted = requestedTypedSize(words, activeSize);
+      const fit = largestKeepableProjectMethodSize(wanted, keepPhotos, {
+        shadow: authoring.settings.shadow,
+        });
+      if (fit.capped) {
+        const reply = unkeepableSizeMessage(wanted, fit.size);
+        setKeepSizeRefusal(reply);
+        const suggestions = [
+          ...(fit.size ? [keepableSizeSuggestionText(fit.size)] : []),
+          ...result.suggestions,
+        ].slice(0, 3);
+        return { kind: 'refusal', reply, suggestions };
+      }
+    }
     return result;
   };
   // Settings changed in the dialog and left unsaved: only the four the chips show are taken, so the dialog's own
@@ -411,6 +541,10 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   // the dialog's automatic margin is measured on its own samples and would move the card's look unasked.
   const adoptSettings = (next: LookSettingsHandBack) => {
     if (committing || !version) return;
+    const nextSize = next.size ?? authoring.settings.size ?? HAND_BUILT_DEFAULTS.size;
+    const capped = checkKeepableChoice(nextSize, next.shadow);
+    if (capped) { setKeepSizeRefusal(unkeepableSizeMessage(nextSize, capped.size)); return; }
+    setKeepSizeRefusal(null);
     chips.adopt({ ...authoring.settings, size: next.size ?? authoring.settings.size,
       margin: next.marginSetByPerson ? next.margin : authoring.settings.margin, background: next.background, shadow: next.shadow });
   };
@@ -488,12 +622,22 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     };
   }, [version, chips.adjusted, authoring.sizeChoice, authoring.samples, authoring.settings]);
 
+  const keepSizeNote = currentKeepFit?.capped
+    ? unkeepableSizeMessage(activeSize, currentKeepFit.size)
+    : keepSizeRefusal
+      ?? (suggestedSizeCap && (tried || version) && sameProjectMethodSize(activeSize, suggestedSizeCap)
+        ? keepableSizeSuggestionNote(suggestedSizeCap)
+        : null);
+  const displayMessage = [message, keepSizeNote].filter(Boolean).join(' ') || null;
+
   return {
     availability,
     authoring,
     step,
     note,
-    message,
+    message: displayMessage,
+    keepSizeNote,
+    suggestedSizeCap,
     /** The look cannot run here without the model, and it is not here: the page's question stands in the button's place. */
     waitsForModel: !modelReady && (plainPhotos === 'needs' || samplesNeedModel),
     asksForModel,
@@ -509,7 +653,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     pressed,
     applyToAll,
     handoff,
-    chips,
+    chips: guardedChips,
     canAdjust,
     adjust,
     undoChange,

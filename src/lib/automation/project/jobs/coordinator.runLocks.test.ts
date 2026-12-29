@@ -59,7 +59,7 @@ async function origin() {
     const coordinator = new AutomationJobCoordinator({
       database, ownerId: name, now: () => clock.now, getRuntime: () => null, getProject: async () => s.project, editorGate: editor,
       // No renewal: a tab whose timers are frozen, the case the run-host lock exists for.
-      heartbeatTimer: { set: () => null, clear: () => undefined }, canAutoResume: async () => true,
+      heartbeatTimer: { set: () => null, clear: () => undefined }, findAutoResumeBlocker: async () => null,
       projectMethod: { readSource: async (_project, id) => {
         await new Promise<void>(release => making.push({ tab: name, photo: id, release }));
         return s.sources.find(source => source.identity === id)!;

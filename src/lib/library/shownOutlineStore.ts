@@ -80,7 +80,9 @@ export async function readShownOutline(key: ShownOutlineKey, { pixelDigest }: { 
     const row = await database.transact(STORE, 'readonly', tx => ask(tx.objectStore(STORE).get(keyOf(key)) as IDBRequest<StoredOutline | undefined>));
     if (!row) return null;
     const { v, width, height, bits } = row;
-    if (v !== 1 || row.pixelDigest !== pixelDigest || !(bits instanceof Uint8Array) || bits.length !== Math.ceil(width * height / 8)) {
+    // A newer version of the app made it, and will read it again.
+    if (v !== 1) return null;
+    if (row.pixelDigest !== pixelDigest || !(bits instanceof Uint8Array) || bits.length !== Math.ceil(width * height / 8)) {
       await deleteShownOutlines(key, [key.photoId]);
       return null;
     }

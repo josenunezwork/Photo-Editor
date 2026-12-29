@@ -105,11 +105,11 @@ function readPhotoReplacementLineageState(ref: LibraryDocumentRef): PhotoReplace
  * replacement epoch uncovers it. Legacy receipts without `replacementEpoch` fall
  * back to active-epoch snapshot tile membership.
  */
-function itemKeptCoversPhoto(
+export function projectItemKeptCoversPhoto(
   keep: ProjectMethodKeepJournal | undefined,
   target: ProjectMethodTarget | undefined,
   ref: LibraryDocumentRef,
-  lineage: PhotoReplacementLineageState,
+  lineage: PhotoReplacementLineageState = readPhotoReplacementLineageState(ref),
 ): boolean {
   const isKept = keep?.state === 'kept'
     || ((keep?.state === 'undo-intent' || keep?.state === 'uncertain')
@@ -153,7 +153,7 @@ function itemCoverage(
   unkeptAllowed: boolean,
 ): number {
   const keep = item.methodKeep;
-  if (itemKeptCoversPhoto(keep, target, ref, lineage)) return KEPT;
+  if (projectItemKeptCoversPhoto(keep, target, ref, lineage)) return KEPT;
   if (!unkeptAllowed) return 0;
   if (!itemMatchesTargetCurrent(target, ref, item)) return 0;
   if (item.status === 'succeeded' && item.methodResult && !keep) return PREPARED;
@@ -263,13 +263,14 @@ function itemLookStateRank(
   unkeptAllowed: boolean,
 ): number {
   const keep = item.methodKeep;
-  if (itemKeptCoversPhoto(keep, target, ref, lineage)) {
+  if (projectItemKeptCoversPhoto(keep, target, ref, lineage)) {
     return LOOK_STATE_RANK.kept;
   }
   if (!unkeptAllowed) return LOOK_STATE_RANK.none;
   if (!itemMatchesTargetCurrent(target, ref, item)) return LOOK_STATE_RANK.none;
-  if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
-  if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
+  // Undo put the photo back as it was before Keep, and the result with it.
+  if (item.status === 'succeeded' && item.methodResult && (!keep || keep.state === 'undone')) return LOOK_STATE_RANK.ready;
+  if (projectMethodItemHasStaleLook(item)) return LOOK_STATE_RANK.none;
   // A skipped photo is final the moment it commits (a run never revisits it), so it reads as needing a check while
   // the run goes on. An uncertain boundary or an unfinished Keep can still be settled by the live run or its recovery,
   // so those wait until the run is no longer live.
@@ -340,6 +341,8 @@ export interface ProjectPhotoOpenRun {
   readonly madeAt: number;
   /** True for a result nobody has kept; false for a photo the run held for a check. */
   readonly ready: boolean;
+  /** Its Keep was undone and a later run has worked on the photo since: no Keep offers or takes this result. */
+  readonly gaveWay?: true;
 }
 
 /** Each photo's look state, and the runs that left it to the person. */
@@ -352,26 +355,43 @@ export interface ProjectPhotoLooks {
   readonly runCreatedAt: ReadonlyMap<string, number>;
 }
 
-/** Summarizes each project photo's highest-settled look state across saved job ledgers. */
+/**
+ * Summarizes each project photo's look state across saved job ledgers. An open run result (`ready` or `needs-check`)
+ * matching the photo's head as it is now is always later than an earlier Keep (a Keep changes the head), so it takes
+ * precedence over `kept`. That holds for a result whose Keep was undone as well (docs/adr/2188-draft-adr-undonekeep-undo-of-a-keep-brings-the-ready-result.md), until a
+ * later run has worked on the photo: the page's Keep is that run's, and could not take this result.
+ */
 export async function readProjectPhotoLooks(
   project: LibraryProject,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
   signal?: AbortSignal,
 ): Promise<ProjectPhotoLooks> {
+  const keptPhotos = new Set<string>();
+  const runCreatedAt = new Map<string, number>();
+  const open: { readonly id: string; readonly rank: number; readonly isUndone: boolean; readonly run: ProjectPhotoOpenRun }[] = [];
+  const newestRunAt = new Map<string, number>();
+  await visitProjectItemRanks(project, database, signal, (job, item, _target, rank) => {
+    const { id: jobId, createdAt } = job;
+    const { documentRefId: id } = item;
+    runCreatedAt.set(jobId, createdAt);
+    if (item.startedAt !== null) newestRunAt.set(id, Math.max(newestRunAt.get(id) ?? -Infinity, createdAt));
+    if (rank === LOOK_STATE_RANK.kept) keptPhotos.add(id);
+    if (rank !== LOOK_STATE_RANK.ready && rank !== LOOK_STATE_RANK['needs-check']) return;
+    open.push({ id, rank, isUndone: item.methodKeep?.state === 'undone',
+      run: { jobId, createdAt, endedAt: projectMethodRunEndedAt(job), madeAt: item.endedAt ?? createdAt, ready: rank === LOOK_STATE_RANK.ready } });
+  });
   const ranks = new Map<string, number>();
   const openRuns = new Map<string, ProjectPhotoOpenRun[]>();
-  const runCreatedAt = new Map<string, number>();
-  await visitProjectItemRanks(project, database, signal, (job, { documentRefId, endedAt: madeAt }, _target, rank) => {
-    const { id: jobId, createdAt } = job;
-    runCreatedAt.set(jobId, createdAt);
-    if (rank > (ranks.get(documentRefId) ?? 0)) ranks.set(documentRefId, rank);
-    const ready = rank === LOOK_STATE_RANK.ready;
-    if (ready || rank === LOOK_STATE_RANK['needs-check']) {
-      openRuns.set(documentRefId, [...openRuns.get(documentRefId) ?? [],
-        { jobId, createdAt, endedAt: projectMethodRunEndedAt(job), madeAt: madeAt ?? createdAt, ready }]);
-    }
-  });
-  return { states: new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!])), openRuns, runCreatedAt };
+  for (const { id, rank, isUndone, run } of open) {
+    // Every open run stays listed: an answer about the photo is looked up by its run (`photoAnswers.ts`).
+    const gaveWay = isUndone && (newestRunAt.get(id) ?? -Infinity) > run.createdAt;
+    openRuns.set(id, [...openRuns.get(id) ?? [], gaveWay ? { ...run, gaveWay: true as const } : run]);
+    if (gaveWay) continue;
+    ranks.set(id, Math.max(ranks.get(id) ?? 0, rank));
+  }
+  const states = new Map<string, ProjectPhotoLookState>([...keptPhotos].map(id => [id, 'kept']));
+  for (const [id, rank] of ranks) states.set(id, RANK_TO_LOOK_STATE[rank]!);
+  return { states, openRuns, runCreatedAt };
 }
 
 /** The run result that holds a photo for the person: the newest run's needs-check item, with the head it recorded. */

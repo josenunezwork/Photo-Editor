@@ -85,8 +85,8 @@ const SET_CHANGING = {
   repeatKeptFix: c => c.repeatKeptFix({ kind: 'set', needsConsent: false, projectId: 'project', jobId: 'job', reason: 'empty-subject',
     words: 'make them warmer', refIds: ['photo-2'], count: 1 }),
 } satisfies Partial<Record<keyof Controller, (c: Controller) => unknown>>;
-/** The lifecycle: a new set, Stop, close and retire end whatever runs, by design; they are never refused. */
-const LIFECYCLE = ['startSetDraft', 'stop', 'close', 'retire'] as const;
+/** The lifecycle: a new set, Stop, Stop beside the first three, close and retire end whatever runs, by design; they are never refused. */
+const LIFECYCLE = ['startSetDraft', 'stop', 'stopFirstThree', 'close', 'retire'] as const;
 /**
  * Reading only: the view, the 100% inspection, the preview-shown mark, the Keep fidelity choice and the way to the
  * project's Looks… dialog change no photo. The remembered scope only decides which photos a later request covers.

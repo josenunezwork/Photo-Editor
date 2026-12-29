@@ -5,6 +5,7 @@ import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { forgetPressedCommands, lastCommand } from '@/lib/command/commandFollowUp';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { publishProjectExportTwin, resetProjectExportTwin } from '@/lib/command/projectCommandTwins';
 import { useEditorStore } from '@/state/editorStore';
 import { runSelectRectangle } from '@/ui/layout/menuBar/selectRectangleCommand';
 import { AskEditorTools } from './AskEditorTools';
@@ -22,6 +23,29 @@ const command = (overrides: Partial<PaletteCommand> = {}): PaletteCommand => ({
 });
 
 describe('Ask tool handoff', () => {
+  it('opens a project’s Export with the photos asked for, and no window at all with others', () => {
+    const run = vi.fn(), openExport = vi.fn(), id = 'editor.file.export-as';
+    let changedCount = 0;
+    store().setHubOpen(true);
+    publishProjectExportTwin({ projectId: 'p', get changedCount() { return changedCount; }, selectedCount: 2, totalCount: 3, openExport });
+    const tool = command({ id, title: 'Export Photos', group: 'File', run });
+    const ask = (words: string) => {
+      cleanup();
+      render(<AskEditorTools commands={[tool]} commandWords={new Map([[id, words]])} getCommands={() => [tool]} composerRef={createRef<HTMLTextAreaElement>()} alternative={false} />);
+      fireEvent.click(screen.getByRole('button', { name: /^Export Photos/u }));
+    };
+    ask('download the photos');
+    ask('export only the photos I changed');
+    ask('download the selected photos');
+    expect(openExport.mock.calls).toEqual([['all']]);
+    changedCount = 1;
+    ask('export only the photos I changed');
+    expect(openExport.mock.calls).toEqual([['all'], ['changed']]);
+    // The command found in the menu exports the photo behind the project.
+    expect(run).not.toHaveBeenCalled();
+    resetProjectExportTwin(); store().setHubOpen(false);
+  });
+
   it('offers Undo only for the exact newest mutation, and never revives it after Redo', () => {
     store().newDocument(40, 30, 'white'); store().clearHistory();
     const tool = command({ run: () => store().rotateLayerByDegrees(undefined, -90) });

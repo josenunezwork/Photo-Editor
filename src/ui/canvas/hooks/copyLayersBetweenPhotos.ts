@@ -6,7 +6,7 @@ import { replaceLayers, type Document } from '@/model/Document';
 import { cloneEmbeddedSources } from '@/model/EmbeddedSource';
 import { createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest } from '@/model/LutAsset';
-import { useEditorStore } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasLiveRasterGesture, useEditorStore } from '@/state/editorStore';
 import {
   cloneLayerForest, expandedLayerTreeIds, insertionIndexAboveActive, layerCountHistoryLabel, parentBesideActive, parentForNewLayer,
 } from '@/state/layerStateHelpers';
@@ -25,6 +25,8 @@ export interface LayersBroughtIn {
 
 /** What Paste does otherwise than a drag to another photo. */
 export interface LayersPasted {
+  readonly shift: { readonly x: number; readonly y: number };
+  readonly intoFrame?: string;
   /** The layer they go right above, in the same group as it; left out, that is the active one. */
   readonly above?: string;
   /** Clipped layers that come without the layer they were clipped to. */
@@ -58,7 +60,7 @@ function marksForThePhoto(layers: readonly Layer[], target: Document): boolean {
  * itself: text, masks, styles and effects stay what they are.
  */
 export function documentWithLayersFrom(
-  source: Document, rootIds: readonly string[], target: Document, shift: { x: number; y: number }, { above, looseIds }: Partial<LayersPasted> = {},
+  source: Document, rootIds: readonly string[], target: Document, shift: { x: number; y: number }, { above, looseIds }: Partial<Pick<LayersPasted, 'above' | 'looseIds'>> = {},
 ): LayersBroughtIn {
   const { clones, idMap, resourcePairs } = cloneLayerForest(source, rootIds);
   const copied = expandedLayerTreeIds(source, rootIds);
@@ -140,14 +142,28 @@ export function seenBounds(photo: Document, rootIds: readonly string[]): Content
   return unionBox((shown.length > 0 ? shown : pictures).map(layerContentBounds));
 }
 
+const STEP_POLL_MS = 30;
+/** An edit that stays open, such as a crop, is not waited for longer; a stroke is, for as long as the pointer is down. */
+const LONGEST_STEP_MS = 4000;
+
+/** A stroke begun after the paste key ends first: a step that lands inside it would take it back. */
+async function stepInProgressEnded(targetId: string, mayCopy: () => boolean): Promise<void> {
+  const deadline = Date.now() + LONGEST_STEP_MS;
+  while (useEditorStore.getState().document?.id === targetId && (hasLiveRasterGesture() || (!mayCopy() && Date.now() < deadline))) {
+    await new Promise((resolve) => { setTimeout(resolve, STEP_POLL_MS); });
+  }
+}
+
 /**
  * Copies layers into the open photo as one step, out of a photo that is no longer the open one or, when they are
- * `pasted`, out of what was copied. Returns why it could not, or null.
+ * `pasted`, out of what was copied. `pasted` is asked at the landing, for the photo as it is then: a person may have worked
+ * on it since the key. Layers with `ownPixels` need no photo loaded, so they do not wait for one that is being put away.
+ * Returns why it could not, or null.
  */
-export async function copyLayersIntoOpenPhoto({ intoFrame, pasted, renderer, source, rootIds, targetId, shift, mayCopy }: {
-  renderer: Compositor; source: Document; rootIds: readonly string[]; targetId: string; shift: { x: number; y: number }; intoFrame?: string; pasted?: LayersPasted; mayCopy: () => boolean;
-}): Promise<string | null> {
-  const release = await acquireDocumentResourceVisit(renderer);
+export async function copyLayersIntoOpenPhoto({ ownPixels, renderer, source, rootIds, targetId, mayCopy, pasted, ...dragged }: {
+  renderer: Compositor; source: Document; rootIds: readonly string[]; targetId: string; mayCopy: () => boolean; ownPixels?: boolean;
+} & ({ shift: { x: number; y: number }; intoFrame?: string; pasted?: undefined } | { shift?: undefined; intoFrame?: undefined; pasted: (target: Document) => LayersPasted })): Promise<string | null> {
+  const release = ownPixels ? () => undefined : await acquireDocumentResourceVisit(renderer);
   let loadedHere = false;
   try {
     const wanted = expandedLayerTreeIds(source, rootIds);
@@ -156,13 +172,17 @@ export async function copyLayersIntoOpenPhoto({ intoFrame, pasted, renderer, sou
       loadedHere = true;
       await renderer.resources.hydrateLayerResource(layer.id);
     }
+    if (pasted) await stepInProgressEnded(targetId, mayCopy);
     // Nothing below waits: what is read here is what the step is made from.
+    if (pasted) flushPendingRasterCommit();
     const { commitDocumentChange, document: target, history } = useEditorStore.getState();
     if (target?.id !== targetId || !mayCopy()) return pasted ? LAYER_CARRY_COPY.changedAtPaste : LAYER_CARRY_COPY.changed;
     let copied: LayersBroughtIn;
+    let { intoFrame } = dragged;
     try {
-      copied = documentWithLayersFrom(source, rootIds, target, shift, pasted);
-      if (pasted) copied = pasted.finish(copied, target);
+      const paste = pasted?.(target);
+      copied = documentWithLayersFrom(source, rootIds, target, paste?.shift ?? dragged.shift!, paste);
+      if (paste) { copied = paste.finish(copied, target); intoFrame = paste.intoFrame; }
     }
     // What a photo may hold of 3D LUTs and embedded files has a limit, and the limit names itself.
     catch (error) { return error instanceof Error ? error.message : LAYER_CARRY_COPY.failed; }

@@ -2,7 +2,7 @@ import type { Command, HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import type { PaletteCommand } from './commandPaletteCore';
 import { readLayerCommandId } from './layerNames';
-import { aboutTheThing, saysSizeOfPhoto } from './steps/thingBefore';
+import { aboutTheThing, isSizeOfSameShape, saysSizeOfPhoto } from './steps/thingBefore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 /** A command the person pressed in Ask, with the words that led to it. Held in memory only: a reload starts without it. */
@@ -224,7 +224,9 @@ const WHOLE_PHOTO = /^(?:save|export|download|print|share|undo|resize|crop)\b/u;
 const LAYER_WORK = /^(?:flip|mirror|rotate|turn|hide|show|delete|remove|lock|rename|center|align|duplicate)\b/u;
 
 /** What "it" is after a command: the selection it made, or the thing its words or its name speak of. */
-export function thingAfter(command: Pick<PressedCommand, 'group' | 'title'>, words: string): string | null {
+export function thingAfter(command: Pick<PressedCommand, 'id' | 'group' | 'title'>, words: string): string | null {
+  // Its button carries the words on the photo (“24 €”) and not the word text.
+  if (readLayerCommandId(command.id).commandId === 'editor.layer.change-text') return 'text';
   if (command.group === 'Select' && !/^(?:deselect|save)/iu.test(command.title)) return 'selection';
   return /\b(selection|text|layer|group|mask)s?\b/iu.exec(`${words} ${command.title}`)?.[1]?.toLowerCase() ?? null;
 }
@@ -291,7 +293,7 @@ export function readCommandFollowUp(commands: readonly PaletteCommand[], sentenc
   }
   const value = said.replace(LEAD_IN, '').replace(LEAD_OUT, '');
   const kind = VALUES.find((pattern, at) => new RegExp(`^(?:${pattern.source})${at === 3 ? UNIT : ''}$`, 'u').test(value));
-  if (kind && saysSizeOfPhoto(value, `${last.words} ${command.title}`)) return null;
+  if (kind && (saysSizeOfPhoto(value, `${last.words} ${command.title}`) || /\bcrop\b/iu.test(command.title) && isSizeOfSameShape(value, last.words))) return null;
   if (kind) {
     const old = kind.exec(last.words.toLowerCase())?.[0];
     const words = old === undefined ? `${last.words} ${value}` : last.words.toLowerCase().replace(old, kind.exec(value)![0]);

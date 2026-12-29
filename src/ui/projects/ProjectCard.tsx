@@ -501,7 +501,7 @@ export function ProjectCard({
     const previous = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.colorTag ?? null;
     const ownerDocument = wrap.current?.ownerDocument;
     const neighbourId = neighbouringCardId(wrap.current);
-    const colorFailed = () => actions?.showToast(unreadablePhotosRefusal(project) ?? PROJECT_CARD_COPY.colorSaveFailed(name), 'error');
+    const colorFailed = (error: unknown) => actions?.showToast(unreadablePhotosRefusal(project) ?? refusedChangeWords(error, PROJECT_CARD_COPY.colorSaveFailed(name)), 'error');
     void setProjectColor(projectId, colorTag).then(() => {
       if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, projectId, neighbourId));
       const key = `project-color:${projectId}`;
@@ -703,8 +703,8 @@ export function ProjectCard({
           </p>
           {/* The seat is held before the counts are read, so the card never grows. */}
           {hubStatus && documentCount > 0 ? <span className="mt-0.5 block h-1" data-project-card-stages={project.id}
-            {...(standing ? { role: 'img', 'aria-label': PROJECT_OVERVIEW_COPY.bar(standing.counts), title: PROJECT_OVERVIEW_COPY.bar(standing.counts) } : {})}>
-            {standing ? <ProjectStageBar parts={standing.parts} /> : null}
+            {...(standing?.parts ? { role: 'img', 'aria-label': PROJECT_OVERVIEW_COPY.bar(standing.counts), title: PROJECT_OVERVIEW_COPY.bar(standing.counts) } : {})}>
+            {standing?.parts ? <ProjectStageBar parts={standing.parts} /> : null}
           </span> : null}
         </div></>}
       </button>

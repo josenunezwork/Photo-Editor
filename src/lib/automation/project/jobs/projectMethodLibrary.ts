@@ -3,6 +3,7 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { projectMethodPublicationId, projectMethodSource } from './projectMethodTypes';
 import type { Compositor } from '@/engine/Compositor';
+import type { ReadbackPixels } from '@/engine/CompositorReadback';
 import type { Command, HistoryState } from '@/state/history';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
@@ -11,7 +12,7 @@ import { readLinkedFile } from '@/lib/library/linkedSource';
 import { linkedWitnessFileSize, projectMethodFolderSource, sameProjectMethodFolderWitness } from './projectMethodSourceReader';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, projectMetadataBytes, type FreshTileAttachment } from '@/lib/library/libraryDb';
 import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
-import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
+import { isVersionShelfFull, planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { discardFreshProjectDocumentSnapshotV1, freshProjectSnapshotProvisioning, ProjectSnapshotCapacityError, savePreparedLinkedProjectDocumentSnapshots, savePreparedProjectDocumentSnapshot,
   type AuthoritativeSavedProjectDocumentSnapshot, type PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { Document } from '@/model/Document';
@@ -49,7 +50,10 @@ interface LiveMethodCommand {
 
 export interface ProjectMethodPhotoContext {
   readonly document: Document;
-  readonly renderer: ProjectMethodResourcePort & Pick<Compositor, 'readCompositePixelsSrgb' | 'readEarlierCompositePixelsSrgb'>;
+  readonly renderer: ProjectMethodResourcePort & Pick<Compositor, 'readCompositePixelsSrgb' | 'readEarlierCompositePixelsSrgb'> & {
+    /** The photo drawn from its layers in the 8 bits a save stores; with a tile id, that stored version drawn from its own layers. */
+    readonly readStoredPicture?: (document: Document, tileDocumentId?: string) => Promise<ReadbackPixels | null>;
+  };
   /** A transient photo already has its own strict lock, released by the host. */
   readonly isolationToken?: DocumentIsolationToken;
   readonly revisionAtOpen?: number;
@@ -67,6 +71,35 @@ export interface ProjectMethodLibraryHost extends ProjectMethodExecutionPorts {
   readonly onProjectChanged: (project: LibraryProject, document: Document | undefined, refId: string, kind: 'capture' | 'restore',
     queueProjectView?: (project: LibraryProject) => void) => void;
   readonly cloudBackupEnabled: (projectId: string) => boolean;
+}
+
+/**
+ * A photo painted on holds half-floats, which its stored 8-bit layers do not. Its picture is therefore compared once more
+ * as a save would store it. Pictures stored before 29 December 2026 were drawn from the half-floats and are up to one
+ * level off: for those the photo must equal its stored version, drawn anew, to the bit. One level alone proves nothing.
+ * Highlights drew light above white another way until then: a picture with it may be any number of levels off.
+ */
+async function matchesStoredLayers(renderer: ProjectMethodPhotoContext['renderer'], document: Document, tileDocumentId: string | null, picture: Uint8Array): Promise<boolean> {
+  const photo = await renderer.readStoredPicture?.(document);
+  if (!photo) return false;
+  if (sameVisibleProjectMethodPixels(photo.data, picture)) return true;
+  if (tileDocumentId === null || !isWithinLevels(photo.data, picture, hasHighlights(document) ? 255 : 1)) return false;
+  const stored = await renderer.readStoredPicture?.(document, tileDocumentId);
+  return !!stored && sameVisibleProjectMethodPixels(photo.data, stored.data);
+}
+
+const hasHighlights = (document: Document): boolean => document.layers.some(layer => layer.effects.some(node =>
+  node.type === 'shadows-highlights' && node.enabled && node.params.highlights !== 0));
+
+/** The same transparency, and no visible color further off than `levels`. */
+function isWithinLevels(actual: Uint8Array, stored: Uint8Array, levels: number): boolean {
+  if (actual.length !== stored.length) return false;
+  for (let i = 0; i < actual.length; i += 4) {
+    if (actual[i + 3] !== stored[i + 3]) return false;
+    if (actual[i + 3] === 0) continue;
+    for (let c = i; c < i + 3; c += 1) if (Math.abs(actual[c]! - stored[c]!) > levels) return false;
+  }
+  return true;
 }
 
 /** Older rows can share a ref ID; a Keep or Undo must address exactly one photo or none. */
@@ -167,7 +200,8 @@ async function publishLibraryHead(
     const currentRef = uniqueRef(fresh, ref.id);
     if (!currentRef || rowJson(currentRef) !== preimage) return null;
     if ((currentRef.source.kind === 'handle' || currentRef.source.kind === 'folder') && originalSnapshot) {
-      const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...currentBase } = currentRef;
+      if (isVersionShelfFull(currentRef, MAX_DOCUMENT_VERSIONS)) return null;
+      const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, headPinned: _priorHeadPinned, ...currentBase } = currentRef;
       // A folder link moves into `originalFolder`, the twin of `originalHandle`.
       const original = currentRef.source.kind === 'handle' ? { originalHandle: currentRef.source.handle }
         : { originalFolder: { grantId: currentRef.source.grantId, path: currentRef.source.path } };
@@ -268,7 +302,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       if (linked?.kind === 'handle' && (capturedSource.kind !== 'handle' || !prepared.originalSnapshot || !await linked.handle.isSameEntry(capturedSource.handle))) throw changedSource();
       if (linked?.kind === 'folder' && (capturedSource.kind !== 'folder' || !prepared.originalSnapshot
         || capturedSource.grantId !== linked.grantId || capturedSource.path !== linked.path)) throw changedSource();
-      if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new ProjectMethodNotPublishedError(COPY.versionSlotsFull);
+      if (isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS)) throw new ProjectMethodNotPublishedError(COPY.versionSlotsFull);
       const isClosed = () => host.openPhotoHistory(request.projectId, request.target.documentRefId) === null
         && !useEditorStore.getState().automationDocumentIsolationActive;
       const state: KeepPublicationState = { markerWritten: false, publicationAttempted: false };
@@ -381,11 +415,12 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           if (await sha256Bytes(pixels.data) !== source.pixelDigest
             && !((sameVisibleProjectMethodPixels(pixels.data, storedPixels)
               || earlier && sameVisibleProjectMethodPixels(earlier.data, storedPixels)
-              || oldest && sameVisibleProjectMethodPixels(oldest, storedPixels))
+              || oldest && sameVisibleProjectMethodPixels(oldest, storedPixels)
+              || await matchesStoredLayers(context.renderer, before, request.target.headTileDocumentId, storedPixels))
               && await sha256Bytes(storedPixels) === source.pixelDigest)) throw changedSource();
         }
         if (!context.assertActive() || useEditorStore.getState().document !== context.document) throw changedSource();
-        if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new Error(COPY.versionSlotsFull);
+        if (isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS)) throw new Error(COPY.versionSlotsFull);
         // A new command would retire the person's Redo steps before Keep is known to succeed.
         const current = useEditorStore.getState();
         if (current.history !== editor.history) throw changedSource();
@@ -539,7 +574,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             // Opening a photo (`lastOpenedAt`/`openCount`) and noting facts of its file (`linkedFile`) are no edits; carry both onto the restored row.
             // Keep clears import provenance when installing a new head, so the post-Keep row must not carry it.
             const { lastOpenedAt: _priorLastOpenedAt, openCount: _priorOpenCount, linkedFile: _priorLinkedFile, ...priorWithoutOpenStats } = data.priorRef;
-            const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...priorWithoutProvenance } = priorWithoutOpenStats;
+            const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, headPinned: _priorHeadPinned, ...priorWithoutProvenance } = priorWithoutOpenStats;
             const openStats = {
               ...(ref.lastOpenedAt !== undefined ? { lastOpenedAt: ref.lastOpenedAt } : {}),
               ...(ref.openCount !== undefined ? { openCount: ref.openCount } : {}),

@@ -10,7 +10,7 @@ import { parseTonePolicy, type TonePolicy } from './tonePolicySchema';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './agentCommandSchema';
-import { automationCommandDescriptor } from './commandManifest';
+import { automationCommandDescriptor, type AutomationCommandPayloadBinding } from './commandManifest';
 import { parseAiTreatmentPlanArtifact, type AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
 import type { AutomationRecipeVariables, AutomationVariantJob } from './recipeTypes';
@@ -138,6 +138,7 @@ function jobsFromUnknown(value: unknown, errors: string[]): AutomationVariantJob
       if (item.name !== undefined && typeof item.name !== 'string') {
         errors.push(path + '.name must be a string.');
       }
+      errors.push(...unreadFields(item, ['name', 'variables']).map((key) => path + '.' + key + ' must be inside ' + path + '.variables.'));
 
       return {
         name: typeof item.name === 'string' && item.name.trim().length > 0 ? item.name.trim() : undefined,
@@ -147,6 +148,47 @@ function jobsFromUnknown(value: unknown, errors: string[]): AutomationVariantJob
 
     return { variables: variablesFromUnknown(item, errors, path) };
   });
+}
+
+/**
+ * What a recipe-running command reads from its payload. Any other field is refused, as the published schema says:
+ * a dropped `documentIds` would run on the whole project, a dropped `variables` would put the recipe's old words on
+ * every photo, and neither would be noticed.
+ */
+const RECIPE_RUN_PAYLOAD_FIELDS: Partial<Record<AutomationCommandPayloadBinding, readonly string[]>> = {
+  'create-and-run-recipe-json': ['document', 'json', 'variables'],
+  'create-and-run-recipe-json-variants': ['document', 'jobs', 'json'],
+  'project-batch': ['idempotencyKey', 'json', 'projectId', 'recipe', 'variables'],
+  'recipe-id-jobs': ['id', 'jobs'],
+  'recipe-id-variables': ['id', 'variables'],
+  'recipe-json-jobs': ['jobs', 'json'],
+  'recipe-json-variables': ['json', 'variables'],
+};
+/** `id` beside `command` is also the request id of a DOM event. */
+const COMMAND_ENVELOPE_FIELDS = ['command', 'id', 'payload'];
+
+function unreadFields(value: Record<string, unknown>, read: readonly string[]): string[] {
+  return Object.keys(value).filter((key) => value[key] !== undefined && !read.includes(key));
+}
+
+function unreadRecipeRunFieldErrors(parsed: Record<string, unknown>, payload: unknown, binding: AutomationCommandPayloadBinding): string[] {
+  const fields = RECIPE_RUN_PAYLOAD_FIELDS[binding];
+
+  if (!fields) {
+    return [];
+  }
+  // Without an object payload the parser reads its fields from beside `command`.
+  if (!isRecord(payload)) {
+    return unreadFields(parsed, [...COMMAND_ENVELOPE_FIELDS, ...fields]).map((key) => key + ' is not supported here.');
+  }
+
+  const isWholeRecipe = binding === 'recipe-json-variables' && payload.json === undefined;
+
+  return [
+    ...unreadFields(parsed, COMMAND_ENVELOPE_FIELDS).map((key) => key + (fields.includes(key) ? ' must be inside payload.' : ' is not supported here.')),
+    ...(isWholeRecipe ? [] : unreadFields(payload, fields)).map((key) => 'payload.' + key + ' is not supported.'
+      + (binding === 'project-batch' && key === 'documentIds' ? ' run-project-batch runs on every photo; use run-project-selection to choose photos.' : '')),
+  ];
 }
 
 function recipeJsonFromUnknown(value: unknown): string | null {
@@ -460,6 +502,11 @@ function runProjectBatchFromUnknown(value: unknown, errors: string[]): Automatio
   const variables = variablesFromUnknown(value.variables, errors, 'payload.variables');
   const idempotencyKey = typeof value.idempotencyKey === 'string' ? value.idempotencyKey : undefined;
 
+  // Dropping an unusable key would turn a retry into a second run.
+  if (value.idempotencyKey !== undefined && idempotencyKey === undefined) {
+    errors.push('payload.idempotencyKey must be a string.');
+  }
+
   return projectId.length > 0 && recipe && errors.length === 0
     ? { ...(idempotencyKey === undefined ? {} : { idempotencyKey }), projectId, recipe, variables }
     : null;
@@ -695,6 +742,12 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
 
   if (!descriptor) {
     return { command: null, errors: ['Unsupported agent command: ' + command] };
+  }
+
+  const unread = unreadRecipeRunFieldErrors(parsed, payload, descriptor.payload);
+
+  if (unread.length > 0) {
+    return { command: null, errors: unread };
   }
 
   switch (descriptor.payload) {

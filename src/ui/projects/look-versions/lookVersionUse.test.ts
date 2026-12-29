@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
-import { keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from './lookVersionUse';
+import { keptHandEditedAmong, keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from './lookVersionUse';
 
 const V1 = '1'.repeat(64), V2 = '2'.repeat(64), V3 = '3'.repeat(64);
 
@@ -130,5 +130,17 @@ describe('keptToRedoAmong', () => {
     expect(keptToRedoAmong(keptWith, ['p1', 'p1', 'p3'], V3)).toBe(1);
     expect(keptToRedoAmong(keptWith, ['p1', 'p2', 'p4'], V3, new Set([V1]))).toBe(1);
     expect(keptToRedoAmong(keptWith, [], V3)).toBe(0);
+  });
+
+  it('counts which kept photos to redo were later changed by hand', () => {
+    const pubs = new Map([
+      ['p1', { headTileDocumentId: 'kept-p1', documentRevision: 2 }],
+      ['p2', { headTileDocumentId: 'kept-p2', documentRevision: 2 }],
+    ]);
+    const docs = new Map([
+      ['p1', { id: 'p1', source: { kind: 'snapshot' as const, tileDocumentId: 'hand-edited-p1' }, revisionAtAdd: 3 } as never],
+      ['p2', { id: 'p2', source: { kind: 'snapshot' as const, tileDocumentId: 'kept-p2' }, revisionAtAdd: 2 } as never],
+    ]);
+    expect(keptHandEditedAmong(keptWith, pubs, docs, ['p1', 'p2', 'p3'], V3)).toBe(1);
   });
 });

@@ -10,6 +10,7 @@ import {
   parseBrandKitFile,
   readBrandKits,
   saveBrandKit,
+  saveBrandKitChange,
   serializeBrandKitFile,
   validateBrandKit,
 } from './brandKitStore';
@@ -48,7 +49,7 @@ describe('brandKitStore', () => {
     expect(read.status === 'ok' && read.kits.map(kit => kit.name)).toEqual(['Storefront B', 'Storefront A']);
     expect(read.status === 'ok' && read.revision).toBe(2);
 
-    const updated = saveBrandKit({ ...input(), id: created.kit.id, name: 'Storefront A — white' }, storage, 3_000);
+    const updated = saveBrandKitChange(created.kit, { ...created.kit, name: 'Storefront A — white' }, storage, { now: 3_000 });
     expect(updated.status === 'saved' && updated.kit).toMatchObject({ id: created.kit.id, createdAt: 1_000, updatedAt: 3_000 });
 
     expect(deleteBrandKit(created.kit.id, storage).status).toBe('deleted');
@@ -134,12 +135,12 @@ describe('brandKitStore', () => {
   const fonts = { heading: 'Impact, "Arial Black", sans-serif', body: 'Inter, system-ui, sans-serif' };
 
   it('loads and re-saves a kit from before logos and fonts byte for byte', () => {
-    const old = { schema: BRAND_KIT_SCHEMA, id: 'bk-0123456789abcdef', name: 'Old', createdAt: 5, updatedAt: 5, swatches: ['#ffffff'], lookName: 'Pure white', lookText };
+    const old = { schema: BRAND_KIT_SCHEMA as typeof BRAND_KIT_SCHEMA, id: 'bk-0123456789abcdef', name: 'Old', createdAt: 5, updatedAt: 5, swatches: ['#ffffff'], lookName: 'Pure white', lookText };
     const text = JSON.stringify({ schema: 'gimpshop-brand-kits-v1', revision: 1, kits: [old] });
     const storage = memoryStorage({ [BRAND_KITS_STORAGE_KEY]: text });
     const read = readBrandKits(storage);
     expect(read).toEqual({ status: 'ok', kits: [old], revision: 1, unreadableCount: 0 });
-    expect(saveBrandKit(old, storage, 5).status).toBe('saved');
+    expect(saveBrandKitChange(old, old, storage, { now: 5 }).status).toBe('saved');
     expect(storage.getItem(BRAND_KITS_STORAGE_KEY)).toBe(text.replace('"revision":1', '"revision":2'));
   });
 
@@ -157,28 +158,51 @@ describe('brandKitStore', () => {
     const file = parseBrandKitFile(serializeBrandKitFile(made.kit));
     expect(file).toEqual({ name: 'Colors only', swatches: ['#c8452f'], fonts });
 
-    const { id } = made.kit;
-    expect(saveBrandKit({ ...input(), id }, storage, 2)).toMatchObject({ status: 'saved', kit: { lookName: 'Pure white', lookText, logo } });
-    expect(saveBrandKit({ id, name: 'Renamed', swatches: [] }, storage, 3)).toMatchObject({ status: 'saved', kit: { lookText } });
-    const cleared = saveBrandKit({ id, name: 'Renamed', swatches: [], lookName: null, lookText: null }, storage, 4);
+    const looked = saveBrandKitChange(made.kit, { ...made.kit, lookName: 'Pure white', lookText }, storage, { now: 2 });
+    expect(looked).toMatchObject({ status: 'saved', kit: { lookName: 'Pure white', lookText, logo } });
+    if (looked.status !== 'saved') return;
+    const cleared = saveBrandKitChange(looked.kit, { ...looked.kit, lookName: undefined, lookText: undefined }, storage, { now: 3 });
     expect(cleared.status === 'saved' && ('lookName' in cleared.kit || 'lookText' in cleared.kit)).toBe(false);
     // Half a look is a damaged kit, not one without a look.
     expect(validateBrandKit({ ...made.kit, lookName: 'Pure white' })).toBeNull();
     expect(saveBrandKit({ name: 'Half', swatches: [], lookText }, storage).status).toBe('invalid');
   });
 
-  it('keeps a logo and fonts through an edit that leaves them out, and names the logos a write stopped using', () => {
+  it('lays a change on the kit as it is stored, so that both of two windows keep theirs', () => {
     const storage = memoryStorage();
     const made = saveBrandKit({ ...input(), logo, logoDark: dark, fonts }, storage, 1);
     if (made.status !== 'saved') throw new Error('save failed');
-    expect(made.released).toEqual([]);
-    const id = made.kit.id;
-    const renamed = saveBrandKit({ ...input(), id, name: 'Renamed' }, storage, 2);
-    expect(renamed).toMatchObject({ status: 'saved', released: [], kit: { logo, logoDark: dark, fonts } });
-    const swapped = saveBrandKit({ ...input(), id, logo: { ...logo, id: 'bl-1111111111111111' }, fonts: null }, storage, 3);
-    expect(swapped).toMatchObject({ status: 'saved', released: [logo.id] });
-    expect(swapped.status === 'saved' && 'fonts' in swapped.kit).toBe(false);
-    expect(deleteBrandKit(id, storage)).toEqual({ status: 'deleted', released: ['bl-1111111111111111', dark.id] });
+    const seen = made.kit;
+    // Window A: another logo, one color more, one less. Window B still shows the kit as it was.
+    const newLogo = { ...logo, id: 'bl-1111111111111111' };
+    expect(saveBrandKitChange(seen, { ...seen, logo: newLogo, swatches: ['#ffffff', '#aa0000'] }, storage, { now: 2 })).toMatchObject({ released: [logo.id], kept: [], replaced: [] });
+    const second = saveBrandKitChange(seen, { ...seen, name: 'Winter', swatches: ['#00aa00', '#f4f3ef', '#ffffff'], fonts: { body: fonts.body } }, storage, { now: 3 });
+    expect(second).toMatchObject({ status: 'saved', released: [], replaced: [], kept: ['logo', 'swatches'], kit: { name: 'Winter', logo: newLogo, logoDark: dark, fonts: { body: fonts.body } } });
+    expect(second.status === 'saved' && [...second.kit.swatches].sort()).toEqual(['#00aa00', '#aa0000', '#ffffff']);
+    // The same field twice: the later one is in the kit, and the other is named and can be taken from `before`.
+    const third = saveBrandKitChange(seen, { ...seen, name: 'Summer' }, storage, { now: 4 });
+    expect(third).toMatchObject({ kit: { name: 'Summer', logo: newLogo }, replaced: ['name'], before: { name: 'Winter' } });
+  });
+
+  it('names the colors of another window that a full kit has no room for', () => {
+    const storage = memoryStorage();
+    const colors = (start: number, count: number) => Array.from({ length: count }, (_, at) => `#0000${start + at}`);
+    const made = saveBrandKit({ name: 'Full', swatches: colors(10, 6) }, storage, 1);
+    if (made.status !== 'saved') throw new Error('save failed');
+    saveBrandKitChange(made.kit, { ...made.kit, swatches: [...made.kit.swatches, ...colors(20, 2)] }, storage);
+    const second = saveBrandKitChange(made.kit, { ...made.kit, swatches: [...made.kit.swatches, '#000030'] }, storage);
+    expect(second).toMatchObject({ replaced: ['swatches'], before: { swatches: [...colors(10, 6), ...colors(20, 2)] } });
+    expect(second.status === 'saved' && [...second.kit.swatches].sort()).toEqual([...colors(10, 6), '#000020', '#000030']);
+  });
+
+  it('puts a kit deleted in another window back only when asked', () => {
+    const storage = memoryStorage();
+    const made = saveBrandKit(input(), storage, 1);
+    if (made.status !== 'saved') throw new Error('save failed');
+    deleteBrandKit(made.kit.id, storage);
+    const to = { ...made.kit, name: 'Still wanted' };
+    expect(saveBrandKitChange(made.kit, to, storage)).toEqual({ status: 'missing' });
+    expect(saveBrandKitChange(made.kit, to, storage, { bringBack: true })).toMatchObject({ status: 'saved', kit: { id: made.kit.id, name: 'Still wanted', lookText } });
   });
 
   it('refuses a logo or font outside its limits', () => {

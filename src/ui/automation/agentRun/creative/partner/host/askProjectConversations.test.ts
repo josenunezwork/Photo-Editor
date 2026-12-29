@@ -1,6 +1,7 @@
 import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
+import { ASK_WORK_UNDO_UNFINISHED, ASK_WORK_UNDOING } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { askProjectConversationKey, askProjectThreadForDisplay, clearAskProjectConversation, isAskProjectKeptFix, projectConversationWords, readAskProjectConversation, withAskProjectKeptFix, writeAskProjectConversation } from './askProjectConversations';
 
 it('stores requests, answers and affected ids locally, with no native state or draft authority', () => {
@@ -19,6 +20,14 @@ it('loads a transcript after a fresh module session and never reconstructs draft
   vi.resetModules();
   const reloaded = await import('./askProjectConversations');
   expect(reloaded.readAskProjectConversation(key)).toEqual([{ id: 'r', role: 'user', text: 'Clean up', reply: 'Done' }]);
+});
+it('says after a reload that an Undo the app was closed under did not finish', async () => {
+  const key = askProjectConversationKey('closed-under-undo', 1);
+  writeAskProjectConversation(key, [{ id: 'ask-work-1', role: 'user', text: 'undo that', reply: ASK_WORK_UNDOING }]);
+  expect(readAskProjectConversation(key)[0]?.reply).toBe(ASK_WORK_UNDOING);
+  vi.resetModules();
+  const reloaded = await import('./askProjectConversations');
+  expect(reloaded.readAskProjectConversation(key)[0]?.reply).toBe(ASK_WORK_UNDO_UNFINISHED);
 });
 it('bounds persisted words and ignores corrupt storage', () => {
   expect(projectConversationWords(Array.from({ length: 150 }, (_, i) => ({ id: String(i), role: 'user' as const, text: 'x'.repeat(9000) })))).toHaveLength(100);
@@ -79,4 +88,23 @@ it('draws a kept fix as the photo\'s name, the change and Kept, and leaves the s
   expect(shown.map(line => line.text)).toEqual(['Warmer', 'Honey jar: make the background pure white · Kept']);
   expect(lines[1]!.text).toBe('make the background pure white');
   expect(askProjectThreadForDisplay(lines, () => null)[1]!.text).toBe('Photo no longer in this project: make the background pure white · Kept');
+});
+it('keeps lines only a newer version can read, and lines another window stored meanwhile', async () => {
+  const key = askProjectConversationKey('shared', 1);
+  const line = (id: string) => ({ id, role: 'user' as const, text: id });
+  const newer = { id: 'newer', role: 'tool', parts: ['Kept'] };
+  localStorage.setItem(key, JSON.stringify([{ ...line('first'), pinned: true }, newer]));
+  expect(readAskProjectConversation(key)).toEqual([line('first')]);
+  vi.resetModules();
+  const other = await import('./askProjectConversations');
+  other.writeAskProjectConversation(key, [...other.readAskProjectConversation(key), line('other window')]);
+  expect(writeAskProjectConversation(key, [...readAskProjectConversation(key), line('here')])).toBe(true);
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([{ ...line('first'), pinned: true }, line('other window'), line('here'), newer]);
+  writeAskProjectConversation(key, [line('here')]);
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([line('other window'), line('here'), newer]);
+
+  const envelope = JSON.stringify({ version: 2, lines: [newer] });
+  localStorage.setItem(key, envelope);
+  expect(writeAskProjectConversation(key, [line('here')])).toBe(false);
+  expect(localStorage.getItem(key)).toBe(envelope);
 });

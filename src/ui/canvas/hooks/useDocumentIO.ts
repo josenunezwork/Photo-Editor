@@ -35,7 +35,6 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { SAMPLE_OPEN_FAILED } from '@/ui/canvas/editorActionErrorCopy';
 
 import type { Compositor } from '@/engine/Compositor';
-import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 
@@ -123,6 +122,7 @@ import { readDroppedFiles } from './readDroppedFiles';
 import { reviewedLayeredExportLimitBytes, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
+import type { ChosenFile } from '@/ui/canvas/earlyCanvasActions';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recentFiles';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
@@ -131,7 +131,7 @@ import {
   retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteStoredVersion, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteStoredVersion, readHeldProjectSave, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { pendingPhotoSave, readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -152,15 +152,12 @@ import { activeLayerOf, createId, createRasterLayer, layerSourceSize, type Layer
 import { showMissingAreaNotice } from './missingAreaNotice';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
-import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { hydratedSnapshotDocument, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
 import {
   liveSessionIsTransientDocument,
-} from '@/ui/canvas/pixelOps/spatialContentAwareFill';
-import {
   transientRecoveryCheckpointDisposition,
   transientSourceRestorationHolds,
 } from '@/ui/canvas/transientDocumentLifecycle';
@@ -398,7 +395,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const stopLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) noteProjectSavepoints(); });
     return () => { stopReceipts(); stopLibrary(); };
   }, [noteProjectSavepoints]);
-  useSavedProjectPhotoMark({ opened: projectDocumentsAtOpen, readSave: readProjectCollectionSave, recordSave: recordProjectCollectionSave });
+  useSavedProjectPhotoMark({ opened: projectDocumentsAtOpen, readSave: readHeldProjectSave, recordSave: recordProjectCollectionSave });
   useUnfinishedEditUnloadGuard({ inlineTextEditRef, sourceDocumentEditIsActive });
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
@@ -1246,9 +1243,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try {
         compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
         compositor.clearLayer(layer.id, fillColor);
-      } catch {
+      } catch (error) {
         try { compositor.resources.dispose(layer.id); } catch { /* The refusal below still stands. */ }
-        throw new FileOpenRefusal(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`);
+        throw Object.assign(new FileOpenRefusal(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`), { cause: error });
       }
       setLoadedDocument(nextDocument, {
         dirty: false,
@@ -1540,8 +1537,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         );
       }
 
-      opening?.signal.throwIfAborted();
-      await (opening ? opening.race(operation(transitionToken)) : operation(transitionToken));
+      const load = () => { opening?.signal.throwIfAborted(); return opening ? opening.race(operation(transitionToken)) : operation(transitionToken); };
+      // An opener publishes last: while the photo before is still the open one, nothing of the new one is left behind.
+      if (paging && willPageSource) await paging.pageOutForArrival(compositorRef.current, () => documentTabsRef.current, (next) => { releaseResourceVisit?.(); releaseResourceVisit = next; })
+        .loadMakingRoom(load, async () => { if (keepLoadedId && capturedSource) { keepLoadedId = undefined; await pageSourceForTransition(capturedSource); } }, () => useEditorStore.getState().document === documentBefore);
+      else await load();
       opening?.keep();
       const documentAfter = useEditorStore.getState().document;
 
@@ -2244,7 +2244,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: targetTabId === currentTabId ? 'completed' : 'refused', code: targetTabId === currentTabId ? 'none' : 'busy' };
         return null;
       }
-      const staying = displayAwayRef?.current ? IO_COPY.switchTab : reasonToStayOnPhoto();
+      // Not a refusal: the tab strip would offer to try again, which cannot work until the display is back.
+      if (displayAwayRef?.current) { outcome = { disposition: 'cancelled', code: 'none' }; showToast(IO_COPY.displayAway, 'refused'); return null; }
+      const staying = reasonToStayOnPhoto();
       if (staying) {
         outcome = { disposition: 'refused', code: 'edit', reason: staying };
         // The tab strip shows the reason itself, with a way to try again. It is not on the project page, whose observers read no reason.
@@ -2734,10 +2736,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         busyHeld = true;
         acquireTabBusy();
         cancelledDeferred = cancelDeferredPaging();
-        let releaseClosedRenderer = () => {};
+        let releaseClosedRenderer = () => {}, room: ReturnType<typeof import('./documentTabPaging').pageOutForArrival> | undefined;
         if (compositorRef.current) {
           const paging = await import('./documentTabPaging');
           releaseResourceVisit = await paging.acquireDocumentResourceVisit(compositorRef.current);
+          room = paging.pageOutForArrival(compositorRef.current, () => documentTabsRef.current, (next) => { releaseResourceVisit?.(); releaseResourceVisit = next; });
           if (closingDocument) releaseClosedRenderer = paging.closedDocumentRelease(() => compositorRef.current, closingDocument);
         }
         assertNoEffectDraft();
@@ -2799,15 +2802,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             epoch: source.documentReplacementEpoch + 1,
           } }));
           if (targetTab.session?.document) {
-            const next = targetTab.session.document;
-            try { await hydratePagedDocument(next); }
-            catch (error) {
-              if (!(error instanceof TextureRefusedError)) throw error;
-              // Closing the open photo is how a person makes room, so what it holds must not refuse its own close.
+            const next = targetTab.session.document, load = () => hydratePagedDocument(next);
+            // Closing the open photo is how a person makes room, so what it holds must not refuse its own close.
+            await (room ? room.loadMakingRoom(load, async (refusal) => {
               putAway = true;
-              try { await pageSourceForTransition({ ...currentClosingTab, session: sourceSession }); } catch { throw error; }
-              await hydratePagedDocument(next);
-            }
+              try { await pageSourceForTransition({ ...currentClosingTab, session: sourceSession }); } catch { throw refusal; }
+            }) : load());
             await waitForFileChecks();
             if (fileLosses() !== lossesKnown) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
           }
@@ -2938,20 +2938,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
   }, [acquireTabBusy, activeDocumentTabIdRef, cancelDeferredPaging, captureFileLossState, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks, waitForSavesOf]);
-
-  const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
-    const opened = await createSampleInTab();
-
-    if (!opened) {
-      return;
-    }
-
-    const state = useEditorStore.getState();
-    if (!state.showPanels) {
-      state.togglePanels();
-    }
-    state.focusPanel(item.targetPanel);
-  }, [createSampleInTab]);
 
   const placeFilePicker = useCallback(() => {
     filePickerModeRef.current = 'place';
@@ -3849,7 +3835,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     openProjectInDocumentTab,
     commitSmartObjectContents,
     editSmartObjectContents,
-    openSampleTour,
     placeFilePicker,
     replaceContentsFilePicker,
     restoreLiveDocumentTab,
@@ -4162,16 +4147,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // Import every supported image in a chosen folder. Uses the File System Access
   // directory picker where available; otherwise falls back to the multi-file
   // picker so Safari/Firefox still get a bulk-open flow.
-  const openFolderPicker = useCallback(async (): Promise<void> => {
-    if (refuseAtTabLimit()) return;
-    if (!supportsDirectoryPicker()) {
-      filePickerModeRef.current = 'open';
-      fileInputRef.current?.click();
-      return;
-    }
-
+  /** Opens the photos of a folder the person has chosen; `earlyCanvasActions` asks for one before the canvas is there. */
+  const openChosenFolder = useCallback(async (choice: Promise<FileSystemDirectoryHandle | null>): Promise<void> => {
     try {
-      const directory = await pickDirectory();
+      const directory = await choice;
 
       if (!directory) {
         return;
@@ -4208,7 +4187,37 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     } catch {
       showToast(IO_COPY.openFolder, 'error');
     }
-  }, [fileInputRef, filePickerModeRef, isOpenableFileName, openFileList, refuseAtTabLimit, showToast]);
+  }, [isOpenableFileName, openFileList, showToast]);
+
+  const openFolderPicker = useCallback(async (): Promise<void> => {
+    if (refuseAtTabLimit()) return;
+    if (!supportsDirectoryPicker()) {
+      filePickerModeRef.current = 'open';
+      fileInputRef.current?.click();
+      return;
+    }
+    await openChosenFolder(pickDirectory());
+  }, [fileInputRef, filePickerModeRef, openChosenFolder, refuseAtTabLimit]);
+
+  /** Opens the files the person has chosen in a file window; `earlyCanvasActions` asks for them before the canvas is there. */
+  const openChosenFiles = useCallback(async (choice: Promise<readonly ChosenFile[] | null>): Promise<void> => {
+    try {
+      const picked = await choice;
+      const [first] = picked ?? [];
+
+      if (picked && first && picked.length === 1) {
+        await inOpeningTurn(() => withHubPhotoOpen([first.file], () => openFileByMode(first.file, 'open', { goToOpenTab: true, openingTurnOwned: true }, first.handle ?? undefined)));
+      } else if (picked && picked.length > 1) {
+        if (!picked.some(({ file }) => isOpenableFile(file))) {
+          showOpenFailure(showToast, nothingOpenableMessage(picked.map(({ file }) => file)));
+        } else {
+          await openFileList(picked.map(({ file }) => file), {}, picked.map(({ handle }) => handle));
+        }
+      }
+    } catch {
+      showOpenFailure(showToast, IO_COPY.openPickedFile);
+    }
+  }, [isOpenableFile, openFileByMode, openFileList, showToast]);
 
   // Open one or more files. On Chromium the File System Access picker captures a
   // re-grantable handle per file (carried through one opaque open token to its
@@ -4217,30 +4226,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // open into tabs exactly as openPickedFiles opens them, keeping each handle.
   const openFilePicker = useCallback(async () => {
     if (refuseAtTabLimit()) return;
-    if (supportsFileSystemAccess()) {
-      try {
-        const picked = await pickOpenFiles(OPEN_FILE_ACCEPT_TYPES);
-        const [first] = picked ?? [];
-
-        if (picked && first && picked.length === 1) {
-          await inOpeningTurn(() => withHubPhotoOpen([first.file], () => openFileByMode(first.file, 'open', { goToOpenTab: true, openingTurnOwned: true }, first.handle)));
-        } else if (picked && picked.length > 1) {
-          if (!picked.some(({ file }) => isOpenableFile(file))) {
-            showOpenFailure(showToast, nothingOpenableMessage(picked.map(({ file }) => file)));
-          } else {
-            await openFileList(picked.map(({ file }) => file), {}, picked.map(({ handle }) => handle));
-          }
-        }
-      } catch {
-        showOpenFailure(showToast, IO_COPY.openPickedFile);
-      }
-
-      return;
-    }
+    if (supportsFileSystemAccess()) return openChosenFiles(pickOpenFiles(OPEN_FILE_ACCEPT_TYPES));
 
     filePickerModeRef.current = 'open';
     fileInputRef.current?.click();
-  }, [fileInputRef, filePickerModeRef, isOpenableFile, openFileByMode, openFileList, refuseAtTabLimit, showToast]);
+  }, [fileInputRef, filePickerModeRef, openChosenFiles, refuseAtTabLimit]);
 
   // Reopen a recent entry. When a re-grantable handle was captured (Chromium),
   // re-request read permission and open it losslessly; otherwise fall back to the
@@ -4754,6 +4744,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     openDocumentInTab,
     openFileByMode,
     openFileList,
+    openChosenFiles,
+    openChosenFolder,
     openFilePicker,
     openFolderPicker,
     openLibrarySnapshotInTab,

@@ -10,19 +10,19 @@ import {
   AUTOMATION_JOBS_STORE,
   AutomationJobsDatabase,
 } from './database';
+import type { InteractiveRunJournalProjectionV1 } from './interactiveRunCheckpoint';
 import {
-  buildInteractiveRunCheckpointV1,
-  buildInteractiveRunJournalProjectionV1,
-  type BuildInteractiveRunJournalProjectionV1Input,
-  type InteractiveRunJournalProjectionV1,
-} from './interactiveRunCheckpoint';
+  buildTestInteractiveRunCheckpointV1,
+  signTestInteractiveRunJournalProjectionV1,
+  type TestInteractiveRunJournalProjectionInput,
+} from './interactiveRunCheckpointTestFixtures';
 
 const digest = (digit: string): string => digit.repeat(64);
 
 async function receipt(
-  overrides: Partial<BuildInteractiveRunJournalProjectionV1Input> = {},
+  overrides: Partial<TestInteractiveRunJournalProjectionInput> = {},
 ): Promise<InteractiveRunJournalProjectionV1> {
-  const value = await buildInteractiveRunJournalProjectionV1({
+  return signTestInteractiveRunJournalProjectionV1({
     sequence: 0,
     turn: 1,
     kind: 'checkpoint',
@@ -36,15 +36,13 @@ async function receipt(
     settlement: 'not-applicable',
     ...overrides,
   });
-  if (!value) throw new Error('Expected a valid test receipt.');
-  return value;
 }
 
 async function checkpoint(
   planDigit = '1',
   journal: readonly InteractiveRunJournalProjectionV1[] = [],
 ) {
-  const value = await buildInteractiveRunCheckpointV1({
+  const value = await buildTestInteractiveRunCheckpointV1({
     digests: { plan: digest(planDigit), source: digest('2'), catalog: digest('3'), engine: digest('4') },
     cursor: { nextTurn: journal.length === 0 ? 1 : 2, nextPlanStep: journal.length },
     counters: {

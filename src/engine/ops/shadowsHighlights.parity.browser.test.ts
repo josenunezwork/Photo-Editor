@@ -163,6 +163,53 @@ it.each([false, true])('matches GEGL correction, preserves alpha and isolates to
   } finally { await page.close(); }
 }, 120_000);
 
+it('brings light above white down to white: a brighter spot never ends darker than a less bright one beside it', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(host.url);
+    const results = await page.evaluate(async () => {
+      const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }] = await Promise.all([
+        (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('./executor')>,
+        (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
+        (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
+        (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
+      ]);
+      const gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: false, antialias: false });
+      if (!gl?.getExtension('EXT_color_buffer_float')) throw new Error('Required WebGL2 storage unavailable');
+      gl.disable(gl.BLEND);
+      const formats = { internalFormat: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT };
+      const pool = new FboPool(gl, formats), quad = new FullscreenQuad(gl), executor = new OpExecutor(gl, formats, pool, quad);
+      // Even ground with a row of small spots, each a little brighter than the last: all have the same surroundings.
+      const width = 240, height = 80, spots = 12;
+      return [1.2, 2, 6].flatMap(ground => [-0.3, -0.8, -1, 0.5].map(highlights => {
+        const pixels = new Float32Array(width * height * 4);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const isSpot = y >= 38 && y < 42 && x % 20 >= 8 && x % 20 < 12;
+          const light = isSpot ? ground * (0.6 + 0.08 * Math.floor(x / 20)) : ground;
+          pixels.set([light, light, light, 1], (y * width + x) * 4);
+        }
+        const source = new Texture(gl, { width, height, ...formats });
+        source.uploadPixels(pixels, gl.RGBA, gl.FLOAT);
+        const node = { id: 'n', type: 'shadows-highlights', enabled: true, opacity: 1, params: { shadows: 0, highlights, radius: 20 } } as const;
+        const output = executor.applyEffects(source, [node], width, height);
+        output.framebuffer!.bind();
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, pixels);
+        executor.release(output);
+        source.destroy();
+        const green = (x: number, y: number) => pixels[(y * width + x) * 4 + 1]!;
+        return { ground, highlights, field: green(120, 5), spots: Array.from({ length: spots }, (_, i) => green(i * 20 + 10, 40)) };
+      }));
+    });
+    for (const { ground, highlights, field, spots } of results) {
+      const at = `ground ${String(ground)}, highlights ${String(highlights)}`;
+      expect(field, at).toBeGreaterThan(0.99);
+      if (highlights <= -0.8) expect(field, at).toBeLessThan(1.01);
+      for (let i = 1; i < spots.length; i++) expect(spots[i]!, `${at}, spot ${String(i)}`).toBeGreaterThanOrEqual(spots[i - 1]! - 0.002);
+      if (highlights <= -0.8) expect(spots[0]!, `${at}: detail`).toBeLessThan(0.9);
+    }
+  } finally { await page.close(); }
+}, 60_000);
+
 it('reads the area that stops at edges as the CPU paths do, for a whole picture and for a window of it', async () => {
   const page = await browser.newPage();
   try {

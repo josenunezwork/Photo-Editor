@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { createStore } from 'zustand/vanilla';
 
 import { aiMadeIn } from '@/lib/layer/aiMade';
@@ -24,14 +25,14 @@ function storedChoice(): boolean {
 
 /**
  * Whether files say that a part was made with AI: one choice on this device, for every way a file is written. Without
- * React: a worker reaches this file through the project photos.
+ * React: a worker reaches this file through the project photos. Marked pure, so a worker that never asks does not carry it.
  */
-export const aiMarkChoice = createStore<{ readonly on: boolean }>(() => ({ on: storedChoice() }));
+export const aiMarkChoice = /* @__PURE__ */ createStore<{ readonly on: boolean }>(() => ({ on: storedChoice() }));
 
 export function chooseAiMark(on: boolean): void {
   aiMarkChoice.setState({ on });
   // A browser that refuses storage still keeps the choice until the page closes.
-  try { globalThis.localStorage.setItem(STORAGE_KEY, on ? 'on' : 'off'); } catch { /* private window */ }
+  storeText(STORAGE_KEY, on ? 'on' : 'off');
 }
 
 /** How much of the picture this export writes was painted by an image model, whatever the choice is. */

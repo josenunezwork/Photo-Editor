@@ -1,7 +1,7 @@
 import { enlargeMask } from '@/lib/selection/areaMaskFeather';
 import { cutoutEdgeTiles } from '@/lib/selection/cutoutEdgeColor';
 import { completeMark } from '@/ui/canvas/move-thing-lazy/completeMark';
-import { liftFrom, type FilledPlace, type LiftedThing, type PlaceToFill } from '@/ui/canvas/move-thing-lazy/liftWork';
+import { boxOf, liftFrom, partOf as cropPixels, type FilledPlace, type LiftedThing, type LiftRefused, type PlaceToFill } from '@/ui/canvas/move-thing-lazy/liftWork';
 import { edgeFromPhoto, type EdgeToRead } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 
 import { settleMark } from './settleMark';
@@ -32,7 +32,7 @@ export type OtherPhotoRequest =
   | { readonly id: number; readonly kind: 'lift'; readonly mark: Float32Array; readonly guessed: boolean; readonly width: number; readonly height: number }
   /** The answer to a `PlaceToFill`; null when it could not be filled. */
   | { readonly id: number; readonly kind: 'filled'; readonly filled: FilledPlace | null };
-export type OtherPhotoValue = PhotoPixels | CutThing | Float32Array | PlaceToFill | LiftedThing | null;
+export type OtherPhotoValue = PhotoPixels | CutThing | Float32Array | PlaceToFill | LiftedThing | LiftRefused | null;
 export type OtherPhotoAnswer = { readonly id: number } & ({ readonly error: string } | { readonly value: OtherPhotoValue });
 
 /** The strip round the thing in which its edge is looked for, as a share of its longer side; and the one it keeps, narrow so that the handles of its layer lie close round it. */
@@ -73,17 +73,6 @@ function readBitmapPixels(bitmap: ImageBitmap): PhotoPixels {
   }
 }
 
-function cropPixels(source: PhotoPixels, { h, w, x, y }: PixelBox): Uint8Array {
-  if (x === 0 && y === 0 && w === source.width && h === source.height) return source.data.slice();
-  const out = new Uint8Array(w * h * 4);
-  const rowBytes = w * 4;
-  for (let row = 0; row < h; row += 1) {
-    const start = ((y + row) * source.width + x) * 4;
-    out.set(source.data.subarray(start, start + rowBytes), row * rowBytes);
-  }
-  return out;
-}
-
 /** The part of the photo inside `from`, `width` x `height` large. */
 function draw(source: PhotoPixels, from: PixelBox, width: number, height: number): PhotoPixels {
   const raw = cropPixels(source, from);
@@ -104,17 +93,12 @@ function draw(source: PhotoPixels, from: PixelBox, width: number, height: number
   }
 }
 
-function boxOf(mask: Float32Array, width: number, height: number, from: number): PixelBox | null {
-  let left = width, right = -1, top = height, foot = -1;
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (mask[y * width + x]! >= from) {
-    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); foot = Math.max(foot, y);
-  }
-  return right < 0 ? null : { x: left, y: top, w: right - left + 1, h: foot - top + 1 };
-}
+/** The box round all that is marked at least `from`. */
+const boxFrom = (mask: Float32Array, width: number, height: number, from: number): PixelBox | null => boxOf(width, height, (at) => mask[at]! >= from);
 
 /** The marked thing with some room round it: its box in the mark, that part of the mark, and the same box in the photo. */
 function partRound(source: PhotoPixels, mark: Float32Array, width: number, height: number): { readonly box: PixelBox; readonly near: Float32Array; readonly part: PixelBox } | null {
-  const marked = boxOf(mark, width, height, 0.5);
+  const marked = boxFrom(mark, width, height, 0.5);
   if (!marked) return null;
   const room = Math.ceil(Math.max(marked.w, marked.h) * ROOM), across = source.width / width, down = source.height / height;
   const left = Math.max(0, marked.x - room), top = Math.max(0, marked.y - room);
@@ -140,7 +124,7 @@ function settle(source: PhotoPixels, mark: Float32Array, first: Float32Array, wi
 
 /** All that is seen of a thing, and the strip it keeps. */
 function trimmed({ at, box, data, height, mask, width }: CutThing): CutThing {
-  const seen = boxOf(mask, width, height, 0.02)!, strip = Math.max(LEAST_KEPT, Math.round(Math.max(box.w, box.h) * KEPT));
+  const seen = boxFrom(mask, width, height, 0.02)!, strip = Math.max(LEAST_KEPT, Math.round(Math.max(box.w, box.h) * KEPT));
   const left = Math.max(0, Math.min(seen.x, box.x - strip)), top = Math.max(0, Math.min(seen.y, box.y - strip));
   const w = Math.min(width, Math.max(seen.x + seen.w, box.x + box.w + strip)) - left, h = Math.min(height, Math.max(seen.y + seen.h, box.y + box.h + strip)) - top;
   const part = { data: new Uint8Array(w * h * 4), mask: new Float32Array(w * h) };
@@ -171,7 +155,7 @@ async function cut(source: PhotoPixels, mark: Float32Array, width: number, heigh
   // The finder's soft rim is no part of the thing: where the photo cannot tell the two apart it would stay as a haze.
   for (let at = 0; at < rough.length; at += 1) rough[at] = Math.max(0, Math.min(1, (rough[at]! - 0.5) * 4 + 0.5));
   const mask = await edgeFromPhoto(rough, pixels, null, new AbortController().signal);
-  const box = boxOf(mask, part.w, part.h, 0.5);
+  const box = boxFrom(mask, part.w, part.h, 0.5);
   if (!box) return null;
   const kept = Uint8Array.from(mask, (share) => Math.round(share * 255));
   for (const { pixels: own, rect } of cutoutEdgeTiles({ width: part.w, height: part.h, rgba: pixels.data, kept })) {
@@ -209,7 +193,7 @@ export async function handleOtherPhotoRequest(
   if (request.kind === 'lift') {
     const { photo } = state, look = state.look ?? draw(photo, { x: 0, y: 0, w: photo.width, h: photo.height }, width, height);
     const thing = await cut(photo, request.guessed ? completeMark(mark, look) : mark, width, height);
-    if (!thing) return null;
+    if (!thing) return { refused: 'nothing-marked' };
     // The shadow is looked for in the same small copy as the thing itself.
     const smaller = Math.min(1, SHADOW_EDGE / Math.max(width, height));
     state.lift = liftFrom(photo, draw(look, { x: 0, y: 0, w: width, h: height }, Math.max(1, Math.round(width * smaller)), Math.max(1, Math.round(height * smaller))), thing, request.guessed);
@@ -223,7 +207,7 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
     const { id } = data;
     try {
       const value = await handleOtherPhotoRequest(data);
-      const parts = !value ? [] : value instanceof Float32Array ? [value] : 'fill' in value ? [value.pixels, value.state] : 'ground' in value ? [value.ground.data, value.thing.data, ...(value.otherGround ? [value.otherGround.data] : [])] : [value.data, ...('mask' in value ? [value.mask] : [])];
+      const parts = !value || 'refused' in value ? [] : value instanceof Float32Array ? [value] : 'fill' in value ? [value.pixels, value.state] : 'ground' in value ? [value.ground.data, value.thing.data, ...(value.otherGround ? [value.otherGround.data] : [])] : [value.data, ...('mask' in value ? [value.mask] : [])];
       const buffers = parts.map(({ buffer }) => buffer);
       self.postMessage({ id, value } satisfies OtherPhotoAnswer, { transfer: buffers as ArrayBuffer[] });
     } catch (error) {

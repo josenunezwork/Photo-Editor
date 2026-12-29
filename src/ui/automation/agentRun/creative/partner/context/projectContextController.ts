@@ -6,7 +6,7 @@ import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMater
 import { digestProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { forgetProjectContextV1, loadProjectContextV1, readProjectContextV1, resolveProjectContextMaterialV1, subscribeProjectContextChangedV1,
   withCurrentProjectContextV1, saveProjectContextRecordV1,
-  saveProjectDirectionWithExampleV1, deleteProjectContextRecordV1, type ProjectContextForgetCountsV1, type ProjectContextSnapshotV1,
+  saveProjectDirectionWithExampleV1, deleteProjectContextRecordV1, type ProjectContextForgetCountsV1, type ProjectContextForgetScopeV1, type ProjectContextSnapshotV1,
   type ProjectContextTicketV1, type ProjectContextRecordV1, type ProjectContextWriteResultV1, type ProjectContextRefusalV1 } from '@/lib/library/creativeContinuityDb';
 import { readCreativeExamplePreviewV1, deleteCreativeExampleV1 } from '@/lib/library/creativeExampleDb';
 import { clearCreativeExampleDataV1, loadProjectStrict, MAX_PROJECT_BRIEF_LINE_CHARS } from '@/lib/library/libraryDb';
@@ -77,6 +77,10 @@ export interface ProjectContextControllerSnapshot {
   readonly notice: 'fresh' | 'erased' | 'reference-deleted' | 'forgotten' | 'instruction-saved' | null;
   /** Factual counts from the last Forget; never a claim about what remains elsewhere. */
   readonly forgotten: ProjectContextForgetCountsV1 | null;
+  /** Record ids in this project whose stored shape this version cannot read. */
+  readonly unreadableRecordIds: readonly string[];
+  /** Counts of this project's saved looks, Recently Deleted looks, and photo sets Forget also deletes. */
+  readonly forgetScope: ProjectContextForgetScopeV1 | null;
   readonly inspectedRecordId: string | null;
   readonly direction: Extract<ProjectContextPayloadV1, { kind: 'direction' }> | null;
   readonly directionPreviewUrl: string | null;
@@ -187,7 +191,7 @@ export function createProjectContextController(options: ProjectContextController
   const listeners = new Set<() => void>();
   let snapshot: ProjectContextControllerSnapshot = Object.freeze({ project: null, inventory: null, dependencies: {}, previewUrls: {},
     includedManifest: null, selectedRecordIds: [], includeBrief: false, needsContextReset: false, busy: false, failure: null, outcome: null, notice: null,
-    forgotten: null, inspectedRecordId: null, direction: null, directionPreviewUrl: null, localReference: null, localReferenceUrl: null,
+    forgotten: null, unreadableRecordIds: Object.freeze([]), forgetScope: null, inspectedRecordId: null, direction: null, directionPreviewUrl: null, localReference: null, localReferenceUrl: null,
     localReferencePending: false, localReferenceFailure: null });
   const update = (patch: Partial<ProjectContextControllerSnapshot>) => {
     if (disposed) return;
@@ -265,7 +269,7 @@ export function createProjectContextController(options: ProjectContextController
     try {
       const [inventory, project] = await Promise.all([loadProjectContextV1(options.projectId), loadProjectStrict(options.projectId)]);
       if (disposed || currentRefresh !== refreshEpoch) return;
-      if (inventory.code !== 'ready') { invalidate(); update({ inventory, project, failure: inventory.reason }); return; }
+      if (inventory.code !== 'ready') { invalidate(); update({ inventory, project, unreadableRecordIds: Object.freeze([]), forgetScope: null, failure: inventory.reason }); return; }
       const dependencies: Record<string, ContextDependencyV1> = {};
       for (const record of inventory.records) {
         const digest = await digestProjectContextPayloadV1(record.payload);
@@ -294,6 +298,8 @@ export function createProjectContextController(options: ProjectContextController
       if (disposed || currentRefresh !== refreshEpoch) return;
       const previousUrls = snapshot.previewUrls;
       update({ inventory, project, dependencies, previewUrls: Object.freeze({ ...urls }),
+        unreadableRecordIds: Object.freeze([...(inventory.unreadableRecordIds ?? [])]),
+        forgetScope: inventory.forgetScope ?? null,
         selectedRecordIds: snapshot.selectedRecordIds.filter(id => inventory.records.some(record => record.id === id)) });
       for (const url of Object.values(previousUrls)) revokeUrl(url);
       for (const id of Object.keys(urls)) delete urls[id];

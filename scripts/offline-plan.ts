@@ -44,7 +44,6 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // Work that must never be lost, and the tools a photo is edited with every day.
   'worker-lazy/codec-worker-decode.js': install('opening a photo'),
   'worker-lazy/codec-worker-recovery.js': install('crash recovery: autosave and restore'),
-  'worker-lazy/tileEncode.worker.js': install('crash recovery: autosave of large layers'),
   'worker-lazy/resourcePageFile.worker.js': install('changing quickly between large photos of many layers'),
   'worker-lazy/codec-worker-export.js': install('export'),
   'worker-lazy/jpeg_encoder.wasm': install('JPEG export'),
@@ -86,6 +85,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/learnFromPair.worker.js': background('Learn From a Pair'),
   'worker-lazy/lookFromPhotos.worker.js': background('Make a Look from Photos'),
   'worker-lazy/changeWords.worker.js': background('Change Words in Photo'),
+  'worker-lazy/regionTileSpillFile.worker.js': background('fast Undo of large changes; without it Undo writes the slower way'),
   'worker-lazy/lightField.worker.js': background('Add Light'),
   'worker-lazy/paintByNumbers.worker.js': background('Paint by Numbers'),
   'worker-lazy/backgroundBlur.worker.js': background('Background Blur'),
@@ -184,6 +184,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/projectMethodSampleSubject.worker.js': background('checking Method samples'),
   'worker-lazy/projectMethodBrandMarks.worker.js': background('Method brand marks'),
   'worker-lazy/projectMethodResultMeasure.worker.js': background('measuring Method results'),
+  'worker-lazy/savedSelectionMove.worker.js': background('turning or resizing a large photo with saved selections without a pause'),
   'worker-lazy/showProduct.worker.js': background('showing the product of a held photo'),
   // Without it a run in a hidden window renews its lease on the page's slowed timer, as it did before this worker.
   'worker-lazy/steadyTimer.worker.js': background('keeping a project run on time while its window is hidden'),

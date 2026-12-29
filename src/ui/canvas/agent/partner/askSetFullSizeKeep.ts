@@ -18,7 +18,8 @@ import {
 import type { HairMap } from '@/lib/selection/hairMap';
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { hasSetGeometry, withoutSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
-import { planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { publishPointMove, type PointMovePlan } from '@/lib/document/canvasPointMoves';
+import { planDocumentGeometry, planPhotoPlacement, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { canApplyCropTip } from '@/tools/cropGeometry';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { Document } from '@/model/Document';
@@ -82,17 +83,18 @@ async function carriedPhoto(renderer: Compositor, document: Document, request: P
   const pixels = async () => (await renderer.loadAsyncReadback?.() && await renderer.readCompositePixelsSrgbAsync(document) || renderer.readCompositePixelsSrgb(document)).data;
   const size = { width: document.width, height: document.height };
   const { width, height, data } = await askPreparationWorkerClient.cutSetFrame(await pixels(), size, frame) ?? cutAskSetFrame(await pixels(), size, frame);
-  return { width, height, rgba: data, alpha: null };
+  const move = planDocumentGeometry(document, { ...frame, pastEdges: true });
+  return { width, height, rgba: data, alpha: null, move: move.kind === 'planned' ? move : null };
 }
 
 /**
- * The document a set draft's crop and straighten leave, or null when they leave it whole. A crop here only moves the
+ * The step a set draft's crop and straighten make, or null when they leave the photo whole. A crop here only moves the
  * photo's layers under a smaller frame; no pixel is rewritten. A mask would have to be redrawn, with its own History
  * bytes, so such a photo is refused rather than kept with its mask out of place. The draft is cut from the photo as it
  * looks now, so a photo is refused too when the smaller frame would lay a vignette, grain or speckle already on it out
  * again, or when it is not the shape the draft was read in (a file whose orientation only opening it applies).
  */
-function frameAskSetDocument(renderer: Compositor, document: Document, request: Pick<AskSetFullSizeApplyRequest, 'operations' | 'geometrySize'>): Document | null {
+function frameAskSetDocument(renderer: Compositor, document: Document, request: Pick<AskSetFullSizeApplyRequest, 'operations' | 'geometrySize'>): DocumentGeometryPlan | null {
   const reviewed = request.geometrySize ?? document;
   // A smaller version rounds each side by itself, up to half a pixel.
   if (hasSetGeometry(request.operations)
@@ -106,7 +108,7 @@ function frameAskSetDocument(renderer: Compositor, document: Document, request: 
     || layer.type !== 'raster' && layer.effects.some(effect => effect.enabled && !FRAME_FREE_EFFECTS.has(effect.type))));
   if (plan.kind === 'refused' || laidOutAgain || planDocumentGeometryResources(plan).beforePlan.length > 0
     || Math.max(plan.outputSize.w, plan.outputSize.h) > (renderer.caps?.maxTextureSize ?? Infinity)) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
-  return plan.after;
+  return plan;
 }
 
 export function sampleAskSetDocumentPixels(
@@ -290,6 +292,7 @@ function commitAskSetResources(
   dispose: () => void,
   bytes: number,
   mutation?: DocumentMutationOptions,
+  move?: PointMovePlan | null,
 ): Document | null {
   const undo = () => {
     dispose();
@@ -307,7 +310,8 @@ function commitAskSetResources(
   redo();
   let committed = false;
   try {
-    committed = Boolean(useEditorStore.getState().commitCompletedDocumentResourceCommand(label, before, after, redo, undo, [], bytes, mutation));
+    const publish = () => useEditorStore.getState().commitCompletedDocumentResourceCommand(label, before, after, redo, undo, [], bytes, mutation);
+    committed = Boolean(move ? publishPointMove(move, publish) : publish());
     return committed ? useEditorStore.getState().document : null;
   } finally {
     if (!committed) undo();
@@ -340,11 +344,11 @@ export async function applyAskSetFullSizeToActiveDocument(
   if (reshapes && (request.backgroundFill || request.toneAdjustment?.regional)) throw new Error('Unsupported adjustment in set draft.');
   const carried = reshapes ? await carriedPhoto(renderer, before, request) : null;
   if (reshapes && !carried) {
-    const framed = frameAskSetDocument(renderer, before, request) ?? before;
+    const move = frameAskSetDocument(renderer, before, request), framed = move?.after ?? before;
     const adjustmentLayer = buildAdjustmentLayerForDocument(framed, label, withoutSetGeometry(request.operations));
     if (framed === before && !adjustmentLayer) return before;
     const after = adjustmentLayer ? { ...framed, activeLayerId: adjustmentLayer.id, layers: [...framed.layers, adjustmentLayer] } : framed;
-    return commitAskSetResources(renderer, label, before, after, () => undefined, () => undefined, 0, request.mutation);
+    return commitAskSetResources(renderer, label, before, after, () => undefined, () => undefined, 0, request.mutation, move);
   }
   if (!carried && (!request.backgroundFill || !request.cutout)) {
     const adjustment = request.toneAdjustment;
@@ -377,7 +381,10 @@ export async function applyAskSetFullSizeToActiveDocument(
   }
 
   const fill = request.backgroundFill ?? null;
-  const filled = carried ?? await computeFullSizeBackgroundFillRgba(renderer, before, fill!, request.cutout!, request.toneAdjustment ?? null);
+  const drawn = carried ?? await computeFullSizeBackgroundFillRgba(renderer, before, fill!, request.cutout!, request.toneAdjustment ?? null);
+  const placed = 'transform' in drawn ? drawn.transform : null;
+  const filled = 'move' in drawn ? drawn : { ...drawn, move: placed && planPhotoPlacement(before, { output: { w: drawn.width, h: drawn.height }, scale: placed.scale,
+    center: { x: (drawn.width / 2 - placed.translateX) / placed.scale, y: (drawn.height / 2 - placed.translateY) / placed.scale } }) };
   const regions = request.toneAdjustment?.regional && filled.alpha
     ? await prepareAskFramedToneRegions(filled.alpha, request.toneAdjustment, Boolean(fill?.preserveBackground && !fill.transparent))
     : [];
@@ -424,6 +431,7 @@ export async function applyAskSetFullSizeToActiveDocument(
     },
     filledRgba.byteLength + masked.bytes,
     request.mutation,
+    filled.move,
   );
 }
 
@@ -489,7 +497,7 @@ export async function renderAskSetInspectionPair(
   const carried = await carriedPhoto(renderer, document, request), framed = carried ? null : frameAskSetDocument(renderer, document, request);
   if (carried || framed) {
     // The very photo Keep commits, at full size, with the draft's adjustments over it.
-    const cut = carried ? { width: carried.width, height: carried.height, data: carried.rgba } : renderer.readCompositePixelsSrgb(framed!);
+    const cut = carried ? { width: carried.width, height: carried.height, data: carried.rgba } : renderer.readCompositePixelsSrgb(framed!.after);
     const [beforePng, afterPng] = await Promise.all([
       encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba),
       encodeRgbaPngFast(cut.width, cut.height, applySetPreviewOperationsRgba(cut.data.slice(), cut.width, cut.height, withoutSetGeometry(request.operations))),

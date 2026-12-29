@@ -4,7 +4,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { generalImageConnection } from './generalImageConnection';
 import {
   ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff, engineNewerModelSentence, engineProviderStateSentence,
-  type EngineConnectionState,
+  engineMethodRefusalSentence, type EngineConnectionState, type EngineMethodRefusal,
 } from './generalImageConnectionCopy';
 import { EngineSignal, type EngineConnectionTone } from './EngineSignal';
 import { ENGINE_DOOR_COPY } from './engineDoorCopy';
@@ -31,7 +31,7 @@ export interface GeneralImageConnectionStatusProps {
   readonly setupRequest?: number;
   readonly compact?: boolean;
   readonly variant?: 'header' | 'inline' | 'project';
-  readonly methodStatus?: 'checking' | 'unavailable';
+  readonly methodStatus?: 'checking' | EngineMethodRefusal;
   readonly onUseOnDevice?: () => void;
   readonly onDismiss?: () => void;
 }
@@ -71,21 +71,21 @@ export function GeneralImageConnectionStatus({
   if (!compact && !header) return variant === 'project' ? body : <div className="px-3 py-1">{body}</div>;
 
   const phase = methodStatus === 'checking' ? 'checking' : engineConnectionState(state, working || state.working === true);
-  const unavailable = (phase === 'connected' || phase === 'runtime-unavailable') && methodStatus === 'unavailable';
+  const methodRefusal = (phase === 'connected' || phase === 'runtime-unavailable') && methodStatus !== 'checking' ? methodStatus : undefined;
   const info = ENGINE_CONNECTION_STATES[phase];
   // A ready engine whose provider reported a limit (quota, busy) says so; gating stays with the phase.
   const providerSentence = phase === 'provider-limited' || phase === 'connected' || phase === 'working' ? engineProviderStateSentence(state.worker) : null;
   const newerModelSentence = phase === 'connected' ? engineNewerModelSentence(state.worker) : null;
-  const sentence = unavailable ? COPY.methodUnavailable
+  const sentence = methodRefusal ? engineMethodRefusalSentence(methodRefusal)
     : methodStatus === 'checking' && state.phase === 'connected' ? COPY.methodChecking : providerSentence ?? newerModelSentence ?? info.sentence;
   const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
   // Three looks for thirteen states, drawn as a small signal glyph: ready (success hue, never Ask's orange, which reads as
   // an error at this size), needs action (warning hue) and checking (muted, lighting in turn). Hovering the dot reads the status sentence.
-  const tone = engineConnectionTone(phase, unavailable);
+  const tone = engineConnectionTone(phase, methodRefusal !== undefined);
   const dotTitle = imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence;
   const dot = <Tooltip content={dotTitle} side="top"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
     {/* The header badge checks nothing until it is opened: its resting "checking" is a still glyph, never a loop. */}
-    <EngineSignal tone={tone} live={info.live && !unavailable} still={header && !checked && state.phase === 'checking'} />
+    <EngineSignal tone={tone} live={info.live && !methodRefusal} still={header && !checked && state.phase === 'checking'} />
   </span></Tooltip>;
 
   if (compact) {

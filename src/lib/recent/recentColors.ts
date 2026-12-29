@@ -1,29 +1,21 @@
 import { normalizeHexColor } from '@/lib/color/color';
+import { firstTexts, storedRows, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 
 export const MAX_RECENT_COLORS = 12;
 
 const RECENT_COLORS_KEY = 'gimpshop.recentColors.v1';
 
 /** The `localStorage` getter itself throws when site data is blocked, so it is read inside the try. */
-export function loadRecentColors(): string[] {
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(RECENT_COLORS_KEY) ?? '[]') as unknown;
-    if (!Array.isArray(parsed)) return [];
-    const colors = parsed.flatMap((entry) => (typeof entry === 'string' ? normalizeHexColor(entry) ?? [] : []));
-    return [...new Set(colors)].slice(0, MAX_RECENT_COLORS);
-  } catch {
-    return [];
-  }
-}
+export const recentColorRow = storedRows<string>({
+  key: RECENT_COLORS_KEY, tidy: firstTexts(MAX_RECENT_COLORS),
+  row: entry => typeof entry === 'string' ? normalizeHexColor(entry) : null,
+});
 
-/** Recents are a convenience: when storage refuses the write they still last until the tab closes. */
-export function persistRecentColors(colors: readonly string[]): void {
-  try {
-    if (colors.length > 0) window.localStorage.setItem(RECENT_COLORS_KEY, JSON.stringify(colors));
-    else window.localStorage.removeItem(RECENT_COLORS_KEY);
-  } catch {
-    // Kept in memory only.
-  }
+export const loadRecentColors = (): string[] => [...recentColorRow.read()];
+
+/** Stores what this window changed from `before` to `colors`, beside the colors another window picked meanwhile. */
+export function persistRecentColors(colors: readonly string[], before: readonly string[]): void {
+  recentColorRow.change(stored => colors.length ? withRowsOfOtherWindows(colors, stored, before, String) : []);
 }
 
 export interface RecentColorBridge {

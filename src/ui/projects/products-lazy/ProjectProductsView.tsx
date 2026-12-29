@@ -6,7 +6,8 @@ import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { foldSearchText } from '@/lib/library/searchFold';
 import { ProductEditRefusal, editProduct, movePhotosToProduct, placeProducts, productDetails, removeProduct, renamePhotos, setPhotoShots, setShotList } from '@/lib/library/products-lazy/productEdits';
 import { planPlacements } from '@/lib/library/products-lazy/productListMatch';
-import { csvText } from '@/lib/library/products-lazy/productListTable';
+import { csvText, productListCsvRows } from '@/lib/library/products-lazy/productListTable';
+import { countPhotosNamedByOldCode } from '@/lib/library/products-lazy/productNames';
 import { photoShotId, newProductId, productRows, readProductSheet, type ProductRow } from '@/lib/library/productSheet';
 import { productCoverage, suggestShot } from '@/lib/library/products-lazy/productShots';
 import { saveTextFile } from '@/lib/export/exportFormats';
@@ -31,7 +32,7 @@ const ROWS_AT_A_TIME = 60;
 /** The toolbar's one row needs 64rem with every button on it; a narrower one keeps what is done with the whole list under More. */
 const IN_WIDE_BAR = 'hidden [@container(min-width:64rem)]:inline-flex';
 const IN_NARROW_BAR = '[@container(min-width:64rem)]:hidden';
-type Filter = 'all' | 'incomplete' | 'no-photos' | `shot:${string}`;
+type Filter = 'all' | 'incomplete' | 'no-photos' | 'not-in-list' | `shot:${string}`;
 type DialogName = 'import' | 'shots' | 'rename' | 'missing';
 
 export interface ProjectProductsViewProps {
@@ -92,6 +93,7 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<DialogName | null>(null);
   const [status, setStatus] = useState<{ message: string; error?: boolean; file?: boolean } | null>(null);
+  const [staleNameCount, setStaleNameCount] = useState(0);
   const moreRef = useRef<HTMLButtonElement>(null), handedOn = useRef(false);
   // Escape goes back to the photos, then out of the project as before.
   const close = useRef(onClose);
@@ -104,12 +106,14 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
   const matching = useMemo(() => table.filter(({ row, coverage }) => {
     if (filter === 'incomplete' && coverage.missing.length === 0) return false;
     if (filter === 'no-photos' && row.photos.length > 0) return false;
+    if (filter === 'not-in-list' && !row.notInList) return false;
     if (filter.startsWith('shot:') && !coverage.missing.some(shot => shot.id === filter.slice(5))) return false;
     return wanted === '' || [row.name, row.code, row.variant, row.note].some(text => text && foldSearchText(text).includes(wanted));
   }), [filter, table, wanted]);
   const counts = useMemo(() => ({
     incomplete: table.filter(({ coverage }) => coverage.missing.length > 0).length,
     noPhotos: table.filter(({ row }) => row.photos.length === 0).length,
+    notInList: table.filter(({ row }) => row.notInList).length,
     shots: shots.map(shot => ({ shot, count: table.filter(({ coverage }) => coverage.missing.includes(shot)).length })),
   }), [shots, table]);
 
@@ -174,12 +178,7 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
   };
   const saveList = () => {
     const name = `${fileBase(project.name)}-products.csv`;
-    const label = (row: ProductRow, wantedShot: string) => row.photos.filter(photo => photoShotId(photo, shots) === wantedShot).length.toString();
-    saveTextFile(name, csvText([
-      ['Name', 'Code', 'Color', 'Note', 'Photos', 'Photo file names', ...shots.map(shot => shot.label)],
-      ...rows.map(row => [row.name, row.code ?? '', row.variant ?? '', row.note ?? '', row.photos.length.toString(),
-        row.photos.map(photo => documentFileName(photo) ?? photo.title).join(' | '), ...shots.map(shot => label(row, shot.id))]),
-    ]), 'text/csv;charset=utf-8');
+    saveTextFile(name, csvText(productListCsvRows(rows, shots, documentFileName)), 'text/csv;charset=utf-8');
     setStatus({ message: COPY.savedFile(name), file: true });
   };
   const missing = useMemo(() => matching.filter(({ coverage }) => coverage.missing.length > 0)
@@ -225,6 +224,7 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
         {chip('all', COPY.all, rows.length)}{counts.incomplete > 0 ? chip('incomplete', COPY.incomplete, counts.incomplete) : null}
         {counts.shots.filter(({ count }) => count > 0).map(({ shot, count }) => chip(`shot:${shot.id}`, COPY.noShot(shot.label), count))}
         {counts.noPhotos > 0 ? chip('no-photos', COPY.noPhotos, counts.noPhotos) : null}
+        {counts.notInList > 0 ? chip('not-in-list', COPY.notInList, counts.notInList) : null}
       </div>
     </> : null}
     {!sheet.writable ? <p className="mt-3 text-[12px] text-secondary" role="status">{COPY.refused.newer}</p> : unreadable ? <p className="mt-3 text-[12px] text-secondary" role="status">{COPY.refused.unreadable}</p> : null}
@@ -234,7 +234,9 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
     <div aria-live="polite" className={`${BAND_LINE_PACKED} my-2`}>
       {status ? <span role={status.error ? 'alert' : undefined}>{status.message}</span> : null}
       {newest?.field === 'products' && !status?.file ? <ProjectUndoButton busy={busy} className={SECONDARY} onFocusLost={() => document.querySelector<HTMLElement>('[data-products-back]')?.focus()}
-        onUndo={() => { setStatus(null); void onUndo(newest); }}>{COPY.undo}</ProjectUndoButton> : null}
+        onUndo={() => { setStatus(null); setStaleNameCount(0); void onUndo(newest); }}>{COPY.undo}</ProjectUndoButton> : null}
+      {staleNameCount > 0 && !readOnly ? <><span data-products-rename-offer="true">{COPY.oldNumberNames(staleNameCount)}</span>
+        <button className={SECONDARY} onClick={() => setDialog('rename')} type="button">{COPY.renameOffer}</button></> : null}
     </div>
     {rows.length === 0 && progress === null ? <div className="mt-2 rounded-panel border border-dashed border-control px-6 py-14 text-center">
       <p className="text-[15px] font-semibold text-primary">{COPY.empty}</p><p className="mx-auto mt-1 max-w-md text-[12px] text-secondary">{COPY.emptyBody}</p></div> : null}
@@ -253,12 +255,20 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
     {dialog === 'shots' ? <ShotListDialog documents={documents} onClose={() => setDialog(null)} onSave={next => { setDialog(null); void save(step('shotList'), stored => setShotList(stored, next)); }} shots={shots} /> : null}
     {dialog === 'missing' ? <MissingShotsDialog fileBase={fileBase(project.name)} missing={missing} onClose={() => setDialog(null)} onSaved={name => { setDialog(null); setStatus({ message: COPY.savedFile(name), file: true }); }} projectName={project.name} /> : null}
     {dialog === 'rename' ? <ProductRenameDialog documents={documents} guesses={suggestions} onUseGuesses={takeSuggestions} onClose={() => setDialog(null)} rows={matching.map(({ row }) => row)} shots={shots}
-      onSave={plan => { setDialog(null); void save(step('rename', 'title'), stored => renamePhotos(stored, plan.changes, rows), COPY.renamed(plan.changes.length)); }} /> : null}
-    {dialog === 'import' ? <ProductImportDialog documents={documents} onClose={() => setDialog(null)}
-      photos={documents.map(photo => ({ id: photo.id, title: photo.title, fileName: documentFileName(photo) ?? null, rowId: rowOf(photo.id)?.id ?? null }))}
+      onSave={plan => {
+        setDialog(null);
+        void save(step('rename', 'title'), stored => renamePhotos(stored, plan.changes, rows), COPY.renamed(plan.changes.length)).then(saved => { if (saved) setStaleNameCount(0); });
+      }} /> : null}
+    {dialog === 'import' ? <ProductImportDialog documents={documents} onClose={() => setDialog(null)} project={project} rows={rows}
+      photos={documents.map(photo => { const row = rowOf(photo.id); return { id: photo.id, title: photo.title, fileName: documentFileName(photo) ?? null, rowId: row?.id ?? null, row }; })}
       onSave={(products, chosen) => {
         setDialog(null); setFind(''); show('all');
-        void save(step('import'), stored => placeProducts(stored, planPlacements(stored, rows, products, chosen)), COPY.imported(products.length, chosen.size));
+        let stale = 0;
+        void save(step('import'), stored => {
+          const next = placeProducts(stored, planPlacements(stored, rows, products, chosen), { markUnlisted: true });
+          stale = countPhotosNamedByOldCode(stored, next);
+          return next;
+        }, COPY.imported(products.length, chosen.size)).then(saved => { if (saved) setStaleNameCount(stale); });
       }} /> : null}
   </section>;
 }

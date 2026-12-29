@@ -35,6 +35,29 @@ describe('sayPlainly', () => {
   });
 });
 
+describe('a limit', () => {
+  // What Ask does with the words as they are typed: the steps, the part left out, and what is named as not held.
+  const limited = (words: string) => readCreativeAssignmentCompoundStepsV1(sayPlainly(words) ?? words);
+
+  it('is never lost without a word, however it is said', () => {
+    for (const words of ['cooler but the background should stay the same', 'cooler but leave the white background as it is', 'cooler everywhere but the background', 'cooler, not the background'])
+      expect(limited(words), words).toMatchObject({ steps: ['cooler'], exclusion: { target: 'subject' } });
+    expect(limited('warmer, but the shirt has to stay white').steps).toEqual(['warmer', 'keep the shirt as it is']);
+    expect(limited('make the background white and keep the shadow').steps).toEqual(['make the background white', 'keep the shadow']);
+  });
+
+  it('on how far a wish may go makes it a small one', () => {
+    for (const words of ['sharper but not crunchy', "sharpen it but don't overdo it", 'sharper, nothing crazy']) expect(sayPlainly(words), words).toBe('a little sharper');
+  });
+
+  it('said first leaves the wish after it, and alone asks for nothing', () => {
+    expect(sayPlainly('dont remove the shadow just make it softer')).toBe('make the shadow softer');
+    expect(sayPlainly('dont crop it just make it smaller')).toBe('make it smaller');
+    expect(sayPlainly('white background without shadow')).toBe('white background');
+    for (const words of ["don't crop it", 'do not make it brighter', "don't touch the bottle", 'no', 'no thanks']) expect(sayPlainly(words), words).toBeNull();
+  });
+});
+
 describe('readPlacedWish', () => {
   it('finds a place, and none in two changes', () => {
     expect(readPlacedWish('make the napkin on the right warmer')).toEqual({ say: 'warmer', place: 'the napkin on the right' });

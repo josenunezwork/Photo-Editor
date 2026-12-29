@@ -8,6 +8,7 @@ import type {
 } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
+import { storedRows, type StoredValue } from '@/lib/platform/storedList';
 import { useLibraryStore } from '@/state/libraryStore';
 
 // A watched folder's file that comes back under the same name with new contents (a re-shot product) is asked
@@ -70,7 +71,6 @@ const STORAGE_PREFIX = 'gimpshop.reshot.v1:';
 /** Most questions kept per project; the oldest go first. A dropped pending question is asked again on the folder's next look. */
 export const RESHOT_MAX_QUESTIONS = 200;
 
-const lists = new Map<string, ReshotEntry[]>();
 /** Answered Replace questions handed to the folder and not yet settled, by project and earlier photo. */
 export const inFlight = new Map<string, ReshotEntry>();
 export const outcomes = new Map<string, ReshotOutcome>();
@@ -78,7 +78,6 @@ export const receipts = new Map<string, { readonly receipt: ProjectImportUpgrade
 const listeners = new Set<() => void>();
 let version = 0;
 
-const storage = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 export function reshotKey(file: Pick<ReshotFile, 'path' | 'size' | 'modified'>): string {
   return `${file.path}\n${file.size}\n${file.modified}`;
 }
@@ -94,38 +93,20 @@ function isEntry(value: unknown): value is ReshotEntry {
     && entry.key === reshotKey({ path: entry.path, size: entry.size, modified: entry.modified });
 }
 
-/** A saved list that is not exactly a list of well-formed questions is not trusted: it reads as empty. */
-function readStored(projectId: string): ReshotEntry[] {
-  try {
-    const raw = storage()?.getItem(STORAGE_PREFIX + projectId);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length > RESHOT_MAX_QUESTIONS || !parsed.every(isEntry)) return [];
-    return parsed.map(entry => ({ key: entry.key, path: entry.path, size: entry.size, modified: entry.modified, documentId: entry.documentId, answer: entry.answer }));
-  } catch {
-    return [];
-  }
+const lists = new Map<string, StoredValue<readonly ReshotEntry[]>>();
+function stored(projectId: string): StoredValue<readonly ReshotEntry[]> {
+  const known = lists.get(projectId) ?? storedRows<ReshotEntry>({
+    key: STORAGE_PREFIX + projectId, tidy: entries => entries.slice(-RESHOT_MAX_QUESTIONS),
+    row: entry => isEntry(entry) ? { key: entry.key, path: entry.path, size: entry.size, modified: entry.modified, documentId: entry.documentId, answer: entry.answer } : null,
+  });
+  lists.set(projectId, known);
+  return known;
 }
 
-export function list(projectId: string): ReshotEntry[] {
-  let entries = lists.get(projectId);
-  if (!entries) {
-    entries = readStored(projectId);
-    lists.set(projectId, entries);
-  }
-  return entries;
-}
+/** As stored now, with the answers another window gave. A change must follow in the same breath. */
+export const list = (projectId: string): ReshotEntry[] => [...stored(projectId).read()];
 
-export function save(projectId: string, entries: ReshotEntry[]): void {
-  const kept = entries.slice(-RESHOT_MAX_QUESTIONS);
-  lists.set(projectId, kept);
-  try {
-    if (kept.length) storage()?.setItem(STORAGE_PREFIX + projectId, JSON.stringify(kept));
-    else storage()?.removeItem(STORAGE_PREFIX + projectId);
-  } catch {
-    // Storage full or blocked: the questions still hold in memory for this session.
-  }
-}
+export function save(projectId: string, entries: readonly ReshotEntry[]): void { stored(projectId).change(() => entries); }
 
 export function notify(): void {
   version += 1;

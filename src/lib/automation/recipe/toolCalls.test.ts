@@ -30,6 +30,17 @@ function unsafeRecipe(action: 'content-aware-fill' | 'extract-palette' | 'match-
 }
 
 describe('automation tool-call adapter', () => {
+  it('refuses arguments of a recipe run that it would not read', () => {
+    const errors = (name: string, args: Record<string, unknown>) =>
+      automationToolCallToAgentCommand({ name, arguments: { recipe: routerRecipe, ...args } } as never).errors.join(' ');
+
+    expect(errors('gimpshop.run_project_batch', { projectId: 'p' })).toBe('');
+    expect(errors('gimpshop.run_project_batch', { projectId: 'p', documentIds: ['photo-3'] })).toContain('payload.documentIds is not supported.');
+    expect(errors('gimpshop.apply_recipe_with_variables', { variable: { headline: 'New' } })).toContain('payload.variable is not supported.');
+    expect(errors('gimpshop.apply_recipe_with_variables', { variables: 'New' })).toContain('must be an object.');
+    expect(errors('gimpshop.apply_recipe_variant_queue', { variants: [{ variables: {} }], variables: { headline: 'New' } })).toContain('payload.variables is not supported.');
+  });
+
   it('publishes a compact index for LLM function-call conversion', () => {
     const index = automationToolCallIndex();
 

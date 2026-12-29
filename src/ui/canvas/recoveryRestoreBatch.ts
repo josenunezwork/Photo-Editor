@@ -1,8 +1,8 @@
 import { canAddDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
-import type { StoredSession } from '@/lib/platform/sessionRecovery';
+import { readRecoveryInventory, type StoredSession } from '@/lib/platform/lazySessionRecovery';
 
-/** `kept`: not tried because every tab is in use; the copy is untouched. */
-export type RecoveryRestoreStatus = 'waiting' | 'restoring' | 'restored' | 'skipped' | 'kept' | 'unconfirmed' | 'unattempted';
+/** `kept`: not tried because every tab is in use; the copy is untouched. `elsewhere`: gone since it was offered. */
+export type RecoveryRestoreStatus = 'waiting' | 'restoring' | 'restored' | 'skipped' | 'elsewhere' | 'kept' | 'unconfirmed' | 'unattempted';
 
 /** Why this copy must not be opened now, or null to restore it. Like the tab opener, a lone empty tab counts as free. */
 export function recoveryRestoreRefusal(
@@ -11,6 +11,12 @@ export function recoveryRestoreRefusal(
   if (tabs.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
   const reusesEmptyTab = !documentOpen && tabs.some((tab) => tab.id === activeTabId && tab.kind === 'empty');
   return reusesEmptyTab || canAddDocumentTab(tabs) ? null : 'kept';
+}
+
+/** Asked right before a copy is opened: another window may have opened or deleted it since. A failed read does not say so. */
+export async function recoveryCopyIsGone(session: StoredSession): Promise<boolean> {
+  const inventory = await readRecoveryInventory();
+  return inventory.status === 'read' && !inventory.sessions.some((stored) => (stored.tabId ?? 'current') === (session.tabId ?? 'current'));
 }
 
 export interface RecoveryRestoreBatchControls {
@@ -35,7 +41,7 @@ export interface RecoveryRestoreBatchReview {
  */
 export async function restoreRecoveryBatch(
   sessions: readonly StoredSession[],
-  restore: (session: StoredSession) => Promise<'restored' | 'skipped' | 'kept' | 'unconfirmed'>,
+  restore: (session: StoredSession) => Promise<'restored' | 'skipped' | 'elsewhere' | 'kept' | 'unconfirmed'>,
   controls: RecoveryRestoreBatchControls,
 ): Promise<{ retained: StoredSession[]; unattempted: StoredSession[]; statuses: RecoveryRestoreStatus[] }> {
   const statuses: RecoveryRestoreStatus[] = sessions.map(() => 'waiting');

@@ -11,7 +11,7 @@
  */
 
 /** Extensions Chromium decodes itself (`createImageBitmap` / `<img>`). GIF opens its first frame. */
-export const BROWSER_RASTER_IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.jpe', '.webp', '.gif', '.bmp', '.avif'] as const;
+export const BROWSER_RASTER_IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.jpe', '.jfif', '.webp', '.gif', '.bmp', '.avif'] as const;
 
 /** Extensions decoded by the editor's own TIFF decoder (`tiffDecoder.ts`, loaded on demand). */
 export const TIFF_IMAGE_EXTENSIONS = ['.tif', '.tiff'] as const;

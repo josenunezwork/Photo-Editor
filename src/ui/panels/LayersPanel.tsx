@@ -48,7 +48,7 @@ import { isolateLayerVisibilityInDocument, parentForNewLayer } from '@/state/lay
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { addMaskWhereItShows } from '@/ui/canvas/addMaskWhereItShows';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsRegistry } from '@/ui/canvas/CanvasActionsContext';
 import { layerStyleMenuTargets, runLayerAdjustmentRow } from './layerAdjustmentRows';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
@@ -211,7 +211,8 @@ function tooltipShortcut(shortcut: string, available: boolean): string | undefin
 }
 
 export function LayersPanel() {
-  const actions = useCanvasActions();
+  // Null without a canvas: what waits for one is for a page with no photo open.
+  const { actions } = useCanvasActionsRegistry();
   const { canvasDraftIsOpen, admitEdit } = inlineTextDraftAdmission(actions);
   const document = useDocumentExceptEffectPreview();
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
