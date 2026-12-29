@@ -88,7 +88,7 @@ const NAMES_NO_ONE_THING = /\b(?:subjects?|products?|items?|objects?|things?|stu
 /** The thing a wish would change, as a finder can look for it ("the red mug"), or ''. What is to go has its own card. */
 export function thingToFindV1(wording: string): string {
   const wish = readTapWish(wording), noun = wish?.takesOut ? '' : wish?.thing ?? namedThingV1(wording) ?? '';
-  return NAMES_NO_ONE_THING.test(noun) ? '' : noun.includes(' ') || !noun ? noun : `the ${noun}`;
+  return NAMES_NO_ONE_THING.test(noun) || / (?:and|but|then) /iu.test(noun) ? '' : noun.includes(' ') || !noun ? noun : `the ${noun}`;
 }
 
 /** Whether Ask takes the photo's main subject for a thing of this name ("the bottle", "the dog", "the person"). */

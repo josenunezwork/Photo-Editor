@@ -5,7 +5,7 @@ import { createBlankDocument } from '@/model/Document';
 
 const looked = vi.hoisted(() => ({ stands: true, names: [] as string[] }));
 vi.mock('@/ui/automation/agentRun/creative/partner/namedThingOnPhoto', () => ({ standsInPhoto: async (_document: unknown, name: string) => { looked.names.push(name); return looked.stands; } }));
-const { namedThingFirstV1 } = await import('./creativePartnerNamedObject');
+const { namedThingFirstV1, namedWishWaitsV1 } = await import('./creativePartnerNamedObject');
 
 const web = getPlatformHost(), WAITS = 'waits';
 const withFinder = (available: string[]): PlatformHost => ({ ...web, models: { status: async () => ({ ok: true, value: { available } }), segment: vi.fn() } as unknown as PlatformHost['models'] });
@@ -14,8 +14,10 @@ const drafted = (support: string, kind: string | null): Read => ({ code: 'interp
   brief: { clauses: [{ clauseId: 'a', support, scope: { kind: 'whole-photo' }, operation: kind && { kind } }] } } as unknown as Read);
 /** What the wish became: the words it waits with, or the draft it was before. */
 async function first(text: string, before: Read) {
-  const waiting: string[] = [];
-  const result = await namedThingFirstV1({ request: { text, scope: { kind: 'whole-photo' }, attempt: { origin: 'local' } }, document: createBlankDocument(40, 30, 'Photo'), signal: new AbortController().signal,
+  const waiting: string[] = [], wish = { request: { text, scope: { kind: 'whole-photo' as const }, attempt: { origin: 'local' } }, document: createBlankDocument(40, 30, 'Photo') };
+  const own = await namedWishWaitsV1(wish);
+  if (own) return own;
+  const result = await namedThingFirstV1({ ...wish, signal: new AbortController().signal,
     step: async words => { if (words) { waiting.push(words); return WAITS as unknown as Read; } return before; } });
   return (result as unknown) === WAITS ? waiting.join() : 'as before';
 }

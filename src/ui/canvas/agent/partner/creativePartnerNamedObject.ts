@@ -79,25 +79,36 @@ export function namedRecolorCheckV1(sample: Sample | null, subject: Uint8Array, 
     prepared !== null && (!look || namedRecolorShowsV1({ prepared, destination, ...look, width, height }));
 }
 
+type NamedWish = Readonly<{ request: Parameters<typeof readNamedObjectStepV1>[0]; document: Document | null }>;
+/** The thing a wish for the open photo names, where this computer can look for it; '' otherwise, and once a place is marked. */
+async function thingToLookForV1({ request, document }: NamedWish): Promise<string> {
+  const thing = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && document && !resolveActiveAskArea(document).hasArea ? thingToFindV1(request.text) : '';
+  return thing && await hasFinderByName() ? thing : '';
+}
+
 /**
- * Where this computer finds things by their name, a wish that names one goes to that thing: not to the photo's main
- * subject or to all of the photo in its stead. `step` reads the wish; given words, it leaves them waiting for their place,
- * which Ask then looks for. What the app's own readers serve (sky, face, hair, backdrop, a scene) stays as it is.
+ * Where this computer finds things by their name, a wish for "the bottle" or "the dog" is for that thing, never for the
+ * photo's main subject in its stead: the words with which it waits for its place, which Ask then looks for. Else null.
  */
-export async function namedThingFirstV1<T extends Interpreted>({ request, document, signal, step }: Readonly<{
-  request: Parameters<typeof readNamedObjectStepV1>[0]; document: Document | null; signal: AbortSignal; step: (waitingWords?: string) => Promise<T> }>): Promise<T> {
-  const { text } = request, thing = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && document && !resolveActiveAskArea(document).hasArea ? thingToFindV1(text) : '';
-  if (!document || !thing || !await hasFinderByName()) return step();
-  const words = wordsAtPlaceV1(text);
-  if (isSubjectNameV1(thing)) return step(words);
-  const drafted = await step();
-  if (signal.aborted) return drafted;
+export async function namedWishWaitsV1(wish: NamedWish): Promise<string | null> {
+  const thing = await thingToLookForV1(wish);
+  return thing && isSubjectNameV1(thing) ? wordsAtPlaceV1(wish.request.text) : null;
+}
+
+/**
+ * The same for every other thing: `step` reads the wish, or leaves it waiting with the words it is given. All of the photo
+ * is not brightened in the thing's stead. What the app's own readers serve (sky, face, hair, backdrop, a scene) stays.
+ */
+export async function namedThingFirstV1<T extends Interpreted>({ request, document, signal, step }: NamedWish & Readonly<{ signal: AbortSignal; step: (waitingWords?: string) => Promise<T> }>): Promise<T> {
+  const drafted = await step(), thing = await thingToLookForV1({ request, document });
+  if (!document || !thing || signal.aborted) return drafted;
+  const words = wordsAtPlaceV1(request.text);
   if (drafted.code === 'interpreted') {
     const own = drafted.brief.clauses.filter(({ clauseId }) => drafted.submittedClauseIds.includes(clauseId)), served = own.filter(({ support }) => support === 'executable');
     if (served.length > 0) {
       const brightensAll = served.every(({ operation, scope }) => operation?.kind === 'exposure' && scope.kind === 'whole-photo');
       if (!brightensAll || !await (await import('@/ui/automation/agentRun/creative/partner/namedThingOnPhoto')).standsInPhoto(document, thing, signal).catch(() => false)) return drafted;
-    } else if (words === text && own.some(({ support }) => support === 'needs-target')) return drafted;
+    } else if (words === request.text && own.some(({ support }) => support === 'needs-target')) return drafted;
   }
   return signal.aborted ? drafted : step(words);
 }
