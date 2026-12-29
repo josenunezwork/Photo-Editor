@@ -87,6 +87,8 @@ beforeAll(async () => {
     await mkdir(dir);
     await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'a.jpg'));
     await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'b.webp'));
+    await writeFile(join(dir, 'phone.HEIC'), 'not read');
+    await mkdir(join(dir, 'more'));
     const args = ['--in', dir, '--out', out, '--profile', 'shopify'];
     const original = await q(args);
     const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8')) as { rows: unknown[] };
@@ -251,6 +253,15 @@ describe('marketplace batch over generated images (--sam none)', () => {
     const first = await readFile(join(root, 'png', 'images', 'amazon-main', 'a-white.png'));
     const second = await readFile(join(root, 'png-again', 'images', 'amazon-main', 'a-white.png'));
     expect(second.equals(first)).toBe(true);
+  });
+
+  it('names what it did not take from the folder, in its answer, its record and its list for a person', async () => {
+    const { triage, original, resumed, out } = await codec;
+    const phone = { path: 'phone.HEIC', why: 'unsupported-format' }, more = { path: 'more', why: 'subfolder-not-read' };
+    expect(original.leftOut).toEqual([{ path: 'b.webp', why: 'unsupported-format' }, more, phone]);
+    expect(resumed.leftOut).toEqual([more, phone]);
+    expect(JSON.parse(await readFile(join(out, 'run-v1', 'run.json'), 'utf8'))).toMatchObject({ inputs: { photos: 2 }, leftOut: [more, phone] });
+    expect(triage.rows).toEqual(expect.arrayContaining([expect.objectContaining({ photo: 'phone.HEIC', status: 'abstained' })]));
   });
 
   it('reports the default WebP exclusion and reuses finished candidates when admission is requested', async () => {
