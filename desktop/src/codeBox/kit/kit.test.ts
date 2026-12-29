@@ -120,3 +120,11 @@ it('gives words another size around their center, as words, and a group with all
 it('hands photos over where numbers of four bytes can be read in place', () => {
   for (const name of ['a', 'ab', 'abc', 'abcd', 'abcde']) expect(readBoxFrame(packBoxFrame({ name }, Uint8Array.of(1, 2, 3, 4))).payload.byteOffset % 8).toBe(0);
 });
+
+it('tells of a given file what the app says, and of a result that nobody knows it yet', async () => {
+  const known = { bytes: 5, taken: null, width: 4, height: 2, kind: 'jpg' }, { fileFacts, savePicture } = makeCommands({ ...folder, facts: () => Promise.resolve(known) }).names as unknown as Names & { fileFacts(path: string): Promise<unknown> };
+  expect(await fileFacts('B.jpg')).toEqual(known);
+  savePicture(fill(4, 2, '#336699'), 'new.jpg');
+  await expect(fileFacts('new.jpg')).rejects.toThrow('not known before');
+  await expect(fileFacts('c.jpg')).rejects.toThrow('There is no file');
+});

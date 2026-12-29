@@ -143,7 +143,8 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     said: () => said,
     names: {
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
-      openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'), fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
+      fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
+      openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
       newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn,
     },
   };
