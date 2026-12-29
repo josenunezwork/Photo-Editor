@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-joinii",
+  "files": [
+    "src/lib/library/projectDocuments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "One re-export of clearGridDerivatives for the project store. No code that reads, writes or renders a photo changed."
+}
