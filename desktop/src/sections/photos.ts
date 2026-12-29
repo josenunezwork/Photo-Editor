@@ -12,7 +12,7 @@
 // (not macOS, or swiftc was missing at build time) answers `unavailable`.
 
 import { spawn } from 'node:child_process';
-import { constants as fsConstants, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { constants as fsConstants, mkdtempSync, rmSync, statSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -25,13 +25,13 @@ import {
   type DesktopPhotoItem,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
+import { sweepStaleTempFolders } from '../staleTempFolders';
 
 export const PHOTOS_TEMP_PREFIX = 'gimpshop-photos-';
 /** A person may browse the picker for a while; past this the helper is killed and the pick answers `timeout`. */
 export const PICK_TIMEOUT_MS = 10 * 60_000;
 /** The helper prints one short line; anything past this is a broken helper. */
 export const MAX_HELPER_OUTPUT = 64 * 1024;
-const STALE_MS = 60 * 60_000;
 const CHILD_ENV = Object.freeze({ PATH: '/usr/bin:/bin', LANG: 'C' });
 
 /** Extensions the helper writes and this section reads back. */
@@ -198,22 +198,11 @@ export function createSection(context: SectionContext, injected?: Partial<Photos
     }
   };
 
-  const sweepStale = (): void => {
-    try {
-      const root = deps.tempRoot();
-      for (const name of readdirSync(root)) {
-        if (!name.startsWith(PHOTOS_TEMP_PREFIX)) continue;
-        const path = nodePath.join(root, name);
-        if (Date.now() - statSync(path).mtimeMs > STALE_MS) rmSync(path, { recursive: true, force: true });
-      }
-    } catch { /* A failed sweep leaves a few files in the temp folder. */ }
-  };
-
   return {
     handlers: {
       'photos.pick': ({ max }) => pick(max),
     },
-    start: () => { sweepStale(); },
+    start: () => { sweepStaleTempFolders(deps.tempRoot(), PHOTOS_TEMP_PREFIX); },
     stop: () => {
       const current = running;
       running = null;
