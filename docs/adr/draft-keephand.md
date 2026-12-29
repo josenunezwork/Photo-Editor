@@ -15,7 +15,8 @@ Keep still compares to the bit. When the photo on the screen does not match its 
 
 - the photo drawn from its own layers in 8 bits equals the stored picture: it is the photo that was stored;
 - or, for a picture stored before this change: that drawing equals the stored version drawn anew from its own layers, to
-  the bit, **and** the stored picture is no more than one level off with the same transparency.
+  the bit, **and** the stored picture is no more than one level off with the same transparency. Where the photo has
+  Highlights, the stored picture may be further off: until 29 December 2026 they drew light above white another way.
 
 ## What still may not happen
 
