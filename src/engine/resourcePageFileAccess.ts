@@ -16,6 +16,9 @@ export interface ResourcePageFileAccess {
 
 /** Long enough for a cached worker to start and open the file; a stalled script falls back instead of hanging a switch. */
 export const RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS = 2000;
+/** After a late worker the next files go the other way at once: a photo of eighteen layers must not wait eighteen times. */
+const LATE_WORKER_REST_MS = 60_000;
+let restUntil = 0;
 
 /**
  * Opens the file in a worker, whose synchronous handle takes and gives a strip several times faster than `createWritable`
@@ -23,7 +26,7 @@ export const RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS = 2000;
  * it is closed. Null where the browser has no such worker or handle.
  */
 export async function openResourcePageFile(file: FileSystemFileHandle, purpose: 'read' | 'write'): Promise<ResourcePageFileAccess | null> {
-  if (typeof Worker === 'undefined') return null;
+  if (typeof Worker === 'undefined' || performance.now() < restUntil) return null;
   let worker: Worker;
   try { worker = new Worker(new URL('./resourcePageFile.worker.ts', import.meta.url), { type: 'module' }); } catch { return null; }
   // The worker answers in the order it is asked.
@@ -45,7 +48,10 @@ export async function openResourcePageFile(file: FileSystemFileHandle, purpose: 
   try {
     await Promise.race([
       opening,
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The local photo page did not open in time.')), RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS); }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => {
+        restUntil = performance.now() + LATE_WORKER_REST_MS;
+        reject(new Error('The local photo page did not open in time.'));
+      }, RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS); }),
     ]);
   } catch {
     worker.onmessage = null;

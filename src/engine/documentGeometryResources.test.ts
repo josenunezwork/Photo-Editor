@@ -776,9 +776,13 @@ it('clears the open timer when the worker answers in time, and ends a late worke
       expect(tile.data.every(value => value === 7)).toBe(true);
       restoredRows += tile.height;
     }).then(() => { restoreSettled = true; });
-    await vi.advanceTimersByTimeAsync(RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS);
-    expect([terminated, restoreSettled, restoredRows, blobs, vi.getTimerCount()]).toEqual([3, true, 2, 1, 0]);
+    // The next file does not wait for the late worker again; after a rest it is asked once more.
+    await vi.advanceTimersByTimeAsync(0);
+    expect([terminated, restoreSettled, restoredRows, blobs, vi.getTimerCount(), workers.length]).toEqual([2, true, 2, 1, 0, 2]);
     await restoring;
+    await vi.advanceTimersByTimeAsync(60_000);
+    answerInTime = true;
+    expect(await openResourcePageFile({} as FileSystemFileHandle, 'read')).not.toBeNull();
     await stored.remove();
     expect([openWritables, files.size]).toEqual([0, 0]);
   } finally {
