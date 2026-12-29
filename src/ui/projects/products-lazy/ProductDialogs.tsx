@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ListChecks, Plus, X } from 'lucide-react';
 import type { LibraryDocumentRef, LibraryProductShot } from '@/lib/library/types';
 import { MAX_SHOTS, PRODUCT_LIMITS, photoShotId, type ProductRow } from '@/lib/library/productSheet';
-import { DEFAULT_NAME_PATTERN, NAME_PARTS, planPhotoNames, type NamePlan } from '@/lib/library/products-lazy/productNames';
+import { DEFAULT_NAME_PATTERN, NAME_PARTS, planPhotoNames, readSavedRenamePattern, saveRenamePattern, type NamePlan } from '@/lib/library/products-lazy/productNames';
 import { editedShots } from '@/lib/library/products-lazy/productShots';
 import { csvText } from '@/lib/library/products-lazy/productListTable';
 import { saveTextFile } from '@/lib/export/exportFormats';
@@ -74,7 +74,7 @@ export function ProductRenameDialog({ rows, documents, shots, guesses, onUseGues
   /** Shots only guessed from the names this is about to replace. */
   guesses: ReadonlyMap<string, string>; onUseGuesses: () => void; onClose: () => void; onSave: (plan: NamePlan) => void;
 }) {
-  const [pattern, setPattern] = useState(rows.some(row => row.code) ? DEFAULT_NAME_PATTERN : '{name}_{shot}_{n}');
+  const [pattern, setPattern] = useState(() => readSavedRenamePattern() ?? (rows.some(row => row.code) ? DEFAULT_NAME_PATTERN : '{name}_{shot}_{n}'));
   const plan = useMemo(() => planPhotoNames(rows, documents, shots, pattern), [documents, pattern, rows, shots]);
   // The names that clash come first: they are what stops the rename.
   const listed = useMemo(() => [...plan.changes].sort((a, b) => Number(plan.clashes.has(b.after)) - Number(plan.clashes.has(a.after))), [plan]);
@@ -83,7 +83,7 @@ export function ProductRenameDialog({ rows, documents, shots, guesses, onUseGues
   const guessed = pattern.includes('{shot}') ? rows.reduce((sum, row) => sum + row.photos.filter(photo => guesses.has(photo.id)).length, 0) : 0;
   return <Dialog open icon={Pencil} surfaceWidthClass={DIALOG_WIDTH_LG} title={RENAME.title} onOpenChange={open => { if (!open) onClose(); }} footer={<>
     <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{RENAME.cancel}</button>
-    <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={blocked} onClick={() => onSave(plan)} type="button">{RENAME.save(plan.changes.length)}</button></>}>
+    <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={blocked} onClick={() => { saveRenamePattern(pattern); onSave(plan); }} type="button">{RENAME.save(plan.changes.length)}</button></>}>
     <div className="space-y-3 text-[12px] text-secondary">
       <label className="block text-primary">{RENAME.pattern}
         <input autoFocus className={`${FIELD} mt-1`} maxLength={200} onChange={event => setPattern(event.currentTarget.value)} value={pattern} /></label>

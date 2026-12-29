@@ -207,3 +207,11 @@ export function planPlacements(
     return { product: { id, name, ...(code ? { code } : {}), ...(variant ? { variant } : {}), ...(note ? { note } : {}) }, photoIds, earlierCode };
   });
 }
+
+/** Saved products on the page that this imported list does not include, given the current photo answers. */
+export function savedProductsNotInList(
+  project: LibraryProject, rows: readonly ProductRow[], products: readonly ListedProduct[], chosen: ReadonlyMap<string, string>,
+): ProductRow[] {
+  const placedIds = new Set(planPlacements(project, rows, products, chosen).map(placement => placement.product.id));
+  return rows.filter(row => row.saved && !placedIds.has(row.id));
+}

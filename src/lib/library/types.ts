@@ -457,6 +457,8 @@ export interface LibraryProductDetails {
   readonly code?: string;
   readonly variant?: string;
   readonly note?: string;
+  /** Set when the last imported product list did not include this saved product. */
+  readonly notInList?: true;
 }
 
 /** A project's desktop folder grant and the folder's display name. */
