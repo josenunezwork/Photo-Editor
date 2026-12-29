@@ -5,6 +5,7 @@ import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { readBlobAiMark } from '@/lib/export/blobAiMark';
 import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import { aiMarkChoice } from '@/lib/layer/aiMark';
@@ -62,6 +63,8 @@ async function decodeProjectPhoto(
   // normalizes through an explicit sRGB surface before sRGB-tagged encoding.
   let bitmap: ImageBitmap;
   try {
+    // The browser would read this one, but sideways.
+    if (await sniffForeignImageFile(file) === 'turned-webp') throw new Error('This WebP is stored turned.');
     bitmap = await createImageBitmap(file, {
       colorSpaceConversion: 'default',
       imageOrientation: 'from-image',

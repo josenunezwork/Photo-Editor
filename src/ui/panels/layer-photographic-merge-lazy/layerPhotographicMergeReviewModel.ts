@@ -1,5 +1,6 @@
 import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import { estimateMultiLayerMergeBytes, multiLayerMergeMemoryBlocked, multiLayerMergeSummary, MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { workingRoomBytes } from '@/lib/platform/workingRoom';
 import type { Document } from '@/model/Document';
 import { layerMoveDestinationPath } from '@/ui/panels/layerMoveCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as COPY } from './layerPhotographicMergeReviewCopy';
@@ -78,11 +79,12 @@ export function buildLayerPhotographicMergeReview(document: Document, ids: reado
     'less-noise': estimateMultiLayerMergeBytes(ids.length, document.width, document.height, 'less-noise'),
   };
   const workingBytes = workingBytesByKind['exposure-fusion'];
+  const workingLimit = workingRoomBytes(MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES);
   const memoryBlockedByKind: Readonly<Record<MultiLayerMergeKind, boolean>> = {
-    'exposure-fusion': multiLayerMergeMemoryBlocked('exposure-fusion', ids.length, document.width, document.height),
-    'focus-stack': multiLayerMergeMemoryBlocked('focus-stack', ids.length, document.width, document.height),
-    'take-people-away': multiLayerMergeMemoryBlocked('take-people-away', ids.length, document.width, document.height),
-    'less-noise': multiLayerMergeMemoryBlocked('less-noise', ids.length, document.width, document.height),
+    'exposure-fusion': multiLayerMergeMemoryBlocked('exposure-fusion', ids.length, document.width, document.height, workingLimit),
+    'focus-stack': multiLayerMergeMemoryBlocked('focus-stack', ids.length, document.width, document.height, workingLimit),
+    'take-people-away': multiLayerMergeMemoryBlocked('take-people-away', ids.length, document.width, document.height, workingLimit),
+    'less-noise': multiLayerMergeMemoryBlocked('less-noise', ids.length, document.width, document.height, workingLimit),
   };
   const proposal = (summary: typeof fusion): PhotographicMergeProposal | null => {
     if (!summary) return null;
@@ -112,5 +114,5 @@ export function buildLayerPhotographicMergeReview(document: Document, ids: reado
     activeSummary?.layerIds.includes(member.id) ? activeSummary.layerIds.indexOf(member.id) + 1 : null })),
     proposals, width: document.width, height: document.height, frameBytes, inputBytes, workingBytes,
     workingBytesByKind, memoryBlockedByKind,
-    inputLimit: MAX_RGBA8_BUFFER_BYTES, workingLimit: MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, reason };
+    inputLimit: MAX_RGBA8_BUFFER_BYTES, workingLimit, reason };
 }

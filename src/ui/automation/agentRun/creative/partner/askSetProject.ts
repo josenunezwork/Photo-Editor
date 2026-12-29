@@ -9,6 +9,7 @@ import {
   safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv
 } from '@/lib/automation/agent/creativePartner/photoCorrection';
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { LibraryProject } from '@/lib/library/types';
 import {
@@ -71,7 +72,7 @@ async function decodeFileSample(
   maxEdge: number,
 ): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array } | null> {
   if (typeof createImageBitmap !== 'function') return null;
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await createImageBitmap(await uprightImageSource(file));
   try {
     const longest = Math.max(bitmap.width, bitmap.height);
     const scale = longest > maxEdge ? maxEdge / longest : 1;

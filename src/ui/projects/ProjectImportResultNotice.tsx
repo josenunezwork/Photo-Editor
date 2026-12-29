@@ -1,11 +1,28 @@
 import type { ReactNode } from 'react';
+import { useLibraryStore } from '@/state/libraryStore';
+import type { ProjectImportResult } from './projectImportResultModel';
 import { importResultHasDiagnostics, PROJECT_IMPORT_RESULT_COPY as COPY } from './projectImportResultCopy';
 import type { ProjectImportResults } from './useProjectImportResults';
+
+/** The result as the project stands now: Undo takes added photos out, and Redo brings them back. */
+function useResultNow(result: ProjectImportResult | undefined): ProjectImportResult | null {
+  // A replace folds the photos it added into the ones already there, so they are no longer photos to count or show.
+  const ids = result?.upgrade?.phase === 'replacing' || result?.upgrade?.phase === 'replaced' ? undefined : result?.addedIds;
+  const held = useLibraryStore(state => {
+    const project = ids && state.projects.find(entry => entry.id === result?.projectId);
+    if (!project) return null;
+    const here = new Set(project.documents.map(ref => ref.id));
+    return ids.filter(id => here.has(id)).length;
+  });
+  if (!result || held === null || result.reportedAdded === null || held >= result.reportedAdded) return result ?? null;
+  if (held === 0 && !result.skipped && !result.unattempted && !result.alreadyInProject) return null;
+  return { ...result, reportedAdded: held, ...(held === 0 ? { addedIds: undefined } : {}) };
+}
 
 export function ProjectImportResultNotice({ workflow, extraAction, onShowPhotos }: {
   workflow: ProjectImportResults; extraAction?: ReactNode; onShowPhotos?: (projectId: string, ids: readonly string[]) => void;
 }) {
-  const result = workflow.reports.at(-1);
+  const result = useResultNow(workflow.reports.at(-1));
   if (!result) return null;
   const shown = workflow.review;
   const upgrade = result.upgrade;

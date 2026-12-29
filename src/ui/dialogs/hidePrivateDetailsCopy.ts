@@ -51,5 +51,6 @@ export const HIDE_PRIVATE_COPY = {
   noPhoto: 'Open a photo first.',
   findFailed: 'Could not scan automatically; nothing changed. Drag a box over anything to hide.',
   commitFailed: 'Could not apply the hidden areas; your photo is unchanged. Try Keep again.',
+  bentPhoto: (filter: string): string => `${filter} bends the photo, so what you hide cannot be cut from under it. Choose Flatten Image first, or turn on Keep the Photo Underneath.`,
   keptToast: (hidden: number): string => `Hid ${count(hidden, 'area', 'areas').join('')}`,
 } as const;

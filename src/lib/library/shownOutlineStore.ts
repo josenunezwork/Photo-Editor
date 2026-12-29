@@ -41,13 +41,38 @@ const database = createIndexedDbEnvelope({
 const ask = <T>(request: IDBRequest<T>) => idbRequestResult(request, FAILED);
 const keyOf = ({ projectId, projectCreatedAt, photoId }: ShownOutlineKey) => [projectId, projectCreatedAt, photoId];
 
-export async function saveShownOutline(key: ShownOutlineKey, pixelDigest: string, { width, height, alpha, places }: ShownOutline): Promise<void> {
+const packed = (alpha: Uint8Array): Uint8Array => {
   const bits = new Uint8Array(Math.ceil(alpha.length / 8));
   for (let i = 0; i < alpha.length; i += 1) if (alpha[i]! >= 128) bits[i >> 3]! |= 1 << (i & 7);
+  return bits;
+};
+/** Another outline than `known` was shown for these pixels since `known` was read. */
+const isNewer = (row: StoredOutline | undefined, pixelDigest: string, known: ShownOutline | null): boolean => {
+  if (!row || row.pixelDigest !== pixelDigest) return false;
+  if (!known || known.width !== row.width || known.height !== row.height) return true;
+  const bits = packed(known.alpha);
+  return row.bits.some((byte, i) => byte !== bits[i]);
+};
+
+/** With `known`, the outline the caller read before (null: none), a newer one stays as it is and the answer is false. */
+export async function saveShownOutline(key: ShownOutlineKey, pixelDigest: string, { width, height, alpha, places }: ShownOutline, known?: ShownOutline | null): Promise<boolean> {
+  const bits = packed(alpha);
   const { projectId, projectCreatedAt, photoId } = key;
   const row: StoredOutline = { v: 1, projectId, projectCreatedAt, photoId, pixelDigest, width, height, bits, ...(places?.length ? { places } : {}) };
-  await database.transact(STORE, 'readwrite', tx => ask(tx.objectStore(STORE).put(row)));
+  return database.transact(STORE, 'readwrite', async tx => {
+    const store = tx.objectStore(STORE);
+    if (known !== undefined && isNewer(await ask(store.get(keyOf(key)) as IDBRequest<StoredOutline | undefined>), pixelDigest, known)) return false;
+    await ask(store.put(row));
+    return true;
+  });
 }
+
+/** For an outline the device found: it is kept only while the person has shown no other than `known` since, here or in another window. */
+export const outlineBeside = (key: ShownOutlineKey, pixelDigest: string, known: ShownOutline | null) => ({
+  keep: (outline: ShownOutline): Promise<boolean> => saveShownOutline(key, pixelDigest, outline, known),
+  hasNewer: async (): Promise<boolean> =>
+    isNewer(await database.transact(STORE, 'readonly', tx => ask(tx.objectStore(STORE).get(keyOf(key)) as IDBRequest<StoredOutline | undefined>)), pixelDigest, known),
+});
 
 /** The outline shown for exactly these pixels, or null. One shown for other pixels of this photo is deleted. */
 export async function readShownOutline(key: ShownOutlineKey, { pixelDigest }: { readonly pixelDigest: string }): Promise<ShownOutline | null> {

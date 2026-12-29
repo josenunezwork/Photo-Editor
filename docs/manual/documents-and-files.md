@@ -54,6 +54,9 @@ layers get a **Legacy** blend mode, which mixes colors as Photoshop does. The me
 above 8 bits become 8 bits. Files with dozens of large layers open too, up to 512 MB. If a file needs more memory than there is,
 the app says so and leaves your open photos as they are.
 
+The Mac app opens and saves larger Photoshop files than a browser if the Mac has 16 GB of memory or more: up to 1 GB with 16 GB, up to 2 GB
+with 32 GB. Focus stacks and the other merges of several photos also take larger photos there.
+
 ## Start with an empty canvas
 
 **File ▸ New Canvas…** (⌘N) has sizes for posts, stories, banners, postcards, Letter and A4, or type your own. Choose what it is

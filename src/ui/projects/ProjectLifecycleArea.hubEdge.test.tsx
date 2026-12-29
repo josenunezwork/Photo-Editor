@@ -43,8 +43,6 @@ beforeEach(() => {
     hydrationStatus: 'ready',
     hydrationFailure: null,
     projects: [],
-    lastDeletedProjectId: null,
-    lastArchivedProjectId: null,
     hubSection: 'projects',
     hubProjectId: null,
     cullRequest: null,
@@ -96,7 +94,7 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
     await store.archiveProject(sibling.id, true);
 
     // Another tab moves the archived project to Recently deleted while this tab still renders Archived.
-    await mutateProject(project.id, (current) => ({ ...current, deletedAt: Date.now() }));
+    await mutateProject(project.id, (current) => ({ ...current, deletedAt: Date.now() }), 'not-the-person');
 
     render(<ProjectLifecycleList view="archived" />);
     const springRow = document.querySelector<HTMLElement>(`[data-project-row="${project.id}"]`)!;
@@ -118,7 +116,7 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
     await store.deleteProject(project.id);
 
     // Another tab restores the project while this tab still shows it in Recently deleted.
-    await mutateProject(project.id, (current) => { const next = { ...current }; delete next.deletedAt; return next; });
+    await mutateProject(project.id, (current) => { const next = { ...current }; delete next.deletedAt; return next; }, 'not-the-person');
 
     render(<ProjectLifecycleList view="deleted" />);
     fireEvent.click(document.querySelector<HTMLElement>(`[data-project-row="${project.id}"] button`)!);
@@ -139,7 +137,7 @@ describe('stale hubProjectId after cross-tab delete breaks New Project and Dupli
 
     // Another tab deletes the opened project; cache refresh updates projects without clearing hubProjectId,
     // so ProjectsSection renders the active grid while hubProjectId still names the deleted project.
-    await mutateProject(opened.id, (current) => ({ ...current, deletedAt: Date.now() }));
+    await mutateProject(opened.id, (current) => ({ ...current, deletedAt: Date.now() }), 'not-the-person');
     await act(async () => { await store.hydrateLibrary(); });
 
     render(<CreationHarness />);
@@ -156,7 +154,7 @@ describe('stale hubProjectId after cross-tab delete breaks New Project and Dupli
     const survivor = await store.createProject('Survivor');
     useLibraryStore.setState({ hubProjectId: opened.id });
 
-    await mutateProject(opened.id, (current) => ({ ...current, deletedAt: Date.now() }));
+    await mutateProject(opened.id, (current) => ({ ...current, deletedAt: Date.now() }), 'not-the-person');
     await act(async () => { await store.hydrateLibrary(); });
 
     render(<DuplicateHarness target={survivor} />);

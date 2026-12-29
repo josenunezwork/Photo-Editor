@@ -1,6 +1,7 @@
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { probePlacedImageSourceSize } from '@/lib/image/open';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import {
   admittedVersionReviewDimensions, fittedVersionReviewSize, originalVersionLinkedSource, type VersionReviewSource,
@@ -44,10 +45,11 @@ function pixelsFromBitmap(bitmap: ImageBitmap): PixelBuffer | null {
 export async function loadOriginalVersionPreview(source: VersionReviewSource) {
   const file = await originalFile(source);
   if (!file) return null;
-  const dimensions = await probeImageDimensionsFast(file) ?? (await probePlacedImageSourceSize(file, undefined)).source;
+  const upright = await uprightImageSource(file);
+  const dimensions = 'data' in upright ? upright : await probeImageDimensionsFast(upright) ?? (await probePlacedImageSourceSize(file, undefined)).source;
   if (!admittedVersionReviewDimensions(dimensions.width, dimensions.height)) return null;
   const size = fittedVersionReviewSize(dimensions.width, dimensions.height);
-  const pixels = pixelsFromBitmap(await createImageBitmap(file, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' }));
+  const pixels = pixelsFromBitmap(await createImageBitmap(upright, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' }));
   return pixels ? { pixels, sourceWidth: dimensions.width, sourceHeight: dimensions.height } : null;
 }
 
@@ -61,6 +63,6 @@ export async function loadOriginalVersionRegion(source: VersionReviewSource,
   const x = Math.max(0, Math.min(metadata.width - width, finite(region.x)));
   const y = Math.max(0, Math.min(metadata.height - height, finite(region.y)));
   if (width <= 0 || height <= 0) return null;
-  const pixels = pixelsFromBitmap(await createImageBitmap(file, x, y, width, height));
+  const pixels = pixelsFromBitmap(await createImageBitmap(await uprightImageSource(file), x, y, width, height));
   return pixels ? { x, y, pixels } : null;
 }
