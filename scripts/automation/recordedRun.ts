@@ -327,8 +327,8 @@ async function claimOutput(out: string): Promise<void> {
   await mkdir(join(out, STAGING)).catch((error: unknown) => {
     throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? new Usage('Another run is writing into the output folder. Choose a new or empty folder.') : error;
   });
-  // The other run may have finished between the two looks.
-  if ((await readdir(out)).length > 1) {
+  // The other run may have finished between the two looks. On a USB stick macOS adds a `._` file to every folder made there.
+  if ((await readdir(out)).some(name => name !== STAGING && name !== '._' + STAGING)) {
     await rmdir(join(out, STAGING));
     throw new Usage(NOT_EMPTY);
   }
