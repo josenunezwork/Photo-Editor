@@ -63,7 +63,7 @@ import {
   type UndoAllLeftAlone,
   type UndoAllRefusalReason,
 } from './askSetKeepAllBatch';
-import { beginAskSetKeepStep, type AskSetKeptPhoto } from './askSetKeepStep';
+import { beginAskSetKeepStep, wordsKept, type AskSetKeptPhoto } from './askSetKeepStep';
 import { askProjectConversationKey, readAskProjectConversation, writeAskProjectConversation } from './host/askProjectConversations';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
@@ -1190,7 +1190,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       };
       const actionReply = captureReply();
       pendingTileOpsRef.current += 1;
-      const finishStep = beginAskSetKeepStep(internal.projectId, createId('ask-set'), undoStoredAskSetKeepBatch);
+      const finishStep = beginAskSetKeepStep(internal.projectId, createId('ask-set'), undoStoredAskSetKeepBatch, wordsKept(intent, followUpLogRef.current, [tile.ordinal]));
       let keptPhotos: readonly AskSetKeptPhoto[] = [];
       try {
         let refusalNote = '';
@@ -1251,7 +1251,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     setKeepingAll(true);
     setKeepProgress({ done: 0, total: batchSnapshots.length });
     const endHubKeep = useEditorStore.getState().hubOpen ? beginHubKeep() : null;
-    const finishStep = beginAskSetKeepStep(batchSnapshots[0]!.internal.projectId, actionId, undoStoredAskSetKeepBatch);
+    const finishStep = beginAskSetKeepStep(batchSnapshots[0]!.internal.projectId, actionId, undoStoredAskSetKeepBatch,
+      wordsKept(batchIntent, followUpLogRef.current, batchSnapshots.map(({ tile }) => tile.ordinal)));
     const keptPhotos: AskSetKeptPhoto[] = [];
 
     try {

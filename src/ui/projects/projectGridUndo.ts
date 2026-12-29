@@ -51,13 +51,13 @@ export function projectUndoMessage(field: ProjectChangeField, { status, restored
  * tell the photos it restored from those it left alone.
  * A step nothing takes back says why, changes nothing, and leaves the step before it to the next Undo.
  */
-export async function undoProjectGridChange(change: ProjectChange, inLibrary = false): Promise<string> {
+export async function undoProjectGridChange(change: ProjectChange, inLibrary = false, only?: ReadonlySet<string>): Promise<string> {
   if (change.cannot) {
     const why = COPY.cannotUndo[change.cannot];
     const before = passStepWithoutUndo(change, inLibrary);
     return before && !before.cannot ? COPY.cannotUndoThen(why, projectChangeName(before)) : why;
   }
-  const outcome = change.kept ? await change.kept.undo() : await useLibraryStore.getState().undoProjectChange(change);
+  const outcome = change.kept ? await change.kept.undo(only) : await useLibraryStore.getState().undoProjectChange(change);
   if (outcome.staysNewest) return outcome.said ?? projectUndoMessage(change.field, outcome);
   if (outcome.status === 'done' && outcome.restored === 0 && newestProjectChange(change.projectId, change.createdAt) !== change) return COPY.undoNewerFirst;
   if (outcome.restored > 0 && (outcome.step || outcome.changedSince + outcome.missing === 0)) takeBackProjectChange(change, outcome.step);
