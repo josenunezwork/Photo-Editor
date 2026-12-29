@@ -16,7 +16,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
-import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { ConfirmDialogRefusal, refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
@@ -521,12 +521,12 @@ export function ProjectCard({
   const closeRename = () => { renameOpen.current = false; setRenaming(false); };
   const handleRename: CardRenameSave = (name) => {
     const failed = (reason: string) => {
-      if (!renameOpen.current) actions?.showToast(PROJECT_CARD_COPY.renameFailed(project.name), 'error');
+      if (!renameOpen.current) actions?.showToast(reason, 'error');
       return reason;
     };
     return useLibraryStore.getState().renameProject(project.id, name).then(
       (result) => result.status === 'missing' ? failed(`${PROJECT_RENAME_COPY.missing} ${PROJECT_RENAME_COPY.missingNotice}`) : null,
-      () => failed(unreadablePhotosRefusal(project) ?? PROJECT_CARD_COPY.renameFailed(project.name)),
+      (error: unknown) => failed(unreadablePhotosRefusal(project) ?? refusedChangeWords(error, PROJECT_CARD_COPY.renameFailed(project.name))),
     );
   };
 
@@ -580,8 +580,8 @@ export function ProjectCard({
     void library.archiveProject(project.id, true).then(() => {
       // After the grid has dropped the card.
       if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, project.id, neighbourId));
-    }, () => {
-      actions?.showToast(unreadablePhotosRefusal(project) ?? PROJECT_LIFECYCLE_COPY.failure, 'error');
+    }, (error: unknown) => {
+      actions?.showToast(unreadablePhotosRefusal(project) ?? refusedChangeWords(error, PROJECT_LIFECYCLE_COPY.failure), 'error');
     }).finally(() => { archiving.current = false; });
   };
 

@@ -26,12 +26,13 @@ export async function chooseCopiesFolder(): Promise<void> {
 
 /** The state in one line, with the one thing to do about it. */
 export function useSafetyCopiesLine(): { text: string; action: { label: string; run: () => Promise<void> } | null; problem: boolean } | null {
-  const { folder, copying, looking, problem, uncopied } = useSafetyCopies();
+  const { folder, folderLost, copying, looking, problem, uncopied } = useSafetyCopies();
   const [, setMinute] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setMinute(minute => minute + 1), 60_000);
     return () => clearInterval(timer);
   }, []);
+  if (folderLost) return { text: COPY.folderLost, action: { label: COPY.chooseFolder, run: chooseCopiesFolder }, problem: true };
   if (!folder?.on) return null;
   const { name } = folder.handle;
   if (copying) return { text: copyingText(name, copying.name, copying.done, copying.total), action: null, problem: false };

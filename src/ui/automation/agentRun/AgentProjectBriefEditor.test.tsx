@@ -154,6 +154,20 @@ describe('AgentProjectBriefEditor', () => {
     expect(screen.getByText(/Not saved yet:/)).not.toBeNull();
   });
 
+  it('stores instructions typed without a pause while the typing goes on', async () => {
+    vi.useFakeTimers();
+    renderEditor();
+    const objective = screen.getByLabelText('Instructions for Ask goal');
+    let typed = 'Warm';
+    for (let word = 0; word < 12; word += 1) {
+      typed += ' light';
+      fireEvent.change(objective, { target: { value: typed } });
+      await act(() => vi.advanceTimersByTimeAsync(300));
+    }
+    expect(libraryState.setProjectBrief).toHaveBeenCalledTimes(1);
+    expect((objective as HTMLTextAreaElement).value).toBe(typed);
+  });
+
   it('prevents newer brief and decision input from racing slow destructive completions', async () => {
     const clear = deferred<undefined>();
     libraryState.clearProjectBrief.mockReturnValueOnce(clear.promise);

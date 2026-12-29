@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { BrowserStorageEstimate } from '@/lib/library/storageUsage';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { LibraryProject } from '@/lib/library/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -21,7 +21,7 @@ import { PROJECT_OVERVIEW_COPY, PROJECT_STAGE_LABELS } from '@/ui/projects/overv
 import { ProjectStageBar } from '@/ui/projects/overview/ProjectStageBar';
 import { GHOST, SECONDARY, SECTION_HEADING, TOOLBAR_GHOST } from '@/ui/projects/projectButtonStyles';
 import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
-import { missingLinkedPhotos, projectHealth, type ProjectHealthIssue } from './projectHealth';
+import { checkLinkedPhotos, NO_LINKED_TROUBLE, projectHealth, type LinkedPhotosCheck, type ProjectHealthIssue } from './projectHealth';
 import { PROJECT_OVERVIEW_STRIP_COPY as COPY, projectHealthWords, sinceVisitParts } from './projectOverviewStripCopy';
 import { readSinceEvents, sinceVisit, sinceVisitEmpty, type SinceVisit } from './projectSinceVisit';
 
@@ -59,19 +59,26 @@ function useSinceVisit(project: LibraryProject, away: Away | null): SinceVisit |
   }, [away, project, read]);
 }
 
-function useMissingLinked(project: LibraryProject): readonly LibraryDocumentRef[] {
-  const [missing, setMissing] = useState<readonly LibraryDocumentRef[]>([]);
+function useLinkedPhotosCheck(project: LibraryProject): LinkedPhotosCheck {
+  const [found, setFound] = useState(NO_LINKED_TROUBLE);
+  // Another app can write or move a file while the person is away from this window.
+  const [visit, setVisit] = useState(0);
+  useEffect(() => {
+    const back = () => { setVisit(value => value + 1); };
+    window.addEventListener('focus', back);
+    return () => { window.removeEventListener('focus', back); };
+  }, []);
   // The photos' sources decide the answer; a flag or a rating must not open every linked file again.
   const sources = useMemo(() => project.documents.filter(ref => ref.source.kind === 'handle')
     .map(ref => `${ref.id}:${(ref.revisionAtAdd ?? 0).toString()}`).join('\n'), [project.documents]);
   useEffect(() => {
-    if (!sources) { setMissing([]); return undefined; }
+    if (!sources) { setFound(NO_LINKED_TROUBLE); return undefined; }
     const controller = new AbortController();
-    void missingLinkedPhotos(project.documents, controller.signal).then(found => { if (!controller.signal.aborted) setMissing(found); });
+    void checkLinkedPhotos(project.documents, controller.signal).then(check => { if (!controller.signal.aborted) setFound(check); });
     return () => { controller.abort(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `sources` stands for the linked photos.
-  }, [project.id, sources]);
-  return missing;
+  }, [project.id, sources, visit]);
+  return found;
 }
 
 function useUnsavedPhotos(project: LibraryProject): ReadonlySet<string> {
@@ -97,9 +104,9 @@ function StageButton({ label, meaning, count, pressed, onPress }: {
 
 export default function ProjectOverviewStrip({ project, overview, receipt, jobs, storage, away, shown, onShow, exportRefusal, onExportPending, onOpenRun }: ProjectOverviewStripProps) {
   const since = useSinceVisit(project, away);
-  const unreadable = useMissingLinked(project);
+  const linked = useLinkedPhotosCheck(project);
   const unsaved = useUnsavedPhotos(project);
-  const issues = projectHealth({ overview, receipt, jobs, storage, unreadable, unsaved });
+  const issues = projectHealth({ overview, receipt, jobs, storage, linked, unsaved });
   const { ids, looksKnown, deliveryKnown } = overview;
   const progress = projectProgress(overview);
   const known = { chosen: true, edited: looksKnown, checked: looksKnown, delivered: deliveryKnown };

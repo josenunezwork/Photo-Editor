@@ -1,4 +1,4 @@
-import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
+import { readStoredList, type StoredList } from '@/lib/platform/storedList';
 import { createAdjustmentNode, defaultCurveMap, hasOp, opFindsItsArea, SMOOTH_HUE_RANGES_PARAM } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
@@ -622,36 +622,8 @@ function parseStoredPreset(value: unknown): OpPreset | null {
   return { id: preset.id, label: preset.label, nodes: preset.nodes.filter(isSupportedOpPresetNode) };
 }
 
+export const CUSTOM_PRESET_LIST: StoredList<OpPreset> = { key: CUSTOM_PRESETS_KEY, parse: parseStoredPreset };
+
 export function loadCustomPresets(): OpPreset[] {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CUSTOM_PRESETS_KEY) : null;
-
-    if (!raw) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
-    return parsed.map(parseStoredPreset).filter((preset): preset is OpPreset => preset !== null);
-  } catch {
-    return [];
-  }
-}
-
-export type CustomPresetStorageResult = Readonly<{ code: 'stored' }>
-  | Readonly<{ code: 'refused'; reason: 'storage-unavailable' | 'storage-write-failed' }>;
-
-export function persistCustomPresets(presets: OpPreset[]): CustomPresetStorageResult {
-  try {
-    if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
-    localStorage.setItem(CUSTOM_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_PRESETS_KEY), parseStoredPreset));
-    return { code: 'stored' };
-  } catch {
-    return { code: 'refused', reason: 'storage-write-failed' };
-  }
+  return readStoredList(CUSTOM_PRESET_LIST);
 }
