@@ -24,7 +24,7 @@ export function AskFaceLights({ documentId, named, onLeave, places }: { readonly
       {lit.map(({ box, name }) => (
         <div className="mo-light absolute rounded-[4px]" key={`${name} ${String(box.left)} ${String(box.top)}`} style={{ left: viewport.panX + box.left * viewport.zoom - 3, top: viewport.panY + box.top * viewport.zoom - 3, width: box.width * viewport.zoom + 6, height: box.height * viewport.zoom + 6, boxShadow: RING }}>
           {named ? (
-            <span className="pointer-events-auto absolute left-0 top-0 flex max-w-44 items-center rounded-br-[6px] rounded-tl-[4px] bg-black/75 pl-2 text-[12px] leading-5 text-white">
+            <span className={`pointer-events-auto absolute flex max-w-44 items-center whitespace-nowrap bg-black/75 pl-2 text-[12px] leading-5 text-white ${viewport.panY + box.top * viewport.zoom > 32 ? '-left-0.5 bottom-[calc(100%+3px)] rounded-[4px]' : 'left-0 top-0 rounded-br-[6px] rounded-tl-[4px]'}`}>
               <span className="truncate">{name}</span>
               {onLeave ? <button aria-label={COPY.leave(name)} className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded-inner hover:bg-white/20" onClick={() => onLeave(name)} title={COPY.leave(name)} type="button"><X aria-hidden="true" className="h-3 w-3" /></button> : <span className="w-2" />}
             </span>

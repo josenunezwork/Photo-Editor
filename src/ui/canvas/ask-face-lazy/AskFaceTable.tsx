@@ -26,10 +26,14 @@ export function AskFaceTable({ bottom, doubts, left, onAnswer, sources, tiles }:
   /** Files the person leaves out. */ readonly left: ReadonlySet<string>; readonly onAnswer: (index: number, isFine: boolean) => void; /** Room for the bar. */ readonly bottom: number;
 }) {
   const inHand = useRef<HTMLLIElement>(null), hand = tiles.findIndex(({ is }) => is === 'read'), few = tiles.length <= 3, asked = new Set(doubts.map(({ name }) => name));
+  const scroll = useRef<HTMLDivElement>(null), hasDoubts = doubts.length > 0;
   useEffect(() => { inHand.current?.scrollIntoView?.({ block: 'nearest' }); }, [hand]);
+  // What is in doubt stands at the top, and that is where a person has to look now.
+  useEffect(() => { if (hasDoubts && scroll.current) scroll.current.scrollTop = 0; }, [hasDoubts]);
   return (
-    <div className="absolute inset-x-0 top-0 z-[8] overflow-y-auto bg-canvas px-6 py-5" data-ask-face-table={tiles.length} style={{ bottom }}>
-      {doubts.length > 0 ? (
+    <div className="absolute inset-0 z-[8] bg-canvas" data-ask-face-table={tiles.length} style={{ paddingBottom: bottom }}>
+    <div className="h-full overflow-y-auto px-6 py-5" ref={scroll}>
+      {hasDoubts ? (
         <section aria-label={COPY.look(doubts.length)} className="mb-5 flex flex-col gap-3">
           <p className="text-[15px] leading-[22px] text-on-canvas">{COPY.look(doubts.length)}</p>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
@@ -55,13 +59,14 @@ export function AskFaceTable({ bottom, doubts, left, onAnswer, sources, tiles }:
             <li aria-label={`${name}, ${isOut ? COPY.leaveOut : COPY.tile[is]}`} className={few ? 'flex min-w-0 flex-col gap-2' : 'min-w-0'} data-ask-live-tile={is} key={name} ref={index === hand ? inHand : undefined} title={name}>
               <span className={`relative block aspect-square overflow-hidden rounded ${load ? '' : 'bg-inset'}`} style={is === 'read' ? { boxShadow: '0 0 0 2px var(--door)' } : undefined}>
                 {load ? <WhenNear className="absolute inset-0"><AskLivePictureView className={`h-full w-full object-contain transition-opacity duration-150 motion-reduce:transition-none ${is === 'waiting' || isOut ? 'opacity-35' : ''}`} key={picture ? 'made' : 'given'} label="" load={load} /></WhenNear> : <span className="block p-1.5 text-[11px] leading-[14px] text-secondary [overflow-wrap:anywhere]">{name}</span>}
-                {is === 'made' && !isOut && !asked.has(name) ? <span className="mo-light absolute bottom-1 right-1 grid h-4 w-4 place-items-center rounded-full bg-black text-white"><Check aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={3} /></span> : null}
+                {is === 'made' && !few && !isOut && !asked.has(name) ? <span className="mo-light absolute bottom-1 right-1 grid h-4 w-4 place-items-center rounded-full bg-black text-white"><Check aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={3} /></span> : null}
               </span>
               {few ? <span className="truncate text-center text-[12px] leading-4 text-on-canvas">{name}</span> : null}
             </li>
           );
         })}
       </ul>
+    </div>
     </div>
   );
 }

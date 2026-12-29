@@ -13,6 +13,8 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 
+import './askFace.css';
+
 import { ASK_FACE_COPY as COPY, priceLine } from './askFaceCopy';
 import { AskFaceLens, AskFaceLights } from './AskFaceOnPhoto';
 import { AskFaceTable } from './AskFaceTable';
@@ -38,7 +40,7 @@ function useAskFace(): readonly [AskFaceNow, (event: AskFaceEvent | { readonly k
  */
 export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; /** Words the person has said already. */ readonly firstWish: string; readonly onClose: (isKept: boolean) => void }) {
   const host = document.getElementById('canvas-workspace'), openId = useEditorStore(state => state.document?.id ?? null);
-  const [now, send] = useAskFace(), run = useRef<AskRoadRun | null>(null), root = useRef<HTMLElement>(null), chooser = useRef<HTMLInputElement>(null);
+  const [now, send] = useAskFace(), run = useRef<AskRoadRun | null>(null), root = useRef<HTMLElement>(null), isOpened = useRef(true), chooser = useRef<HTMLInputElement>(null);
   const [wish, setWish] = useState(firstWish), [files, setFiles] = useState<readonly File[] | null>(null), [pictures, setPictures] = useState(true), [showsSent, setShowsSent] = useState(false);
   /** Undefined while it is still looking. */
   const [sends, setSends] = useState<AskSends | null | undefined>(undefined), [about, setAbout] = useState<string | null>(null);
@@ -62,8 +64,9 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
   }, [host]);
   // The keyboard goes along with the work. On a plan it stands on the bar and never on the button that pays: Enter held a moment too long must not buy anything.
   useEffect(() => {
-    const bar = root.current, at = document.activeElement;
-    if (!bar || (at !== null && at !== document.body && !bar.contains(at) && at.checkVisibility?.() !== false)) return;
+    const bar = root.current, at = document.activeElement, isNew = isOpened.current;
+    isOpened.current = false;
+    if (!bar || (!isNew && at !== null && at !== document.body && !bar.contains(at) && at.checkVisibility?.() !== false)) return;
     ((phase === 'plans' ? null : host?.querySelector<HTMLElement>('[data-ask-face-first]')) ?? bar).focus({ preventScroll: true });
   }, [closes, host, phase]);
 
@@ -96,7 +99,9 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
       <button className={reply.trim() === '' ? BUTTON_SECONDARY : BUTTON_ASK} disabled={reply.trim() === ''} onClick={act} type="button">{button}</button>
     </div>
   );
-  return createPortal(<>
+  // Escape goes one step back wherever the keyboard stands in it: on the bar, in the close look, on the files.
+  const escape = (event: KeyboardEvent) => { if (event.key !== 'Escape') return; event.stopPropagation(); event.preventDefault(); if (closes) setCloses(false); else close(); };
+  return <div className="contents" onKeyDown={escape}>{createPortal(<>
     {hasTable ? <AskFaceTable bottom={height} doubts={isDone ? open : []} left={left} onAnswer={(index, isFine) => { const one = open[index]; if (!one) return; setAnswered(all => new Set([...all, one.at])); if (!isFine && one.name !== undefined) setLeft(all => new Set([...all, one.name!])); }} sources={sources} tiles={live.tiles} />
       : phase === 'say' || isDone || phase === 'ended' ? null : <AskFaceLights documentId={about} named={phase === 'plans'} onLeave={phase === 'plans' && places.length > 1 ? name => still(COPY.stays(name)) : undefined} places={places} />}
     {isDone && !hasTable && !open[0] ? <AskLivePlaces documentId={about} isOver places={live.places} /> : null}
@@ -105,7 +110,6 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
       <AskFaceLens bottom={height} documentId={about} doubt={open[0]} onFine={() => setAnswered(all => new Set([...all, open[0]!.at]))} onMend={() => still(`${COPY.mend}: ${open[0]!.why}`)} />
     </> : null}
     <section aria-label={COPY.name} className="absolute z-[9] flex -translate-x-1/2 flex-col gap-2 rounded-dialog bg-panel p-3 text-primary shadow-xl outline-none" data-ask-draft-bar="true" data-ask-face={phase} data-automation-workspace-host="true" ref={root} tabIndex={-1}
-      onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); if (closes) setCloses(false); else close(); } }}
       style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: phase === 'works' ? 480 : 640 } as CSSProperties}>
       {phase === 'say' ? <>
         <div className="flex items-start gap-2.5">
@@ -155,7 +159,7 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
         </div>
       </> : null}
     </section>
-  </>, host);
+  </>, host)}</div>;
 }
 
 function HoldBefore({ onHold }: { readonly onHold: (shows: boolean) => void }) {
