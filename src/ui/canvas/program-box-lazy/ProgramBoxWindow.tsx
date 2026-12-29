@@ -92,7 +92,7 @@ function ProgramBoxSheet() {
   /** Files on their way to Downloads, or there: a window that goes away does not leave them to the next one. */
   const onTheWay = useRef(new Set<ProgramBoxResult>()), isAway = useRef(false);
   // Its photo was closed, or the app went elsewhere: nobody was asked, so the next window offers the files. Stop comes first, for it brings what is finished so far.
-  useEffect(() => { isAway.current = false; return () => { isAway.current = true; runRef.current?.abort(); leaveBehind(unsavedRef.current.filter(({ result }) => !onTheWay.current.has(result))); }; }, []);
+  useEffect(() => { const going = onTheWay.current; isAway.current = false; return () => { isAway.current = true; runRef.current?.abort(); leaveBehind(unsavedRef.current.filter(({ result }) => !going.has(result))); }; }, []);
   useEffect(() => hearOfLeftBehind(files => setEarlier(all => [...all, ...files])), []);
   const mayBeLost = unsaved.length > 0;
   useEffect(() => { if (!mayBeLost) return undefined; const hold = (event: BeforeUnloadEvent): void => event.preventDefault(); window.addEventListener('beforeunload', hold); return () => window.removeEventListener('beforeunload', hold); }, [mayBeLost]);

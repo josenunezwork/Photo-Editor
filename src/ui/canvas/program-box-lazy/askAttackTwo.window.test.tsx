@@ -293,3 +293,18 @@ it('15 gives the layers of the last program back when the new ones could not be 
   await screen.findByText(COPY.failed);
   expect(dropped).toBe(0);
 });
+// 13, the other way: what was on its way to Downloads when the photo was closed did not arrive there.
+it('13b offers a file again that could not be saved after the photo was closed', async () => {
+  keepButtons('makes()');
+  open({ 'makes()': () => [list('1.csv'), list('2.csv'), say('done', 'Two lists.')] });
+  choose('a.csv');
+  await press('makes()');
+  let full = (): void => undefined;
+  fake.hold = new Promise((_, reject) => { full = () => { reject(new Error('Downloads is full.')); }; });
+  await press('Save All');
+  cleanup();
+  expect(filesLeftBehind()).toEqual([]);
+  full();
+  await settle();
+  expect(filesLeftBehind().map(({ result }) => result.name)).toEqual(['1.csv', '2.csv']);
+});
