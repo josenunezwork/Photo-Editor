@@ -9,11 +9,14 @@ export const ONE_SHAPE_USAGE = `npm run catalogue:one-shape -- --input DIR --out
     [--format png|jpeg] [--concurrency N] [--resume | --fresh] [--on-error report-and-continue|fail]
 Puts every PNG, JPEG and WebP photo in one shape and size with the product centred. The photo keeps its own backdrop:
 nothing is cut out, and light and color are not changed. Where the new shape needs more backdrop, a plain one is continued.
-Every photo in a run gets the same margin, so photos of one product match in size and place. The product alone is centred:
-a cast shadow and lettering beside it stay in the picture but do not move it (look, when keeping them does).
+Every photo in a run gets the same margin, so photos of one product match in size and place. It is kept on the side the
+product fills first: in a square with --margin 0.1 a wide product takes 80% of the width and less of the height.
+The product alone is centred: a cast shadow and lettering beside it stay in the picture but do not move it (look, when
+keeping them does).
 Each photo gets a verdict in manifest.json: pass, look (a picture was written, with a reason to check it) or held (no
-picture, with the reason). Held: the product was not found or touches the edge, the backdrop is a scene or not plain
-enough to continue, or the photo would be enlarged more than 3 times. A transparent background becomes white (look).
+picture, with the reason). Held: a page of text, the product was not found, it or something beside it touches the edge,
+the backdrop is a scene or not plain enough to continue, or the photo would be enlarged more than 3 times. A transparent
+background becomes white (look). Light, color, sharpness, logos and people are not looked at.
 Output: images/, manifest.json, triage.html (before and after). Runs on this device only.
 Running the same command again continues the run in --out: finished photos are kept, the others are made. --resume also
 continues with changed settings; --fresh makes every photo again. A picture that another one takes the place of is moved to
