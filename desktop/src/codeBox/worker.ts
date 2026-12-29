@@ -85,6 +85,9 @@ function letters(text: string, { bold, color, font, size }: Lettering): Picture 
   return { width, height, left: 0, top: 0, data };
 }
 
+/** Pixels from a frame begin at any byte; programs read them four at a time, too, which works from every fourth one only. */
+const evenly = ({ buffer, byteLength, byteOffset }: Uint8Array<ArrayBuffer>): Uint8ClampedArray<ArrayBuffer> => (byteOffset % 4 ? new Uint8ClampedArray(buffer.slice(byteOffset, byteOffset + byteLength)) : new Uint8ClampedArray(buffer, byteOffset, byteLength));
+
 function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFolder {
   let left = PROGRAM_BOX_LIMITS.printedLength;
   return {
@@ -92,7 +95,7 @@ function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFo
     read: async (name) => {
       const { header, payload } = await ask({ file: name });
       if (header.unread === true) return null;
-      return typeof header.width === 'number' ? { width: header.width, height: header.height as number, left: 0, top: 0, data: new Uint8ClampedArray(payload.buffer, payload.byteOffset, payload.byteLength) } : payload;
+      return typeof header.width === 'number' ? { width: header.width, height: header.height as number, left: 0, top: 0, data: evenly(payload) } : payload;
     },
     facts: async (name) => { const { header } = await ask({ facts: name }); return header.unread === true ? null : header.facts as ProgramBoxFacts; },
     readLayer: async id => (await ask({ layer: id })).payload.slice(),
@@ -114,6 +117,19 @@ function closeInnerWall(): void {
   Object.defineProperty(globalThis, 'console', { value: quiet });
 }
 
+/** The program as a function of the kit's names. One that a program declares for itself, as `const words = …`, is its own from there on. */
+function readProgram(program: string, names: Record<string, unknown>): readonly [(...values: unknown[]) => Promise<unknown>, unknown[]] {
+  const left = { ...names };
+  for (;;) {
+    try { return [new makeFunction(...Object.keys(left), `"use strict";${program}\n`), Object.values(left)]; }
+    catch (error) {
+      const own = error instanceof SyntaxError ? /^Identifier '([^']+)' has already been declared/u.exec(error.message)?.[1] : undefined;
+      if (own === undefined || !Object.hasOwn(left, own)) throw error;
+      Reflect.deleteProperty(left, own);
+    }
+  }
+}
+
 async function start(header: Record<string, unknown>): Promise<void> {
   const printed: string[] = [];
   try {
@@ -122,7 +138,8 @@ async function start(header: Record<string, unknown>): Promise<void> {
     if (PROGRAM_BOX_INNER_WALL) closeInnerWall();
     else Object.assign(globalThis, { post: (word: string) => (names.answer as (what: unknown) => void)({ say: word }), sendResult: (result: KitResult) => outgoing.push(result) });
     // The engine reads the text as the body of one function, so a program cannot close the function around it.
-    await new makeFunction(...Object.keys(names), `"use strict";${String(header.program)}\n`)(...Object.values(names));
+    const [run, given] = readProgram(String(header.program), names);
+    await run(...given);
     // Questions nobody waited for still get their answer before the results go; later ones are refused.
     answers = false;
     await asking;

@@ -9,6 +9,7 @@ import type { KitFolder } from './folder';
 import type { Doc } from './kit';
 import { row } from './layout';
 import { areas, change, cut, fill, measure, turn, type Picture } from './pictures';
+import { sameAsGiven } from './sameAsGiven';
 import { arrange, isScene, things } from './things';
 
 const pixels = (color: string) => { const { data, height, width } = fill(20, 10, color); return { width, height, data }; };
@@ -78,6 +79,20 @@ it('refuses numbers out of their range instead of bending them', () => {
   expect(() => doc.one('Dot').setEffects({ dropShadow: [{ opacity: 40 }] })).toThrow("dropShadow's opacity goes from 0 to 1");
   expect(() => turn(fill(2, 2, '#ffffff'), 45)).toThrow('90, 180 or 270');
   expect(folder.results).toEqual([]);
+});
+
+it('says what was handed over instead of a picture', () => {
+  const take = (what: unknown) => () => cut(what as Picture);
+  expect(take(Promise.resolve())).toThrow('put `await` before it');
+  expect(take({ left: 0, top: 0, right: 2, bottom: 2 })).toThrow('cut(picture, box)');
+  expect(take({ width: 2, height: 2, left: 0, top: 0, data: new Uint8ClampedArray(4) })).toThrow('2 x 2 x 4');
+});
+
+it('names the copies in which nothing is changed, and nothing else', () => {
+  const same = [{ name: 'fixed-c3.psd', from: 'c3.psd' }];
+  expect(sameAsGiven([], 3)).toBe('');
+  expect(sameAsGiven(same, 2)).toContain('fixed-c3.psd (from c3.psd). The person has these files already');
+  expect(sameAsGiven(same, 0)).toContain('`rename`');
 });
 
 it('never saves over a file that was handed in', () => {
