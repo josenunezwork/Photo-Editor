@@ -399,7 +399,7 @@ const SET_CORRECTIONS = {
 /**
  * "Clean up all photos", "fix them": a wish that names no amount. `localCompilerServesWords` probes without a photo, so
  * it calls every such wish engine work, though each photo is measured here before its draft. The words handed on are
- * the named ones, which read a batch's numbers; the vague ones need `exposureEvidence`, which a set does not carry.
+ * the named ones, which are read on any photo, also one whose numbers could not be measured whole.
  */
 function readMeasuredSetCorrection(typed: string, compiled: AskSetCompiledIntent): AskSetCompiledIntent | null {
   if (compiled.backgroundFill || compiled.toneMatch !== 'none' || compiled.referenceLook || compiled.reuseCurrentLook) return null;

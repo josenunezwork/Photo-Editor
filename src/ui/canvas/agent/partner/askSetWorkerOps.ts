@@ -4,7 +4,8 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CutoutOpeningPlan } from '@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte';
-import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { measureWholePhoto } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
@@ -294,42 +295,14 @@ export async function analyzeSetTileInWorker(
   const { width, height, rgba } = input;
   const previewMaxEdge = input.previewMaxEdge ?? 320;
 
-  const statsDown = downsampleRgbaBox(rgba, width, height, 256);
-  let statistics = analysePhotoStatistics(statsDown.data, undefined, {
-    width: statsDown.width,
-    height: statsDown.height,
-  });
-
   let workingAlpha: Uint8Array | null = null;
   if (input.cutoutAlpha && input.cutoutWidth && input.cutoutHeight) {
     workingAlpha = input.cutoutWidth === width && input.cutoutHeight === height
       ? input.cutoutAlpha
       : upsampleAlpha8Bilinear(input.cutoutAlpha, input.cutoutWidth, input.cutoutHeight, width, height);
-
-    let minX = width, minY = height, maxX = -1, maxY = -1;
-    for (let y = 0; y < height; y += 1) {
-      const row = y * width;
-      for (let x = 0; x < width; x += 1) {
-        if (workingAlpha[row + x]! >= 128) {
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
-      }
-    }
-    if (statistics && maxX >= minX && maxY >= minY) {
-      statistics = {
-        ...statistics,
-        subjectBounds: {
-          x: minX / width,
-          y: minY / height,
-          width: (maxX - minX + 1) / width,
-          height: (maxY - minY + 1) / height,
-        },
-      };
-    }
   }
+  const statsDown = downsampleRgbaBox(rgba, width, height, 256);
+  const statistics = measureWholePhoto(statsDown, workingAlpha && { alpha: workingAlpha, width, height });
 
   const [
     { estimateStudioSweepField },
