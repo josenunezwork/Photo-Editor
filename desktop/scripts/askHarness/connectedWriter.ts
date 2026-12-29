@@ -5,8 +5,9 @@
 import { spawn } from 'node:child_process';
 
 import type { SeenPicture } from '@/lib/automation/program/programTask';
-import { howToAsk } from '@/lib/automation/program/writeProgram';
+import { howToAsk, WriterError } from '@/lib/automation/program/writeProgram';
 import type { WriterGear } from '@/lib/automation/program/writerGears';
+import { DESKTOP_MAX_AI_IMAGES, DESKTOP_MAX_AI_PROMPT_LENGTH } from '@/lib/platform/host/desktopBridgeContract';
 
 import { canRunCli, scrubbedEnvironment } from '../../src/aiCliCatalog';
 import { createSection } from '../../src/sections/ai';
@@ -17,6 +18,8 @@ const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)
 export function connectedWriter(id: string, gear: Pick<WriterGear, 'effort' | 'model'>): (prompt: string, pictures: readonly SeenPicture[], seconds: number) => Promise<Answered> {
   return async (prompt, pictures, seconds) => {
     let heard = '';
+    // The app's bridge refuses these; this way to the command goes round it.
+    if (prompt.length > DESKTOP_MAX_AI_PROMPT_LENGTH || pictures.length > DESKTOP_MAX_AI_IMAGES) throw new WriterError('too-long');
     const section = createSection({} as never, {
       spawn: (file, args, options) => {
         if (!canRunCli(file)) throw new Error(`${file} cannot be run.`);

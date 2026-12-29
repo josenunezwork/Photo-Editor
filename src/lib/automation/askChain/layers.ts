@@ -3,7 +3,7 @@ import { flat, whole } from './picture';
 import { crossed, refused, type Crossed, type Picture, type Piece, type Pixels, type Size } from './types';
 
 export interface ChainLayers {
-  readonly layers: readonly { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly bytes: Uint8Array }[];
+  readonly layers: readonly { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly opacity: number; readonly blendMode: string; readonly bytes: Uint8Array }[];
   /** When the picture has another size, or no longer has the photo as its ground. */
   readonly frame: Size | null;
   readonly hidesPhoto: boolean;
@@ -22,7 +22,7 @@ export function layersOf(picture: Picture, photo: Pixels): Crossed<ChainLayers> 
   if (mine.some(({ pixels }) => pixels.data.length !== pixels.width * pixels.height * 4)) return refused('picture to layers', 'A layer has fewer or more pixels than it says.');
   return crossed({
     frame: width === photo.width && height === photo.height ? null : { width, height }, hidesPhoto: !isOver,
-    layers: mine.map((piece) => ({ kind: 'layer', name: named(piece), left: piece.left, top: piece.top, width: piece.pixels.width, height: piece.pixels.height, bytes: new Uint8Array(piece.pixels.data) })),
+    layers: mine.map((piece) => ({ kind: 'layer', name: named(piece), left: piece.left, top: piece.top, width: piece.pixels.width, height: piece.pixels.height, opacity: 1, blendMode: 'normal', bytes: new Uint8Array(piece.pixels.data) })),
   });
 }
 

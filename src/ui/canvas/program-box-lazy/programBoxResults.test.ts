@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { encodeTiff } from '@/lib/export/tiff';
 import { packBoxFrame, ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { plainSay } from './programBoxCopy';
-import { leavingOutUnread, readForProgram, saveResults, smallPhoto } from './programBoxResults';
+import { leavingOutUnread, PROGRAM_BOX_FILES, readForProgram, saveResults, smallPhoto } from './programBoxResults';
 
 const downloads = vi.hoisted(() => ({ open: 0, most: 0, names: [] as string[] }));
 vi.mock('@/lib/export/saveToDownloads', () => ({
@@ -76,6 +77,18 @@ it('looks how large a photo is before it decodes it, and reads no file that is t
   Object.defineProperty(huge, 'size', { value: 600 * 1024 ** 2 });
   expect(await readForProgram(huge)).toBeNull();
   expect(read).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+it('hands over a TIFF as a photo, which no page can decode by itself, and shows it small', async () => {
+  const tif = (width: number, height: number): File => { const bytes = encodeTiff({ width, height, data: new Uint8Array(width * height * 4).fill(255) }), file = new File(['a'], 'scan.TIF'); return Object.assign(file, { arrayBuffer: () => Promise.resolve(bytes.buffer), slice: () => ({ arrayBuffer: () => Promise.resolve(bytes.slice(0, 4).buffer) }) }); };
+  const show = vi.fn(() => Promise.resolve({}));
+  vi.stubGlobal('createImageBitmap', show);
+  vi.stubGlobal('ImageData', class { constructor(readonly data: unknown, readonly width: number, readonly height: number) {} });
+  expect(await readForProgram(tif(3, 2))).toMatchObject({ width: 3, height: 2, data: { length: 24 } });
+  await smallPhoto(tif(3, 2));
+  expect(show).toHaveBeenCalledWith(expect.objectContaining({ width: 3, height: 2 }));
+  expect(PROGRAM_BOX_FILES.split(',')).toEqual(expect.arrayContaining(['.tif', '.tiff']));
   vi.unstubAllGlobals();
 });
 
