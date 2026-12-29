@@ -1,3 +1,4 @@
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { downsamplePixelBuffer, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
 import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { sha256Blob } from '@/lib/automation/core/digest';
@@ -40,19 +41,19 @@ async function measure(request: Extract<CatalogueRequest, { kind: 'snapshot' | '
 }
 
 async function decodeFile(file: File, edge: number) {
-  const size = await probeImageMetadataDimensionsFast(file);
+  const source = await uprightImageSource(file), size = 'data' in source ? source : await probeImageMetadataDimensionsFast(source);
   if (!size || size.width * size.height > 64_000_000) return null;
   const target = catalogueRasterSize(size, edge);
   if (Math.min(target.width, target.height) < 3) return null;
   // Decode at analysis size: the probed size already has EXIF orientation applied, as the bitmap does.
-  const bitmap = await createImageBitmap(file, { resizeWidth: target.width, resizeHeight: target.height, resizeQuality: 'high' });
+  const bitmap = await createImageBitmap(source, { resizeWidth: target.width, resizeHeight: target.height, resizeQuality: 'high' });
   try {
     const { width, height } = target;
     const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
     if (!context) return null;
     context.drawImage(bitmap, 0, 0, width, height);
     const { data } = context.getImageData(0, 0, width, height);
-    return { size, pixels: { width, height, data: new Uint8Array(data.buffer) } };
+    return { size: { width: size.width, height: size.height }, pixels: { width, height, data: new Uint8Array(data.buffer) } };
   } finally { bitmap.close(); }
 }
 

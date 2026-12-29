@@ -143,7 +143,7 @@ import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitive
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableSurface, SeparateSuspense } from './LazySurfaceBoundary';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
-import { closeLayerUngroupQuestion, ungroupOrAsk, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
+import { closeLayerUngroupQuestion, useLayerUngroupQuestion } from '@/ui/dialogs/layerUngroupQuestion';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
 import { useFilterDialog } from './menuBar/useFilterDialog';
@@ -161,7 +161,7 @@ import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSe
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { closePasteAdjustments, requestPasteAdjustments, useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
-import { copyAdjustmentsOnScreen, giveEditOnScreen, hasAdjustmentsToCopy, useOtherPhotoCount } from './adjustmentClipboardActions';
+import { copyAdjustmentsOnScreen, giveEditOnScreen, hasAdjustmentsToCopy, hasEditToGive, useOtherPhotoCount } from './adjustmentClipboardActions';
 import { ADJUSTMENT_CLIPBOARD_COPY, pasteToOthersLabel } from './adjustmentClipboardCopy';
 import { canShowTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
@@ -426,11 +426,12 @@ export function MenuBar() {
   const pasteAdjustmentsOpen = useAdjustmentClipboardStore((state) => state.request !== null);
   const otherPhotoCount = useOtherPhotoCount(copiedAdjustments);
   const canCopyAdjustments = hasAdjustmentsToCopy(document);
+  const canGiveEdit = hasEditToGive(document);
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
   const projectSteps = useProjectSteps(projectUndoMenu?.projectId ?? null, projectUndoMenu?.createdAt ?? null);
-  const projectUndoLabel = projectSteps.undo && (projectSteps.undo.field === 'removal' ? 'Can’t Undo ' : 'Undo ') + projectChangeName(projectSteps.undo);
+  const projectUndoLabel = projectSteps.undo && (projectSteps.undo.field === 'cannot' ? 'Can’t Undo ' : 'Undo ') + projectChangeName(projectSteps.undo);
   const projectUndoStuck = projectSteps.undo === null || projectSteps.stuck;
   const projectRedoName = projectSteps.redo && projectChangeName(projectSteps.redo);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
@@ -1584,7 +1585,6 @@ export function MenuBar() {
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
-      openPrint: openPrintDialog,
       runCommand: (id: string) => {
         const command = commandRegistry.getCommands().find((entry) => entry.id === id);
         const wait = command?.enabled && commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect)
@@ -1597,12 +1597,6 @@ export function MenuBar() {
       openMergeDown: mergeDownOrSelection,
       openFill: () => openFillDialog(actions?.showToast),
       cutToNewLayer: () => cutSelectionToLayer(actions?.showToast),
-      openUngroupLayer: () => {
-        const layer = activeLayerOf(useEditorStore.getState().document);
-        if (layer?.type === 'group') ungroupOrAsk(layer.id);
-      },
-      openImageSize: () => setScaleDialogOpen(true),
-      openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
       copyAdjustments: () => copyAdjustmentsOnScreen(actions?.showToast),
       pasteAdjustments: () => {
@@ -1610,7 +1604,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, openPrintDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -1780,7 +1774,7 @@ export function MenuBar() {
                 disabledReason: !copiedAdjustments ? ADJUSTMENT_CLIPBOARD_COPY.nothingCopied : ADJUSTMENT_CLIPBOARD_COPY.noOthers,
                 onSelect: () => requestPasteAdjustments({ into: 'others' }) },
               { commandId: 'editor.edit.give-edit', commandTitle: 'Give This Edit to Project Photos', humanOnly: true, label: ADJUSTMENT_CLIPBOARD_COPY.give, opensDialog: true,
-                disabled: !canCopyAdjustments, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingToCopy,
+                disabled: !canGiveEdit, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingToGive,
                 onSelect: () => giveEditOnScreen(actions?.showToast) },
             ],
           },
@@ -2003,7 +1997,7 @@ export function MenuBar() {
       ...(menu.paletteOnly ? { paletteOnly: withMenuMetadata(menu.label, menu.paletteOnly) } : {}),
     }));
   }, [
-    actions, canCopyAdjustments, copiedAdjustments, otherPhotoCount, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
+    actions, canCopyAdjustments, canGiveEdit, copiedAdjustments, otherPhotoCount, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelFocused, legacyRunActive, canAddEffect, hasPhoto,

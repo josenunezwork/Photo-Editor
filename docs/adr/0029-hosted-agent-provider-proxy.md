@@ -2,6 +2,9 @@
 
 ## Status
 
+The client transport was removed on 2026-12-28 because no page called it. The Edge Function and its core stay;
+a page that wants them needs a new transport.
+
 Accepted as **code-only**. The Edge Function, its client transport, and the
 runbook exist in the repository, verified by the standard gates. **Deployment
 and billing enablement are explicitly NOT decided here** — turning this
@@ -100,7 +103,7 @@ provider proxy needs.
    — matching the repo's privacy posture, pinned by `logic.test.ts`.
 
 7. **The client half is a parallel transport, not a modification.**
-   `src/lib/automation/provider/hostedAgentTransport.ts` implements the same
+   `hostedAgentTransport.ts` (removed 2026-12-28) implements the same
    interface shape as the dev companion transport (`getAgentCompanionStatus`/
    `requestAgentCompanionTurn`) against the Edge Function URL derived from
    hosted config. It imports the same protocol parsers and performs the same

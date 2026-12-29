@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodexAppServerRunner, codexAppServerCanFallBack, codexAppServerRefusalCause, codexLimitNotice } from './codexAppServerProcess';
@@ -154,6 +154,7 @@ describe('Codex app-server lifecycle', () => {
       await expect(stat(file.path)).rejects.toMatchObject({ code: 'ENOENT' });
     }
     await runner.close();
+    expect(basename(observed[0].cwd)).toMatch(new RegExp(`^gimpshop-photo-scratch-codex-app-${String(process.pid)}-[A-Za-z0-9_-]{6}$`));
     await expect(stat(observed[0].cwd)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(stat(authFile)).resolves.toMatchObject({ size: 2 });
   });

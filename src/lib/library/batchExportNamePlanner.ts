@@ -945,7 +945,7 @@ export function planConfiguredBatchExportNames(
       const { head, keep, after } = plannedStemParts(
         subject, projectName, settings, parts, suffixPart, index + 1, padWidth, tokenValues, positions?.[index],
       );
-      return { id: subject.id, title: subject.title, stem: head, keep, after };
+      return { id: subject.id, title: subject.title, addedAt: subject.addedAt, stem: head, keep, after };
     }),
     extension,
   );

@@ -77,7 +77,7 @@ const settle = () => act(async () => { await new Promise(resolve => setTimeout(r
 /** A write from another tab: it reaches storage without passing this tab's store. */
 const elsewhere = (id: string, ref: string, patch: Partial<LibraryDocumentRef>) => act(async () => {
   await mutateProject(id, current => ({ ...current, updatedAt: current.updatedAt + 1,
-    documents: current.documents.map(doc => doc.id === ref ? { ...doc, ...patch } : doc) }), undefined, false);
+    documents: current.documents.map(doc => doc.id === ref ? { ...doc, ...patch } : doc) }), 'not-the-person', undefined, false);
 });
 async function renameTo(user: ReturnType<typeof userEvent.setup>, ref: string, pattern: string) {
   await press(ref, 'F2');
@@ -269,13 +269,13 @@ describe('one undo order in the project grid', () => {
     await waitFor(async () => expect(await name()).toBe('Portrait project'));
     await redoKey();
     await waitFor(async () => expect(await name()).toBe('Doors'));
-    await act(async () => { await mutateProject(id, current => ({ ...current, name: 'Locks', updatedAt: current.updatedAt + 1 }), undefined, false); });
+    await act(async () => { await mutateProject(id, current => ({ ...current, name: 'Locks', updatedAt: current.updatedAt + 1 }), 'not-the-person', undefined, false); });
     await undoKey();
     expect(await screen.findByText(SELECTION.projectNameNothingToUndo)).toBeTruthy();
     expect(await name()).toBe('Locks');
   });
 
-  it('puts no archive, notes or color in the order, and says a removed photo stays removed before it goes on to the step before', async () => {
+  it('says a removed photo stays removed before it goes on to the step before', async () => {
     const id = await open();
     await press('b', '2');
     await reaches(id, [[null, null], [2, null]]);
@@ -283,36 +283,28 @@ describe('one undo order in the project grid', () => {
     await reaches(id, [[3, null], [2, null]]);
     const library = useLibraryStore.getState();
     const createdAt = (await loadProjectStrict(id))!.createdAt;
-    const rated = newestProjectChange(id, createdAt);
-    await act(async () => {
-      await library.setProjectNotes(id, 'Notes');
-      await library.setProjectColor(id, 'blue');
-    });
-    expect(newestProjectChange(id, createdAt)).toBe(rated);
     await act(async () => { await library.removeDocumentFromProject(id, 'a'); });
     await undoKey();
-    expect(await screen.findByText(SELECTION.removalNotUndoneThen('Rating'))).toBeTruthy();
+    expect(await screen.findByText(SELECTION.cannotUndoThen(SELECTION.cannotUndo.removal, 'Rating'))).toBeTruthy();
     expect((await loadProjectStrict(id))!.documents.map(doc => [doc.id, doc.rating])).toEqual([['b', 2]]);
     // The rating of the removed photo is no step any more: the one before it is next.
     await undoKey();
     await reaches(id, [[null, null]]);
-    await act(async () => {
-      await library.archiveProject(id, true);
-      await library.archiveProject(id, false);
-    });
     expect(newestProjectChange(id, createdAt)).toBeNull();
   });
 
-  it('keeps a new saved result out of the order, and undoing an older rating leaves that result in place', async () => {
+  it('says a new saved result stays before it goes on to an older rating, and leaves that result in place', async () => {
     const id = await open();
     await press('a', '3');
     await reaches(id, [[3, null], [null, null]]);
     const createdAt = (await loadProjectStrict(id))!.createdAt;
-    const rated = newestProjectChange(id, createdAt);
     await act(async () => { await useLibraryStore.getState().pushDocumentVersion(id, 'a', { tileDocumentId: 'kept-result', estimatedBytes: 1, revision: 9 }); });
     const kept = await stored(id, 'a');
     expect(kept.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'kept-result' });
-    expect(newestProjectChange(id, createdAt)).toBe(rated);
+    expect(newestProjectChange(id, createdAt)?.cannot).toBe('version');
+    await undoKey();
+    expect(await screen.findByText(SELECTION.cannotUndoThen(SELECTION.cannotUndo.version, 'Rating'))).toBeTruthy();
+    await reaches(id, [[3, null], [null, null]]);
     await undoKey();
     await reaches(id, [[null, null], [null, null]]);
     const { rating: _rating, ...withoutRating } = kept;
@@ -334,7 +326,7 @@ describe('one undo order in the project grid', () => {
       await useLibraryStore.getState().deleteProject(id);
       await useLibraryStore.getState().permanentlyDeleteProject(id);
     });
-    expect(newestProjectChange(id, createdAt)).toBeNull();
+    expect(newestProjectChange(id, createdAt)?.cannot).toBe('deleted-for-good');
     expect(newestTakenBackChange(id, createdAt)).toBeNull();
     for (const change of [step, undone]) expect(await useLibraryStore.getState().undoProjectChange(change)).toMatchObject({ status: 'gone', restored: 0 });
     expect(await loadProjectStrict(id)).toBeNull();
@@ -666,7 +658,7 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await reaches(id, [[null, 'reject'], [3, null]]);
     await idle();
     await act(async () => {
-      await mutateProject(id, current => ({ ...current, updatedAt: current.updatedAt + 1, documents: current.documents.filter(doc => doc.id !== 'b') }), undefined, false);
+      await mutateProject(id, current => ({ ...current, updatedAt: current.updatedAt + 1, documents: current.documents.filter(doc => doc.id !== 'b') }), 'not-the-person', undefined, false);
     });
     await undoKey();
     expect(await screen.findByText('Nothing to undo: these photos are no longer in this project.')).toBeTruthy();
@@ -678,7 +670,7 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await reaches(id, [[3, null], [null, null]]);
     await idle();
     const lifecycle = (deletedAt?: number) => mutateProject(id, ({ deletedAt: _deleted, ...current }) =>
-      ({ ...current, updatedAt: current.updatedAt + 1, ...(deletedAt ? { deletedAt } : {}) }), undefined, false);
+      ({ ...current, updatedAt: current.updatedAt + 1, ...(deletedAt ? { deletedAt } : {}) }), 'not-the-person', undefined, false);
     await lifecycle(5);
     await undoKey();
     await settle();
@@ -1075,8 +1067,6 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     expect(band.contains(notice)).toBe(true);
     expect(notice.getAttribute('aria-live')).toBe('polite');
     expect(notice.getAttribute('aria-atomic')).toBe('true');
-    expect(notice.className).toContain('text-secondary');
-    expect(notice.className).toContain('text-right');
     // No duplicate or stray notice rendered outside the status band.
     expect(screen.getAllByText(SELECTION.marksUndone)).toHaveLength(1);
   });

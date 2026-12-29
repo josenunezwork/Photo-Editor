@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { computePanoramaAutoTiltDeg } from '@/ui/dialogs/panoramaAutoLevel';
+import { computePanoramaAutoTiltDegAsync } from '@/ui/dialogs/panoramaAutoLevel';
 
 import { createBitmapPixelReader, type PixelReadSurface } from './bitmapPixelReader';
 import {
@@ -434,7 +434,7 @@ describe('joining photos into a panorama', () => {
     expect(skyline.worldDownErrDeg).toBeLessThan(1.2);
   });
 
-  it('auto-levels rolled 2-view architectural scenes, abstains on diagonals, and locks k1 on 2-view no-EXIF sparse overlaps', () => {
+  it('auto-levels rolled 2-view architectural scenes, abstains on diagonals, and locks k1 on 2-view no-EXIF sparse overlaps', async () => {
     // 1. Rolled +2.5 deg architectural horizon + columns -> auto-tilt corrects within 0.6 deg.
     const w = 360;
     const h = 180;
@@ -461,12 +461,13 @@ describe('joining photos into a panorama', () => {
       }
       return out;
     };
+    const signal = new AbortController().signal;
     const rolled = drawRotated(2.5, false);
-    const fixDeg = computePanoramaAutoTiltDeg(rolled, w, h);
+    const fixDeg = await computePanoramaAutoTiltDegAsync(rolled, w, h, 'full', signal);
     expect(Math.abs(fixDeg + 2.5)).toBeLessThan(0.6);
 
     const diag = drawRotated(0, true);
-    expect(Math.abs(computePanoramaAutoTiltDeg(diag, w, h))).toBeLessThan(0.5);
+    expect(Math.abs(await computePanoramaAutoTiltDegAsync(diag, w, h, 'full', signal))).toBeLessThan(0.5);
 
     // 2. 2-view no-EXIF pair whose correspondences lie inside the central 40% with noise locks k1 = 0 and keeps focal sane.
     const fw = 400;
@@ -670,7 +671,7 @@ describe('joining photos into a panorama', () => {
     expect(centerBlue).toBeGreaterThan(80);
   });
 
-  it('rejects vertically-shaded blank walls in dense fallback and rolls cylindrical panoramas in 3D without bending verticals', () => {
+  it('rejects vertically-shaded blank walls in dense fallback and rolls cylindrical panoramas in 3D without bending verticals', async () => {
     // 1. Two non-overlapping blank walls sharing only a vertical lighting gradient must NOT false-match in dense fallback.
     const w = 180;
     const h = 120;
@@ -849,9 +850,10 @@ describe('joining photos into a panorama', () => {
       const dy = Math.tan(2.8 * degRad) * 300;
       for (const y of [16, 28, 218]) line(60, y - dy * 0.5, 360, y + dy * 0.5, 2, 30);
     });
+    const signal = new AbortController().signal;
     for (const scene of [levelRoom, levelStreet, levelDoorframes]) {
-      expect(computePanoramaAutoTiltDeg(scene, aw, ah, 'sure')).toBe(0);
-      expect(computePanoramaAutoTiltDeg(scene, aw, ah, 'full')).toBe(0);
+      expect(await computePanoramaAutoTiltDegAsync(scene, aw, ah, 'sure', signal)).toBe(0);
+      expect(await computePanoramaAutoTiltDegAsync(scene, aw, ah, 'full', signal)).toBe(0);
     }
 
     // 4. Vertical flat-wall stacks order shots top-to-bottom regardless of input order and mark `isVertical`.

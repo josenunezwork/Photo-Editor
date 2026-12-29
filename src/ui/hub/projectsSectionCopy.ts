@@ -1,9 +1,10 @@
 import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import type { LibraryHydrationFailure } from '@/state/libraryStore';
-import { countNoun, countText } from '@/lib/shell/copyFormat';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { snapshotStorageUnavailableMessage } from '@/ui/projects/projectSnapshotModel';
 import type { HubProjectStatusKind } from './hubProjectStatus';
+import { PROJECT_HUB_COPY } from './projectHubCopy';
 
 /** Action-needing hub statuses shown as rollup filter chips and ranked first by "Needs you first". */
 export const HUB_PROJECT_ROLLUP_KINDS = [
@@ -30,9 +31,8 @@ const STATUS_CHIP_LABELS: Readonly<Record<HubProjectRollupKind, string>> = {
 };
 
 export const PROJECTS_SECTION_COPY = Object.freeze({
+  ...PROJECT_HUB_COPY,
   title: 'Projects',
-  loading: 'Loading projects…',
-  loadingLong: 'Still reading your projects on this device.',
   emptyTitle: 'No projects yet',
   emptyDescription: 'Drop a folder of photos here to edit them as a set.',
   newProject: 'New Project…',
@@ -44,7 +44,8 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   importFolderHint: (maximum: number) => `Create a project from up to ${countNoun(maximum, 'photo')} in a folder`,
   importFolderUnavailable: 'This browser can’t open a folder. Create a project and choose Add Photos to import files.',
   importFolderEmpty: 'No supported photos were found in that folder.',
-  importFolderFailed: 'The folder could not be read. Your files are unchanged. Check that you can access the folder and try again.',
+  importFolderDenied: 'Permission to read that folder was refused. Check its permissions in Finder and try again.',
+  importFolderGrantsDamaged: 'The saved list of linked folders is damaged. Choose the folder again.',
   importStoppedOnLeave: (projectName: string | undefined, added: number): string => {
     const target = projectName ? ` into “${projectName}”` : '';
     return added > 0
@@ -106,28 +107,6 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   loadErrorStillSaved: (cause: LibraryHydrationFailure): string | null =>
     cause === 'unavailable' ? null : 'Your projects are still saved on this device.',
   loadErrorRetry: 'Try Again',
-  /**
-   * The toolbar count, of the set the pane actually shows.
-   *
-   * It used to print `projects.length` unconditionally, in the same row as the
-   * colour chips that narrow the grid beneath it — "12 projects" over two cards,
-   * or over "No projects match the red color tag." — and it excluded the cloud
-   * cards the pane renders, so a signed-in user on a new device read "0 projects"
-   * above five of them. The bar sits beside the rail's own "Projects" item and
-   * the page title, so it carries the numbers alone ("30", "12 of 30").
-   */
-  projectCountLabel: (shown: number, total: number, cloud: number): string => {
-    const base = shown === total ? countText(total) : `${countText(shown)} of ${countText(total)}`;
-    return cloud > 0 ? `${base} · ${countText(cloud)} in cloud` : base;
-  },
-  /** The top bar shows `projectCountLabel`'s bare numbers; a screen reader still hears the words ("30 projects", "12 of 30 projects", "30 projects · 5 in cloud"). */
-  projectCountSpoken: (label: string): string => {
-    const match = /^([\d,]+)(?: of ([\d,]+))?((?: · .*)?)$/.exec(label);
-    if (!match) return label;
-    const total = Number((match[2] ?? match[1]!).replaceAll(',', ''));
-    const head = match[2] === undefined ? countNoun(total, 'project') : `${match[1]!} of ${countNoun(total, 'project')}`;
-    return `${head}${match[3]!}`;
-  },
 });
 
 /**

@@ -154,9 +154,9 @@ the brightness of what lies below. Pull the two halves of a handle apart for a s
 
 Scaling, turning and adjusting never wear a layer out here, so you do not need a Smart Object for that. **Convert to
 Smart Object** (find it with ⌘K, or in Pro under **Layer ▸ Groups & Merge**) adds one thing: no tool can paint on the
-layer’s pixels. On a Smart Object, **Layer ▸ Smart Objects & Text** holds **Edit Contents** (which opens it in a tab of
-its own) and **Commit Contents…** (which puts the result back). To change the picture and keep place, mask and styles,
-use **File ▸ Replace Contents…**.
+layer’s pixels. On a Smart Object, **Edit Contents** (which opens it in a tab of its own) and **Commit Contents…** (which
+puts the result back) are under **Layer ▸ Smart Objects & Text** in Pro, or via ⌘K. To change the picture and keep place,
+mask and styles, use **File ▸ Replace Contents…**.
 
 ## Merge layers
 

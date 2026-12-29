@@ -25,7 +25,7 @@ export async function commitSimilarShotFlags(
 
   const { result, change } = await recordedWrite(
     projectKey.id,
-    () => mutateProject(projectKey.id, project => {
+    step => mutateProject(projectKey.id, project => {
       changes = []; picked = 0; rejected = 0; refused = false;
       if (project.createdAt !== projectKey.createdAt || project.deletedAt !== undefined) { refused = true; return null; }
       const documents = project.documents.map(ref => {
@@ -42,7 +42,7 @@ export async function commitSimilarShotFlags(
       });
       if (!changes.length) return null;
       return { ...project, updatedAt: Math.max(options.now?.() ?? Date.now(), project.updatedAt + 1), documents };
-    }),
+    }, step),
     written => (written.status === 'changed' && changes.length ? { projectId: projectKey.id, createdAt: written.project.createdAt, field: 'flag', changes } : null),
   );
 

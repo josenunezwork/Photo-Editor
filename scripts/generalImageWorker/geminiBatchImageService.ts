@@ -203,8 +203,10 @@ export interface BatchJobSpec {
   readonly maxWaitMs: number;
   /** Poll this already-created job instead of uploading and creating one (collect mode). */
   readonly existingJobName?: string;
+  /** Uploaded input file to delete once the collected job reaches a terminal state. */
+  readonly existingInputFile?: string;
 }
-export interface BatchJobHooks { onJob(jobName: string): void | Promise<void>; readonly signal?: AbortSignal }
+export interface BatchJobHooks { onJob(jobName: string, inputFileName?: string): void | Promise<void>; readonly signal?: AbortSignal }
 export interface BatchJobRunner { run(spec: BatchJobSpec, hooks?: BatchJobHooks): Promise<BatchJobOutcome> }
 
 interface JobDeps {
@@ -232,14 +234,23 @@ function parseJsonl(text: string): BatchResultEntry[] {
 }
 
 const transientStatus = (status: number) => status === 429 || status >= 500;
+const BATCH_JOB_NAME = /^batches\/[^\s/?#\\]+$/u;
+const BATCH_INPUT_FILE_NAME = /^files\/[^\s/?#\\]+$/u;
+
+function inputFilePath(name: string): string {
+  if (!BATCH_INPUT_FILE_NAME.test(name)) throw new Error('Invalid batch input file name.');
+  return 'files/' + encodeURIComponent(name.slice('files/'.length));
+}
 
 /**
  * A provider-reported terminal state is returned, not thrown. A thrown error means the outcome is unknown (the job may exist
- * and bill). The job name is reported through `onCreated` the moment it exists. Transient poll errors back off and retry;
- * an abort cancels the job best-effort. A wait timeout does NOT cancel: the job keeps running and may still bill.
+ * and bill). The job name and uploaded input file name are reported through `onCreated` the moment the job exists. Transient
+ * poll errors back off and retry; an abort cancels the job best-effort. A wait timeout does NOT cancel: the job keeps
+ * running and may still bill.
  */
 export async function runGeminiBatchJob(input: { apiKey: string; model: string; jsonl: string; displayName: string;
-  pollIntervalMs: number; maxWaitMs: number; existingJob?: string; onCreated?: (jobName: string) => void | Promise<void>; signal?: AbortSignal },
+  pollIntervalMs: number; maxWaitMs: number; existingJob?: string; existingInputFile?: string;
+  onCreated?: (jobName: string, inputFileName?: string) => void | Promise<void>; signal?: AbortSignal },
 deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
   const key = { 'x-goog-api-key': input.apiKey };
   const started = deps.now();
@@ -248,8 +259,12 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
   if (input.existingJob !== undefined) {
     // Collect mode: the name came from our own ledger. Accept what the provider returned even if it is odd, but never let
     // it add path segments or a query.
-    if (!/^batches\/[^\s/?#\\]+$/u.test(input.existingJob)) throw new Error('Invalid batch job name.');
+    if (!BATCH_JOB_NAME.test(input.existingJob)) throw new Error('Invalid batch job name.');
     jobPath = 'batches/' + encodeURIComponent(input.existingJob.slice('batches/'.length));
+    if (input.existingInputFile !== undefined) {
+      const uploadedPath = inputFilePath(input.existingInputFile);
+      dropInput = () => deps.fetch(`${API}/v1beta/${uploadedPath}`, { method: 'DELETE', headers: key }).then(() => undefined, () => undefined);
+    }
   } else {
     const bytes = new TextEncoder().encode(input.jsonl);
     const begin = await deps.fetch(`${API}/upload/v1beta/files`, { method: 'POST', body: JSON.stringify({ file: { display_name: input.displayName } }),
@@ -262,8 +277,9 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
       headers: { 'Content-Length': String(bytes.length), 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' } });
     const file = await uploaded.json() as unknown;
     const fileName = isRecord(file) && isRecord(file.file) && typeof file.file.name === 'string' ? file.file.name : '';
-    if (!uploaded.ok || !fileName) throw new Error('Batch upload did not finish: HTTP ' + String(uploaded.status));
-    dropInput = () => deps.fetch(`${API}/v1beta/${fileName}`, { method: 'DELETE', headers: key }).then(() => undefined, () => undefined);
+    if (!uploaded.ok || !BATCH_INPUT_FILE_NAME.test(fileName)) throw new Error('Batch upload did not finish: HTTP ' + String(uploaded.status));
+    const uploadedPath = inputFilePath(fileName);
+    dropInput = () => deps.fetch(`${API}/v1beta/${uploadedPath}`, { method: 'DELETE', headers: key }).then(() => undefined, () => undefined);
     const created = await deps.fetch(`${API}/v1beta/models/${input.model}:batchGenerateContent`, { method: 'POST',
       headers: { ...key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ batch: { display_name: input.displayName, input_config: { file_name: fileName } } }) });
@@ -272,17 +288,20 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
     const valid = /^batches\/[\w-]+$/u.test(rawName);
     if (created.ok && rawName && !valid) {
       // The job exists and may bill. Record the raw name so --collect-batch can find it, then stop: it is never polled here.
-      await input.onCreated?.(rawName.slice(0, 200));
+      await input.onCreated?.(rawName.slice(0, 200), fileName);
     }
+    // A refusal made no job, so nothing will read the uploaded photos. After a server error one may exist.
+    if (created.status >= 400 && created.status < 500) await dropInput();
     if (!created.ok || !valid) throw new Error('Batch job was not created: HTTP ' + String(created.status));
     jobPath = rawName;
-    await input.onCreated?.(jobPath);
+    await input.onCreated?.(jobPath, fileName);
   }
   const jobName = input.existingJob ?? jobPath;
   let failures = 0;
   for (;;) {
     if (input.signal?.aborted) {
-      await deps.fetch(`${API}/v1beta/${jobPath}:cancel`, { method: 'POST', headers: key }).catch(() => undefined);
+      const cancelled = await deps.fetch(`${API}/v1beta/${jobPath}:cancel`, { method: 'POST', headers: key }).catch(() => null);
+      if (cancelled?.ok) await dropInput();
       return { state: 'aborted', jobName, latencyMs: deps.now() - started };
     }
     let body: unknown;
@@ -337,7 +356,7 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
 
 // ── Reservation and settlement ─────────────────────────────────────────────────
 type LedgerEvent = { event: 'reserved' | 'job' | 'settled' | 'pending' | 'interrupted'; id?: string; micros?: number; status?: string; jobName?: string;
-  round?: number; batchRateMicros?: number; timestamp: string };
+  inputFileName?: string; round?: number; batchRateMicros?: number; timestamp: string };
 type Queued = { readonly id: string; readonly payload: SingleCallPayload; readonly quote: number };
 export type PaidBatchOutcome = { readonly reply?: SingleCallReply; readonly micros: number; readonly status: string;
   readonly batchRateMicros?: number; readonly fallback?: string; readonly jobName?: string; readonly latencyMs?: number };
@@ -452,7 +471,10 @@ export class PaidBatch {
       job = await this.#runner.run({ model, jsonlPath,
         resultsPath: join(this.#dir, round === 1 ? 'batch-results.jsonl' : `batch-results-${String(round)}.jsonl`),
         displayName: 'catalogue-clean-plates', pollIntervalMs: this.#poll, maxWaitMs: this.#wait },
-      { signal: this.#signal, onJob: async jobName => { named = jobName; await this.#record({ event: 'job', jobName, round }); } });
+      { signal: this.#signal, onJob: async (jobName, inputFileName) => {
+        named = jobName;
+        await this.#record({ event: 'job', jobName, ...(inputFileName ? { inputFileName } : {}), round });
+      } });
     } catch {
       job = undefined;
     }
@@ -503,7 +525,7 @@ export async function appendBatchLedger(directory: string, entry: Omit<LedgerEve
   }
 }
 
-export interface PendingBatchJob { readonly jobName: string; readonly round: number; readonly items: readonly { id: string; quote: number }[] }
+export interface PendingBatchJob { readonly jobName: string; readonly inputFileName?: string; readonly round: number; readonly items: readonly { id: string; quote: number }[] }
 
 async function readBatchLedger(directory: string): Promise<LedgerEvent[]> {
   const text = await readFile(join(directory, 'batch-ledger.jsonl'), 'utf8').catch(() => '');
@@ -513,18 +535,19 @@ async function readBatchLedger(directory: string): Promise<LedgerEvent[]> {
 /** Jobs that have a name and reserved items with no final settled row: timed out, interrupted or of unknown outcome. */
 export async function pendingBatchJobs(directory: string): Promise<PendingBatchJob[]> {
   const rows = await readBatchLedger(directory);
-  const jobs = new Map<number, string>();
+  const jobs = new Map<number, { jobName: string; inputFileName?: string }>();
   const reserved = new Map<number, { id: string; quote: number }[]>();
   const settled = new Set<string>();
   for (const row of rows) {
     const round = row.round ?? 1;
-    if (row.event === 'job' && row.jobName) jobs.set(round, row.jobName);
-    else if (row.event === 'reserved' && row.id) reserved.set(round, [...reserved.get(round) ?? [], { id: row.id, quote: row.micros ?? 0 }]);
+    if (row.event === 'job' && row.jobName) {
+      jobs.set(round, { jobName: row.jobName, ...(typeof row.inputFileName === 'string' && row.inputFileName ? { inputFileName: row.inputFileName } : {}) });
+    } else if (row.event === 'reserved' && row.id) reserved.set(round, [...reserved.get(round) ?? [], { id: row.id, quote: row.micros ?? 0 }]);
     else if (row.event === 'settled' && row.id) settled.add(`${String(round)}:${row.id}`);
   }
-  return [...jobs].flatMap(([round, jobName]) => {
+  return [...jobs].flatMap(([round, job]) => {
     const items = (reserved.get(round) ?? []).filter(item => !settled.has(`${String(round)}:${item.id}`));
-    return items.length ? [{ jobName, round, items }] : [];
+    return items.length ? [{ jobName: job.jobName, ...(job.inputFileName ? { inputFileName: job.inputFileName } : {}), round, items }] : [];
   });
 }
 
@@ -553,6 +576,7 @@ export async function collectBatchJob(input: { directory: string; job: PendingBa
   try {
     job = await input.runner.run({ model: '', jsonlPath: '', displayName: 'catalogue-clean-plates-collect', pollIntervalMs: 30_000,
       maxWaitMs: 0, existingJobName: input.job.jobName,
+      ...(input.job.inputFileName ? { existingInputFile: input.job.inputFileName } : {}),
       resultsPath: join(input.directory, `batch-results-collect-${String(Date.now())}-${String(input.job.round)}.jsonl`) });
   } catch {
     return { state: 'unknown', outcomes };
@@ -582,11 +606,11 @@ export async function collectBatchJob(input: { directory: string; job: PendingBa
 
 // ── Key-wrapped runner (the key lives only in the child) ───────────────────────
 /** One stdout line from the batch worker; anything that is not a JSON object is ignored, never thrown. */
-export function parseWorkerLine(line: string): ({ job?: string } & Partial<BatchJobOutcome>) | undefined {
+export function parseWorkerLine(line: string): ({ job?: string; inputFile?: string } & Partial<BatchJobOutcome>) | undefined {
   if (!line.startsWith('{')) return undefined;
   try {
     const row = JSON.parse(line) as unknown;
-    return isRecord(row) ? row as { job?: string } & Partial<BatchJobOutcome> : undefined;
+    return isRecord(row) ? row as { job?: string; inputFile?: string } & Partial<BatchJobOutcome> : undefined;
   } catch {
     return undefined;
   }
@@ -620,7 +644,8 @@ export function createAiKeysBatchRunner(): BatchJobRunner {
             }
             if (typeof row.job === 'string') {
               const name = row.job;
-              pending = pending.then(() => hooks?.onJob(name));
+              const inputFile = typeof row.inputFile === 'string' ? row.inputFile : undefined;
+              pending = pending.then(() => hooks?.onJob(name, inputFile));
               pending.catch(() => undefined);
             } else if (row.state) outcome = row as BatchJobOutcome;
           }
@@ -647,7 +672,10 @@ async function internalBatchJob(spec: BatchJobSpec) {
     jsonl: spec.existingJobName ? '' : await readFile(spec.jsonlPath, 'utf8'),
     displayName: spec.displayName, pollIntervalMs: spec.pollIntervalMs, maxWaitMs: spec.maxWaitMs, signal: controller.signal,
     ...(spec.existingJobName ? { existingJob: spec.existingJobName } : {}),
-    onCreated: jobName => { process.stdout.write(JSON.stringify({ job: jobName }) + '\n'); } });
+    ...(spec.existingInputFile ? { existingInputFile: spec.existingInputFile } : {}),
+    onCreated: (jobName, inputFile) => {
+      process.stdout.write(JSON.stringify({ job: jobName, ...(inputFile ? { inputFile } : {}) }) + '\n');
+    } });
   if (outcome.results) {
     await writeFile(spec.resultsPath, outcome.results.map(row => JSON.stringify(row)).join('\n') + '\n', { flag: 'wx', mode: 0o600 });
   }

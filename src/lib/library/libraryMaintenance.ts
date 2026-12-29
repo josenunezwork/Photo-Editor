@@ -4,12 +4,12 @@ import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
 import { finishProjectRemovals, journalProjectRemoval, rememberRemovedOriginals, removePhotoPrep } from './projectLeftovers';
 import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
 import { isRecord } from '@/lib/guards';
-import type { LibraryProject } from './types';
+import type { LibraryDocumentRef, LibraryProject } from './types';
 import type { ProjectBatchRemovalResult, ProjectDocumentRemovalGuard, ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
 import type { SeriesDraftCleanupV1 as SeriesCleanup } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { DeferredSeriesDraftCleanupV1 as DeferredCleanup } from '@/lib/automation/project/jobs/database';
-import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectProjectTileIds, collectProjectsTileIds,
-  createTileMaintenanceRecord, tileMaintenanceId, tileRetryDelayMs, type TileMaintenanceRecord, type TileMaintenanceReason } from './tileIntegrity';
+import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectDocumentTileIds, collectProjectTileIds, collectProjectsTileIds,
+  createTileMaintenanceRecord, isRemovedByPerson, tileMaintenanceId, tileRetryDelayMs, type TileMaintenanceRecord, type TileMaintenanceReason } from './tileIntegrity';
 
 interface MaintenanceRows {
   values: readonly unknown[];
@@ -37,7 +37,7 @@ interface MaintenancePort {
   assertProjectStorable(project: LibraryProject): void;
   assertCanAddTileReferences(added: ReadonlySet<string>, maintenance: ReadonlyMap<string, TileMaintenanceRecord>): void;
   cancelMaintenanceForReferences(store: IDBObjectStore, referenced: ReadonlySet<string>): void;
-  journalDroppedTiles(store: IDBObjectStore, rows: MaintenanceRows, dropped: ReadonlySet<string>, referencedAfter: ReadonlySet<string>, reason: TileMaintenanceReason, now: number): void;
+  journalDroppedTiles(store: IDBObjectStore, rows: MaintenanceRows, dropped: ReadonlySet<string>, referencedAfter: ReadonlySet<string>, reason: TileMaintenanceReason, now: number, grace?: number): void;
   pendingError(project: LibraryProject, operationId: string, cause: unknown): Error;
 }
 
@@ -383,7 +383,8 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   /**
    * Removes a batch of document refs in a single metadata transaction with the
    * exact same guard checks and tile-unreference/drain guarantees as
-   * {@link removeProjectDocumentWithTileIntegrity}.
+   * {@link removeProjectDocumentWithTileIntegrity}. With `pixelsStay` the photos' pixels are left for a later sweep, not
+   * before that many milliseconds, so that Redo can put them back.
    */
   async function removeProjectDocumentsWithTileIntegrity(
     projectId: string,
@@ -391,8 +392,9 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     updatedAt: number,
     now = Date.now(),
     guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+    pixelsStay?: number,
   ): Promise<ProjectBatchRemovalResult> {
-    const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, guards);
+    const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, guards, pixelsStay);
     if (result.status === 'changed') {
       await removePhotoPrep(result.project, result.removedIds);
       for (const documentId of result.removedIds) {
@@ -425,9 +427,10 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     updatedAt: number,
     now = Date.now(),
     guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+    pixelsStay?: number,
   ): Promise<ProjectBatchRemovalResult> {
     const requested = new Set(documentIds);
-    const queueDeletion = await resolveSnapshotDeletionQueue();
+    const queueDeletion = pixelsStay ? undefined : await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
       return port.transact((rows, store) => {
         const project = port.projectForWrite(rows, projectId);
@@ -453,6 +456,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds),
           'document-remove',
           now,
+          pixelsStay,
         );
         return { status: 'changed', project: next, removedIds } as const;
       });
@@ -776,39 +780,88 @@ export function createLibraryMaintenance(port: MaintenancePort) {
    * Best-effort post-commit drain for an explicit project deletion. The metadata
    * transaction above is already authoritative, so a physical-store or chunk
    * failure must leave retryable maintenance rather than reject a deletion that
-   * durably happened. Hydration reconciliation remains the crash-recovery path.
+   * durably happened. Hydration reconciliation remains the crash-recovery path. Returns how many are deleted.
    */
   async function drainProjectTileDeletions(
     claims: readonly TileDeletionClaim[],
     deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
-  ): Promise<void> {
+  ): Promise<number> {
+    let deleted = 0;
     let pending = [...claims];
     while (pending.length > 0) {
       let renewed: TileDeletionClaim[];
       try {
         renewed = await renewTileDeletionClaims(pending, Date.now());
       } catch {
-        return;
+        return deleted;
       }
       const claim = renewed[0];
-      if (!claim) return;
+      if (!claim) return deleted;
       pending = renewed.slice(1);
       try {
         await deleteSnapshotNow(claim.tileDocumentId);
+        deleted += 1;
       } catch {
         try {
           await failTileDeletion(claim.tileDocumentId, claim.fence, Date.now());
         } catch {
-          return;
+          return deleted;
         }
         continue;
       }
       try {
         await completeTileDeletion(claim.tileDocumentId, claim.fence);
       } catch {
-        return;
+        return deleted;
       }
     }
+    return deleted;
+  }
+
+  /** Frees what a person took away before its time: all of it, or only these tiles, `most` at a time. Returns how many are deleted: a caller may ask again until fewer are. */
+  async function releaseRemovedTiles(
+    deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
+    most: number,
+    only?: ReadonlySet<string>,
+  ): Promise<number> {
+    const now = Date.now();
+    const claims = await port.transact((rows, store) => claimDroppedProjectTiles(
+      store,
+      rows,
+      new Set([...rows.maintenance.values()].filter(isRemovedByPerson).map(record => record.tileDocumentId).filter(id => !only || only.has(id)).slice(0, most)),
+      collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds),
+      `taken-out:${crypto.randomUUID()}`,
+      now,
+      'document-remove',
+    ));
+    return drainProjectTileDeletions(claims, deleteSnapshotNow);
+  }
+
+  /**
+   * Redo of added photos: all of them or none. Null when a picture is gone or going. The waiting row proves that it is
+   * still stored, and is read in the transaction that takes it back, so no other window can free it in between.
+   */
+  async function putBackTakenOutDocuments(
+    projectId: string,
+    refs: readonly LibraryDocumentRef[],
+    now: number,
+  ): Promise<ProjectMutationResult | null> {
+    return port.transact((rows, store) => {
+      const project = port.projectForWrite(rows, projectId);
+      if (!project) return { status: 'missing' } as const;
+      if (project.deletedAt !== undefined) return { status: 'no-op', project } as const;
+      const back = collectDocumentTileIds(refs);
+      const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);
+      for (const id of back) {
+        const row = rows.maintenance.get(id);
+        if (!referenced.has(id) && (!row || row.phase === 'deleting')) return null;
+      }
+      const next = { ...project, updatedAt: Math.max(now, project.updatedAt + 1), documents: [...project.documents, ...refs] };
+      port.assertProjectStorable(next);
+      store.put(next);
+      port.cancelMaintenanceForReferences(store, back);
+      return { status: 'changed', project: next } as const;
+    });
   }
 
   async function reconcileTileIntegrity(
@@ -866,6 +919,8 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     claimTileDeletion,
     completeTileDeletion,
     failTileDeletion,
+    releaseRemovedTiles,
+    putBackTakenOutDocuments,
     reconcileTileIntegrity,
   };
 }

@@ -2,8 +2,9 @@
  * Irreversible pixel destruction for Edit ▸ Hide Private Details….
  *
  * Every redaction style enforces a hard information bottleneck before producing pixels:
- * - Blocks: collapses each coarse grid cell strictly to its per-channel mean, discards the source pixels, then applies
- *   fresh per-block random disorder (and slight neighbor-mean mixing) strictly from the block means and a seed.
+ * - Blocks: collapses each coarse grid cell of a face strictly to its per-channel mean, and everything else, where
+ *   writing may be, to one mean for the whole area; discards the source pixels, then applies fresh per-block random
+ *   disorder strictly from those means and a seed.
  *   A face is at most 8 blocks wide; a line of writing or number plate is at most 2 blocks high.
  * - Blur: runs a 3-pass separable box blur (`boxBlurSeparable`) strictly over the disordered blocks image, never over
  *   the original photo pixels.
@@ -367,7 +368,6 @@ function renderRegionIntoPatch(
   const stripH = (region.kind === 'text' || region.kind === 'plate') && region.mask
     ? effectiveMaskThickness(region)
     : null;
-  const effectiveH = stripH ?? docH;
   if (options.blockSizeOverride !== undefined) {
     const bs = Math.max(1, Math.round(options.blockSizeOverride));
     cols = Math.max(1, Math.ceil(rw / bs));
@@ -470,21 +470,19 @@ function renderRegionIntoPatch(
       let g = meanG[bi]!;
       let b = meanB[bi]!;
 
-      const isSmallTextStrip = (region.kind === 'text' || region.kind === 'plate') && effectiveH <= 36;
-      if (isSmallTextStrip) {
-        // Pull narrow tilted/small text strips strongly toward the whole-region block average so axis-aligned
-        // edge-vs-center cells never leave a bright-middle text-band correlation after sharpening.
-        const flat = effectiveH <= 32 ? 0.76 : 0.58;
-        r = r * (1 - flat) + fallbackR * flat;
-        g = g * (1 - flat) + fallbackG * flat;
-        b = b * (1 - flat) + fallbackB * flat;
-      }
-      if (blockCount > 1) {
+      const isFace = region.kind === 'face';
+      if (!isFace) {
+        // Two blocks a letter are enough to tell digits apart for a program that knows the typeface, at any size. So
+        // where writing may be, no block says anything of its own: all start from the one average of the whole area.
+        r = fallbackR;
+        g = fallbackG;
+        b = fallbackB;
+      } else if (blockCount > 1) {
         const dir = Math.floor(rng() * 4);
         const nx = dir === 0 ? Math.max(0, bx - 1) : dir === 1 ? Math.min(cols - 1, bx + 1) : bx;
         const ny = dir === 2 ? Math.max(0, by - 1) : dir === 3 ? Math.min(rows - 1, by + 1) : by;
         const ni = ny * cols + nx;
-        const mix = rng() * (isSmallTextStrip ? (effectiveH <= 32 ? 0.22 : 0.42) : 0.14);
+        const mix = rng() * 0.14;
         r = r * (1 - mix) + meanR[ni]! * mix;
         g = g * (1 - mix) + meanG[ni]! * mix;
         b = b * (1 - mix) + meanB[ni]! * mix;
@@ -492,7 +490,7 @@ function renderRegionIntoPatch(
 
       // Luminance disorder plus chroma-scaled color jitter so neutral white labels and screens stay calm neutral
       // gray/cream instead of picking up artificial green/magenta blocks, while staying strictly a function of block means.
-      const dl = (rng() * 2 - 1) * (isSmallTextStrip ? 18 : 12);
+      const dl = (rng() * 2 - 1) * (isFace ? 12 : 18);
       const chroma = Math.max(r, g, b) - Math.min(r, g, b);
       const chromaScale = Math.min(1, chroma / 42);
       const dr = (rng() * 2 - 1) * 6 * chromaScale;
@@ -650,46 +648,6 @@ export function renderHiddenDetailsTiles(
     unionRect: { x: minX, y: minY, w: maxX - minX, h: maxY - minY },
     tiles,
   };
-}
-
-/** Assembles a single union-rect RGBA patch from compact tiles (used by fallback uploads and small tests). */
-export function assembleTilesToPatch(tileSet: RenderedRedactionTileSet): RenderedRedactionPatch {
-  const { unionRect, tiles } = tileSet;
-  if (tiles.length === 1) {
-    const only = tiles[0]!;
-    if (only.x === unionRect.x && only.y === unionRect.y && only.width === unionRect.w && only.height === unionRect.h) {
-      return only;
-    }
-  }
-  const rgba = new Uint8Array(unionRect.w * unionRect.h * 4);
-  const mask = new Uint8Array(unionRect.w * unionRect.h);
-  for (const tile of tiles) {
-    const dx = tile.x - unionRect.x;
-    const dy = tile.y - unionRect.y;
-    for (let y = 0; y < tile.height; y += 1) {
-      const dstOffset = (dy + y) * unionRect.w + dx;
-      const srcOffset = y * tile.width;
-      rgba.set(tile.rgba.subarray(srcOffset * 4, (srcOffset + tile.width) * 4), dstOffset * 4);
-      mask.set(tile.mask.subarray(srcOffset, srcOffset + tile.width), dstOffset);
-    }
-  }
-  return { x: unionRect.x, y: unionRect.y, width: unionRect.w, height: unionRect.h, rgba, mask };
-}
-
-/**
- * Renders all `'hidden'` regions into a single tight transparent-background RGBA patch matching `source`'s scale.
- * Returns `null` when there are no hidden regions intersecting the image.
- */
-export function renderHiddenDetailsPatch(
-  source: RgbaImageBuffer,
-  regions: readonly HidePrivateRegion[],
-  style: HidePrivateStyle,
-  docWidth = source.width,
-  docHeight = source.height,
-  options: RedactPatchOptions = {},
-): RenderedRedactionPatch | null {
-  const tileSet = renderHiddenDetailsTiles(source, regions, style, docWidth, docHeight, options);
-  return tileSet ? assembleTilesToPatch(tileSet) : null;
 }
 
 /** Composites hidden regions over a copy of `source` for live preview inside the dialog without giant union buffers. */

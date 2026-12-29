@@ -639,7 +639,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     if (!ref) return undefined;
     if (ref.source.kind === 'snapshot') return projectDocumentAiMark(ref.source.tileDocumentId);
     if (ref.source.kind === 'handle' || ref.source.kind === 'folder') {
-      const read = await readLinkedFile(ref.source, { prompt: false }).catch(() => null);
+      const read = await readLinkedFile(ref.source, { mustBe: 'whatever-is-there', prompt: false }).catch(() => null);
       if (read?.ok) {
         const flat = await readBlobAiMark(read.file);
         if (flat) return flat;

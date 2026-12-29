@@ -71,7 +71,7 @@ export async function reshotPair(existing: LibraryDocumentRef, incoming: Library
     comparisonUnavailable: true,
     hasEdits: photoHasKeptEdits(existing),
     warning: size.warning,
-    defaultSelected: true,
+    isLookAlike: false,
   };
 }
 

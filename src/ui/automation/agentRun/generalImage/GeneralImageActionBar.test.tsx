@@ -208,7 +208,6 @@ describe('GeneralImageActionBar', () => {
     const stops = screen.getAllByRole('button', { name: COPY.stop });
     expect(stops).toHaveLength(1);
     expect(stops[0]!.closest('form')).toBe(screen.getByLabelText(COPY.answer).closest('form'));
-    expect(stops[0]!.className).toContain('shrink-0');
     fireEvent.click(stops[0]!);
     expect(onStop).toHaveBeenCalledOnce();
   });

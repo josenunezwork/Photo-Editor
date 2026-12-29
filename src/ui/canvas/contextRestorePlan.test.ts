@@ -212,8 +212,15 @@ describe('checkpointHistoryStillReplayable', () => {
 describe('contextCheckpointDelayMs', () => {
   it('takes the first checkpoint of a newly landed document early and debounces edits after that', () => {
     expect(contextCheckpointDelayMs(null, 'doc-a')).toBe(CONTEXT_CHECKPOINT_FIRST_DELAY_MS);
-    expect(contextCheckpointDelayMs([tab('a', 'doc-b')], 'doc-a')).toBe(CONTEXT_CHECKPOINT_FIRST_DELAY_MS);
-    expect(contextCheckpointDelayMs([tab('a', 'doc-a')], 'doc-a')).toBe(CONTEXT_CHECKPOINT_EDIT_DELAY_MS);
+    expect(contextCheckpointDelayMs({ activeTabId: 'a', tabs: [tab('a', 'doc-b')] }, 'doc-a')).toBe(CONTEXT_CHECKPOINT_FIRST_DELAY_MS);
+    expect(contextCheckpointDelayMs({ activeTabId: 'a', tabs: [tab('a', 'doc-a')] }, 'doc-a')).toBe(CONTEXT_CHECKPOINT_EDIT_DELAY_MS);
+  });
+
+  // 2026-12-28: for seconds after every change of photo a lost graphics card ended in Reload, with Undo gone.
+  it('takes one early for a photo that rested behind another at the last checkpoint, which cannot resume it in front', () => {
+    const checkpoint = { activeTabId: 'b', tabs: [tab('a', 'doc-a'), tab('b', 'doc-b')] };
+    expect(contextCheckpointDelayMs(checkpoint, 'doc-a')).toBe(CONTEXT_CHECKPOINT_FIRST_DELAY_MS);
+    expect(contextCheckpointDelayMs(checkpoint, 'doc-b')).toBe(CONTEXT_CHECKPOINT_EDIT_DELAY_MS);
   });
 });
 

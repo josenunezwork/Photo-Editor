@@ -115,6 +115,12 @@ export function isProjectPhotoOpenInThisTab(projectId: string, refId: string): b
   return syncedKeys.has(key) || (openingCounts.get(key) ?? 0) > 0;
 }
 
+/** Those of the photos that an editor has open, in this tab or another window. */
+export async function openProjectPhotos(projectId: string, refIds: readonly string[]): Promise<string[]> {
+  const held = new Set((await globalThis.navigator?.locks?.query())?.held?.map(lock => lock.name));
+  return refIds.filter(refId => isProjectPhotoOpenInThisTab(projectId, refId) || held.has(openName(projectPhotoLockKey(projectId, refId))));
+}
+
 export async function withProjectPhotoWrite<T>(projectId: string, refId: string, run: () => Promise<T>): Promise<T | ProjectPhotoWriteRefusal> {
   const locks = globalThis.navigator?.locks;
   if (!locks) return await anotherProjectTabDetected() ? 'peer-tab' : run();

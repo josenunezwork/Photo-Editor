@@ -5,12 +5,12 @@
  */
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronRight, TriangleAlert } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { BrowserStorageEstimate } from '@/lib/library/storageUsage';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -21,9 +21,13 @@ import { PROJECT_OVERVIEW_COPY, PROJECT_STAGE_LABELS } from '@/ui/projects/overv
 import { ProjectStageBar } from '@/ui/projects/overview/ProjectStageBar';
 import { GHOST, SECONDARY, SECTION_HEADING, TOOLBAR_GHOST } from '@/ui/projects/projectButtonStyles';
 import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
-import { checkLinkedPhotos, NO_LINKED_TROUBLE, projectHealth, type LinkedPhotosCheck, type ProjectHealthIssue } from './projectHealth';
+import { keepLinkedFileFacts } from '@/ui/projects/replaced-files-lazy/keepLinkedFileFacts';
+import { useReplacedPhotos } from '@/ui/projects/replaced-files-lazy/useReplacedPhotos';
+import { missingLinkedPhotos, projectHealth, type ProjectHealthIssue } from './projectHealth';
 import { PROJECT_OVERVIEW_STRIP_COPY as COPY, projectHealthWords, sinceVisitParts } from './projectOverviewStripCopy';
 import { readSinceEvents, sinceVisit, sinceVisitEmpty, type SinceVisit } from './projectSinceVisit';
+
+const ReplacedFilesDialog = lazy(async () => ({ default: (await import('@/ui/projects/replaced-files-lazy/ReplacedFilesDialog')).ReplacedFilesDialog }));
 
 export interface ProjectOverviewStripProps {
   readonly project: LibraryProject;
@@ -59,9 +63,9 @@ function useSinceVisit(project: LibraryProject, away: Away | null): SinceVisit |
   }, [away, project, read]);
 }
 
-function useLinkedPhotosCheck(project: LibraryProject): LinkedPhotosCheck {
-  const [found, setFound] = useState(NO_LINKED_TROUBLE);
-  // Another app can write or move a file while the person is away from this window.
+function useMissingLinked(project: LibraryProject): readonly LibraryDocumentRef[] {
+  const [missing, setMissing] = useState<readonly LibraryDocumentRef[]>([]);
+  // Another app can move a file while the person is away from this window.
   const [visit, setVisit] = useState(0);
   useEffect(() => {
     const back = () => { setVisit(value => value + 1); };
@@ -72,13 +76,13 @@ function useLinkedPhotosCheck(project: LibraryProject): LinkedPhotosCheck {
   const sources = useMemo(() => project.documents.filter(ref => ref.source.kind === 'handle')
     .map(ref => `${ref.id}:${(ref.revisionAtAdd ?? 0).toString()}`).join('\n'), [project.documents]);
   useEffect(() => {
-    if (!sources) { setFound(NO_LINKED_TROUBLE); return undefined; }
+    if (!sources) { setMissing([]); return undefined; }
     const controller = new AbortController();
-    void checkLinkedPhotos(project.documents, controller.signal).then(check => { if (!controller.signal.aborted) setFound(check); });
+    void missingLinkedPhotos(project.documents, controller.signal).then(found => { if (!controller.signal.aborted) setMissing(found); });
     return () => { controller.abort(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `sources` stands for the linked photos.
   }, [project.id, sources, visit]);
-  return found;
+  return missing;
 }
 
 function useUnsavedPhotos(project: LibraryProject): ReadonlySet<string> {
@@ -104,9 +108,13 @@ function StageButton({ label, meaning, count, pressed, onPress }: {
 
 export default function ProjectOverviewStrip({ project, overview, receipt, jobs, storage, away, shown, onShow, exportRefusal, onExportPending, onOpenRun }: ProjectOverviewStripProps) {
   const since = useSinceVisit(project, away);
-  const linked = useLinkedPhotosCheck(project);
+  const unreadable = useMissingLinked(project);
+  const { id: projectId } = project;
+  const look = useMemo(() => ({ onFirstLook: (seen: Parameters<typeof keepLinkedFileFacts>[1]) => { void keepLinkedFileFacts(projectId, seen).catch(() => undefined); } }), [projectId]);
+  const replaced = useReplacedPhotos(project.documents, `${project.id}:${receipt?.id ?? ''}`, look);
+  const [asked, setAsked] = useState<readonly LibraryDocumentRef[] | null>(null);
   const unsaved = useUnsavedPhotos(project);
-  const issues = projectHealth({ overview, receipt, jobs, storage, linked, unsaved });
+  const issues = projectHealth({ overview, receipt, jobs, storage, unreadable, replaced, unsaved });
   const { ids, looksKnown, deliveryKnown } = overview;
   const progress = projectProgress(overview);
   const known = { chosen: true, edited: looksKnown, checked: looksKnown, delivered: deliveryKnown };
@@ -122,6 +130,7 @@ export default function ProjectOverviewStrip({ project, overview, receipt, jobs,
       case 'run-failed':
       case 'results-full': return <Popover.Close asChild><button type="button" className={SECONDARY}
         onClick={event => onOpenRun(issue.jobId, event.currentTarget)}>{COPY.openRun}</button></Popover.Close>;
+      case 'replaced': return <Popover.Close asChild><button type="button" className={SECONDARY} onClick={() => setAsked(replaced)}>{COPY.sayWhat}</button></Popover.Close>;
       default: return null;
     }
   };
@@ -158,6 +167,7 @@ export default function ProjectOverviewStrip({ project, overview, receipt, jobs,
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root> : null}
+    {asked ? <Suspense fallback={null}><ReplacedFilesDialog project={project} photos={asked} onClose={() => setAsked(null)} /></Suspense> : null}
     {showTodo ? <Tooltip content={COPY.meaning.todo} side="bottom">
       <button type="button" className={TOOLBAR_GHOST} aria-label={COPY.todoName(ids.todo.size)} aria-pressed={shown === 'todo'}
         data-project-stage="todo" onClick={() => onShow(shown === 'todo' ? 'added' : 'todo')}>

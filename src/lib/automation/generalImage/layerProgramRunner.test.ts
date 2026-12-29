@@ -26,8 +26,6 @@ import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from 
 import { renderRetainedOperationRaster } from './operationPlanRunner';
 import { evaluateProgramMeasuredChecks, measureFrameMarginsCheck, REFRAME_LAYER_ID } from './measuredVerification';
 import {
-  createSteerEpochFence,
-  diffLayerPrograms,
   listSteerableControls,
   steerProgramParam,
   steerProgramStrengthFromBase,
@@ -954,8 +952,6 @@ describe('LayerProgram runner, cache, and slider steering', () => {
       value: 1.2,
     })!;
     expect(steered.steerEpoch).toBe(1);
-    const diff = diffLayerPrograms(sampleProgram, steered);
-    expect(diff).toMatchObject({ earliestStage: 'pre', earliestLayerIndex: 1, changedLayerIds: ['brighten-subject'], steerEpochDelta: 1 });
 
     // Upstream patch layer hits cache; runSource is NOT re-invoked!
     const steeredRun = await executeLayerProgram({
@@ -990,16 +986,16 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     expect((restored.pre[1] as Extract<LayerProgram['pre'][number], { kind: 'adjust' }>).node.params.exposure).toBeCloseTo(0.6, 6);
 
     // Epoch fence rejects stale renders and stale partial preview frames.
-    const fence = createSteerEpochFence(steered.steerEpoch);
+    const isSteerEpochCurrent = (epoch: number) => epoch === steered.steerEpoch;
     const staleRun = await executeLayerProgram({
-      program: sampleProgram, // steerEpoch 0 < fence 1
+      program: sampleProgram, // steerEpoch 0, current 1
       atlas,
       cache: createLayerRenderCache(),
       target: 'preview',
       workingSource: source,
       resolveMatte: resolveTestMatte,
       runSource: stubRunSource,
-      isSteerEpochCurrent: fence.isCurrent,
+      isSteerEpochCurrent,
     });
     expect(staleRun.aborted).toBe(true);
 
@@ -1008,12 +1004,12 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     expect(emitFencedPartialPreview(
       frame => received.push(frame.index),
       { layerId: 'remove-badge', steerEpoch: 0, index: 1, total: 3, pixels: previewPixels },
-      { expectedSize: size, isSteerEpochCurrent: fence.isCurrent },
+      { expectedSize: size, isSteerEpochCurrent },
     )).toBe(false);
     expect(emitFencedPartialPreview(
       frame => received.push(frame.index),
       { layerId: 'remove-badge', steerEpoch: 1, index: 2, total: 3, pixels: previewPixels },
-      { expectedSize: size, isSteerEpochCurrent: fence.isCurrent },
+      { expectedSize: size, isSteerEpochCurrent },
     )).toBe(true);
     expect(received).toEqual([2]);
   });

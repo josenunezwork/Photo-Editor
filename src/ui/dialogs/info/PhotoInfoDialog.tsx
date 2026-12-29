@@ -9,7 +9,7 @@ import { photoInfoFileSource, photoInfoSections, photoPrivacyLine, type LinkedFi
 async function readFacts(source: AnyLinkedSource): Promise<LinkedFileFacts> {
   try {
     // Never asks: a facts sheet is not a reason to raise the browser's file prompt.
-    const read = await readLinkedFile(source, { prompt: false });
+    const read = await readLinkedFile(source, { mustBe: 'whatever-is-there', prompt: false });
     if (read.ok) return { state: 'ready', type: read.file.type, byteSize: read.file.size, modified: read.file.lastModified };
     if (read.reason === 'missing') return { state: 'missing' };
     return { state: read.reason === 'denied' || read.reason === 'no-access' ? 'no-access' : 'unavailable' };

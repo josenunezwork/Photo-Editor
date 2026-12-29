@@ -1,3 +1,4 @@
+import { byteSizeText } from '@/lib/shell/byteFormat';
 import { savesGoStraightToDownloads } from './projectSaveCopy';
 
 export const LAYERED_EXPORT_UNAVAILABLE_COPY = 'The canvas is not ready for export. Check the canvas before trying again.';
@@ -9,7 +10,7 @@ export const LAYERED_EXPORT_COPY = {
   changed: 'The document changed while the export was being prepared. Prepare it again.',
   retired: 'This export preparation was canceled. No download was requested.',
   cleanup: 'The editor could not finish preparing the export. No download was requested. Save any open edits and reload if the editor stays busy.',
-  tooLarge: 'This prepared file is over the 512 MB review limit. No download was requested. Reduce the document size before preparing it again.',
+  tooLarge: (limit: number) => `This prepared file is over the ${byteSizeText(limit)} review limit. No download was requested. Reduce the document size before preparing it again.`,
   nothingShown: 'There is nothing to export: none of these layers shows anything.',
   failed: 'The layered file could not be prepared. No download was requested. Review the document and try again.',
   reviewFailed: 'The export review could not open. No download was requested. Prepare the export again.',

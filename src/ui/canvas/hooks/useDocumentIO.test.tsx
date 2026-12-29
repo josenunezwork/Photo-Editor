@@ -2386,6 +2386,29 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(askedAfterChange).toEqual([true]);
   });
 
+  // 2026-12-28: the change went on without a renderer, showed an empty photo, and the display could then not come back to it.
+  it.each(['during the change', 'before it'] as const)('stays on the open photo when the graphics card is lost %s', async (lost) => {
+    const [target, source] = ['Target', 'Source'].map((name) => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, name), { dirty: false });
+      return sessionTab(name, useEditorStore.getState().captureDocumentSession());
+    });
+    useDocumentTabsStore.getState().publish([source!, target!], 'Source');
+    const photo = useEditorStore.getState().document!;
+    const showToast = vi.fn();
+    const ports: DocumentLifecyclePorts = { ...lifecyclePorts(photo, showToast), displayAwayRef: { current: lost === 'before it' } };
+    if (lost === 'during the change') {
+      // While the photo asked for loads: the one that is left stays loaded, so nothing of it is written during the change.
+      const hydrateLayerResource = vi.fn(async () => { ports.compositorRef.current = null; });
+      ports.compositorRef.current = { invalidate: vi.fn(), resources: { hydrateLayerResource, isLayerResourcePaged: () => true } } as never;
+    }
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await result.current.switchDocumentTab('Target');
+
+    expect(useDocumentTabsStore.getState()).toMatchObject({ activeTabId: 'Source', busy: false });
+    expect(useEditorStore.getState().document).toBe(photo);
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
   // 2026-12-24: presses during a change of photo were lost, and the panels went on telling of (and Undo waited on) the old photo.
   it.each([
     { asks: 'third', opens: 'third', seen: ['source', 'third'] },

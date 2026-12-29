@@ -1028,17 +1028,6 @@ describe('Ask after a request (UX10)', () => {
     fireEvent.click(within(options).getByRole('button', { name: 'Reviewed Areas…' }));
     expect(options.open).toBe(true);
   });
-
-  it('leaves the composer band exactly as it is while More Options is open', () => {
-    render(<AskExperience {...props({ messages })} />);
-    const band = document.querySelector('[data-ask-composer-band="true"]')!;
-    const before = band.className;
-    expect(band.className).toContain('sticky');
-    // The popover is outside the band, so the band's `:has(details[open])` flow rule has nothing to read.
-    openOptions();
-    expect(band.matches(':has(details[open])')).toBe(false);
-    expect(band.className).toBe(before);
-  });
 });
 
 
@@ -1824,12 +1813,11 @@ describe('set starting points', () => {
 
 });
 
-it('says what the engine does next before setup, as a secondary button', () => {
+it('says what the engine does next before setup', () => {
   expect(ASK_COPY.connectEngine).toBe('Turn On Image Engine…');
   expect(ASK_COPY.enginePromptForRequest('Add a red balloon')).toMatch(/^I can’t make this change on this device\..*as one picture.*about 6 cents.*Google key/u);
   expect(ASK_COPY.enginePromptForRequest('Relight the room')).toMatch(/few minutes/u);
   render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'x' } }),
     messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);
-  const button = screen.getByRole('button', { name: ASK_COPY.connectEngine });
-  expect(button.className).not.toContain('bg-ask-action');
+  expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
 });

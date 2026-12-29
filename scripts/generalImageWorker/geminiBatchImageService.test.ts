@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
@@ -375,6 +375,15 @@ it('cancels the job and reports aborted when the run is interrupted', async () =
     sleep: async () => { controller.abort(); }, now: clock() });
   expect(outcome).toMatchObject({ state: 'aborted', jobName: 'batches/job1' });
   expect(calls.some(call => call.url.endsWith('batches/job1:cancel'))).toBe(true);
+  expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: expect.stringMatching(/\/files\/in1$/u) as string });
+});
+
+it.each([[400, true], [503, false]])('after HTTP %i to the job request, deletes the uploaded photos: %s', async (status, deleted) => {
+  const calls: Call[] = [];
+  const answer = jobFetch(calls, () => running());
+  const refusing = async (url: string, init: { method?: string }) => url.endsWith(':batchGenerateContent') ? new Response('{}', { status }) : answer(url, init);
+  await expect(runGeminiBatchJob(base, { fetch: refusing as never, sleep: async () => {}, now: clock() })).rejects.toThrow('HTTP ' + String(status));
+  expect(calls.some(call => call.method === 'DELETE')).toBe(deleted);
 });
 
 it('waits 20 minutes by default, not the 48 hour expiry', async () => {
@@ -517,5 +526,97 @@ it('ignores a malformed worker stdout line instead of throwing', () => {
   expect(parseWorkerLine('{not json')).toBeUndefined();
   expect(parseWorkerLine('hello')).toBeUndefined();
   expect(parseWorkerLine('{"job":"batches/a"}')).toEqual({ job: 'batches/a' });
+  expect(parseWorkerLine('{"job":"batches/a","inputFile":"files/in1"}')).toEqual({ job: 'batches/a', inputFile: 'files/in1' });
   expect(parseWorkerLine('{"state":"timeout","latencyMs":1}')).toMatchObject({ state: 'timeout' });
+});
+
+it('records the uploaded file beside the job, never deletes it while running, and deletes it once after collection', async () => {
+  const dir = await folder();
+  const realFetch = vi.spyOn(globalThis, 'fetch');
+  try {
+    const calls: Call[] = [];
+    let state: 'running' | 'done' = 'running';
+    const standinFetch = jobFetch(calls, () => state === 'done' ? done() : running(), JSON.stringify({ key: ids(1)[0]!, response: imageResponse() }) + '\n');
+    const runner: BatchJobRunner = {
+      async run(spec, hooks) {
+        const jsonl = spec.existingJobName ? '' : await readFile(spec.jsonlPath, 'utf8');
+        return runGeminiBatchJob({
+          apiKey: 'test-key', model: spec.model, jsonl, displayName: spec.displayName,
+          pollIntervalMs: spec.pollIntervalMs, maxWaitMs: spec.maxWaitMs,
+          ...(spec.existingJobName ? { existingJob: spec.existingJobName } : {}),
+          ...(spec.existingInputFile ? { existingInputFile: spec.existingInputFile } : {}),
+          onCreated: async (jobName, inputFileName) => { await hooks?.onJob(jobName, inputFileName); },
+        }, { fetch: standinFetch as never, sleep: async () => {}, now: clock(30) });
+      },
+    };
+    const batch = new PaidBatch({ capMicros: 300_000, directory: dir, runner, maxWaitMs: 50, pollIntervalMs: 10 });
+    batch.enqueue(ids(1)[0]!, payload(), 75_000);
+    await batch.dispatch();
+    const jobRow = (await ledgerOf(dir)).find(row => row.event === 'job');
+    expect(jobRow).toMatchObject({ jobName: 'batches/job1', inputFileName: 'files/in1' });
+    const pending = await pendingBatchJobs(dir);
+    expect(pending).toEqual([{ jobName: 'batches/job1', inputFileName: 'files/in1', round: 1, items: [{ id: ids(1)[0]!, quote: 75_000 }] }]);
+
+    // Unfinished collect poll: still running, zero deletes.
+    const stillRunning = await collectBatchJob({ directory: dir, job: pending[0]!, runner, payloadOf: async () => payload() });
+    expect(stillRunning.state).toBe('timeout');
+    expect(calls.filter(call => call.method === 'DELETE')).toHaveLength(0);
+
+    // Finished collect poll: downloads results, deletes the uploaded input once, and settles.
+    state = 'done';
+    const finished = await collectBatchJob({ directory: dir, job: pending[0]!, runner, payloadOf: async () => payload() });
+    expect(finished.state).toBe('succeeded');
+    expect(finished.outcomes.get(ids(1)[0]!)).toMatchObject({ micros: 42_908, status: BATCH_RATE_UNCONFIRMED });
+    const deletes = calls.filter(call => call.method === 'DELETE');
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]!.url).toContain('/v1beta/files/in1');
+    expect(calls.findIndex(call => call.method === 'DELETE')).toBeGreaterThan(calls.findIndex(call => call.url.includes(':download')));
+    expect(await pendingBatchJobs(dir)).toEqual([]);
+
+    // Also deletes once on a collected terminal failure and rejects unsafe file names.
+    const failedCalls: Call[] = [];
+    const failed = await runGeminiBatchJob({ ...base, jsonl: '', existingJob: 'batches/job1', existingInputFile: 'files/in1', maxWaitMs: 0 },
+      { fetch: jobFetch(failedCalls, () => running('JOB_STATE_FAILED')) as never, sleep: async () => {}, now: clock() });
+    expect(failed.state).toBe('failed');
+    expect(failedCalls.filter(call => call.method === 'DELETE')).toHaveLength(1);
+    await expect(runGeminiBatchJob({ ...base, jsonl: '', existingJob: 'batches/job1', existingInputFile: 'files/../evil', maxWaitMs: 0 },
+      { fetch: jobFetch([], () => done()) as never, sleep: async () => {}, now: clock() })).rejects.toThrow('Invalid batch input file name');
+    expect(realFetch).not.toHaveBeenCalled();
+  } finally {
+    realFetch.mockRestore();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('keeps old ledger rows without an uploaded file name readable and collectable', async () => {
+  const dir = await folder();
+  const realFetch = vi.spyOn(globalThis, 'fetch');
+  try {
+    const legacyRows = [
+      { event: 'reserved', id: ids(1)[0]!, micros: 75_000, round: 1, timestamp: '2026-12-01T00:00:00.000Z' },
+      { event: 'job', jobName: 'batches/job1', round: 1, timestamp: '2026-12-01T00:00:01.000Z' },
+      { event: 'pending', id: ids(1)[0]!, micros: 75_000, status: 'upper-bound', round: 1, jobName: 'batches/job1', timestamp: '2026-12-01T00:00:02.000Z' },
+    ];
+    await writeFile(join(dir, 'batch-ledger.jsonl'), legacyRows.map(row => JSON.stringify(row)).join('\n') + '\n');
+    const pending = await pendingBatchJobs(dir);
+    expect(pending).toEqual([{ jobName: 'batches/job1', round: 1, items: [{ id: ids(1)[0]!, quote: 75_000 }] }]);
+    const calls: Call[] = [];
+    const runner: BatchJobRunner = {
+      async run(spec) {
+        return runGeminiBatchJob({
+          apiKey: 'test-key', model: spec.model, jsonl: '', displayName: spec.displayName,
+          pollIntervalMs: spec.pollIntervalMs, maxWaitMs: spec.maxWaitMs,
+          existingJob: spec.existingJobName, ...(spec.existingInputFile ? { existingInputFile: spec.existingInputFile } : {}),
+        }, { fetch: jobFetch(calls, () => done(), JSON.stringify({ key: ids(1)[0]!, response: imageResponse() }) + '\n') as never, sleep: async () => {}, now: clock() });
+      },
+    };
+    const collected = await collectBatchJob({ directory: dir, job: pending[0]!, runner, payloadOf: async () => payload() });
+    expect(collected.state).toBe('succeeded');
+    expect(calls.filter(call => call.method === 'DELETE')).toHaveLength(0);
+    expect(await pendingBatchJobs(dir)).toEqual([]);
+    expect(realFetch).not.toHaveBeenCalled();
+  } finally {
+    realFetch.mockRestore();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

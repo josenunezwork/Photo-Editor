@@ -186,11 +186,6 @@ function withWebpProfile(webp: Uint8Array, profile: Uint8Array): Uint8Array {
 const rotated6 = (expected: readonly Expected[], storedHeight: number): Expected[] =>
   expected.map(e => ({ x: storedHeight - 1 - e.y, y: e.x, rgba: e.rgba }));
 
-/**
- * Patch centres in the stored (90 degrees counter-clockwise) raster: Chromium, and so the editor, ignores a WebP's
- * EXIF orientation, and the CLI keeps that parity (measured: the old route returned the stored 64x96 raster).
- */
-const storedRotated90Ccw = (expected: readonly Expected[]): Expected[] => expected.map(e => ({ x: e.y, y: W - 1 - e.x, rgba: e.rgba }));
 
 function cells(): Cell[] {
   const p3 = buildIccProfile(SPACES['display-p3']);
@@ -224,7 +219,7 @@ function cells(): Cell[] {
     { name: 'webp-lossy-p3', bytes: withWebpProfile(lossy, p3), width: W, height: H, expected: opaqueRgb.map((c, i) => ({ ...centres(i), rgba: p3NumbersAsSrgb(c) })), maxDeltaE: TOL.lossy, route: 'wasm-webp', alphaInput: false },
     { name: 'webp-lossless-alpha', bytes: lossless, width: W, height: H, expected: rgbaExpected, maxDeltaE: TOL.lossless, route: 'wasm-webp', alphaInput: true },
     { name: 'webp-lossless-alpha-p3', bytes: withWebpProfile(lossless, p3), width: W, height: H, expected: pattern.rgba.map((c, i) => ({ ...centres(i), rgba: p3NumbersAsSrgb(c) })), maxDeltaE: TOL.lossless, route: 'wasm-webp', alphaInput: true },
-    { name: 'webp-lossless-rot6', bytes: fixture('webp-lossless-rot6.webp'), width: H, height: W, expected: storedRotated90Ccw(opaqueExpected), maxDeltaE: TOL.lossless, route: 'wasm-webp', alphaInput: false },
+    { name: 'webp-lossless-rot6', bytes: fixture('webp-lossless-rot6.webp'), width: W, height: H, expected: opaqueExpected, maxDeltaE: TOL.lossless, route: 'wasm-webp', alphaInput: false },
     { name: 'png-cicp-p3-only', bytes: writePng({ width: W, height: H, bitDepth: 8, colorType: 6, samples: inSpace(SPACES['display-p3']), cicp: [12, 13, 0, 1] }), width: W, height: H, expected: opaqueExpected, maxDeltaE: TOL.lossless, route: 'js-matrix' },
     { name: 'png-gama-1.8-only', bytes: writePng({ width: W, height: H, bitDepth: 8, colorType: 6, samples: gamma18, gamma: 55556 }), width: W, height: H, expected: opaqueExpected, maxDeltaE: TOL.lossless, route: 'js-matrix' },
   ];
