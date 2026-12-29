@@ -109,13 +109,23 @@ describe('files section: opened files', () => {
     expect(await readOpenedFile(nodePath.join(dir, 'x.png'), 1024)).toBeNull();
   });
 
-  it('caps the queue at 100 files and keeps the rest of the paths out', async () => {
-    const s = setup();
-    const paths = Array.from({ length: 120 }, (_, i) => put(`p${String(i)}.png`, 2));
-    s.send(paths);
+  it('takes 100 files from one opening, and says truly why the rest stay out', async () => {
+    const told: [number, boolean | undefined][] = [];
+    const s = setup({ tellRefused: (names, tooMany) => { told.push([names.length, tooMany]); } });
+    s.send(Array.from({ length: 120 }, (_, i) => put(`p${String(i)}.png`, 2)));
     await vi.waitFor(() => expect(s.emitted.length).toBeGreaterThan(0));
     expect(s.take().files).toHaveLength(100);
-    expect(s.take().files).toEqual([]);
+    expect(told).toEqual([[20, true]]);
+  });
+
+  it('holds a file back while the queue is full, and never refuses it for that', async () => {
+    const told: string[] = [];
+    const s = setup({ tellRefused: (names) => { told.push(...names); } });
+    s.send(Array.from({ length: 80 }, (_, i) => put(`a${String(i)}.png`, 2)));
+    s.send(Array.from({ length: 40 }, (_, i) => put(`b${String(i)}.png`, 2)));
+    let taken = 0;
+    await vi.waitFor(() => { taken += s.take().files.length; expect(taken).toBe(120); });
+    expect(told).toEqual([]);
   });
 
   it('knows the declared extensions', () => {
