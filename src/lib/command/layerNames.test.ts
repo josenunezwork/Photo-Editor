@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { readAskToolOffer } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { runWithValues } from '@/ui/automation/agentRun/creative/partner/askToolValues';
@@ -226,6 +226,12 @@ describe('everyday names for text layers on the page', () => {
     const ids = (wish: string) => readAskToolOffer(withCrop, [wish], wish, false, last).commands.map(({ id }) => id);
     expect(ids('make it 2000 x 2000')).toEqual(['editor.image.image-size']);
     expect(ids('make it 1600 x 900')).not.toContain('editor.image.image-size');
+  });
+
+  it('does not take a color layer named after the photo for the thing in it', () => {
+    const white = createAdjustmentLayer({ id: 'white', name: 'cat-mug', width: 1000, height: 1000, effects: [] });
+    const mug = { ...page, layers: [layer('photo', 'cat-mug', 1000), white] } as LayerPage;
+    expect(offers('move the mug to the left', mug).filter(({ layerId }) => layerId !== null)).toEqual([]);
   });
 
   it('keeps follow-ups, needs-area overrides, held headers, and paired-engine routing on device', () => {
