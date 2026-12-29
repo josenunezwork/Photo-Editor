@@ -110,6 +110,8 @@ export interface HotFolderDeps {
   runLook(documentIds: readonly string[], watching: () => boolean): Promise<HotFolderRunResult>;
   /** The photo's current head; `null` when it is no longer in the project. Asked for every photo at each status, so it must be cheap. */
   photoHead(documentId: string): string | null;
+  /** Those of these photos on which the person kept a result of the Look, or their own edit in its place; null when that cannot be read. Only they are written. */
+  keptPhotos(documentIds: readonly string[]): Promise<ReadonlySet<string> | null>;
   /** The kept result as a file to write, or null when it cannot be read. */
   exportPhoto(documentId: string): Promise<File | null>;
   /** Whether a project uses this file of the output subfolder as an original; then it is never replaced. */

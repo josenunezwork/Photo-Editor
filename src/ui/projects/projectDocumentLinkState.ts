@@ -1,3 +1,4 @@
+import { photoProject } from '@/lib/export/photoProject';
 import { subscribeLocalProjectWrites } from '@/lib/library/libraryNotifications';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoConflictOrigin, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -34,6 +35,7 @@ export interface ProjectDocumentLink {
 }
 
 export const projectDocumentLinks = new Map<string, ProjectDocumentLink>();
+photoProject.of = documentId => projectDocumentLinks.get(documentId)?.projectId;
 export const projectDocumentsAtOpen = new DocumentIdentityWeakMap<ProjectDocumentLink>();
 
 export function projectDocumentMatchesOpenHead(document: Document, project: LibraryProject, ref: LibraryDocumentRef): boolean {

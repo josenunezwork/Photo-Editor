@@ -96,6 +96,19 @@ are written from the colour math in `scripts/bench/compat/colour.ts`, so no vend
 embedded. Expected values never come from the editor's output; an independent check through Pillow and
 LittleCMS (ICC files) and libtiff (TIFF structure) agreed with them when round 2 was made. CMYK files are untagged; the expected result is naive CMYK to RGB.
 
+## What a Photoshop file holds, thing by thing
+
+`photoshopFeatures.ts` makes one small file per blend mode, mask, fill, adjustment, effect and color mode (`photoshopCases.ts`), draws
+it from its layers with our reader and renderer, and compares with the flattened picture in the file. `--python <python>` adds
+psd-tools as an independent judge, `--dir <folder>` does the same for files of your own, whose flattened picture is the truth.
+`photoshopLoad.ts` measures time and memory at 24 megapixels. psd-tools needs scipy to draw soft effects, gradients, curves and
+hue/saturation; without it those files have no judge.
+
+```bash
+npx vite-node scripts/bench/compat/photoshopFeatures.ts -- --python <python with psd-tools>
+npx vite-node scripts/bench/compat/photoshopLoad.ts -- --layers 5,30,100
+```
+
 ## Changing the bench
 
 - Pure parts (colour math, manifest validation, classification, scoring) have unit tests in

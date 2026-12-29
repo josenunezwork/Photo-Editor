@@ -6,6 +6,8 @@ import { FileOpenRefusal } from './fileOpenRefusal';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { isUnreadableRawTiff } from '@/lib/image/rawTiff';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
+import { graphicsMemoryNotice } from '@/state/graphicsMemoryNotice';
 import { openDecodeFailureMessage, openDecodeReason, type OpenFailureReason } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 
@@ -88,5 +90,5 @@ export function fileOpenFailure(error: unknown, fallback: string, fileName?: str
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
   if (error instanceof TextureRefusedError) return graphicsMemorySentence('other');
   const decodeReason = openDecodeReason(error, fileName);
-  return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : fallback;
+  return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : graphicsMemoryNotice(error, 'other')?.message ?? fallback;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { clsx } from 'clsx';
 
 import { fittedLeftOutText } from '@/lib/effect/fittedSteps';
@@ -16,7 +16,9 @@ import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL, subscribeProjectShopReady } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
-import { giveEditToPhotos, photoRefusal } from './giveEdit';
+import type { PutOnEffect } from '@/ui/dialogs/putOnPhoto';
+import { photosByReason } from '@/ui/projects/photosByReason';
+import { giveEditToPhotos, photoRefusal, effectsOfPutOn } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 import { forgetGivenEdit, rememberGivenEdit } from './givenEdits';
 import { PhotoChoice } from './PhotoChoice';
@@ -50,12 +52,26 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
   });
   const items = copied.items.filter((item) => (item.bound === null ? !left.has(adjustmentPartOf(item.node.type)) : added.has(item)));
   const putOn = (copied.putOn ?? []).filter((thing) => !leftOn.has(thing));
+  /** By photo, what goes or gets covered if the edit is given; null until the photos were looked at. */
+  const [effects, setEffects] = useState<ReadonlyMap<string, PutOnEffect> | null>(copied.putOn?.length ? null : new Map());
+  useEffect(() => {
+    let isLatest = true;
+    const chosen = (copied.putOn ?? []).filter((thing) => !leftOn.has(thing));
+    // What cannot be read here is named in the result.
+    void effectsOfPutOn(rows.filter(({ refusal }) => !refusal).map(({ photo }) => photo), chosen).catch(() => new Map<string, PutOnEffect>())
+      .then((found) => { if (isLatest) setEffects(found); });
+    return () => { isLatest = false; };
+  }, [copied.putOn, leftOn, rows]);
+  const warnings = photosByReason(rows.flatMap(({ photo: { id, title } }) => {
+    const effect = ticked.has(id) ? effects?.get(id) : undefined;
+    return effect ? COPY.putOnWill(effect).map((reason) => ({ title, reason })) : [];
+  }));
   const shopReadyRunning = useSyncExternalStore(
     subscribeProjectShopReady,
     useCallback(() => isProjectShopReadyRunning(project.id), [project.id]),
   );
   const isAllTicked = willing.length > 0 && willing.every((id) => ticked.has(id));
-  const refusal = shopReadyRunning ? SHOP_READY_RUNNING_REFUSAL : !actions ? COPY.unavailable : items.length + putOn.length === 0 ? COPY.nothingChosen : ticked.size === 0 ? COPY.noPhotos : null;
+  const refusal = shopReadyRunning ? SHOP_READY_RUNNING_REFUSAL : !actions ? COPY.unavailable : items.length + putOn.length === 0 ? COPY.nothingChosen : ticked.size === 0 ? COPY.noPhotos : effects === null ? COPY.looking : null;
 
   const stop = () => {
     run?.abort.abort();
@@ -132,6 +148,8 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
                 onChange={() => setLeftOn((current) => toggled(current, thing))} />
             ))}
             {copied.putOn?.length ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{COPY.putOnPlace}</p> : null}
+            <div aria-live="polite" className="col-span-2 text-[11px] leading-4 text-primary">{warnings.map((line) => <p className="pt-1" key={line}>{line}.</p>)}</div>
+            {copied.staysOnPhoto?.length ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{COPY.staysHere(copied.staysOnPhoto)}.</p> : null}
             {copied.leftBehind ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{fittedLeftOutText(copied.leftBehind)}.</p> : null}
           </fieldset>
           <fieldset>
