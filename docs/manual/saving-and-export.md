@@ -113,6 +113,8 @@ A list of what will change appears before the file is made.
 
 ## Many pictures
 
+- **Exporting a project into the same folder again:** **Replace it** writes only over files an earlier export left there and
+  nobody has changed since. Any other file stays, and the new photo goes beside it. The app shows you the names first.
 - **Many photos in another format, a smaller size, renamed, or without location:** **File ▸ Make from Photos ▸ Convert Photos…** takes files from disk or your open photos and saves them into one folder or ZIP.
 - **Every open photo with the same settings:** open **File ▸ Export Image…** and press **Export All … Photos** beside Export.
 - **The same photo in several shapes,** such as a square, a story and a banner: **Image ▸ Same in Another Size…**, see
