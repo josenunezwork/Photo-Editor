@@ -188,6 +188,25 @@ describe('product list', () => {
     expect(moved.documents.map(ref => ref.product?.sku)).toEqual(['4702', 'OWN']);
   });
 
+  it('asks when a corrected list gives a product another number, and keeps the product when the answer is yes', () => {
+    const saved = [{ id: 'list:oil', name: 'Bath Oil', code: '4702' }, { id: 'list:candle', name: 'Candle', code: '4821' }, { id: 'list:mug', name: 'Mug', code: '0815' }, { id: 'list:lamp', name: 'Lamp', code: '4900' }, { id: 'list:vase', name: 'Vase', code: '50' }];
+    const start = placeProducts(project(saved.map(({ code }) => photo(code, `${code}-1`))), saved.map(product => ({ product, photoIds: [product.code], earlierCode: null })));
+    const rows = productRows(start.documents, saved, []);
+    const photos = start.documents.map((ref, index) => ({ id: ref.id, title: ref.title, fileName: `IMG_${index.toString()}.JPG`, rowId: rows[index]!.id, row: rows[index] }));
+    // Oil and Candle change places, a spreadsheet took Mug's leading zero, Lamp stays, Vase is gone.
+    const { products } = listedProducts(parseListTable('Number,Name\n4821,Bath Oil\n4702,Candle\n815,Mug\n4900,Lamp\n51,Bowl\n'), { code: 0, name: 1, variant: null, note: null, files: null }, true);
+    const matches = matchPhotosToList(photos, products);
+    expect(matches.map(match => [match.photoId, match.sure, match.options.map(option => option.key)])).toEqual([
+      ['4702', false, ['code:4821', 'code:4702']], ['4821', false, ['code:4702', 'code:4821']], ['0815', false, ['code:815']], ['4900', true, ['code:4900']],
+    ]);
+    const next = placeProducts(start, planPlacements(start, rows, products, new Map(matches.map(match => [match.photoId, match.options[0]!.key]))));
+    const names = new Map(readProductSheet(next).products.map(product => [product.id, `${product.name} ${product.code!}`]));
+    expect(next.documents.map(ref => [ref.product?.sku, ref.productFamily?.kind === 'family' && names.get(ref.productFamily.id)])).toEqual([
+      ['4821', 'Bath Oil 4821'], ['4702', 'Candle 4702'], ['815', 'Mug 815'], ['4900', 'Lamp 4900'], ['50', 'Vase 50'],
+    ]);
+    expect(names.size).toBe(6);
+  });
+
   it('writes cells a spreadsheet cannot run, and reads its own list back', () => {
     const text = csvText([['Name', 'Code'], ['=SUM(A1)', 'a"b,c'], ['Größe', '1']]);
     expect(text).toContain(`"'=SUM(A1)","a""b,c"`);

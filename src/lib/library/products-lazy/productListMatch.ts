@@ -15,6 +15,8 @@ export interface MatchPhoto {
   readonly fileName: string | null;
   /** The product row the photo is in now, so a group's odd photo out can follow the others. */
   readonly rowId: string | null;
+  /** That row as the page shows it. A saved one says what the photo shows, however the photo is named. */
+  readonly row?: Pick<ProductRow, 'name' | 'code' | 'variant' | 'saved'> | undefined;
 }
 export type MatchReason = 'file' | 'code' | 'name' | 'group';
 export interface PhotoMatch {
@@ -90,6 +92,35 @@ function matchOne(names: readonly string[], byFile: ReadonlyMap<string, readonly
   return likely.length > 0 ? { options: option(likely, 'name'), sure: false } : null;
 }
 
+type Match = Omit<PhotoMatch, 'photoId'>;
+const wordsKey = (name: string, variant: string | null | undefined) => `${nameTokens(name).join(' ')}|${nameTokens(variant ?? '').join(' ')}`;
+
+/**
+ * What the list calls the product a photo is already in. The same name and color under another number can be a corrected
+ * number or another product, and a number that now has another name can have changed hands: both are asked, never assumed.
+ */
+function matchOwnRow(row: MatchPhoto['row'], byCode: ReadonlyMap<string, readonly ListedProduct[]>, byWords: ReadonlyMap<string, readonly ListedProduct[]>,
+  taken: ReadonlySet<ListedProduct>): Match | null {
+  if (!row?.saved) return null;
+  const code = compactCode(row.code ?? '');
+  const numbered = code ? byCode.get(code) ?? [] : [], named = byWords.get(wordsKey(row.name, row.variant)) ?? [];
+  const both = numbered.filter(product => named.includes(product));
+  if (both.length === 1) return { options: [{ key: both[0]!.key, reason: 'code' }], sure: true };
+  const free = named.filter(product => !taken.has(product));
+  const options = [...new Set([...free, ...numbered])];
+  if (options.length === 0) return null;
+  const sure = options.length === 1 && (numbered.length === 1 || !code || !options[0]!.code);
+  return { options: options.slice(0, MAX_OPTIONS).map(({ key }) => ({ key, reason: numbered.some(product => product.key === key) ? 'code' : 'name' })), sure };
+}
+
+/** The product a photo is in and the photo's name, weighed together: where they disagree the person is asked. */
+function weighed(own: Match | null, named: Match | null): Match | null {
+  if (!own || !named || named.options[0]!.reason === 'file') return named ?? own;
+  if (own.sure && (!named.sure || named.options[0]!.key === own.options[0]!.key)) return own;
+  const options = [...own.options, ...named.options.filter(option => !own.options.some(({ key }) => key === option.key))];
+  return { options: options.slice(0, MAX_OPTIONS), sure: options.length === 1 && named.sure };
+}
+
 /** One entry per photo that some listed product could be; the rest match nothing. */
 export function matchPhotosToList(photos: readonly MatchPhoto[], products: readonly ListedProduct[]): PhotoMatch[] {
   const byFile = new Map<string, ListedProduct[]>(), byCode = new Map<string, ListedProduct[]>();
@@ -106,11 +137,19 @@ export function matchPhotosToList(photos: readonly MatchPhoto[], products: reado
     if (words.join('').length >= 3) push(byName, words.join(''), product);
     for (const word of new Set(words)) if (word.length >= 3 && !isShotWord(word)) push(byWord, word, product);
   }
+  const byWords = new Map<string, ListedProduct[]>();
+  for (const product of products) push(byWords, wordsKey(product.name, product.variant), product);
+  // Listed products some photo's row already is, by number and name: no other row was renumbered to them.
+  const taken = new Set<ListedProduct>();
+  for (const { row } of photos) {
+    if (!row?.saved || !row.code) continue;
+    for (const product of byCode.get(compactCode(row.code)) ?? []) if (wordsKey(product.name, product.variant) === wordsKey(row.name, row.variant)) taken.add(product);
+  }
   const matches = new Map<string, PhotoMatch>();
   for (const photo of photos) {
     // The file's own name first: a title may have been edited.
     const names = [...new Set([photo.fileName, photo.title].filter((name): name is string => Boolean(name)))];
-    const match = matchOne(names, byFile, byCode, byName, byWord);
+    const match = weighed(matchOwnRow(photo.row, byCode, byWords, taken), matchOne(names, byFile, byCode, byName, byWord));
     if (match) matches.set(photo.id, { photoId: photo.id, ...match });
   }
   const rows = new Map<string, Set<string>>();
@@ -137,7 +176,8 @@ function savedMatch(saved: readonly LibraryProductDetails[], product: ListedProd
 
 /**
  * What to save for a list and the person's choices. A product already saved keeps its id; one whose photos are exactly
- * a group on the page takes over that group; any other gets a new id, so photos nobody chose stay where they are.
+ * a group on the page, or a saved product whose number the list no longer has, takes over that row; any other gets a
+ * new id, so photos nobody chose stay where they are.
  */
 export function planPlacements(
   project: LibraryProject, rows: readonly ProductRow[], products: readonly ListedProduct[], chosen: ReadonlyMap<string, string>,
@@ -147,6 +187,7 @@ export function planPlacements(
   for (const [photoId, key] of chosen) if (here.has(photoId)) push(photosOf, key, photoId);
   const savedRows = readProductSheet(project).products;
   const used = new Set<string>();
+  const listedCodes = new Set(products.map(product => compactCode(product.code ?? '')));
   return products.map(product => {
     const photoIds = photosOf.get(product.key) ?? [];
     const earlier = savedMatch(savedRows, product);
@@ -154,8 +195,9 @@ export function planPlacements(
     let earlierCode = earlier?.code ?? null;
     if (id === null && photoIds.length > 0) {
       const own = new Set(photoIds);
-      const group = rows.find(row => row.photos.length > 0 && !row.saved && row.photos.every(photo => own.has(photo.id)));
-      if (group) { id = freeFamilyId(project, group); earlierCode = group.code; }
+      const group = rows.find(row => row.photos.length > 0 && (!row.saved || !listedCodes.has(compactCode(row.code ?? ''))) && !used.has(row.id)
+        && row.photos.every(photo => own.has(photo.id)));
+      if (group) { id = group.saved ? group.id : freeFamilyId(project, group); earlierCode = group.code; }
     }
     if (id === null || (used.has(id))) { id = newProductId(); earlierCode = null; }
     used.add(id);
