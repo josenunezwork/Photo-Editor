@@ -17,7 +17,7 @@
 import { create } from 'zustand';
 
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
-import { describeError, recordDiagnostic } from '@/lib/platform/errorLog';
+import { describeError, isQuotaExceededError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,
@@ -290,10 +290,11 @@ export function getProjectSyncBootstrap(accountId: string | null): ProjectSyncBo
  * - `blocked` — another open connection (another GIMPshop Web tab) is holding
  *   the database against an upgrade. Retrying works once that tab is closed, so
  *   the surface names that action.
+ * - `newer` — a newer version of the app has raised the database. Only a reload helps.
  * - `unknown` — anything else (a timeout, a DOMException from the open request,
  *   a store read that threw). Retrying is a reasonable next move.
  */
-export type LibraryHydrationFailure = 'unavailable' | 'blocked' | 'unknown';
+export type LibraryHydrationFailure = 'unavailable' | 'blocked' | 'newer' | 'unknown';
 
 /**
  * Classifies a hydration rejection into the two causes that change what the user
@@ -314,7 +315,7 @@ export function classifyLibraryHydrationFailure(error: unknown): LibraryHydratio
   if (error instanceof Error && error.message === LIBRARY_DB_MESSAGES.blocked) {
     return 'blocked';
   }
-  return 'unknown';
+  return error instanceof ProjectFromNewerVersionError ? 'newer' : 'unknown';
 }
 
 // ── 3. Store state and action contract ───────────────────────────────────────
@@ -818,6 +819,20 @@ function singleMarkReceipt(
   return { projectId, createdAt: result.project.createdAt, field, changes: [{ id: refId, before, after }] };
 }
 
+/**
+ * Deleting is how a person makes room, so a full store may not refuse it while the app still holds
+ * grid previews it can render again: they go, and the delete is tried once more.
+ */
+async function deleteWithPreviewRoom<T>(remove: () => Promise<T>): Promise<T> {
+  try { return await remove(); }
+  catch (error) {
+    if (!isQuotaExceededError(error)) throw error;
+    const { clearGridDerivatives } = await import('@/lib/library/projectDocuments');
+    if (await clearGridDerivatives() === 0) throw error;
+    return remove();
+  }
+}
+
 /** Mirrors the durable result of `mutateProject` into the hydrated cache. */
 function applyProjectMutation(
   projects: LibraryProject[],
@@ -1145,7 +1160,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const deletedAt = Date.now();
     // Shown inside the write: leaving the deleted project's page drops the order, and this step belongs to the list after it.
     await recordedWrite(id, async step => {
-      const result = await mutateProject(id, project => project.deletedAt !== undefined ? null : ({ ...project, deletedAt }), step, expectedIncarnation);
+      const result = await deleteWithPreviewRoom(() => mutateProject(id, project => project.deletedAt !== undefined ? null : ({ ...project, deletedAt }), step, expectedIncarnation));
       if (result.status !== 'changed') {
         // Nothing was deleted here, but the row this read is the durable one: another tab
         // may already have trashed or destroyed the project this cache still shows as live.
@@ -1218,7 +1233,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     let pending: { operationId: string; projectId: string } | null = null;
     let deleted: LibraryProject | null = null;
     try {
-      deleted = await deleteProjectWithTileIntegrity(id, Date.now(), undefined, true, expectedDeletedAt);
+      deleted = await deleteWithPreviewRoom(() => deleteProjectWithTileIntegrity(id, Date.now(), undefined, true, expectedDeletedAt));
     } catch (error) {
       // Only this typed post-commit outcome proves the project is already gone.
       // Ordinary persistence failures retain the project and reject to its dialog.

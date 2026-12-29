@@ -37,6 +37,7 @@ export const REVERT_COPY = {
   nothingChanged: 'Nothing has changed since the last save',
   nothingChangedSinceOpen: 'Nothing has changed since you opened it',
   changedInProject: 'This photo changed in the project since you opened it',
+  following: 'Opening the version in the project',
   finishEditing: 'Finish the edit on the canvas before reverting.',
   changedMeanwhile: 'The photo changed before it could be reverted. Try again.',
   failed: 'The saved copy could not be opened. Your edits are still here.',
@@ -69,14 +70,15 @@ export function pruneSavedRevertFiles(liveDocumentIds: ReadonlySet<string>): voi
   if (marked && !liveDocumentIds.has(marked.documentId)) useHistoryBrushStore.setState({ marked: null });
 }
 
-export function savedRevertSource(document: Document, projects: readonly LibraryProject[]): SavedRevertSource | 'none' | 'changed-in-project' {
+/** `following`: the project moved to another version, and the open photo goes there. */
+export function savedRevertSource(document: Document, projects: readonly LibraryProject[], following = false): SavedRevertSource | 'none' | 'changed-in-project' {
   const saved = savedRevertFileFor(document.id);
   const link = getProjectDocumentLink(document.id);
   // A photo taken out of its project has no saved version left, and its first original is not its last save.
   if (!link) return saved && !detachedProjectPhotos.has(document.id) ? { kind: 'file', saved, link: null } : 'none';
   const photo = linkedProjectPhoto(projects.find((project) => project.id === link.projectId), link);
   if (!photo) return 'none';
-  if (link.head && !matchesProjectPhotoHead(photo, link.head)) return 'changed-in-project';
+  if (!following && link.head && !matchesProjectPhotoHead(photo, link.head)) return 'changed-in-project';
   if (photo.source.kind === 'snapshot') return { kind: 'version', tileDocumentId: photo.source.tileDocumentId, title: photo.title, link };
   // Not saved to the project yet: its saved state is the linked original this tab opened.
   return saved && (photo.source.kind === 'handle' || photo.source.kind === 'folder') ? { kind: 'file', saved, link } : 'none';

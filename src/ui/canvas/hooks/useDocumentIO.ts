@@ -83,10 +83,10 @@ import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type 
 import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
-  downloadBlob,
   imageDataToMask,
   uint8ArrayToArrayBuffer,
 } from '@/lib/export/exportFormats';
+import { DownloadNotSavedError, saveToDownloads } from '@/lib/export/saveToDownloads';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
@@ -3513,7 +3513,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const blob = new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' });
         deliveredFileName = fileName;
         delivery = 'download-unconfirmed';
-        downloadBlob(blob, fileName);
+        await saveToDownloads(blob, fileName);
         delivery = 'download-requested';
       }
       saveStage = 'publish';
@@ -3572,11 +3572,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             if (savedWhole) void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
               (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
           }
-          // `downloadBlob` clicks a synthetic anchor and returns; a blocked
-          // download, or one the user cancelled in the browser's own Save
-          // dialog, is the same code path as a file that landed. "Saved to …"
-          // is earned — `writeFileHandle` resolves only after close — but the
-          // download half must claim only what the app actually observed.
+          // A browser never says what became of a download, so the words claim only that it was asked for.
+          // In the Mac app the file was seen in Downloads before this line.
           const revealAction = destination === 'on-disk' ? undefined : revealSavedFileAction(fileName);
           if (revealAction) showOutcome(projectSaveDownloadedCopy(fileName), 'success', revealAction);
           else showOutcome(destination === 'on-disk'
@@ -3597,6 +3594,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       cleanupFailureReported = true;
       // Thrown while the archive is built, so no file was opened for writing and no download was asked for.
       if (error instanceof DocumentFileRefusal) return refuse(error.message, 'error');
+      if (error instanceof DownloadNotSavedError) return refuse(error.message, 'error');
       if (error instanceof FileHandleWriteError) saveStage = error.stage;
       if (fileWrite?.lost && delivery === 'on-disk') return refuse(projectSaveOvertakenReason(fileWrite.handle.name, liveTabIsDirty(savingTabId)), 'error');
       // The bytes landed before this error, so the save must not read as failed.
@@ -3874,16 +3872,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       // Crossing the browser request boundary is not evidence of a disk write.
       let status: 'download-requested' | 'download-unconfirmed' = 'download-unconfirmed';
+      let shortfall: string | null = null;
       try {
-        downloadBlob(prepared.blob, prepared.details.fileName);
+        await saveToDownloads(prepared.blob, prepared.details.fileName);
         status = 'download-requested';
-      } catch { /* The request may have started before the browser threw. */ }
+      } catch (error) { if (error instanceof DownloadNotSavedError) shortfall = error.message; /* The request may have started before the browser threw. */ }
       if (status === 'download-requested') {
         try { rememberRecentFile(prepared.details.fileName, 'export'); } catch { /* Recents cannot downgrade an issued request. */ }
       }
       try {
         showToast(status === 'download-requested' ? LAYERED_EXPORT_COPY.requested(prepared.details.fileName, reviewPrepared ? null : prepared.warningSummary)
-          : LAYERED_EXPORT_COPY.unconfirmed(prepared.details.fileName), 'info');
+          : shortfall ?? LAYERED_EXPORT_COPY.unconfirmed(prepared.details.fileName), shortfall === null ? 'info' : 'error');
       } catch { /* Outcome metadata survives a notification failure. */ }
       return { status, details: prepared.details };
     } finally {

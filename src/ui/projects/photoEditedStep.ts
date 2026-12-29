@@ -4,7 +4,7 @@ import type { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import { useLibraryStore } from '@/state/libraryStore';
 import { newestProjectChange, recordNewest, retireProjectChange } from '@/state/projectUndoStack';
-import { getProjectDocumentLink } from './projectDocumentLinkState';
+import { getProjectDocumentLink, useProjectDocumentLinkStore } from './projectDocumentLinkState';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
@@ -34,6 +34,8 @@ export function followPhotoEdits(state: EditorState, previous: EditorState): voi
     return;
   }
   if (state.history.undoStack.length < previous.history.undoStack.length) return;
+  // The step a photo gets while it follows its project belongs to what the person just did there, which has its own Undo.
+  if (useProjectDocumentLinkStore.getState().followingId === id) return;
   if (own && newestProjectChange(project.id, project.createdAt) === own.step) return;
   edited.set(id, { step: recordNewest(stepWithoutUndo(project, 'edited', [link.refId])), after: before });
 }

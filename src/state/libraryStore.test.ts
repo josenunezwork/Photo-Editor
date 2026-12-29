@@ -1643,6 +1643,7 @@ describe('classifyLibraryHydrationFailure', () => {
       .toBe('unavailable');
     expect(classifyLibraryHydrationFailure(new Error(libraryDb.LIBRARY_DB_MESSAGES.blocked)))
       .toBe('blocked');
+    expect(classifyLibraryHydrationFailure(new libraryDb.ProjectFromNewerVersionError())).toBe('newer');
   });
 
   it('recognizes the strict loaders\u2019 own unavailability sentences', () => {

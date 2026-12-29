@@ -17,7 +17,8 @@ import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { aiMadeInExport, exportAiMark } from '@/lib/layer/aiMark';
-import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, isBrowserDisplayableExportFormat, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
+import { DownloadNotSavedError, saveToDownloads } from '@/lib/export/saveToDownloads';
+import { blobMatchesExportFormat, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, isBrowserDisplayableExportFormat, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
@@ -199,6 +200,16 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
 
   const LOWEST_FITTED_QUALITY = 10;
 
+  /** A file the Mac app knows did not arrive may be exported again without a doubt about a second copy. */
+  const handOver = async (blob: Blob, fileName: string, delivery: { current: ExportDeliveryOutcome } | undefined) => {
+    try {
+      await saveToDownloads(blob, fileName);
+    } catch (error) {
+      if (delivery && error instanceof DownloadNotSavedError && error.shortfall !== 'unknown') delivery.current = { status: 'not-requested', fileName };
+      throw error;
+    }
+  };
+
   const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, fitQualityToLimit, ppi, reduceToFit, outcomeShown, takeFile, layerId }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
@@ -287,7 +298,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
           if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
           assertTextEditSettled(currentDocument.id);
           if (delivery) delivery.current = { status: 'request-unconfirmed', fileName: deepFileName };
-          downloadBlob(deepBlob, deepFileName);
+          await handOver(deepBlob, deepFileName, delivery);
           rememberExportedName(deepFileName, exportSizeTag(pixels16.width, pixels16.height));
           handoffCompleted = true;
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
@@ -360,7 +371,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         assertTextEditSettled(currentDocument.id);
         if (delivery) delivery.current = { status: 'request-unconfirmed', fileName };
-        downloadBlob(blob, fileName);
+        await handOver(blob, fileName, delivery);
         rememberExportedName(fileName, exportSizeTag(encoded.width, encoded.height));
         handoffCompleted = true;
         if (delivery) delivery.current = {
@@ -526,7 +537,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
     try {
       await beforeDownload?.();
       if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, prepared.expectedDocument, prepared.expectedDocument.id, prepared.expectedRevision)) return Object.freeze({ status: 'stale' as const });
-      downloadBlob(prepared.blob, prepared.fileName);
+      await saveToDownloads(prepared.blob, prepared.fileName);
       return Object.freeze({ status: 'download-requested' as const, fileName: prepared.fileName, digest: prepared.digest });
     } catch {
       // It stays consumed: an exception from the browser layer cannot prove a

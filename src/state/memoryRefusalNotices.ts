@@ -18,6 +18,12 @@ export function createMemoryRefusalNotices(get: () => NoticeState, set: (notices
     set({ documentByteAdmissionWarning: { id: lastRefusalId, message, room } });
   };
 
+  /** Steps that wait on this device's disk could not be read back. The next press tries again. */
+  const tellStepsUnread = (direction: 'undo' | 'redo' | 'jump'): void => {
+    const name = direction === 'undo' ? 'Undo' : direction === 'redo' ? 'Redo' : 'History';
+    tellRefusedEdit(`${name} could not read a step from this device’s storage, so your photo stayed as it is. The step is still in History, so try again in a moment. Editing and exporting still work.`);
+  };
+
   /** The photo's memory limit refused an edit, or the History step `during`. */
   const tellOverLimit = (...refused: Parameters<typeof memoryLimitNotice>): void => {
     const { message, room } = memoryLimitNotice(...refused);
@@ -48,5 +54,5 @@ export function createMemoryRefusalNotices(get: () => NoticeState, set: (notices
       ? new TextureRefusedError('No graphics memory for this History step.', { cause: error }) : error
   );
 
-  return { historyStepError, tellGraphicsMemoryRefusal, tellHistoryStepRefusal, tellOverLimit, tellRefusedEdit };
+  return { historyStepError, tellGraphicsMemoryRefusal, tellHistoryStepRefusal, tellOverLimit, tellRefusedEdit, tellStepsUnread };
 }

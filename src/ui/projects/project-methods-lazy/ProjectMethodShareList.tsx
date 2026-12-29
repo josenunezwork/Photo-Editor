@@ -52,6 +52,7 @@ export function ProjectMethodImportedBanner({
   sourceProjectName,
   settingsSummary,
   maxEnlargementDefaulted,
+  lightingLeftOut,
   canShowActions,
   canTry,
   canTryDirectly,
@@ -62,6 +63,7 @@ export function ProjectMethodImportedBanner({
   readonly sourceProjectName?: string;
   readonly settingsSummary: string;
   readonly maxEnlargementDefaulted?: boolean;
+  readonly lightingLeftOut?: boolean;
   readonly canShowActions: boolean;
   readonly canTry: boolean;
   readonly canTryDirectly: boolean;
@@ -73,6 +75,7 @@ export function ProjectMethodImportedBanner({
       <p className="text-[12px] font-medium text-primary">{COPY.importedLookBanner(name, sourceProjectName)}</p>
       <p className="text-[11px] text-secondary">{settingsSummary}</p>
       {sourceProjectName ? <p className="text-[11px] text-secondary">{COPY.importedSamplesNeeded}</p> : null}
+      {lightingLeftOut ? <p className="text-[11px] text-secondary">{COPY.importedLightingLeftOut}</p> : null}
       {maxEnlargementDefaulted ? <p className="text-[11px] text-secondary" data-project-method-imported-enlargement="true">{COPY.importedEnlargementDefault}</p> : null}
     </div>
     {canShowActions ? <div className="flex flex-wrap gap-2">

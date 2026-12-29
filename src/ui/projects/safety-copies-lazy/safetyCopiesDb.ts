@@ -1,5 +1,6 @@
 import type { CopiedProject } from '@/lib/library/safetyCopies/copyProject';
 import type { SeenFiles } from '@/lib/library/safetyCopies/safetyCopyFolder';
+import { isRecord } from '@/lib/guards';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
 
 /** What this device remembers of the folder. Its row in `localStores.ts` erases it with the workspace; the folder itself stays. */
@@ -20,6 +21,19 @@ export interface RememberedFolder {
   readonly copiedAt: number | null;
 }
 
+const areTexts = (...values: readonly unknown[]): boolean => values.every(value => typeof value === 'string');
+
+const isRememberedFolder = (value: unknown): value is RememberedFolder => isRecord(value) && areTexts(value.pick)
+  && isRecord(value.handle) && value.handle.kind === 'directory' && typeof value.on === 'boolean' && (value.copiedAt === null || typeof value.copiedAt === 'number');
+
+const isCopiedProject = (value: unknown): value is CopiedProject => isRecord(value) && areTexts(value.projectId, value.writeId, value.stamp)
+  && (value.copyId === null || areTexts(value.copyId))
+  && (value.nextWriteId === undefined || areTexts(value.nextWriteId))
+  && (value.cameFrom === undefined || (isRecord(value.cameFrom) && areTexts(value.cameFrom.copyId, value.cameFrom.writeId)))
+  && isRecord(value.photos) && Object.values(value.photos).every(photo => isRecord(photo) && areTexts(photo.file, photo.key, photo.entry) && typeof photo.bytes === 'number')
+  && Array.isArray(value.uncopied) && value.uncopied.every(photo => isRecord(photo) && areTexts(photo.id, photo.title, photo.why, photo.copy))
+  && (value.replaced === undefined || (Array.isArray(value.replaced) && areTexts(...value.replaced as unknown[])));
+
 const database = createIndexedDbEnvelope({
   databaseName: DATABASE,
   version: 1,
@@ -27,8 +41,11 @@ const database = createIndexedDbEnvelope({
   messages: { unavailable: FAILED, openFailed: FAILED, blocked: FAILED, timeout: FAILED, transactionAborted: FAILED, transactionFailed: FAILED },
 });
 
-export const loadRememberedFolder = (): Promise<RememberedFolder | null> => database.transact(FOLDER, 'readonly', async tx =>
-  await idbRequestResult<RememberedFolder | undefined>(tx.objectStore(FOLDER).get(FOLDER), FAILED) ?? null);
+/** `damaged`: a folder was chosen, and what is stored of it is of no use. Only the person can choose it again. */
+export const loadRememberedFolder = async (): Promise<RememberedFolder | 'damaged' | null> => {
+  const folder: unknown = await database.transact(FOLDER, 'readonly', tx => idbRequestResult<unknown>(tx.objectStore(FOLDER).get(FOLDER), FAILED));
+  return folder === undefined ? null : isRememberedFolder(folder) ? folder : 'damaged';
+};
 
 /** With `forgetProjects`, for another folder: nothing has been copied there yet. */
 export const saveRememberedFolder = (folder: RememberedFolder, forgetProjects = false): Promise<void> =>
@@ -52,8 +69,28 @@ export const saveCopiedAt = (pick: string, copiedAt: number): Promise<Remembered
   return next;
 });
 
-export const loadCopiedProjects = (): Promise<CopiedProject[]> => database.transact(PROJECTS, 'readonly', tx =>
-  idbRequestResult<CopiedProject[]>(tx.objectStore(PROJECTS).getAll(), FAILED));
+/** One entry the browser cannot read fails the reading of all, so then each is read by itself. */
+async function readProjectEntries(): Promise<[IDBValidKey, unknown][]> {
+  const read = <T>(request: (projects: IDBObjectStore) => IDBRequest<T>): Promise<T> =>
+    database.transact(PROJECTS, 'readonly', tx => idbRequestResult(request(tx.objectStore(PROJECTS)), FAILED));
+  try {
+    return (await read<{ projectId: IDBValidKey }[]>(projects => projects.getAll())).map(row => [row.projectId, row]);
+  } catch {
+    const keys = await read(projects => projects.getAllKeys());
+    return Promise.all(keys.map(async (key): Promise<[IDBValidKey, unknown]> => [key, await read<unknown>(projects => projects.get(key)).catch(() => null)]));
+  }
+}
+
+/** `damaged` names the projects whose entry is of no use. Their copies in the folder say the same, so they are read from there. */
+export async function loadCopyRecords(): Promise<{ readonly known: CopiedProject[]; readonly damaged: ReadonlySet<unknown> }> {
+  const entries = await readProjectEntries();
+  return {
+    known: entries.flatMap(([, row]) => isCopiedProject(row) ? [row] : []),
+    damaged: new Set(entries.flatMap(([key, row]) => isCopiedProject(row) ? [] : [key])),
+  };
+}
+
+export const loadCopiedProjects = async (): Promise<CopiedProject[]> => (await loadCopyRecords()).known;
 
 /** False when the person has chosen another folder meanwhile. */
 export const saveCopiedProject = (project: CopiedProject, pick: string): Promise<boolean> => database.transact([FOLDER, PROJECTS], 'readwrite', async tx => {
@@ -62,8 +99,10 @@ export const saveCopiedProject = (project: CopiedProject, pick: string): Promise
   return true;
 });
 
-export const loadSeenFiles = (): Promise<SeenFiles> => database.transact(FOLDER, 'readonly', async tx =>
-  await idbRequestResult<SeenFiles | undefined>(tx.objectStore(FOLDER).get(SEEN), FAILED) ?? new Map());
+export const loadSeenFiles = (): Promise<SeenFiles> => database.transact(FOLDER, 'readonly', async tx => {
+  const seen = await idbRequestResult<unknown>(tx.objectStore(FOLDER).get(SEEN), FAILED);
+  return seen instanceof Map ? seen as SeenFiles : new Map();
+});
 
 export const saveSeenFiles = (seen: SeenFiles, pick: string): Promise<void> => database.transact(FOLDER, 'readwrite', async tx => {
   if ((await folderIn(tx))?.pick === pick) await idbRequestResult(tx.objectStore(FOLDER).put(seen, SEEN), FAILED);
@@ -71,8 +110,8 @@ export const saveSeenFiles = (seen: SeenFiles, pick: string): Promise<void> => d
 
 /** Names this browser in the files it writes, so devices that share a folder never write over each other. */
 export const loadDeviceId = (): Promise<string> => database.transact(FOLDER, 'readwrite', async tx => {
-  const known = await idbRequestResult<string | undefined>(tx.objectStore(FOLDER).get(DEVICE), FAILED);
-  if (known !== undefined) return known;
+  const known = await idbRequestResult<unknown>(tx.objectStore(FOLDER).get(DEVICE), FAILED);
+  if (typeof known === 'string' && known !== '') return known;
   const id = crypto.randomUUID().slice(0, 13);
   await idbRequestResult(tx.objectStore(FOLDER).put(id, DEVICE), FAILED);
   return id;

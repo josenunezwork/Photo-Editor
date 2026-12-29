@@ -15,7 +15,7 @@ out again, see [Save and export](saving-and-export.md).
 Your original file is never changed. You work on a copy in the app until you save or export.
 
 **While a photo is open,** a picture you drop or paste becomes a new layer in it. Hold ⌥ while you drop it, and it opens in
-a tab of its own. Project files and several pictures at once always open as tabs. You can open or drop another photo while
+a tab of its own. Project files and several pictures at once, dropped or pasted, always open as tabs. You can open or drop another photo while
 one is still loading; each one opens in order.
 
 ## Which files open
@@ -48,8 +48,11 @@ what is needed for reading it; HEIC photos do too.
 ### Photoshop files
 
 Layers, groups, masks, clipping, blend modes and the common layer styles come in and can be changed. Text stays text if it is simple.
-Some things come in as a picture of what they looked like, among them Smart Objects, shapes and most adjustment layers. The message
-after opening lists what was changed. Colors above 8 bits become 8 bits.
+Some things come in as a picture of what they looked like, among them Smart Objects, shapes and color fills. Of the adjustment
+layers, Levels, Curves, Invert, Posterize and Channel Mixer stay adjustments you can change; the others are left out. See-through
+layers get a **Legacy** blend mode, which mixes colors as Photoshop does. The message after opening lists what was changed. Colors
+above 8 bits become 8 bits. Files with dozens of large layers open too, up to 512 MB. If a file needs more memory than there is,
+the app says so and leaves your open photos as they are.
 
 The Mac app opens and saves larger Photoshop files than a browser if the Mac has 16 GB of memory or more: up to 1 GB with 16 GB, up to 2 GB
 with 32 GB. Focus stacks and the other merges of several photos also take larger photos there.

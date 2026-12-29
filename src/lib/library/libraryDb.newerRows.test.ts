@@ -142,4 +142,15 @@ describe('project rows a newer version wrote', () => {
     expect(closed).toEqual([{ id: 'future', name: 'future', photoCount: 1, inTrash: false }]);
     expect(await getRaw('future')).toEqual(future);
   });
+
+  it('names a database a newer version has raised, for reads and writes alike', async () => {
+    await saveProject(project('ok', []));
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open('gimpshop-library', 999);
+      open.onsuccess = () => { open.result.close(); resolve(); };
+      open.onerror = () => reject(open.error);
+    });
+    await expect(loadProjectsStrict()).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
+    await expect(saveProject(project('ok', []))).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
+  });
 });
