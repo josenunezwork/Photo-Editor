@@ -1186,6 +1186,7 @@ describe('hot folder: closing, pausing and trying again', () => {
     for (const name of ['100/a.jpg', '101/a.jpg']) h.folder.put(name, 'same');
     await h.hot.start();
     await h.tick();
+    expect(h.runs).toEqual([['doc1']]);
     for (head of ['kept', 'kept again', 'kept a third time']) {
       await h.hot.collectKept();
       expect(results(h.folder)).toEqual([RESULTS[0]]);

@@ -481,7 +481,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     // Wait until the drop has drained before submitting, so a multi-batch drop becomes one Look job.
     if (waiting.length > 0 && !more && stillWatching()) {
       let result: HotFolderRunResult;
-      try { result = await deps.runLook(waiting.map(([, entry]) => entry.documentId!), stillWatching); } catch { result = 'failed'; }
+      // Two watched copies of one file are one photo: a run that names a photo twice is refused as a whole.
+      try { result = await deps.runLook([...new Set(waiting.map(([, entry]) => entry.documentId!))], stillWatching); } catch { result = 'failed'; }
       if (result === 'started') {
         // Recorded even if a pause arrived meanwhile: the Look is already running on these photos.
         for (const [path, entry] of waiting) record(path, { ...entry, submitted: true });
