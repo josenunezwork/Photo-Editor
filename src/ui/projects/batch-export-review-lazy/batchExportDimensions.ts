@@ -19,6 +19,7 @@ interface PlannedOutput {
 
 export function plannedBatchExportOutput(width: number, height: number, settings: BatchExportSettings): PlannedOutput {
   if (settings.canvas) return canvasOutput(width, height, settings.canvas);
+  if (settings.fitBy === 'width') return widthFitOutput(width, height, settings);
   const target = resolveBatchExportLongEdgePx(settings);
   const limit = longestExportSide([settings.format]);
   const longEdge = Math.max(width, height);
@@ -46,6 +47,23 @@ export function plannedBatchExportOutput(width: number, height: number, settings
     ...(formatLimited ? { formatLimited } : {}),
     outcome,
   };
+}
+
+/** The photo scaled to `target` wide (never enlarged), keeping its shape while still respecting the format's side limit. */
+function widthFitOutput(width: number, height: number, settings: BatchExportSettings): PlannedOutput {
+  const target = resolveBatchExportLongEdgePx(settings);
+  const limit = longestExportSide([settings.format]);
+  const scaled = target !== null && width > target
+    ? { width: target, height: Math.max(1, Math.round(height * (target / width))) }
+    : { width, height };
+  if (Math.max(scaled.width, scaled.height) > limit) {
+    const resize: EncodeOptions['resize'] = { mode: 'long-edge', value: limit };
+    return { ...exportResizeDimensions(width, height, resize), resize, formatLimited: true, outcome: 'reduced' };
+  }
+  if (target !== null && width > target) {
+    return { ...scaled, resize: { mode: 'pixels', ...scaled }, outcome: 'reduced' };
+  }
+  return { width, height, outcome: 'unchanged' };
 }
 
 /** The photo fitted inside the canvas, never enlarged, then centred on it: every file is exactly the canvas. */
@@ -104,10 +122,10 @@ export function summarizeBatchExportOutput(
       else buckets.set(key, { width: output.width, height: output.height, count: 1 });
       outcomes[output.outcome] += 1;
       known += 1;
-      const longEdge = Math.max(width, height);
-      if (!settings.canvas && target !== null && longEdge < target) {
+      const refSide = settings.fitBy === 'width' ? width : Math.max(width, height);
+      if (!settings.canvas && target !== null && refSide < target) {
         smaller += 1;
-        largestEnlargeFactor = Math.max(largestEnlargeFactor, target / longEdge);
+        largestEnlargeFactor = Math.max(largestEnlargeFactor, target / refSide);
       }
     }
   }

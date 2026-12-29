@@ -56,12 +56,14 @@ import {
   batchExportFolderTemplateGap,
   batchExportTemplateValueGap,
   type BatchExportFolderTemplateGap,
+  type BatchExportNamePlanOptions,
   findBatchExportSkuPositionGaps,
   planConfiguredBatchExportNames,
   type BatchExportNameTokenValues,
   type BatchExportResume,
 } from '@/lib/library/batchExportNamePlanner';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
+import type { ProjectExportActivityDelivery } from '@/lib/library/projectExportActivity';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { NO_PHOTO_DECISIONS, photoStanding } from '@/lib/library/deliverables/photoStanding';
@@ -106,11 +108,13 @@ import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exp
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
+import { usePhotosWithNewerResult } from './export-record/newerResults';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
 import { ReplacedFilesInExport } from './export-record/ReplacedFilesInExport';
 import { useReplacedInExport } from './export-record/useReplacedInExport';
 import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { useReplaceFilesQuestion } from './ReplaceFilesQuestion';
+import { usePickedFolderQuestion } from './PickedFolderQuestion';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Classes and Preview Strip       — Shared classes, icons, and the small photo strip.
@@ -254,11 +258,21 @@ function resumedSeveralPresets(resume: BatchExportResume | undefined): { readonl
 }
 
 /** Replacing files is chosen for each export, so a resumed or supplied start never opens on it. */
-function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined, projectId: string | undefined): BatchExportSettings {
+function startingSettings(
+  resume: BatchExportResume | undefined,
+  initial: BatchExportSettings | undefined,
+  projectId: string | undefined,
+  interruptedDestination?: ProjectExportActivityDelivery,
+): BatchExportSettings {
   const settings = resume?.settings ?? initial ?? startingExportSettings(projectId);
-  if (settings.conflictPolicy !== 'replace') return settings;
-  const { conflictPolicy: _replace, ...rest } = settings;
-  return rest;
+  const base = settings.conflictPolicy === 'replace'
+    ? (({ conflictPolicy: _replace, ...rest }) => rest)(settings)
+    : settings;
+  // Finishing a broken folder export opens on "Skip it" so photos already on disk are not duplicated as "(2)".
+  if (interruptedDestination === 'folder' && !resume?.settings?.conflictPolicy) {
+    return { ...base, conflictPolicy: 'skip' };
+  }
+  return base;
 }
 
 // ── 3. Saved Presets ─────────────────────────────────────────────────────────────────────────────
@@ -536,8 +550,18 @@ export interface BatchExportReviewRequest {
   readonly initialSettings?: BatchExportSettings;
   readonly lookName?: string;
   readonly resume?: BatchExportResume;
+  /** Destination of an interrupted export being finished; a folder destination opens on Folder… with "Skip it". */
+  readonly interruptedDestination?: ProjectExportActivityDelivery;
   /** Each photo's last written file names from the export record, reused per size on Export Changed. */
   readonly lastExportedNames?: ExportWrittenNames;
+}
+
+interface FolderPlan {
+  readonly documents: readonly LibraryDocumentRef[];
+  readonly names: readonly BatchExportPlanEntry[];
+  readonly presetRuns: readonly PresetExportRun[] | undefined;
+  /** Why the names cannot be made, in words. */
+  readonly problem: string | null;
 }
 
 export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRequest {
@@ -570,6 +594,7 @@ export function ProjectBatchExportReviewDialog({
   initialSettings,
   lookName,
   resume,
+  interruptedDestination,
   lastExportedNames,
   onConfirm,
   onCancel,
@@ -578,8 +603,9 @@ export function ProjectBatchExportReviewDialog({
   const scopeOptions = useMemo(() => withRejectsLeftOut(suppliedScopeOptions), [suppliedScopeOptions]);
   const lookStatus = suppliedLookStatus ?? 'ready';
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
-    startingSettings(resume, initialSettings, projectId),
+    startingSettings(resume, initialSettings, projectId, interruptedDestination),
   );
+  const [conflictTouched, setConflictTouched] = useState(false);
   const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
   const [includeFixed, setIncludeFixed] = useState(true);
   // Photos the person left out of this export, with the scope they were left out of: the set counts only while that
@@ -613,6 +639,7 @@ export function ProjectBatchExportReviewDialog({
   const [folderPick, setFolderPick] = useState<{ scope: BatchExportScopeOption | undefined; gap: ExportGap } | null>(null);
   const picking = folderPick !== null;
   const replaceFiles = useReplaceFilesQuestion();
+  const pickedFolder = usePickedFolderQuestion();
   const [folderError, setFolderError] = useState<string | null>(null);
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
   const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
@@ -665,8 +692,9 @@ export function ProjectBatchExportReviewDialog({
     [draft.nameTemplate, usesTemplate],
   );
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
-  const resumeFolder = resume?.destination === 'folder' && canPickFolder;
-  const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT && resume?.destination !== 'zip' && !resumeFolder;
+  const resumeFolder = (resume?.destination === 'folder' || interruptedDestination === 'folder') && canPickFolder;
+  const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT
+    && resume?.destination !== 'zip' && interruptedDestination !== 'zip' && !resumeFolder;
   // The same defaults the separate buttons had; a choice that stops being possible falls back to them.
   const defaultWhere: WhereKind = resumeFolder ? 'folder' : individual ? 'downloads' : 'zip';
   // Several presets write one folder each, so they need a folder or a ZIP; downloads fall back to the ZIP.
@@ -730,24 +758,27 @@ export function ProjectBatchExportReviewDialog({
   }, [activeDocuments, draft, outputSummary, secondEdge, twoSizes, usesSavedAppearance]);
   // What this export leaves behind and what it would send out unfinished, by look state alone. The project is the
   // naming universe; a photo in the export that it does not list is added so its name can be shown.
+  const newerResultIds = usePhotosWithNewerResult(projectId, open);
   const gap = useMemo<ExportGap>(() => {
     const project = namingUniverse ?? scopeOptions?.find(option => option.id === 'all')?.documents ?? documents;
     const listed = new Set(project.map(photo => photo.id));
     const strays = activeDocuments.filter(photo => !listed.has(photo.id));
-    // An export of only what changed leaves the rest because the last export has it.
-    const changedOnly = activeScope?.id === 'changed' ? new Set(scopeDocuments.map(photo => photo.id)) : null;
+    // An export of only what changed or what remains after an interruption leaves the rest because the last export has it.
+    const changedOnly = activeScope?.id === 'changed' || (interruptedDestination !== undefined && !scopeOptions?.length)
+      ? new Set(scopeDocuments.map(photo => photo.id)) : null;
     return exportGap({
       elsewhere, ...(changedOnly ? { unchangedIds: new Set(project.filter(photo => !changedOnly.has(photo.id)).map(photo => photo.id)) } : {}),
       universe: strays.length ? [...project, ...strays] : project, included: activeDocuments, lookStates, fixedPhotoIds: settledIds,
       ...(fixKinds?.size ? { leftOutIds: leftOutPhotoIds(fixKinds) } : {}),
-      lookStatusReady: lookStatus === 'ready',
+      newerResultIds, lookStatusReady: lookStatus === 'ready',
     });
-  }, [activeDocuments, activeScope?.id, documents, elsewhere, fixKinds, lookStates, lookStatus, namingUniverse, scopeDocuments, scopeOptions, settledIds]);
+  }, [activeDocuments, activeScope?.id, documents, elsewhere, fixKinds, interruptedDestination, lookStates, lookStatus, namingUniverse, newerResultIds, scopeDocuments, scopeOptions, settledIds]);
   // Nothing is said until the look states are known. "Not finished" is left unsaid where it would be false: a Look
   // export's photos were settled where it was asked for (kept, or decided in Review, and its caller refuses a
   // narrowed list), and linked originals go out without any look.
-  const drawnGap = useMemo<ExportGap>(() => lookStatus !== 'ready' ? { notInExport: [], unfinishedInExport: [] }
-    : usesSavedAppearance && !lookOnlyMode ? gap : { notInExport: gap.notInExport, unfinishedInExport: [] },
+  const drawnGap = useMemo<ExportGap>(() => lookStatus !== 'ready' ? { notInExport: [], unfinishedInExport: [], earlierLookInExport: [] }
+    : !usesSavedAppearance ? { notInExport: gap.notInExport, unfinishedInExport: [], earlierLookInExport: [] }
+      : lookOnlyMode ? { ...gap, unfinishedInExport: [] } : gap,
   [gap, lookOnlyMode, lookStatus, usesSavedAppearance]);
   // Like the scope, what the sheet says about the export stays as it was at the click a folder pick will submit.
   const shownGap = folderPick?.gap ?? drawnGap;
@@ -789,7 +820,8 @@ export function ProjectBatchExportReviewDialog({
 
   useEffect(() => {
     if (open) {
-      setDraft(startingSettings(resume, initialSettings, projectId));
+      setDraft(startingSettings(resume, initialSettings, projectId, interruptedDestination));
+      setConflictTouched(false);
       const saved = readBatchExportPresets();
       setSavedPresets(saved);
       const several = rememberedSeveral(projectId);
@@ -797,7 +829,7 @@ export function ProjectBatchExportReviewDialog({
       setChangedPresets(lookOnlyMode || resume ? [] : several.changed);
       setSecondEdge(startingSecondEdge(resume, projectId));
     }
-  }, [initialSettings, lookOnlyMode, open, projectId, resume, resumedSeveral]);
+  }, [initialSettings, interruptedDestination, lookOnlyMode, open, projectId, resume, resumedSeveral]);
 
   // Any change of scope, chosen or suggested, forgets the photos left out of the scope before it.
   const activeScopeId = activeScope?.id;
@@ -856,7 +888,7 @@ export function ProjectBatchExportReviewDialog({
   useEffect(() => {
     if (!showSingleSettings) setFileSizeInvalid(false);
   }, [showSingleSettings]);
-  const preserveCatalogueSequence = activeScope?.id === 'changed';
+  const preserveCatalogueSequence = activeScope?.id === 'changed' || interruptedDestination !== undefined;
   const effectiveNamingUniverse = namingUniverse ?? (preserveCatalogueSequence ? scopeOptions?.find(option => option.id === 'all')?.documents : undefined);
   const namePlanOptions = useMemo(
     () => preserveCatalogueSequence
@@ -866,7 +898,7 @@ export function ProjectBatchExportReviewDialog({
   );
   // Each ticked preset is planned as if it were chosen in the preset row: its settings over the draft, the draft's
   // clash choice kept. A preset whose names cannot be made stops the export with the preset's name and the reason.
-  const severalPlan = useMemo(() => {
+  const planSeveral = useCallback((activeDocuments: readonly LibraryDocumentRef[], namePlanOptions: BatchExportNamePlanOptions | undefined) => {
     if (!severalActive && !twoSizes) return null;
     const ticked = new Set(severalIds);
     const presets = twoSizes ? twoSizePresets(draft, secondEdge) : savedPresets.filter(preset => ticked.has(preset.id));
@@ -914,7 +946,8 @@ export function ProjectBatchExportReviewDialog({
     }
     return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
     // presetsRevision is not read: it stands for the presets in storage, which an Update changes under the same ids.
-  }, [activeDocuments, canChooseSource, draft, effectiveNamingUniverse, lookName, namePlanOptions, projectName, resume, savedPresets, secondEdge, severalActive, severalIds, twoSizes]);
+  }, [canChooseSource, draft, effectiveNamingUniverse, lookName, projectName, resume, savedPresets, secondEdge, severalActive, severalIds, twoSizes]);
+  const severalPlan = useMemo(() => planSeveral(activeDocuments, namePlanOptions), [activeDocuments, namePlanOptions, planSeveral]);
   const exportProblem = severalActive
     ? (severalPlan?.problem ?? null)
     : (templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid
@@ -1046,14 +1079,55 @@ export function ProjectBatchExportReviewDialog({
     return normalizeBatchExportSettings(settings);
   };
 
-  const submit = (destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined) => {
+  /** The plan on screen, planned again for the picked folder: its photos, and the names this project's files have there. */
+  const planForFolder = async (directory: FileSystemDirectoryHandle): Promise<FolderPlan | null> => {
+    const shown: FolderPlan = { documents: activeDocuments, names: previewNames, presetRuns: severalPlan?.runs, problem: null };
+    if (!preserveCatalogueSequence || !projectId) return shown;
+    const everything = interruptedDestination === undefined ? scopeOptions?.find(option => option.id === 'all')?.documents : undefined;
+    const answer = await pickedFolder.ask(directory, {
+      projectId, chosen: activeDocuments, all: everything?.filter(photo => !leftOutIds?.has(photo.id)) ?? null,
+      runs: severalPlan ? severalPlan.runs.map(run => ({ folderName: run.folderName, nested: run.settings.folderTemplate !== undefined }))
+        : [{ folderName: '', nested: usesFolderTemplate }],
+    });
+    if (!answer) return null;
+    const { documents: photos } = answer;
+    const options = { preserveCatalogueSequence: true as const, ...(answer.names.size > 0 ? { lastWrittenNames: answer.names } : {}) };
+    const several = planSeveral(photos, options);
+    const values = usesTemplate || usesFolderTemplate
+      ? nameTokenValuesFor(namingSettings, usesSavedAppearance, photos, namingUniverse, lookName) : undefined;
+    // The photos on screen had no gap; photos the folder needs besides them can.
+    const problem = several ? several.problem
+      : usesTemplate && batchExportTemplateValueGap(photos, namingSettings, values)?.kind === 'size' ? COPY.template.originalSizesUnknown
+        : folderTemplateProblemFor(draft.folderTemplate, usesFolderTemplate ? batchExportFolderTemplateGap(photos, projectName, namingSettings, values) : null);
+    return {
+      documents: photos, presetRuns: several?.runs, problem,
+      names: problem ? [] : planConfiguredBatchExportNames(photos, projectName, namingSettings, resume, effectiveNamingUniverse, values, options),
+    };
+  };
+
+  const submit = (
+    destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined,
+    plan: Pick<FolderPlan, 'documents' | 'names' | 'presetRuns'> = { documents: activeDocuments, names: previewNames, presetRuns: severalPlan?.runs },
+  ) => {
     if (!mayExport) return;
     const lookOnly = lookOnlyMode;
-    const presetRuns = severalPlan && destination.kind !== 'downloads' ? severalPlan.runs : undefined;
+    const presetRuns = destination.kind !== 'downloads' ? plan.presetRuns : undefined;
     // Two sizes are this screen's own settings twice, so they are remembered as one size is.
+    // An auto-selected "Skip it" for finishing a broken folder export applies to this run without rewriting the remembered conflict choice.
+    const autoSkipForInterrupted = interruptedDestination === 'folder' && !conflictTouched && draft.conflictPolicy === 'skip';
+    const settingsToRemember = autoSkipForInterrupted
+      ? (() => {
+        const previous = startingExportSettings(projectId).conflictPolicy;
+        const { conflictPolicy: _auto, ...rest } = draft;
+        return previous ? { ...rest, conflictPolicy: previous } : rest;
+      })()
+      : draft;
     const exportSettings = lookOnly || (presetRuns && !twoSizes)
       ? normalizeBatchExportSettings(draft)
-      : remember(draft);
+      : (() => {
+        remember(settingsToRemember);
+        return normalizeBatchExportSettings(draft);
+      })();
     if (lookOnly) {
       remember(rememberLookExportChoices(draft, startingExportSettings(projectId)));
     } else if (projectId) {
@@ -1063,9 +1137,9 @@ export function ProjectBatchExportReviewDialog({
       writeProjectExportSettings(projectId, { presets: savedPresets.filter(preset => ran.has(preset.id)) });
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
-    const leftOut = resume ? null : exportLeftOutText(drawnGap.notInExport);
+    const leftOut = resume || (interruptedDestination !== undefined && !scopeOptions?.length) ? null : exportLeftOutText(drawnGap.notInExport);
     onConfirm({
-      settings, destination, documents: activeDocuments, scope: activeLabel, names: previewNames,
+      settings, destination, documents: plan.documents, scope: activeLabel, names: plan.names,
       ...(auditContext ? { auditContext } : {}),
       ...(activeScope?.id === 'kept' ? { keptOnly: true } : {}),
       ...(altTextLook ? { look: altTextLook } : {}),
@@ -1084,7 +1158,10 @@ export function ProjectBatchExportReviewDialog({
     try {
       const directory = await window.showDirectoryPicker({ mode: 'readwrite' });
       if (!mounted.current) return;
-      const agreed = await replaceFiles.ask(directory, { settings: draft, names: previewNames, ...(severalPlan ? { presetRuns: severalPlan.runs } : {}) });
+      const plan = await planForFolder(directory);
+      if (!plan || !mounted.current) return;
+      if (plan.problem) { setFolderError(plan.problem); return; }
+      const agreed = await replaceFiles.ask(directory, { settings: draft, names: plan.names, ...(plan.presetRuns ? { presetRuns: plan.presetRuns } : {}) });
       if (!agreed || !mounted.current) return;
       if (activeScope?.id === 'kept') {
         const latestDocuments = latestKeptScope.current.documents;
@@ -1094,7 +1171,8 @@ export function ProjectBatchExportReviewDialog({
           return;
         }
       }
-      submit({ kind: 'folder', directory, ...(agreed.size > 0 ? { agreed } : {}) }, auditContext);
+      submit({ kind: 'folder', directory, ...(agreed.size > 0 ? { agreed } : {}) },
+        auditContext && { ...auditContext, selectedIds: new Set(plan.documents.map(photo => photo.id)) }, plan);
     } catch (error) {
       if (mounted.current && !(error instanceof DOMException && error.name === 'AbortError')) setFolderError(COPY.folderError);
     } finally {
@@ -1131,7 +1209,8 @@ export function ProjectBatchExportReviewDialog({
     })),
     [],
   );
-  const downloadsRefusal = resume?.destination === 'zip' || resumeFolder ? COPY.whereDownloadsResumeRefused
+  const downloadsRefusal = resume?.destination === 'zip' || interruptedDestination === 'zip' || resumeFolder
+    ? COPY.whereDownloadsResumeRefused
     : COPY.whereDownloadsRefused(INDIVIDUAL_BATCH_EXPORT_LIMIT);
   const whereSelectOptions = [
     severalActive
@@ -1172,10 +1251,13 @@ export function ProjectBatchExportReviewDialog({
         <Select
           className={SELECT_CLASS}
           label={COPY.conflictLabel}
-          onChange={value => setDraft(current => {
-            const { conflictPolicy: _previous, ...rest } = current;
-            return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
-          })}
+          onChange={value => {
+            setConflictTouched(true);
+            setDraft(current => {
+              const { conflictPolicy: _previous, ...rest } = current;
+              return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
+            });
+          }}
           options={conflictSelectOptions}
           value={conflictPolicy}
         />
@@ -1185,7 +1267,7 @@ export function ProjectBatchExportReviewDialog({
           {COPY.conflictReplaceWarning}
         </p>
       ) : null}
-      {showConflictOutside && preserveCatalogueSequence ? (
+      {showConflictOutside && activeScope?.id === 'changed' ? (
         <p className={`-mt-1 ${META_CLASS}`} data-batch-export-conflict-changed-hint="true">
           {COPY.conflictChangedHint}
         </p>
@@ -1860,6 +1942,7 @@ export function ProjectBatchExportReviewDialog({
         </div>
         ) : null}
       </div>
+      {pickedFolder.question}
       {replaceFiles.question}
     </Dialog>
   );

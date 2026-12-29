@@ -7,8 +7,10 @@ import {
   savedSelectionBuffers,
   savedSelectionRetainedBytes,
   savedSelectionsSessionRetainedBytes,
+  withoutCoverage,
   type SavedSelection,
 } from '@/model/SavedSelection';
+import { publishingSavedSelectionMove } from '@/lib/document/canvasPointMoves';
 import type { Command, HistoryState, RetainedSelectionBuffer } from './history';
 
 export type SavedSelectionMetadataKind = 'save' | 'replace' | 'delete' | 'rename';
@@ -24,6 +26,24 @@ export interface SavedSelectionRetentionSources {
   readonly histories: readonly HistoryState[];
   readonly commands: Iterable<Command>;
   readonly retainedTargets: readonly { readonly documentId: string; readonly entries: readonly SavedSelection[] }[];
+}
+
+/** What a step that moves the whole picture does to the photo's saved selections; both lists keep their identity. */
+export interface MovedSavedSelections {
+  readonly documentId: string;
+  readonly before: SavedSelection[];
+  readonly after: SavedSelection[];
+}
+
+/** Belongs in the same `set` as the document: a photo and saved selections that lie elsewhere must never be seen together. */
+export function savedSelectionMovePatch(
+  { savedSelections }: { readonly savedSelections: Record<string, SavedSelection[]> },
+  moved: MovedSavedSelections | null | undefined,
+  direction: 'redo' | 'undo',
+): { savedSelections: Record<string, SavedSelection[]> } | null {
+  if (!moved) return null;
+  const [from, to] = direction === 'redo' ? [moved.before, moved.after] : [moved.after, moved.before];
+  return savedSelections[moved.documentId] === from ? { savedSelections: { ...savedSelections, [moved.documentId]: to } } : null;
 }
 
 /** Compressed records are owned by reachable commands, never by a second strong timeline registry. */
@@ -97,5 +117,41 @@ export function createSavedSelectionHistory() {
     return next;
   };
 
-  return { register, dispose, plan, retainedCommands, witness: (command: Command) => witnesses.get(command) };
+  /**
+   * Registers the photo's saved selections before and after a step that moves the whole picture, and returns both
+   * lists for the step to publish. The step never fails for want of room: the largest records lose their coverage until the rest fit,
+   * and Undo brings the exact list from before back.
+   */
+  const registerMoved = (
+    current: Readonly<Record<string, SavedSelection[]>>,
+    command: Command,
+    documentId: string,
+    moved: readonly SavedSelection[],
+    sources: SavedSelectionRetentionSources,
+  ): MovedSavedSelections => {
+    const before = current[documentId]!;
+    const after = [...moved];
+    const largestFirst = moved.map((_, index) => index).sort((a, b) => moved[b]!.data.byteLength - moved[a]!.data.byteLength);
+    for (const index of [-1, ...largestFirst]) {
+      const record = after[index];
+      if (record) after[index] = withoutCoverage(record, record.width, record.height);
+      register(command, documentId, before, after);
+      if (plan(current, documentId, after, sources, command)) break;
+    }
+    Object.freeze(after);
+    return { documentId, before, after };
+  };
+
+  /** Moves the photo's saved selections as the step being published says, and ties both lists to its command. Null when it moves none. */
+  const followPublishing = (
+    current: Readonly<Record<string, SavedSelection[]>>, command: Command, documentId: string, sources: () => SavedSelectionRetentionSources,
+  ): MovedSavedSelections | null => {
+    const move = publishingSavedSelectionMove(), records = current[documentId];
+    if (!move || !records?.length) return null;
+    const retire = command.dispose;
+    command.dispose = () => { dispose(command); retire?.(); };
+    return registerMoved(current, command, documentId, move(records), sources());
+  };
+
+  return { register, registerMoved, followPublishing, dispose, plan, retainedCommands, witness: (command: Command) => witnesses.get(command) };
 }

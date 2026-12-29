@@ -99,6 +99,28 @@ describe('ProjectStatusBand: export where the work ends', () => {
     expect(spy.onExport).toHaveBeenCalledTimes(1);
   });
 
+  it('offers Export Remaining Photos (not one-click ZIP) after an interrupted export, and treats Skip it as a clean finish', () => {
+    const spy = handlers();
+    const interruptedModel = catalogueStage({
+      ...base,
+      delivery: { when: 'Just now', summary: 'Export interrupted · at least 86 of 250 photos saved', changed: null, interrupted: true },
+    });
+    const view = render(<ProjectStatusBand model={interruptedModel} details={{}} quickExport={quick} handlers={spy} />);
+    const resume = screen.getByRole('button', { name: PROJECT_BATCH_EXPORT_COPY.resume });
+    expect(document.querySelector('[data-catalogue-band-quick-export]')).toBeNull();
+    fireEvent.click(resume);
+    expect(spy.onRetryExport).toHaveBeenCalledTimes(1);
+
+    const skippedModel = catalogueStage({
+      ...base,
+      exportRun: { pending: false, stopping: false, label: '155 saved · 95 were already there', problem: false, skippedExisting: 95 },
+    });
+    view.rerender(<ProjectStatusBand model={skippedModel} details={{}} handlers={spy} />);
+    expect(document.querySelector('[data-catalogue-band="delivered"]')?.textContent).toContain('155 saved · 95 were already there');
+    expect(screen.queryByText(COPY.exportProblem)).toBeNull();
+    expect(screen.queryByRole('button', { name: PROJECT_BATCH_EXPORT_COPY.resume })).toBeNull();
+  });
+
   it('offers no one-click export when nothing would be exported', () => {
     render(<ProjectStatusBand model={catalogueStage(base)} details={{}} quickExport={{ ...quick, count: 0 }} handlers={handlers()} />);
     expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();

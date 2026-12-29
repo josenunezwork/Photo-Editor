@@ -2230,3 +2230,34 @@ it('undoes a kept Look after the photo was opened and its file noted (lastOpened
   expect(restored.lastOpenedAt).toBe(openedAt);
   expect(restored.openCount).toBe(1);
 });
+
+it('keeps and undoes a Look when pinned versions bring total versions to the limit and preserves headPinned', async () => {
+  const s = await setup();
+  const versions = Array.from({ length: libraryDb.MAX_DOCUMENT_VERSIONS }, (_, i) => ({
+    id: `v-${i}`, tileDocumentId: `tile-v-${i}`, savedAt: i + 1, estimatedBytes: 100, revisionAtSave: 0,
+    ...(i < 5 ? { pinned: true } : {}),
+  }));
+  s.project.documents[0] = { ...s.project.documents[0]!, versions, headPinned: true as const };
+  await saveProject(s.project);
+  const { readProjectMethodPlan, createProjectMethodSubmission } = await import('./projectMethodPlan');
+  const { sampleTestProof, sampleTestVersion } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const version = await sampleTestVersion();
+  const { proof } = await sampleTestProof(version, 3);
+  const witnesses = await Promise.all(s.sources.map(source => methodSampleWitness(source.identity, source)));
+  const submission = await createProjectMethodSubmission({
+    id: 'method-job-pinned', dedupeKey: 'run-pinned', project: s.project, version, proof,
+    targets: witnesses.map((source, index) => ({ documentRefId: s.sources[index]!.identity, source: source! })),
+  });
+  await s.database.submit(submission);
+  await s.coordinator.runNext();
+  expect((await readProjectMethodPlan((await s.database.load('method-job-pinned')).job!.plan))?.scope.targets[0]?.versionCount)
+    .toBe(libraryDb.MAX_DOCUMENT_VERSIONS);
+  expect(await keepProjectMethodResults('method-job-pinned', [0], s.ports)).toEqual(['kept']);
+  const afterKeep = (await loadProject(s.project.id))!.documents[0]!;
+  expect(afterKeep.headPinned).toBeUndefined();
+  expect(afterKeep.versions?.at(-1)?.pinned).toBe(true);
+  expect(await undoProjectMethodResult('method-job-pinned', 0, s.ports)).toBe('undone');
+  const afterUndo = (await loadProject(s.project.id))!.documents[0]!;
+  expect(afterUndo.headPinned).toBe(true);
+});

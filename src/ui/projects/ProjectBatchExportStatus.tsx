@@ -19,7 +19,14 @@ function batchExportLiveInput(view: ProjectBatchExportView | null): ThrottledLiv
     return { phase: 'stopping', text: `${COPY.stopping} · ${COPY.stoppingLine(view.processed, view.total)}`, progress, throttle: false };
   }
   if (view.phase === 'completed' && view.failed === 0 && view.unrequested === 0) {
-    return { phase: 'succeeded', text: COPY.requestedPhotos(view.requested, view.delivery, view.folderName), progress: 1, throttle: false };
+    return {
+      phase: 'succeeded',
+      text: view.skippedExisting
+        ? COPY.skippedExistingResult(view.requested, view.skippedExisting)
+        : COPY.requestedPhotos(view.requested, view.delivery, view.folderName),
+      progress: 1,
+      throttle: false,
+    };
   }
   if (view.phase === 'unconfirmed') {
     return { phase: 'unconfirmed', text: projectBatchExportUnconfirmedDetail(view.delivery), progress: null, throttle: false };
@@ -74,7 +81,11 @@ export function ProjectBatchExportStatus({
     if (detailsElsewhere) return null;
     return <section aria-label={COPY.status} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px] text-secondary">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="font-medium text-primary">{COPY.requestedPhotos(view.requested, view.delivery, view.folderName)}</p>
+        <p className="font-medium text-primary">
+          {view.skippedExisting
+            ? COPY.skippedExistingResult(view.requested, view.skippedExisting)
+            : COPY.requestedPhotos(view.requested, view.delivery, view.folderName)}
+        </p>
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{COPY.details}</summary>
           <div className="mt-1.5 space-y-0.5 text-secondary">

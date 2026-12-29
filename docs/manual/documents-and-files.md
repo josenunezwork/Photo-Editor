@@ -111,6 +111,9 @@ list later under **File ▸ More Saving ▸ Review Recovery Copies…**.
 You get layers, masks and adjustments back, but not the list of steps. It is a safety net and no replacement for saving: if you
 clear the browser's data, these copies are gone too.
 
+What you save as your own (looks, recipes, text and layer styles, export presets, colors, talks with Ask) is on the disk at
+once and is still there after a crash. If the disk is full, the app tells you.
+
 ## If something does not work
 
 | What happens | Why |

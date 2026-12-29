@@ -1,45 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_PINNED_COLOR_SAMPLERS,
   PINNED_COLOR_SAMPLERS_STORAGE_KEY,
   appendPinnedColorSampler,
   createPinnedColorSampler,
-  loadPinnedColorSamplers,
-  persistPinnedColorSamplers,
   refreshPinnedColorSampler,
   removePinnedColorSampler,
   renamePinnedColorSampler,
   type ColorSamplerDocumentContext,
 } from './colorSamplers';
-
-class MemoryStorage implements Storage {
-  private readonly values = new Map<string, string>();
-
-  get length(): number {
-    return this.values.size;
-  }
-
-  clear(): void {
-    this.values.clear();
-  }
-
-  getItem(key: string): string | null {
-    return this.values.get(key) ?? null;
-  }
-
-  key(index: number): string | null {
-    return [...this.values.keys()][index] ?? null;
-  }
-
-  removeItem(key: string): void {
-    this.values.delete(key);
-  }
-
-  setItem(key: string, value: string): void {
-    this.values.set(key, value);
-  }
-}
+import { loadPinnedColorSamplers, persistPinnedColorSamplers } from '@/lib/shell/pinnedColorSamplers';
 
 const context: ColorSamplerDocumentContext = {
   documentId: 'doc-1',
@@ -125,31 +96,31 @@ describe('pinned color samplers', () => {
   });
 
   it('round-trips a versioned localStorage payload and drops malformed or duplicate rows', () => {
-    const storage = new MemoryStorage();
+    const storage = localStorage;
     const first = createRecord('first');
     const second = createRecord('second', 200);
 
-    expect(persistPinnedColorSamplers([first, second], storage)).toBe(true);
+    expect(persistPinnedColorSamplers([first, second], [])).toBe(true);
     expect(JSON.parse(storage.getItem(PINNED_COLOR_SAMPLERS_STORAGE_KEY) ?? '{}')).toMatchObject({ version: 1 });
-    expect(loadPinnedColorSamplers(storage)).toEqual([first, second]);
+    expect(loadPinnedColorSamplers()).toEqual([first, second]);
 
     storage.setItem(PINNED_COLOR_SAMPLERS_STORAGE_KEY, JSON.stringify({
       version: 1,
       records: [first, { ...first, name: 'Duplicate' }, { id: 'broken', hex: 'nope' }, second],
     }));
 
-    expect(loadPinnedColorSamplers(storage).map((record) => record.id)).toEqual(['first', 'second']);
+    expect(loadPinnedColorSamplers().map((record) => record.id)).toEqual(['first', 'second']);
   });
 
   it('keeps a stored old default name unchanged and names new pins and nameless records Saved pick', () => {
-    const storage = new MemoryStorage();
+    const storage = localStorage;
     const first = createRecord('first');
     storage.setItem(PINNED_COLOR_SAMPLERS_STORAGE_KEY, JSON.stringify({
       version: 1,
       records: [{ ...first, name: 'Pinned readout 2' }, { ...first, id: 'nameless', name: undefined }],
     }));
 
-    const loaded = loadPinnedColorSamplers(storage);
+    const loaded = loadPinnedColorSamplers();
     expect(loaded[0]!.name).toBe('Pinned readout 2');
     expect(loaded[1]!.name).toBe('Saved pick 2');
     expect(createPinnedColorSampler(
@@ -158,20 +129,11 @@ describe('pinned color samplers', () => {
   });
 
   it('fails closed when storage is corrupt or unavailable', () => {
-    const corrupt = new MemoryStorage();
-    corrupt.setItem(PINNED_COLOR_SAMPLERS_STORAGE_KEY, '{not json');
-    expect(loadPinnedColorSamplers(corrupt)).toEqual([]);
-
-    const unavailable = {
-      getItem: () => {
-        throw new Error('blocked');
-      },
-      setItem: () => {
-        throw new Error('quota');
-      },
-    } as unknown as Storage;
-
-    expect(loadPinnedColorSamplers(unavailable)).toEqual([]);
-    expect(persistPinnedColorSamplers([createRecord('first')], unavailable)).toBe(false);
+    localStorage.setItem(PINNED_COLOR_SAMPLERS_STORAGE_KEY, '{not json');
+    expect(loadPinnedColorSamplers()).toEqual([]);
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('quota'); } });
+    expect(loadPinnedColorSamplers()).toEqual([]);
+    expect(persistPinnedColorSamplers([createRecord('first')], [])).toBe(false);
+    vi.unstubAllGlobals();
   });
 });

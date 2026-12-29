@@ -10,6 +10,7 @@ import {
   type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
 import { IndexedDbTileStore } from '@/lib/platform/tileStore';
+import { writeLegacyTileDocument } from '@/lib/platform/legacyTileStore.testFixture';
 import { createDocument, type Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import {
@@ -65,7 +66,7 @@ describe('reviewed recovery deletion with actual storage', () => {
     await saveRecoverySession(legacy.archive, legacy, legacy.tabId);
     const old = await saveOffer('old-tiled', createDocument({ name: 'Old tiled', width: 2, height: 2 }));
     const { checkpointId: _checkpointId, ...unsupportedTiled } = old;
-    await new IndexedDbTileStore().saveDocument({
+    await writeLegacyTileDocument({
       documentId: old.tileDocumentId, estimatedBytes: 1, payload: unsupportedTiled,
       resourceIds: [], savedAt: old.savedAt, sessionKey: old.tabId, version: 1,
     }, []);

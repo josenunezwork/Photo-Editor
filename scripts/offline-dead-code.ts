@@ -255,6 +255,8 @@ interface UnreachedCodeInput {
   readonly sourceMap?: (path: string) => string | null;
 }
 
+const WORKER_STARTER = /^function \w+\(\w+\)\{return new Worker\(/u;
+
 /** Every declaration in the present chunks that nothing starting from the entries names, largest first. */
 export function findUnreachedCode({ artifacts, present, entries, followFirstUse = true, sourceMap }: UnreachedCodeInput): UnreachedCode[] {
   const chunks = new Map<string, ParsedChunk>();
@@ -321,7 +323,8 @@ export function findUnreachedCode({ artifacts, present, entries, followFirstUse 
     chunk.code.forEach((entry, index) => {
       if (live.get(path)!.has(index)) return;
       const text = artifacts[path]!.slice(entry.start, entry.end);
-      const origin = lookup?.(entry.namedAt) ?? null;
+      // Vite writes a worker's starter without a mapping, so the one before it names whatever source stands there.
+      const origin = WORKER_STARTER.test(text) ? null : lookup?.(entry.namedAt) ?? null;
       unreached.push({ chunk: path, name: origin?.name ?? entry.names.join(','), bytes: new TextEncoder().encode(text).length, source: origin?.source ?? null, text: text.slice(0, 160) });
     });
   }
@@ -361,7 +364,6 @@ export const OFFLINE_DEAD_CODE_ALLOWANCES: readonly OfflineDeadCodeAllowance[] =
   { source: 'src/lib/image/tiffIcc.ts', bytes: 1_600, reason: LOOK_IDENTITY },
   { source: 'src/engine/ops/edgeSafeDetail.ts', bytes: 1_500, reason: LOOK_IDENTITY },
   { source: 'src/lib/library/projectGridDerivativeStore.ts', bytes: 1_200, reason: 'Its reader and writer share one database definition with the deletion the installed app runs.' },
-  { source: 'src/lib/library/projectPhotoTriage.ts', bytes: 3_100, reason: BRIDGE_HALF },
   { source: 'src/lib/automation/recipe/recipeStorage.ts', bytes: 2_200, reason: BRIDGE_HALF },
   { source: 'src/lib/automation/recipe/editorCommands.ts', bytes: 1_800, reason: BRIDGE_HALF },
   { source: 'src/lib/wholeLayerFilterParams.ts', bytes: 1_200, reason: BRIDGE_HALF },

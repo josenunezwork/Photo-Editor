@@ -74,7 +74,8 @@ describe('paid outline: what may be sent', () => {
   it('offers only quiet outline holds, never a scene, a person, an enlargement hold or a lifestyle hold', () => {
     const rows = [held('a.jpg', 'a'.repeat(64)), held('b.jpg', 'b'.repeat(64), ['not-separated'], 'busy-scene'),
       held('c.jpg', 'c'.repeat(64), ['not-separated; person-or-animal']), held('d.jpg', 'd'.repeat(64), ['source-enlargement-required']),
-      { ...held('e.jpg', 'e'.repeat(64)), holdReason: 'lifestyle-source' as MethodRunRow['holdReason'] }, held('f.jpg', null),
+      { ...held('e.jpg', 'e'.repeat(64)), holdReason: 'lifestyle-source' as MethodRunRow['holdReason'] },
+      { ...held('g.jpg', '9'.repeat(64)), holdReason: 'room-scene:ground-not-plain' as const }, held('f.jpg', null),
       { ...held('g.jpg', 'g'.repeat(64)), status: 'written' as const }];
     expect(paidOutlineCandidates(rows).map(row => row.source)).toEqual(['a.jpg']);
   });

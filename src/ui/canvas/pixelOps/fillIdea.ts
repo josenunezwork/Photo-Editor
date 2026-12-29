@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { fillModelYes } from '@/lib/segmentation/fillModelChoice';
 import { fillsLarge, largeFillYes, turnLargeFillOff } from '@/lib/segmentation/largeFillChoice';
 import { claimLargeDownloadQuestion } from '@/lib/segmentation/objectModelChoice';
@@ -23,7 +24,7 @@ const today = (): string => new Date().toDateString();
 /** The question comes back on another day. */
 function putOff(): void {
   putOffOn = today();
-  try { globalThis.localStorage?.setItem(PUT_OFF_KEY, putOffOn); } catch { /* Kept for this visit. */ }
+  storeText(PUT_OFF_KEY, putOffOn);
 }
 
 function isPutOff(): boolean {
@@ -83,7 +84,7 @@ let largeNoAt = 0;
 function putLargeOff(): void {
   putOff();
   largeNoAt = Date.now();
-  try { globalThis.localStorage?.setItem(LARGE_NO_KEY, String(largeNoAt)); } catch { /* Kept for this visit. */ }
+  storeText(LARGE_NO_KEY, String(largeNoAt));
 }
 function isLargePutOff(): boolean {
   let at = largeNoAt;

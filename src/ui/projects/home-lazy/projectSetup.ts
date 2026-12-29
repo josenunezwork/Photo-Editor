@@ -1,5 +1,6 @@
 /** What a project's setup is today, how it reads in one line, and how a new project takes it. */
 import { brandKitLook, readBrandKits } from '@/lib/library/brandKitStore';
+import { readProjectBrandKit, writeProjectBrandKit } from '@/lib/library/projectBrandKit';
 import {
   readBatchExportPresets, readRememberedSeveralPresetIds, writeRememberedSeveralPresetIds,
 } from '@/lib/library/batchExportPresets';
@@ -37,9 +38,15 @@ export async function captureProjectSetup(project: LibraryProject): Promise<Proj
   const { brief } = project;
   const hasBrief = brief && [brief.objective, ...brief.keep, ...brief.avoid, ...brief.successChecks].some(line => line.trim());
   const presets = new Map(readBatchExportPresets().map(preset => [preset.id, preset.name]));
+  const usedKitId = readProjectBrandKit(project.id);
+  const usedKit = usedKitId ? (() => {
+    const read = readBrandKits();
+    const kit = read.status === 'ok' ? read.kits.find(entry => entry.id === usedKitId) : undefined;
+    return kit ? { id: kit.id, name: label(kit.name) } : null;
+  })() : null;
   return {
     looks: looks.slice(0, LIMITS.maxLooks),
-    brandKit: start?.brandKit ?? null,
+    brandKit: usedKit ?? start?.brandKit ?? null,
     instructions: hasBrief ? { objective: brief.objective, keep: [...brief.keep], avoid: [...brief.avoid], successChecks: [...brief.successChecks] } : null,
     grid: gridOf(project.id),
     colorTag: project.colorTag ?? null,
@@ -126,6 +133,7 @@ export async function createProjectFromSetup(name: string, from: string, setup: 
     writeProjectGridView(project.id, square === null ? grid : { ...grid, square });
   }
   if (setup.exportPresets.length > 0) writeRememberedSeveralPresetIds(project.id, setup.exportPresets.map(preset => preset.id));
+  if (setup.brandKit) writeProjectBrandKit(project.id, setup.brandKit.id);
   // The template's look is this project's suggestion, so the automatic one steps back; its band still offers it.
   if (writeProjectStart(project, from, setup) && (setup.looks.length > 0 || (setup.brandKit && !brandKitProblem(setup.brandKit)))) setLookProposalDismissed(project.id, true);
   return project;
