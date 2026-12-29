@@ -319,3 +319,16 @@ describe('A version shelf after a pinned version was brought back', () => {
       expect(save({ pinVersionId: 'v0' })).toEqual(['archived', ...before]);
     });
 });
+
+describe('Bringing back a version', () => {
+  it('never leaves the picture of the head put away on the photo', async () => {
+    const { planRestoreProjectDocumentVersionV1 } = await import('./libraryVersionActions');
+    const project = projectFixture();
+    const pictured = { ...project, documents: project.documents.map(ref => ({ ...ref, thumbnail: 'data:image/png;base64,aGVhZA==' })) };
+    const restore = (thumbnail?: string) =>
+      planRestoreProjectDocumentVersionV1(pictured, 'target', 'older', 'out', 30, undefined, undefined, thumbnail).project!.documents[0]!.thumbnail;
+
+    expect(restore()).toBeNull();
+    expect(restore('data:image/png;base64,b2xkZXI=')).toBe('data:image/png;base64,b2xkZXI=');
+  });
+});

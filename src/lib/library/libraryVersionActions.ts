@@ -494,7 +494,9 @@ export function planRestoreProjectDocumentVersionV1(
   const updatedRef: LibraryDocumentRef = {
     ...restoredBase,
     ...(nextReplacedSource !== undefined ? { replacedSource: nextReplacedSource } : {}),
-    ...(restoredThumbnail !== undefined ? { thumbnail: restoredThumbnail } : {}),
+    // Without a picture of the restored version the photo shows none: the one it has is of the head put away.
+    ...(restoredThumbnail !== undefined ? { thumbnail: restoredThumbnail }
+      : target.tileDocumentId !== ref.source.tileDocumentId ? { thumbnail: null } : {}),
     ...(target.sourceByteHash !== undefined ? { sourceByteHash: target.sourceByteHash } : {}),
     title: target.title ?? ref.title,
     width: target.width ?? ref.width,
