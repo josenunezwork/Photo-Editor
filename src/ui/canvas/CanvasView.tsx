@@ -7775,6 +7775,7 @@ export function CanvasView() {
   const canvasInteractionHandlers = useCanvasInteraction({
     askSpotPointActive,
     markAskSpot: point => markAskSpot(point, askClickPort()),
+    askTakesStroke: () => askSpotStroke() !== null,
     drawAskStroke: (host, points) => askSpotStroke()?.draw(host, points),
     endAskStroke: points => askSpotStroke()?.end(points, askClickPort()),
     straightPaintGesture: straightPaintGesture.gesture,

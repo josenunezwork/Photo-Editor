@@ -5086,10 +5086,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // Paint and Gradient drags may start there and work from where they enter;
     // an Alt press there has no colour to pick.
     // A lasso traced by clicks takes no corner there: a stray click must not close it.
-    // Nor do Clone and the Healing Brush set a source there, or a spot for Ask.
+    // Nor do Clone and the Healing Brush set a source there, or a spot for Ask, unless Ask takes a drag too.
     const dragsInFromOutside = TOOL_CANVAS[activeTool].startsOffPhoto
       && !(activeTool === 'lasso' && toolOptions.lassoMode === 'polygon')
-      && !((activeTool === 'clone' || activeTool === 'heal') && (event.altKey || useEditorStore.getState().toolOptions.cloneSourceArmed || ports.askSpotPointActive?.() === true))
+      && !((activeTool === 'clone' || activeTool === 'heal') && (event.altKey || useEditorStore.getState().toolOptions.cloneSourceArmed || (ports.askSpotPointActive?.() === true && !ports.askTakesStroke?.())))
       && !(event.altKey && TOOL_CANVAS[activeTool].altPicksColor && !useEditorStore.getState().quickMaskActive);
     if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
@@ -6563,7 +6563,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (!cancelledBecauseHidden && !askSpotPress.dragged && event.type === 'pointerup' && activeTool === 'heal'
         && useEditorStore.getState().document === askSpotPress.document
         && Math.hypot(point.x - askSpotPress.start.x, point.y - askSpotPress.start.y) <= 6) {
-        ports.markAskSpot?.(askSpotPress.mark);
+        const { mark, document: { height, width } } = askSpotPress;
+        if (mark.x >= 0 && mark.y >= 0 && mark.x < width && mark.y < height) ports.markAskSpot?.(mark);
       } else if (askSpotPress.dragged) {
         ports.endAskStroke?.(!cancelledBecauseHidden && event.type === 'pointerup' && useEditorStore.getState().document === askSpotPress.document ? askSpotPress.trail : null);
       }
