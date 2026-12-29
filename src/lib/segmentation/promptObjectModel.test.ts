@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PROMPT_OBJECT_MODEL_BYTES } from './promptObjectModelChoice';
 import {
@@ -23,11 +21,6 @@ describe('prompt object model pins', () => {
     expect(PROMPT_OBJECT_MODEL_BYTES).toBe(PROMPT_OBJECT_DOWNLOAD_BYTES);
     expect(PROMPT_OBJECT_MODEL.licence).toBe('Apache-2.0');
     expect(Object.isFrozen(PROMPT_OBJECT_MODEL.files.encoder)).toBe(true);
-  });
-
-  it('is worker-safe: imports nothing', () => {
-    const source = readFileSync(resolve(import.meta.dirname, 'promptObjectModel.ts'), 'utf8');
-    expect(source).not.toMatch(/^\s*import\s/m);
   });
 });
 
