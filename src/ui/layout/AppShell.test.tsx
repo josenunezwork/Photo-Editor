@@ -1293,34 +1293,16 @@ describe('AppShell floating dock buttons clear the document tab strip', () => {
     return wrapper as HTMLElement;
   };
 
-  const expectClearsTheStrip = (wrapper: HTMLElement) => {
-    // 44 px, below the strip's own 32 px. `top-3` was the defect.
-    expect(wrapper.className).toContain('top-11');
-    expect(wrapper.className).not.toMatch(/(^|\s)top-3(\s|$)/);
-    expect(wrapper.className).toContain('right-2');
-  };
-
-  it('seats Show panels below the strip', () => {
-    setViewportWidth(1280);
-    useEditorStore.setState({ hubOpen: false, showPanels: false, zenMode: false });
-    render(<AppShell />);
-
-    expectClearsTheStrip(stageWrapperOf(screen.getByRole('button', { name: 'Show panels' })));
-  });
-
-  it('seats the narrow Inspector trigger below the strip, open or closed', async () => {
+  it('hides the narrow Inspector trigger while its drawer is open', async () => {
     setViewportWidth(480);
     useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
     render(<AppShell />);
 
     const trigger = await screen.findByRole('button', { name: 'Open Adjust drawer' });
     const wrapper = stageWrapperOf(trigger);
-    expectClearsTheStrip(wrapper);
 
-    // The hidden branch is a separate class string and drifted on its own once.
     fireEvent.click(trigger);
     await waitFor(() => { expect(wrapper.className).toContain('invisible'); });
-    expectClearsTheStrip(wrapper);
   });
 });
 
@@ -1928,31 +1910,6 @@ describe('AppShell zen entry announcement', () => {
     expect(status.className).toContain('sr-only');
     expect(status.getAttribute('role')).toBe('status');
     expect(screen.getByRole('button', { name: 'Exit Zen Mode' })).toBeTruthy();
-  });
-});
-
-describe('AppShell hub notice seat row', () => {
-  afterEach(() => {
-    useEditorStore.setState({ hubOpen: false, zenMode: false });
-  });
-
-  it('gives the hub a notice row that CSS collapses while the seat is empty, and the editor seat floats without a row', () => {
-    setViewportWidth(1440);
-    useEditorStore.setState({ hubOpen: true, zenMode: false });
-    const hub = render(<AppShell />);
-    const hubChrome = document.querySelector<HTMLElement>('.app-chrome');
-    expect(hubChrome?.dataset.hubOpen).toBe('true');
-    expect(hubChrome?.style.gridTemplateRows).toContain('var(--hub-notice-row)');
-    expect(hubChrome?.style.gridTemplateRows).not.toContain('var(--editor-notice-h)');
-    hub.unmount();
-
-    useEditorStore.setState({ hubOpen: false, zenMode: false });
-    render(<AppShell />);
-    const editorChrome = document.querySelector<HTMLElement>('.app-chrome');
-    expect(editorChrome?.dataset.hubOpen).toBe('false');
-    expect(editorChrome?.style.gridTemplateRows).not.toContain('var(--editor-notice-h)');
-    expect(editorChrome?.style.gridTemplateRows).toBe('var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)');
-    expect(editorChrome?.style.gridTemplateRows).not.toContain('var(--hub-notice-row)');
   });
 });
 

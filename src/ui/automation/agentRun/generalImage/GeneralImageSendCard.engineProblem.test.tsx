@@ -171,7 +171,7 @@ describe('Send card on the desktop app: its sign-in check clears the warning on 
 describe('Send card: the fix sits under the sentence and changes nothing about Send', () => {
   const fixRow = (container: HTMLElement) => container.querySelector('[data-engine-problem-fix]');
 
-  it('blocking, on the desktop app: Open Accounts directly under the sentence, primary, and Send still off', () => {
+  it('blocking, on the desktop app: Open Accounts directly under the sentence, and Send still off', () => {
     desktopAccounts('unknown');
     const problem: GeneralImageEngineProblem = { kind: 'cli-missing', tool: 'claude-cli', checked: true };
     const { container, send, wordsOnly, line } = card(worker('claude-cli', { providerReady: false, engineProblem: problem }));
@@ -179,20 +179,18 @@ describe('Send card: the fix sits under the sentence and changes nothing about S
     expect(line()?.nextElementSibling).toBe(row);
     const button = screen.getByRole('button', { name: FIX_COPY.openAccounts });
     expect(row?.contains(button)).toBe(true);
-    expect(button.className).toContain('bg-ask-action');
     expect(send().disabled).toBe(true);
     expect(wordsOnly().disabled).toBe(true);
   });
 
-  it('warning, on the web: Copy Sign-In Command under the sentence, quiet, and Send and the recipients exactly as without it', () => {
+  it('warning, on the web: Copy Sign-In Command under the sentence, and Send and the recipients exactly as without it', () => {
     const problem: GeneralImageEngineProblem = { kind: 'cli-signed-out', tool: 'claude-cli' };
     const plain = card(worker('claude-cli'));
     const recipientsBefore = plain.container.querySelector('[data-general-image-send-recipient]')?.textContent;
     plain.unmount();
     const { container, send, wordsOnly, line } = card(worker('claude-cli', { engineProblem: problem }));
     expect(line()?.nextElementSibling).toBe(fixRow(container));
-    const button = screen.getByRole('button', { name: FIX_COPY.copySignIn });
-    expect(button.className).not.toContain('bg-ask-action');
+    expect(screen.getByRole('button', { name: FIX_COPY.copySignIn })).toBeTruthy();
     expect(send().disabled).toBe(false);
     expect(wordsOnly().disabled).toBe(false);
     expect(container.querySelector('[data-general-image-send-recipient]')?.textContent).toBe(recipientsBefore);

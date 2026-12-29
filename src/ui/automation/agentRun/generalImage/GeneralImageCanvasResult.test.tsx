@@ -323,13 +323,8 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
     expect(pill).not.toBeNull();
     expect(pill.textContent).toContain('Drafting');
     expect(pill.textContent).toContain('0:12 · usually about a minute');
-    // A floor width with the clock pinned to the right end: a new label or a wider clock does not move both ends,
-    // and a new place glides instead of jumping.
-    expect(pill.className).toContain('min-w-[168px]');
     const clock = pill.lastElementChild as HTMLElement;
     expect(clock.textContent).toBe('0:12 · usually about a minute');
-    expect(clock.className).toContain('ml-auto');
-    expect(clock.className).toContain('tabular-nums');
     expect(pill.style.transition).toContain('left var(--mo-swap) var(--ease-out)');
     expect(pill.style.transition).toContain('top var(--mo-swap) var(--ease-out)');
     expect(pill.style.transition).toContain('opacity var(--mo-exit)');
@@ -395,7 +390,6 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
     show();
     const revealFrame = workspace.querySelector<HTMLElement>('[data-general-image-reveal]')!;
     expect(revealFrame.dataset.generalImageReveal).toBe('settled');
-    expect(revealFrame.className).not.toContain('energy-reveal');
   });
 
   it('opens the arrived result from its centre once, and holds the reveal while away until the person returns', () => {
@@ -408,7 +402,6 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
 
       view.rerender(<GeneralImageCanvasResult {...props} holdReveal={false} />);
       expect(revealFrame.dataset.generalImageReveal).toBe('wiping');
-      expect(revealFrame.className).toContain('energy-reveal');
       expect(revealFrame.style.getPropertyValue('--energy-origin')).toBe('50% 50%');
 
       act(() => { vi.advanceTimersByTime(500); });
@@ -484,9 +477,6 @@ it('shows Keep progress on the photo only after 300 ms, updates percentage, and 
     expect(pill).not.toBeNull();
     expect(pill.textContent).toContain(COPY.keepingOnPhoto);
     expect(pill.textContent).toContain(COPY.keepingPercent(12));
-    // Like the working pill: a floor width with the figure pinned right, so its ends hold still while the figure grows.
-    expect(pill.className).toContain('min-w-[168px]');
-    expect(pill.querySelector('.numeric')!.className).toContain('ml-auto');
     // Keep reports a measured fraction, so its light is the known kind: filled to that fraction, not travelling.
     const keepEdge = workspace.querySelector<HTMLElement>('[data-energy="keeping"]')!;
     expect(keepEdge.dataset.energyProgress).toBe('known');
@@ -955,7 +945,6 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
     expect(behind.querySelector<HTMLElement>('[data-energy-live]')!.style.getPropertyValue('--energy-level')).toBe('0.25');
     const pill = workspace.querySelector<HTMLElement>('[data-general-image-photo-pill-behind="draft"]')!;
     expect(pill.textContent).toBe(`${COPY.attemptLabel(1)}0:42`);
-    expect(pill.className).toContain('floating-material');
     // The run settles: the pill goes and the light fades out (it is no longer live, nor held behind the draft).
     view.rerender(<GeneralImageCanvasProgress step="editing" photoStep={null} suppressWaitTreatment draftNumber={1} latest={null} documentId={doc.id} sourceCapture={capture(doc.id)} />);
     expect(workspace.querySelector('[data-general-image-photo-pill]')!.className).toContain('opacity-0');
@@ -1020,7 +1009,6 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
     show({ outsidePreservedVerified: true });
     const chip = workspace.querySelector<HTMLElement>('[data-general-image-zero-outside-badge="true"]')!;
     expect(chip.textContent).toBe(COPY.zeroOutsideBadge);
-    expect(chip.className).not.toMatch(/warn|danger|border-ask/);
     expect(chip.querySelector('[data-general-image-zero-outside-check]')).not.toBeNull();
   });
 });

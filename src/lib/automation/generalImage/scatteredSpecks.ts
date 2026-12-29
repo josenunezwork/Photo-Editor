@@ -735,8 +735,3 @@ export function findSmallDefects(input: {
   if (input.within) for (let i = 0; i < n; i++) if (input.within[i]! < 128) allowed[i] = 0;
   return detectScatteredSpecks({ source, allowed, polarity: input.polarity ?? null, plural: input.plural ?? true, trace: input.trace });
 }
-
-/** The cropped responses, for the test that proves each equals its full-frame twin inside its box (tests only). */
-export const scatteredSpeckResponsesForTest = {
-  maskBox, squareTopHatWithin, directionalTopHatWithin, chromaTopHat,
-} as const;
