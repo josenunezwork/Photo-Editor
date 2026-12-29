@@ -22,6 +22,7 @@ import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/projectMethodFixCopy';
+import type { LookPartLeftOut } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
@@ -35,6 +36,10 @@ function formatPercent(percent: number): string {
 
 const EDITOR_UPDATED_LOOK = 'The editor was updated after this look was saved. Try it on samples again to keep using it.';
 
+const LOOK_PART_WORDS: Readonly<Record<LookPartLeftOut, string>> = {
+  product: 'which product to find', checks: 'how strictly results are checked', margin: 'the margin', background: 'the background',
+  steps: 'some of its steps', other: 'some of its settings',
+};
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Looks',
   description: 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.',
@@ -701,6 +706,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
   importedSamplesNeeded: 'Try these settings on samples from this project.',
   importedLightingLeftOut: 'This look matched lighting to a photo of the other project. Here it keeps each photo’s lighting. To match it again, choose a photo in Change Settings.',
+  importedPartsLeftOut: (parts: readonly LookPartLeftOut[]) => `This look comes from another version of the editor. Not carried over: ${
+    parts.map(part => LOOK_PART_WORDS[part]).join(', ')}. Look closely at the samples before you save it.`,
   importedEnlargementDefault: 'Small products may be enlarged up to 1.25× (default for looks without an enlargement limit).',
   saveLookFile: 'Save Look to a File…',
   openLookFile: 'Open a Look File…',

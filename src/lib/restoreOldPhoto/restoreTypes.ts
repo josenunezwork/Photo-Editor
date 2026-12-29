@@ -1,5 +1,6 @@
 import type { QuadCorners } from '@/lib/homography';
 import { RESTORE_FAULTS } from '@/lib/repairChoices';
+import { REPAIR_LAYER_NAMES } from '@/lib/layer/repairLayerNames';
 import type { Point } from '@/model/types';
 
 import type { Patch, Rect } from './patches';
@@ -9,10 +10,10 @@ export type RestoreFaultId = (typeof RESTORE_FAULTS)[number];
 /** What the window calls a fault, and the layer that repairs it. */
 export const RESTORE_NAMES: Readonly<Record<RestoreFaultId, string>> = {
   angle: 'Print at an angle',
-  dust: 'Dust and specks',
-  lines: 'Scratches and folds',
-  faintLines: 'Faint lines',
-  torn: 'Torn corner',
+  dust: REPAIR_LAYER_NAMES.dust,
+  lines: REPAIR_LAYER_NAMES.lines,
+  faintLines: REPAIR_LAYER_NAMES.faintLines,
+  torn: REPAIR_LAYER_NAMES.torn,
   stains: 'Stains',
   contrast: 'Low contrast',
   faded: 'Faded colors',

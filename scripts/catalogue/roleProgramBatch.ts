@@ -25,6 +25,7 @@ import {
 import { firstLine, PersistentPhotoWorker, WorkerLosses, WorkerLostError } from './batchSupervisor';
 import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { writeBatchTriage } from './batchTriage';
+import { firstSameFile } from './nameOnDisk';
 import { hash } from './identity';
 import {
   decodedSourceCacheForkEnv, decodeSourceSrgbCached, joinDecodedSourceCache,
@@ -239,7 +240,8 @@ export async function runRoleProgramBatch(input: {
   }).sort();
   if (!names.length || names.some(name => basename(refuseHeldOutPath(name)) !== name || !supported(name))) throw new Error('Provide a nonempty set of photo filenames from the input directory');
   const outputs = names.map(name => name.replace(/\.[^.]+$/u, '') + '-result.png');
-  if (new Set(outputs.map(name => name.toLowerCase())).size !== names.length) throw new Error('Catalogue output names would collide');
+  const same = firstSameFile(outputs);
+  if (same) throw new Error(`Catalogue output names would collide: ${names[same[0]]!} and ${names[same[1]]!}`);
   const paths = names.map(name => join(root, name));
   for (const path of paths) if (!(await lstat(path)).isFile() || await batchInput(path) !== path) throw new Error('Catalogue input must be a regular photo file.');
   if (input.dryRun) {

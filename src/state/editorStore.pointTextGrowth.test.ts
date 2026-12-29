@@ -314,6 +314,18 @@ describe('native point-text source growth', () => {
     expect(useEditorStore.getState().documentByteAdmissionWarning?.message).toBe(TEXT_SOURCE_GROWTH_REFUSAL);
   });
 
+  it('refuses a new text no canvas can hold with that reason, not as a full graphics card', () => {
+    const { bridge, install } = setup();
+    const state = useEditorStore.getState();
+    state.setResourceBridge({ ...bridge, maxTextureSize: 4 });
+    const before = useEditorStore.getState();
+    state.addTextLayer({ content: 'Longer label', position: { x: 0, y: 0 } });
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().documentByteAdmissionWarning?.message).toBe(TEXT_SOURCE_GROWTH_REFUSAL);
+  });
+
   it('keeps the existing centered source geometry for rotated text', () => {
     const { layer } = setup();
     const state = useEditorStore.getState();

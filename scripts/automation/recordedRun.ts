@@ -11,8 +11,8 @@
  * folders or flags are not usable. No provider is imported or called.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, readdir, realpath, rename, rmdir, stat, lstat, unlink } from 'node:fs/promises';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { mkdir, open, readFile, readdir, realpath, rmdir, stat, lstat, unlink } from 'node:fs/promises';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { canonicalStableJson, hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import {
@@ -39,6 +39,8 @@ import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedRe
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { batchInput, batchJson, batchOutputRoot, batchRead, missing, refuseHeldOutPath } from '../catalogue/batchJournal';
+import { firstSameFile } from '../catalogue/nameOnDisk';
+import { publishNewFile } from '../catalogue/publishNewFile';
 import { hash } from '../catalogue/identity';
 import { inside } from '../catalogue/storage';
 import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
@@ -55,6 +57,12 @@ export interface RecordedRunRow {
   readonly notes: readonly string[];
 }
 
+/** Something in the photo folder that is no photo this run takes. Links are never followed. */
+export interface RecordedRunLeftOut {
+  readonly name: string;
+  readonly kind: 'link' | 'other-file' | 'subfolder';
+}
+
 export interface RecordedRunReport {
   readonly schema: 'recorded-run-report-v1';
   readonly automation: { readonly name: string };
@@ -63,12 +71,16 @@ export interface RecordedRunReport {
   readonly counts: { readonly photos: number; readonly released: number; readonly held: number };
   readonly heldByReason: Readonly<Record<string, number>>;
   readonly rows: readonly RecordedRunRow[];
+  /** Reports written before it was recorded lack it. */
+  readonly leftOut?: readonly RecordedRunLeftOut[];
 }
 
 class Usage extends Error {}
 
 const SUPPORTED = ['.jpeg', '.jpg', '.png', '.webp'];
 const MAX_PHOTO_BYTES = 128 * 1024 ** 2;
+const STAGING = '.batch-pending';
+const NOT_EMPTY = 'The output folder is not empty. Choose a new or empty folder.';
 
 export const RECORDED_RUN_USAGE = 'Usage: npm run automation:run -- --automation FILE --in DIR --out DIR [--recursive]';
 
@@ -248,9 +260,7 @@ async function setMedianToneHold(scorer: ProjectRoleMethod | null, photo: Catalo
 }
 
 async function stageOutput(out: string, bytes: Uint8Array): Promise<string> {
-  const staging = join(out, '.batch-pending');
-  await mkdir(staging, { recursive: true });
-  const pending = join(staging, randomUUID());
+  const pending = join(out, STAGING, randomUUID());
   const handle = await open(pending, 'wx');
   try {
     await handle.writeFile(bytes);
@@ -269,11 +279,11 @@ async function publishStaged(out: string, name: string, pending: string): Promis
   if (!inside(out, target) || target === out) throw new Error('Unsafe batch output path: ' + name);
   if (name.includes('/')) await mkdir(join(out, dirname(name).split('/').join(sep)), { recursive: true });
   if (await realpath(dirname(target)) !== dirname(target)) throw new Error('Unsafe batch output path: ' + name);
-  await rename(pending, target);
+  await publishNewFile(pending, target);
 }
 
-async function listPhotos(root: string, recursive: boolean): Promise<string[]> {
-  const found: string[] = [];
+async function listPhotos(root: string, recursive: boolean): Promise<{ names: string[]; leftOut: RecordedRunLeftOut[] }> {
+  const found: string[] = [], leftOut: RecordedRunLeftOut[] = [];
   async function walk(relative: string): Promise<void> {
     const entries = await readdir(join(root, relative), { withFileTypes: true });
     for (const entry of entries) {
@@ -282,25 +292,62 @@ async function listPhotos(root: string, recursive: boolean): Promise<string[]> {
       const path = relative ? relative + '/' + entry.name : entry.name;
       if (entry.isDirectory() && recursive) await walk(path);
       else if (entry.isFile() && SUPPORTED.includes(extname(entry.name).toLowerCase())) found.push(path);
+      else leftOut.push({ name: path, kind: entry.isSymbolicLink() ? 'link' : entry.isDirectory() ? 'subfolder' : 'other-file' });
     }
   }
   await walk('');
   // Plain code-unit order: the same on every machine.
-  return found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return { names: found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), leftOut: leftOut.sort((a, b) => (a.name < b.name ? -1 : 1)) };
+}
+
+/** What the folder held beside the photos, in one sentence, or nothing when it held nothing else. */
+function leftOutWords(leftOut: readonly RecordedRunLeftOut[]): string {
+  if (!leftOut.length) return '';
+  const count = (kind: RecordedRunLeftOut['kind'], one: string, many: string) => {
+    const number = leftOut.filter(item => item.kind === kind).length;
+    return number ? [`${number.toString()} ${number === 1 ? one : many}`] : [];
+  };
+  const subfolders = count('subfolder', 'subfolder', 'subfolders');
+  return ` ${leftOut.length.toString()} other ${leftOut.length === 1 ? 'thing' : 'things'} in the folder ${leftOut.length === 1 ? 'was' : 'were'} not touched: `
+    + [...count('link', 'link', 'links'), ...count('other-file', 'file of another kind', 'files of another kind'), ...subfolders].join(', ')
+    + (subfolders.length ? '. Add --recursive to take subfolders too.' : '.');
 }
 
 async function requireEmptyOutput(out: string): Promise<void> {
   const info = await lstat(out).catch(() => null);
   if (!info) return;
   if (!info.isDirectory()) throw new Usage('The output path is not a folder.');
-  if ((await readdir(out)).length) throw new Usage('The output folder is not empty. Choose a new or empty folder.');
+  if ((await readdir(out)).length) throw new Usage(NOT_EMPTY);
+}
+
+/** Takes the empty output folder for this run alone: of two runs started together, `mkdir` lets one through. */
+async function claimOutput(out: string): Promise<void> {
+  await requireEmptyOutput(out);
+  await mkdir(out, { recursive: true });
+  await mkdir(join(out, STAGING)).catch((error: unknown) => {
+    throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? new Usage('Another run is writing into the output folder. Choose a new or empty folder.') : error;
+  });
+  // The other run may have finished between the two looks. On a USB stick macOS adds a `._` file to every folder made there.
+  if ((await readdir(out)).some(name => name !== STAGING && name !== '._' + STAGING)) {
+    await rmdir(join(out, STAGING));
+    throw new Usage(NOT_EMPTY);
+  }
+}
+
+/** A result has a longer name than its photo; found out here, not after the whole folder is rendered. */
+async function requireShortNames(out: string, names: readonly string[], outputs: readonly string[]): Promise<void> {
+  for (const [index, output] of outputs.entries()) {
+    await lstat(join(out, basename(output))).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENAMETOOLONG') throw new Usage(`The name of ${names[index]!} is too long to add "-result" to it. Give it a shorter name.`);
+    });
+  }
 }
 
 function heldRow(input: string, sha256: string | null, reason: RecordedRunHoldReason, notes: readonly string[]): RecordedRunRow {
   return { input, sha256, status: 'held', output: null, reason, notes };
 }
 
-export function recordedRunReport(name: string, rows: readonly RecordedRunRow[]): RecordedRunReport {
+export function recordedRunReport(name: string, rows: readonly RecordedRunRow[], leftOut: readonly RecordedRunLeftOut[] = []): RecordedRunReport {
   const heldByReason: Record<string, number> = {};
   for (const row of rows) if (row.reason) heldByReason[row.reason] = (heldByReason[row.reason] ?? 0) + 1;
   const released = rows.filter(row => row.status === 'released').length;
@@ -308,7 +355,7 @@ export function recordedRunReport(name: string, rows: readonly RecordedRunRow[])
     schema: 'recorded-run-report-v1', automation: { name }, code: ROLE_RUN_CODE_DIGEST,
     counts: { photos: rows.length, released, held: rows.length - released },
     heldByReason: Object.fromEntries(Object.entries(heldByReason).sort(([a], [b]) => (a < b ? -1 : 1))),
-    rows,
+    rows, leftOut,
   };
 }
 
@@ -322,6 +369,7 @@ export async function runRecordedAutomation(
     log(RECORDED_RUN_HELP);
     return 0;
   }
+  let claimed: string | undefined;
   try {
     const flags = parseFlags(argv);
     const automation = await readAutomation(flags.automation);
@@ -337,13 +385,15 @@ export async function runRecordedAutomation(
     }
     const needsApp = compiled.documentSteps.length > 0 || compiled.crops !== undefined || compiled.boxLayers.some(({ shape }) => shape) || automation.steps.some(step => step.kind === 'document');
     if (!compiled.roleProgram && !needsApp) throw new Usage('This automation has nothing to repeat.');
-    const names = await listPhotos(root, flags.recursive);
-    if (!names.length) throw new Usage('No photos (PNG, JPEG or WebP) were found in the input folder.');
+    const { names, leftOut } = await listPhotos(root, flags.recursive);
+    if (!names.length) throw new Usage('No photos (PNG, JPEG or WebP) were found in the input folder.' + leftOutWords(leftOut));
     const outputs = names.map(name => name.replace(/\.[^./]+$/u, '') + '-result.png');
-    if (new Set(outputs.map(name => name.toLowerCase())).size !== names.length) throw new Usage('Two photos would write the same output name. Rename one of them.');
+    const same = firstSameFile(outputs);
+    if (same) throw new Usage(`Two photos would write the same output name: ${names[same[0]]!} and ${names[same[1]]!}. Rename one of them.`);
     const out = await batchOutputRoot(flags.out, root);
-    await requireEmptyOutput(out);
-    await mkdir(out, { recursive: true });
+    await claimOutput(out);
+    claimed = out;
+    await requireShortNames(out, names, outputs);
 
     const sources = [] as { name: string; path: string; digest: string | null }[];
     for (const name of names) {
@@ -487,14 +537,15 @@ export async function runRecordedAutomation(
       }
     }
 
-    await batchJson(out, 'report.json', recordedRunReport(automation.name, rows));
-    await rmdir(join(out, '.batch-pending')).catch(() => undefined);
+    await batchJson(out, 'report.json', recordedRunReport(automation.name, rows, leftOut));
     const held = rows.filter(row => row.status === 'held').length;
-    log('Released ' + (rows.length - held).toString() + ' of ' + rows.length.toString() + ' photos' + (held ? '; held ' + held.toString() + ' (see report.json).' : '.'));
+    log('Released ' + (rows.length - held).toString() + ' of ' + rows.length.toString() + ' photos' + (held ? '; held ' + held.toString() + ' (see report.json).' : '.') + leftOutWords(leftOut));
     return held ? 2 : 0;
   } catch (error) {
     log(error instanceof Usage || (error instanceof Error && /held-out/u.test(error.message)) ? (error as Error).message : 'The automation could not be run: ' + (error instanceof Error ? error.message : 'unknown problem') + '.');
     return 1;
+  } finally {
+    if (claimed) await rmdir(join(claimed, STAGING)).catch(() => undefined);
   }
 }
 

@@ -27,6 +27,7 @@ import { canSnapRetainedMask } from './nativeMaskReplay';
 import { removalZoneReach, type PaidRemovalZone } from './paidMarkFootprint';
 import { preparePixelsInWorker } from './pixelPreparationClient';
 import { encodeGeneralImagePixels } from './pixels';
+import { preloadComponentLocalFill } from './sources/componentLocalFill';
 import { ownDetailJob, renderOwnDetail, withOwnDetail, type OwnDetailJob } from './replyAtFullSize';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
 import { renderLayerUpscaleRaster, replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
@@ -500,6 +501,8 @@ export async function renderNativeLayerProgramPublication(
   source: RgbaImage, steps: readonly GeneralImageRetainedLayerStep[], signal: AbortSignal, permission?: Uint8Array,
   productInterior?: CompositeProductInterior,
 ): Promise<ReturnType<typeof renderLayerProgramPublication>> {
+  signal.throwIfAborted();
+  if (steps.some(step => step.kind === 'masked-patch' && step.patch.nativeReplay?.kind === 'component-local')) await preloadComponentLocalFill();
   signal.throwIfAborted();
   const render = renderPublication(source, steps, permission, productInterior);
   let step = render.next();

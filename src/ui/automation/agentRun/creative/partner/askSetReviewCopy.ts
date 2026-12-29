@@ -223,6 +223,8 @@ export const ASK_SET_REVIEW_COPY = {
   engineSharing: 'Nothing leaves this device unless you send it.',
   /** Asked beside open photos, which a project's page is needed for and no engine. */
   matchedInProject: 'Photos are made to match on a project’s page, on this device. Open the project of these photos, or make one from them, and ask there: “make them all look the same”.',
+  /** People, cables, reflections: a click or a stroke says which one is meant, so it is one photo's work and needs no engine. */
+  takenOutOnePhoto: 'Things are taken out one photo at a time, on this device. Open a photo, ask there (“remove the person”), then click it or paint over it.',
   engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, sharper, white background…)',
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
     `About ${totalFormattedCost} for ${countNoun(totalPhotos, 'photo')}.`,
@@ -410,6 +412,15 @@ export const ASK_SET_REVIEW_COPY = {
 const MATCH_THE_REST_RE = /^(?:please )?match (?:(?:all )?(?:the )?(?:others?|other photos|rest) (?:to|with) (?:this|it)\b|(?:the )?(?:light|colou?rs?|backgrounds?|sizes?) (?:of|in|on|across) all\b)/iu;
 /** Photos that should look like one set: a project's page does it on this device. */
 export const isWishForOneSet = (asked: string): boolean => readSetMatchRequest(asked) !== null || MATCH_THE_REST_RE.test(asked.trim());
+
+const TAKE_OUT_RE = /^(?:(?:please|can you|could you) )*(?:(?:remove|erase|delete|get rid of|take (?:out|away)|clean up|clear) \S|take .+ (?:out|away)\b)/iu;
+const OTHER_WORK_RE = /\b(?:backgrounds?|backdrops?|replace|put|add|make|change|turn|instead|then)\b/iu;
+/** Only taking things out of the photos, with no other work beside it. */
+const isWishToTakeOut = (asked: string): boolean => TAKE_OUT_RE.test(asked.trim()) && !OTHER_WORK_RE.test(asked);
+
+/** What to do about a wish that no draft on this device answers, where it needs no engine either; null for the engine's own work. */
+export const wayWithoutEngine = (asked: string): string | null =>
+  isWishForOneSet(asked) ? ASK_SET_REVIEW_COPY.matchedInProject : isWishToTakeOut(asked) ? ASK_SET_REVIEW_COPY.takenOutOnePhoto : null;
 
 /**
  * The words the set engine runs on: the set's engine step, or, for photos the person sent to the engine one

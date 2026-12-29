@@ -20,9 +20,12 @@ import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { asTyped } from '@/lib/command/values/spokenWords';
-import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
+import { readCommandFollowUp, thingAfter, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { sayNextPlainly } from '@/lib/command/steps/plainFollowUp';
 import { needsBrush, readPlacedWish, sayPlainly } from '@/lib/command/steps/plainWish';
+import { aboutTheThing } from '@/lib/command/steps/thingBefore';
+import { readTextLayerEdits } from '@/lib/command/values/textLayerWishes';
+import { useEditorStore } from '@/state/editorStore';
 import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
@@ -311,9 +314,16 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   return nearest.length === 0 ? offer : { commands: nearest, words: new Map(nearest.map(({ id }) => [id, typed])), numbered: false, missed: [], answersMessage: true, complete: true, nearest: true };
 }
 
+/** "Make the price bigger and red" names its text and all it wants, so "bigger" in it is no "more" of the button before. */
+function saysAllOfATextWish(message: string, last: PressedCommand): boolean {
+  const page = useEditorStore.getState().document;
+  const said = aboutTheThing(message, thingAfter(last, last.words) ?? '') ?? message;
+  return page !== null && readTextLayerEdits(page, said).length > 0;
+}
+
 function readToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   const message = onlyWishOfStoryV1(typed) ?? typed;
-  const plain = drafted ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
+  const plain = drafted || last && saysAllOfATextWish(message, last) ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
   // A wish for one thing in the photo is answered with the brush; a button beside it would change all of the photo.
   // A sure non-brush whole-sentence tool (such as Hide Private Details) stands above the brush.
   if (!last && !drafted && needsBrush(plain ?? message) && !sureCommands(commands, message).some(isNonBrushSureCommand)) return { ...readOffer(commands, left, message, drafted, last), commands: [] };

@@ -9,7 +9,7 @@ import type { TextureFillNative } from '@/lib/fill/textureFillWasm';
 import { bottomOf, rightOf, type SpeckMask, type SpeckPatchPlan } from './speckPatches';
 
 /** The new bytes of `plan.rect`, or null when nothing opaque surrounds the mark. `others` are never copied from. */
-export function cleanSpeckPatch(plan: SpeckPatchPlan, surround: Uint8Array | Uint8ClampedArray, others: readonly SpeckMask[], native: TextureFillNative | null = null): Uint8Array | null {
+export function cleanSpeckPatch(plan: SpeckPatchPlan, surround: Uint8Array | Uint8ClampedArray, others: readonly SpeckMask[], native: TextureFillNative | null = null, seed = 1): Uint8Array | null {
   const { x, y, w, h } = plan.surround;
   const state = new Uint8Array(w * h);
   for (let p = 0; p < state.length; p += 1) if (surround[p * 4 + 3]! < 255) state[p] = FILL_IGNORED;
@@ -27,7 +27,7 @@ export function cleanSpeckPatch(plan: SpeckPatchPlan, surround: Uint8Array | Uin
     if (own.mask[p] && surround[at * 4 + 3] === 255) state[at] = FILL_HOLE;
   }
   const image = { width: w, height: h, data: new Uint8ClampedArray(surround) };
-  const filled = fillTexture(image, state, { seed: 1, native }) ?? fillSmooth(image, state, { seed: 1, native });
+  const filled = fillTexture(image, state, { seed, native }) ?? fillSmooth(image, state, { seed, native });
   if (!filled) return null;
   const out = new Uint8Array(own.width * own.height * 4);
   for (let v = 0; v < own.height; v += 1) for (let u = 0; u < own.width; u += 1) {

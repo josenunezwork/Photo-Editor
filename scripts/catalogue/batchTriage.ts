@@ -2,6 +2,8 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { startBrowserColorDecoder, type BrowserColorDecoder, type DecodedSource, type DecodeResult } from '../marketplaceBatch/decode';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
+import type { AnsweredImage } from '../marketplaceBatch/holds';
+import { plainReasons } from '../marketplaceBatch/photoVerdict';
 import type { MarketplaceReportImage } from '@/lib/marketplace';
 import type { FeasibilityStatus, QualificationTierVerdicts } from '@/lib/marketplace/qualification';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -58,6 +60,8 @@ export interface TriagePhoto {
   feasibilityStatus?: FeasibilityStatus;
   variants?: readonly TriageVariant[];
   status: TriageStatus;
+  /** Not to be used: on a page that has such photos they stand in a group of their own, apart from those that need a look. */
+  held?: true;
   holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
   stage: string;
   action: string;
@@ -258,12 +262,12 @@ export function profileSeverity(image: MarketplaceReportImage): number[] {
     Math.max(0, ...metrics.map(value => value.backdropLeaks.area))];
 }
 
-export function marketplaceTriage(image: MarketplaceReportImage, root: string, durationMs?: number): TriagePhoto {
+export function marketplaceTriage(image: AnsweredImage, root: string, durationMs?: number): TriagePhoto {
   const order = { fail: 0, warn: 1, pass: 2 };
   const worst = [...image.outputs].sort((a, b) => order[a.verdict.overall] - order[b.verdict.overall])[0];
-  const status = image.error ? 'failed' : worst?.verdict.overall !== 'pass' ? 'review'
-    : image.segmentation?.status === 'uncertain' ? 'abstained' : 'completed';
-  const reasons = image.error ? [image.error] : [...new Set([
+  // The photo's own answer decides, so that the page, the last line and the run's record count the same photos.
+  const held = image.verdict === 'held', status = image.error ? 'failed' : image.verdict === 'pass' ? 'completed' : 'review';
+  const codes = image.error ? [image.error] : [...new Set([
     ...(image.segmentation?.reason?.split('; ').filter(Boolean) ?? []),
     ...image.outputs.flatMap(output => output.verdict.rules
       .filter(rule => rule.verdict !== 'pass').map(rule => rule.rule + ' (' + rule.verdict + ')')),
@@ -271,8 +275,8 @@ export function marketplaceTriage(image: MarketplaceReportImage, root: string, d
   const action = image.segmentation?.route === 'source-retained' ? 'Kept the full source frame'
     : image.segmentation?.route === 'plain-background' ? 'Separated the product from the backdrop' : 'Rendered the candidate';
   return { photo: basename(image.source.path), before: image.source.sha256 ? image.source.path : undefined, after: worst && join(root, worst.path), status,
-    stage: 'marketplace', action: image.outputs.length ? action + ' · ' + image.outputs.map(output => output.profileId).join(', ') : 'No candidate',
-    reasons, severity: profileSeverity(image), durationMs, timingsMs: image.timingsMs };
+    stage: 'marketplace', action: image.outputs.length ? action + ' · ' + image.outputs.map(output => output.profileId).join(', ') : 'No picture was made',
+    ...(held ? { held } : {}), reasons: status === 'completed' ? [] : plainReasons(image, held && !image.error ? image.reason : null), ...(codes.length ? { reasonCodes: codes } : {}), severity: profileSeverity(image), durationMs, timingsMs: image.timingsMs };
 }
 
 function variantHeld(variant: TriageVariant): boolean {
@@ -281,8 +285,8 @@ function variantHeld(variant: TriageVariant): boolean {
 
 async function card(root: string, photo: TriagePhoto, getBrowserDecoder?: () => Promise<BrowserColorDecoder>) {
   function figure(label: string, path: string | undefined, thumbnail: string | null, linkLabel = 'full size') {
-    const body = thumbnail ? `<img loading="lazy" width="${WIDTH}" height="${HEIGHT}" src="${thumbnail}" alt="">`
-      : '<span class="empty">' + (path ? 'Preview unavailable' : 'No candidate') + '</span>';
+    const none = photo.held ? 'No picture' : 'No candidate', body = thumbnail ? `<img loading="lazy" width="${WIDTH}" height="${HEIGHT}" src="${thumbnail}" alt="">`
+      : '<span class="empty">' + (path ? 'Preview unavailable' : none) + '</span>';
     return path
       ? `<a class="preview" href="${escape(localLink(root, path))}" aria-label="${escape(`${label}, ${linkLabel}, ${photo.photo}`)}">${body}<span>${escape(label)} · ${linkLabel}</span></a>`
       : `<div class="preview">${body}<span>${escape(label)}</span></div>`;
@@ -471,12 +475,14 @@ showAnswers();
 
 export async function writeBatchTriage(root: string, title: string, rows: readonly TriagePhoto[],
   // `fileStem` names the page and its JSON (`triage` unless a caller asks otherwise); it is never part of the metadata.
-  { omitHostPeakRss = false, fileStem = 'triage', ...accounting }:
-    { providerRequests: number; providerSpend: number; omitHostPeakRss?: boolean; fileStem?: string }
+  { omitHostPeakRss = false, fileStem = 'triage', names = {}, ...accounting }:
+    { providerRequests: number; providerSpend: number; omitHostPeakRss?: boolean; fileStem?: string; names?: Partial<Record<TriageStatus | 'held', string>> }
     = { providerRequests: 0, providerSpend: 0 }): Promise<void> {
   if (!/^[a-z][a-z0-9-]*$/u.test(fileStem)) throw new Error('Invalid triage file name: ' + fileStem);
   await directory(join(root, '.batch-thumbnails'));
-  const statusGroups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }))
+  const heldRows = rows.filter(row => row.held).sort(rank);
+  const statusGroups = STATUS.flatMap(({ status, name }) => [{ name: names[status] ?? name, status: status as TriageStatus | 'held', rows: rows.filter(row => row.status === status && !row.held).sort(rank) },
+    ...(status === 'review' && heldRows.length ? [{ name: names.held ?? 'Held', status: 'held' as const, rows: heldRows }] : [])])
     // Only a sheet that takes answers has this group, so every other sheet stays as it was.
     .filter(group => group.status !== 'rejected' || group.rows.length);
   const answers = rows.some(row => row.answer);

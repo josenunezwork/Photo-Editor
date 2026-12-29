@@ -11,6 +11,7 @@ import { partitionChangedDelivery, projectOverview, sortingIsNext, type ProjectO
 import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { projectCullWaiting, resolveProjectWaitingPair } from '@/ui/projects/projectWaitingModel';
 import { catalogueHeaderLooksFills, catalogueStage, projectStatusBandFillsPrimary, projectStatusBandOffersExport } from './catalogueStage';
+import { PROJECT_STATUS_BAND_COPY } from './projectStatusBandCopy';
 
 const photo = (index: number, over: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
   id: `p${index.toString()}`, title: `IMG_${(4001 + index).toString()}.jpg`, width: 1000, height: 1000, layerCount: 1, thumbnail: null,
@@ -72,6 +73,18 @@ function evaluate(seed: Seed) {
   });
   return { overview, stage, readyToExport: split?.ready ?? [] };
 }
+
+describe('catalogueStage: a change kept in the editor and not saved in the project', () => {
+  const base = { photoCount: 24, run: null, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null, cullWaiting: null,
+    keptCount: 23, originals: 0, leftOut: 0, canChooseLook: true } as const;
+  it('never says there are no changes, and names it beside the ones that are saved', () => {
+    const line = (changed: number, unsaved?: number) => catalogueStage({ ...base,
+      delivery: { when: 'Just now', summary: '24 photos', changed, ...(unsaved ? { unsaved } : {}) } }).secondary;
+    expect(line(0)).toBe(PROJECT_STATUS_BAND_COPY.upToDate);
+    expect(line(0, 1)).toBe(PROJECT_STATUS_BAND_COPY.unsavedSince(1));
+    expect(line(2, 1)).toContain(PROJECT_STATUS_BAND_COPY.unsavedToo(1));
+  });
+});
 
 describe('catalogueStage: untouched todo photos vs changed-since-export', () => {
   const thirty = photos(30);

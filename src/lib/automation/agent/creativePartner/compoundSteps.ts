@@ -5,7 +5,7 @@ import { isStraightenRequestV1, readCropIntentV1 } from './geometryAndNoise';
 import { canDraftCreativeAssignmentInRegionV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { readMarkRemovalRequest } from './markRemovalRequest';
 import { LEAVES_AS_IT_IS, sentencesOfMessage } from './messageSentences';
-import { readBareExcludedPartV1, readPartRemarkV1, readLookExclusionBesideLookV1, splitLookExclusionV1, splitLookPlacementV1, type LookExclusionTargetV1, type LookExclusionV1 } from './regions/lookExclusion';
+import { lookOfAllV1, readBareExcludedPartV1, readPartRemarkV1, readLookExclusionBesideLookV1, splitLookExclusionV1, splitLookPlacementV1, type LookExclusionTargetV1, type LookExclusionV1 } from './regions/lookExclusion';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 
 /** "Natural", "everything else": how the result should be, and no part of the photo. */
@@ -82,7 +82,7 @@ export function readCreativeAssignmentCompoundStepsV1(
   for (const part of parts) {
     const bare = partMayFollow ? readBareExcludedPartV1(part) : null;
     if (bare) {
-      if (excluded.length === 0) steps[steps.length - 1] = steps.at(-1)!.replace(/\beverything$/iu, 'it');
+      if (excluded.length === 0) steps[steps.length - 1] = lookOfAllV1(steps.at(-1)!);
       excluded.push(bare);
       continue;
     }
@@ -103,7 +103,7 @@ export function readCreativeAssignmentCompoundStepsV1(
         continue;
       }
       steps.push(part);
-      partMayFollow = /\beverything$/iu.test(part) && isLook(part.replace(/\beverything$/iu, 'it'));
+      partMayFollow = /\b(?:everything|everywhere)$/iu.test(part) && isLook(lookOfAllV1(part));
       continue;
     }
     const previous = steps.at(-1)!;
@@ -127,12 +127,19 @@ export function readCreativeAssignmentCompoundStepsV1(
       partMayFollow = true;
     } else limits.push(part);
   }
+  let held = null as string | null;
   for (const limit of limits) {
     if (MANNER.test(limit)) continue;
     const reads = steps.map(step => readSubjectBackgroundRequest(step, 'local', size)), touches = reads.some(read => read?.some(target => target.target !== 'background'));
     const onlyBehind = reads.every((read, at) => read !== null || !isLook(steps[at]!)) && reads.some(read => read !== null) && !touches;
     // White behind the shoe leaves the shoe as it is.
-    if (onlyBehind && !NAMES_THE_BACKGROUND.test(limit)) continue;
+    if (onlyBehind && !NAMES_THE_BACKGROUND.test(limit)) {
+      // The shadow lies on what is replaced, and goes with it: that is said beside the draft.
+      if (/\b(?:shadows?|reflections?)\b/iu.test(limit)) steps.push(limit);
+      // The words as a whole are no background to its reader; the steps are, for the background alone.
+      else held ??= limit;
+      continue;
+    }
     // A look is drafted, and the limit it could not hold is named beside it. A removal or a new color waits for the person.
     if (steps.every(isLook) || several && !steps.some(step => readMarkRemovalRequest(step)?.supported)) steps.push(limit);
     else unboundProtection ??= limit;
@@ -150,6 +157,7 @@ export function readCreativeAssignmentCompoundStepsV1(
       return { steps: [placed.look], unboundProtection: null, exclusion: { wording: placed.exclusion.wording, target: placed.exclusion.target } };
     }
   }
+  if (held && excluded.length === 0 && !several) excluded.push({ wording: held, target: 'background' });
   const first = excluded[0];
   // One mask serves one part. A part with no mask, or two different parts, waits for the person.
   const unserved = excluded.find(item => item.target === null) ?? excluded.find(item => item.target !== first!.target);

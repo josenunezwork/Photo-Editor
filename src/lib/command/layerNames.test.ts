@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { readAskToolOffer } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { runWithValues } from '@/ui/automation/agentRun/creative/partner/askToolValues';
@@ -207,6 +207,22 @@ describe('everyday names for text layers on the page', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document!.layers[1]!.text).toMatchObject({ color: '#ffffff', bold: false, fontWeight: 400 });
+  });
+
+  it('takes a whole wish for the text on the photo as said, whichever button came before it', () => {
+    const priced = createDocument({ name: 'Photo', width: 1000, height: 1000, activeLayerId: 't1', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', '24 €')] });
+    useEditorStore.getState().setDocument(priced);
+    const added = { id: 'editor.layer.add-text-layer', title: 'Add Text Layer', group: 'Layer', words: 'write 24 € in the top left' };
+    const changed = { id: 'editor.layer.change-text@layer:t1', title: 'Make “24 €” bold', group: 'Layer', words: 'make the price bold' };
+    for (const last of [added, changed]) for (const wish of ['make the price bigger and red', 'make it bigger and red']) {
+      expect(readAskToolOffer(commands, [wish], wish, false, last).commands.map(({ title }) => title)).toEqual(['Make “24 €” bigger and red']);
+    }
+  });
+
+  it('does not take a color layer named after the photo for the thing in it', () => {
+    const white = createAdjustmentLayer({ id: 'white', name: 'cat-mug', width: 1000, height: 1000, effects: [] });
+    const mug = { ...page, layers: [layer('photo', 'cat-mug', 1000), white] } as LayerPage;
+    expect(offers('move the mug to the left', mug).filter(({ layerId }) => layerId !== null)).toEqual([]);
   });
 
   it('keeps follow-ups, needs-area overrides, held headers, and paired-engine routing on device', () => {

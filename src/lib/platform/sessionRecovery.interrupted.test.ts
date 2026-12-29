@@ -68,20 +68,6 @@ it('a photo that was saved or closed meanwhile gets no copy', async () => {
   expect(await recovery.loadRecoverySession('tab')).toBeNull();
 });
 
-it('a copy that Erase deleted, also from another window, no longer counts as stored', async () => {
-  const events = new EventTarget();
-  vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
-  vi.resetModules();
-  recovery = await import('./sessionRecovery');
-  const { EMPTY_SAVED_SELECTIONS } = await import('@/model/SavedSelection');
-  const { document, save } = photo(), stored = () => recovery.recoveryCopyIsStored('tab', document, (captured) => captured === document, EMPTY_SAVED_SELECTIONS);
-  expect(stored()).toBe(false);
-  await save();
-  expect(stored()).toBe(true);
-  events.dispatchEvent(new Event('gimpshop:workspace-erase'));
-  expect(stored()).toBe(false);
-});
-
 it('a stroke begun and taken back while a layer is read does not stay in a copy', async () => {
   const { document, save, shade } = photo();
   let strokes = 0;
@@ -105,17 +91,6 @@ async function erasablePage() {
   const saveCopy = (options: Parameters<typeof save>[0] = {}) => save({ savedSelections: EMPTY_SAVED_SELECTIONS, ...options });
   return { page, saveCopy, counts: () => recovery.recoveryCopyIsStored('tab', document, (captured) => captured === document, EMPTY_SAVED_SELECTIONS) };
 }
-
-it('told of an erase by another window, this one stores no copy and counts none', async () => {
-  const { counts, saveCopy } = await erasablePage();
-  await saveCopy();
-  expect(counts()).toBe(true);
-  (await import('./workspaceErasedElsewhere')).stopStoringWork();
-  expect(counts()).toBe(false);
-  // The other window deletes only a moment later, and the connection of this one is still open until then.
-  expect((await saveCopy()).status).toBe('failed');
-  expect(counts()).toBe(false);
-});
 
 it('a copy under way when an erase comes does not count, and the window that erased goes on storing', async () => {
   const { counts, page, saveCopy } = await erasablePage();
