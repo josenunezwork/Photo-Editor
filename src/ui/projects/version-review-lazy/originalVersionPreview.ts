@@ -45,10 +45,11 @@ function pixelsFromBitmap(bitmap: ImageBitmap): PixelBuffer | null {
 export async function loadOriginalVersionPreview(source: VersionReviewSource) {
   const file = await originalFile(source);
   if (!file) return null;
-  const dimensions = await probeImageDimensionsFast(file) ?? (await probePlacedImageSourceSize(file, undefined)).source;
+  const upright = await uprightImageSource(file);
+  const dimensions = 'data' in upright ? upright : await probeImageDimensionsFast(upright) ?? (await probePlacedImageSourceSize(file, undefined)).source;
   if (!admittedVersionReviewDimensions(dimensions.width, dimensions.height)) return null;
   const size = fittedVersionReviewSize(dimensions.width, dimensions.height);
-  const pixels = pixelsFromBitmap(await createImageBitmap(await uprightImageSource(file), { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' }));
+  const pixels = pixelsFromBitmap(await createImageBitmap(upright, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' }));
   return pixels ? { pixels, sourceWidth: dimensions.width, sourceHeight: dimensions.height } : null;
 }
 
