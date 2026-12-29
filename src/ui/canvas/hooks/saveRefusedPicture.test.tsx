@@ -25,7 +25,8 @@ import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type Documen
 
 vi.mock('@/lib/export/exportFormats', async (original) => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), downloadBlob: vi.fn() }));
 
-// This environment draws no canvas; what is drawn is not the matter here.
+// This environment draws no canvas; what is drawn is not the matter here, only whether there was something to draw.
+vi.mock('@/ui/canvas/snapshot/snapshotEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/snapshotEncode')>(), prepareBoundedPngSource: ({ width, height }: { width: number; height: number }) => ({ canvas: null, width, height }) }));
 vi.mock('@/ui/canvas/snapshot/photoThumbnailEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/photoThumbnailEncode')>(), encodeStoredPicture: async () => 'data:image/png;base64,YQ==' }));
 
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
