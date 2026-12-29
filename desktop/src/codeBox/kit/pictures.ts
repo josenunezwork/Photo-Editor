@@ -79,6 +79,31 @@ function cutRound(picture: Picture, box: Box | null, round: 'inside' | 'around')
 }
 
 /** A new size. One side alone keeps the shape; with both, `fit` is 'inside' (all of it), 'cover' (cut at the edges) or 'stretch'. */
+/** Every new pixel is the average of all that it covers. Four pixels out of many would be chance: the same photo in two sizes would not look the same when small. */
+function averaged({ data, height, width }: { readonly data: Uint8Array; readonly height: number; readonly width: number }, toWidth: number, toHeight: number): { width: number; height: number; data: Uint8Array } {
+  const out = new Uint8Array(toWidth * toHeight * 4), across = width / toWidth, down = height / toHeight, line = new Float64Array(toWidth * 4), sum = new Float64Array(toWidth * 4);
+  const add = (share: number): void => { for (let at = 0; at < sum.length; at += 1) sum[at]! += line[at]! * share; };
+  const put = (to: number, at: number, share: number): void => { line[to]! += data[at]! * share; line[to + 1]! += data[at + 1]! * share; line[to + 2]! += data[at + 2]! * share; line[to + 3]! += share; };
+  for (let y = 0, row = 0; y < height; y += 1) {
+    line.fill(0);
+    for (let x = 0, at = y * width * 4; x < width; x += 1, at += 4) {
+      const cell = Math.min(toWidth - 1, Math.floor(x / across)), part = cell === toWidth - 1 ? 1 : Math.min(1, (cell + 1) * across - x), a = data[at + 3]!;
+      put(cell * 4, at, a * part);
+      if (part < 1) put(cell * 4 + 4, at, a * (1 - part));
+    }
+    const end = (row + 1) * down, part = row === toHeight - 1 ? 1 : Math.min(1, end - y);
+    add(part);
+    if (y + 1 < end && y < height - 1) continue;
+    for (let x = 0; x < sum.length; x += 4) {
+      const a = sum[x + 3]!, to = row * toWidth * 4 + x;
+      if (a > 0) { out[to] = Math.round(sum[x]! / a); out[to + 1] = Math.round(sum[x + 1]! / a); out[to + 2] = Math.round(sum[x + 2]! / a); out[to + 3] = Math.round(a / across / down); }
+    }
+    sum.fill(0); row += 1;
+    if (row < toHeight) add(1 - part);
+  }
+  return { width: toWidth, height: toHeight, data: out };
+}
+
 export function resize(picture: Picture, to: { readonly width?: number; readonly height?: number; readonly fit?: 'inside' | 'cover' | 'stretch' }): Picture {
   if (!checkedPicture(picture).width || !picture.height) throw new Error('This picture is empty: there is nothing to resize.');
   for (const side of ['width', 'height'] as const) if (to?.[side] !== undefined) inRange(to[side], 1, 30_000, side, 'It is in pixels, no share.');
@@ -88,9 +113,9 @@ export function resize(picture: Picture, to: { readonly width?: number; readonly
   const both = Number.isFinite(across) && Number.isFinite(down), scale = both && fit === 'cover' ? Math.max(across, down) : Math.min(across, down);
   const width = Math.max(1, Math.round(picture.width * (both && fit === 'stretch' ? across : scale))), height = Math.max(1, Math.round(picture.height * (both && fit === 'stretch' ? down : scale)));
   let now: Parameters<typeof resampleRgbaCatmullRom>[0] = { width: picture.width, height: picture.height, data: new Uint8Array(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength) };
-  // The resampler looks at four pixels, so a large step down goes by halves.
-  while (now.width > width * 2 || now.height > height * 2) now = resampleRgbaCatmullRom(now, Math.max(width, Math.ceil(now.width / 2)), Math.max(height, Math.ceil(now.height / 2)));
-  now = resampleRgbaCatmullRom(now, width, height);
+  // The resampler looks at four pixels: enough for a small step, not for a large one down.
+  if (now.width > width * 2 || now.height > height * 2) now = averaged(now, Math.min(width, now.width), Math.min(height, now.height));
+  if (now.width !== width || now.height !== height) now = resampleRgbaCatmullRom(now, width, height);
   const out: Picture = { width, height, left: picture.left, top: picture.top, data: new Uint8ClampedArray(now.data) };
   if (!both || fit !== 'cover') return out;
   const left = out.left + Math.floor((width - to.width!) / 2), top = out.top + Math.floor((height - to.height!) / 2);

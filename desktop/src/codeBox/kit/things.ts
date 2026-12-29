@@ -377,8 +377,8 @@ export function arrange(picture: Picture, order: readonly Thing[]): Picture {
 const DOTS = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 2, 2, 2], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]] as const;
 
 /** A small picture with each thing's number in a black square beside it, for whoever has to say which one is meant. */
-export function numbered(picture: Picture, all: readonly Thing[], by: number): Picture {
-  const out = { ...picture, data: picture.data.slice() }, DOT = 2, high = 5 * DOT + 6;
+export function numbered(picture: Picture, all: readonly Pick<Thing, 'left' | 'number' | 'right' | 'top'>[], by: number, DOT = 2): Picture {
+  const out = { ...picture, data: picture.data.slice() }, high = 5 * DOT + 6;
   const dot = (x: number, y: number, value: number): void => { if (x >= 0 && y >= 0 && x < out.width && y < out.height) out.data.set([value, value, value, 255], (y * out.width + x) * 4); };
   for (const { left, number, right, top } of all) {
     const digits = [...number.toString()].map(Number), wide = digits.length * 4 * DOT - DOT + 6, x0 = Math.round(Math.min(out.width - wide, Math.max(0, (left + right) / 2 * by - wide / 2))), y0 = Math.round(Math.max(0, top * by - high - 3));

@@ -1,6 +1,6 @@
 /** The files a wish is about: what the box is handed of them, the little a writer sees of them, and the folder as a program leaves it. */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 
 import type { ProgramBoxFacts, ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
@@ -11,6 +11,7 @@ import type { KitFolder } from '../../src/codeBox/kit/folder';
 import type { Doc } from '../../src/codeBox/kit/kit';
 import { blankPicture, resize, type Picture } from '../../src/codeBox/kit/pictures';
 import { isScene, numbered, things, thingsInWords } from '../../src/codeBox/kit/things';
+import { groupsOf, leftAlone, MANY, MOST_SEEN, namesOf, numberedSheets, smallOf, type Numbered } from './manyFiles';
 
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 const list = (folder: string, under = ''): string[] => readdirSync(join(folder, under), { withFileTypes: true }).filter(({ name }) => !name.startsWith('.'))
@@ -34,13 +35,11 @@ export async function openHere(name: string, read: () => Uint8Array): Promise<Do
   return (makeCommands(here).names.openFile as (path: string) => Promise<Doc>)(name);
 }
 
-const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4, MOST_PHOTOS = 40;
-/** More photos than a sheet of large ones holds are shown smaller, so that none goes unseen. */
-const ON_A_LARGE_SHEET = 12, OF_VERY_MANY = 192, ACROSS_MANY = 5;
+const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4;
 /** Letters of all layer lists and texts together. */
 const MOST_WORDS = 8000;
 
-export interface Glance { readonly words: string; readonly picture: Picture | null }
+export interface Glance { readonly words: string; readonly pictures: readonly Picture[] }
 const MOST_LINES = 60, MOST_LETTERS = 4000;
 /** A list as the writer sees it: whole while it is short, else its beginning, and that there is more. */
 export function beginningOf(text: string): string {
@@ -49,13 +48,14 @@ export function beginningOf(text: string): string {
   return lines.length <= MOST_LINES ? words : `${words}\n(only the first ${MOST_LINES.toString()} of ${lines.length.toString()} lines; readText gives all)`;
 }
 
-/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. */
+/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: glanceAtMany. */
 export async function glanceAt(folder: string): Promise<Glance> {
-  const names = filesIn(folder), photos = names.filter((name) => PHOTO.test(name)), isMany = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length > ON_A_LARGE_SHEET, isAlone = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length === 1, rows: string[] = [], small: Picture[] = [];
-  /** Puts a picture on the sheet, while there is room, and says where it is. */
+  const names = filesIn(folder);
+  if (names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length > MANY) return glanceAtMany(folder, names);
+  const photos = names.filter((name) => PHOTO.test(name)), isAlone = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length === 1, rows: string[] = [], small: Picture[] = [];
+  /** Puts a picture on the sheet and says where it is. */
   const see = (picture: Picture): string => {
-    if (small.length >= MOST_PHOTOS) return ', not on the sheet: look at it with a program that saves a small copy and gives no answer';
-    small.push(smaller(picture, isAlone ? ONE_PHOTO : isMany ? OF_VERY_MANY : OF_MANY));
+    small.push(smaller(picture, isAlone ? ONE_PHOTO : OF_MANY));
     return isAlone ? '' : `, number ${small.length.toString()} on the sheet`;
   };
   for (const name of photos) {
@@ -65,13 +65,7 @@ export async function glanceAt(folder: string): Promise<Glance> {
     if (isAlone) { const seen = withThings(photo); small.push(seen.picture); rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${seen.words}`); continue; }
     rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${see(photo)}`);
   }
-  let left = MOST_WORDS;
-  /** While there is room its words, then a beginning of them, then only that it is there and how to read it. */
-  const say = (name: string, words: string, whole: string): void => {
-    const shown = words.length <= left ? words : left > 200 ? `${words.slice(0, left)}\n(cut off here for want of room; ${whole} gives all)` : '';
-    rows.push(shown ? `${name}:\n${shown}` : `${name}: not shown here for want of room; ${whole} gives all`);
-    left -= shown.length;
-  };
+  const say = sayer(rows);
   for (const name of names.filter((one) => !PHOTO.test(one))) {
     if (!PHOTOSHOP.test(name)) { say(name, beginningOf(readFileSync(join(folder, name), 'utf8')), 'readText'); continue; }
     try {
@@ -79,7 +73,43 @@ export async function glanceAt(folder: string): Promise<Glance> {
       say(`${name}${shown ? see(shown) : ''}`, doc.list({ show: ['place', 'text', 'color', 'look', 'effects'] }), 'openFile and doc.list');
     } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
   }
-  return { words: rows.join('\n'), picture: small.length > 1 ? isMany ? sheetOf(small, OF_VERY_MANY, ACROSS_MANY) : sheetOf(small) : small[0] ?? null };
+  return { words: rows.join('\n'), pictures: small.length > 1 ? [sheetOf(small)] : small };
+}
+
+/** While there is room its words, then a beginning of them, then only that it is there and how to read it. */
+function sayer(rows: string[]): (name: string, words: string, whole: string) => void {
+  let left = MOST_WORDS;
+  return (name, words, whole) => {
+    const shown = words.length <= left ? words : left > 200 ? `${words.slice(0, left)}\n(cut off here for want of room; ${whole} gives all)` : '';
+    rows.push(shown ? `${name}:\n${shown}` : `${name}: not shown here for want of room; ${whole} gives all`);
+    left -= shown.length;
+  };
+}
+
+/** Every picture small, on sheets of forty, with its number, which is its place in `files`; Photoshop files with the same layers as a group, the odd ones by name. */
+async function glanceAtMany(folder: string, names: readonly string[]): Promise<Glance> {
+  const small: Numbered[] = [], rows: string[] = [], unseen: string[] = [], listed: string[] = [], docs: { readonly name: string; readonly layers: string; readonly words: string }[] = [], say = sayer(rows);
+  const see = (picture: Picture | null, number: number, name: string, size: string): void => {
+    if (picture && small.length < MOST_SEEN) small.push({ number, picture: smallOf(picture) }); else unseen.push(name);
+    listed.push(`${number.toString()} ${name} ${size}`);
+  };
+  for (const [index, name] of names.entries()) {
+    if (PHOTO.test(name)) {
+      const given = readGiven(folder, name);
+      if (!given || !('data' in given)) rows.push(`${name}: cannot be read`);
+      else see(asPicture(given.width, given.height, given.data), index + 1, name, `${given.width.toString()}x${given.height.toString()}`);
+    } else if (PHOTOSHOP.test(name)) {
+      try {
+        const doc = await openHere(name, () => readFileSync(join(folder, name)));
+        docs.push({ name, layers: doc.all().map(({ kind, name: called, path }) => `${path} ${called} ${kind}`).join('\n'), words: doc.list({ show: ['place', 'text', 'color', 'look', 'effects'] }) });
+        see(drawn(doc), index + 1, name, `${doc.width.toString()}x${doc.height.toString()}`);
+      } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
+    } else say(name, beginningOf(readFileSync(join(folder, name), 'utf8')), 'readText');
+  }
+  rows.unshift(`Each picture has its number in its upper left corner. The number is its place in \`files\`: picture 12 is files[11]. A program that names pictures by what you see takes these numbers. Number, name, size:\n${listed.join('\n')}`);
+  if (unseen.length) rows.push(`On no sheet, so you have not seen them: ${namesOf(unseen)}. Look at them with a program that saves a sheet of them and gives no answer.`);
+  for (const [, some] of groupsOf(docs, ({ layers }) => layers)) say(some[0]!.name, `${some[0]!.words}${some.length > 1 ? `\nLayers of the same names and kinds, with words, places and looks of their own, in ${(some.length - 1).toString()} more: ${namesOf(some.slice(1).map(({ name }) => name))}` : ''}`, 'openFile and doc.list');
+  return { words: rows.join('\n'), pictures: numberedSheets(small, sheetOf) };
 }
 /** One photo alone: the things that stand on its even ground, found by our code and numbered on the small picture. */
 function withThings(photo: Picture): { readonly words: string; readonly picture: Picture } {
@@ -120,8 +150,15 @@ export async function leaveFolder(given: string, to: string, outcome: ProgramBox
     if (result.kind === 'picture') await saveHandImage(place(result.name), result.width, result.height, result.bytes, result.quality === null ? {} : { quality: result.quality });
     else if (result.kind === 'photoshop' || result.kind === 'file') writeFileSync(place(result.name), result.bytes);
   }
-  const { did = 'done', say = '', value = null } = outcome?.answer ?? {}, notes = results.flatMap((one) => (one.kind === 'photoshop' ? one.notes.map((note) => `${one.name}: ${note}`) : []));
-  writeFileSync(join(part, 'reply.json'), JSON.stringify({ did, say: [say, ...notes].join('\n'), value, files: results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])) }, null, 1));
+  const alone = outcome?.answer?.did === 'done' ? leftAlone(filesIn(given), new Set(results.flatMap((one) => (one.kind === 'layer' ? [] : [one.kind === 'move' ? one.from : sourceOf(one.name, filesIn(given)) ?? ''])))) : null;
+  const { did = 'done', say = '', value = null } = outcome?.answer ?? {}, left = alone ? [`Nothing was done with ${alone.length.toString()} files: ${namesOf(alone, 200)}.`] : [], notes = results.flatMap((one) => (one.kind === 'photoshop' ? one.notes.map((note) => `${one.name}: ${note}`) : []));
+  writeFileSync(join(part, 'reply.json'), JSON.stringify({ did, say: [say, ...left, ...notes].join('\n'), value, files: results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])) }, null, 1));
   renameSync(part, to);
+}
+const stemOf = (name: string): string => basename(name, extname(name)).toLowerCase(), wordsOf = (name: string): string => ` ${stemOf(name).replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+/** The given file a result comes from: the one whose name stands in its name, or the only one there is. */
+export function sourceOf(result: string, given: readonly string[]): string | null {
+  const like = given.filter((name) => PHOTOSHOP.test(name) === PHOTOSHOP.test(result)), words = wordsOf(result), named = like.filter((name) => words.includes(wordsOf(name)));
+  return named.length === 1 ? named[0]! : like.length === 1 ? like[0]! : null;
 }
 export const isFolder = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();

@@ -1,25 +1,18 @@
 /** What a program made, compared with what was given by program and not by the writer's word: sentences, and one sheet of small pictures. */
 import { readFileSync } from 'node:fs';
-import { basename, extname, join } from 'node:path';
+import { join } from 'node:path';
 
 import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 
 import { blankPicture, cut, resize, type Box, type Picture } from '../../src/codeBox/kit/pictures';
-import { asPicture, beginningOf, drawn, filesIn, openHere, readGiven, sheetOf, smaller } from './wishFolder';
+import { groupsOf, MANY, movesInWords, namesOf, numberedSheets, smallOf, spread } from './manyFiles';
+import { asPicture, beginningOf, drawn, filesIn, openHere, readGiven, sheetOf, smaller, sourceOf } from './wishFolder';
 
-export interface CameOut { readonly words: string; readonly picture: Picture | null }
+export interface CameOut { readonly words: string; readonly pictures: readonly Picture[] }
 
 const MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
-const stemOf = (name: string): string => basename(name, extname(name)).toLowerCase();
-const isPhotoshop = (name: string): boolean => /\.ps[db]$/iu.test(name);
-
-/** The given file a result comes from: the one whose name stands in its name, or the only one there is. */
-function sourceOf(result: string, given: readonly string[]): string | null {
-  const like = given.filter((name) => isPhotoshop(name) === isPhotoshop(result)), words = ` ${stemOf(result).replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
-  const named = like.filter((name) => words.includes(` ${stemOf(name).replace(/[^\p{L}\p{N}]+/gu, ' ')} `));
-  return named.length === 1 ? named[0]! : like.length === 1 ? like[0]! : null;
-}
-
+/** Of many results so many are told and shown one by one; a sheet that a program made to look at is shown as large as this. */
+const ONE_BY_ONE = 3, SHEETS_TO_LOOK_AT = 6, LOOK = 1000, ON_THE_SHEET = 40;
 /** Light squares where a picture is clear, as everywhere in the app. */
 function onSquares(picture: Picture): Picture {
   const out = blankPicture(picture.width, picture.height);
@@ -79,10 +72,36 @@ async function pictureOf(result: ProgramBoxResult, folder: string, source: strin
   return { words: `${old ? ` layers before (-) and now (+):${layersThatDiffer(old.list(SHOW), now.list(SHOW))}` : ` layers:\n${now.list(SHOW)}`}${after ? '' : '\nIt cannot be drawn here.'}`, before: old && drawn(old), after };
 }
 
+/** Many results: those of the same size, or with the same change, as a group; the odd ones whole; and a sheet of them, small. */
+async function inGroups(results: readonly ProgramBoxResult[], folder: string, given: readonly string[]): Promise<{ rows: string[]; pictures: Picture[] }> {
+  const all: { readonly name: string; readonly key: string; readonly words: string; readonly picture: Picture }[] = [];
+  for (const result of results) {
+    if (result.kind !== 'picture' && result.kind !== 'photoshop') continue;
+    const { after, words } = await pictureOf(result, folder, result.kind === 'photoshop' ? sourceOf(result.name, given) : null), size = after ? `${after.width.toString()}x${after.height.toString()}${clearShare(after) ? ', mostly clear and empty' : ''}` : 'cannot be drawn here';
+    all.push({ name: result.name, key: `${size}${words.replace(/\d+/gu, '#')}`, words: `${size}${words}`, picture: after ? smallOf(onSquares(smallOf(after))) : blankPicture(1, 1) });
+  }
+  const shown = spread(all, ON_THE_SHEET), number = new Map(shown.map((one, index) => [one, index + 1]));
+  const rows = groupsOf(all, ({ key }) => key).map(([, some]) => (some.length === 1 ? `${some[0]!.name}: ${some[0]!.words}` : `${some.length.toString()} more alike, each ${some[0]!.words}\n  They are: ${namesOf(some.map(({ name }) => name), 400)}`));
+  return {
+    // Every group is named; of very many odd ones only the first are told whole.
+    rows: [...rows.slice(0, MANY), ...(rows.length > MANY ? [`${(rows.length - MANY).toString()} more results, each with a change of its own; look at them with a program that prints what you doubt.`] : []), `On the last sheet, ${shown.length < all.length ? `${shown.length.toString()} of these ${all.length.toString()}, from the darkest to the lightest` : 'these'}: ${shown.map((one) => `${number.get(one)!.toString()} ${one.name}`).join(', ')}.`],
+    pictures: numberedSheets(shown.map((one) => ({ number: number.get(one)!, picture: one.picture })), sheetOf),
+  };
+}
+
 export async function whatCameOut(folder: string, { answer, printed, results }: ProgramBoxOutcome): Promise<CameOut> {
   const given = filesIn(folder), rows: string[] = [], shown: Picture[][] = [], alone = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop').length === 1, edge = alone ? 560 : 300;
+  const made = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop'), isLook = !answer && made.length > 0 && made.length <= SHEETS_TO_LOOK_AT && made.every((one) => one.kind === 'picture' && sourceOf(one.name, given) === null);
+  /** Pictures the program saved only to look at them. */
+  const looks: Picture[] = [], many = new Set<ProgramBoxResult>(made.length > MANY ? made.slice(ONE_BY_ONE) : []);
+  rows.push(...movesInWords(results.flatMap((one) => (one.kind === 'move' ? [one] : []))));
   for (const result of results) {
-    if (result.kind === 'move') { rows.push(`${result.from} is called ${result.name} now.`); continue; }
+    if (result.kind === 'move' || many.has(result)) continue;
+    if (isLook && result.kind === 'picture') {
+      looks.push(onSquares(smaller(asPicture(result.width, result.height, result.bytes), LOOK)));
+      rows.push(`${result.name}: ${result.width.toString()}x${result.height.toString()}, shown${Math.max(result.width, result.height) > LOOK ? ` at ${LOOK.toString()} pixels` : ' as large as it is'}.`);
+      continue;
+    }
     if (result.kind === 'file') { rows.push(`${result.name}, new:\n${/\.(?:csv|txt|json|md)$/iu.test(result.name) ? beginningOf(new TextDecoder().decode(result.bytes)) : `${result.bytes.length.toString()} bytes, not shown here`}`); continue; }
     if (result.kind === 'layer') { rows.push(`A new layer “${result.name}” in the open picture.`); continue; }
     const source = sourceOf(result.name, given), { after, before, words } = await pictureOf(result, folder, source), change = before && after ? difference(before, after) : null;
@@ -95,8 +114,10 @@ export async function whatCameOut(folder: string, { answer, printed, results }: 
     }
     rows.push(`${result.name}, new${source ? `, from ${source}` : ''}: ${change ? change.words : size}${empty}.${seen}${words}`);
   }
+  const others = many.size ? await inGroups([...many], folder, given) : null;
+  rows.push(...others?.rows ?? []);
   const touched = new Set(results.flatMap((one) => (one.kind === 'move' ? [one.from] : one.kind === 'layer' ? [] : [sourceOf(one.name, given)]))), left = given.filter((name) => !touched.has(name));
-  if (results.length && left.length) rows.push(`Nothing new was made of: ${left.join(', ')}.`);
+  if (results.length && left.length) rows.push(`Nothing new was made of (${left.length.toString()}): ${namesOf(left, 200)}.`);
   const across = Math.max(...shown.map(({ length }) => length), 0), wide = alone ? 2 : across > 2 ? 4 : Math.max(1, across), blank = blankPicture(1, 1);
   // Several results: each begins a row of its own, unless all of them are single pictures.
   const cells = alone || across === 1 ? shown.flat() : shown.flatMap((row) => [...row, ...Array.from({ length: wide - row.length }, () => blank)]);
@@ -104,8 +125,8 @@ export async function whatCameOut(folder: string, { answer, printed, results }: 
     words: [
       answer ? `It ran to its end. It answered ${JSON.stringify(answer)}.` : 'It ended without `answer`, so nothing it made is kept.',
       printed ? `It printed:\n${printed}` : '',
-      results.length ? `What came out, compared by program with what was given${shown.length ? `, one after the other on the sheet${shown.length < results.length ? ` (the first ${shown.length.toString()} pictures; for others, look with a program that saves a small sheet of them and gives no answer)` : ''}` : ''}:\n${rows.join('\n')}` : 'It made no file and changed nothing.',
+      results.length ? `What came out, compared by program with what was given${shown.length && !others ? `, one after the other on the sheet${shown.length < results.length ? ` (the first ${shown.length.toString()} pictures; for others, look with a program that saves a small sheet of them and gives no answer)` : ''}` : ''}:\n${rows.join('\n')}` : 'It made no file and changed nothing.',
     ].filter(Boolean).join('\n'),
-    picture: cells.length ? sheetOf(cells, edge, across === 1 && !alone ? 4 : wide) : null,
+    pictures: [...looks, ...(cells.length ? [sheetOf(cells, edge, across === 1 && !alone ? 4 : wide)] : []), ...others?.pictures ?? []],
   };
 }

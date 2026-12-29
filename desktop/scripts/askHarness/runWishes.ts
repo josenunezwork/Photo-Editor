@@ -43,7 +43,7 @@ mkdirSync(out, { recursive: true });
 const page = readFileSync(join(KIT, 'PAGE.md'), 'utf8');
 const versions = {
   page: sha(page), commands: sha(...readdirSync(KIT).filter((name) => /(?<!\.test)\.ts$/u.test(name)).sort().map((name) => readFileSync(join(KIT, name)))),
-  harness: sha(...['runWishes.ts', 'whatCameOut.ts', 'wishFolder.ts', 'writer.ts'].map((name) => readFileSync(join(TREE, 'desktop/scripts/askHarness', name)))),
+  harness: sha(...['runWishes.ts', 'whatCameOut.ts', 'wishFolder.ts', 'manyFiles.ts', 'writer.ts'].map((name) => readFileSync(join(TREE, 'desktop/scripts/askHarness', name)))),
   commit: execFileSync('git', ['-C', TREE, 'rev-parse', '--short=10', 'HEAD'], { encoding: 'utf8' }).trim(),
 };
 
@@ -103,8 +103,8 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
         outcome = ran;
         answered.set(earlier.length + 1, ran);
       }
-      const { picture, words } = failed ? { picture: null, words: happenedIn(failed, failed.printed) } : await whatCameOut(given, ran!);
-      earlier.push({ program: written.program, happened: words, picture });
+      const { pictures, words } = failed ? { pictures: [], words: happenedIn(failed, failed.printed) } : await whatCameOut(given, ran!);
+      earlier.push({ program: written.program, happened: words, pictures });
       if (!ran?.answer) row.wentBack.push(words.slice(0, 300));
     } catch (error) { row.trouble = error instanceof Error ? error.message : String(error); break; }
   }
