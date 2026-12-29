@@ -12,7 +12,7 @@ const BESIDE = 3;
 const SAME = 9;
 /** A shadow keeps the tint of its ground; what differs more in it is something else. */
 const TINT = 0.06;
-const luma = ([r, g, b]: Rgb): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+export const luma = ([r, g, b]: Rgb): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const middleOf = (all: number[]): number => all.sort((a, b) => a - b)[all.length >> 1] ?? 0;
 
 export function tintOf([r, g, b]: Rgb): { readonly warm: number; readonly green: number } {

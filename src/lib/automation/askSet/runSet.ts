@@ -22,7 +22,7 @@ const AT_ONCE = 4;
 /** Traits that follow from the shape of a product and are no mistake: a pen is never as large as a jug. */
 const BY_SHAPE: ReadonlySet<Trait> = new Set(['size', 'foot', 'shadow', 'side', 'tint']);
 
-export class SetError extends Error { constructor(readonly code: 'cancelled' | 'none-fit' | 'no-program', message: string) { super(message); this.name = 'SetError'; } }
+export class SetError extends Error { constructor(readonly code: 'cancelled' | 'none-fit' | 'no-program' | 'too-busy', message: string) { super(message); this.name = 'SetError'; } }
 export interface SetEnd { readonly program: string; readonly three: readonly string[]; readonly rows: readonly SetRow[]; readonly before: Evenness; readonly after: Evenness; /** One sentence for the person. */ readonly say: string }
 
 async function each<T, R>(all: readonly T[], most: number, work: (one: T, at: number) => Promise<R>): Promise<R[]> {
@@ -68,8 +68,8 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     if (before) return before;
     const one = await ports.run(program, name, { own, lies }, signal);
     goesOn();
-    // A fault of the program or the box costs nothing to find again, and may be gone by then.
-    if (one.made || !one.isProgram) await ports.record.put(key, one);
+    // A fault of the program or of the Mac costs nothing to find again, and may be gone by then.
+    if (one.made || !(one.isProgram || one.isMac)) await ports.record.put(key, one);
     return one;
   };
 
@@ -84,6 +84,8 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
       const tried: RunOne[] = [];
       for (const name of three) tried.push(await run(program, name));
       const faults = tried.flatMap((one) => (one.made === null ? [one] : [])), ofProgram = faults.find(({ isProgram }) => isProgram);
+      // Another program would not run either, so none is asked for.
+      if (faults.filter(({ isMac }) => isMac).length * 2 > three.length) throw new SetError('too-busy', 'This Mac is too busy right now. Start it again later: nothing is asked or made twice.');
       // One photo that is too small is the photo's fault; two of three are the size's.
       if (!ofProgram && faults.length * 2 <= three.length) break;
       wrong = (ofProgram ?? faults[0]!).why;

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
+import { evenLightOf, widerBox, withoutFalseHoles } from './photoFacts';
 import { runSet } from './runSet';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
@@ -80,6 +81,11 @@ describe('one sentence for a whole set', () => {
     const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', ports, on());
     expect(asked.filter((one) => one === 'own')).toHaveLength(1); expect(rows[0]).toMatchObject({ state: 'good', kept: '1.jpg.own.jpg', own: { turn: 3 } });
   });
+  it('asks for no other program and keeps no fault when only the Mac was too busy', async () => {
+    const busy = desk({ run: () => Promise.resolve({ made: null, why: 'too busy', isProgram: false, isMac: true }) });
+    await expect(runSet(job, 'page', busy.ports, on())).rejects.toThrow('too busy');
+    expect(busy.asked.filter((one) => one === 'program')).toHaveLength(1); expect(busy.kept.size).toBe(0);
+  });
   it('does not call right what nobody has looked at', async () => {
     const { rows } = await runSet(job, 'page', desk({ ask: ({ for: what }) => (what === 'look' ? 'I cannot see that.' : undefined) }).ports, on());
     expect(rows.every(({ state }) => state === 'check')).toBe(true);
@@ -93,4 +99,31 @@ it('shows its writer the photos that differ most, and always the same ones', () 
 it('takes a small change only within its limits', () => {
   expect(ownIn('Here: {"turn": 90, "size": 5, "box": [10, 10, 100, 9999]}', { width: 1000, height: 800 }, 2)).toEqual({ own: { turn: 15, size: 1.3, box: { left: 20, top: 20, right: 200, bottom: 800 } } });
   expect(ownIn('nothing', { width: 10, height: 10 }, 1)).toBeNull();
+});
+
+describe('the product alone', () => {
+  const wide = 200, tall = 160, ground = [250, 250, 250] as const;
+  /** A cream box on light paper, open in the middle like a ring; the model saw only its dark left half. */
+  const photo: Pixels = { width: wide, height: tall, data: new Uint8ClampedArray(wide * tall * 4).fill(255) }, half = new Uint8Array(wide * tall);
+  for (let y = 0; y < tall; y += 1) for (let x = 0; x < wide; x += 1) {
+    const p = y * wide + x, isBox = x >= 40 && x < 160 && y >= 30 && y < 130, isHole = x >= 60 && x < 80 && y >= 60 && y < 100;
+    photo.data.set(isBox && !isHole ? (x < 90 || y < 34 || x > 155 ? [90, 60, 40] : [245, 232, 200]) : ground, p * 4);
+    half[p] = isBox && !isHole && (x < 90 || y < 34 || x > 155) ? 255 : 0;
+  }
+  it('gets back its light parts, also where they are open to the side, and keeps its real openings', () => {
+    const cover = withoutFalseHoles(half, photo, ground);
+    expect(cover[80 * wide + 120]).toBe(255); expect(cover[80 * wide + 70]).toBe(0); expect(cover[80 * wide + 180]).toBe(0);
+    expect(withoutFalseHoles(half, photo, null, true)[80 * wide + 70]).toBe(255);
+  });
+  it('keeps its colors when the paper is colored and not the light', () => {
+    expect(evenLightOf([231, 255, 255], true, [255, 255, 255])).toEqual([1, 1, 1]);
+    const [r, , b] = evenLightOf([230, 218, 200], true, [240, 226, 205]);
+    expect(b).toBeGreaterThan(r);
+  });
+  it('is looked for further out when the box cuts it off, but not beyond the photo', () => {
+    const box = { left: 50, top: 40, right: 100, bottom: 90 }, size = { width: wide, height: tall }, found = new Uint8Array(50 * 50);
+    expect(widerBox(box, size, box, found)).toBeNull();
+    for (let y = 10; y < 40; y += 1) found[y * 50 + 49] = 255;
+    expect(widerBox(box, size, box, found)).toEqual({ ...box, right: 108 });
+  });
 });

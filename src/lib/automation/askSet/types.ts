@@ -54,7 +54,7 @@ export interface Own {
 }
 
 export interface MadePicture { readonly name: string; readonly facts: SetFacts | null; /** Where it is kept already: a finished file is written at once. */ readonly kept: string }
-export type RunOne = { readonly made: MadePicture; readonly say: string } | { readonly made: null; readonly why: string; /** It is the program's fault, not the photo's. */ readonly isProgram: boolean };
+export type RunOne = { readonly made: MadePicture; readonly say: string } | { readonly made: null; readonly why: string; /** It is the program's fault, not the photo's. */ readonly isProgram: boolean; /** Neither's: this Mac did not get it done, and may the next time. */ readonly isMac?: true };
 
 /** `good`: in the set. `check`: made, and somebody should look at it. `alone`: nothing was made of it, the photo is as it was. */
 export type RowState = 'good' | 'check' | 'alone';

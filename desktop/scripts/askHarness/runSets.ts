@@ -13,9 +13,9 @@ import { cut, sized } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from '@/lib/automation/askSet/kit';
 import { measureSetPhoto } from '@/lib/automation/askSet/measure';
-import { knowPhoto, roomAround, type KnownPhoto } from '@/lib/automation/askSet/photoFacts';
+import { knowPhoto, roomAround, widerBox, type KnownPhoto } from '@/lib/automation/askSet/photoFacts';
 import { runSet, type SetEnd } from '@/lib/automation/askSet/runSet';
-import type { Own, RunOne, SetPorts } from '@/lib/automation/askSet/types';
+import type { Box, Own, RunOne, SetPorts } from '@/lib/automation/askSet/types';
 import { SOFT_WORDS, whyNot } from '@/lib/automation/askSet/words';
 import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
@@ -42,6 +42,11 @@ process.once('SIGINT', () => { stop.abort(); });
 
 interface Bill { ms: Record<string, number>; asks: Record<string, number>; usd: number; repeated: number; made: number; found: number }
 
+/** How often a box that cuts into the product may grow. */
+const WIDER = 2;
+/** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
+const BOX_AGAIN = 2;
+const isOfMac = (error: unknown): error is ProgramBoxError => error instanceof ProgramBoxError && ['crashed', 'reply', 'busy', 'unavailable'].includes(error.code);
 /** Where the time goes. */
 async function timed<T>({ ms }: Bill, what: string, work: () => Promise<T>): Promise<T> { const from = Date.now(); try { return await work(); } finally { ms[what] = (ms[what] ?? 0) + Date.now() - from; } }
 
@@ -53,17 +58,20 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
   /** Only the last photo is kept: a set of hundreds does not fit into the memory. */
   let last: { key: string; photo: Pixels; known: KnownPhoto } | null = null;
   const know = (name: string, { box: looked, even, solid }: Pick<Own, 'box' | 'even' | 'solid'> = {}): Promise<{ photo: Pixels; known: KnownPhoto }> => timed(bill, 'know', async () => {
-    const print = printOf(name), key = `${print}${looked ? `-${[looked.left, looked.top, looked.right, looked.bottom].join('-')}` : ''}`, id = `${key}${even ? ' even' : ''}${solid ? ' solid' : ''}`;
+    const print = printOf(name), at = (box: Box | undefined): string => `${print}${box ? `-${[box.left, box.top, box.right, box.bottom].join('-')}` : ''}`, id = `${at(looked)}${even ? ' even' : ''}${solid ? ' solid' : ''}`;
     if (last?.key === id) return last;
     const photo = load(name);
-    let raw: Uint8Array;
-    if (looked) {
+    let raw: Uint8Array, box = looked;
+    if (!box) raw = await cutter.cover(photo, print);
+    else for (let left = WIDER; ; left -= 1) {
       // Looked for in that part alone, with some ground around it for the model.
-      const part = roomAround(looked, photo), wide = part.right - part.left, found = await cutter.cover(cut(photo, part), key);
+      const part = roomAround(box, photo), wide = part.right - part.left, found = await cutter.cover(cut(photo, part), at(box)), wider = left > 0 ? widerBox(box, photo, part, found) : null;
+      if (wider) { box = wider; continue; }
       raw = new Uint8Array(photo.width * photo.height);
       for (let y = 0; y < part.bottom - part.top; y += 1) raw.set(found.subarray(y * wide, (y + 1) * wide), (part.top + y) * photo.width + part.left);
-    } else raw = await cutter.cover(photo, key);
-    last = { key: id, photo, known: knowPhoto(name, print, photo, raw, { ...(looked ? { box: looked } : {}), ...(even ? { even } : {}), ...(solid ? { solid } : {}) }) };
+      break;
+    }
+    last = { key: id, photo, known: knowPhoto(name, print, photo, raw, { ...(box ? { box } : {}), ...(even ? { even } : {}), ...(solid ? { solid } : {}) }) };
     return last;
   });
   return {
@@ -88,7 +96,10 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
       const photo = last!.photo, all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
       bill.made += 1;
       try {
-        const { results } = await timed(bill, 'box', () => runProgramInBox(box.port, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal));
+        const once = (): ReturnType<typeof runProgramInBox> => runProgramInBox(box.port, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal);
+        const { results } = await timed(bill, 'box', async () => {
+          for (let left = BOX_AGAIN; ; left -= 1) try { return await once(); } catch (error) { if (left === 0 || !isOfMac(error)) throw error; }
+        });
         const made = results.find((one) => one.kind === 'picture' && one.name !== LAID), laid = results.find((one) => one.kind === 'picture' && one.name === LAID), placed: unknown = JSON.parse(new TextDecoder().decode(results.find((one) => one.kind === 'file' && one.name === PLACED)?.bytes) || '{}');
         if (made?.kind !== 'picture') return { made: null, why: 'It saved no picture.', isProgram: true };
         const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, kept = `${name.replace(/\.[^.]*$/u, '')}.${hash(known.facts.print, program, JSON.stringify(own), lies ? 'lies' : '').slice(0, 8)}.jpg`;
@@ -97,6 +108,7 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
         return { made: { name, kept, facts: cover && measureSetPhoto(picture, cover, place) }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
+        if (isOfMac(error)) return { made: null, why: 'this Mac was too busy for it', isProgram: false, isMac: true };
         const isPhotos = isEnlargedTooMuch(error.detail) || error.detail.includes(whyNot('nothing'));
         return { made: null, why: isPhotos && isEnlargedTooMuch(error.detail) ? `${whyNot('small')} (${error.detail.replace(/^.*SMALL: /u, '')})` : `${error.line ? `in line ${Math.max(1, error.line - LINES_BEFORE).toString()}: ` : ''}${error.detail || error.code}`, isProgram: !isPhotos };
       }
