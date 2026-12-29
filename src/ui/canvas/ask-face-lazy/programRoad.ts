@@ -133,7 +133,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (refuses(words)) return;
       answers = [...answers, question ? { asked: question.asked, said: words } : { asked: `${COPY.wrong}\n${last?.program ?? ''}`, said: words }];
       question = null;
-      void turn(last?.over ?? three ?? wish.files, last ? last.isFirstThree : three !== null, true);
+      // Of many files the first three again: what was said may change them all.
+      void turn(three ?? wish.files, three !== null, true);
     },
     before(shows) { last?.draft?.show(!shows); },
     async keep(leaveOut, onStep) {
