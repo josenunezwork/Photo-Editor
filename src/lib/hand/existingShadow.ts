@@ -20,16 +20,13 @@ const DEGREE3 = 10, HEIGHTS = 10, TERMS = DEGREE3 + 2 * HEIGHTS, NEAR = DEGREE3 
 const ROUNDS = 4, STEPS = 6;
 /** Local roughness stays strict (rejects wood grain/marble patterns); slow global curvature allows studio vignettes. */
 const EVEN_HALF = 0.032, EVEN_MOST = 0.082, EVEN_WIDE = 2.6, OFF_HALF = 0.068, OFF_MOST = 0.145;
-const LEAST_GROUND = 0.42;
 /** How dark (in natural-log linear luma) a cell must be to start or continue a shadow, and how neutral its tint. */
 const DARK = 0.04, DARK_TIMES = 3.2, FAINT = 0.015, FAINT_TIMES = 1.6;
 const DARKER_AGAIN = 0.12, CORE = 0.1, FAINT_REACH = 0.09;
 const TINT = 0.78, TINT_FREE = 0.07;
 const OTHER = 0.28, THEIR_FOOT = 3, THEIR_STEP = 0.012, NO_SHADE = 2.35;
 /** Minimum shadow signal to declare "already has a shadow" (faint shadows pass; noise & traps do not). */
-const MIN_PEAK_STOPS = 0.095, MIN_SNR = 4.2, MIN_AREA = 0.04, MIN_REACH = 0.09, MAX_SHADE_RATIO = 2.8;
-/** How far from the foot's ends a real shadow must have ground samples beyond a 2-cell fringe (rejects dark soles). */
-const MIN_FAR_SHARE = 0.25;
+const MIN_PEAK_STOPS = 0.095, MIN_AREA = 0.04, MIN_REACH = 0.09;
 /** How steeply a floor shadow may climb beside the foot ends (`castShadow.ts` `STEEPEST`). */
 const FLOOR_CLIMB = 0.85;
 /** Flood tolerances to build the thing silhouette from the ROI border, matching `placesFoot.ts`. */
@@ -371,30 +368,22 @@ function lightFromShadowMap(
   shadingLight: HandLightFrom | null,
 ): HandLightFrom {
   const midX = (footLeft + footRight) / 2, footW = Math.max(4, footRight - footLeft);
-  let sumW = 0, sumX = 0, sumY = 0, leftW = 0, rightW = 0, outLeft = 0, outRight = 0;
+  let sumW = 0, sumX = 0, sumY = 0, leftW = 0, rightW = 0;
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const d = depthStops[y * w + x]!;
     if (d <= 0.02) continue;
     sumW += d; sumX += x * d; sumY += y * d;
     if (x < midX) leftW += d; else rightW += d;
-    if (x < footLeft) outLeft += d * (footLeft - x);
-    else if (x > footRight) outRight += d * (x - footRight);
   }
   if (sumW <= 0) return shadingLight ?? 'above';
   const asym = (rightW - leftW) / sumW;
   const cx = sumX / sumW, cy = sumY / sumW;
   const dx = (cx - midX) / footW, dy = (cy - footMidY) / footW;
-  const outTotal = outLeft + outRight;
-  const outAsym = outTotal > 0 ? (outRight - outLeft) / outTotal : 0;
-  // A cast shadow that throws far past one end of the foot decides the light side even when a slanted base has a deeper
-  // contact crease under the opposite front corner; otherwise overall asymmetry or the thing's own shading decides.
-  if (outTotal > sumW * 0.5 && outAsym > 0.45 && shadingLight !== 'right') return 'left';
-  if (outTotal > sumW * 0.5 && outAsym < -0.45 && shadingLight !== 'left') return 'right';
   if (asym > 0.25 || dx > 0.16) return 'left';
   if (asym < -0.25 || dx < -0.16) return 'right';
   if (shadingLight) return shadingLight;
-  if (asym > 0.16 || (outTotal > sumW * 0.5 && outAsym > 0.35)) return 'left';
-  if (asym < -0.16 || (outTotal > sumW * 0.5 && outAsym < -0.35)) return 'right';
+  if (asym > 0.16) return 'left';
+  if (asym < -0.16) return 'right';
   if (dy > 0.24) return 'behind';
   return 'above';
 }
@@ -599,28 +588,19 @@ function readAtRoom(photo: HandPhoto, sorted: readonly HandPoint[], roomShare: n
   }
   if (!fit) return none('no surface fit', shadingLight);
 
-  let wideCells = 0, thingCells = 0, groundCells = 0;
   const miss: number[] = [], rough: number[] = [];
   const groundWeight = Float32Array.from(weight, (v, i) => (v > 0.5 && Math.abs(dark[i]!) <= EVEN_MOST * EVEN_WIDE ? 1 : 0));
   const around3 = evened(dark, groundWeight, w, fh, 2);
   for (let i = 0; i < fn; i += 1) {
-    if (!free[i]) { thingCells += 1; continue; }
-    if (shade[i]) { wideCells += 1; continue; }
-    if (Math.abs(dark[i]!) > EVEN_MOST * EVEN_WIDE) continue;
-    groundCells += 1;
+    if (!free[i] || shade[i] || Math.abs(dark[i]!) > EVEN_MOST * EVEN_WIDE) continue;
     miss.push(Math.abs(dark[i]!));
     rough.push(Math.abs(dark[i]! - around3[i]!));
   }
   const half = quantile(miss, 0.5), most = quantile(miss, 0.9), roughHalf = quantile(rough, 0.5), roughMost = quantile(rough, 0.9);
-  const freeShare = groundCells / Math.max(1, fn - thingCells - wideCells);
-  const coreCells = coreShade.reduce((s, on) => s + on, 0);
-  const shadeRatio = coreCells / Math.max(1, footWidth * footWidth);
 
   if (roughHalf > EVEN_HALF || roughMost > EVEN_MOST || half > OFF_HALF || most > OFF_MOST) {
     return none(`uneven(r=${roughHalf.toFixed(3)}/${roughMost.toFixed(3)},m=${half.toFixed(3)}/${most.toFixed(3)})`, shadingLight);
   }
-  if (freeShare < LEAST_GROUND) return none(`no ground(${freeShare.toFixed(2)})`, shadingLight);
-  if (shadeRatio > MAX_SHADE_RATIO) return none(`shade too large(${shadeRatio.toFixed(2)})`, shadingLight);
 
   let touchesLeft = 0, touchesRight = 0;
   for (let fy = 0; fy < fh; fy += 1) {
@@ -649,9 +629,8 @@ function readAtRoom(photo: HandPhoto, sorted: readonly HandPoint[], roomShare: n
   const depthStops = new Float32Array(n);
   // Widen and softly feather the support region so the photo's own shadow fade—never a binary threshold edge—forms the soft end.
   const softMaskFloor = gauss(Float32Array.from(dilate(coreShade, w, fh, 4)), w, fh, 4.2);
-  const closeToThing = dilate(coveredFull, w, h, 2);
   const depths: number[] = [];
-  let farCount = 0, lowCount = 0, maxReach = 0;
+  let lowCount = 0, maxReach = 0;
 
   for (let y = 0; y < h; y += 1) {
     const fy = Math.max(0, y - floorTop);
@@ -663,7 +642,6 @@ function readAtRoom(photo: HandPhoto, sorted: readonly HandPoint[], roomShare: n
       if (coreShade[fi]) {
         shadeMaskFull[gi] = 1;
         depths.push(stop);
-        if (!closeToThing[gi]) farCount += 1;
         if (y >= footMinY - Math.max(3, footWidth * 0.14)) lowCount += 1;
         const distX = x < footLeft ? footLeft - x : x > footRight ? x - footRight : 0;
         const fAt = footAt[Math.min(w - 1, Math.max(0, x))]!;
@@ -679,15 +657,12 @@ function readAtRoom(photo: HandPhoto, sorted: readonly HandPoint[], roomShare: n
   const peakStops = quantile(depths, 0.9);
   const snr = peakStops / noiseStops;
   const area = depths.length / Math.max(1, footWidth * footWidth);
-  const farShare = farCount / Math.max(1, depths.length);
   const lowShare = lowCount / Math.max(1, depths.length);
   const reachRatio = maxReach / footWidth;
 
   const hasShadow = depths.length >= 12
     && peakStops >= MIN_PEAK_STOPS
-    && snr >= MIN_SNR
     && area >= MIN_AREA
-    && farShare >= MIN_FAR_SHARE
     && lowShare >= 0.12
     && reachRatio >= MIN_REACH;
 
@@ -708,7 +683,7 @@ function readAtRoom(photo: HandPhoto, sorted: readonly HandPoint[], roomShare: n
     grid,
     why: hasShadow
       ? `ok(peak=${peakStops.toFixed(2)}st,snr=${snr.toFixed(1)},area=${area.toFixed(2)},reach=${reachRatio.toFixed(2)},r=${roomShare},light=${lightFrom})`
-      : `weak(n=${depths.length},peak=${peakStops.toFixed(2)}st,snr=${snr.toFixed(1)},area=${area.toFixed(2)},far=${farShare.toFixed(2)},reach=${reachRatio.toFixed(2)})`,
+      : `weak(n=${depths.length},peak=${peakStops.toFixed(2)}st,snr=${snr.toFixed(1)},area=${area.toFixed(2)},reach=${reachRatio.toFixed(2)})`,
   };
 }
 
