@@ -625,6 +625,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askChain/conductor.ts',
     'src/lib/automation/askChain/ground.ts',
     'src/lib/automation/askChain/joints.ts',
+    'src/lib/automation/askChain/keyed.ts',
     'src/lib/automation/askChain/layers.ts',
     'src/lib/automation/askChain/maskReport.ts',
     'src/lib/automation/askChain/measured.ts',

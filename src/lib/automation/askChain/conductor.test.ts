@@ -205,12 +205,12 @@ it('fills bits by their outline without a mask or a look', async () => {
 const painted = (more: Partial<Painted> = {}) => (one: PaintAsk): Promise<Painted> => Promise.resolve({ patch: { ...one.part, data: one.part.data.map((_, at) => (one.hole[at >> 2] ? [200, 180, 150, 255][at & 3]! : 0)) }, placed: 'known', shift: 1.5, usd: 0.06, isNew: true, ...more });
 const PAINT = { do: 'paint', of: 'photo', masks: ['thing'], words: 'Remove the thing.', as: 'without' };
 
-it('paints what a fill cannot: a part goes out, the piece says who made it, the price is counted, and five are all', async () => {
+it('paints what a fill cannot: a part goes out, the piece says who made it, the price is counted, and seven are all', async () => {
   const asks: PaintAsk[] = [], paint = (one: PaintAsk): Promise<Painted> => { asks.push(one); return painted()(one); };
   const done = await run([CUT, PAINT, FINISH], { ports: { paint } }), last = done.end.picture!.stack.at(-1)!;
   expect([done.end.did, last.origin, last.name, done.end.usd > 0.06, asks.length, asks[0]!.hole.length === asks[0]!.part.width * asks[0]!.part.height]).toEqual(['done', 'painted', 'Without the thing', true, 1, true]);
-  const outline = (n: number): unknown => ({ do: 'paint', of: 'photo', outline: [[60 + n, 40], [90, 40], [90, 70], [60, 70]], words: 'Remove it.', as: `try ${n.toString()}` }), many = await run([{ ...CUT }, ...[0, 3, 6, 9, 12, 15].map(outline)], { ports: { paint: painted() } });
-  expect([many.end.refusals, many.saved.length]).toEqual([{ 'state to image model': 1 }, 7]);
+  const outline = (n: number): unknown => ({ do: 'paint', of: 'photo', outline: [[60 + n, 40], [90, 40], [90, 70], [60, 70]], words: 'Remove it.', as: `try ${n.toString()}` }), many = await run([{ ...CUT }, ...[0, 2, 4, 6, 8, 10, 12, 14].map(outline)], { ports: { paint: painted() } });
+  expect([many.end.refusals, many.saved.length]).toEqual([{ 'state to image model': 1 }, 9]);
 });
 
 const paintedWrong: readonly [string, (one: PaintAsk) => Promise<Painted>, string][] = [
@@ -263,4 +263,13 @@ it('sends a fill to the image model where the edge of a shadow runs through grou
   const wood = (isShaded: boolean): Pixels => { const out = photo(); for (let p = 0; p < W * H; p += 1) if (!inThing(p % W, Math.floor(p / W))) { const by = (p * 7919 % 13) - 6 - (isShaded && p % W > 75 ? 70 : 0); for (let c = 0; c < 3; c += 1) out.data[p * 4 + c]! += by; } return out; };
   const isSent = async (isShaded: boolean, ports: Partial<ChainPorts>): Promise<boolean> => news(await run([CUT, FILL], { ports, job: { pictures: [{ name: 'photo', pixels: wood(isShaded) }] } }), 2).includes('a fill smears that');
   expect([await isSent(true, { paint: painted() }), await isSent(false, { paint: painted() }), await isSent(true, {})]).toEqual([true, false, false]);
+});
+
+it('takes a place as right in which the image model finds nothing to change', async () => {
+  // The hunt always finds the same place; the image model, told to mend it, has nothing to do.
+  let paints = 0;
+  const paint = (one: PaintAsk): Promise<Painted> => { paints += 1; return paints === 1 ? painted()(one) : Promise.reject(new Error('Nothing was done: inside the hole the reply is the same as the part.')); };
+  const SMUDGE = { pairs: [''], faults: [{ see: 'a smudge', on: 2, box: [60, 40, 90, 70], shows: true }] }, again = { do: 'paint', of: 'without', outline: [[[56, 36], [94, 36], [94, 74], [56, 74]]], words: 'Remove the smudge.', as: 'mended' };
+  const done = await run([CUT, PAINT, FINISH, again, FINISH], { ports: { paint }, hunts: [SMUDGE, SMUDGE] });
+  expect([done.end.did, paints, done.end.refusals]).toEqual(['done', 2, { 'image model to piece': 1 }]);
 });

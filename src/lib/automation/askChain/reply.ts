@@ -110,9 +110,9 @@ export function readReply(answer: string, find: FindView): Crossed<Reply> {
     const words = isRecord(one) ? text(one.words) : text(one), kind = isRecord(one) ? KINDS.find((known) => known === text(one.kind)) : undefined;
     return words ? [{ kind: kind ?? 'look', words }] : [];
   }).slice(0, 8) : [];
-  const parts = (text(raw.do) === 'several' ? (Array.isArray(raw.steps) ? raw.steps as unknown[] : []) : [raw]).slice(0, 11).map(unwrapped), last = parts.at(-1), steps: Step[] = [];
+  const all = (text(raw.do) === 'several' ? (Array.isArray(raw.steps) ? raw.steps as unknown[] : []) : [raw]).slice(0, 11).map(unwrapped), others = all.filter((one) => !isRecord(one) || text(one.do) !== 'look'), /** Among others a look is no step, only what is to be shown after them. */ parts = others.length ? others : all.slice(0, 1), last = parts.at(-1), steps: Step[] = [];
   if (!isRecord(last)) return back('"several" needs "steps", a list of steps.');
-  const show = (Array.isArray(raw.show) ? raw.show as unknown[] : []);
+  const show = (all[0] === raw || all.length === 1 ? [raw, ...(all[0] === raw ? [] : all)] : [raw, ...all]).flatMap((one) => (isRecord(one) && Array.isArray(one.show) ? one.show as unknown[] : []));
   // It only wants to see something closer: that is an answer, too.
   const isLook = parts.length === 1 && (text(last.do) === 'look' || (!text(last.do) && show.length > 0));
   const kind = text(last.do), isEnd = kind === 'finish' || kind === 'ask' || kind === 'stop';

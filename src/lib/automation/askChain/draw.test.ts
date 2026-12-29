@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 
 import { placesOf } from './changes';
 import { CHAIN_LIMITS, runChain, type ChainEnd } from './conductor';
+import { coverFrom, keyFor } from './keyed';
 import { wholePart } from './part';
 import { apart, blank, enlarged, flat, scaled } from './picture';
 import { readChanges } from './reply';
@@ -83,4 +84,45 @@ it('gives back what should have stayed inside of a place that is wanted', async 
 it('looks at what was made before it asks or gives up', async () => {
   const right = await run([DRAW, { do: 'ask', say: 'Where is the spoon?' }], [said(true, false)]), none = await run([{ doneWhen: DRAW.doneWhen, do: 'ask', say: 'Which spoon?' }], []);
   expect([right.end.did, right.end.say, none.end.did, none.end.say]).toEqual(['done', 'It is done as you asked.', 'ask', 'Which spoon?']);
+});
+
+/** What an image model gives when it is to clear the ground: the thing where `is` says so, moved by some pixels, and one color around it. */
+const cleared = (from: Pixels, is: (p: number) => boolean, by = 0, color: readonly number[] = [0, 255, 0]): Pixels => { const out = blank(from.width, from.height); for (let p = 0; p < from.width * from.height; p += 1) { const x = p % from.width - by, y = Math.floor(p / from.width) - by, q = y * from.width + x; out.data.set(x >= 0 && y >= 0 && is(q) ? [...from.data.subarray(q * 4, q * 4 + 3), 255] : [...color, 255], p * 4); } return out; };
+
+it('finds a thing by the ground an image model cleared, also when it came back some pixels off', () => {
+  // With a grain, so that its place can be told.
+  const one = photo(), isMug = (p: number): boolean => isIn(MUG, p);
+  for (let p = 0; p < W * H; p += 1) if (isMug(p)) one.data.fill(10 + p * 7919 % 997 % 200, p * 4, p * 4 + 3);
+  const cover = coverFrom(one, cleared(one, isMug, 3), 'green')!;
+  expect(cover.reduce((off, value, p) => off + ((value >= 128) === isMug(p) ? 0 : 1), 0)).toBe(0);
+  // Nothing cleared, all cleared, and another thing than the photo has there.
+  expect([coverFrom(one, one, 'green'), coverFrom(one, cleared(one, () => false), 'green'), coverFrom(one, cleared({ ...one, data: one.data.map((value, at) => (at % 4 === 3 ? 255 : 255 - value * 7 % 256)) }, isMug), 'green')]).toEqual([null, null, null]);
+  const green = blank(100, 100); for (let p = 0; p < 10_000; p += 1) green.data.set([20, 200, 30, 255], p * 4);
+  expect([keyFor(green), keyFor(photo())]).toEqual(['magenta', 'green']);
+});
+
+it('has an image model find the edge when the free cut-out is judged wrong, once, and says so', async () => {
+  const CUT = { doneWhen: DRAW.doneWhen, do: 'cutout', of: 'table', box: [180, 60, 260, 150], on: 1, thing: 'the green mug', as: 'mug' };
+  let looks = 0;
+  const paint = ({ part }: PaintAsk): Promise<Painted> => Promise.resolve({ patch: cleared(part, (p) => part.data[p * 4 + 1] === 90), placed: 'other', shift: 0, usd: 0.06, isNew: true });
+  const go = async (isRight: (n: number) => boolean, more: Partial<ChainPorts> = {}): Promise<{ saved: State[]; sent: PaintAsk[]; asked: number }> => {
+    const saved: State[] = [], sent: PaintAsk[] = [], steers: unknown[] = [CUT]; let asked = 0; looks = 0;
+    await runChain({ wish: 'x', pictures: [{ name: 'table', pixels: photo() }], texts: new Map() }, {
+      ask: (one) => { asked += 1; if (one.for === 'mask') looks += 1; return Promise.resolve({ text: JSON.stringify(one.for === 'mask' ? { whole: isRight(looks), only: true, solid: true, shadow: 'none', see: 'a piece is missing' } : steers.shift() ?? { do: 'stop', say: 'no more' }), usd: 0, ms: 1 }); },
+      cutout: (part) => Promise.resolve(new Uint8Array(part.width * part.height).map((_, p) => (p % part.width > 20 && p % part.width < 40 && p > part.width * 20 && p < part.width * 40 ? 255 : 0))), fill: () => Promise.resolve(null), paint: (ask) => { sent.push(ask); return paint(ask); }, ...more,
+    }, { save: (state) => { saved.push(state); return Promise.resolve(); }, note: () => Promise.resolve() }, { signal: new AbortController().signal });
+    return { saved, sent, asked };
+  };
+  const mended = await go((n) => n === 2), mask = mended.saved[1]!.masks.get('mug')!;
+  expect([mended.sent.length, mended.sent[0]!.whole, mended.sent[0]!.words.includes('Keep the green mug') && mended.sent[0]!.words.includes('#00FF00'), mask.seen]).toEqual([1, true, true, 'right']);
+  expect(mask.cover.reduce((off, value, p) => off + ((value >= 128) === isIn(MUG, p) ? 0 : 1), 0)).toBeLessThan(30);
+  expect(mended.saved[1]!.facts[0]).toContain('cleared the ground');
+  // Right at once: nothing is paid. Wrong again: it stays wrong, and is paid once. No reply: the free one, wrong.
+  const free = await go(() => true), wrong = await go(() => false), none = await go(() => false, { paint: () => Promise.reject(new Error('No.')) });
+  expect([free.sent.length, wrong.sent.length, wrong.saved[1]!.masks.get('mug')!.seen, none.saved[1]!.masks.get('mug')!.seen, none.saved[1]!.facts[0]!.includes('cleared')]).toEqual([0, 1, 'wrong', 'wrong', false]);
+});
+
+it('gives a later drawing only its own words, so that the wish is not done twice', async () => {
+  const done = await run([DRAW, { do: 'draw', of: 'clear', words: 'Take the scratch away.', as: 'clean' }], [said(true, false), said(true, false)]);
+  expect(done.sent.map(({ words }) => [words.includes('Take the spoon away'), words.includes('Do only this')])).toEqual([[true, false], [false, true]]);
 });

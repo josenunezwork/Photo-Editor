@@ -5,7 +5,7 @@ import type { ProgramBoxPort } from '@/lib/automation/generalImage/capability/pr
 import { CHAIN_LIMITS, runChain, type ChainEnd } from './conductor';
 import { layersOf } from './layers';
 import { blank, flat } from './picture';
-import { sizeSaid } from './measured';
+import { groundSaid, sizeSaid } from './measured';
 import { PRELUDE } from './programKit';
 import { trimmed } from './trim';
 import { lifted, programPort, unmixed } from './programPort';
@@ -159,4 +159,29 @@ it('takes a flat thing out by its corners, finds its edges, and sets it straight
   const straight = await go(() => Promise.resolve('{}')), out = straight(all, card.map(([x, y], n) => [x! + (n % 2 ? 3 : -3), y! + (n < 2 ? -3 : 4)]), { width: 200, height: 150 }), at = (x: number, y: number): number[] => [...out.data.subarray((y * 200 + x) * 4, (y * 200 + x) * 4 + 3)];
   expect([at(1, 1), at(198, 1), at(198, 148), at(1, 148), at(100, 1), at(1, 75)].map(([, g]) => g! > 200)).toEqual([false, true, true, true, true, true]);
   expect(at(100, 75)).toEqual([250, 250, 250]);
+});
+
+it('puts things into rows with the same distance between them, on one line, and none too large', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the kit is a program of ours, run here as the box runs it
+  const go = new Function('readText', 'cut', 'resize', `return (async () => {${PRELUDE}; return arrange;})()`) as (...tools: unknown[]) => Promise<(list: Pixels[], place: object) => (Pixels & { left: number; top: number })[]>;
+  const resize = (_: Pixels, { height, width }: { height: number; width: number }): Pixels => even(width, height, [9, 9, 9]), arrange = await go(() => Promise.resolve('{}'), (one: Pixels) => one, resize);
+  const tall = even(100, 400, [1, 1, 1]), flat = even(300, 100, [1, 1, 1]), ends = (all: (Pixels & { left: number; top: number })[]): number[][] => all.map(({ height, left, top, width }) => [left, left + width, top + height, height]);
+  const row = ends(arrange([tall, flat, tall], { left: 0, top: 0, right: 1000, bottom: 300 }));
+  expect(row.map(([, , foot]) => foot)).toEqual([row[0]![2], row[0]![2], row[0]![2]]);
+  expect([row[0]![3], row[1]![3], Math.abs(row[1]![0]! - row[0]![1]! - (row[2]![0]! - row[1]![1]!)) <= 2, row[1]![0]! > row[0]![1]!]).toEqual([300, 75, true, true]);
+  const grid = ends(arrange([tall, tall, tall, tall], { left: 0, top: 0, right: 5000, bottom: 5000, columns: 2, same: true, gap: 50 }));
+  // Not larger than 1.3 times, though there is room.
+  expect([grid.map(([, , , high]) => high), grid[1]![0]! - grid[0]![1]!, grid[2]![0]]).toEqual([[516, 516, 516, 516], 50, grid[0]![0]]);
+  expect(grid[2]![2]! - grid[2]![3]! - grid[0]![2]!).toBe(50);
+});
+
+it('measures a ground the person gave a color, and no other color of the wish', () => {
+  const wish = 'Set it on a plain light gray ground (#E9E9E7), once in green (#2F6B46).';
+  expect([groundSaid(wish, even(100, 80, [233, 233, 231])), groundSaid('Once in green (#2F6B46).', even(100, 80, [1, 1, 1]))]).toEqual([[], []]);
+  expect(groundSaid(wish, even(100, 80, [200, 200, 199]))[0]).toContain('#E9E9E7 and is about #C8C8C7');
+});
+
+it('takes a look among other steps as what to show after them', () => {
+  const read = readReply(JSON.stringify({ do: 'several', steps: [{ do: 'draw', of: 'table', words: 'Take the spoon away.', as: 'clear' }, { do: 'look', show: [{ picture: 'table' }] }] }), () => 'none');
+  expect(read.ok && [read.value.steps.map((one) => one.do), read.value.show.map(({ file }) => file), read.value.end]).toEqual([['draw'], ['table'], null]);
 });
