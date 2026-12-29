@@ -928,6 +928,24 @@ describe('hot folder: closing, pausing and trying again', () => {
     await createHotFolder(CONFIG, h.deps).start();
     expect(results(h.folder)).toEqual(RESULTS);
   });
+
+  it('a photo that could not be added, and a look that did not start, are tried again when the person starts it again', async () => {
+    let room = false;
+    const h = harness(undefined, { run: () => (room ? 'started' : 'failed') });
+    const { addPhoto } = h.deps;
+    h.deps.addPhoto = async file => (file.name === 'a.jpg' && !room ? { kind: 'failed' } : addPhoto(file));
+    h.folder.put('a.jpg', 'a');
+    h.folder.put('b.jpg', 'b');
+    await h.hot.start();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ failed: 1, notStarted: 1 });
+    await h.hot.pause();
+    room = true;
+    await h.hot.start();
+    await h.tick();
+    expect(h.added).toEqual(['b.jpg', 'a.jpg']);
+    expect(h.hot.status()).toMatchObject({ failed: 0, notStarted: 0, queued: 2 });
+  });
 });
 
 describe('hot folder settings', () => {

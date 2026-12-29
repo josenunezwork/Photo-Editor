@@ -99,6 +99,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let asking = new Set<string>();
   // Files whose Replace was refused, not tried again until the person answers (`recheck`).
   let refusedReplace = new Set<string>();
+  /** Files that could not be added before the person last pressed Start or Resume: read once more. */
+  let tryAgain = new Set<string>();
   // Photos whose writes are held while a move that is not a Keep changes them (`holdWhile`).
   const holding = new Map<string, number>();
 
@@ -280,7 +282,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
 
     const candidates = listed.value.filter(entry => entry.kind === 'file'
       && isHotFolderCandidate(entry.path, sub, deps.isIngestable)
-      && isNewToHotFolderLedger(ledger, entry.path, entry.size, entry.modified));
+      && (isNewToHotFolderLedger(ledger, entry.path, entry.size, entry.modified) || tryAgain.has(entry.path)));
     const ready: typeof candidates = [];
     const nextSeen = new Map<string, Pending>();
     for (const entry of candidates) {
@@ -316,6 +318,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (!stillWatching()) break;
       const read = await folders.read({ grantId, path: entry.path });
       if (!stillWatching()) break;
+      tryAgain.delete(entry.path);
       if (!read.ok) {
         if (read.code === 'gone') { await pauseFor('gone'); return; }
         // Moved away or still locked: tried again on a later change.
@@ -463,6 +466,13 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (deps.projectDeleted()) { await pauseFor('project-deleted'); return; }
       if (!await loadLedger()) return;
       if (!running || epoch !== startEpoch) return;
+      // The cause may be gone (a full device, a look that was missing), and only the person's press asks again.
+      tryAgain = new Set();
+      for (const [key, entry] of Object.entries(ledger.entries)) {
+        if (entry.state !== 'failed' || entry.submitted) continue;
+        if (!entry.documentId) tryAgain.add(key);
+        else if (deps.photoHead(entry.documentId) !== null) record(key, { ...entry, state: 'queued' });
+      }
       const watched = await folders.watch({ grantId });
       if (!stillWatching()) {
         if (watched.ok) await folders.unwatch({ grantId }).catch(() => undefined);
