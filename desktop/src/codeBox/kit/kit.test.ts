@@ -1,6 +1,8 @@
 import { beforeEach, expect, it } from 'vitest';
 import { readPsd, writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 
+import { packBoxFrame, readBoxFrame } from '../../../../src/lib/automation/generalImage/capability/programBox';
+
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd, type LayerRecord } from './container';
 import type { KitFolder } from './folder';
@@ -102,4 +104,19 @@ it('turns clockwise, and finds separate patches with their places', () => {
   expect(dark(turn(picture, 90))).toEqual([[0, 4, 4], [3, 0, 1]]);
   expect(turn(turn(picture, 90), 270).data).toEqual(picture.data);
   expect(measure(picture).brightness).toBeCloseTo(19 / 24);
+});
+
+it('gives words another size around their center, as words, and a group with all that is in it', () => {
+  const words = doc.one('Words'), { fontSize } = words, middle = (words.left + words.right) / 2;
+  words.resize({ width: 10 });
+  expect([words.kind, words.text, words.width, words.height, (words.left + words.right) / 2, words.fontSize]).toEqual(['text', 'New SALE 20%', 10, 5, middle, fontSize! / 2]);
+  doc.group([words, doc.one('Dot')], 'Both').resize({ width: doc.one('Both').width * 2 });
+  expect([words.width, doc.one('Dot').width]).toEqual([20, 40]);
+  const { transform } = readPsd((doc.saveCopy('size.psd'), savedAs('size.psd')), { useImageData: true }).children!.at(-1)!.children![0]!.text!;
+  expect(transform!.slice(0, 4)).toEqual([1, 0, 0, 1]);
+  expect(() => words.resize({ width: 10, height: 10 })).toThrow('one of width, height or fontSize');
+});
+
+it('hands photos over where numbers of four bytes can be read in place', () => {
+  for (const name of ['a', 'ab', 'abc', 'abcd', 'abcde']) expect(readBoxFrame(packBoxFrame({ name }, Uint8Array.of(1, 2, 3, 4))).payload.byteOffset % 8).toBe(0);
 });

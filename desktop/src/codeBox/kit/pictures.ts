@@ -1,5 +1,6 @@
 /** Pictures as the kit hands them round: straight RGBA bytes that know where on the canvas they lie. */
 import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
+import { nearestBackgroundColourLabel } from '@/lib/selection/subjectBackgroundColours';
 
 export interface Picture { readonly width: number; readonly height: number; readonly left: number; readonly top: number; readonly data: Uint8ClampedArray<ArrayBuffer> }
 export interface Box { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
@@ -33,6 +34,9 @@ export function readColor(color: string): Rgb {
   return [value >>> 16, value >>> 8 & 255, value & 255];
 }
 export const colorText = (rgb: readonly number[]): string => `#${rgb.map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
+
+/** The color in a word, as a person would say it: 'dark blue'. */
+const colorName = ([r, g, b]: readonly number[]): string => nearestBackgroundColourLabel(r!, g!, b!, false).toLowerCase();
 
 /** A picture of one color. */
 export function fill(width: number, height: number, color: string): Picture {
@@ -98,13 +102,13 @@ export function change(picture: Picture, paint: (r: number, g: number, b: number
   return out;
 }
 
-export interface Measured { /** Where something is painted. */ readonly box: Box | null; /** Share of the picture that is painted, 0 to 1. */ readonly filled: number; /** The average color. */ readonly color: string | null; /** 0 black to 1 white. */ readonly brightness: number | null }
+export interface Measured { /** Where something is painted. */ readonly box: Box | null; /** Share of the picture that is painted, 0 to 1. */ readonly filled: number; /** The average color, and its name. */ readonly color: string | null; readonly name: string | null; /** 0 black to 1 white. */ readonly brightness: number | null }
 export function measure(picture: Picture): Measured {
   const { data, height, width } = checkedPicture(picture);
   let weight = 0, r = 0, g = 0, b = 0;
   for (let at = 0; at < data.length; at += 4) { const a = data[at + 3]!; weight += a; r += data[at]! * a; g += data[at + 1]! * a; b += data[at + 2]! * a; }
   const color = weight ? [r / weight, g / weight, b / weight] : null;
-  return { box: inkBox(picture), filled: weight / 255 / Math.max(1, width * height), color: color && colorText(color), brightness: color && (color[0]! * 0.2126 + color[1]! * 0.7152 + color[2]! * 0.0722) / 255 };
+  return { box: inkBox(picture), filled: weight / 255 / Math.max(1, width * height), color: color && colorText(color), name: color && colorName(color), brightness: color && (color[0]! * 0.2126 + color[1]! * 0.7152 + color[2]! * 0.0722) / 255 };
 }
 
 /** Quarter turns, clockwise. */
@@ -120,7 +124,7 @@ export function turn(picture: Picture, degrees: number): Picture {
   return out;
 }
 
-export interface Area extends Box { readonly width: number; readonly height: number; readonly pixels: number; readonly color: string }
+export interface Area extends Box { readonly width: number; readonly height: number; readonly pixels: number; readonly color: string; readonly name: string }
 /** Every separate patch of pixels that `isPart(r, g, b, a, x, y)` says yes to, the largest first. Pixels that touch at a corner belong together. */
 export function areas(picture: Picture, isPart: (r: number, g: number, b: number, a: number, x: number, y: number) => unknown, { min = 20 }: { min?: number } = {}): Area[] {
   const { data, height, left, top, width } = checkedPicture(picture), open = new Uint8Array(width * height), found: Area[] = [], queue: number[] = [];
@@ -138,7 +142,7 @@ export function areas(picture: Picture, isPart: (r: number, g: number, b: number
       pixels += 1; r += data[at * 4]!; g += data[at * 4 + 1]!; b += data[at * 4 + 2]!;
       for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny += 1) for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx += 1) if (open[ny * width + nx]) { open[ny * width + nx] = 0; queue.push(ny * width + nx); }
     }
-    if (pixels >= min) found.push({ left: left + first, top: top + high, right: left + last + 1, bottom: top + low + 1, width: last + 1 - first, height: low + 1 - high, pixels, color: colorText([r / pixels, g / pixels, b / pixels]) });
+    if (pixels >= min) found.push({ left: left + first, top: top + high, right: left + last + 1, bottom: top + low + 1, width: last + 1 - first, height: low + 1 - high, pixels, color: colorText([r / pixels, g / pixels, b / pixels]), name: colorName([r / pixels, g / pixels, b / pixels]) });
   }
   return found.sort((one, other) => other.pixels - one.pixels);
 }

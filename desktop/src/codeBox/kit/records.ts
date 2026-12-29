@@ -5,7 +5,7 @@ import { getLayerMaskImageData, initializeCanvas, writePsdUint8Array, type Layer
 import { readLayerPixels, readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
 import { joinPsd, splitPsd, type Block, type LayerRecord, type PsdParts } from './container';
-import { colorText, readColor, type Picture } from './pictures';
+import { colorText, readColor, resize, type Picture } from './pictures';
 
 initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
 
@@ -124,29 +124,30 @@ export function withMaskOff(record: LayerRecord, isOff: boolean): LayerRecord {
 
 // ── Place ──
 
-export interface Shift { readonly x: number; readonly y: number; /** The canvas before and after. */ readonly from: { width: number; height: number }; readonly to: { width: number; height: number } }
+/** Every place becomes `place * by + x` (or y); `by` is 1 when nothing gets another size. */
+export interface Shift { readonly x: number; readonly y: number; readonly by?: number; /** The canvas before and after. */ readonly from: { width: number; height: number }; readonly to: { width: number; height: number } }
 
 /** Knots of a path are shares of the canvas, as numbers with 24 bits after the point; y comes before x. */
-export function shiftPath(data: Uint8Array, start: number, { from, to, x, y }: Shift): Uint8Array {
+export function shiftPath(data: Uint8Array, start: number, { by = 1, from, to, x, y }: Shift): Uint8Array {
   const out = data.slice(), view = viewOf(out);
   for (let at = start; at + 26 <= out.length; at += 26) if ([1, 2, 4, 5].includes(view.getUint16(at))) for (let point = at + 2; point < at + 26; point += 8) {
-    view.setInt32(point, Math.round((view.getInt32(point) * from.height + y * 2 ** 24) / to.height));
-    view.setInt32(point + 4, Math.round((view.getInt32(point + 4) * from.width + x * 2 ** 24) / to.width));
+    view.setInt32(point, Math.round((view.getInt32(point) * from.height * by + y * 2 ** 24) / to.height));
+    view.setInt32(point + 4, Math.round((view.getInt32(point + 4) * from.width * by + x * 2 ** 24) / to.width));
   }
   return out;
 }
-function addAt(view: DataView, at: number, by: number): void { view.setFloat64(at, view.getFloat64(at) + by); }
+function placeAt(view: DataView, at: number, plus: number, by = 1): void { view.setFloat64(at, view.getFloat64(at) * by + plus); }
 function shiftBlock(block: Block, shift: Shift): Block {
   const { key } = block;
   if (key === 'vmsk' || key === 'vsms') return { ...block, data: shiftPath(block.data, 8, shift) };
   if (!['TySh', 'fxrp', 'SoLd', 'SoLE', 'PlLd', 'plLd', 'vogk'].includes(key)) return block;
   const data = block.data.slice(), view = viewOf(data);
-  if (key === 'TySh') { addAt(view, 34, shift.x); addAt(view, 42, shift.y); }
-  else if (key === 'fxrp') { addAt(view, 0, shift.x); addAt(view, 8, shift.y); }
-  else if (key === 'PlLd' || key === 'plLd') { const at = 8 + data[8]! + 1 + 16; for (let corner = 0; corner < 8; corner += 1) addAt(view, at + corner * 8, corner % 2 ? shift.y : shift.x); }
+  if (key === 'TySh') { for (const at of [2, 10, 18, 26]) placeAt(view, at, 0, shift.by); placeAt(view, 34, shift.x, shift.by); placeAt(view, 42, shift.y, shift.by); }
+  else if (key === 'fxrp') { placeAt(view, 0, shift.x, shift.by); placeAt(view, 8, shift.y, shift.by); }
+  else if (key === 'PlLd' || key === 'plLd') { const at = 8 + data[8]! + 1 + 16; for (let corner = 0; corner < 8; corner += 1) placeAt(view, at + corner * 8, corner % 2 ? shift.y : shift.x, shift.by); }
   else if (key === 'vogk') {
-    for (const [name, by] of [['LeftUntF#Pxl', shift.x], ['RghtUntF#Pxl', shift.x], ['Top UntF#Pxl', shift.y], ['BtomUntF#Pxl', shift.y], ['Hrzndoub', shift.x], ['Vrtcdoub', shift.y]] as const) for (const at of placesOf(data, name)) addAt(view, at + name.length, by);
-  } else for (const name of ['TrnfVlLs', 'nonAffineTransformVlLs']) for (const at of placesOf(data, name)) for (let corner = 0; corner < 8; corner += 1) addAt(view, at + name.length + 4 + corner * 12 + 4, corner % 2 ? shift.y : shift.x);
+    for (const [name, by] of [['LeftUntF#Pxl', shift.x], ['RghtUntF#Pxl', shift.x], ['Top UntF#Pxl', shift.y], ['BtomUntF#Pxl', shift.y], ['Hrzndoub', shift.x], ['Vrtcdoub', shift.y]] as const) for (const at of placesOf(data, name)) placeAt(view, at + name.length, by);
+  } else for (const name of ['TrnfVlLs', 'nonAffineTransformVlLs']) for (const at of placesOf(data, name)) for (let corner = 0; corner < 8; corner += 1) placeAt(view, at + name.length + 4 + corner * 12 + 4, corner % 2 ? shift.y : shift.x, shift.by);
   return { ...block, data };
 }
 export function shifted(record: LayerRecord, shift: Shift, name: string): LayerRecord {
@@ -157,6 +158,17 @@ export function shifted(record: LayerRecord, shift: Shift, name: string): LayerR
     if (edges.some((edge) => edge !== 0)) edges.forEach((edge, index) => { view.setInt32(at + index * 4, edge + (index % 2 ? shift.x : shift.y)); });
   }
   return { ...record, rect: isEmpty ? rect : { left: rect.left + shift.x, right: rect.right + shift.x, top: rect.top + shift.y, bottom: rect.bottom + shift.y }, mask, blocks: record.blocks.map((block) => shiftBlock(block, shift)) };
+}
+
+/** Another size, in its own shape: words, paths and smart objects keep what they are, and the stored picture is made anew. */
+export function scaled(file: PsdParts, record: LayerRecord, shift: Shift & { readonly by: number }, name: string): LayerRecord {
+  if (record.mask.length >= 18) throw new Error(`“${name}” has a mask, which would no longer fit. Take it off first with setMask(null), or resize a picture of it: doc.add(resize(layer.draw(), { width }), { name }).`);
+  const picture = readPixels(file, record), { rect } = record;
+  // What Photoshop knows of a drawn rectangle or circle does not grow with it; without it the shape is a plain path.
+  const moved = { ...shifted({ ...record, blocks: record.blocks.filter(({ key }) => key !== 'vogk') }, shift, name), rect };
+  if (!picture?.data.length) return moved;
+  const small = resize(picture, { width: Math.max(1, Math.round(picture.width * shift.by)), height: Math.max(1, Math.round(picture.height * shift.by)), fit: 'stretch' });
+  return { ...withPixels(file, moved, { ...small, left: Math.round(rect.left * shift.by + shift.x), top: Math.round(rect.top * shift.by + shift.y) }, false), flags: record.flags };
 }
 
 // ── Words ──

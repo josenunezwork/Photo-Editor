@@ -17,14 +17,14 @@ import * as records from './records';
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
 const LAYER_WORDS = {
-  can: 'name hidden opacity fillOpacity blendMode clipping layerColor maskOff (these can be set); kind path parent layers shown left top right bottom width height text fonts fontSize color colors effects adjustment hasMask embedded (read only); move put copy remove picture setPicture draw maskPicture setMask setText setColor setEffects (commands)',
-  instead: { visible: 'hidden', children: 'layers (top first)', blend: 'blendMode', mask: 'hasMask, maskPicture() and setMask()', bounds: 'left, top, right, bottom', x: 'left', y: 'top', delete: 'remove()', duplicate: 'copy()', type: 'kind', imageData: 'picture()', canvas: 'picture()', fill: 'color and setColor()', moveTo: 'move({ left, top })', moveBy: 'move({ byX, byY })', font: 'fonts', rename: 'name = …' } as Record<string, string>,
+  can: 'name hidden opacity fillOpacity blendMode clipping layerColor maskOff (these can be set); kind path parent layers shown left top right bottom width height text fonts fontSize color colors effects adjustment hasMask embedded (read only); move resize put copy remove picture setPicture draw maskPicture setMask setText setColor setEffects (commands)',
+  instead: { visible: 'hidden', children: 'layers (top first)', blend: 'blendMode', mask: 'hasMask, maskPicture() and setMask()', bounds: 'left, top, right, bottom', x: 'left', y: 'top', delete: 'remove()', duplicate: 'copy()', type: 'kind', imageData: 'picture()', canvas: 'picture()', fill: 'color and setColor()', moveTo: 'move({ left, top })', moveBy: 'move({ byX, byY })', font: 'fonts', rename: 'name = …', scale: 'resize({ width })', size: 'resize({ width })', setFontSize: 'resize({ fontSize })' } as Record<string, string>,
 };
 const DOC_WORDS = {
   can: 'width height dpi layers (read only); all find one list add group crop draw saveCopy (commands)',
   instead: { children: 'layers (top first)', save: 'saveCopy(path)', resize: 'crop(box), or resize() on pictures', export: 'savePicture(doc.draw(), path)', composite: 'draw()', flatten: 'draw()' } as Record<string, string>,
 };
-const READ_ONLY_INSTEAD: Record<string, string> = { text: 'setText()', color: 'setColor()', colors: 'setColor()', effects: 'setEffects()', left: 'move()', top: 'move()', right: 'move()', bottom: 'move()', width: 'setPicture(resize(…))', height: 'setPicture(resize(…))', parent: 'put()', layers: 'put()' };
+const READ_ONLY_INSTEAD: Record<string, string> = { text: 'setText()', color: 'setColor()', colors: 'setColor()', effects: 'setEffects()', left: 'move()', top: 'move()', right: 'move()', bottom: 'move()', width: 'resize({ width })', height: 'resize({ height })', fontSize: 'resize({ fontSize })', parent: 'put()', layers: 'put()' };
 
 /** A name nobody made up answers with what there is, instead of `undefined`. */
 function guarded<T extends object>(what: T, thing: string, words: { can: string; instead: Record<string, string> }): T {
@@ -160,7 +160,7 @@ export class Layer {
     if (!keys.length || wrong) throw new Error(`move takes numbers from -30000 to 30000 for: ${known.join(', ')}${wrong ? `, not ${wrong}: ${String(to[wrong as keyof Place])}` : ''}.`);
     const one = (ways: (number | undefined)[], direction: string): number => {
       const given = ways.filter((way) => way !== undefined);
-      if (given.length > 1) throw new Error(`Give move only one value for ${direction}: a layer keeps its size. For another size use setPicture(resize(layer.picture(), …)).`);
+      if (given.length > 1) throw new Error(`Give move only one value for ${direction}: a layer keeps its size. For another size use resize({ width }).`);
       return Math.round(given[0] ?? 0);
     };
     const less = (value: number | undefined, from: number): number | undefined => (value === undefined ? undefined : value - from);
@@ -176,6 +176,22 @@ export class Layer {
     if (shift.x === 0 && shift.y === 0 && shift.from === shift.to) return;
     const all = [this as Layer, ...inOrder(this.inside ?? [])], made = all.map((layer) => records.shifted(layer.record, shift, layer.name));
     all.forEach((layer, index) => { layer.become(made[index]!); });
+  }
+
+  /** Larger or smaller around its center, in its own shape. Words stay words; of a group everything in it goes along. */
+  resize(to: { width?: number; height?: number; fontSize?: number }): this {
+    const [side, ...more] = Object.keys(to ?? {}) as ('width' | 'height' | 'fontSize')[];
+    if (!side || more.length || !['width', 'height', 'fontSize'].includes(side)) throw new Error("resize takes one of width, height or fontSize, in pixels, because a layer keeps its shape. To stretch a picture: layer.setPicture(resize(layer.picture(), { width, height, fit: 'stretch' })).");
+    const was = this[side], wanted = inRange(to[side], 1, 30_000, side, 'It is in pixels, no share.');
+    if (!was) throw new Error(`“${this.name}” ${side === 'fontSize' ? `is a ${this.kind} and has no fontSize: use width or height` : 'is empty: there is nothing to resize'}.`);
+    if (was === wanted) return this;
+    this.doc.assertCanWritePixels('resize');
+    this.doc.noteColors();
+    const by = wanted / was, { bottom, left, right, top } = this.box, shift = { by, x: (left + right) / 2 * (1 - by), y: (top + bottom) / 2 * (1 - by), from: this.doc.file, to: this.doc.file };
+    const all = [this as Layer, ...inOrder(this.inside ?? [])], made = all.map((layer) => records.scaled(this.doc.file, layer.record, shift, layer.name));
+    if (all.some(({ kind }) => kind === 'text')) this.doc.forgetTextIndex();
+    all.forEach((layer, index) => { if (layer.kind === 'text' && by > 1.05) this.doc.note(`“${layer.name}” is larger now. Its edges look a little soft until Photoshop draws the words anew.`); layer.become(made[index]!); });
+    return this;
   }
 
   put(where: 'above' | 'below' | 'inside' | 'top' | 'bottom', other?: Layer): this {
@@ -245,7 +261,7 @@ export class Layer {
     this.assertPixels('setPicture');
     const { kind } = this;
     if (kind === 'adjustment') throw new Error(`“${this.name}” is an adjustment layer and shows no picture. Use doc.add(picture, { name }).`);
-    if (kind !== 'picture' && !turnIntoPicture) throw new Error(`“${this.name}” is a ${kind}: as a plain picture it can no longer be edited as one. ${kind === 'text' ? 'For other words use setText(). ' : ''}If that is wanted: setPicture(picture, { turnIntoPicture: true }).`);
+    if (kind !== 'picture' && !turnIntoPicture) throw new Error(`“${this.name}” is a ${kind}: as a plain picture it can no longer be edited as one. ${kind === 'text' ? 'For other words use setText(), for another size resize({ width }). ' : ''}If that is wanted: setPicture(picture, { turnIntoPicture: true }).`);
     this.doc.noteColors();
     return this.become(records.withPixels(this.doc.file, this.record, checked(picture), kind !== 'picture'), false);
   }

@@ -25,8 +25,8 @@ export function readGiven(folder: string, name: string): ProgramBoxGiven | null 
 }
 
 /** The kit itself, outside the box, for the short lists: the runner's own code calls it, never a program. */
-async function openHere(folder: string, name: string): Promise<Doc> {
-  const here: KitFolder = { names: [name], open: null, results: [], print: () => undefined, letters: () => null, readLayer: () => Promise.reject(new Error('No picture is open.')), read: (path) => Promise.resolve(new Uint8Array(readFileSync(join(folder, path)))) };
+export async function openHere(name: string, read: () => Uint8Array): Promise<Doc> {
+  const here: KitFolder = { names: [name], open: null, results: [], print: () => undefined, letters: () => null, readLayer: () => Promise.reject(new Error('No picture is open.')), read: () => Promise.resolve(new Uint8Array(read())) };
   return (makeCommands(here).names.openFile as (path: string) => Promise<Doc>)(name);
 }
 
@@ -35,26 +35,38 @@ const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4, MOST_PHOTOS = 12;
 const MOST_WORDS = 8000;
 
 export interface Glance { readonly words: string; readonly picture: Picture | null }
-/** One photo at 640 pixels, or up to twelve on one sheet; of Photoshop files the short list of layers; of other files their first lines. */
+/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. */
 export async function glanceAt(folder: string): Promise<Glance> {
-  const names = filesIn(folder), photos = names.filter((name) => PHOTO.test(name)), rows: string[] = [], small: Picture[] = [];
-  for (const [index, name] of photos.entries()) {
+  const names = filesIn(folder), photos = names.filter((name) => PHOTO.test(name)), isAlone = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length === 1, rows: string[] = [], small: Picture[] = [];
+  /** Puts a picture on the sheet, while there is room, and says where it is. */
+  const see = (picture: Picture): string => {
+    if (small.length >= MOST_PHOTOS) return '';
+    small.push(smaller(picture, isAlone ? ONE_PHOTO : OF_MANY));
+    return isAlone ? '' : `, number ${small.length.toString()} on the sheet`;
+  };
+  for (const name of photos) {
     const given = readGiven(folder, name);
     if (!given || !('data' in given)) { rows.push(`${name}: cannot be read`); continue; }
-    const seen = small.length < MOST_PHOTOS, edge = photos.length === 1 ? ONE_PHOTO : OF_MANY;
-    if (seen) small.push(resize({ width: given.width, height: given.height, left: 0, top: 0, data: new Uint8ClampedArray(given.data.buffer, given.data.byteOffset, given.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, { width: Math.min(edge, given.width), height: Math.min(edge, given.height) }));
-    rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${seen && photos.length > 1 ? `, number ${(index + 1).toString()} on the sheet` : ''}`);
+    rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${see(asPicture(given.width, given.height, given.data))}`);
   }
   let left = MOST_WORDS;
   const say = (name: string, words: string): void => { if (words.length > left) rows.push(`${name}: not shown here`); else { rows.push(`${name}:\n${words}`); left -= words.length; } };
   for (const name of names.filter((one) => !PHOTO.test(one))) {
     if (!PHOTOSHOP.test(name)) { say(name, readFileSync(join(folder, name), 'utf8').split('\n').slice(0, 5).join('\n')); continue; }
-    try { say(name, (await openHere(folder, name)).list({ show: ['place', 'text', 'color', 'look', 'effects'] })); } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
+    try {
+      const doc = await openHere(name, () => readFileSync(join(folder, name))), shown = drawn(doc);
+      say(`${name}${shown ? see(shown) : ''}`, doc.list({ show: ['place', 'text', 'color', 'look', 'effects'] }));
+    } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
   }
   return { words: rows.join('\n'), picture: small.length > 1 ? sheetOf(small) : small[0] ?? null };
 }
-function sheetOf(pictures: readonly Picture[]): Picture {
-  const across = Math.min(ACROSS, pictures.length), cell = OF_MANY + 8, sheet = blankPicture(across * cell, Math.ceil(pictures.length / across) * cell);
+export const asPicture = (width: number, height: number, bytes: Uint8Array): Picture => ({ width, height, left: 0, top: 0, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> });
+export const smaller = (picture: Picture, edge: number): Picture => resize(picture, { width: Math.min(edge, picture.width), height: Math.min(edge, picture.height) });
+/** The finished picture, or null when the kit cannot draw it. */
+export function drawn(doc: Doc): Picture | null { try { return doc.draw(); } catch { return null; } }
+/** On white, `most` side by side. */
+export function sheetOf(pictures: readonly Picture[], edge = OF_MANY, most = ACROSS): Picture {
+  const across = Math.min(most, pictures.length), cell = edge + 8, sheet = blankPicture(across * cell, Math.ceil(pictures.length / across) * cell);
   sheet.data.fill(255);
   pictures.forEach(({ data, height, width }, index) => {
     const x = index % across * cell + 4, y = Math.floor(index / across) * cell + 4;

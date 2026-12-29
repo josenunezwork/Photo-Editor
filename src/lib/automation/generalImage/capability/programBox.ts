@@ -92,7 +92,9 @@ export class ProgramBoxError extends Error {
 type Rec = Record<string, unknown>;
 
 export function packBoxFrame(header: unknown, payload?: Uint8Array): Uint8Array<ArrayBuffer> {
-  const head = new TextEncoder().encode(JSON.stringify(header));
+  const said = new TextEncoder().encode(JSON.stringify(header)), head = new Uint8Array(said.byteLength + 7 - (said.byteLength + 3) % 8).fill(0x20);
+  // Spaces fill the header up, so that the raw bytes begin where numbers of four and eight bytes can be read in place.
+  head.set(said);
   if (head.byteLength > PROGRAM_BOX_LIMITS.headerBytes) throw new ProgramBoxError('input', 'header');
   const frame = new Uint8Array(4 + head.byteLength + (payload?.byteLength ?? 0));
   new DataView(frame.buffer).setUint32(0, head.byteLength);
