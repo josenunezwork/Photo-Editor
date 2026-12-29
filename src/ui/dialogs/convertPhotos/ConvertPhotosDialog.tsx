@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useStore } from 'zustand';
 
 import { openDocumentTabs } from '@/lib/document/documentTabLabels';
@@ -55,7 +55,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const photos = useSyncExternalStore(session.subscribe, session.photos);
   const [settings, setSettings] = useState(lastConvertSettings);
   const [limit, setLimit] = useState(lastConvertLimit);
-  const [readingDrops, setReadingDrops] = useState(dropped !== undefined ? 1 : 0);
+  const [readingDrops, setReadingDrops] = useState(0);
   const [openReading, setOpenReading] = useState<OpenReading | null>(null);
   const reading = readingDrops > 0 || openReading !== null;
   const [note, setNote] = useState('');
@@ -107,19 +107,20 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   }, [session]);
 
   const take = useCallback((drop: DroppedPhotos) => {
-    let live = true;
+    let pending = true;
+    const settle = () => {
+      if (pending) setReadingDrops((count) => count - 1);
+      pending = false;
+    };
     setReadingDrops((count) => count + 1);
     void readDroppedPhotoFiles(drop).then((read) => {
-      if (!live) return;
-      add(read);
-      setReadingDrops((count) => Math.max(0, count - 1));
-    }, () => {
-      if (!live) return;
-      setReadingDrops((count) => Math.max(0, count - 1));
-    });
-    return () => { live = false; };
+      if (pending) add(read);
+      settle();
+    }, settle);
+    return settle;
   }, [add]);
-  useEffect(() => dropped && take(dropped), [dropped, take]);
+  // Before the first paint, so a window opened by a drop never shows itself empty.
+  useLayoutEffect(() => dropped && take(dropped), [dropped, take]);
 
   const addOpenPhotos = useCallback(() => {
     const readPhotos = actions?.photoLayouts?.readPhotos;

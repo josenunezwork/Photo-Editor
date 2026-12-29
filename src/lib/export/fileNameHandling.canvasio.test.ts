@@ -143,6 +143,7 @@ describe('file name handling — uncovered edge cases and defects', () => {
     const folder = makeMemoryDirectory([]);
     await expect(writeFolderFile(folder.directory, new File(['x'], 'bad'), 'bad\u0085.png', {
       policy: 'replace',
+      mayReplace: async () => true,
       current: () => true,
       names: new Set(),
       plannedNames: new Set(),

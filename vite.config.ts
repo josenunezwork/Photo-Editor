@@ -1157,10 +1157,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAiMark.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustments.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopSpecialLayers.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopShownLayers.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopFillLayer.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopMixing.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopReadingLoss.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopUnpacking.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
@@ -1469,6 +1474,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // w-precachetrim: read only by the batch export review; unpinned they shared an install-precached chunk.
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/replaceRule.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportReceipts.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/knownOriginals.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectFileAiMark.ts' },
   // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
   // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
