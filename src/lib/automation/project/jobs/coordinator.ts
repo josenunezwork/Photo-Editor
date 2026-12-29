@@ -91,11 +91,11 @@ export interface AutomationJobCoordinatorOptions {
   /** Live joined account/consent projection used by rollout currentness checks. */
   cloudBackupBlocksLocalMutation?: (projectId: string) => boolean;
   /**
-   * Whether a Look run orphaned by a closed tab may continue in this tab
-   * without a person. Must never prompt: answer `false` when any remaining
-   * photo cannot be read right now. Absent means orphans wait for a person.
+   * What keeps a Look run orphaned by a closed tab from continuing in this tab
+   * without a person, or `null` when nothing does. Must never prompt: a photo
+   * that cannot be read right now is a blocker. Absent means orphans wait for a person.
    */
-  canAutoResume?: (job: AutomationJobRecord) => Promise<boolean>;
+  findAutoResumeBlocker?: (job: AutomationJobRecord) => Promise<AutoResumeBlocker | null>;
   /**
    * Whether this run was working when the person quit the app, so it waits for their Resume instead of
    * continuing by itself. Absent or throwing means no: a crash or forced kill still continues when safe.
@@ -122,11 +122,16 @@ const PAGE_HEARTBEAT_TIMER: AutomationJobHeartbeatTimer = {
 };
 
 /** Why an orphaned Look run was left Stopped for a person instead of continuing. */
-export type AutoResumeRefusal = 'uncertain-ledger' | 'attempt-limit' | 'no-progress' | 'sources-need-access' | 'control-pending' | 'stopped-by-quit';
+const AUTO_RESUME_REFUSALS = ['uncertain-ledger', 'attempt-limit', 'no-progress', 'control-pending', 'stopped-by-quit',
+  'photos-need-access', 'photo-gone', 'project-gone', 'library-unreadable',
+  // Only in notes stored before 29 December 2026, when it stood for any of the four above.
+  'sources-need-access'] as const;
+export type AutoResumeRefusal = typeof AUTO_RESUME_REFUSALS[number];
+/** What the run needs and does not have here, as `findAutoResumeBlocker` answers it. */
+export type AutoResumeBlocker = Extract<AutoResumeRefusal, 'photos-need-access' | 'photo-gone' | 'project-gone' | 'library-unreadable' | 'uncertain-ledger'>;
 
 export const AUTO_RESUME_ACTOR = 'automatic-recovery';
 export const AUTO_RESUME_CONTINUED_MESSAGE = 'Continued after the tab closed.';
-const AUTO_RESUME_REFUSALS: readonly AutoResumeRefusal[] = ['uncertain-ledger', 'attempt-limit', 'no-progress', 'sources-need-access', 'control-pending', 'stopped-by-quit'];
 const AUTO_RESUME_REFUSAL_PREFIX = 'Not continued after the tab closed: ';
 
 /** The info event left on a run that stays Stopped; the refusal code ends it so a screen can read it back. */
@@ -420,7 +425,7 @@ export class AutomationJobCoordinator {
     let orphanedLookRuns = null as AutomationJobRecoveredRun[] | null;
     if (exclusive === AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE) {
       const exclusiveOwnerId = this.options.ownerId;
-      if (this.options.canAutoResume && this.options.projectMethod) {
+      if (this.options.findAutoResumeBlocker && this.options.projectMethod) {
         // The control each run carried is read inside its recovery
         // transaction, so a Stop that lands just before recovery is kept.
         orphanedLookRuns = (await this.options.database.recoverStaleRunningReporting({ exclusiveOwnerId })).runs
@@ -599,11 +604,10 @@ export class AutomationJobCoordinator {
     if (job.attempts.length >= this.options.database.policy.maxAttemptsPerJob) return 'attempt-limit';
     if (await this.interruptedAttemptsWithoutProgress(job) > MAX_AUTO_RESUMES_WITHOUT_PROGRESS) return 'no-progress';
     try {
-      if (await this.options.canAutoResume?.(job) !== true) return 'sources-need-access';
+      return await this.options.findAutoResumeBlocker?.(job) ?? null;
     } catch {
-      return 'sources-need-access';
+      return 'library-unreadable';
     }
-    return null;
   }
 
   private wasStoppedByQuit(job: AutomationJobRecord): boolean {
