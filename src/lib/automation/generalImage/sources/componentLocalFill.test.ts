@@ -117,7 +117,7 @@ describe('componentLocalFill', () => {
     const flat = fillMatchRing({ ...scene.marked, roi }, scene.alpha, ring);
     const localMae = maskedMae(scene.truth, local.crop.data, scene.alpha);
     const flatMae = maskedMae(scene.truth, flat.data, scene.alpha);
-    console.info(`[componentLocalFill] components=${local.components} clusters=${local.clusters} blended=${local.blended}`
+    console.info(`[componentLocalFill] components=${local.components} clusters=${local.clusters}`
       + ` truthMAE local=${localMae.toFixed(2)} match-ring=${flatMae.toFixed(2)}`);
     expect(localMae).toBeLessThan(flatMae * 0.6);
     // Nothing outside the mark changes, and no healed pixel carries the protected part's colour.
