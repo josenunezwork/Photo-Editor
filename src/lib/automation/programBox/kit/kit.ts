@@ -298,6 +298,13 @@ export class Layer {
     return drawLayers(blankPicture(right - left, bottom - top, left, top), [{ ...this.drawable(), hidden: false, clipping: false, blendMode: 'normal' }]);
   }
 
+  /** Its picture with mask and Fill in it, without opacity and blend mode: those go beside it. */
+  alone(): Picture {
+    const { bottom, left, right, top } = this.box, plain: Drawable = { ...this.drawable(), hidden: false, clipping: false, blendMode: 'normal', opacity: 1 }, [why] = whatCannotBeDrawn([plain]);
+    if (why) throw new Error(`${why}, and the open picture takes new layers only as pictures with an opacity and a blend mode. Paint that as a picture of its own: doc.add(picture, { name }).`);
+    return !this.hasMask && plain.fillOpacity === 1 ? this.picture() : drawLayers(blankPicture(right - left, bottom - top, left, top), [plain]);
+  }
+
   /** The mask over the whole canvas: white shows, black hides. */
   maskPicture(): Picture | null {
     const coverage = this.coverage(true);
@@ -430,8 +437,8 @@ export class Doc {
   /** Layers with this number or a higher one were made by the program. */
   readonly firstMadeId: number;
 
-  /** The picture that is open in the app: its new layers go back as layers. */
-  private isOpenPicture = false;
+  /** The layers of the picture that is open in the app, as they were at the start: new ones go back as layers. Null for a file. */
+  private atStart: readonly Drawable[] | null = null;
 
   constructor(public file: PsdParts, private readonly path: string | null, private readonly folder: KitFolder) {
     this.original = { records: file.records, width: file.width, height: file.height };
@@ -462,7 +469,7 @@ export class Doc {
   get layers(): Layer[] { return [...this.inside].reverse(); }
   /** What is in it now is what the app has: only what comes later is new. */
   startHere(): this {
-    this.isOpenPicture = true;
+    this.atStart = this.inside.map((layer) => layer.drawable());
     this.original = { records: this.inside.flatMap((layer) => recordsOf(layer)), width: this.width, height: this.height };
     return this;
   }
@@ -581,11 +588,29 @@ export class Doc {
     return save({ ...parts, ...(looksTheSame ? {} : this.finished(parts, notes)) });
   }
   private giveLayers(): SaveReport {
-    if (!this.isOpenPicture) throw new Error(`saveCopy needs a name for the copy, like 'name-new.psd'.`);
-    const fresh = [...this.all()].reverse().filter(({ inside, record }) => !inside && !this.original.records.includes(record) && record.rect.right > record.rect.left && record.rect.bottom > record.rect.top);
-    if (!fresh.length) throw new Error('There is no new or changed layer to give back. Add one with doc.add(picture, { name }).');
-    for (const layer of fresh) { const { data, height, left, top, width } = layer.picture(); giveResult(this.folder, { kind: 'layer', name: layer.name, left, top, width, height, bytes: new Uint8Array(data) }, /./u, ''); }
+    if (!this.atStart) throw new Error(`saveCopy needs a name for the copy, like 'name-new.psd'.`);
+    const fresh = [...this.all()].reverse().filter(({ inside, record, shown }) => !inside && shown && !this.original.records.includes(record) && record.rect.right > record.rect.left && record.rect.bottom > record.rect.top);
+    const given = fresh.map((layer) => ({ name: layer.name, opacity: layer.opacity, blendMode: layer.blendMode, picture: layer.alone() }));
+    this.checkLaidOn(this.atStart, given.map(({ blendMode, name, opacity, picture }): Drawable => ({ name, opacity, blendMode, hidden: false, fillOpacity: 1, clipping: false, inside: null, facts: {}, isStale: false, pixels: () => picture, coverage: () => null })));
+    if (!given.length) throw new Error('There is no new or changed layer to give back. Add one with doc.add(picture, { name }).');
+    for (const { blendMode, name, opacity, picture: { data, height, left, top, width } } of given) giveResult(this.folder, { kind: 'layer', name, left, top, width, height, opacity, blendMode, bytes: new Uint8Array(data) }, /./u, '');
     return { notes: [...this.notes] };
+  }
+  /** Nothing of the open picture itself changes: the new layers laid on top of it must look like this doc does. Whatever else was done to it would be lost without a word. */
+  private checkLaidOn(under: readonly Drawable[], given: readonly Drawable[]): void {
+    const now = this.inside.map((layer) => layer.drawable()), laid = [...under, ...given], records = new Set(this.inside.flatMap((layer) => recordsOf(layer)));
+    let differ = 0, painted = 0;
+    const isSameSize = this.width === this.original.width && this.height === this.original.height, canDraw = isSameSize && whatCannotBeDrawn([...now, ...laid]).length === 0;
+    if (canDraw) {
+      const wanted = this.draw().data, gets = drawLayers(blankPicture(this.width, this.height), laid).data;
+      for (let at = 0; at < wanted.length; at += 4) {
+        const a = wanted[at + 3]!, b = gets[at + 3]!;
+        if (Math.abs(a - b) > 12 || [0, 1, 2].some((channel) => Math.abs(wanted[at + channel]! * a - gets[at + channel]! * b) > 12 * 255)) differ += 1;
+      }
+      for (const { pixels } of given) { const { data } = pixels()!; for (let at = 3; at < data.length; at += 4) if (data[at]! >= 8) painted += 1; }
+    }
+    // The soft edge of a layer that got another color shows a little of the old one: that is no other picture.
+    if (canDraw ? differ > Math.max(16, painted * 0.05) : !isSameSize || this.original.records.some((record) => !records.has(record))) throw new Error('Nothing was handed back: on the open picture new layers can only be laid on top, and what is there stays as it is. So it would not look like doc.draw(): something there was moved, hidden, taken away or made clearer, the size is another, or a new layer lies below what is there. Paint what should be seen into one new layer that covers it, for example a part cut out of doc.draw(), or save doc.draw() as a new file with savePicture. If neither is what the person wants, answer with did: \'refuse\' and say what they can do by hand.');
   }
   /** The flattened picture and the small preview, which other programs show. */
   private finished(parts: PsdParts, notes: string[]): Partial<PsdParts> {

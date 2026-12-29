@@ -1,7 +1,9 @@
 /** What a program is handed of the open picture, and its new layers as a draft: shown without History, kept as one step. */
 import { plainBoxText, type ProgramBoxOpenPicture, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { EDITOR_TO_PSD_BLEND, photoshopMixing, PSD_TO_EDITOR_BLEND } from '@/lib/project/photoshopMixing';
 import { replaceLayers, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
+import type { BlendMode } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { commitWithPixels, dropPixels, installPixels, noRoomFor, type KeptPixels } from '@/ui/canvas/restore-old-photo-lazy/keptPixels';
@@ -17,16 +19,25 @@ export function describeForProgram(document: Document): { readonly open: Program
     const parent = layer.parentId ? byId.get(layer.parentId) : undefined;
     return parent ? [...groupsOf(parent), parent.name] : [];
   };
+  /** The layer and the groups around it: only together they say how it shows. */
+  const chainOf = (layer: Layer): Layer[] => { const parent = layer.parentId ? byId.get(layer.parentId) : undefined; return parent ? [layer, ...chainOf(parent)] : [layer]; };
   const layers = document.layers.filter(layer => layer.type !== 'group');
   return {
     at: new Map(layers.map((layer, index) => [index + 1, layer])),
     open: {
       name: document.name, width: document.width, height: document.height,
       layers: layers.map((layer, index) => ({
-        id: index + 1, name: layer.name, groups: groupsOf(layer), left: 0, top: 0, width: document.width, height: document.height, opacity: layer.opacity, visible: layer.visible,
+        id: index + 1, name: layer.name, groups: groupsOf(layer), left: 0, top: 0, width: document.width, height: document.height,
+        opacity: chainOf(layer).reduce((all, one) => all * one.opacity, 1), visible: chainOf(layer).every(one => one.visible), blendMode: EDITOR_TO_PSD_BLEND.get(layer.blendMode.replace(/^legacy-/u, '') as BlendMode) ?? 'normal',
       })),
     },
   };
+}
+
+/** The box mixes as Photoshop does: what a program saw of its layer, a soft shadow too, is what the person sees. */
+function modeOf(said: string, opacity: number, pixels: { readonly width: number; readonly height: number; readonly data: Uint8Array }): BlendMode {
+  const [, known = 'normal'] = [...PSD_TO_EDITOR_BLEND].find(([mode]) => mode === said && mode !== 'pass through') ?? [];
+  return photoshopMixing(known, opacity, pixels, null).mode;
 }
 
 export interface ProgramBoxDraft {
@@ -41,9 +52,9 @@ export interface ProgramBoxDraft {
 export async function openProgramBoxDraft(actions: CanvasActions, document: Document, layers: readonly LayerResult[], signal: AbortSignal, onTrouble: (words: string) => void): Promise<ProgramBoxDraft | string> {
   const bridge = useEditorStore.getState().resourceBridge;
   if (!bridge || useEditorStore.getState().document !== document) return COPY.changed;
-  const kept: KeptPixels[] = layers.map(({ name, left, top, width, height, bytes }) => ({
+  const kept: KeptPixels[] = layers.map(({ blendMode, name, left, opacity, top, width, height, bytes }) => ({
     bytes: bytes.byteLength, columns: width, rows: height, lay: () => bytes,
-    layer: createRasterLayer({ name: plainBoxText(name) || 'Layer', width, height, sourceSize: { w: width, h: height }, offset: { x: left, y: top } }),
+    layer: createRasterLayer({ name: plainBoxText(name) || 'Layer', opacity, blendMode: modeOf(blendMode, opacity, { width, height, data: bytes }), width, height, sourceSize: { w: width, h: height }, offset: { x: left, y: top } }),
   }));
   const after = replaceLayers(document, [...document.layers, ...kept.map(({ layer }) => layer)], kept.at(-1)!.layer.id);
   const refusal = noRoomFor(document, after, kept);

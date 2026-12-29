@@ -112,7 +112,7 @@ function ProgramBoxSheet() {
       readLayer: async (id) => {
         const layer = at.get(id);
         if (layer) liveRef.current?.reads({ layer: layer.name });
-        const read = document && layer ? await readLayerPixels(document, { ...layer, visible: true }, (reads += 1), signal) : null;
+        const read = document && layer ? await readLayerPixels(document, { ...layer, visible: true, opacity: 1 }, (reads += 1), signal) : null;
         return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
       },
     }, signal));

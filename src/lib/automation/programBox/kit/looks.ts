@@ -14,7 +14,7 @@ import { isScene, numbered, things, thingsInWords } from './things';
 import { blankPicture, cut, fill, resize, type Box, type Picture } from './pictures';
 
 /** What came out of a program, by the names it is handed over with: the result, and what it was made of. */
-export interface CameOutRow { readonly name: string; readonly now: string; readonly before: string | null; readonly from: string | null; /** The given Photoshop file it is, byte for byte. */ readonly same?: string | null; /** New layers of the open picture, whose size `of` is: all of them lie on `before`. */ readonly layers?: readonly { readonly now: string; readonly left: number; readonly top: number; readonly width: number }[]; readonly of?: number; /** What the kit says of this copy, for the person. */ readonly notes?: readonly string[]; /** A program saved it only to look at it. */ readonly isLook?: boolean }
+export interface CameOutRow { readonly name: string; readonly now: string; readonly before: string | null; readonly from: string | null; /** The given Photoshop file it is, byte for byte. */ readonly same?: string | null; /** New layers of the open picture, whose size `of` is: all of them lie on `before`. */ readonly layers?: readonly { readonly now: string; readonly left: number; readonly top: number; readonly width: number; readonly opacity: number; readonly blendMode: string }[]; readonly of?: number; /** What the kit says of this copy, for the person. */ readonly notes?: readonly string[]; /** A program saved it only to look at it. */ readonly isLook?: boolean }
 /** Pictures that went into a folder, with the numbers they had on the first sheets. */
 export interface FolderRow { readonly folder: string; readonly photos: readonly { readonly number: string; readonly now: string }[] }
 
@@ -200,9 +200,9 @@ export async function bothOf({ before, layers, name: made, now, of }: CameOutRow
     const under = before === null ? null : await readPicture(before);
     if (!under || !of) return { words: '', before: null, after: null };
     const by = under.width / of, doc = await openFile(before!);
-    for (const { left, now: name, top, width } of layers) {
-      const picture = await readPicture(name);
-      doc.add(resize(picture, { width: Math.max(1, Math.round(width * by)) }), { name: 'New', left: Math.round(left * by), top: Math.round(top * by) });
+    for (const { blendMode, left, now: name, opacity, top, width } of layers) {
+      const picture = await readPicture(name), layer = doc.add(resize(picture, { width: Math.max(1, Math.round(width * by)) }), { name: 'New', left: Math.round(left * by), top: Math.round(top * by) });
+      Object.assign(layer, { opacity, blendMode });
     }
     return { words: '', before: under, after: drawn(doc) };
   }

@@ -177,6 +177,39 @@ it('gives only the new layers of the open picture back', async () => {
   expect(folder.results).toMatchObject([{ kind: 'layer', name: 'New', left: 7, top: 8, width: 3, height: 3 }]);
 });
 
+it('hands a new layer over as it looks: its mask in the picture, opacity and blend mode beside it', async () => {
+  const open = await kit.openFile(), half = fill(4, 2, '#000000');
+  for (const at of [0, 1, 4, 5]) half.data.set([255, 255, 255, 255], at * 4);
+  const mark = open.add(fill(4, 2, '#ff0000'), { name: 'Mark', left: 0, top: 0 });
+  mark.setMask(half); mark.opacity = 0.25; mark.blendMode = 'multiply';
+  open.saveCopy();
+  expect(folder.results).toMatchObject([{ kind: 'layer', name: 'Mark', opacity: 0.25, blendMode: 'multiply' }]);
+  expect([...folder.results[0]!.bytes].filter((_, at) => at % 4 === 3)).toEqual([255, 255, 0, 0, 255, 255, 0, 0]);
+  const glow = open.add(fill(4, 2, '#ff0000'), { name: 'Glow', left: 8, top: 8 });
+  glow.setEffects({ dropShadow: [{ opacity: 0.5, distance: 2, size: 2 }] });
+  expect(() => open.saveCopy()).toThrow(/“Glow”: it has layer effects/u);
+});
+
+it.each<[string, (open: Doc) => void]>([
+  ['hidden', open => { open.one('Photo').hidden = true; }],
+  ['moved', open => { open.one('Photo').move({ left: 20 }); }],
+  ['taken away', open => { open.one('Photo').remove(); open.add(fill(2, 2, '#0000ff'), { name: 'Dot', left: 30, top: 20 }); }],
+  ['made clearer', open => { open.one('Photo').opacity = 0.3; }],
+  ['covered by a new layer that should lie below it', open => { open.add(fill(20, 10, '#0000ff'), { name: 'Ground', left: 0, top: 0 }).put('bottom'); }],
+])('refuses when the open picture would not look like it, because something there is %s', async (_what, change) => {
+  const open = await kit.openFile();
+  change(open);
+  expect(() => open.saveCopy()).toThrow(/what is there stays as it is/u);
+  expect(folder.results).toEqual([]);
+});
+
+it('lays a changed layer over the old one when it covers it', async () => {
+  const open = await kit.openFile(), photo = open.one('Photo');
+  photo.setPicture(change(photo.picture(), () => [9, 9, 9, 255]));
+  open.saveCopy();
+  expect(folder.results).toMatchObject([{ kind: 'layer', name: 'Photo', opacity: 1, blendMode: 'normal', width: 20 }]);
+});
+
 it('says so when a program does not wait for a file', () => {
   expect(() => (kit.openFile('a.psd') as unknown as Doc).layers).toThrow('await openFile');
 });
@@ -332,7 +365,7 @@ it('gives a sign when nothing of the new layers can be seen on the open photo, a
     const lines: string[] = [], pictures: Record<string, Picture> = { 'before/open.png': fill(100, 80, '#dddddd'), 'now/layer.png': fill(200, 160, '#aa0000') };
     const open = kit.newFile({ width: 100, height: 80 }); open.add(pictures['before/open.png']!, { name: 'Open', left: 0, top: 0 });
     const tools: LookTools = { names: [], readText: () => Promise.reject(new Error('none')), saveFile: () => undefined, readPicture: (name) => Promise.resolve(pictures[name]!), openFile: () => Promise.resolve(open), print: (line) => { lines.push(line); }, savePicture: () => undefined };
-    await showCameOut(tools, [{ name: 'The open picture with “Price”', from: null, now: '', before: 'before/open.png', of: 200, layers: [{ now: 'now/layer.png', left, top: 0, width: 200 }] }]);
+    await showCameOut(tools, [{ name: 'The open picture with “Price”', from: null, now: '', before: 'before/open.png', of: 200, layers: [{ now: 'now/layer.png', left, top: 0, width: 200, opacity: 1, blendMode: 'normal' }] }]);
     return lines.join('\n');
   };
   expect(signsOf(await told(400)).map(signForPerson)).toEqual(['The open photo looks as it did before: nothing of the new layers can be seen.']);

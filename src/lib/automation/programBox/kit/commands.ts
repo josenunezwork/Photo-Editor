@@ -66,10 +66,11 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (!folder.open) throw new Error(`No picture is open here. Say which file: ${quoted(folder.names)}.`);
     const { height, layers, width } = folder.open, doc = newFile({ width, height });
     const laid = [];
-    for (const { groups, height: h, id, left, name, opacity, top, visible, width: w } of layers) {
+    for (const { blendMode, groups, height: h, id, left, name, opacity, top, visible, width: w } of layers) {
       const layer = doc.lay({ width: w, height: h, left, top, data: new Uint8ClampedArray((await folder.readLayer(id)).buffer) }, name || 'Layer');
       if (!visible) layer.hidden = true;
       if (opacity < 1) layer.opacity = opacity;
+      if (blendMode !== undefined && blendMode !== 'normal') layer.blendMode = blendMode as typeof layer.blendMode;
       laid.push({ groups, layer });
     }
     for (let depth = 0; laid.some(({ groups }) => groups.length > depth); depth += 1) for (const path of new Set(laid.filter(({ groups }) => groups.length > depth).map(({ groups }) => JSON.stringify(groups.slice(0, depth + 1))))) {

@@ -57,7 +57,7 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
   for (const result of results) {
     if (result.kind === 'move') continue;
     if (result.kind === 'file') said.push(`${result.name}, new:\n${/\.(?:csv|txt|json|md)$/iu.test(result.name) ? beginningOf(new TextDecoder().decode(result.bytes)) : `${result.bytes.length.toString()} bytes, not shown here`}`);
-    else if (result.kind === 'layer') { layerNames.push(`“${result.name}”`); layers.push({ now: hand('now', 'layer.png', pixels(result)), left: result.left, top: result.top, width: result.width }); }
+    else if (result.kind === 'layer') { layerNames.push(`“${result.name}”`); layers.push({ now: hand('now', 'layer.png', pixels(result)), left: result.left, top: result.top, width: result.width, opacity: result.opacity, blendMode: result.blendMode }); }
     else {
       const from = sourceOf(result.name, given), same = result.kind === 'photoshop' ? await copyOf(result.bytes, from, given, tools.readFile) : null;
       rows.push({ name: result.name, from, same, now: hand('now', result.name, result.kind === 'picture' ? pixels(result) : () => Promise.resolve({ bytes: result.bytes })), before: from === null ? null : hand('before', from, () => tools.readFile(from)), ...(isLook ? { isLook } : {}), ...(result.kind === 'photoshop' && result.notes.length > 0 ? { notes: result.notes } : {}) });

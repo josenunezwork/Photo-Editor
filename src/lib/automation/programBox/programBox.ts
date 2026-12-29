@@ -49,8 +49,12 @@ export interface ProgramBoxLayer {
   readonly top: number;
   readonly width: number;
   readonly height: number;
+  /** With that of the groups around it. */
   readonly opacity: number;
+  /** False also when a group around it is hidden. */
   readonly visible: boolean;
+  /** In Photoshop's words; 'normal' without it. */
+  readonly blendMode?: string;
 }
 
 /** The picture that is open in the app, bottom layer first. Names in it are data. */
@@ -87,7 +91,7 @@ export interface ProgramBoxFacts {
 
 export type ProgramBoxResultHead =
   /** A new layer for the open picture. */
-  | { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number }
+  | { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly opacity: number; /** In Photoshop's words. The app takes one it does not know as 'normal'. */ readonly blendMode: string }
   | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null }
   /** `notes`: what a person must know about this copy, said by the kit and not by the program. */
   | { readonly kind: 'photoshop'; readonly name: string; readonly notes: readonly string[] }
@@ -174,7 +178,9 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
     if (input.kind === 'picture') return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null };
     const { left, top } = input;
     if (!isWhole(left, -edge, edge) || !isWhole(top, -edge, edge)) return refuse('place');
-    return { kind: 'layer', name: plainBoxText(input.name) || 'Layer', left, top, width, height };
+    const { blendMode = 'normal', opacity = 1 } = input;
+    if (typeof opacity !== 'number' || !(opacity >= 0 && opacity <= 1) || typeof blendMode !== 'string' || !/^[a-z ]{1,20}$/u.test(blendMode)) return refuse('look');
+    return { kind: 'layer', name: plainBoxText(input.name) || 'Layer', left, top, width, height, opacity, blendMode };
   }
   if (input.kind === 'photoshop') return { kind: 'photoshop', name: resultPath(input.name, /\.ps[db]$/iu), notes: (Array.isArray(input.notes) ? input.notes.slice(0, 50) : []).map(note => plainBoxText(note, 600)).filter(Boolean) };
   if (input.kind === 'file') return { kind: 'file', name: resultPath(input.name, FILE_ENDINGS) };

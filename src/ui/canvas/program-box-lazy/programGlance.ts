@@ -28,11 +28,11 @@ const openSample = () => {
 };
 
 export async function glanceAtOpen(document: Document): Promise<Look> {
-  const { layers } = describeForProgram(document).open, small = openSample();
+  const { at, open: { layers } } = describeForProgram(document), small = openSample();
   const words = [
-    `“${document.name}” is open, ${dimensionText(document.width, document.height)}: \`await openFile()\` without a name gives it. Hand new layers back with doc.add(picture, {name, left, top}) and doc.saveCopy() without a name: they lie on top until the person keeps them. The layers that are there, and the size, stay as they are; for another size write a new file with savePicture.`,
+    `“${document.name}” is open, ${dimensionText(document.width, document.height)}: \`await openFile()\` without a name gives it. Hand new layers back with doc.add(picture, {name, left, top}) and doc.saveCopy() without a name: they lie on top until the person keeps them, each with its opacity and blendMode; effects do not go along, so paint a shadow as a picture. The layers that are there, and the size, stay as they are; for another size write a new file with savePicture.`,
     'Its layers, top first, each as large as the canvas:',
-    ...[...layers].reverse().map(({ groups, name, opacity, visible }) => `${[...groups, name].join('/')}${visible ? '' : ', hidden'}${opacity < 1 ? `, opacity ${opacity.toFixed(2)}` : ''}`),
+    ...[...layers].reverse().map(({ blendMode, groups, id, name, opacity, visible }) => `${[...groups, name].join('/')}${visible ? '' : ', hidden'}${opacity < 1 ? `, opacity ${opacity.toFixed(2)}` : ''}${blendMode && blendMode !== 'normal' ? `, blend mode ${blendMode}` : ''}${at.get(id)?.type === 'adjustment' ? ', an adjustment of what lies below: not in doc.draw()' : ''}`),
   ].join('\n');
   return { words, pictures: small ? [{ jpeg: await jpeg({ ...small, bytes: small.data }), width: small.width, height: small.height }] : [] };
 }
