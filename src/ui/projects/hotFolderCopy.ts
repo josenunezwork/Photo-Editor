@@ -52,6 +52,8 @@ export const HOT_FOLDER_COPY = {
     ...(failed > 0 ? [`${countText(failed)} could not be added`] : []),
     ...(notStarted > 0 ? [`${countText(notStarted)} added, look did not start`] : []),
   ].join(' · '),
+  /** Under the photos with a problem: only a Start or Resume tries them again. */
+  tryAgain: (paused: boolean) => (paused ? 'Resume tries these again.' : 'Pause, then Resume, tries these again.'),
   /** Changed files the folder leaves alone until the project page's question about them is answered. */
   asking: (count: number) => (count === 1 ? '1 changed file needs your answer on the project page.'
     : `${count.toLocaleString('en-US')} changed files need your answer on the project page.`),

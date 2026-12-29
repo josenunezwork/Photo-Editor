@@ -267,6 +267,7 @@ function cropShapeRefusal(layer: Layer): string | null {
  * Missing bounds (no selection) are not named here: each surface already has its own words for that.
  */
 export function croppedLayerRefusal(layer: Layer, bounds: LayerAlignBounds | null, target: LayerFitTarget): LayerCommandBlock | null {
+  if (layer.vector) return { reason: "Shape layers can't be cropped; rasterize first", alreadySatisfied: false };
   const shapeRefusal = cropShapeRefusal(layer);
   if (shapeRefusal) return { reason: shapeRefusal, alreadySatisfied: false };
   if (!bounds) return null;

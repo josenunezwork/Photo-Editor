@@ -21,6 +21,7 @@ import * as nodePath from 'node:path';
 
 import { DESKTOP_MAX_TRANSFER_BYTES } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
+import { sweepStaleTempFolders } from '../staleTempFolders';
 
 export const SIPS_PATH = '/usr/bin/sips';
 export const SRGB_PROFILE_PATH = '/System/Library/ColorSync/Profiles/sRGB Profile.icc';
@@ -243,6 +244,7 @@ export function createSection(_context: SectionContext, deps: ImageDeps = nodeDe
   };
 
   return {
+    start: () => { sweepStaleTempFolders(tmpdir(), TEMP_PREFIX); },
     handlers: {
       'image.decodeHeic': ({ bytes }) => decodeHeic(bytes),
     },

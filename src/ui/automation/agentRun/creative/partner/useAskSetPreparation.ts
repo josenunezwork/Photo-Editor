@@ -1312,16 +1312,16 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const onGrid = activeCompiled.scope !== 'tabs' && scopeRef.current !== 'tabs' && askSetGridHosted(boundProjectId())
         && !askSetNeedsPanel({ tiles: settledTiles, inspection: null, engineRunning: false, engineStarted: false });
       if (sample && outcomes.drafts > 0) {
-        reply(withInstructions(ASK_SET_SCOPE_COPY.sampleReply(sample.refIds.length)), true);
+        reply(withInstructions(ASK_SET_GRID_COPY.leftOut(ASK_SET_SCOPE_COPY.sampleReply(sample.refIds.length), activeCompiled.engineStepWords)), true);
         setSample({ ...sample, saidTotal: sample.refIds.length });
         return;
       }
-      reply?.(withInstructions(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
+      reply?.(withInstructions(onGrid ? ASK_SET_GRID_COPY.leftOut(ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
           reference: activeCompiled.referenceLook ? settledTiles.find(tile => tile.isReferenceSource)?.name ?? null : null,
           unchanged: unchanged.map(tile => tile.name),
           unmatched: unchanged.length > 0 && unchanged.every(tile => tile.toneOutcome?.noPeers === true),
           failed: outcomes.unavailable,
-        })
+        }), activeCompiled.engineStepWords)
         : COPY.replyPreparedSet(outcomes, toneSummary)), outcomes.drafts > 0);
     },
     [setReplyRef, beginSetLifecycleEvent, bindingRef, boundProjectId, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,

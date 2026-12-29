@@ -49,6 +49,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   const savedProjectTabIds = useSavedProjectTabIds();
   useProjectCollectionSaveStore(state => state.epoch);
   useProjectDocumentLinkStore(state => state.epoch);
+  const followingId = useProjectDocumentLinkStore(state => state.followingId);
   useProjectGoThroughVersion();
   const link = document ? getProjectDocumentLink(document.id) : null;
   const project = projects.find(item => item.id === link?.projectId);
@@ -85,7 +86,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   const dirtyInProject = !(tabId !== null && savedProjectTabIds.has(tabId))
     && documentTabHasUnsavedWork({ dirty: editorDirty, session: { document } }, projects);
   const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
-  if (!dirtyInProject && !stale && !notice) return otherwise;
+  if (followingId === document.id || !dirtyInProject && !stale && !notice) return otherwise;
   const openNextPhoto = async (projectId: string, fromRefId: string, nextRefId: string) => {
     const latestProject = useLibraryStore.getState().projects.find(item => item.id === projectId);
     const latestNext = latestProject?.documents.find(item => item.id === nextRefId);

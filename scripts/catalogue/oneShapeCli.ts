@@ -16,8 +16,8 @@ picture, with the reason). Held: the product was not found or touches the edge, 
 enough to continue, or the photo would be enlarged more than 3 times. A transparent background becomes white (look).
 Output: images/, manifest.json, triage.html (before and after). Runs on this device only.
 Running the same command again continues the run in --out: finished photos are kept, the others are made. --resume also
-continues with changed settings; --fresh makes every photo again. A picture that another one takes the place of is moved to
-.replaced-outputs/ in --out, never deleted.
+continues with changed settings; --fresh makes every photo again. A picture that another one takes the place of, or whose
+photo is no longer in the folder, is moved to .replaced-outputs/ in --out, never deleted.
 Exit 0 when every photo passes, 2 when a photo is look or held, 1 for usage or fatal errors.
 ${EXIT_CODES_HELP}`;
 

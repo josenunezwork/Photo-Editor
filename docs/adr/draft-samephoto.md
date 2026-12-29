@@ -1,4 +1,4 @@
-# ADR 2174 — A linked file must be the one its photo was added from
+# A linked file must be the one its photo was added from
 
 Decided 2026-12-28 by the builder of this change on the coordinator's order. The last point reverses a decision of
 18 November (944c44396b); the coordinator said yes to it.

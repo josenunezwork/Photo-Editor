@@ -18,7 +18,6 @@ import {
   normalizeBatchExportSettings,
   altTextTemplateNeedsLook,
   parseAltTextTemplate,
-  readRememberedBatchExportSettings,
   renderBatchExportAltText,
   rememberLookExportChoices,
   writeRememberedBatchExportSettings,
@@ -31,17 +30,15 @@ import {
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
+import { startingExportSettings, writeProjectExportSettings, type ChangedPreset } from '@/lib/library/projectExportSettings';
 import {
   addBatchExportPreset,
   applyPresetToDraft,
   batchExportPresetsCanSave,
-  checkPresetName,
   presetDiffersFromDraft,
   readBatchExportPresets,
   unreadableBatchExportPresets,
   removeBatchExportPreset,
-  readRememberedSeveralPresetIds,
-  resolveRememberedSeveralPresets,
   updateBatchExportPreset,
   writeBatchExportPresets,
   writeRememberedSeveralPresetIds,
@@ -101,6 +98,8 @@ import { BatchExportAiMark } from './BatchExportAiMark';
 import { ExportFileSizeField } from './ExportFileSizeField';
 import { ExportFolderTemplateField } from './ExportFolderTemplateField';
 import { ExportSecondSize } from './ExportSecondSize';
+import { ChangedPresetsNote, LastUsedExportOffer } from './ExportStartNotes';
+import { projectExportStart } from './projectExportStart';
 import { exportEdgeOf, isTwoSizeExport, startingSecondEdge, twoSizePresets, writtenEdge } from './twoSizeExport';
 import { ExportSeveralPresets } from './ExportSeveralPresets';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
@@ -231,9 +230,10 @@ function folderTemplateProblemFor(
   return null;
 }
 
-/** This project's remembered several-preset ticks that still name at least two saved presets. */
-function rememberedSeveralIds(projectId: string | undefined, saved: readonly BatchExportPreset[]): string[] {
-  return projectId ? resolveRememberedSeveralPresets(saved, readRememberedSeveralPresetIds(projectId)).map(preset => preset.id) : [];
+/** This project's remembered several-preset ticks, and what is different about those presets since its last export. */
+function rememberedSeveral(projectId: string | undefined): { readonly ids: string[]; readonly changed: readonly ChangedPreset[] } {
+  const start = projectId ? projectExportStart(projectId) : null;
+  return { ids: start?.presets.map(preset => preset.id) ?? [], changed: start?.changed ?? [] };
 }
 
 /**
@@ -253,8 +253,8 @@ function resumedSeveralPresets(resume: BatchExportResume | undefined): { readonl
 }
 
 /** Replacing files is chosen for each export, so a resumed or supplied start never opens on it. */
-function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined): BatchExportSettings {
-  const settings = resume?.settings ?? initial ?? readRememberedBatchExportSettings();
+function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined, projectId: string | undefined): BatchExportSettings {
+  const settings = resume?.settings ?? initial ?? startingExportSettings(projectId);
   if (settings.conflictPolicy !== 'replace') return settings;
   const { conflictPolicy: _replace, ...rest } = settings;
   return rest;
@@ -299,11 +299,10 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
   const changed = chosen ? presetDiffersFromDraft(chosen, draft) : false;
   if (!canSave && presets.length === 0) return null;
 
+  // Each change starts from the list as it is stored now: another window may have saved a preset since this one opened.
   const commit = (next: BatchExportPreset[]) => { setPresets(next); writeBatchExportPresets(next); onPresetsChange(next); };
   const trySave = () => {
-    const checked = checkPresetName(name, presets);
-    if (!checked.ok) { setProblem(COPY.presets.problems[checked.problem]); return; }
-    const added = addBatchExportPreset(presets, checked.name, draft);
+    const added = addBatchExportPreset(readBatchExportPresets(), name, draft);
     if (!added.ok) { setProblem(COPY.presets.problems[added.problem]); return; }
     commit(added.presets);
     setChosenId(added.preset.id);
@@ -315,7 +314,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
   const cancelDelete = () => { setConfirmingId(null); refocusDelete.current = true; };
   const confirmDelete = () => {
     if (!chosen) return;
-    commit(removeBatchExportPreset(presets, chosen.id));
+    commit(removeBatchExportPreset(readBatchExportPresets(), chosen.id));
     setChosenId(''); setConfirmingId(null);
     setStatus(COPY.presets.deleted(chosen.name));
     selectRef.current?.focus();
@@ -357,7 +356,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
               aria-label={COPY.presets.updateLabel(chosen.name)}
               className={SECONDARY}
               onClick={() => {
-                commit(updateBatchExportPreset(presets, chosen.id, draft)); setStatus(null);
+                commit(updateBatchExportPreset(readBatchExportPresets(), chosen.id, draft)); setStatus(null);
                 // Updating removes this button; the picker beside it keeps the focus.
                 selectRef.current?.focus();
               }}
@@ -578,7 +577,7 @@ export function ProjectBatchExportReviewDialog({
   const scopeOptions = useMemo(() => withRejectsLeftOut(suppliedScopeOptions), [suppliedScopeOptions]);
   const lookStatus = suppliedLookStatus ?? 'ready';
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
-    startingSettings(resume, initialSettings),
+    startingSettings(resume, initialSettings, projectId),
   );
   const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
   const [includeFixed, setIncludeFixed] = useState(true);
@@ -622,8 +621,9 @@ export function ProjectBatchExportReviewDialog({
   // preset row, which also drops ticks for presets no longer saved.
   const [savedPresets, setSavedPresets] = useState<readonly BatchExportPreset[]>(() => readBatchExportPresets());
   const [severalIds, setSeveralIds] = useState<string[]>(() =>
-    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, savedPresets),
+    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveral(projectId).ids,
   );
+  const [changedPresets, setChangedPresets] = useState<readonly ChangedPreset[]>(() => lookOnlyMode || resume ? [] : rememberedSeveral(projectId).changed);
   const [typedSecondEdge, setSecondEdge] = useState<number | null>(() => startingSecondEdge(resume, projectId));
   const secondEdge = typedSecondEdge === null ? null : writtenEdge(typedSecondEdge, draft);
   const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
@@ -786,12 +786,12 @@ export function ProjectBatchExportReviewDialog({
 
   useEffect(() => {
     if (open) {
-      setDraft(startingSettings(resume, initialSettings));
+      setDraft(startingSettings(resume, initialSettings, projectId));
       const saved = readBatchExportPresets();
       setSavedPresets(saved);
-      setSeveralIds(
-        lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, saved),
-      );
+      const several = rememberedSeveral(projectId);
+      setSeveralIds(lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : several.ids);
+      setChangedPresets(lookOnlyMode || resume ? [] : several.changed);
       setSecondEdge(startingSecondEdge(resume, projectId));
     }
   }, [initialSettings, lookOnlyMode, open, projectId, resume, resumedSeveral]);
@@ -1037,6 +1037,12 @@ export function ProjectBatchExportReviewDialog({
     };
   };
 
+  const remember = (settings: BatchExportSettings): BatchExportSettings => {
+    if (!projectId) return writeRememberedBatchExportSettings(settings);
+    writeProjectExportSettings(projectId, { settings });
+    return normalizeBatchExportSettings(settings);
+  };
+
   const submit = (destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined) => {
     if (!mayExport) return;
     const lookOnly = lookOnlyMode;
@@ -1044,11 +1050,14 @@ export function ProjectBatchExportReviewDialog({
     // Two sizes are this screen's own settings twice, so they are remembered as one size is.
     const exportSettings = lookOnly || (presetRuns && !twoSizes)
       ? normalizeBatchExportSettings(draft)
-      : writeRememberedBatchExportSettings(draft);
+      : remember(draft);
     if (lookOnly) {
-      writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
+      remember(rememberLookExportChoices(draft, startingExportSettings(projectId)));
     } else if (projectId) {
-      writeRememberedSeveralPresetIds(projectId, presetRuns?.map(run => run.presetId) ?? []);
+      const ran = new Set(presetRuns?.map(run => run.presetId));
+      writeRememberedSeveralPresetIds(projectId, [...ran]);
+      // As this window showed them: another one may have changed a preset meanwhile, and the next press must notice.
+      writeProjectExportSettings(projectId, { presets: savedPresets.filter(preset => ran.has(preset.id)) });
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     const leftOut = resume ? null : exportLeftOutText(drawnGap.notInExport);
@@ -1271,6 +1280,8 @@ export function ProjectBatchExportReviewDialog({
         <div className="grid min-w-0 gap-2">
           <ExportPreviewStrip photos={activeDocuments} />
         </div>
+        <ChangedPresetsNote changed={changedPresets} several={severalActive} />
+        {projectId && !lookOnlyMode && !resume && !initialSettings ? <LastUsedExportOffer onUse={setDraft} projectId={projectId} /> : null}
         <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-photos`}>{COPY.groups.photos}</span>
         {folderError ? <p role="alert" className="text-secondary">{folderError}</p> : null}
@@ -1713,12 +1724,13 @@ export function ProjectBatchExportReviewDialog({
           type="button"
         >
           <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform duration-150 ease-pro ${alsoWriteOpen ? 'rotate-90' : ''}`} strokeWidth={2} />
-          <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
+          <span className={`${GROUP_LABEL_CLASS} shrink-0 whitespace-nowrap`}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
             {COPY.moreOptionsSummary(
               null,
               draft.includeExportListCsv === true,
               draft.includeExportAuditCsv === true,
+              draft,
             )}
           </span>
         </button>

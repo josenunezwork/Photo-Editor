@@ -213,6 +213,10 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return title.startsWith('Fill') ? 'Use pixel layers for fill commands' : 'Use pixel layers for crop commands';
     }
 
+    if (activeLayer.vector && title.startsWith('Crop')) {
+      return "Shape layers can't be cropped; rasterize first";
+    }
+
     if (activeLayer.locked) {
       return 'Unlock the active pixel layer first';
     }

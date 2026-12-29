@@ -306,8 +306,11 @@ const UNSAFE_FILE_NAME_CHARACTERS = /[/\\:\u0000-\u001f\u007f]/gu;
 /** A download's file name, reduced to one safe segment. */
 export function sanitizeDownloadName(name: unknown): string {
   const raw = typeof name === 'string' ? name : '';
-  const cleaned = raw.replace(UNSAFE_FILE_NAME_CHARACTERS, '_').replace(/^[.\s]+/u, '').replace(/[.\s]+$/u, '').slice(0, 200);
-  return cleaned === '' ? 'download' : cleaned;
+  const cleaned = raw.replace(UNSAFE_FILE_NAME_CHARACTERS, '_').replace(/^[.\s]+/u, '').replace(/[.\s]+$/u, '');
+  // A long name loses the end of its stem, never its ending; half an emoji at the cut goes too.
+  const extension = nodePath.extname(cleaned).slice(0, 20);
+  const short = cleaned.length <= 200 ? cleaned : cleaned.slice(0, 200 - extension.length).replace(/[\ud800-\udbff]$/u, '') + extension;
+  return short === '' ? 'download' : short;
 }
 
 /** `name.ext`, then `name (1).ext`, `name (2).ext`, ... until one does not exist. */
@@ -325,16 +328,51 @@ export function uniqueDownloadPath(folder: string, name: unknown, exists: (path:
 export interface DownloadItemLike {
   getFilename(): string;
   setSavePath(path: string): void;
+  once(event: 'done', listener: (event: unknown, state: string) => void): unknown;
 }
 
 export interface DownloadSession {
   on(event: 'will-download', listener: (event: unknown, item: DownloadItemLike) => void): unknown;
 }
 
-export function applyDownloadPolicy(session: DownloadSession, downloadsFolder: () => string, exists: (path: string) => boolean): void {
+/** Saves that fail this close together are told once. */
+export const FAILED_SAVES_TOGETHER_MS = 400;
+
+/**
+ * Two saves of one name can start before the first has made its file, so a path is taken until its save ends; without
+ * that the second replaced the first. The page never hears how a save ended, so a failed one is told by the shell.
+ */
+export function applyDownloadPolicy(
+  session: DownloadSession,
+  downloadsFolder: () => string,
+  exists: (path: string) => boolean,
+  tellFailed: (names: readonly string[]) => void,
+): void {
+  const taken = new Set<string>();
+  // The disk holds "Photo.jpg" and "photo.jpg" to be one file.
+  const key = (path: string) => path.normalize('NFC').toLowerCase();
+  let failed: string[] = [];
   session.on('will-download', (_event, item) => {
-    item.setSavePath(uniqueDownloadPath(downloadsFolder(), item.getFilename(), exists));
+    const path = uniqueDownloadPath(downloadsFolder(), item.getFilename(), candidate => taken.has(key(candidate)) || exists(candidate));
+    taken.add(key(path));
+    item.setSavePath(path);
+    item.once('done', (_done, state) => {
+      taken.delete(key(path));
+      if (state !== 'interrupted') return;
+      failed.push(nodePath.basename(path));
+      if (failed.length > 1) return;
+      setTimeout(() => { const names = failed; failed = []; tellFailed(names); }, FAILED_SAVES_TOGETHER_MS);
+    });
   });
+}
+
+/** The words for saves that did not reach the Downloads folder. */
+export function failedSaveMessage(names: readonly string[]): { readonly message: string; readonly detail: string } {
+  const more = names.length - 1;
+  return {
+    message: `“${names[0] ?? ''}”${more > 0 ? ` and ${String(more)} more` : ''} couldn’t be saved`,
+    detail: 'Your disk may be full, or the Downloads folder may be locked. Check it, then save again.',
+  };
 }
 
 // --- The gimpshop:// protocol ----------------------------------------------------------------

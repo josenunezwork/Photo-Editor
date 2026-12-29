@@ -3,8 +3,7 @@ import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type Keybo
 import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { agentBrowserProviderTurnAvailable } from '@/lib/automation/provider/agentBrowserProviderTurn';
 import { askKeyAction, askKeyEndsBefore } from '@/lib/shell/askKeys';
-import { noteCanvasDraft, redoCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
-import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
+import { noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
@@ -125,7 +124,7 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     return () => { window.removeEventListener('keyup', release, true); window.removeEventListener('blur', release); };
   }, [hand, view.before]);
 
-  const mine = view.turn !== null && view.turn.id === latest?.id && view.turn.words === latest.text, working = mine && view.show === 'working', card = mine && view.show === 'card', away = mine && view.show === 'away';
+  const mine = view.turn !== null && view.turn.id === latest?.id && view.turn.words === latest.text, working = mine && view.show === 'working', card = mine && view.show === 'card';
   const underWay = view.show === 'working' || view.stage !== null;
   // Another turn took the thread while the hand was still running: stop it so no further request leaves.
   useEffect(() => {
@@ -133,13 +132,9 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
   }, [hand, mine, underWay]);
   // Ask's review keys (askKeys.ts) while the strokes, or the card, are what is reviewed: from the column and from the bar.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.defaultPrevented || (!onPhoto && !card && !away)) return;
+    if (event.defaultPrevented || (!onPhoto && !card)) return;
     const { target, key, metaKey, ctrlKey, altKey } = event, empty = !(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement && target.type === 'text') || target.value === '';
     if (!empty) return;
-    const historyKey = documentHistoryShortcut(event.nativeEvent);
-    if (historyKey === 'undo' && onPhoto) { undoCanvasDraft(); event.preventDefault(); event.stopPropagation(); return; }
-    if (historyKey === 'redo' && (onPhoto || away) && redoCanvasDraft()) { event.preventDefault(); event.stopPropagation(); return; }
-    if (!onPhoto && !card) return;
     const action = askKeyAction({ key, metaKey, ctrlKey, altKey, target, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
     if (action === 'keep' && onPhoto) { if (!event.repeat) void hand.keep(); }
     else if (action === 'before' && onPhoto) { if (!event.repeat) { beforeByKey.current = true; hand.before(true); } }

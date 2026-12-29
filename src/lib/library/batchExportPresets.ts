@@ -1,5 +1,5 @@
 import { localStorageOrNull } from './localRecordList';
-import { listJsonKeepingUnreadable, unreadableRowTexts } from './unreadableStoredRows';
+import { listJsonKeepingUnreadable, unreadableRowTexts } from '@/lib/platform/storedList';
 import { normalizeBatchExportSettings, type BatchExportSettings } from './batchExportSettings';
 
 /** Additive key: the remembered-settings key and its format are untouched. */
@@ -232,15 +232,4 @@ export function writeRememberedSeveralPresetIds(
   } catch {
     return false;
   }
-}
-
-/** Saved presets matching the remembered multi-preset IDs in list order, or empty when fewer than two match. */
-export function resolveRememberedSeveralPresets(
-  presets: readonly BatchExportPreset[],
-  rememberedIds: readonly string[],
-): BatchExportPreset[] {
-  if (rememberedIds.length < 2) return [];
-  const wanted = new Set(rememberedIds);
-  const matched = presets.filter(preset => wanted.has(preset.id));
-  return matched.length >= 2 ? matched : [];
 }

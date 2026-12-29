@@ -22,6 +22,7 @@ import { centredPlacement, copiedAiMade, lastCopiedRegion, pastePlacement } from
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { PhotoLeftAloneError, rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal, PhotoDisplayRefusal } from './fileOpenRefusal';
+import { displayReloadAction, showOpenFailureToast } from './openFailureToast';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
@@ -83,10 +84,10 @@ import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type 
 import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
-  downloadBlob,
   imageDataToMask,
   uint8ArrayToArrayBuffer,
 } from '@/lib/export/exportFormats';
+import { DownloadNotSavedError, saveToDownloads } from '@/lib/export/saveToDownloads';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
@@ -268,18 +269,8 @@ export interface DocumentLifecyclePorts {
   readonly strokeRef: MutableRefObject<StrokeSession | null>;
   readonly tabOperationBusyRef: { current: boolean };
   readonly tabTransitionRef: { current: boolean };
-}
-
-function displayReloadAction(error: unknown) {
-  return error instanceof PhotoDisplayRefusal && !error.told
-    ? { label: 'Reload', run: () => window.location.reload() }
-    : undefined;
-}
-
-function showOpenFailureToast(showToast: ShowNotification, message: string, error: unknown): void {
-  const action = displayReloadAction(error);
-  if (action) showToast(message, 'error', action);
-  else showToast(message, 'error');
+  /** The graphics card took the display and the photos are not back yet. */
+  readonly displayAwayRef?: { readonly current: boolean };
 }
 
 // ── 2. Editor Chrome Busy Bridge ──────────────────────────────────────────────
@@ -332,6 +323,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     saveInFlightRef,
     fileInputRef,
     filePickerModeRef,
+    displayAwayRef,
     finishEditsToLeavePhoto,
     inlineTextEditRef,
     isPhotoshop: isPhotoshopFileCandidate,
@@ -2321,7 +2313,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: targetTabId === currentTabId ? 'completed' : 'refused', code: targetTabId === currentTabId ? 'none' : 'busy' };
         return null;
       }
-      const staying = reasonToStayOnPhoto();
+      const staying = displayAwayRef?.current ? IO_COPY.switchTab : reasonToStayOnPhoto();
       if (staying) {
         outcome = { disposition: 'refused', code: 'edit', reason: staying };
         // The tab strip shows the reason itself, with a way to try again. It is not on the project page, whose observers read no reason.
@@ -2379,6 +2371,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           outcome = { disposition: 'cancelled', code: 'none' };
           return null;
         }
+        // Nothing loads without a renderer, so a photo shown now would be empty, and the display could not come back to it.
+        if (compositorRef.current !== renderer) throw new Error('The photo display went away during the change.');
         const arrivedTab = openTab(front)!;
         // Read last: the second photo can still be moved while this one is on its way.
         const besideView = twoUpArrival(front);
@@ -2436,7 +2430,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, armDeferredPaging, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, armDeferredPaging, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, displayAwayRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const switchDocumentTab = useCallback(async (targetTabId: string, observer?: DocumentTabTransitionObserver) => {
     let next = await changePhoto(targetTabId, observer);
@@ -3513,7 +3507,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const blob = new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' });
         deliveredFileName = fileName;
         delivery = 'download-unconfirmed';
-        downloadBlob(blob, fileName);
+        await saveToDownloads(blob, fileName);
         delivery = 'download-requested';
       }
       saveStage = 'publish';
@@ -3572,11 +3566,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             if (savedWhole) void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
               (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
           }
-          // `downloadBlob` clicks a synthetic anchor and returns; a blocked
-          // download, or one the user cancelled in the browser's own Save
-          // dialog, is the same code path as a file that landed. "Saved to …"
-          // is earned — `writeFileHandle` resolves only after close — but the
-          // download half must claim only what the app actually observed.
+          // A browser never says what became of a download, so the words claim only that it was asked for.
+          // In the Mac app the file was seen in Downloads before this line.
           const revealAction = destination === 'on-disk' ? undefined : revealSavedFileAction(fileName);
           if (revealAction) showOutcome(projectSaveDownloadedCopy(fileName), 'success', revealAction);
           else showOutcome(destination === 'on-disk'
@@ -3597,6 +3588,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       cleanupFailureReported = true;
       // Thrown while the archive is built, so no file was opened for writing and no download was asked for.
       if (error instanceof DocumentFileRefusal) return refuse(error.message, 'error');
+      if (error instanceof DownloadNotSavedError) return refuse(error.message, 'error');
       if (error instanceof FileHandleWriteError) saveStage = error.stage;
       if (fileWrite?.lost && delivery === 'on-disk') return refuse(projectSaveOvertakenReason(fileWrite.handle.name, liveTabIsDirty(savingTabId)), 'error');
       // The bytes landed before this error, so the save must not read as failed.
@@ -3874,16 +3866,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       // Crossing the browser request boundary is not evidence of a disk write.
       let status: 'download-requested' | 'download-unconfirmed' = 'download-unconfirmed';
+      let shortfall: string | null = null;
       try {
-        downloadBlob(prepared.blob, prepared.details.fileName);
+        await saveToDownloads(prepared.blob, prepared.details.fileName);
         status = 'download-requested';
-      } catch { /* The request may have started before the browser threw. */ }
+      } catch (error) { if (error instanceof DownloadNotSavedError) shortfall = error.message; /* The request may have started before the browser threw. */ }
       if (status === 'download-requested') {
         try { rememberRecentFile(prepared.details.fileName, 'export'); } catch { /* Recents cannot downgrade an issued request. */ }
       }
       try {
         showToast(status === 'download-requested' ? LAYERED_EXPORT_COPY.requested(prepared.details.fileName, reviewPrepared ? null : prepared.warningSummary)
-          : LAYERED_EXPORT_COPY.unconfirmed(prepared.details.fileName), 'info');
+          : shortfall ?? LAYERED_EXPORT_COPY.unconfirmed(prepared.details.fileName), shortfall === null ? 'info' : 'error');
       } catch { /* Outcome metadata survives a notification failure. */ }
       return { status, details: prepared.details };
     } finally {

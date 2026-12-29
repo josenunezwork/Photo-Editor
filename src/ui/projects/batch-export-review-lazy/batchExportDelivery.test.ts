@@ -189,10 +189,10 @@ describe('batch Downloads delivery', () => {
         buildManifest: () => new File([recordedBatch1.join('\n')], 'export-list.csv', { type: 'text/csv' }),
       },
     );
-    batch1.download(new File(['locker-1'], '61362GY-A.jpg'), '61362GY-A.jpg');
-    batch1.download(new File(['nfd'], 'cafe\u0301.jpg'), 'cafe\u0301.jpg');
-    batch1.download(new File(['nfc'], 'caf\u00e9.jpg'), 'caf\u00e9.jpg');
-    batch1.finish();
+    await batch1.download(new File(['locker-1'], '61362GY-A.jpg'), '61362GY-A.jpg');
+    await batch1.download(new File(['nfd'], 'cafe\u0301.jpg'), 'cafe\u0301.jpg');
+    await batch1.download(new File(['nfc'], 'caf\u00e9.jpg'), 'caf\u00e9.jpg');
+    await batch1.finish();
 
     // A second Downloads export in the same session avoids colliding with batch 1 AND its own planned names.
     const recordedBatch2: string[] = [];
@@ -204,9 +204,9 @@ describe('batch Downloads delivery', () => {
         buildManifest: () => new File([recordedBatch2.join('\n')], 'export-list.csv', { type: 'text/csv' }),
       },
     );
-    batch2.download(new File(['locker-repeat'], '61362GY-A.jpg'), '61362GY-A.jpg');
-    batch2.download(new File(['locker-second'], '61362GY-A (2).jpg'), '61362GY-A (2).jpg');
-    batch2.finish();
+    await batch2.download(new File(['locker-repeat'], '61362GY-A.jpg'), '61362GY-A.jpg');
+    await batch2.download(new File(['locker-second'], '61362GY-A (2).jpg'), '61362GY-A (2).jpg');
+    await batch2.finish();
 
     await vi.waitFor(() => expect(handedOver).toHaveLength(7));
     expect(handedOver.map((item) => item.name)).toEqual([
@@ -615,7 +615,7 @@ describe('configured export audit', () => {
     expect(builder).toHaveBeenCalledOnce();
   });
 
-  it('uses only the plural builder and notifies once per successful photo', () => {
+  it('uses only the plural builder and notifies once per successful photo', async () => {
     const buildManifest = vi.fn(() => new File(['old'], listName));
     const buildManifests = vi.fn(() => [new File(['new'], listName), new File(['audit'], auditName)]);
     const onFileWritten = vi.fn();
@@ -624,9 +624,9 @@ describe('configured export audit', () => {
     });
     const deliverer = createDownloadsDeliverer(download, { buildManifest, buildManifests, onFileWritten });
     expect(buildManifests).not.toHaveBeenCalled();
-    expect(() => deliverer.download(new File(['refused'], 'refused.jpg'), 'refused.jpg')).toThrow('Download refused');
-    selected.forEach(ref => deliverer.download(new File([ref.id], `${ref.id}.jpg`), `${ref.id}.jpg`));
-    deliverer.finish();
+    await expect(deliverer.download(new File(['refused'], 'refused.jpg'), 'refused.jpg')).rejects.toThrow('Download refused');
+    for (const ref of selected) await deliverer.download(new File([ref.id], `${ref.id}.jpg`), `${ref.id}.jpg`);
+    await deliverer.finish();
     expect(buildManifest).not.toHaveBeenCalled();
     expect(buildManifests).toHaveBeenCalledOnce();
     expect(onFileWritten.mock.calls.map(([_, name]) => name)).toEqual(selected.map(ref => `${ref.id}.jpg`));

@@ -64,6 +64,13 @@ function useSinceVisit(project: LibraryProject, away: Away | null): SinceVisit |
 
 function useMissingLinked(project: LibraryProject): readonly LibraryDocumentRef[] {
   const [missing, setMissing] = useState<readonly LibraryDocumentRef[]>([]);
+  // Another app can move a file while the person is away from this window.
+  const [visit, setVisit] = useState(0);
+  useEffect(() => {
+    const back = () => { setVisit(value => value + 1); };
+    window.addEventListener('focus', back);
+    return () => { window.removeEventListener('focus', back); };
+  }, []);
   // The photos' sources decide the answer; a flag or a rating must not open every linked file again.
   const sources = useMemo(() => project.documents.filter(ref => ref.source.kind === 'handle')
     .map(ref => `${ref.id}:${(ref.revisionAtAdd ?? 0).toString()}`).join('\n'), [project.documents]);
@@ -73,7 +80,7 @@ function useMissingLinked(project: LibraryProject): readonly LibraryDocumentRef[
     void missingLinkedPhotos(project.documents, controller.signal).then(found => { if (!controller.signal.aborted) setMissing(found); });
     return () => { controller.abort(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `sources` stands for the linked photos.
-  }, [project.id, sources]);
+  }, [project.id, sources, visit]);
   return missing;
 }
 

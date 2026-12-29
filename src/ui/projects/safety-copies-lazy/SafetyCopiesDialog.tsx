@@ -13,7 +13,7 @@ import { DialogChecklist, type DialogFact } from '@/ui/primitives/dialogParts';
 import { BackupProgress } from '@/ui/projects/ProjectBackupParts';
 import type { SafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
 import { chooseCopiesFolder, useSafetyCopiesLine } from './SafetyCopies';
-import { SAFETY_COPIES_COPY as COPY, foundCopyNote, uncopiedText } from './safetyCopiesCopy';
+import { SAFETY_COPIES_COPY as COPY, foundCopyNote, renewedText, uncopiedText } from './safetyCopiesCopy';
 import {
   bringBackCopies, copyNowForPerson, findCopies, FolderBusyError, keepCopiesIn, problemOf, turnOffSafetyCopies, useSafetyCopies, type BringBackProgress, type FoundCopy,
 } from './safetyCopiesStore';
@@ -30,7 +30,7 @@ export function SafetyCopiesDialog({ view, onClose }: { view: SafetyCopiesView; 
 }
 
 function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: () => void }) {
-  const { folder, copying, looking, mended, uncopied } = useSafetyCopies();
+  const { folder, copying, looking, mended, renewed, uncopied } = useSafetyCopies();
   const line = useSafetyCopiesLine();
   const [failed, setFailed] = useState(false);
   const primary = useRef<HTMLButtonElement>(null);
@@ -40,7 +40,7 @@ function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: ()
   return <Dialog icon={FolderSync} initialFocusRef={primary} onOpenChange={open => { if (!open) onClose(); }} open surfaceWidthClass={DIALOG_WIDTH_MD} title={COPY.title}
     footer={<>
       {supported ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mr-auto`} onClick={onBringBack} type="button">{COPY.bringBack}</button> : null}
-      {line || !supported ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} ref={primary} type="button">{COPY.done}</button> : <>
+      {(line && folder) || !supported ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} ref={primary} type="button">{COPY.done}</button> : <>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.cancel}</button>
         <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={run(chooseCopiesFolder)} ref={primary} type="button">{COPY.chooseFolder}</button>
       </>}
@@ -58,9 +58,10 @@ function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: ()
             : <button className={BUTTON_GHOST} onClick={run(chooseCopiesFolder)} type="button">{COPY.changeFolder}</button>}
           <button className={BUTTON_GHOST} onClick={run(turnOffSafetyCopies)} type="button">{COPY.turnOff}</button>
         </div>
-      </div> : <p className="text-[13px] leading-5 text-primary">{supported ? COPY.intro : COPY.unsupported}</p>}
+      </div> : <p className="text-[13px] leading-5 text-primary">{line ? line.text : supported ? COPY.intro : COPY.unsupported}</p>}
       {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{COPY.pickFailed}</p> : null}
       {line && mended ? <p className={TEXT} data-safety-copies-mended="true">{COPY.mended}</p> : null}
+      {line && renewed.length > 0 ? <p className={TEXT} data-safety-copies-renewed="true">{renewedText(renewed)}</p> : null}
       {line && uncopied.length > 0 ? <section className="space-y-1.5" data-safety-copies-uncopied="true">
         <h3 className="text-[12px] text-secondary">{troubleTitle}</h3>
         <DialogChecklist facts={uncopied.map((photo): DialogFact => ({ label: uncopiedText(photo), tone: 'warn' }))} label={troubleTitle} />

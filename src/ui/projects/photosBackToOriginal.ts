@@ -20,6 +20,7 @@ import { recordedWrite } from '@/state/projectUndoStack';
 import { projectExportOriginalSource, readProjectExportOriginalSource } from './projectEditExport';
 import { projectUnsavedPhotoIds } from './projectEditorSession';
 import { PROJECT_LINKED_COPY, projectLinkedFailureMessage } from './projectLinkedCopy';
+import { followProjectPhotos } from './openPhotoFollowsProject';
 import { refreshProjectPhotoCache } from './saveProjectEdit';
 
 const COPY = {
@@ -128,6 +129,7 @@ async function moveHeads(projectId: string, createdAt: number, moves: readonly H
     const moved = await withProjectPhotoWrite(projectId, refId, () => swapHead(projectId, createdAt, refId, back ? original : edit, back ? edit : original));
     if (moved === true) restored += 1; else changedSince += 1;
   }
+  await followProjectPhotos(projectId, new Set(moves.map(({ refId }) => refId)));
   return { status: storedProject(projectId, createdAt) ? 'done' : 'gone', restored, changedSince, missing };
 }
 
@@ -163,7 +165,10 @@ export async function photosBackToOriginal(project: Pick<LibraryProject, 'id' | 
       if (full) break;
     }
   }
-  if (moves.length > 0) await recordedWrite(id, async () => null, () => changeOf(id, createdAt, moves));
+  if (moves.length > 0) {
+    await recordedWrite(id, async () => null, () => changeOf(id, createdAt, moves));
+    await followProjectPhotos(id, new Set(moves.map(({ refId }) => refId)));
+  }
   if (left.length > 0) showToast(COPY.partly(moves.length, left.length), 'error', undefined, left);
   else if (moves.length > 0) showToast(COPY.done(moves.length), 'success');
   else showToast(COPY.already(photos.length), 'info');

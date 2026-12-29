@@ -14,13 +14,15 @@ const shared = vi.hoisted(() => ({
 vi.mock('@/state/libraryStore', () => ({ useLibraryStore: {
   getState: () => shared.library, subscribe: (listener: (state: unknown, before: unknown) => void) => { shared.listeners.add(listener); },
 } }));
+const DAMAGED = 'damaged';
 vi.mock('./safetyCopiesDb', () => {
   const folder = () => shared.folder as RememberedFolder | null;
   return {
     loadRememberedFolder: async () => folder(),
     saveRememberedFolder: async (next: RememberedFolder, forget: boolean) => { shared.folder = next; if (forget) { shared.rows.clear(); shared.seen = new Map(); } },
     saveCopiedAt: async (pick: string, copiedAt: number) => { const now = folder(); return shared.folder = now?.on && now.pick === pick ? { ...now, copiedAt } : now; },
-    loadCopiedProjects: async () => [...shared.rows.values()],
+    loadCopiedProjects: async () => [...shared.rows.values()].filter(row => row !== DAMAGED),
+    loadCopyRecords: async () => ({ known: [...shared.rows.values()].filter(row => row !== DAMAGED), damaged: new Set([...shared.rows].flatMap(([id, row]) => row === DAMAGED ? [id] : [])) }),
     saveCopiedProject: async (row: CopiedProject, pick: string) => { if (folder()?.pick !== pick) return false; shared.rows.set(row.projectId, row); return true; },
     loadSeenFiles: async () => new Map(shared.seen),
     saveSeenFiles: async (seen: Map<string, string>) => { shared.seen = seen; },
@@ -141,6 +143,32 @@ describe('safety copies in open windows', () => {
     await one.keepCopiesIn(other);
     expect(names('G')).toEqual(['Mugs 2']);
     expect(names('F')).toEqual(['Mugs']);
+  });
+
+  it('go on past a damaged entry, renew its copy in the same file, and say so', async () => {
+    const one = await openWindow();
+    change(project('Mugs', 10), project('Bowls', 10, { id: 'p2' }));
+    await one.keepCopiesIn(await pick('F'));
+    shared.rows.set('p1', DAMAGED);
+    change(project('Mugs 2', 11), project('Bowls 2', 11, { id: 'p2' }));
+    await one.copyNow();
+    expect(one.useSafetyCopies.getState()).toMatchObject({ problem: null, renewed: ['Mugs 2'] });
+    expect(names('F').sort()).toEqual(['Bowls 2', 'Mugs 2']);
+    await one.copyNow();
+    expect(one.useSafetyCopies.getState().renewed).toEqual(['Mugs 2']);
+  });
+
+  it('ask for the folder again when what is known of it is damaged, and go on in it', async () => {
+    const before = await openWindow();
+    const folder = await pick('F');
+    await before.keepCopiesIn(folder);
+    shared.folder = DAMAGED;
+    const one = await openWindow();
+    expect(one.useSafetyCopies.getState()).toMatchObject({ folder: null, folderLost: true });
+    change(project('Mugs 2', 11));
+    await one.keepCopiesIn(folder);
+    expect(one.useSafetyCopies.getState()).toMatchObject({ folder: { on: true }, folderLost: false, problem: null });
+    expect(names('F')).toEqual(['Mugs 2']);
   });
 
   it('list a project that was brought back as here, not as deleted', async () => {

@@ -41,7 +41,7 @@ export interface SavedSelectionSliceState {
 }
 
 export type SavedSelectionMetadataResult = 'committed' | 'refused' | 'stale' | 'too-large' | 'unconfirmed';
-export type SaveSelectionResult = 'saved' | 'no-document' | 'no-selection' | 'empty' | 'full' | Exclude<SavedSelectionMetadataResult, 'committed'>;
+export type SaveSelectionResult = 'saved' | 'no-document' | 'no-selection' | 'empty' | 'full' | 'too-detailed' | Exclude<SavedSelectionMetadataResult, 'committed'>;
 export type LoadSavedSelectionResult = 'loaded' | 'no-document' | 'not-found' | 'empty' | 'stale';
 export type DeleteSavedSelectionResult = 'deleted' | 'no-document' | 'not-found' | Exclude<SavedSelectionMetadataResult, 'committed'>;
 export type RenameSavedSelectionResult = 'renamed' | 'unchanged' | 'empty-name' | 'name-collision' | 'no-document' | 'not-found' | Exclude<SavedSelectionMetadataResult, 'committed'>;
@@ -158,8 +158,9 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
         selection: kept,
       });
 
+      // It has bounds, so only its own size can refuse it here: no room made elsewhere would help.
       if (!record) {
-        return 'too-large';
+        return 'too-detailed';
       }
 
       const next = replacedIndex < 0

@@ -143,7 +143,7 @@ import { openLinkedProjectPhoto } from '@/ui/canvas/openLinkedProjectPhoto';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
-import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { ConfirmDialogRefusal, refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
@@ -1959,9 +1959,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       setDeleteOpen(false);
       onDeleted?.({ deletedProjectId: project.id });
       onBack();
-    } catch {
-      const message = PROJECT_CLEANUP_COPY.deleteFailed;
-      throw new Error(message);
     } finally {
       setDeleteBusy(false);
     }
@@ -2230,7 +2227,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       });
       if (!mayRestore()) return { status: 'retired' };
       if (typeof outcome === 'string') return { status: outcome === 'editor-busy' ? 'busy' : outcome };
-      return outcome;
+      return await import('./openPhotoFollowsProject').then(m => m.followProjectPhotos(projectId, new Set([target.ref.id]))).then(() => outcome, () => outcome);
     } catch {
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
       return { status: 'unconfirmed' };
@@ -2472,9 +2469,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const originals = [...originalIds];
     let refuse = () => actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.stopped, 'error');
     try {
-      const [{ lookBatchExportSettings }, { createProjectMethodGroupDecisions }, decisionModel,
+      const [lookSettings, { createProjectMethodGroupDecisions }, decisionModel,
         { projectMethodRowsFromItems }, { automationJobsDatabase }, { PROJECT_METHOD_GROUP_DECISION_COPY }] = await Promise.all([
-        import('@/lib/library/batchExportSettings'),
+        import('@/lib/library/projectExportSettings').then(module => module.lookExportSettings(project.id, hasTransparency)),
         import('./project-methods-lazy/projectMethodGroupDecisions'),
         import('./project-methods-lazy/projectMethodNeedCheckModel'),
         import('./project-methods-lazy/projectMethodFlow'),
@@ -2531,7 +2528,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       const going = captured.photos.filter(photo => photoFixKinds.get(photo.ref.id) !== 'left-out');
       const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, going.filter(photo => 'originalDecision' in photo.disposition).length);
       exportReturnRef.current = returnToReview;
-      if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookBatchExportSettings(hasTransparency), lookName, label, guard)) {
+      if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookSettings, lookName, label, guard)) {
         exportReturnRef.current = null;
         if (going.length > 0) refuse();
         return;
@@ -3355,13 +3352,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       documents: quickExportDocuments, project: project.documents, decisions: photoDecisions, changedOnly: quickExportKind === 'export-changed',
     }) : null, [photoDecisions, photoLookSnapshot.status, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
-  const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
+  const quickExportFirst = quickExportKind === 'export' && stageModel.stage !== 'delivered';
+  const quickExportSummary = quickExportCode && quickExportKind ? quickExportCode.catalogueProjectExportSummary(project.id, quickExportDocuments.length, quickExportFirst) : null;
+  const quickExport = quickExportSummary !== null && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
-    summary: [quickExportLeftOut, quickExportCode.catalogueExportSummary(
-      quickExportCode.catalogueExportSettings(),
-      quickExportDocuments.length,
-      quickExportCode.catalogueExportPresets(project.id),
-    )].filter(Boolean).join(' · '),
+    summary: [quickExportLeftOut, quickExportSummary].filter(Boolean).join(' · '),
     split: PROJECT_STATUS_BAND_COPY.exportSplit(exportSplit(quickExportDocuments, photoDecisions)),
   } : null;
   const unsavedPhotoIdsNow = () => {
@@ -3385,6 +3380,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (photoLookSnapshot.status !== 'ready' || project.documents.some(ref => unsaved.has(ref.id) && (ref.flag !== 'reject' || quickExportDocuments.includes(ref)))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
       projectId: project.id,
+      first: quickExportFirst,
       documents: quickExportDocuments,
       namingUniverse: exportableProjectDocuments,
       projectName: project.name,
@@ -3582,7 +3578,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const archiveAction: ProjectOptionsAction = {
     key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
     detail: shopReadyRefusal ?? (working || ingestBusy ? PROJECT_BUSY_REFUSAL : undefined), refused: shopReadyRunning || working || ingestBusy,
-    onSelect: () => { if (!isProjectShopReadyRunning(project.id)) void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(unreadableRefusal ?? PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+    onSelect: () => { if (!isProjectShopReadyRunning(project.id)) void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch((error: unknown) => actions?.showToast(unreadableRefusal ?? refusedChangeWords(error, PROJECT_LIFECYCLE_COPY.failure), 'error')); },
   };
   const addMenuItems: ProjectAddAction[] = [
     {
@@ -4202,9 +4198,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             return ref && ref.source.kind !== 'placeholder' ? [ref] : [];
           });
           if (refs.length === 0) return;
-          void import('@/lib/library/batchExportSettings').then(({ lookBatchExportSettings }) => {
+          void import('@/lib/library/projectExportSettings').then(module => module.lookExportSettings(project.id, hasTransparency)).then(settings => {
             exportReturnRef.current = returnToReview;
-            if (!reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName)) exportReturnRef.current = null;
+            if (!reviewSelectedExport(refs, settings, lookName)) exportReturnRef.current = null;
           });
         } : undefined}
         onOpenInAsk={openPhotoInAsk ? refId => { if (openPhotoInAsk(refId)) setMethodsOpen(null); } : undefined} /></Suspense> : null}
@@ -4503,7 +4499,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <p>{PROJECT_DELIVERY_LEDGER_COPY.meaning}</p>
           </div> : null,
         }}
-        below={bandBelow}
+        below={quickExportCode && quickExportKind && quickExportCode.lastUsedElsewhere(project.id) ? <>{bandBelow}<quickExportCode.LastUsedExportOffer band projectId={project.id} onUse={settings => quickExportCode.writeProjectExportSettings(project.id, { settings })} /></> : bandBelow}
         exportFiles={exportFiles} showingTodo={overviewShown === 'todo'}
         showChanged={changedDelivery.ids.size > 0 ? {
           active: showingChanged,
@@ -5278,7 +5274,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           actionLabel={archive.receipt.requestStatus === 'ready' ? PROJECT_ARCHIVE_RECEIPT_COPY.request
             : archive.receipt.requestStatus === 'uncertain' ? PROJECT_ARCHIVE_RECEIPT_COPY.retry : PROJECT_ARCHIVE_RECEIPT_COPY.again}
           receipt={archive.receipt}
-          onAction={() => { if (archive.receipt) archive.request(archive.receipt); }}
+          onAction={() => { if (archive.receipt) void archive.request(archive.receipt); }}
           onOpenChange={open => { if (!open) archive.close(); }}
           open
           title={archive.receipt.includedCount === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle

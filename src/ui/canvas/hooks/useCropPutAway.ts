@@ -7,6 +7,13 @@ import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 import type { CanvasInteraction, RectInteraction } from './interactionTypes';
 import { cropFrameAtRest } from './useCropPreviewEntry';
 
+/** Photos whose crop box waits; an edit makes another object, which the box no longer fits. */
+const photosWithCropPutAway = new WeakSet<Document>();
+
+export function cropIsPutAway(photo: Document): boolean {
+  return photosWithCropPutAway.has(photo);
+}
+
 /**
  * Puts an open crop box away when another tool is picked or another photo takes the canvas, so neither ever stands
  * under a box Enter would still apply. The box is back, angle and all, on returning to Crop on that photo, as long as
@@ -42,6 +49,7 @@ export function useCropPutAway({ activeTool, containerRef, document, interaction
           crop: { ...open, drag: undefined, drawHorizon: false, horizon: undefined, turn: undefined },
           photo: new WeakRef(photo),
         });
+        photosWithCropPutAway.add(photo);
       }
       interactionRef.current = null;
       setInteraction(null);
@@ -53,6 +61,7 @@ export function useCropPutAway({ activeTool, containerRef, document, interaction
     if (activeTool !== 'crop' || !document) return;
     const kept = keptRef.current.get(document.id);
     keptRef.current.delete(document.id);
+    photosWithCropPutAway.delete(document);
     if (kept?.photo.deref() !== document) return;
     if (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current)) return;
     interactionRef.current = kept.crop;

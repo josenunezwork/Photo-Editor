@@ -202,7 +202,7 @@ export function patchesLookDifferent(
 }
 
 /**
- * How far apart the colors may lie, in steps of 255. In 80 pairs of ADR 2174's walk the same product lay at most 9.8
+ * How far apart the colors may lie, in steps of 255. In 80 pairs of one walk the same product lay at most 9.8
  * apart, the same picture in another color at least 24.4, with a similarity of up to 0.958.
  */
 export const UPGRADE_VISUAL_COLOR_LIMIT = 16;

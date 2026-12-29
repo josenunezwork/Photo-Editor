@@ -637,6 +637,18 @@ describe('automation recipes', () => {
     } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalLocalStorage }); }
   });
 
+  it('keeps a stored recipe that only a newer version can read', () => {
+    const originalLocalStorage = globalThis.localStorage;
+    const [first, second] = BUILT_IN_AUTOMATION_RECIPES;
+    const newer = { ...first!, id: 'newer', steps: [{ type: 'step-of-a-newer-version' }] };
+    let value = JSON.stringify([first, newer]);
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => value, setItem: (_key: string, next: string) => { value = next; }, removeItem: () => undefined } });
+    try {
+      expect(persistCustomAutomationRecipesResult([...loadCustomAutomationRecipes(), second!])).toEqual({ status: 'saved' });
+      expect(JSON.parse(value)).toEqual([first, second, newer]);
+    } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalLocalStorage }); }
+  });
+
   it('reports saved, rolled-back, and uncertain persistence states honestly', () => {
     const originalLocalStorage = globalThis.localStorage;
     const recipe = BUILT_IN_AUTOMATION_RECIPES[0]!;
@@ -644,8 +656,17 @@ describe('automation recipes', () => {
       const saved = new Map<string, string>();
       Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value), removeItem: (key: string) => saved.delete(key) } });
       expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'saved' });
+      const [[key]] = [...saved] as [[string, string]];
+      const newer = '{"id":"newer","steps":[{"type":"a-newer-step"}]}';
+      saved.set(key, `[${newer}]`);
+      expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'saved' });
+      expect(saved.get(key)).toContain(newer);
+      expect(loadCustomAutomationRecipes()).toEqual([recipe]);
+      saved.set(key, '{"version":2}');
+      expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'rolled-back' });
+      expect(saved.get(key)).toBe('{"version":2}');
       let firstWrite = true;
-      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => 'prior', setItem: () => { if (firstWrite) { firstWrite = false; throw new Error('quota'); } }, removeItem: () => undefined } });
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => '[]', setItem: () => { if (firstWrite) { firstWrite = false; throw new Error('quota'); } }, removeItem: () => undefined } });
       expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'rolled-back' });
       Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => { throw new Error('initial read'); }, setItem: () => { throw new Error('must not write'); }, removeItem: () => { throw new Error('must not remove'); } } });
       expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'uncertain' });

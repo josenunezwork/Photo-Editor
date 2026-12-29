@@ -92,7 +92,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** Ask's Undo of a Keep stopped because a pending stroke or slider change was saved to History on top of it. */
   pendingEditSaved: (redoChanged: boolean) => `Your last change was saved first, so the Keep stays${redoChanged ? '; Redo steps are gone' : ''}. Undo it in History.`,
   /** Ask undoes the Keep (one History step) and puts the kept edit back on the photo as a draft. */
-  keptUndone: 'Undone. Your edit is back as a draft.',
+  keptUndone: 'Undone. Your edit is back as a draft. Undo again to put it away.',
   /** Ask undoes a Keep (one History step) and immediately drafts a follow-up request in its place. */
   keptUndoneAndDrafted: (draftDescription: string) => `Undid the kept edit and drafted ${draftDescription.trim().replace(/[.!?]+$/u, '')}.`,
   /** Ask took an earlier visit's Keep off the photo exactly, as one History step. */

@@ -4,7 +4,7 @@ import { readPhotoReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { operationNotificationPolicy, shownEverywhere } from '@/lib/platform/notifications';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import type { CopiedAdjustment } from '@/state/adjustmentClipboardStore';
+import type { CopiedAdjustment, PutOnPhoto } from '@/state/adjustmentClipboardStore';
 import { GIVEN_EDITS_KEY, requestGiveEdit } from '@/state/giveEditStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -19,6 +19,7 @@ export interface GivenEdit {
   readonly fromPhotoId: string;
   readonly photoName: string;
   readonly items: readonly CopiedAdjustment[];
+  readonly putOn?: readonly PutOnPhoto[];
   /** The newest photo the person was told of, so one arrival is told once. */
   readonly toldUpTo: number;
 }
@@ -50,10 +51,10 @@ function readGiven(value: unknown): GivenEdit | null {
 }
 
 const list = createLocalRecordList<GivenEdit>({ key: GIVEN_EDITS_KEY, field: 'given', limit: MAX_PROJECTS, parse: readGiven, identity: ({ projectId }) => projectId });
-/** What cannot be stored as plain settings (a LUT, an adjustment layer's blending) is remembered until the tab closes. */
+/** What cannot be stored as plain settings (a LUT, an adjustment layer's blending, what was put on the photo) is remembered until the tab closes. */
 const inThisTab = new Map<string, GivenEdit>();
 
-const isPlain = ({ items }: GivenEdit): boolean => items.every(({ layer, lut }) => layer === null && lut === undefined);
+const isPlain = ({ items, putOn = [] }: GivenEdit): boolean => putOn.length === 0 && items.every(({ layer, lut }) => layer === null && lut === undefined);
 
 export function givenEditOf({ createdAt, id }: Pick<LibraryProject, 'id' | 'createdAt'>): GivenEdit | null {
   const given = inThisTab.get(id) ?? list.read().find(({ projectId }) => projectId === id);
@@ -103,7 +104,7 @@ function offerLate(project: LibraryProject, given: GivenEdit, showToast: CanvasA
   if (newest <= given.toldUpTo) return;
   rememberGivenEdit({ ...given, toldUpTo: newest });
   showToast(COPY.late(late.length, given.photoName), 'info', { label: COPY.lateGive(late.length), run: () => requestGiveEdit({
-    projectId: project.id, fromPhotoId: given.fromPhotoId, copied: { documentId: '', photoName: given.photoName, items: given.items }, photoIds: late.map(({ id }) => id),
+    projectId: project.id, fromPhotoId: given.fromPhotoId, copied: { documentId: '', photoName: given.photoName, items: given.items, putOn: given.putOn }, photoIds: late.map(({ id }) => id),
   }) }, undefined, { ...shownEverywhere(operationNotificationPolicy(null, 'info'), LATE_NOTICE), ending: { kind: 'timed', delayMs: NOTICE_MS }, replaceKey: LATE_NOTICE });
 }
 

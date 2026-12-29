@@ -46,6 +46,8 @@ export interface UseAskDiscardedDraftResult<
 > {
   /** Currently held discarded draft, or `null` when the slot is empty. */
   readonly discarded: TDraft | null;
+  /** The held draft as it is now, for a reader that cannot wait for the next render. */
+  readonly held: () => TDraft | null;
   /** Stores one discarded draft, closing and releasing any previously held slot. */
   readonly discard: (draft: TDraft) => void;
   /** Returns and clears the held draft without closing its bitmaps, or `null` when empty. */
@@ -102,6 +104,8 @@ export function useAskDiscardedDraft<
     documentKey,
   });
 
+  const held = useCallback(() => heldRef.current, []);
+
   const release = useCallback(() => {
     const held = heldRef.current;
     if (!held) return;
@@ -155,7 +159,7 @@ export function useAskDiscardedDraft<
   }, []);
 
   return useMemo(
-    () => ({ discarded, discard, bringBack, release }),
-    [discarded, discard, bringBack, release],
+    () => ({ discarded, held, discard, bringBack, release }),
+    [discarded, held, discard, bringBack, release],
   );
 }

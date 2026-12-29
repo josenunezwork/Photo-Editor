@@ -1,8 +1,7 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import type { CreativeAssignmentStraightenProposalV1 } from './geometryAndNoise';
-import { isStudioLightBackground } from './photoCorrection';
-import { linear, type PhotoStatistics } from './photoStatistics';
+import { isStudioLightBackground, linear, type PhotoStatistics } from './photoStatistics';
 import { repairAskSpellingV1 } from './spellingRepair';
 
 // Whole phrases only: a word left over ("clean it up for my shop", "the lighting is bad on the left") keeps the reading

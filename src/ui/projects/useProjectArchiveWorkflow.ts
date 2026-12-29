@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
-import { downloadBlob } from '@/lib/export/exportFormats';
+import { DownloadNotSavedError, saveToDownloads } from '@/lib/export/saveToDownloads';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
@@ -19,7 +19,7 @@ type Presentation = { kind: 'start'; Body: ComponentType<ProjectBackupStartDialo
   | { kind: 'details'; loading: boolean; Body: ComponentType<ProjectArchiveReceiptDialogProps> | null };
 interface ArchiveView { receipt: ProjectArchiveReceipt | null; busy: boolean; presentation: Presentation | null }
 interface ArchiveVisit { active: boolean; projectId: string; createdAt: number; view: ArchiveView }
-interface ArchiveAttempt { visit: ArchiveVisit; bytes: Blob | null; reservation: Reservation | null; opener: HTMLButtonElement | null }
+interface ArchiveAttempt { visit: ArchiveVisit; bytes: Blob | null; saving?: boolean; reservation: Reservation | null; opener: HTMLButtonElement | null }
 const EMPTY_VIEW: ArchiveView = { receipt: null, busy: false, presentation: null };
 
 function detailCurrent(visit: ArchiveVisit): boolean {
@@ -102,16 +102,21 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
     releaseBytes();
     publish(visit, { ...visit.view, busy: false, presentation: null });
   };
-  const request = (shown: ProjectArchiveReceipt) => {
+  const request = async (shown: ProjectArchiveReceipt) => {
     const visit = currentVisit();
     const attempt = attemptRef.current;
-    if (!visit || !attempt || attempt.visit !== visit || visit.view.receipt !== shown || !attempt.bytes || shown.includedCount === 0) return;
+    if (!visit || !attempt || attempt.visit !== visit || visit.view.receipt !== shown || !attempt.bytes || attempt.saving || shown.includedCount === 0) return;
+    attempt.saving = true;
     let requestStatus: ProjectArchiveReceipt['requestStatus'];
     try {
-      downloadBlob(attempt.bytes, shown.filename);
+      await saveToDownloads(attempt.bytes, shown.filename);
       requestStatus = 'requested';
-    } catch { requestStatus = 'uncertain'; }
-    publish(visit, { ...visit.view, receipt: { ...shown, requestStatus } });
+    } catch (error) {
+      requestStatus = 'uncertain';
+      if (error instanceof DownloadNotSavedError) portsRef.current.showFailure(error.message);
+    }
+    attempt.saving = false;
+    if (currentVisit() === visit && visit.view.receipt === shown) publish(visit, { ...visit.view, receipt: { ...shown, requestStatus } });
   };
   /** Opens the dialog that says what the file will hold; {@link start} makes it. */
   const begin = async (opener: HTMLButtonElement) => {
@@ -164,7 +169,7 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
       attempt.bytes = built.archive;
       publish(visit, { receipt, busy: false, presentation: null });
       if (receipt.includedCount > 0 && receipt.excludedCount === 0 && receipt.leftOut.length === 0) {
-        request(receipt);
+        await request(receipt);
         if (currentVisit() !== visit || attemptRef.current !== attempt) return;
         if (visit.view.receipt?.requestStatus === 'requested') { releaseBytes(); return; }
       }
