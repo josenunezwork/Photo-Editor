@@ -33,6 +33,8 @@ interface Question {
   readonly chosen: number;
   /** What the folder needs; nothing when it is up to date. */
   readonly needed: { readonly label: string } | null;
+  /** The folder is not known, so what the person chose stays the first answer. */
+  readonly chosenFirst?: true;
 }
 type Answer = 'cancel' | 'chosen' | 'needed';
 
@@ -69,7 +71,7 @@ export function usePickedFolderQuestion(): {
         if (chosen.length === all.length) return { documents: chosen, names };
         const answer = await put({
           title: COPY.unknownTitle(directory.name), lines: [COPY.unknownMeaning, COPY.chosen(chosen.length)],
-          chosen: chosen.length, needed: { label: COPY.exportAll(all.length) },
+          chosen: chosen.length, needed: { label: COPY.exportAll(all.length) }, chosenFirst: true,
         });
         return answer === 'cancel' ? null : { documents: answer === 'needed' ? all : chosen, names };
       }
@@ -93,13 +95,19 @@ export function usePickedFolderQuestion(): {
 
 function PickedFolderQuestion({ question, onAnswer }: { readonly question: Question; readonly onAnswer: (answer: Answer) => void }) {
   const firstRef = useRef<HTMLButtonElement>(null);
-  const { title, lines, chosen, needed } = question;
+  const { title, lines, chosen, needed, chosenFirst } = question;
+  const buttons = [
+    { answer: 'chosen' as const, label: COPY.exportChosen(chosen) },
+    ...(needed ? [{ answer: 'needed' as const, label: needed.label }] : []),
+  ];
+  if (chosenFirst) buttons.reverse();
+  const first = needed ? buttons.length - 1 : -1;
   return (
     <Dialog
       footer={<>
         <button className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => onAnswer('cancel')} ref={needed ? undefined : firstRef} type="button">{COPY.cancel}</button>
-        <button className={BUTTON_SECONDARY_LARGE} onClick={() => onAnswer('chosen')} type="button">{COPY.exportChosen(chosen)}</button>
-        {needed ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => onAnswer('needed')} ref={firstRef} type="button">{needed.label}</button> : null}
+        {buttons.map(({ answer, label }, index) => <button className={index === first ? DIALOG_SUBMIT_BUTTON_CLASS : BUTTON_SECONDARY_LARGE}
+          key={answer} onClick={() => onAnswer(answer)} ref={index === first ? firstRef : undefined} type="button">{label}</button>)}
       </>}
       icon={FolderOpen}
       initialFocusRef={firstRef}
