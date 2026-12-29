@@ -10,7 +10,7 @@ const surface = vi.hoisted(() => (name: string) => function Surface() {
   return <div data-testid={name} />;
 });
 
-vi.mock('@/ui/canvas/CanvasView', () => ({ CanvasView: surface('canvas') }));
+vi.mock('@/ui/hub/EditorStage', () => ({ EditorStage: surface('canvas') }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => ({}),
   useOptionalCanvasActions: () => ({ saveProject, showToast: vi.fn() }),

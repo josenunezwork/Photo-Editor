@@ -40,6 +40,8 @@ export interface ChunkPolicyModuleInfo {
   readonly dynamicImporters: readonly string[];
   /** The transformed source, when the build has it; `startupIconFiles` reads import names from it. */
   readonly code?: string | null;
+  /** What the module imports with a plain `import`; only `createCanvasChunkRule` reads it. */
+  readonly importedIds?: readonly string[];
 }
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
@@ -1785,6 +1787,24 @@ export function isEagerReachable(
   cache: Map<string, boolean>,
 ): boolean {
   return walk(id, getInfo, cache, new Set()).eager;
+}
+
+const CANVAS_ENTRY = '/src/ui/canvas/CanvasView.tsx';
+
+/**
+ * The sources only the canvas brings: `CanvasView` imports them and the start does not. They load together right after
+ * the first picture (`EditorStage`), so they travel in one file; left to Rollup they fall into dozens, one for each set of
+ * panels that shares some of them, and every install pays for the seams. Derived from the import graph, so nobody keeps a list.
+ */
+export function createCanvasChunkRule(cache: Map<string, boolean>): (id: string, getInfo: GetChunkPolicyModuleInfo, ids: () => Iterable<string>) => boolean {
+  let canvas: Set<string> | null = null;
+  return (id, getInfo, ids) => {
+    if (canvas === null) {
+      canvas = new Set([...ids()].filter((each) => each.endsWith(CANVAS_ENTRY)));
+      for (const each of canvas) for (const imported of getInfo(each)?.importedIds ?? []) canvas.add(imported);
+    }
+    return canvas.has(id) && id.includes('/src/') && !id.includes('/src/ui/icons/') && !isEagerReachable(id, getInfo, cache);
+  };
 }
 
 function walk(

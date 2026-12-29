@@ -913,9 +913,9 @@ export function CanvasActionsProvider({ children }: { children: ReactNode }) {
   return <CanvasActionsContext.Provider value={value}>{children}</CanvasActionsContext.Provider>;
 }
 
-/** Null until the canvas has arrived, for automation, which must know. Whatever a person presses takes `useOptionalCanvasActions`. */
+/** Until the canvas has arrived these are `earlyCanvasActions`, here and in the hooks below. */
 export function useCanvasActions(): CanvasActions | null {
-  return useCanvasActionsRegistry().actions;
+  return useCanvasActionsRegistry().actions ?? earlyCanvasActions;
 }
 
 const NO_VIEW_SUBSCRIPTION = () => () => {};
