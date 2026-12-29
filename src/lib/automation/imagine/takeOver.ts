@@ -90,7 +90,6 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
   // Where a thing moved, white on white is a chance and not the same: nothing of the old place stays inside.
   if (from) { const near = away((p) => wanted[p] === 1, width, height, SLIT + 1), round = closed(wanted.map((_, p) => (near[p]! <= SLIT ? 1 : 0)), width, area * 0.3, (place) => place.length > area * 0.0015 && fitting(place)), inside = away((p) => round[p] === 0, width, height, SLIT + 2); wanted = wanted.map((is, p) => (is || inside[p]! > SLIT + 1 ? 1 : 0)); wanted = closed(wanted, width, area * 0.2, (place) => place.length > area * 0.0015 && fitting(place)); const seen = was.map((of) => made(of, (p) => { const x = p % width, to = from(x, (p - x) / width); return to ? sharply(of.of, width, height, 1, 0, to[0], to[1]) : 0; })) as unknown as Planes; reals.push({ from, real: realIn(seen, now, (p) => { const x = p % width; return wanted[p] === 1 && from(x, (p - x) / width) !== null; }) }); }
   const cover = coverOf(wanted, was, now, change, isKept);
-  (globalThis as { peek?: (of: object) => void }).peek?.({ tone, share, lie, size, was, now, change, places, wanted, cover, real, moved: reals[1] });
   const { box, layer } = laidOn({ photo, drawn, size, cover, reals, tone: (c, v, x, y) => tone(c, v, x, y), at: lie.at });
   let covered = 0;
   for (let p = 3; p < layer.data.length; p += 4) if (layer.data[p]) covered += 1;
