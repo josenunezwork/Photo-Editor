@@ -38,7 +38,7 @@ const EXPORTED: string = 'exported';
 const EXPORT_FINISHED: string = 'export-finished';
 
 /** Every readable row of one type, or null when aborted, any row was unreadable, or the read did not reach the end. */
-async function readAllOfType(
+export async function readAllOfType(
   db: ProjectRecordDb,
   project: ProjectKeyV1,
   type: string,

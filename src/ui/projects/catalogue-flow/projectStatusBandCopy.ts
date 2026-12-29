@@ -80,6 +80,10 @@ export const PROJECT_STATUS_BAND_COPY = {
   showAll: 'Show All',
   /** Not "every photo": rejects and photos still waiting for the person were never in it. */
   upToDate: 'No changes since',
+  /** In its place when a folder written before the last export holds photos changed since. */
+  folderBehind: (folder: string, count: number) => `${countText(count)} out of date in “${folder}”`,
+  /** In its place when files went to a folder, and which one is not known (an export of an earlier version). */
+  foldersUnknown: 'No changes since. Earlier folders not compared',
   /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */
   keepReady: (count: number) => `Keep ${countText(count)}`,
   /** The band's line over a finished run's results: what is ready, what the person set aside and how many wait on them. */

@@ -260,14 +260,21 @@ describe('content keys', () => {
   }) as LibraryDocumentRef;
   const isHash = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
-  it('gives a key only for exactly one kept row with a digest', async () => {
+  it('keys a photo without exactly one kept result by its head alone', async () => {
     const keys = await reader([
       latest('one', H('1')), latest('two', H('2')), latest('two', H('3')), latest('none', null), latest('unkept', null, false),
       latest('stranger', H('4')),
     ])(PROJECT, ['one', 'two', 'none', 'unkept', 'missing'].map(id => photo(id)));
     expect([...keys.keys()]).toEqual(['one', 'two', 'none', 'unkept', 'missing']);
     expect(isHash(keys.get('one'))).toBe(true);
-    expect([...keys.values()].slice(1)).toEqual([null, null, null, null]);
+    // The same head gives the same key whatever the kept rows say; a moved head gives another.
+    const headOnly = await reader([])(PROJECT, ['two', 'none', 'unkept', 'missing'].map(id => photo(id)));
+    for (const [id, key] of headOnly) {
+      expect(isHash(key)).toBe(true);
+      expect(keys.get(id)).toBe(key);
+    }
+    expect((await reader([])(PROJECT, [photo('two', 1)])).get('two')).not.toBe(keys.get('two'));
+    expect((await reader([])(PROJECT, [photo('one')])).get('one')).not.toBe(keys.get('one'));
   });
 
   it('binds the key to the photo as it is now: a hand retouch after Keep changes it though the kept look did not', async () => {
