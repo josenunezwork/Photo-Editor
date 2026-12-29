@@ -391,7 +391,8 @@ it('a photo answered in Show the Product asks nothing more after the window is c
     const seen: unknown[] = [], watch = new MutationObserver(() => seen.push(...listed()));
     watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     await waitFor(() => expect(answers).toHaveLength(1));
-    items.list = [{ ...items.list[0] as object, status: 'succeeded', needsCheck: false, skipReason: null, methodFailureJson: undefined }, ...items.list.slice(1)];
+    items.list = [{ ...items.list[0] as object, status: 'succeeded', needsCheck: false, skipReason: null, methodFailureJson: undefined,
+      methodResult: { sourceHead: head('p0'), payloadDigest: 'd', candidateId: 'c', executionJson: '{}' } }, ...items.list.slice(1)];
     await act(async () => answers[0]!(null));
     await waitFor(() => expect(answers).toHaveLength(2));
     await act(async () => view.rerender(page([1, 2])));
