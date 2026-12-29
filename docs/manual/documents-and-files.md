@@ -35,6 +35,9 @@ PDF, Illustrator, EPS and GIMP's own XCF files do not open. Save them as PNG, or
 
 **A very large photo** opens smaller if your computer's graphics cannot hold it. A message says so and gives both sizes.
 
+**A JPEG that was cut short**, as by a broken copy or download, still opens on its own. The part that is missing is one flat color, and
+a message says so. In a project or another batch such a file is refused, because nobody looks at each photo there.
+
 **Colors.** A photo with another color profile, such as Adobe RGB or Display P3, is converted to sRGB when it opens. See
 [Color](color-management.md#color-profiles).
 
