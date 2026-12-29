@@ -114,11 +114,8 @@ export const BASELINE_PIN_CROSS_RUNTIME_CHUNK_TOLERANCE_BYTES = 128;
 export const ENTRY_HARD_CEILING_GZIP_BYTES = 450 * KB;
 
 // ADR 0162: hard ceiling for the boot-critical set (entry + index.html modulepreloads).
-// Measured basis: target cold usable Project Hub <= 950 ms (FCP <= 850 ms) on
-// Profile (b) (4x CPU, 20 Mbps / 40 ms RTT). Standalone boots at 765.3 ms Hub /
-// 672.0 ms FCP for 653.15 kB gzip with a marginal slope of 50.71 ms / 100 kB gzip
-// (40.00 ms wire + 10.71 ms V8 eval). The canvas left the start on 2026-12-28 (docs/adr/draft-u5-bootsplit.md);
-// 655 kB is what was left, 644.58 kB, and 10 kB, so the room it made stays won.
+// 50.71 ms / 100 kB gzip on Profile (b) (40.00 ms wire + 10.71 ms V8 eval). The canvas left the start on
+// 2026-12-28 (docs/adr/draft-u5-bootsplit.md): what was left, and 10 kB, so the room it made stays won.
 export const BOOT_HARD_CEILING_GZIP_BYTES = 655 * KB;
 
 // ADR 0162: hard ceiling for install-precached (`assets/`) JavaScript.
@@ -1156,10 +1153,7 @@ export interface StartupResidentDynamicRoot {
 }
 
 export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot[] = [
-  {
-    chunkPathPrefix: 'assets/canvas-core-',
-    reason: 'EditorStage.tsx imports CanvasView on every visit right after the first frame (useCanvasMounts), so the canvas is no longer in the boot figure but still in every cold start.',
-  },
+  { chunkPathPrefix: 'assets/canvas-core-', reason: 'EditorStage.tsx:46 imports CanvasView on every visit, right after the first frame.' },
   {
     chunkPathPrefix: 'assets/AutomationRoot-',
     reason:
