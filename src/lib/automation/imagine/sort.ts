@@ -1,0 +1,58 @@
+/**
+ * Which of the changes were wanted: one question to a small model, with one picture of close pairs, each with its
+ * number. It is only asked when there is more than one place and code cannot tell.
+ */
+import { blank, cut, wider, within } from '@/lib/automation/askChain/picture';
+import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
+import { isRecord } from '@/lib/guards';
+import { planesOf } from './plane';
+
+export const SORT_PAGE = `An image model was asked to change a photo, and it often changes more than it was asked to. You see close pairs, one for each place where it changed something, each with its number: on the left the photo as it was, on the right what the model drew. The changed place is in the middle of each pair.
+For each number say whether the person wants this change.
+Wanted: what was asked for, all of it, and what goes with it: the shadow and the mirror image of a thing that goes, the ground that was behind it, the light of a new lamp, a crumb or a leftover of what was to be taken away.
+Not wanted: another thing that should have stayed looks different, its lettering, its form, its color; something was made up that nobody asked for; something the person said stays as it is. That place is then given back as it was, so say false only when the photo as it was fits there.
+Answer with one JSON object and nothing else: {"places": [{"n": 1, "see": "in a few words what was there and what is there now", "wanted": true or false}, …]}, one for each number.`;
+
+/** The question about these places: the words and one picture, at most 1000 pixels long. */
+export function sortQuestion(words: string, was: Pixels, now: Pixels, places: readonly { readonly n: number; readonly box: Box }[]): { readonly words: string; readonly picture: Pixels } {
+  const across = places.length > 3 ? 2 : 1, rows = Math.ceil(places.length / across), cell = Math.min(across === 1 ? 420 : 236, Math.floor((1000 - rows * GAP) / rows)), out = blank(across * (cell * 2 + GAP * 3), rows * (cell + GAP));
+  out.data.fill(255);
+  places.forEach(({ box, n }, k) => {
+    const left = k % across * (cell * 2 + GAP * 3), top = Math.floor(k / across) * (cell + GAP), area = squared(box, was);
+    [was, now].forEach((from, side) => { put(out, fitted(cut(from, area), cell), left + side * (cell + GAP), top); });
+    number(out, n, left + 4, top + 4);
+  });
+  return { words: `The person said: “${words}”\n${places.length.toString()} places: ${places.map(({ n }) => n.toString()).join(', ')}.`, picture: out };
+}
+/** The numbers of the wanted ones; null when it did not answer for each. */
+export function readSorted(answer: string, asked: readonly number[]): ReadonlyMap<number, { readonly wanted: boolean; readonly see: string }> | null {
+  const start = answer.indexOf('{'), end = answer.lastIndexOf('}');
+  let raw: unknown;
+  try { raw = JSON.parse(answer.slice(start, end + 1)); } catch { return null; }
+  if (!isRecord(raw) || !Array.isArray(raw.places)) return null;
+  const out = new Map<number, { wanted: boolean; see: string }>();
+  for (const one of raw.places as unknown[]) if (isRecord(one) && typeof one.wanted === 'boolean') out.set(Number(one.n), { wanted: one.wanted, see: typeof one.see === 'string' ? one.see.slice(0, 160) : '' });
+  return asked.every((n) => out.has(n)) ? out : null;
+}
+
+const GAP = 8;
+/** A square around the place with room, so that one sees what it belongs to. */
+function squared(box: Box, size: Size): Box {
+  const room = wider(box, Math.max(30, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * 0.35))), side = Math.max(room.right - room.left, room.bottom - room.top), x = (room.left + room.right) / 2, y = (room.top + room.bottom) / 2;
+  return within({ left: x - side / 2, top: y - side / 2, right: x + side / 2, bottom: y + side / 2 }, size);
+}
+function fitted(from: Pixels, edge: number): Pixels {
+  const by = edge / Math.max(from.width, from.height), to = { width: Math.max(1, Math.round(from.width * by)), height: Math.max(1, Math.round(from.height * by)) }, of = planesOf(from, to), out = blank(to.width, to.height);
+  for (let p = 0; p < to.width * to.height; p += 1) { for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = of[c]!.of[p]!; out.data[p * 4 + 3] = 255; }
+  return out;
+}
+function put(to: Pixels, from: Pixels, left: number, top: number): void { for (let y = 0; y < Math.min(from.height, to.height - top); y += 1) to.data.set(from.data.subarray(y * from.width * 4, (y + 1) * from.width * 4), ((top + y) * to.width + left) * 4); }
+/** Digits of 3 by 5 squares, white on black: there is no font here. */
+const DIGITS = ['75557', '26227', '71747', '71717', '55711', '74717', '74757', '71222', '75757', '75717'], DOT = 5;
+function number(to: Pixels, n: number, left: number, top: number): void {
+  const said = n.toString(), wide = said.length * 4 * DOT + DOT, high = 7 * DOT;
+  for (let y = 0; y < high; y += 1) for (let x = 0; x < wide; x += 1) {
+    const c = Math.floor((x - DOT) / DOT), r = Math.floor((y - DOT) / DOT), k = Math.floor(c / 4), isOn = x >= DOT && r >= 0 && r < 5 && c % 4 < 3 && k < said.length && (Number(DIGITS[Number(said[k])]![r]) & (4 >> c % 4)) !== 0, at = ((top + y) * to.width + left + x) * 4;
+    if (top + y < to.height && left + x < to.width) to.data.set(isOn ? [255, 255, 255, 255] : [0, 0, 0, 255], at);
+  }
+}
