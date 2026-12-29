@@ -5,8 +5,17 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { applyProjectMethodCandidate, projectMethodResultDocument } from './projectMethodResources';
+import {
+  keepableSizeSuggestionNote,
+  largestKeepableProjectMethodSize,
+  projectMethodDeviceSnapshotLimit,
+  projectMethodDocumentFitsDevice,
+  unkeepableSizeMessage,
+} from './projectMethodResultResources';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import * as snapshots from '@/lib/library/projectDocuments';
+import { primeDeviceMemoryFromHost, resetDeviceMemoryForTests } from '@/lib/platform/deviceMemoryBudget';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 
 const initial = useEditorStore.getState();
 afterEach(() => useEditorStore.setState(initial, true));
@@ -214,4 +223,72 @@ it('falls back to an output-size Shadow layer while preserving native Subject an
   } finally {
     budget.mockRestore();
   }
+});
+
+it('caps a 24-photo 12–24 MP set to the largest keepable size on web, keeps full size on >= 16 GB desktop, and leaves small photos unchanged', async () => {
+  const photos24 = [
+    ...Array.from({ length: 19 }, () => ({ width: 4000, height: 3000, layerCount: 1 })),
+    ...Array.from({ length: 5 }, () => ({ width: 4919, height: 4919, layerCount: 1 })),
+  ];
+  const webFit = largestKeepableProjectMethodSize({ width: 4919, height: 4919 }, photos24, { shadow: 'keep', ramBytes: null });
+  expect(webFit.capped).toBe(true);
+  expect(webFit.size).not.toBeNull();
+  expect(webFit.size!.width).toBe(webFit.size!.height);
+  expect(webFit.size!.width).toBeLessThan(4919);
+  expect(keepableSizeSuggestionNote(webFit.size!)).toBe(`${webFit.size!.width} px, the largest this device can keep`);
+
+  // Every photo in the 24-photo set fits under 640 MiB at the suggested size, and +1 px exceeds the budget.
+  for (const photo of [{ width: 4000, height: 3000 }, { width: 4919, height: 4919 }]) {
+    const before = createDocument({ name: 'Photo', ...photo, layers: [createRasterLayer({ name: 'Original', ...photo })] });
+    const kept = projectMethodResultDocument(before, { ...webFit.size!, source: photo, hasShadow: true, shadow: 'keep', shadowOnOutput: true });
+    expect(snapshots.estimateProjectSnapshotBytes(kept.document, 'editable')).toBeLessThanOrEqual(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
+    expect(projectMethodDocumentFitsDevice(kept.document, null)).toBe(true);
+  }
+  const onePxLarger = largestKeepableProjectMethodSize({ width: webFit.size!.width + 1, height: webFit.size!.height + 1 }, photos24, { shadow: 'keep', ramBytes: null });
+  expect(onePxLarger.capped).toBe(true);
+  expect(onePxLarger.size).toEqual(webFit.size);
+
+  // Desktop >= 16 GB (cx/mb-u5-bigproject) asks the host and keeps full 4919 px; 8 GB stays on web limits.
+  const mac16Fit = largestKeepableProjectMethodSize({ width: 4919, height: 4919 }, photos24, { shadow: 'keep', ramBytes: 16 * 1024 ** 3 });
+  expect(mac16Fit.capped).toBe(false);
+  expect(mac16Fit.size).toEqual({ width: 4919, height: 4919 });
+  const mac8Fit = largestKeepableProjectMethodSize({ width: 4919, height: 4919 }, photos24, { shadow: 'keep', ramBytes: 8 * 1024 ** 3 });
+  expect(mac8Fit.capped).toBe(true);
+  expect(mac8Fit.size).toEqual(webFit.size);
+
+  // Single 50 MP photo: capped on web with working size named, untouched on 16 GB+ desktop.
+  const photo50Mp = [{ width: 8192, height: 6144, layerCount: 1 }];
+  const web50 = largestKeepableProjectMethodSize({ width: 8192, height: 6144 }, photo50Mp, { shadow: 'keep', ramBytes: null });
+  expect(web50.capped).toBe(true);
+  expect(web50.size).not.toBeNull();
+  const before50 = createDocument({ name: 'Photo50', width: 8192, height: 6144, layers: [createRasterLayer({ name: 'Original', width: 8192, height: 6144 })] });
+  const kept50 = projectMethodResultDocument(before50, { ...web50.size!, source: { width: 8192, height: 6144 }, hasShadow: true, shadow: 'keep', shadowOnOutput: true });
+  expect(snapshots.estimateProjectSnapshotBytes(kept50.document, 'editable')).toBeLessThanOrEqual(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
+  expect(unkeepableSizeMessage({ width: 8192, height: 6144 }, web50.size)).toContain(`${web50.size!.width} × ${web50.size!.height} px`);
+  const mac50 = largestKeepableProjectMethodSize({ width: 8192, height: 6144 }, photo50Mp, { shadow: 'keep', ramBytes: 16 * 1024 ** 3 });
+  expect(mac50.capped).toBe(false);
+  expect(mac50.size).toEqual({ width: 8192, height: 6144 });
+
+  // Small photos: nothing changes on web.
+  const smallPhotos = Array.from({ length: 10 }, () => ({ width: 2000, height: 2000, layerCount: 1 }));
+  const smallFit = largestKeepableProjectMethodSize({ width: 2000, height: 2000 }, smallPhotos, { shadow: 'keep', ramBytes: null });
+  expect(smallFit.capped).toBe(false);
+  expect(smallFit.size).toEqual({ width: 2000, height: 2000 });
+
+  // Device limit is asked of the installed PlatformHost rather than hardcoded.
+  try {
+    resetDeviceMemoryForTests();
+    installPlatformHost({
+      ...webPlatformHost,
+      memory: { limits: async () => ({ ok: true, value: { heapLimitBytes: 4 * 1024 ** 3, deviceMemoryBytes: 32 * 1024 ** 3 } }) },
+    });
+    await primeDeviceMemoryFromHost();
+    expect(projectMethodDeviceSnapshotLimit().expanded).toBe(true);
+    expect(projectMethodDeviceSnapshotLimit().totalBytes).toBe(2 * 1024 ** 3);
+  } finally {
+    installPlatformHost(webPlatformHost);
+    resetDeviceMemoryForTests();
+  }
+  expect(projectMethodDeviceSnapshotLimit().expanded).toBe(false);
+  expect(projectMethodDeviceSnapshotLimit().totalBytes).toBe(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
 });
