@@ -1,17 +1,13 @@
 import { useEffect, useRef } from 'react';
 
+import { sourcesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { bitmapOf, type PictureResult } from './packedPictures';
 import { PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { isPhotoFile, smallPhoto } from './programBoxResults';
 
-
 const EDGE = 320, MOST = 6;
-
-const stem = (name: string): string => name.split('/').at(-1)!.replace(/\.[^.]*$/u, '').toLowerCase();
-/** The photo a result was made from: the longest given name that the new name repeats. */
-const sourceOf = ({ name }: PictureResult, files: readonly File[]): File | undefined => files.filter(file => isPhotoFile(file) && stem(name).includes(stem(file.name))).sort((a, b) => b.name.length - a.name.length)[0];
 
 function Small({ label, load }: { readonly label: string; readonly load: () => Promise<ImageBitmap> }) {
   const ref = useRef<HTMLCanvasElement>(null), loadRef = useRef(load);
@@ -35,10 +31,11 @@ function Small({ label, load }: { readonly label: string; readonly load: () => P
 export function ResultPictures({ files, results }: { readonly files: readonly File[]; readonly results: readonly ProgramBoxResult[] }) {
   const pictures = results.filter((one): one is PictureResult => one.kind === 'picture').slice(0, MOST);
   if (pictures.length === 0) return null;
+  const photos = files.filter(isPhotoFile), comesFrom = sourcesOf(results.map(({ name }) => name), photos.map(({ name }) => name));
   return (
     <ul className="grid gap-2">
       {pictures.map((picture) => {
-        const source = sourceOf(picture, files), { name } = picture;
+        const { name } = picture, from = comesFrom(name), source = photos.find(file => file.name === from);
         return (
           <li className="grid min-w-0 gap-1" key={name}>
             <div className={source ? 'grid grid-cols-2 gap-1' : 'grid'}>

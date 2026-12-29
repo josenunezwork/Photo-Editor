@@ -21,6 +21,7 @@ vi.mock('@/lib/automation/program/writeProgram', async original => ({
   askConnected: () => (prompt: string, pictures: readonly unknown[]) => { fake.sent.push({ prompt, pictures: pictures.length }); return Promise.resolve(`\`\`\`js\n${fake.says.shift() ?? ''}\n\`\`\``); },
 }));
 
+import { PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { ProgramBoxWindow } from './ProgramBoxWindow';
 
 type Said = Record<string, unknown> | { readonly header: Record<string, unknown>; readonly bytes: Uint8Array };
@@ -43,7 +44,8 @@ class Box implements ProgramBoxPort {
   end = (): void => { this.ends += 1; this.halt?.({ frame: null, failed: 'cancelled' }); this.halt = null; };
 }
 const say = (did: string, words: string): Said => ({ say: 'done', answer: { did, say: words, value: null } });
-const file = (name: string): File => new File(['a'], name);
+/** jsdom's files cannot be read; the app's can. */
+const file = (name: string): File => { const bytes = new Blob(['a']), read = () => Promise.resolve(new Uint8Array([97]).buffer); return Object.assign(new File([bytes], name), { arrayBuffer: read, slice: () => Object.assign(bytes, { arrayBuffer: read }) }); };
 const wish = (): HTMLElement => screen.getByLabelText('What should happen?');
 const press = async (name: RegExp | string): Promise<void> => { const button = await screen.findByRole('button', { name }); await waitFor(() => { expect(button.hasAttribute('disabled')).toBe(false); }); await act(async () => { fireEvent.click(button); await Promise.resolve(); }); };
 function open(box: Box, files: readonly File[] = []): void {
@@ -126,4 +128,35 @@ it('says at once when there are too many files, before anything is sent', async 
   expect(await screen.findByText(/1,?000 files at most/u)).toBeTruthy();
   await settle();
   expect(box.ran).toEqual([]);
+});
+
+const layerMade: Said = { header: { say: 'result', at: 0, length: 4, result: { kind: 'layer', name: 'Price', left: 0, top: 0, width: 1, height: 1 } }, bytes: new Uint8Array([9, 9, 9, 255]) };
+it('says neither “Done” nor offers a button when the new layers could not be put on the photo', async () => {
+  keepButtons('adds()', 'other()');
+  fake.opened = COPY.failed;
+  open(new Box({ 'adds()': () => [layerMade, say('done', 'The price is on it.')] }));
+  fireEvent.change(await screen.findByLabelText('Program'), { target: { value: 'adds(1)' } });
+  fireEvent.change(screen.getByLabelText('Program'), { target: { value: 'adds()' } });
+  localStorage.clear();
+  await press('Run');
+  await screen.findByText(COPY.failed);
+  expect(screen.queryByText('The price is on it.')).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.keepButton })).toBeNull();
+  expect(document.querySelector('[data-ask-live-places]')).toBeNull();
+});
+
+it('does not write “Done” over a refusal', async () => {
+  keepButtons('no()');
+  open(new Box({ 'no()': () => [say('refuse', 'These are not yours.')] }), Array.from({ length: 10 }, (_, at) => file(`${String(at)}.jpg`)));
+  await press('no()');
+  await screen.findByText('These are not yours.');
+  expect(screen.queryByText('Done')).toBeNull();
+});
+
+it('counts a file as looked at when only its date and size were asked for', async () => {
+  keepButtons('dates()');
+  open(new Box({ 'dates()': () => [{ say: 'want', facts: 'a.csv' }, { say: 'want', file: 'b.csv' }, say('done', 'Both are from March.')] }), [file('a.csv'), file('b.csv')]);
+  await press('dates()');
+  await screen.findByText('Both are from March.');
+  expect(screen.queryByText(/Not looked at/u)).toBeNull();
 });

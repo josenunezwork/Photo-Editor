@@ -86,12 +86,13 @@ export function notesOf(results: readonly ProgramBoxResult[]): string[] {
 }
 
 /** A program ends at the first file nobody can read. The others still get theirs: it runs again without that one, and `recordOf` names it. */
-export async function leavingOutUnread<T>(names: readonly string[], unread: ReadonlySet<string>, run: (names: readonly string[]) => Promise<T>): Promise<T> {
+export async function leavingOutUnread<T>(names: readonly string[], unread: ReadonlySet<string>, run: (names: readonly string[]) => Promise<T>, onLeaveOut?: (names: readonly string[]) => void): Promise<T> {
   for (let left = names; ;) {
     try { return await run(left); }
     catch (error) {
       const readable = left.filter(name => !unread.has(name));
       if (!(error instanceof ProgramBoxError) || error.code !== 'program' || readable.length === left.length || readable.length === 0) throw error;
+      onLeaveOut?.(left.filter(name => unread.has(name)));
       left = readable;
     }
   }

@@ -3,6 +3,7 @@ import type { AskLiveBox, AskLiveEvent } from '@/lib/automation/askLive/askLiveE
 import { programPlan } from '@/lib/automation/askLive/programSteps';
 import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { WishJob } from '@/lib/automation/program/writeProgram';
+import { sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { bitmapOf } from './packedPictures';
@@ -10,7 +11,7 @@ import { bitmapOf } from './packedPictures';
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 const COPY = {
   plans: 'Working out the steps', plansAgain: 'Working out another way', works: 'Working on your photo', worksFiles: (count: number) => (count === 1 ? 'Working on your file' : `Working on ${countNoun(count, 'file')}`), tries: 'Trying it on your photo', triesFiles: (count: number) => (count === 1 ? 'Trying it on your file' : `Trying it on ${countNoun(count, 'file')}`), triesThree: (all: number) => `Trying it on the first three of ${String(all)}`,
-  checks: (who: string) => `${who} looks at the result`, wentWrong: 'That did not work. Trying another way.', noProgram: 'No whole answer came. Asking again.', again: 'Not right yet. Doing it again.', onceMore: (who: string) => `Asks ${who} once more`, looked: 'It looked closer first. Now it writes the change.',
+  checks: (who: string) => `${who} looks at the result`, wentWrong: 'That did not work. Trying another way.', noProgram: 'No whole answer came. Asking again.', again: 'Not right yet. Doing it again.', leavesOut: (count: number) => `${count === 1 ? 'One file' : countNoun(count, 'file')} cannot be read. Going on without ${count === 1 ? 'it' : 'them'}.`, onceMore: (who: string) => `Asks ${who} once more`, looked: 'It looked closer first. Now it writes the change.',
 } as const;
 
 /** Where a new layer is painted, to about four pixels; null when it is empty. */
@@ -29,6 +30,7 @@ export interface ProgramLive {
   readonly step: WishJob['onStep'];
   /** The program came to its end; null when it broke off. */ ran(outcome: ProgramBoxOutcome | null): void;
   /** The box asked for this file, or this layer. */ reads(place: { readonly file: string } | { readonly layer: string }): void;
+  /** The work begins again without files nobody can read. */ leavesOut(names: readonly string[]): void;
   made(outcome: ProgramBoxOutcome): void;
 }
 
@@ -54,18 +56,25 @@ export function programLive(send: (event: AskLiveEvent) => void, { allFiles, fil
       if (layer !== undefined && layer !== lit) { lit = layer; send({ kind: 'touching', places: [{ layer }] }); }
     },
     step(step) {
-      if (step === 'running') { send({ kind: 'saying', words: allFiles !== null ? COPY.triesThree(allFiles) : files ? COPY.triesFiles(files.length) : COPY.tries }); last = 'no program'; return; }
+      if (step === 'running') {
+        // A writer whose answer comes in one piece: that it wrote again shows only now.
+        if (isCheck) { isCheck = false; send({ kind: 'went back', why: COPY.again }); }
+        send({ kind: 'saying', words: allFiles !== null ? COPY.triesThree(allFiles) : files ? COPY.triesFiles(files.length) : COPY.tries }); last = 'no program';
+        return;
+      }
       text = ''; lit = ''; isCheck = step === 'looking';
       if (step === 'looking') send({ kind: 'checking', words: COPY.checks(who ?? '') });
       else if (step === 'mending') { plans = last === 'looked' ? COPY.plans : COPY.plansAgain; send({ kind: 'went back', why: last === 'looked' ? COPY.looked : last === 'broke' ? COPY.wentWrong : last === 'worked' ? COPY.again : COPY.noProgram, ...(who ? { cost: COPY.onceMore(who) } : {}) }); }
     },
     ran(outcome) { last = outcome === null ? 'broke' : outcome.answer ? 'worked' : 'looked'; },
     reads(place) { send({ kind: 'touching', places: [place] }); },
+    leavesOut(names) { send({ kind: 'went back', why: COPY.leavesOut(names.length) }); },
     made({ results }) {
+      const comesFrom = sourcesOf(results.map(({ name }) => name), files ?? [], { anyKind: true });
       for (const one of results) {
         if (one.kind === 'layer') { const box = paintedBox(one); send({ kind: 'made', name: one.name, ...(box ? { box } : {}) }); continue; }
-        // A new name repeats the name of the photo it was made of. A file of its own, like a list, stands under Results.
-        const stem = (name: string): string => name.split('/').at(-1)!.replace(/\.[^.]*$/u, '').toLowerCase(), from = one.kind === 'move' ? one.from : files?.filter(name => stem(one.name).includes(stem(name))).sort((a, b) => b.length - a.length)[0];
+        // A list, or a picture made of several, belongs to no single file: it stands under Results.
+        const from = one.kind === 'move' ? one.from : one.kind === 'file' ? null : comesFrom(one.name);
         if (from) send({ kind: 'made', name: one.name, from, ...(one.kind === 'picture' ? { picture: () => bitmapOf(one) } : {}) });
       }
     },

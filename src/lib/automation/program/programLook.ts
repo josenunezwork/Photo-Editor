@@ -6,7 +6,7 @@
 import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
-import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourceOf, touchedBy } from '@/lib/automation/programBox/manyNames';
+import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourcesOf, touchedBy } from '@/lib/automation/programBox/manyNames';
 import type { SeenPicture } from './programTask';
 import { beginningOf, signsOf } from '@/lib/automation/programBox/seenWords';
 
@@ -56,7 +56,7 @@ function foldersOf(results: readonly ProgramBoxResult[], given: readonly string[
 export async function lookAtOutcome(tools: LookTools, given: readonly string[], { answer, printed, results }: ProgramBoxOutcome, open: { readonly picture: ProgramBoxGiven; readonly width: number } | null = null): Promise<Look> {
   const handed = new Map<string, () => Promise<ProgramBoxGiven | null>>(), rows: object[] = [], said: string[] = [], layers: object[] = [], layerNames: string[] = [];
   const hand = (folder: string, name: string, read: () => Promise<ProgramBoxGiven | null>): string => { const as = `${folder}/${handed.size.toString()}${endingOf(name)}`; handed.set(as, read); return as; };
-  const made = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop'), isLook = !answer && made.length > 0 && made.length <= SHEETS_TO_LOOK_AT && made.every(one => one.kind === 'picture' && sourceOf(one.name, given) === null);
+  const comesFrom = sourcesOf(results.map(({ name }) => name), given), made = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop'), isLook = !answer && made.length > 0 && made.length <= SHEETS_TO_LOOK_AT && made.every(one => one.kind === 'picture' && comesFrom(one.name) === null);
   const pixels = (one: Extract<ProgramBoxResult, { kind: 'picture' | 'layer' }>) => () => (one.packed ? tools.unpack?.(one.packed.file) ?? Promise.resolve(null) : Promise.resolve({ width: one.width, height: one.height, data: one.bytes }));
   said.push(...movesInWords(results.flatMap(one => (one.kind === 'move' ? [one] : []))));
   for (const result of results) {
@@ -64,7 +64,7 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
     if (result.kind === 'file') said.push(`${result.name}, new:\n${/\.(?:csv|txt|json|md)$/iu.test(result.name) ? beginningOf(new TextDecoder().decode(result.bytes)) : `${result.bytes.length.toString()} bytes, not shown here`}`);
     else if (result.kind === 'layer') { layerNames.push(`“${result.name}”`); layers.push({ now: hand('now', 'layer.png', pixels(result)), left: result.left, top: result.top, width: result.width, opacity: result.opacity, blendMode: result.blendMode }); }
     else {
-      const from = sourceOf(result.name, given), same = result.kind === 'photoshop' ? await copyOf(result.bytes, from, given, tools.readFile) : result.packed?.same ?? null;
+      const from = comesFrom(result.name), same = result.kind === 'photoshop' ? await copyOf(result.bytes, from, given, tools.readFile) : result.packed?.same ?? null;
       rows.push({ name: result.name, from, same, now: hand('now', result.name, result.kind === 'picture' ? pixels(result) : () => Promise.resolve({ bytes: result.bytes })), before: from === null ? null : hand('before', from, () => tools.readFile(from)), ...(isLook ? { isLook } : {}), ...(result.kind === 'photoshop' && result.notes.length > 0 ? { notes: result.notes } : {}) });
     }
   }

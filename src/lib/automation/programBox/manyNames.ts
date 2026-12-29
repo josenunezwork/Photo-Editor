@@ -17,11 +17,30 @@ export function photoAlone(names: readonly string[]): string | null { const pict
 const last = (name: string): string => name.split('/').at(-1)!, bare = (name: string): string => last(name).replace(/\.[^.]*$/u, '');
 const stemOf = (name: string): string => ` ${bare(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
 
-/** The given file a result comes from: the one whose name stands in its name, or the only one there is. */
-export function sourceOf(result: string, given: readonly string[]): string | null {
-  const like = given.filter(name => PHOTOSHOP.test(name) === PHOTOSHOP.test(result)), words = stemOf(result), named = like.filter(name => words.includes(stemOf(name)));
-  return named.length === 1 ? named[0]! : like.length === 1 ? like[0]! : null;
+/**
+ * For each result the given file it comes from: the one whose name stands in its name as whole words, or the only one there is.
+ * A name that is a number alone stands in many others (“page-1”): behind other words it counts only when most of such files are met.
+ * `anyKind`: a PNG may come from a Photoshop file, too; without it only what can be compared is named.
+ */
+export function sourcesOf(made: readonly string[], given: readonly string[], { anyKind = false } = {}): (result: string) => string | null {
+  const stems = new Map(given.map(name => [name, stemOf(name)])), numbers = given.filter(name => /^ \d+ $/u.test(stems.get(name)!)), isNumber = new Set(numbers);
+  let areNumbered: boolean | null = null;
+  const mostAreMet = (): boolean => { const words = made.map(stemOf); return numbers.filter(name => words.some(one => one.includes(stems.get(name)!))).length * 2 > numbers.length; };
+  const namedIn = (result: string, among: readonly string[]): string | null => {
+    const words = stemOf(result), named = among.filter((name) => { const stem = stems.get(name)!; return words.includes(stem) && (!isNumber.has(name) || words.startsWith(stem) || (areNumbered ??= mostAreMet())); });
+    const [longest] = [...named].sort((a, b) => stems.get(b)!.length - stems.get(a)!.length);
+    // “mug red” holds “mug”, too; “cat and dog” is made of both, and so of neither alone.
+    if (longest === undefined || !named.every(name => stems.get(longest)!.includes(stems.get(name)!))) return null;
+    const same = named.filter(name => stems.get(name) === stems.get(longest)), alike = same.filter(name => name.split('.').at(-1)!.toLowerCase() === result.split('.').at(-1)!.toLowerCase());
+    return same.length === 1 ? longest : alike.length === 1 ? alike[0]! : null;
+  };
+  const photoshop = given.filter(name => PHOTOSHOP.test(name)), others = given.filter(name => !PHOTOSHOP.test(name));
+  return (result) => {
+    const [like, unlike] = PHOTOSHOP.test(result) ? [photoshop, others] : [others, photoshop];
+    return namedIn(result, like) ?? (anyKind ? namedIn(result, unlike) : null) ?? (like.length === 1 ? like[0]! : null);
+  };
 }
+export const sourceOf = (result: string, given: readonly string[]): string | null => sourcesOf([result], given)(result);
 
 /** What each picture is called on a sheet: the number in its own name, which the person knows, too; its place in `files` when names have none or share one. */
 export function numbersFor(names: readonly string[]): { readonly of: ReadonlyMap<string, string>; readonly areOwn: boolean } {
@@ -49,7 +68,10 @@ export function movesInWords(moves: readonly Move[]): string[] {
 }
 
 /** The given files that results came from. */
-export const touchedBy = (results: readonly ProgramBoxResult[], given: readonly string[]): ReadonlySet<string> => new Set(results.flatMap(one => (one.kind === 'layer' ? [] : [one.kind === 'move' ? one.from : sourceOf(one.name, given) ?? ''])));
+export function touchedBy(results: readonly ProgramBoxResult[], given: readonly string[]): ReadonlySet<string> {
+  const from = sourcesOf(results.map(({ name }) => name), given, { anyKind: true });
+  return new Set(results.flatMap(one => (one.kind === 'layer' ? [] : [one.kind === 'move' ? one.from : from(one.name) ?? ''])));
+}
 
 /**
  * For the person: the files that a program over many made nothing of, unless its own answer names them. Null when it was not

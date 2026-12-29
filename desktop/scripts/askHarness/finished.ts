@@ -1,7 +1,7 @@
 /** The finished pictures of a program, each with what it is compared with: what the one who looks at them is handed. */
 import type { Finished } from '@/lib/automation/askLook/look';
 import type { ProgramBoxGiven, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import { sourceOf } from '@/lib/automation/programBox/manyNames';
+import { sourcesOf } from '@/lib/automation/programBox/manyNames';
 
 import type { Picture } from '@/lib/automation/programBox/kit/pictures';
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
@@ -29,12 +29,12 @@ async function givenPicture(folder: string, name: string): Promise<Picture | nul
 
 /** `from`, `change`: the given file it comes from, and what our program measured between the two. */
 export async function* finishedOf(folder: string, results: readonly ProgramBoxResult[]): AsyncGenerator<Finished & { readonly from: string | null; readonly change: string }> {
-  const names = filesIn(folder), sheet: Picture[] = [];
+  const names = filesIn(folder), comesFrom = sourcesOf(results.map(({ name }) => name), names), sheet: Picture[] = [];
   let made = 0;
   for (const result of results) {
     if (result.kind !== 'picture' && result.kind !== 'photoshop') continue;
     if ((made += 1) > MOST_LOOKED_AT) return;
-    const source = sourceOf(result.name, names), now = `now/${result.name}`, was = source === null ? null : `before/${source}`;
+    const source = comesFrom(result.name), now = `now/${result.name}`, was = source === null ? null : `before/${source}`;
     const here = openHere((name) => (name === now ? result.kind === 'picture' ? { width: result.width, height: result.height, data: result.bytes } : { bytes: result.bytes } : readGiven(folder, source!)), [now, ...(was ? [was] : [])]);
     const { after, before, words } = await bothOf({ name: result.name, now, before: was, from: source }, here);
     if (!after) continue;

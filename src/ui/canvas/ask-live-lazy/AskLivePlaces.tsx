@@ -13,8 +13,9 @@ const AFTERGLOW_MS = 1_600;
 export function boxOfLayer(document: Document, path: string): AskLiveBox | null {
   const byId = new Map(document.layers.map(layer => [layer.id, layer]));
   const pathOf = (layer: Document['layers'][number]): string => { const parent = layer.parentId ? byId.get(layer.parentId) : undefined; return parent ? `${pathOf(parent)}/${layer.name}` : layer.name; };
+  const isShown = (layer: Document['layers'][number]): boolean => { const parent = layer.parentId ? byId.get(layer.parentId) : undefined; return layer.visible && (!parent || isShown(parent)); };
   const found = document.layers.filter(layer => layer.name === path || pathOf(layer) === path);
-  if (found.length !== 1 || !found[0]!.visible || found[0]!.type === 'group') return null;
+  if (found.length !== 1 || !isShown(found[0]!) || found[0]!.type === 'group') return null;
   const { x, y, w, h } = layerContentBounds(found[0]!), left = Math.max(0, x), top = Math.max(0, y);
   const width = Math.min(document.width, x + w) - left, height = Math.min(document.height, y + h) - top;
   return width > 0 && height > 0 ? { left, top, width, height } : null;

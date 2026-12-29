@@ -1,0 +1,29 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+
+const fake = vi.hoisted(() => ({ says: [] as string[] }));
+const pixels = { width: 8, height: 8, left: 0, top: 0, data: new Uint8ClampedArray(256).fill(200) };
+vi.mock('./chainPorts', () => ({ askClaude: () => () => Promise.resolve({ text: fake.says.shift() ?? 'not json' }) }));
+vi.mock('./wishFolder', () => ({ filesIn: () => ['a.jpg'] }));
+vi.mock('./finished', () => ({ finishedOf: function* (_given: string, results: readonly { readonly name: string }[]) { for (const { name } of results) yield { name, from: 'a.jpg', change: '', now: pixels, before: pixels, given: null, known: '' }; } }));
+import { secondLook } from './secondLook';
+
+const bad = JSON.stringify({ places: [], whole: { see: 'a rest', back: true, why: 'A rest of the logo is left.' } }), good = JSON.stringify({ places: [], whole: { see: 'fine', back: false } });
+const made = (...names: string[]): ProgramBoxOutcome => ({ printed: '', answer: { did: 'done', say: 'Done.', value: null }, results: names.map(name => ({ kind: 'picture', name, width: 8, height: 8, quality: null, bytes: new Uint8Array(256) })) });
+const look = (first: ProgramBoxOutcome, second: ProgramBoxOutcome) => secondLook({ wish: 'Take the logo off', given: '', first, opened: new Set(), asker: '', env: {}, desk: mkdtempSync(join(tmpdir(), 'look-')), anew: () => Promise.resolve(second) });
+beforeEach(() => { fake.says = []; });
+
+it('takes the second result only when it was looked at and nothing is missing', async () => {
+  const first = made('a-new.jpg'), empty = made(), unread = made('b.jpg'), better = made('c.jpg');
+  fake.says = [bad];
+  expect(await look(first, empty)).toMatchObject({ look: 'doubt', outcome: first });
+  fake.says = [bad];
+  expect(await look(first, unread)).toMatchObject({ look: 'doubt', outcome: first });
+  fake.says = [bad, good];
+  expect(await look(first, better)).toMatchObject({ look: 'mended', outcome: better });
+});

@@ -109,14 +109,14 @@ function ProgramBoxSheet() {
         if (given) await pictures.given(name, given); else unread.add(name);
         return given;
       },
-      readFacts: async (name) => { const file = chosen.get(name); return file ? readProgramBoxFacts(file, name, () => readForProgram(file)) : null; },
+      readFacts: async (name) => { const file = chosen.get(name); looked.add(name); liveRef.current?.reads({ file: name }); return file ? readProgramBoxFacts(file, name, () => readForProgram(file)) : null; },
       readLayer: async (id) => {
         const layer = at.get(id);
         if (layer) liveRef.current?.reads({ layer: layer.name });
         const read = document && layer ? await readLayerPixels(document, { ...layer, visible: true, opacity: 1 }, (reads += 1), signal) : null;
         return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
       },
-    }, signal); });
+    }, signal); }, names => liveRef.current?.leavesOut(names));
   };
 
   /** `work` gives the program that ended and what came of it; all it leaves is shown here. */
@@ -143,9 +143,14 @@ function ProgramBoxSheet() {
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
       if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
       setDraft(typeof opened === 'string' ? null : opened); setShowsBefore(false);
-      if (opened === COPY.changed) { sendLive({ kind: 'done', how: 'gave up', words: opened }); setTrouble(opened); return; }
-      if (answer?.did === 'ask') sendLive({ kind: 'asks', question: answer.say }); else { seen.made({ ...outcome, results }); sendLive({ kind: 'done', how: 'finished', doubts: doubts.map(why => ({ why })) }); }
-      if (typeof opened === 'string') setTrouble(opened);
+      if (typeof opened === 'string') {
+        // The program's own “done” is not true now. Files it made beside the layers are there all the same.
+        const made = results.filter(({ kind }) => kind !== 'layer');
+        sendLive({ kind: 'done', how: 'gave up', words: opened }); setTrouble(opened);
+        if (opened !== COPY.changed && made.length > 0) setEnded({ run: (runs.current += 1), over: [], program: text, results: made, said: [], asks: null, isFirstThree, isRight: false, wish });
+        return;
+      }
+      if (answer?.did === 'ask') sendLive({ kind: 'asks', question: answer.say }); else if (answer?.did === 'refuse') sendLive({ kind: 'done', how: 'gave up', words: plainSay(answer.say) }); else { seen.made({ ...outcome, results }); sendLive({ kind: 'done', how: 'finished', doubts: doubts.map(why => ({ why })) }); }
       if (results.length === 0 && said.length === 0) setTrouble(COPY.nothing);
       setEnded({ run: (runs.current += 1), over: over ?? [], program: text, results, said: answer?.did === 'ask' ? said.slice(1) : said, asks: answer?.did === 'ask' ? answer.say : null, isFirstThree, isRight: answer?.did !== 'ask' && answer?.did !== 'refuse', wish });
     } catch (error) {

@@ -55,6 +55,11 @@ it('shows a writer its result where its gear says so, and gives the person only 
   const fails = vi.fn(run).mockImplementationOnce(run).mockRejectedValue(new ProgramBoxError('program', 'No.', 1, ''));
   await expect(wish(aiThatSays(block('one()')), fails, 'always')).rejects.toMatchObject({ code: 'not-kept' });
   expect(sent).toHaveLength(3);
+  sent.length = 0;
+  const later = vi.fn(run).mockImplementationOnce(run).mockImplementationOnce(run).mockRejectedValue(new ProgramBoxError('program', 'No.', 1, ''));
+  await expect(wish(aiThatSays(block('one()'), block('two()'), block('three()')), later, 'always')).rejects.toMatchObject({ code: 'not-kept' });
+  sent.length = 0;
+  await expect(wish(aiThatSays(block('one()'), block('two()'), block('three()'), 'Hm.'), run, 'always')).resolves.toMatchObject({ program: 'three()', doubts: [expect.stringMatching(/did not say/u)] });
 });
 
 it('goes back once when our own code finds a sign, also where nobody looks, and keeps the first result when the mend fails', async () => {

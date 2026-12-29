@@ -78,6 +78,7 @@ export interface WrittenProgram { readonly program: string; readonly outcome: Pr
 /** Text without a program: nothing of it runs, and its writer is told so. */
 const NO_PROGRAM = 'Nothing ran: your answer held no whole ```js block. Answer with the program alone; to refuse or ask, let the program say it with `answer`.';
 
+const NOT_KEPT_IN_WORDS = 'The AI saw this result and did not say whether it is right.';
 const NOT_COMPARED = 'The result could not be compared with what you gave, so nobody has looked for mistakes in it.';
 
 /** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
@@ -91,7 +92,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     const kept = isCheck ? keptIn(text) : null;
     // A number nobody gave means the last one that came to an answer.
     if (kept !== null) return answered.get(kept) ?? [...answered.values()].at(-1)!;
-    if (left === 0) return [...answered.values()].at(-1)!;
+    if (left === 0) return { ...[...answered.values()].at(-1)!, doubts: [NOT_KEPT_IN_WORDS] };
     left -= 1;
     const program = programIn(text), number = earlier.length + 1;
     let happened = NO_PROGRAM, seen: readonly SeenPicture[] = [];
@@ -125,9 +126,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     if (left > 0 || (answered.size > 1 && answered.has(number))) continue;
     // The mend after a sign failed: the result it was about is still there for the person, who sees it before anything is kept.
     if (look === 'never' && answered.size > 0) return { ...[...answered.values()].at(-1)!, doubts: unsettled };
-    // Its writer looked at the only result, would not keep it, and made no better one.
-    if (answered.size === 1 && !answered.has(number)) throw new WriterError('not-kept');
-    if (answered.size === 0) throw failure;
-    return [...answered.values()].at(-1)!;
+    // Its writer looked at every result, would keep none, and made no better one.
+    throw answered.size === 0 ? failure : new WriterError('not-kept');
   }
 }

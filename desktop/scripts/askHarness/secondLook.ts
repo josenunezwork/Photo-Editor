@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { doneNote, doubtsOf, type DoneNote, type MadeFile } from '@/lib/automation/askLook/done';
 import { lookAt, type Looked } from '@/lib/automation/askLook/look';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
-import { sourceOf } from '@/lib/automation/programBox/manyNames';
+import { sourcesOf } from '@/lib/automation/programBox/manyNames';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 import type { Picture } from '@/lib/automation/programBox/kit/pictures';
@@ -16,7 +16,7 @@ import { askClaude } from './chainPorts';
 import { finishedOf } from './finished';
 import { filesIn } from './wishFolder';
 
-interface Seen { readonly outcome: ProgramBoxOutcome; readonly looks: readonly Looked[]; readonly made: readonly MadeFile[]; readonly inDoubt: number }
+interface Seen { readonly outcome: ProgramBoxOutcome; readonly looks: readonly Looked[]; readonly made: readonly MadeFile[]; /** Pictures with a doubt, and those nobody could look at. */ readonly inDoubt: number }
 interface Asked {
   readonly wish: string; readonly given: string; readonly first: ProgramBoxOutcome; readonly opened: ReadonlySet<string>;
   /** The file that asks the small model, what it finds in its surroundings (the key), and where questions, pictures and doubts are kept. */ readonly asker: string; readonly env: NodeJS.ProcessEnv; readonly desk: string;
@@ -40,14 +40,17 @@ export async function secondLook({ anew, asker, desk, env, first, given, opened,
       made.push({ name: finished.name, from: finished.from, change: finished.change });
       looks.push(await lookAt(wish, finished, async (question) => (await ask({ ...question, model: 'small' }, new AbortController().signal)).text));
     }
-    for (const result of outcome.results) if (!made.some(({ name }) => name === result.name)) made.push({ name: result.name, from: result.kind === 'move' ? result.from : sourceOf(result.name, givenNames), change: result.kind === 'move' ? 'a new name' : 'new' });
-    return { outcome, looks, made, inDoubt: looks.filter(({ doubts }) => doubts?.length).length };
+    const comesFrom = sourcesOf(outcome.results.map(({ name }) => name), givenNames);
+    for (const result of outcome.results) if (!made.some(({ name }) => name === result.name)) made.push({ name: result.name, from: result.kind === 'move' ? result.from : comesFrom(result.name), change: result.kind === 'move' ? 'a new name' : 'new' });
+    return { outcome, looks, made, inDoubt: looks.filter(({ doubts }) => doubts === null || doubts.length > 0).length };
   };
+  const picturesIn = ({ results }: ProgramBoxOutcome): number => results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop').length;
   let best = await seeAll(first), madeAnew = false;
-  if (best.inDoubt) {
+  // Where nobody could look there is nothing to tell its writer.
+  if (best.looks.some(({ doubts }) => doubts?.length)) {
     const place = best.looks.flatMap(({ doubts }) => doubts ?? []).find((one) => one.place)?.place, pair = place?.picture, second = await anew(sayAgain(best.looks), pair ? { width: pair.width, height: pair.height, left: 0, top: 0, data: new Uint8ClampedArray(pair.data) } : null);
     // Refused or asked instead: what it made first is more use to the person, with the doubt beside it.
-    if (second?.answer?.did === 'done') { const now = await seeAll(second); if (now.inDoubt < best.inDoubt) { best = now; madeAnew = true; } }
+    if (second?.answer?.did === 'done' && picturesIn(second) >= picturesIn(first)) { const now = await seeAll(second); if (now.inDoubt < best.inDoubt) { best = now; madeAnew = true; } }
   }
   const pictures = best.outcome.results.flatMap((one) => (one.kind === 'picture' || one.kind === 'photoshop' ? [one.name] : [])), note = doneNote({ given: givenNames, looks: best.looks, made: best.made, madeAnew, opened, pictures });
   const doubts = await Promise.all(doubtsOf(best.looks).map(async ({ name, picture, why }, n) => {
