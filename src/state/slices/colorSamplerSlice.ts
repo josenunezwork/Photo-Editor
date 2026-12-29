@@ -2,14 +2,13 @@ import { normalizeHexColor } from '@/lib/color/color';
 import {
   appendPinnedColorSampler,
   createPinnedColorSampler,
-  loadPinnedColorSamplers,
-  persistPinnedColorSamplers,
   refreshPinnedColorSampler as refreshPinnedColorSamplerRecord,
   removePinnedColorSampler,
   renamePinnedColorSampler as renamePinnedColorSamplerRecord,
   type ColorSamplerDocumentContext,
   type PinnedColorSampler,
 } from '@/lib/color/colorSamplers';
+import { loadPinnedColorSamplers, persistPinnedColorSamplers } from '@/lib/shell/pinnedColorSamplers';
 import type { Document } from '@/model/Document';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 
@@ -102,7 +101,7 @@ export function createColorSamplerSlice<State extends ColorSamplerSliceState>(
       }
 
       const pinnedColorSamplers = appendPinnedColorSampler(state.pinnedColorSamplers, record);
-      persistPinnedColorSamplers(pinnedColorSamplers);
+      persistPinnedColorSamplers(pinnedColorSamplers, state.pinnedColorSamplers);
       set({ pinnedColorSamplers });
       return record.id;
     },
@@ -115,7 +114,7 @@ export function createColorSamplerSlice<State extends ColorSamplerSliceState>(
       }
 
       const pinnedColorSamplers = renamePinnedColorSamplerRecord(state.pinnedColorSamplers, id, normalizedName);
-      persistPinnedColorSamplers(pinnedColorSamplers);
+      persistPinnedColorSamplers(pinnedColorSamplers, state.pinnedColorSamplers);
       return { pinnedColorSamplers };
     }),
     deletePinnedColorSampler: (id) => set((state) => {
@@ -124,7 +123,7 @@ export function createColorSamplerSlice<State extends ColorSamplerSliceState>(
       }
 
       const pinnedColorSamplers = removePinnedColorSampler(state.pinnedColorSamplers, id);
-      persistPinnedColorSamplers(pinnedColorSamplers);
+      persistPinnedColorSamplers(pinnedColorSamplers, state.pinnedColorSamplers);
       return { pinnedColorSamplers };
     }),
     clearPinnedColorSamplers: () => set((state) => {
@@ -132,7 +131,7 @@ export function createColorSamplerSlice<State extends ColorSamplerSliceState>(
         return {};
       }
 
-      persistPinnedColorSamplers([]);
+      persistPinnedColorSamplers([], state.pinnedColorSamplers);
       return { pinnedColorSamplers: [] };
     }),
     refreshPinnedColorSampler: (id) => {
@@ -148,7 +147,7 @@ export function createColorSamplerSlice<State extends ColorSamplerSliceState>(
         state.lastPickedColor,
         state.lastPickedColorContext ?? colorSamplerContext(state.document, state.lastPickedColor),
       );
-      persistPinnedColorSamplers(pinnedColorSamplers);
+      persistPinnedColorSamplers(pinnedColorSamplers, state.pinnedColorSamplers);
       set({ pinnedColorSamplers });
       return true;
     },

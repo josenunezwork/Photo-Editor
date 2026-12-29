@@ -1,5 +1,6 @@
 /** Calendar project persistence, WebGL2 Compositor rendering, cross-page design apply + Undo, and PDF/pictures export. */
 
+import { storedRows } from '@/lib/platform/storedList';
 import { formatCalendarYearSpan } from '@/lib/document/calendar/calendarDates';
 import {
   buildCalendarPageDocument, buildCalendarPrintPdf, CALENDAR_PHOTO_MIN_LONG_EDGE, CENTER_FOCUS, decodeFittedCalendarPhoto,
@@ -37,15 +38,13 @@ export const CALENDAR_PROJECTS_STORAGE_KEY = 'gimpshop:calendars:v1';
 export interface CalendarBuildProgress { readonly completed: number; readonly total: number; readonly label: string }
 export interface CalendarPhotoSlotInput { readonly name: string; readonly file?: File; readonly tabId?: string; readonly pixels?: PixelBuffer; readonly existingPageIndex?: number; readonly focus: Point }
 
-function readStore(): CalendarProjectRecord[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(CALENDAR_PROJECTS_STORAGE_KEY) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((r): r is CalendarProjectRecord => typeof r === 'object' && r !== null && typeof r.calendarId === 'string' && Array.isArray(r.pages)) : [];
-  } catch { return []; }
-}
-export const loadCalendarRecord = (calendarId: string): CalendarProjectRecord | null => readStore().find((r) => r.calendarId === calendarId) ?? null;
+const calendarRecords = storedRows<CalendarProjectRecord>({
+  key: CALENDAR_PROJECTS_STORAGE_KEY, tidy: records => records.slice(0, 48),
+  row: r => typeof r === 'object' && r !== null && typeof (r as CalendarProjectRecord).calendarId === 'string' && Array.isArray((r as CalendarProjectRecord).pages) ? r as CalendarProjectRecord : null,
+});
+export const loadCalendarRecord = (calendarId: string): CalendarProjectRecord | null => calendarRecords.read().find((r) => r.calendarId === calendarId) ?? null;
 export function saveCalendarRecord(record: CalendarProjectRecord): void {
-  try { localStorage.setItem(CALENDAR_PROJECTS_STORAGE_KEY, JSON.stringify([record, ...readStore().filter((r) => r.calendarId !== record.calendarId)].slice(0, 48))); } catch { /* Library persists. */ }
+  calendarRecords.change(records => [record, ...records.filter((r) => r.calendarId !== record.calendarId)]);
   bumpCalendarUiRevision();
 }
 
