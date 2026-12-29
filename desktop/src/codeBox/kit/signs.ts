@@ -20,12 +20,17 @@ export const isSameBytes = (one: Uint8Array, other: Uint8Array): boolean => one.
 const some = (names: readonly string[]): string => `${names.slice(0, 40).join(', ')}${names.length > 40 ? ` and ${(names.length - 40).toString()} more` : ''}`;
 const seenIn = (doc: Doc): Layer[] => doc.all().filter(({ height, kind, shown, width }) => shown && width > 0 && height > 0 && kind !== 'group' && kind !== 'adjustment');
 
-/** New words that are switched off, and a file that lost most of what was seen in it. */
+/** How far each seen layer hangs over the edge, by its path. */
+const overIn = (doc: Doc): Map<string, number> => new Map(seenIn(doc).map(({ bottom, left, path, right, top }) => [path, Math.max(0, -left, -top, right - doc.width, bottom - doc.height)]));
+
+/** New words that are switched off, layers that hang over the edge now, and a file that lost most of what was seen in it. */
 export function signsInFile(name: string, before: Doc, now: Doc): string[] {
   const old = new Set(before.all().map(({ text }) => text)), unseen = now.all().filter(({ shown, text }) => text !== null && !shown && !old.has(text)).map(({ path }) => `“${path}”`);
+  const was = overIn(before), over = [...overIn(now)].filter(([path, by]) => by > (was.get(path) ?? 0) + 2).map(([path, by]) => `“${path}” by ${by.toString()} pixels`);
   const had = seenIn(before).length, has = seenIn(now).length;
   return [
     ...(unseen.length ? [`in ${name} the new words of ${some(unseen)} cannot be seen: the layer or a group around it is hidden.`] : []),
+    ...(over.length ? [`in ${name} this runs off the page now: ${some(over)}.`] : []),
     ...(had > 1 && has * 2 <= had ? [`of ${had.toString()} layers that were seen, ${name} has ${has.toString()} left. Removing a group removes all that is in it.`] : []),
   ];
 }

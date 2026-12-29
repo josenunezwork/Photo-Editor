@@ -96,12 +96,14 @@ it('says what was handed over instead of a picture', () => {
   expect(take({ width: 2, height: 2, left: 0, top: 0, data: new Uint8ClampedArray(4) })).toThrow('2 x 2 x 4');
 });
 
-it('gives a sign of copies without a change, of new words nobody sees, and of a file that lost its layers', async () => {
+it('gives a sign of copies without a change, of new words nobody sees, of what runs off the page, and of a file that lost its layers', async () => {
   const same = [{ name: 'fixed-c3.psd', from: 'c3.psd' }], other = await kit.openFile('a.psd');
   expect(signsInWords({ same: [], made: 3, inFiles: [] })).toBe('');
   expect(signsInWords({ same, made: 3, inFiles: [] })).toMatch(/^Careful: .*fixed-c3\.psd \(from c3\.psd\)\. The person has these files already/u);
   expect(signsInWords({ same, made: 1, inFiles: [] })).toContain('`rename`');
   expect(signsInFile('new.psd', doc, other)).toEqual([]);
+  other.one('Dot').move({ left: 30 });
+  expect(signsInFile('new.psd', doc, other)).toEqual([expect.stringContaining('“Dot” by 10 pixels')]);
   other.group([other.one('Words')], 'Off').hidden = true;
   other.one('Words').setText('New words');
   other.one('Dot').remove();
