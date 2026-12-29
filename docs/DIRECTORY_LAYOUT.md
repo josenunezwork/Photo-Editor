@@ -116,6 +116,7 @@ src/
       askChain/       # Ask jobs in steps: states, hand-overs, and close pairs
       askLook/        # a close look at a finished Ask picture, and what "Done" rests on
       programBox/     # the program box's contract and kit, the only part of src/ that desktop/ reads besides the bridge contract; reaches nothing impure
+      askFace/        # Ask as one place: what a person says, sees, pays and answers, and what the work behind it owes them
       askLive/        # what a person sees while Ask works: one stream of events, and the plan read out of a program
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
