@@ -118,7 +118,7 @@ export function evenLightOf(backdrop: Rgb, isPlain: boolean, lights: Rgb): Rgb {
   if (!isPlain || Math.min(...backdrop) < DARK) return [1, 1, 1];
   const { green, warm } = tintOf(backdrop);
   if (Math.hypot(warm, green * 2) > COLORED) return [1, 1, 1];
-  const level = luma(backdrop), wanted = Math.max(level, Math.min(PAPER, level * MOST)), isPaper = isColoredPaper(backdrop, lights);
+  const level = luma(backdrop), wanted = Math.min(Math.max(level, PAPER), Math.min(...backdrop) * MOST), isPaper = isColoredPaper(backdrop, lights);
   const by = backdrop.map((v) => Math.min(MOST, Math.max(LEAST, wanted / (isPaper ? level : v)))), room = Math.min(1, ...by.map((k, c) => 252 / Math.max(1, lights[c]! * k)));
   // All three by the same share less, so that the tint stays gone.
   const out = by.map((k) => Math.round(Math.max(k * Math.max(room, 1 / Math.max(...by)), LEAST) * 1000) / 1000) as unknown as Rgb;

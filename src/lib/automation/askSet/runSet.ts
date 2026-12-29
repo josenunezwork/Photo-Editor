@@ -14,6 +14,8 @@ import { threeThatDiffer } from './three';
 import type { Own, PhotoFacts, Pixels, RunOne, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
 import { LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
 
+/** Raised when the cut, the light or the helpers give another picture than before, so that no result of an older app is taken for one of this. */
+const MADE_BY = 1;
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;
 const ON_SORT = 12, ON_LOOK = 3, OWN_EDGE = 640;
@@ -64,7 +66,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
 
   const three = threeThatDiffer(ready.map((name) => ({ ...known.get(name)!, not: null }))), run = async (program: string, name: string): Promise<RunOne> => {
     goesOn();
-    const own = owns.get(name) ?? null, lies = sorted.get(name)?.lies ?? false, key = printOf(bytesOf(JSON.stringify([known.get(name)!.print, wrapped(program), own, lies]))), before = await ports.record.get(key);
+    const own = owns.get(name) ?? null, lies = sorted.get(name)?.lies ?? false, key = printOf(bytesOf(JSON.stringify([MADE_BY, known.get(name)!.print, wrapped(program), own, lies]))), before = await ports.record.get(key);
     if (before) return before;
     const one = await ports.run(program, name, { own, lies }, signal);
     goesOn();
