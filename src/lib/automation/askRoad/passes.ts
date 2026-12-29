@@ -9,7 +9,7 @@ import { lifted } from '@/lib/automation/askChain/programPort';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { PictureRef } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
-import type { ProgramBoxQuestion, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
 import type { CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
 
@@ -19,9 +19,11 @@ const MOST_TRIES = 3;
 
 /** The tool was busy, or nothing left this Mac: the step is asked again, and nobody mends the program for it. */
 export class NotSent extends Error {}
+/** The money or the pictures that were agreed are used up. */
+class NotAgreed extends Error {}
 /** The program stopped before its pictures were drawn. Nothing was paid; its writer sees the mistake first. */
 export class NotDrawnYet extends ProgramBoxError {
-  constructor(error: ProgramBoxError) { super('program', `${error.detail}\nThis was found before any picture was drawn: \`imagine\` stood for the photo as it is, and nothing was paid. If the mistake only comes from that, answer with the one word KEEP; else write the program again, and keep the words of every cutOut and imagine that is right.`, error.line, error.printed); this.name = 'NotDrawnYet'; }
+  constructor(error: ProgramBoxError) { super('program', `${error.detail}\nThis was found before the picture is drawn: \`imagine\` stood for the photo as it is, and nothing was paid for it. Keep the words of every cutOut and imagine that is right.`, error.line, error.printed); this.name = 'NotDrawnYet'; }
 }
 
 export interface Step {
@@ -37,8 +39,10 @@ export interface Step {
   ms: number;
 }
 /** What was done for one job, by key: it outlives a program, not the job. */
-export interface Memory { readonly steps: Map<string, Step>; readonly attempts: Map<string, number>; readonly prints: Map<string, string> }
-export const newMemory = (): Memory => ({ steps: new Map(), attempts: new Map(), prints: new Map() });
+export interface Memory { readonly steps: Map<string, Step>; readonly attempts: Map<string, number>; readonly prints: Map<string, string>; /** Held before a picture is sent, so that several at once cannot pass the limit together. */ readonly paid: { pictures: number; usd: number } }
+export const newMemory = (): Memory => ({ steps: new Map(), attempts: new Map(), prints: new Map(), paid: { pictures: 0, usd: 0 } });
+/** What a job may cost when nothing else was agreed, and what one picture is held for. */
+const AGREED = { pictures: 6, usd: 0.5 }, PICTURE = 0.07;
 
 export interface PassJob {
   readonly wish: string;
@@ -49,6 +53,7 @@ export interface PassJob {
   readonly cutOut: CutOut;
   readonly imagine: Imagine;
   readonly signal: AbortSignal;
+  readonly agreed?: { readonly pictures: number; readonly usd: number };
   /** Its writer has seen the mistake, and says that it only comes from the pictures that are not drawn yet. */
   readonly standsBy?: boolean;
   /** Told whenever a step changes. */
@@ -76,8 +81,15 @@ type Lifted = { readonly thing: Thing; readonly photo: Pixels };
 const aloneOf = ({ photo, thing }: Lifted): Pixels => lifted({ name: '', box: thing.box, cover: thing.cover, from: () => photo });
 const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 
+/** The one gate before a picture is paid, for a drawing and for the edge of a cut-out alike. */
+const gated = (ports: ToolPorts, { paid }: Memory, agreed: NonNullable<PassJob['agreed']>): ToolPorts => ({ ...ports, ...(ports.paint ? { paint: async (ask, signal) => {
+  if (paid.pictures >= agreed.pictures || paid.usd + PICTURE > agreed.usd + 1e-9) throw new NotAgreed(`This wish may cost ${agreed.pictures.toString()} pictures and $${agreed.usd.toFixed(2)} at most, and that is used up. Use the pictures that are drawn, by the same words; do the rest with the kit, or let \`answer\` say what is missing.`);
+  paid.pictures += 1; paid.usd += PICTURE;
+  try { const made = await ports.paint!(ask, signal); paid.usd += made.usd - PICTURE; return made; } catch (error) { if (error instanceof NotSent) { paid.pictures -= 1; paid.usd -= PICTURE; } throw error; }
+} } : {}) });
+
 export async function runInPasses(program: string, job: PassJob): Promise<ProgramBoxOutcome> {
-  const { memory: { attempts, prints, steps }, onStep, photo, ports, signal, standsBy = false, wish } = job, now = Date.now(), tries = new Map<string, number>();
+  const { memory: { attempts, prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, ports = gated(job.ports, job.memory, job.agreed ?? AGREED), now = Date.now(), tries = new Map<string, number>();
   /** The picture itself, and its print; null when it is a stand-in, or a step that is not done. */
   const really = async (ref: PictureRef): Promise<{ readonly pixels: Pixels; readonly print: string; readonly said: string; readonly lifted: Lifted | null } | null> => {
     if ('standIn' in ref) return null;
@@ -147,6 +159,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         step.usd += usd;
         if (did.ok) { step.made = 'cover' in did.made ? { thing: did.made, photo: of } : { picture: did.made }; step.said = did.said; step.state = 'done'; } else { step.said = did.say; step.state = 'refused'; }
       } catch (error) {
+        if (error instanceof NotAgreed) { step.said = error.message; step.state = 'refused'; return; }
         const n = (tries.get(step.key) ?? 0) + 1;
         tries.set(step.key, n); step.state = 'noted';
         if (!(error instanceof NotSent) || n >= MOST_TRIES) throw error;

@@ -44,11 +44,11 @@ export interface Doubt { readonly place: Place | null; /** What is wrong, in a s
 export interface Looked { readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
 
 /** What is sent for one look. */
-export function questionFor(wish: string, { before, given, known, name, now }: Finished, close: Close): Omit<ModelAsk, 'model'> {
+export function questionFor(wish: string, { before, given, known, name, now }: Finished, close: Close, also: readonly string[] = []): Omit<ModelAsk, 'model'> {
   const lines = close.places.map(({ signs }, n) => `Close-up ${(n + 1).toString()}${signs.length ? `. A program measured here: ${[...new Set(signs.map(({ words }) => words))].join('; ')}. It cannot tell whether this was asked for; look at it.${signs.some(({ kind }) => kind === 'strip') ? ' The black band is not part of the picture: it shows where the picture ends.' : ''}` : ', a place that changed.'}`);
   const seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: 'the one this comes from, as it was given' }] : []), { pixels: now, words: 'the finished one' }];
   return {
-    for: 'result', page: LOOK_PAGE,
+    for: 'result', page: LOOK_PAGE.replace('\nFine:', () => [...also.map((line) => `\n${line}`), '\nFine:'].join('')),
     words: [`The person said: “${wish}”`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${seen.map(({ words }, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, known, close.ground ? `It is see-through where nothing is. In the close-ups it lies on a ${close.ground} ground, only so that its edge can be seen.` : '', lines.length ? `Then ${lines.length.toString()} ${lines.length === 1 ? 'close-up' : 'close-ups'}${close.isPair ? ', before on the left, now on the right' : ''}:\n${lines.join('\n')}` : 'There are no close-ups: answer with an empty list for "places".'].filter(Boolean).join('\n\n'),
     pictures: [...seen.map(({ pixels }) => view(pixels, '').pixels), ...close.places.map(({ picture }) => picture)],
   };
@@ -67,8 +67,9 @@ export function readLook(answer: string, places: readonly Place[]): Doubt[] | nu
   });
 }
 
-export async function lookAt(wish: string, finished: Finished, ask: (question: Omit<ModelAsk, 'model'>) => Promise<string>): Promise<Looked> {
-  const close = closePlaces(finished.before, finished.now), question = questionFor(wish, finished, close);
+/** `also`: more that is sent back, one line for each. */
+export async function lookAt(wish: string, finished: Finished, ask: (question: Omit<ModelAsk, 'model'>) => Promise<string>, also: readonly string[] = []): Promise<Looked> {
+  const close = closePlaces(finished.before, finished.now), question = questionFor(wish, finished, close, also);
   let doubts = readLook(await ask(question), close.places);
   doubts ??= readLook(await ask({ ...question, words: `${question.words}\n\nAnswer with the JSON object only, ${close.places.length.toString()} in “places”.` }), close.places);
   return { name: finished.name, doubts, close };
