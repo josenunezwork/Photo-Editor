@@ -548,6 +548,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The set-pixels worker reads the crop math too, so it cannot sit in agent-run (UI); in look-photo-analysis every install carried it.
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
+  // A photo of a set is measured in the worker with all that Ask reads from the open one.
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/photoStatisticsExposure.ts' },
   // The set preview worker gives backdrop back (Ask's rules would bring the page along); the edge fit loads on first use, not with every segmentation worker.
   ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/cutoutLastLook', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/paperOfPhoto', 'automation/agent/creativePartner/regions/productShare', 'automation/agent/creativePartner/regions/relightPaper', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/objectMark', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/thingFromCloseLook', 'selection/paleOnPaper', 'selection/subjectByHue', 'selection/darkOutline', 'selection/thingUnderClick', 'selection/thingCloser', 'selection/finderHoles', 'selection/openingsByGround', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectEdge', 'selection/subjectPieces', 'selection/subjectByOutline', 'selection/subjectPerson', 'selection/personEdge', 'selection/hairBand'] as const)
     .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/${name}.ts` as const })),
@@ -1402,6 +1404,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // sat inside the Jobs dialog's first-use closure although only the method run and the hub read them.
     chunk: 'project-method-batch', match: 'exact', path,
   })),
+  // Only first-use chunks read it; unpinned it was a precached chunk of its own that nothing precached reached.
+  { chunk: 'upright-image-source', match: 'exact', path: 'src/lib/image/uprightImageSource.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
@@ -1469,6 +1473,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Export Selected's settings review, its settings model and the per-photo conversion load when an export starts.
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectExportSettings.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   // Shared by the dialog and catalogue quick export: unpinned, Rollup gave it its own chunk that read batchExportSettings back.
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
@@ -2561,7 +2566,7 @@ export function emittedChunkFileName(chunkName: string): string {
   if (chunkName === 'native-selection') return 'native-selection-lazy/[name]-[hash].js';
   if (chunkName === 'export-mozjpeg' || chunkName === 'export-webp') return `${HEIC_DECODER_ROOT}/[name]-[hash].js`;
   if (chunkName === 'photo-action-preview') return 'photo-action-preview-lazy/[name]-[hash].js';
-  if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless') {
+  if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless' || chunkName === 'upright-image-source') {
     return 'image-codecs-lazy/[name]-[hash].js';
   }
   if (chunkName === 'codec-worker-export' || chunkName === 'codec-worker-decode' || chunkName === 'codec-worker-recovery') return 'worker-lazy/[name]-[hash].js';

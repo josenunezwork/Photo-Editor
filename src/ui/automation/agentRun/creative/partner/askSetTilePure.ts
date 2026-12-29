@@ -263,10 +263,12 @@ export const askSetCropPlacement = (internal: AskSetReplanTileData) => {
 
 /**
  * Whether a set can carry a crop or straighten: one of adjustments alone. A new background, a tone match and the image
- * engine each draw the whole photo, so a cut frame under them would not be what the draft showed.
+ * engine each draw the whole photo, so a cut frame under them would not be what the draft showed. In a build without the
+ * engine its words are only left undone, so the drafts beside them are adjustments alone.
  */
 export const askSetIntentReshapes = (intent: AskSetCompiledIntent): boolean =>
-  !intent.backgroundFill && !intent.photoFills && intent.toneMatch === 'none' && !intent.engineStepWords;
+  !intent.backgroundFill && !intent.photoFills && intent.toneMatch === 'none'
+  && (!intent.engineStepWords || !__AGENTIC_PROVIDERS__ && Boolean(intent.directAdjustmentWords));
 
 /** Compiles a tile's draft from its measurements, then replays the person's follow-ups so a recompile never drops them. */
 export function compileTileOperations(
