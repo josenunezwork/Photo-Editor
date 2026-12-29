@@ -8,7 +8,7 @@ import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { ReadingLoss } from './layersLeftOut';
 import {
-  canUnpack, clearReader, countUnpackedBytes, fillReader, freeDecodedBytes, maskReader, layerReader, maskHasPixels, PhotoshopLimitError, readPackedComposite, readPsdFailure,
+  canUnpack, clearReader, countUnpackedBytes, fillReader, freeDecodedBytes, isPsdCompositeTruncated, maskReader, layerReader, maskHasPixels, PhotoshopLimitError, readPackedComposite, readPsdFailure,
   reserveDecodedBytes, reservePixelBytes, unpackLayer, usedMask, valueReader, type UnpackBudget,
 } from './photoshopUnpacking';
 import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, isSavedWithOwnMixing, isSoft, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, savedMixingNames, type MixingLoss } from './photoshopMixing';
@@ -671,6 +671,7 @@ export async function readPhotoshopHandleSummary(
 
   const header = readPhotoshopHeader(bytes);
   const iccResolution = resolvePsdIccProfile(bytes, header);
+  const flatCutOff = header.colorMode !== 4 && isPsdCompositeTruncated(bytes, header);
   const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header, maxDecodedBytes) : null;
   let psd: Psd;
 
@@ -679,6 +680,7 @@ export async function readPhotoshopHandleSummary(
       ? ({ width: header.width, height: header.height, imageData: cmykComposite } as unknown as Psd)
       : readPsd(bytes, {
         logMissingFeatures: false,
+        skipCompositeImageData: flatCutOff,
         skipLayerImageData: true,
         skipLinkedFilesData: true,
         skipThumbnail: true,
@@ -714,6 +716,7 @@ export async function readPhotoshopHandleSummary(
   let layerCount = counts.total;
 
   if (counts.raster === 0) {
+    if (flatCutOff) throw new Error('PSD composite image is truncated.');
     if (!composite) {
       throw new Error('PSD contains no importable raster layer or composite image.');
     }
@@ -786,6 +789,7 @@ export function parsePhotoshopBuffer(
 
   const header = readPhotoshopHeader(bytes);
   const iccResolution = resolvePsdIccProfile(bytes, header);
+  const flatCutOff = header.colorMode !== 4 && isPsdCompositeTruncated(bytes, header);
   let psd: Psd;
   // ag-psd's reader refuses CMYK documents outright (its admitted-mode list omits CMYK and the list is
   // not reachable from the package index), so CMYK is imported composite-only: the flattened image is
@@ -797,6 +801,7 @@ export function parsePhotoshopBuffer(
       ? ({ width: header.width, height: header.height, imageData: cmykComposite } as unknown as Psd)
       : readPsd(bytes, {
         logMissingFeatures: false,
+        skipCompositeImageData: flatCutOff,
         skipLinkedFilesData: true,
         skipThumbnail: true,
         totalMemoryLimit: maxDecodedBytes,
@@ -836,9 +841,8 @@ export function parsePhotoshopBuffer(
 
   appendImportedSiblings(children, null, header.width, header.height, context, layers, 'children', new PhotoshopBackdrop(header));
 
-  // Unpacked once here although nobody may look at it: a file that was cut off has no whole picture at its end, and its
-  // layers would come out empty without a word.
-  const compositeData = psd.imageData ?? readPackedComposite(bytes, maxDecodedBytes);
+  // ag-psd leaves missing composite rows empty instead of throwing; `flatCutOff` skips unpacking a truncated preview.
+  const compositeData = flatCutOff ? undefined : (psd.imageData ?? readPackedComposite(bytes, maxDecodedBytes));
   const composite = compositeData ? normalizePixelData(compositeData, 'PSD composite', header.bitsPerChannel, context) : null;
   const compositeAsset = composite && !psd.imageData
     ? unpackedOnDemand(composite, 'PSD composite', context, () => readPackedComposite(bytes, maxDecodedBytes)!)
@@ -866,6 +870,7 @@ export function parsePhotoshopBuffer(
   }
 
   if (!layers.some((layer) => layer.type === 'raster')) {
+    if (flatCutOff) throw new Error('PSD composite image is truncated.');
     if (!compositeAsset) {
       throw new Error('PSD contains no importable raster layer or composite image.');
     }
@@ -898,6 +903,8 @@ export function parsePhotoshopBuffer(
     layers.push(flattened);
     context.layerAssets[flattened.id] = compositeAsset;
     addWarning(warnings, 'composite-fallback', 'No editable raster layers were available; imported the PSD composite as one flattened layer.', 'lossy', flattened);
+  } else if (flatCutOff) {
+    addWarning(warnings, 'composite-truncated', 'The file ends before its flattened preview is complete; its layers still opened.', 'compatibility');
   }
 
   // Optional source retention runs only after every cached preview and mask is admitted.

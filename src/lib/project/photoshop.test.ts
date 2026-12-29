@@ -2607,3 +2607,94 @@ describe('PSD Smart Object import warnings and composite alpha round-trip', () =
     expect(Array.from(reopenedOpaque.compositeAsset!.data)).toEqual(Array.from(opaquePixels));
   });
 });
+
+describe('truncated PSD/PSB composite guard', () => {
+  /** Strips the Layer and Mask Information section so the file is a true flat RLE PSD with zero layers. */
+  const stripLayersToFlat = (bytes: Uint8Array): Uint8Array => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const cmEnd = 30 + view.getUint32(26, false);
+    const irEnd = cmEnd + 4 + view.getUint32(cmEnd, false);
+    const imgDataStart = irEnd + 4 + view.getUint32(irEnd, false);
+    const out = new Uint8Array(irEnd + 4 + (bytes.byteLength - imgDataStart));
+    out.set(bytes.subarray(0, irEnd), 0);
+    out.set(bytes.subarray(imgDataStart), irEnd + 4);
+    return out;
+  };
+
+  it('refuses a flat PSD or PSB cut in half and a 40-byte oversized stub, while opening whole files with trailing bytes', async () => {
+    const flatRle = stripLayersToFlat(writePsdUint8Array({
+      width: 32,
+      height: 32,
+      imageData: psdPixels(32, 32, 40),
+    }));
+    const flatHalf = flatRle.slice(0, Math.floor(flatRle.byteLength / 2));
+    expect(() => parsePhotoshopBuffer(flatHalf)).toThrow(/truncated/i);
+    await expect(readPhotoshopHandleSummary(new File([flatHalf], 'flat-half.psd', { type: PHOTOSHOP_MIME_TYPE }))).rejects.toThrow(/truncated/i);
+
+    // Whole flat PSD with 999 trailing bytes behind its end still opens.
+    const flatWithTail = new Uint8Array(flatRle.byteLength + 999);
+    flatWithTail.set(flatRle);
+    flatWithTail.fill(0xcd, flatRle.byteLength);
+    const parsedWithTail = parsePhotoshopBuffer(flatWithTail);
+    expect(parsedWithTail.document.layers).toHaveLength(1);
+    expect(warningCodes(parsedWithTail.warnings)).toContain('composite-fallback');
+
+    // Raw flat PSB cut in half is refused.
+    const flatPsb = flatPsd(16, 16, 3, [
+      new Array(256).fill(120),
+      new Array(256).fill(80),
+      new Array(256).fill(40),
+    ], true);
+    expect(() => parsePhotoshopBuffer(flatPsb.slice(0, Math.floor(flatPsb.byteLength / 2)))).toThrow(/truncated/i);
+
+    // A 40-byte file claiming 8000x8000 is refused without allocating the claimed canvas.
+    const stub = new Uint8Array(40);
+    const view = new DataView(stub.buffer);
+    stub.set([0x38, 0x42, 0x50, 0x53], 0);
+    view.setUint16(4, 1, false);
+    view.setUint16(12, 3, false);
+    view.setUint32(14, 8000, false);
+    view.setUint32(18, 8000, false);
+    view.setUint16(22, 8, false);
+    view.setUint16(24, 3, false);
+    expect(() => parsePhotoshopBuffer(stub)).toThrow(/truncated/i);
+    await expect(readPhotoshopHandleSummary(new File([stub], 'stub.psd', { type: PHOTOSHOP_MIME_TYPE }))).rejects.toThrow(/truncated/i);
+  });
+
+  it('opens a layered PSD cut inside its flattened preview with its layers intact and a warning', async () => {
+    const basePixels = psdPixels(24, 24, 20);
+    const topPixels = psdPixels(24, 24, 140);
+    const whole = writePsdUint8Array({
+      width: 24,
+      height: 24,
+      imageData: basePixels,
+      children: [
+        { name: 'Base', left: 0, top: 0, right: 24, bottom: 24, imageData: basePixels },
+        { name: 'Top', left: 0, top: 0, right: 24, bottom: 24, imageData: topPixels },
+      ],
+    }, { noBackground: true });
+
+    // Locate the start of the Image Data section (flattened preview) and cut halfway through it.
+    const view = new DataView(whole.buffer, whole.byteOffset, whole.byteLength);
+    let offset = 26;
+    offset += 4 + view.getUint32(offset, false); // Color Mode Data
+    offset += 4 + view.getUint32(offset, false); // Image Resources
+    offset += 4 + view.getUint32(offset, false); // Layer and Mask Info
+    const cutInComposite = whole.slice(0, offset + Math.floor((whole.byteLength - offset) / 2));
+
+    const parsedWhole = parsePhotoshopBuffer(whole);
+    const parsedCut = parsePhotoshopBuffer(cutInComposite);
+    expect(parsedCut.compositeAsset).toBeNull();
+    expect(warningCodes(parsedCut.warnings)).toContain('composite-truncated');
+    expect(parsedCut.document.layers.map((layer) => layer.name)).toEqual(['Base', 'Top']);
+    for (const [index, layer] of parsedCut.document.layers.entries()) {
+      expect(Array.from(parsedCut.layerAssets[layer.id]!.data)).toEqual(
+        Array.from(parsedWhole.layerAssets[parsedWhole.document.layers[index]!.id]!.data),
+      );
+    }
+
+    const summary = await readPhotoshopHandleSummary(new File([cutInComposite], 'layered-cut.psd', { type: PHOTOSHOP_MIME_TYPE }));
+    expect(summary.layerCount).toBe(2);
+    expect(summary.composite).toBeNull();
+  });
+});
