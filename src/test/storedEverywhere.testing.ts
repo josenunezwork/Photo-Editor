@@ -4,6 +4,8 @@
  * shared notice speaks); `has` is asked of a window opened afterwards. `newer` is a stored value with a part only a newer version can
  * read, and `mark` a text of that part.
  */
+import { PINNED_COLOR_SAMPLERS_STORAGE_KEY } from '@/lib/color/colorSamplers';
+
 export interface StoreWindow { save(mark: string): boolean | null; has(mark: string): boolean }
 export interface StoreRow { readonly key: string; readonly newer: string; open(): Promise<StoreWindow> }
 
@@ -68,5 +70,69 @@ export const STORE_ROWS: readonly StoreRow[] = [
     const m = await import('@/ui/automation/agentRun/creative/partner/host/askProjectConversations');
     const key = m.askProjectConversationKey('shop', 1); m.readAskProjectConversation(key);
     return { save: mark => m.writeAskProjectConversation(key, [...m.readAskProjectConversation(key), { id: mark, role: 'user', text: mark }]), has: mark => m.readAskProjectConversation(key).some(line => line.id === mark) };
+  } },
+  { key: 'gimpshop.recentCommands.v1', newer: list, open: async () => {
+    const m = await import('@/lib/recent/recentCommands'); m.loadRecentCommands();
+    return { save: mark => { m.rememberRecentCommand(mark); return null; }, has: mark => m.loadRecentCommands().includes(mark) };
+  } },
+  { key: 'gimpshop.recentColors.v1', newer: list, open: async () => {
+    const m = await import('@/lib/recent/recentColors'); let mine = m.loadRecentColors();
+    return { save: mark => { m.persistRecentColors(mine = [colorOf(mark), ...mine]); return null; }, has: mark => m.loadRecentColors().includes(colorOf(mark)) };
+  } },
+  { key: 'gimpshop.recentBrushTips.v1', newer: list, open: async () => {
+    const m = await import('@/lib/recent/recentBrushTips'); m.loadRecentBrushTips();
+    return { save: mark => { m.rememberBrushTip(mark); return null; }, has: mark => m.loadRecentBrushTips().includes(mark) };
+  } },
+  { key: 'gimpshop.recentCanvasSizes.v1', newer: list, open: async () => {
+    const m = await import('@/lib/recent/recentCanvasSizes'); const width = (mark: string) => 500 + Number(mark.slice(-1));
+    return { save: mark => { m.rememberCanvasSize({ width: width(mark), height: 500, dpi: 72 }); return null; }, has: mark => m.loadRecentCanvasSizes().some(size => size.width === width(mark)) };
+  } },
+  { key: 'gimpshop.recentFiles.v1', newer: list, open: async () => {
+    const m = await import('@/lib/recent/recentFiles'); m.loadRecentFiles();
+    // A file that could not be stored carries a mark on the list, which is how the person is told.
+    return { save: mark => { m.rememberRecentFile({ name: mark, kind: 'image' }); return !m.isUnstoredRecentFile(m.recentEntryId(mark, 'image')); }, has: mark => m.loadRecentFiles().some(file => file.name === mark) };
+  } },
+  { key: 'gimpshop.hiddenRecentWork.v1', newer: object, open: async () => {
+    const m = await import('@/lib/recent/hiddenRecentWork'); m.getHiddenRecentWorkSnapshot();
+    return { save: mark => m.hideRecentWork(mark, 5), has: mark => m.isRecentWorkHidden(m.getHiddenRecentWorkSnapshot(), mark, 5) };
+  } },
+  { key: 'gimpshop:calendars:v1', newer: list, open: async () => {
+    const m = await import('@/ui/projects/calendar-lazy/calendarProject'); m.loadCalendarRecord('first');
+    return { save: mark => { m.saveCalendarRecord({ calendarId: mark, pages: [] } as never); return null; }, has: mark => m.loadCalendarRecord(mark) !== null };
+  } },
+  { key: 'gimpshop:lookProposalDismissed', newer: list, open: async () => {
+    const m = await import('@/ui/projects/catalogue-flow/catalogueLookProposalMemory'); m.lookProposalDismissed('first');
+    return { save: mark => { m.setLookProposalDismissed(mark, true); return null; }, has: mark => m.lookProposalDismissed(mark) };
+  } },
+  { key: PINNED_COLOR_SAMPLERS_STORAGE_KEY, newer: `{"version":1,"records":[{"future":"${NEWER_MARK}"}]}`, open: async () => {
+    const [m, store] = await Promise.all([import('@/lib/color/colorSamplers'), import('@/lib/shell/pinnedColorSamplers')]); let mine = store.loadPinnedColorSamplers();
+    return {
+      save: mark => {
+        const before = mine;
+        mine = m.appendPinnedColorSampler(mine, m.createPinnedColorSampler({ hex: colorOf(mark), target: 'foreground', source: 'layer', sampleSize: 3, x: 1, y: 1 }, { documentId: 'photo', documentName: 'Photo', documentRevision: 1, layerId: 'layer', layerName: 'Layer' }, { id: mark, name: mark, now: 1 })!);
+        store.persistPinnedColorSamplers(mine, before); return null;
+      },
+      has: mark => store.loadPinnedColorSamplers().some(record => record.name === mark),
+    };
+  } },
+  { key: 'gimpshop.reshot.v1:shop', newer: list, open: async () => {
+    const m = await import('@/ui/projects/away/reshot'); m.list('shop');
+    const file = (mark: string) => ({ path: mark, size: 1, modified: 1 });
+    return { save: mark => { m.save('shop', [...m.list('shop'), { ...file(mark), key: m.reshotKey(file(mark)), documentId: 'photo', answer: 'pending' }]); return null; }, has: mark => m.list('shop').some(entry => entry.path === mark) };
+  } },
+  { key: 'gimpshop.batchExportPresets.v1', newer: list, open: async () => {
+    const [m, { DEFAULT_BATCH_EXPORT_SETTINGS }] = await Promise.all([import('@/lib/library/batchExportPresets'), import('@/lib/library/batchExportSettings')]);
+    return { save: mark => { const added = m.addBatchExportPreset(m.readBatchExportPresets(), mark, DEFAULT_BATCH_EXPORT_SETTINGS); return added.ok && m.writeBatchExportPresets(added.presets); }, has: mark => m.readBatchExportPresets().some(preset => preset.name === mark) };
+  } },
+  { key: 'gimpshop.projectTemplates.v1', newer: `{"version":1,"templates":[{"future":"${NEWER_MARK}"}]}`, open: async () => {
+    const m = await import('@/ui/projects/home-lazy/projectTemplateStore');
+    return { save: mark => m.addProjectTemplate(mark, m.EMPTY_PROJECT_SETUP).ok, has: mark => m.readProjectTemplates().templates.some(template => template.name === mark) };
+  } },
+  { key: 'gimpshop:customAutomationRecipes', newer: list, open: async () => {
+    const [m, { BUILT_IN_AUTOMATION_RECIPES: [recipe] }] = await Promise.all([import('@/lib/automation/recipe/recipeStorage'), import('@/lib/automation/recipe/builtInRecipes')]);
+    return {
+      save: mark => m.persistCustomAutomationRecipesResult([...m.loadCustomAutomationRecipes(), { ...recipe!, id: mark, name: mark }]).status === 'saved',
+      has: mark => m.loadCustomAutomationRecipes().some(entry => entry.id === mark),
+    };
   } },
 ];
