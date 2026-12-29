@@ -111,6 +111,8 @@ export interface HotFolderDeps {
   photoHead(documentId: string): string | null;
   /** The kept result as a file to write, or null when it cannot be read. */
   exportPhoto(documentId: string): Promise<File | null>;
+  /** Whether a project uses this file of the output subfolder as an original; then it is never replaced. */
+  isOriginal(path: string, file: File): Promise<boolean>;
   /** Asked before a re-shot file is read. Without it a re-shot file is added as a new photo that takes the earlier output name. */
   reshot?(file: HotFolderReshotFile): HotFolderReshotAnswer | Promise<HotFolderReshotAnswer>;
   /** Puts a re-shot file's bytes into the earlier photo. Without it a `replace` answer is treated as `ask`. */

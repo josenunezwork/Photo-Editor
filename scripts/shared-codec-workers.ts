@@ -56,6 +56,11 @@ export function sharedCodecWorkersInWorkerPass(root: string): Plugin {
     name: 'shared-codec-workers:worker-pass',
     apply: 'build',
     enforce: 'pre',
+    // The recovery codec's worker is one of them: with it gone its pool only ever runs the codec in place.
+    resolveId(source) {
+      if (source.endsWith('/recoveryResourceClient')) return `${root}/src/lib/platform/recoveryResourceInWorker.ts`;
+      return source.endsWith('/tileEncodeClient') ? `${root}/src/lib/platform/tileEncodeInWorker.ts` : null;
+    },
     transform(source, id) {
       if (!id.startsWith(`${root}/src/`) || (!source.includes('new Worker(new URL(') && !source.includes('?worker&url'))) return null;
       const reviewed = (specifier: string) => ENTRIES.has(resolve(dirname(id), specifier.endsWith('.ts') ? specifier : `${specifier}.ts`).slice(root.length + 1));
