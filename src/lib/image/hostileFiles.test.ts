@@ -1,4 +1,5 @@
 import { constants, deflateRawSync } from 'node:zlib';
+import { initializeCanvas } from 'ag-psd';
 import { zlibSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -62,6 +63,7 @@ describe('image files built to exhaust the editor', () => {
   });
 
   it('counts every channel of a Photoshop layer that says it is its mask: each one is unpacked', () => {
+    initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
     const layer = (channels: number) => ({
       left: 0, top: 0, right: 1, bottom: 1, mask: { left: 0, top: 0, right: 5, bottom: 5 },
       rawData: { bitsPerChannel: 8, colorMode: 3, large: false, channels: Array.from({ length: channels }, () => ({ id: -2, compression: 0, data: new Uint8Array(25) })) },

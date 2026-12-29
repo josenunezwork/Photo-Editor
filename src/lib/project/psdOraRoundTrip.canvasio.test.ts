@@ -152,8 +152,7 @@ describe('PSD round-trip edge cases and defects', () => {
     const byName = new Map(firstParsed.document.layers.map((layer) => [layer.name, layer]));
     expect(byName.get('Empty Folder')).toMatchObject({ type: 'group', collapsed: true, opacity: 0, visible: false });
     expect(byName.get('Outer')).toMatchObject({ type: 'group', blendMode: 'pass-through' });
-    // Nothing lies below it, where Photoshop paints Multiply plainly.
-    expect(byName.get('Inner')).toMatchObject({ type: 'group', blendMode: 'legacy-normal', parentId: byName.get('Outer')!.id });
+    expect(byName.get('Inner')).toMatchObject({ type: 'group', blendMode: 'multiply', parentId: byName.get('Outer')!.id });
 
     const importedMasked = byName.get('Shifted Masked')!;
     expect(importedMasked).toMatchObject({

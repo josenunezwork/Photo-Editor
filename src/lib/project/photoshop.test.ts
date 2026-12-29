@@ -1359,7 +1359,7 @@ describe('Photoshop PSD common-subset export', () => {
   it.each(['Creative Gates', 'GIMPshop Web'])('opens a file it saved itself as it looked here, unless a layer in it is mixed as in Photoshop (%s)', (writerName) => {
     const savedAndRead = (blendModes: readonly ('multiply' | 'legacy-multiply' | 'normal')[]) => {
       const layers = blendModes.map((blendMode, index) => ({ ...createRasterLayer({ id: `layer-${index.toString()}`, name: blendMode, width: 2, height: 1 }), blendMode, opacity: index === 0 ? 1 : 0.5 }));
-      const psd = readPsd(createPhotoshopDocument({ document: createDocument({ width: 2, height: 1, layers }), readLayerPixels: () => pixels(2, 1) }).data, { useImageData: true });
+      const psd = readPsd(createPhotoshopDocument({ document: createDocument({ name: 'Saved', width: 2, height: 1, layers }), readLayerPixels: () => pixels(2, 1) }).data, { useImageData: true });
       const names = psd.imageResources!.versionInfo!;
       if (names.readerName === names.writerName) names.readerName = writerName;
       names.writerName = writerName;
