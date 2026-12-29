@@ -1,6 +1,7 @@
-import { useEffect, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 
-import type { HistoryReplayNotice as HistoryReplayNoticeState } from '@/state/historyReplayQueue';
+import { useEditorStore } from '@/state/editorStore';
+import { dismissHistoryReplayNotice, reconcileHistoryReplayWait, type HistoryReplayNotice as HistoryReplayNoticeState } from '@/state/historyReplayQueue';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
@@ -19,6 +20,22 @@ const NOTICE_MOTION_STYLE = {
 export function HistoryReplayNotice({ notice, say }: Readonly<{ notice: HistoryReplayNoticeState; say: (sentence: string) => void }>) {
   const message = formatHistoryReplayNotice(notice);
   useEffect(() => { say(message); }, [message, notice.id, say]);
+  const documentId = useEditorStore((state) => state.document?.id);
+  const history = useEditorStore((state) => state.history);
+  const shownAtRef = useRef<{ readonly id: number; readonly cursor: readonly unknown[] } | null>(null);
+  // After the render, never from the store itself: the queue moves History in the middle of its own run.
+  useEffect(() => {
+    if (notice.kind === 'waiting') {
+      reconcileHistoryReplayWait();
+      return;
+    }
+    // Memory-accounting updates replace the history object without moving its cursor; only a real move dismisses the line.
+    const { redoStack, undoStack } = history;
+    const cursor = [documentId, undoStack.length, redoStack.length, undoStack.at(-1), redoStack.at(-1)];
+    const shownAt = shownAtRef.current;
+    if (shownAt?.id !== notice.id) shownAtRef.current = { id: notice.id, cursor };
+    else if (cursor.some((value, index) => value !== shownAt.cursor[index])) dismissHistoryReplayNotice(notice.id);
+  }, [documentId, history, notice]);
   return (
     <EditorNotice>
       <div

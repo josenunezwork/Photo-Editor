@@ -1,3 +1,5 @@
+import { create } from 'zustand';
+
 import type { Command, HistoryState } from './history';
 import { historyStepTaken } from './memoryLimitNotice';
 
@@ -25,63 +27,34 @@ export type HistoryReplayNotice =
       readonly steps: readonly HistoryReplayTakenStep[];
     };
 
-// Module-level status so the queue owns the flag without adding fields to editorStore.
-let publishedReplayNotice: HistoryReplayNotice | null = null;
+/** The line that stands now, null whenever no slow Undo or Redo is told about. The queue owns it, not the editor's state. */
+export const useHistoryReplayNotice = create<{ readonly notice: HistoryReplayNotice | null }>()(() => ({ notice: null }));
+export const getHistoryReplayNotice = (): HistoryReplayNotice | null => useHistoryReplayNotice.getState().notice;
+
 let nextReplayNoticeId = 0;
 let takenHideTimer: ReturnType<typeof setTimeout> | undefined;
-let pendingReplayCount = 0;
-let activeWaitCheck: (() => boolean) | null = null;
-let activeWaitAbandon: (() => void) | null = null;
-const replayNoticeListeners = new Set<() => void>();
+/** The run of steps that waits for the disk, from its first press until its last step is taken or given up. */
+let activeWait: { readonly isCurrent: () => boolean; readonly abandon: () => void } | null = null;
 
-function notifyReplayNoticeListeners(): void {
-  for (const listener of [...replayNoticeListeners]) listener();
-}
-
-function setPublishedReplayNotice(next: HistoryReplayNotice | null): void {
+function publishReplayNotice(notice: HistoryReplayNotice | null): void {
   clearTimeout(takenHideTimer);
-  takenHideTimer = undefined;
-  if (publishedReplayNotice === next) return;
-  publishedReplayNotice = next;
-  if (next?.kind === 'taken') {
-    const { id } = next;
-    takenHideTimer = setTimeout(() => {
-      takenHideTimer = undefined;
-      if (publishedReplayNotice?.id === id) {
-        publishedReplayNotice = null;
-        notifyReplayNoticeListeners();
-      }
-    }, HISTORY_REPLAY_TAKEN_HIDE_MS);
-  }
-  notifyReplayNoticeListeners();
+  if (getHistoryReplayNotice() !== notice) useHistoryReplayNotice.setState({ notice });
+  if (notice?.kind === 'taken') takenHideTimer = setTimeout(publishReplayNotice, HISTORY_REPLAY_TAKEN_HIDE_MS, null);
 }
 
-/** Stable snapshot for `useSyncExternalStore`; null whenever no slow Undo/Redo notice is showing. */
-export function getHistoryReplayNotice(): HistoryReplayNotice | null {
-  return publishedReplayNotice;
-}
-
-export function subscribeHistoryReplayNotice(listener: () => void): () => void {
-  replayNoticeListeners.add(listener);
-  return () => { replayNoticeListeners.delete(listener); };
-}
-
-export function dismissHistoryReplayNotice(id?: number): void {
-  if (publishedReplayNotice === null) return;
-  if (id !== undefined && publishedReplayNotice.id !== id) return;
-  setPublishedReplayNotice(null);
+/** Takes the line away: the one with `id`, or without it whichever stands. */
+export function dismissHistoryReplayNotice(id = getHistoryReplayNotice()?.id): void {
+  if (getHistoryReplayNotice()?.id === id) publishReplayNotice(null);
 }
 
 /** True while a disk-backed History step is still loading, including before the 500 ms notice appears. */
 export function isHistoryReplayPending(): boolean {
-  return pendingReplayCount > 0;
+  return activeWait !== null;
 }
 
 /** Drops a visible waiting line immediately when a document switch or edit superseded the load before disk reads finish. */
 export function reconcileHistoryReplayWait(): void {
-  if (activeWaitCheck && !activeWaitCheck()) {
-    activeWaitAbandon?.();
-  }
+  if (activeWait && !activeWait.isCurrent()) activeWait.abandon();
 }
 
 interface DeferredHistoryPress {
@@ -106,7 +79,6 @@ interface ActiveReplayRun {
   readonly takenSteps: HistoryReplayTakenStep[];
   showTimer: ReturnType<typeof setTimeout> | undefined;
   waitingNoticeId: number | null;
-  pendingCounted: boolean;
 }
 
 export interface HistoryReplayQueuePorts {
@@ -132,28 +104,19 @@ export function createHistoryReplayQueue(ports: HistoryReplayQueuePorts) {
   let queuedHistorySteps: QueuedHistorySteps | null = null;
   let activeDeferredPress: DeferredHistoryPress | null = null;
   let activeRun: ActiveReplayRun | null = null;
-  let ownWaitCheck: (() => boolean) | null = null;
-
-  const releaseOwnWaitHooks = (): void => {
-    if (ownWaitCheck !== null && activeWaitCheck === ownWaitCheck) {
-      activeWaitCheck = null;
-      activeWaitAbandon = null;
-    }
-    ownWaitCheck = null;
-  };
+  let ownWait: typeof activeWait = null;
 
   /** `finished` says the steps were taken; otherwise the wait was given up, and its line only goes away. */
   const endRun = (finished: boolean): void => {
     const run = activeRun;
     activeRun = null;
-    releaseOwnWaitHooks();
+    if (activeWait === ownWait) activeWait = null;
     if (!run) return;
     clearTimeout(run.showTimer);
-    if (run.pendingCounted) pendingReplayCount -= 1;
     if (finished && run.hadQueuedPress && run.takenSteps.length >= 2) {
-      setPublishedReplayNotice({ id: ++nextReplayNoticeId, kind: 'taken', steps: run.takenSteps });
-    } else if (run.waitingNoticeId !== null && publishedReplayNotice?.id === run.waitingNoticeId) {
-      setPublishedReplayNotice(null);
+      publishReplayNotice({ id: ++nextReplayNoticeId, kind: 'taken', steps: run.takenSteps });
+    } else if (run.waitingNoticeId !== null) {
+      dismissHistoryReplayNotice(run.waitingNoticeId);
     }
   };
   const abandonRun = (): void => { endRun(false); };
@@ -165,19 +128,13 @@ export function createHistoryReplayQueue(ports: HistoryReplayQueuePorts) {
   };
 
   const recordHistoryDelta = (before: HistoryState, after: HistoryState): void => {
-    const run = activeRun;
-    if (!run || before === after) return;
-    if (after.undoStack.length < before.undoStack.length) {
-      for (let index = before.undoStack.length - 1; index >= after.undoStack.length; index -= 1) {
-        const command = before.undoStack[index]!;
-        if (after.redoStack.includes(command)) run.takenSteps.push({ direction: 'undo', label: command.label });
+    const record = (direction: HistoryDirection, from: 'undoStack' | 'redoStack', to: 'undoStack' | 'redoStack') => {
+      for (const command of before[from].slice(after[from].length).reverse()) {
+        if (after[to].includes(command)) activeRun?.takenSteps.push({ direction, label: command.label });
       }
-    } else if (after.redoStack.length < before.redoStack.length) {
-      for (let index = before.redoStack.length - 1; index >= after.redoStack.length; index -= 1) {
-        const command = before.redoStack[index]!;
-        if (after.undoStack.includes(command)) run.takenSteps.push({ direction: 'redo', label: command.label });
-      }
-    }
+    };
+    record('undo', 'undoStack', 'redoStack');
+    record('redo', 'redoStack', 'undoStack');
   };
 
   const reportDropped = (steps: readonly QueuedHistoryStep[]): void => {
@@ -299,42 +256,22 @@ export function createHistoryReplayQueue(ports: HistoryReplayQueuePorts) {
     queue = { steps, isCurrent };
     queuedHistorySteps = queue;
 
+    const showWaiting = (run: ActiveReplayRun) => {
+      run.waitingNoticeId = ++nextReplayNoticeId;
+      publishReplayNotice({ id: run.waitingNoticeId, kind: 'waiting', direction: run.direction });
+    };
     if (activeRun === null) {
-      if (publishedReplayNotice?.kind === 'taken') setPublishedReplayNotice(null);
-      const run: ActiveReplayRun = {
-        direction,
-        hadQueuedPress: false,
-        takenSteps: [],
-        showTimer: undefined,
-        waitingNoticeId: null,
-        pendingCounted: true,
-      };
+      if (getHistoryReplayNotice()?.kind === 'taken') publishReplayNotice(null);
+      const run: ActiveReplayRun = { direction, hadQueuedPress: false, takenSteps: [], showTimer: undefined, waitingNoticeId: null };
       activeRun = run;
-      pendingReplayCount += 1;
       run.showTimer = setTimeout(() => {
-        run.showTimer = undefined;
-        if (activeRun !== run || !queuedHistorySteps?.isCurrent()) return;
-        const id = ++nextReplayNoticeId;
-        run.waitingNoticeId = id;
-        setPublishedReplayNotice({ id, kind: 'waiting', direction: run.direction });
+        if (activeRun === run && queuedHistorySteps?.isCurrent()) showWaiting(run);
       }, HISTORY_REPLAY_WAIT_SHOW_MS);
-    } else {
-      if (!activeRun.pendingCounted) {
-        activeRun.pendingCounted = true;
-        pendingReplayCount += 1;
-      }
-      if (activeRun.direction !== direction) {
-        activeRun.direction = direction;
-        if (activeRun.waitingNoticeId !== null) {
-          const id = ++nextReplayNoticeId;
-          activeRun.waitingNoticeId = id;
-          setPublishedReplayNotice({ id, kind: 'waiting', direction });
-        }
-      }
+    } else if (activeRun.direction !== direction) {
+      activeRun.direction = direction;
+      if (activeRun.waitingNoticeId !== null) showWaiting(activeRun);
     }
-    ownWaitCheck = isCurrent;
-    activeWaitCheck = isCurrent;
-    activeWaitAbandon = abandonRun;
+    activeWait = ownWait = { isCurrent, abandon: abandonRun };
   };
 
   const stepForAutomation = (direction: HistoryDirection, beforeReplay?: () => boolean): void | Promise<void> => {
@@ -356,7 +293,7 @@ export function createHistoryReplayQueue(ports: HistoryReplayQueuePorts) {
   const clear = (): void => {
     queuedHistorySteps = null;
     abandonRun();
-    if (publishedReplayNotice?.kind === 'taken') setPublishedReplayNotice(null);
+    if (getHistoryReplayNotice()?.kind === 'taken') publishReplayNotice(null);
   };
 
   return { clear, queueBehindLoading, stepForAutomation, waitForSpilled };

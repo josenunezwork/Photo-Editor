@@ -9,7 +9,7 @@ import { mirrorPoints } from '@/tools/paint/symmetry';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 
 import { onLiveLayer } from './paintRefusal';
-import { dabReachesSelection, type WatchedStroke } from './useSelectionLimitNotice';
+import { dabReachesSelection, type Watch } from './useSelectionLimitNotice';
 
 export const emptyLayerCopy = {
   emptyLayer: (name: string) => {
@@ -23,19 +23,6 @@ export const emptyLayerCopy = {
     return trimmed && trimmed.length <= 22 ? `Select “${trimmed}”` : 'Select Photo Layer';
   },
 } as const;
-
-/** A finished stroke of a tool that only changes existing pixels, as it was drawn. */
-export interface FinishedStroke {
-  readonly stroke: WatchedStroke;
-  readonly document: Document;
-  readonly layerId: string;
-  /** The pixels were not its target: the layer's mask was selected. */
-  readonly onMask: boolean;
-  readonly history: unknown;
-  readonly radius: number;
-  /** Where the stroke went, from its start to its end. Document pixels. */
-  readonly points: readonly PointShape[];
-}
 
 /**
  * True when `layer` is confirmed to hold zero visible pixels. Returns false on
@@ -117,7 +104,7 @@ export function emptyLayerRefusal(
 }
 
 /** True when the stroke went over the layer and, with a selection, over some selected pixel. */
-function strokeCouldPaint({ document, points, radius, stroke }: FinishedStroke, layer: Layer): boolean {
+function strokeCouldPaint({ document, points, radius, stroke }: Watch, layer: Layer): boolean {
   const { selection } = document;
   const axis = { cx: document.width / 2, cy: document.height / 2 };
   let overLayer = false;
@@ -138,13 +125,22 @@ function strokeCouldPaint({ document, points, radius, stroke }: FinishedStroke, 
   return false;
 }
 
-/** Says why a stroke that changed nothing did so when its layer is empty, once per layer in `toldLayers`. */
-export function tellEmptyLayer(ended: FinishedStroke, toldLayers: Set<string>, compositor: Compositor | null, showToast: ShowNotification): void {
+/** `${documentId}:${layerId}` of the layers already told about, until a stroke lands on them. */
+const toldLayers = new Set<string>();
+
+/** Says why a finished stroke that changed nothing did so when its layer is empty, once per layer. */
+export function judgeStroke(ended: Watch, compositor: Compositor | null, showToast: ShowNotification): void {
   const { document, history, resourceBridge } = useEditorStore.getState();
-  const key = `${ended.document.id}:${ended.layerId}`;
-  if (ended.onMask || history !== ended.history || document?.id !== ended.document.id
-    || document.activeLayerId !== ended.layerId || toldLayers.has(key)) return;
-  const layer = findLayerById(document.layers, ended.layerId);
+  const layerId = ended.document.activeLayerId;
+  if (!document || !layerId || document.id !== ended.document.id) return;
+  const key = `${document.id}:${layerId}`;
+  if (history !== ended.history) {
+    toldLayers.delete(key);
+    return;
+  }
+  const layer = findLayerById(document.layers, layerId);
+  const onMask = ended.target?.kind === 'mask' && ended.target.layerId === layerId && layer?.hasMask;
+  if (onMask || document.activeLayerId !== layerId || toldLayers.has(key)) return;
   const isEmpty = (candidate: Layer) => isRasterLayerEmpty(candidate, resourceBridge, compositor);
   if (!layer || !strokeCouldPaint(ended, layer) || !isEmpty(layer)) return;
   toldLayers.add(key);

@@ -14,7 +14,7 @@ import {
   HISTORY_REPLAY_WAIT_SHOW_MS,
   isHistoryReplayPending,
   reconcileHistoryReplayWait,
-  subscribeHistoryReplayNotice,
+  useHistoryReplayNotice,
 } from '@/state/historyReplayQueue';
 import { EditorNoticeSeatContext } from '@/ui/layout/EditorNoticeSeat';
 import { formatHistoryReplayNotice } from '@/ui/layout/historyReplaySentence';
@@ -155,7 +155,7 @@ describe('historyReplayQueue notice lifecycle', () => {
   it('shows nothing for fast spilled or in-memory Undos under the half-second delay', () => {
     vi.useFakeTimers();
     const seen: unknown[] = [];
-    const unsubscribe = subscribeHistoryReplayNotice(() => { seen.push(getHistoryReplayNotice()); });
+    const unsubscribe = useHistoryReplayNotice.subscribe(() => { seen.push(getHistoryReplayNotice()); });
     const harness = makeHarness(['Duplicate layer', 'Image size']);
     harness.spilled.add(harness.undoTop());
 
@@ -310,7 +310,7 @@ describe('HistoryTransitionAnnouncer with slow spilled Undo', () => {
     });
     // Only the mounted live region carries role="status", so screen readers read the line once.
     expect(seat.querySelectorAll('[role="status"]')).toHaveLength(0);
-    expect(spoken()).toBe('Undoing…');
+    await waitFor(() => expect(spoken()).toBe('Undoing…'));
 
     // Second press while waiting: not dropped.
     act(() => {
@@ -328,7 +328,7 @@ describe('HistoryTransitionAnnouncer with slow spilled Undo', () => {
       expect(seat.querySelector('[data-history-replay-notice="taken"]')?.textContent).toBe('Undid Image size and Duplicate layer.');
     });
     expect(seat.querySelectorAll('[role="status"]')).toHaveLength(0);
-    expect(spoken()).toBe('Undid Image size and Duplicate layer.');
+    await waitFor(() => expect(spoken()).toBe('Undid Image size and Duplicate layer.'));
 
     // An async memory-accounting refresh clones history without moving the cursor and must keep the line up.
     act(() => {

@@ -1,14 +1,8 @@
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
-import { nextRedoLabel, nextUndoLabel, type Command } from '@/state/history';
-import {
-  dismissHistoryReplayNotice,
-  getHistoryReplayNotice,
-  isHistoryReplayPending,
-  reconcileHistoryReplayWait,
-  subscribeHistoryReplayNotice,
-} from '@/state/historyReplayQueue';
+import { nextRedoLabel, nextUndoLabel } from '@/state/history';
+import { isHistoryReplayPending, useHistoryReplayNotice } from '@/state/historyReplayQueue';
 
 import { APP_SHELL_HISTORY_COPY, HISTORY_ANNOUNCEMENT_REPEAT_MARK } from './appShellHistoryCopy';
 import { retryableSurface } from './LazySurfaceBoundary';
@@ -46,11 +40,7 @@ export function HistoryTransitionAnnouncer() {
   const automationDocumentIsolationActive = useEditorStore(
     (state) => state.automationDocumentIsolationActive,
   );
-  const replayNotice = useSyncExternalStore(
-    subscribeHistoryReplayNotice,
-    getHistoryReplayNotice,
-    getHistoryReplayNotice,
-  );
+  const replayNotice = useHistoryReplayNotice((state) => state.notice);
   const shownReplayNotice = automationDocumentIsolationActive ? null : replayNotice;
   const previousRef = useRef({
     redoLength: history.redoStack.length,
@@ -63,14 +53,6 @@ export function HistoryTransitionAnnouncer() {
   const newStepTimerRef = useRef<number | undefined>(undefined);
   const repeatRef = useRef(0);
   const announcedReplayIdRef = useRef<number | null>(null);
-  const takenSnapshotRef = useRef<{
-    id: number;
-    documentId: string | null;
-    undoLength: number;
-    redoLength: number;
-    undoTop: Command | null;
-    redoTop: Command | null;
-  } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const say = useCallback((sentence: string) => {
     repeatRef.current = (repeatRef.current + 1) % 2;
@@ -88,37 +70,14 @@ export function HistoryTransitionAnnouncer() {
     previousRef.current = { redoLength, redoTop, undoLength, undoTop };
     if (!isSamePhoto) window.clearTimeout(newStepTimerRef.current);
 
-    if (shownReplayNotice?.kind === 'waiting') {
-      reconcileHistoryReplayWait();
-    }
-
     // An agent's own revert loop must not narrate itself to the operator.
     if (automationDocumentIsolationActive) return;
 
     if (shownReplayNotice !== null && announcedReplayIdRef.current !== shownReplayNotice.id) {
       announcedReplayIdRef.current = shownReplayNotice.id;
       window.clearTimeout(newStepTimerRef.current);
-      if (shownReplayNotice.kind === 'taken') {
-        takenSnapshotRef.current = { id: shownReplayNotice.id, documentId, undoLength, redoLength, undoTop, redoTop };
-      } else {
-        takenSnapshotRef.current = null;
-      }
       // The line says itself when it is shown. A multi-step taken notice already names every step from this transition.
       if (shownReplayNotice.kind === 'taken') return;
-    } else if (
-      shownReplayNotice?.kind === 'taken'
-      && takenSnapshotRef.current?.id === shownReplayNotice.id
-      && (
-        takenSnapshotRef.current.documentId !== documentId
-        || takenSnapshotRef.current.undoLength !== undoLength
-        || takenSnapshotRef.current.redoLength !== redoLength
-        || takenSnapshotRef.current.undoTop !== undoTop
-        || takenSnapshotRef.current.redoTop !== redoTop
-      )
-    ) {
-      // Async memory-accounting updates replace the history object without moving its cursor; only a real move dismisses the line.
-      takenSnapshotRef.current = null;
-      dismissHistoryReplayNotice(shownReplayNotice.id);
     }
 
     /*

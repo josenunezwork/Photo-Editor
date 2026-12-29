@@ -262,7 +262,6 @@ import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
-import { useEmptyLayerStrokeNotice } from './useEmptyLayerStrokeNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRingShapes';
 import { framedLayer, madeTextAt } from '@/ui/canvas/madeFrame';
 import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
@@ -1610,8 +1609,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     showToast(refusal.message, 'info', refusal.action);
   }, [showToast]);
 
-  const selectionLimit = useSelectionLimitNotice(showToast);
-  const strokeNotice = useEmptyLayerStrokeNotice(showToast, compositorRef, selectionLimit);
+  const selectionLimit = useSelectionLimitNotice(showToast, compositorRef);
 
   /** True when the layer or a group it is in is locked. Says so, with the button that unlocks it. */
   const refuseLocked = useCallback((layer: Layer): boolean => {
@@ -7759,18 +7757,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const another = activeDrawableStroke() !== null;
     onPointerDown(event);
     strokeSettings.hold();
-    if (!another) strokeNotice.press(activeDrawableStroke(), activeTool, documentPointOf(event), activeTool === 'liquify' ? toolOptions.liquifySize : toolOptions.brushSize, strokeHasStrength(activeTool, toolOptions));
+    if (!another) selectionLimit.press(activeDrawableStroke(), documentPointOf(event), activeTool === 'liquify' ? toolOptions.liquifySize : toolOptions.brushSize, strokeHasStrength(activeTool, toolOptions));
   };
   const moveAndWatch = (event: PointerEvent<HTMLElement>) => {
     onPointerMove(event);
-    if (activeDrawableStroke()) strokeNotice.move(event.pointerId, smoothedStroke()?.pointer ?? documentPointOf(event));
+    if (activeDrawableStroke()) selectionLimit.move(event.pointerId, smoothedStroke()?.pointer ?? documentPointOf(event));
   };
   const endAndWatch: typeof endPointer = (event, cancelledBecauseHidden) => {
     const stroke = activeDrawableStroke();
     const finished = event.type === 'pointerup' && !cancelledBecauseHidden && stroke?.pointerId === event.pointerId;
     endPointer(event, cancelledBecauseHidden);
     if (!stroke || stroke.pointerId === event.pointerId) letGoStrokeSettings();
-    strokeNotice.release(event.pointerId, finished);
+    selectionLimit.release(event.pointerId, finished);
   };
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
