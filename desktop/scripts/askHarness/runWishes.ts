@@ -4,7 +4,7 @@
  * wish's own judge decides, over the first result, too.
  *
  *   npx vite-node desktop/scripts/askHarness/runWishes.ts -- --wishes <folder of wishes> --out <folder>
- *     [--source claude] [--model <name>] [--effort low|medium|high] [--look never|always]  each instead of the row in writerGears.ts
+ *     [--source claude] [--model <name>] [--effort low|medium|high] [--look never|worth|always]  each instead of the row in writerGears.ts
  *     [--writer '<command>']    a model the app has no door to: the task comes on standard input, the pictures' paths in
  *                               $ASK_PICTURES, a line for each; it prints its answer, alone or as JSON with its own token count
  *     [--as-in-the-app]         the form a judge needs of a bare answer stands in the person's own words, as a test types it there
@@ -45,7 +45,7 @@ const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) =>
   wishes: { type: 'string' }, source: { type: 'string', default: 'claude' }, model: { type: 'string' }, effort: { type: 'string' }, look: { type: 'string' }, writer: { type: 'string' }, 'as-in-the-app': { type: 'boolean', default: false }, out: { type: 'string' }, draw: { type: 'string' }, lot: { type: 'string', default: 'lot' }, 'at-once': { type: 'string', default: '1' }, 'writer-seconds': { type: 'string', default: '120' }, looker: { type: 'string' },
 } });
 if (!args.wishes || !args.out) throw new Error('Usage: runWishes.ts -- --wishes <folder> --out <folder>');
-const row = gearOf(args.source), gear: WriterGear = { ...row, ...(args.model ? { model: args.model } : {}), ...(args.effort ? { effort: args.effort as WriterGear['effort'] } : {}), look: args.look === 'always' || args.look === 'never' ? args.look : row.look };
+const row = gearOf(args.source), gear: WriterGear = { ...row, ...(args.model ? { model: args.model } : {}), ...(args.effort ? { effort: args.effort as WriterGear['effort'] } : {}), look: args.look === 'always' || args.look === 'worth' || args.look === 'never' ? args.look : row.look };
 const ask = args.writer ? commandWriter(args.writer) : connectedWriter(args.source, { ...(gear.model ? { model: gear.model } : {}), ...(gear.effort ? { effort: gear.effort } : {}) });
 const writer = `${args.writer ?? [args.source, gear.model, gear.effort].filter(Boolean).join(' ')}, look ${gear.look}${args['as-in-the-app'] ? ', as in the app' : ''}${args.looker ? `, looker ${args.looker}` : ''}`;
 const wishes = resolve(args.wishes), out = resolve(args.out), sha = (...texts: (string | Uint8Array)[]): string => { const hash = createHash('sha256'); for (const text of texts) hash.update(text); return hash.digest('hex').slice(0, 10); };
@@ -77,6 +77,16 @@ const { port, close } = await openBox();
 let boxIsFree: Promise<unknown> = Promise.resolve();
 /** One box: programs of wishes that run side by side wait for each other. */
 const inBox = <T,>(work: () => Promise<T>): Promise<T> => { const mine = boxIsFree.then(work); boxIsFree = mine.catch(() => undefined); return mine; };
+/** On a Mac with too much to do the box opens too late or falls silent. That says nothing about a program: it runs again, and at last the wish stays without a verdict. */
+async function steadily<T>(work: () => Promise<T>): Promise<T> {
+  for (let again = 0; ; again += 1) {
+    try { return await work(); } catch (error) {
+      if (!(error instanceof ProgramBoxError) || !['busy', 'crashed', 'unavailable'].includes(error.code)) throw error;
+      if (again >= 4) throw new Error(`The box broke five times: ${error.code}.`);
+      await new Promise((resolve) => { setTimeout(resolve, 3000 * (again + 1)); });
+    }
+  }
+}
 
 async function judge(home: string, left: string): Promise<'RIGHT' | 'WRONG'> {
   const { stdout } = await promisify(execFile)('python3', [join(wishes, '../lib/judge.py'), home, left], { env: { ...process.env, WISH_TREE: TREE } });
@@ -95,7 +105,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
   };
   const runOver = async (files: readonly string[], program: string): Promise<ProgramBoxOutcome> => {
     const from = Date.now();
-    try { return await runProgramInBox(port, { folder: { files, open: null }, program, readFile: (name) => { opened.add(name); return tools.readFile(name); }, readFacts: (name) => factsOf(given, name) }); } finally { row.boxMs += Date.now() - from; }
+    try { return await steadily(() => runProgramInBox(port, { folder: { files, open: null }, program, readFile: (name) => { opened.add(name); return tools.readFile(name); }, readFacts: (name) => factsOf(given, name) })); } finally { row.boxMs += Date.now() - from; }
   };
   const runNamed = async (files: readonly string[], program: string): Promise<ProgramBoxOutcome> => {
     row.tries += 1;
@@ -106,7 +116,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
   };
   let outcome: ProgramBoxOutcome | null = null, first: ProgramBoxOutcome | null = null, asked = 0, answers = 0, unlooked: ProgramBoxOutcome | null = null, rests: unknown = null;
   try {
-    const { pictures, words } = await inBox(() => lookAtFiles(tools, names));
+    const { pictures, words } = await inBox(() => steadily(() => lookAtFiles(tools, names)));
     const task: ProgramTask = { ...(args['as-in-the-app'] ? { words: `${wish.words} What I expect back: ${wish.reply}. A bare answer goes into \`value\`, in just that form.` } : { words: wish.words, reply: wish.reply }), about: words, pictures: pictures.length, ...(three ? { allFiles: all.length } : {}) };
     const askFor: AskWriter = async (prompt, sent) => {
       asked += 1;
@@ -121,7 +131,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
         try { const ran = await runNamed(names, program); if (ran.answer) { first ??= ran; answers += 1; } else row.wentBack.push('looked'); return ran; }
         catch (error) { if (error instanceof ProgramBoxError) row.wentBack.push(`${error.code} ${error.detail}`.slice(0, 300)); throw error; }
       }),
-      lookAt: (made) => inBox(() => lookAtOutcome(tools, names, made)),
+      lookAt: (made) => inBox(() => steadily(() => lookAtOutcome(tools, names, made))),
     });
     // More than ten pictures: the person sees three, and then lets the same program do all.
     outcome = !written.outcome.answer ? null : three && written.outcome.answer.did === 'done' ? await inBox(() => runOver(all.map(({ name }) => name), written.program)) : written.outcome;

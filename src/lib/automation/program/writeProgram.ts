@@ -14,10 +14,11 @@ import {
 } from '@/lib/automation/provider/desktopCliProviderTurn';
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
+import { isLookWorth } from './lookWorth';
 import type { Look } from './programLook';
 import { happenedIn, keptIn, picturesFor, programIn, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, promptFor, turnsFor, WRITER_SYSTEM, type EarlierTry, type ProgramTask, type SeenPicture } from './programTask';
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
-import { gearOf } from './writerGears';
+import { gearOf, type WriterGear } from './writerGears';
 
 export { desktopCliProviderSourcesV1 as programWriters, type DesktopCliSourceV1 as ProgramWriter };
 
@@ -69,7 +70,7 @@ export interface WishJob {
   readonly run: (program: string) => Promise<ProgramBoxOutcome>;
   /** What a program made, as its writer sees it. Where nobody looks, our own code still does: a sign that something went wrong goes back once. */
   readonly lookAt: (outcome: ProgramBoxOutcome) => Promise<Look>;
-  readonly look: 'never' | 'always';
+  readonly look: WriterGear['look'];
   readonly onStep: (step: 'writing' | 'mending' | 'running' | 'looking') => void;
   readonly signal: AbortSignal;
 }
@@ -84,7 +85,7 @@ const NOT_COMPARED = 'The result could not be compared with what you gave, so no
 /** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
 export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, run, signal, task }: WishJob): Promise<WrittenProgram> {
   const doubtsIn = (signs: readonly string[]): string[] => signs.map(signForPerson), earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
-  let unsettled: readonly string[] = [], failure: ProgramBoxError | WriterError = new WriterError('no-program');
+  let isLookedAt = look === 'always', unsettled: readonly string[] = [], failure: ProgramBoxError | WriterError = new WriterError('no-program');
   for (let left = PROGRAMS_FOR_A_WISH; ;) {
     const isCheck = answered.size > 0;
     onStep(answered.has(earlier.length) ? 'looking' : earlier.length > 0 ? 'mending' : 'writing');
@@ -101,7 +102,8 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
       try {
         const outcome = await run(program);
         if (outcome.answer) {
-          if (look === 'never') {
+          isLookedAt = look === 'always' || (look === 'worth' && isLookWorth(program, outcome));
+          if (!isLookedAt) {
             const seenByUs = await lookAt(outcome).catch(() => null), signs = signsOf(seenByUs?.words ?? '');
             if (signal.aborted) throw new WriterError('cancelled');
             // The one mend after a sign is the last: it counts when it comes to an answer, and what is odd about it is the person's to see.
@@ -125,7 +127,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     earlier.push({ program, happened, pictures: pictures.length > 0 ? seen : [] });
     if (left > 0 || (answered.size > 1 && answered.has(number))) continue;
     // The mend after a sign failed: the result it was about is still there for the person, who sees it before anything is kept.
-    if (look === 'never' && answered.size > 0) return { ...[...answered.values()].at(-1)!, doubts: unsettled };
+    if (!isLookedAt && answered.size > 0) return { ...[...answered.values()].at(-1)!, doubts: unsettled };
     // Its writer looked at every result, would keep none, and made no better one.
     throw answered.size === 0 ? failure : new WriterError('not-kept');
   }
