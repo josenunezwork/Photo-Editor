@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-samemend",
+  "files": [
+    "src/lib/library/projectPhotoPrep.worker.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "A linked file already opened by the worker goes straight to readProjectMethodPixels, as a folder file did before: the same call readProjectMethodSource makes for it, with the same File and the same limit. A file with other bytes is again answered as changed by the worker's own hash check, before anything is measured. The recorded answers of projectPhotoPrep.worker.test.ts come out byte for byte as on main."
+}
