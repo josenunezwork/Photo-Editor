@@ -1,0 +1,11 @@
+{
+  "lane": "mb-u5-exportcolor",
+  "files": [
+    "src/lib/image/foreignImageDecode.ts",
+    "src/lib/image/foreignImageFormat.ts",
+    "src/lib/image/tiffDecoder.ts",
+    "src/lib/image/tiffIcc.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A CMYK TIFF is converted through its embedded profile instead of the plain ink formula, and a WebP whose Exif block says it is stored turned is read upright. Every other file is read as before."
+}

@@ -222,7 +222,7 @@ async function decodeDirectFileToCanvas(
     return { handled: true, canvas: await decodeInterchangePngToCanvas(mergedBytes, targetEdge) };
   }
   const foreign = await sniffForeignImageFile(file);
-  if (foreign === 'raw') {
+  if (foreign === 'raw' || foreign === 'turned-webp') {
     const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
     return { handled: true, canvas: canvasFromPixelBuffer(downsamplePixelBuffer(await decodeForeignImageToSrgbPixels(file), targetEdge)) };
   }
