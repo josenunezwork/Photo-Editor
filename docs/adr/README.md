@@ -490,3 +490,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2170 | [A CMYK TIFF goes through its profile, and a WebP is turned upright](2170-a-cmyk-tiff-goes-through-its-profile-and-a-webp-is-turned-upright.md) |
 | 2171 | [Command-Z in a project takes back the last thing done, or says why not](2171-command-z-in-a-project-takes-back-the-last-thing-done.md) |
 | 2172 | [A see-through photo opens the Export window on PNG](2172-a-see-through-photo-opens-the-export-window-on-png.md) |
+| 2173 | [The start may take 960 kB and the install 2,720 kB](2173-the-start-may-take-960-kb-and-the-install-2-720-kb.md) |

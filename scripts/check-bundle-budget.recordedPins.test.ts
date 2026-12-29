@@ -821,8 +821,8 @@ describe('desktop renderer budget table (--desktop)', () => {
       const budget = defaultBundleBudgetForMode(mode);
       expect(bundleBudgetForRun(mode, false)).toEqual(budget);
       expect(budget.entryGzipBytes).toBe(450 * KB);
-      expect(budget.bootGzipBytes).toBe(950 * KB);
-      expect(budget.precachedGzipBytes).toBe(2_680 * KB);
+      expect(budget.bootGzipBytes).toBe(960 * KB);
+      expect(budget.precachedGzipBytes).toBe(2_720 * KB);
       expect(budget.precacheTotalRawBytes).toBe(10_000 * KB);
       expect(budget.firstUseChunkWarnGzipBytes).toBe(FIRST_USE_CHUNK_WARN_GZIP_BYTES);
       expect(budget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
