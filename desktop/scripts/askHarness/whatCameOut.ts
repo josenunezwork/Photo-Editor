@@ -5,7 +5,7 @@ import { basename, extname, join } from 'node:path';
 import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 
 import { blankPicture, cut, resize, type Box, type Picture } from '../../src/codeBox/kit/pictures';
-import { asPicture, drawn, filesIn, openHere, readGiven, sheetOf, smaller } from './wishFolder';
+import { asPicture, beginningOf, drawn, filesIn, openHere, readGiven, sheetOf, smaller } from './wishFolder';
 
 export interface CameOut { readonly words: string; readonly picture: Picture | null }
 
@@ -66,7 +66,7 @@ function layersThatDiffer(before: string, after: string): string {
   const left = before.split('\n'), fresh: string[] = [];
   for (const line of after.split('\n')) { const at = left.indexOf(line); if (at < 0) fresh.push(`+ ${line}`); else left.splice(at, 1); }
   const lines = [...left.map((line) => `- ${line}`), ...fresh];
-  return lines.length ? `\n${lines.slice(0, MOST_LINES).join('\n')}${lines.length > MOST_LINES ? `\n(${(lines.length - MOST_LINES).toString()} more lines)` : ''}` : ' no layer changed';
+  return lines.length ? `\n${lines.slice(0, MOST_LINES).join('\n')}${lines.length > MOST_LINES ? `\n(${(lines.length - MOST_LINES).toString()} more lines; doc.list gives all)` : ''}` : ' no layer changed';
 }
 
 const SHOW = { show: ['place', 'text', 'fonts', 'color', 'look', 'effects'] } as const;
@@ -85,7 +85,7 @@ export async function whatCameOut(folder: string, { answer, printed, results }: 
   const given = filesIn(folder), rows: string[] = [], shown: Picture[][] = [], alone = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop').length === 1, edge = alone ? 560 : 300;
   for (const result of results) {
     if (result.kind === 'move') { rows.push(`${result.from} is called ${result.name} now.`); continue; }
-    if (result.kind === 'file') { rows.push(`${result.name}, new:\n${new TextDecoder().decode(result.bytes.subarray(0, 600)).split('\n').slice(0, 10).join('\n')}`); continue; }
+    if (result.kind === 'file') { rows.push(`${result.name}, new:\n${/\.(?:csv|txt|json|md)$/iu.test(result.name) ? beginningOf(new TextDecoder().decode(result.bytes)) : `${result.bytes.length.toString()} bytes, not shown here`}`); continue; }
     if (result.kind === 'layer') { rows.push(`A new layer “${result.name}” in the open picture.`); continue; }
     const source = sourceOf(result.name, given), { after, before, words } = await pictureOf(result, folder, source), change = before && after ? difference(before, after) : null;
     const size = after ? `${after.width.toString()}x${after.height.toString()}` : '', empty = after ? clearShare(after) : '';
@@ -98,7 +98,7 @@ export async function whatCameOut(folder: string, { answer, printed, results }: 
     rows.push(`${result.name}, new${source ? `, from ${source}` : ''}: ${change ? change.words : size}${empty}.${seen}${words}`);
   }
   const touched = new Set(results.flatMap((one) => (one.kind === 'move' ? [one.from] : one.kind === 'layer' ? [] : [sourceOf(one.name, given)]))), left = given.filter((name) => !touched.has(name));
-  if (results.length && left.length) rows.push(`Nothing new was made of: ${left.slice(0, 40).join(', ')}.`);
+  if (results.length && left.length) rows.push(`Nothing new was made of: ${left.join(', ')}.`);
   const across = Math.max(...shown.map(({ length }) => length), 0), wide = alone ? 2 : across > 2 ? 4 : Math.max(1, across), blank = blankPicture(1, 1);
   // Several results: each begins a row of its own, unless all of them are single pictures.
   const cells = alone || across === 1 ? shown.flat() : shown.flatMap((row) => [...row, ...Array.from({ length: wide - row.length }, () => blank)]);
@@ -106,7 +106,7 @@ export async function whatCameOut(folder: string, { answer, printed, results }: 
     words: [
       answer ? `It ran to its end. It answered ${JSON.stringify(answer)}.` : 'It ended without `answer`, so nothing it made is kept.',
       printed ? `It printed:\n${printed}` : '',
-      results.length ? `What came out, compared by program with what was given${shown.length ? `, one after the other on the sheet${shown.length < results.length ? ` (the first ${shown.length.toString()} pictures)` : ''}` : ''}:\n${rows.join('\n')}` : 'It made no file and changed nothing.',
+      results.length ? `What came out, compared by program with what was given${shown.length ? `, one after the other on the sheet${shown.length < results.length ? ` (the first ${shown.length.toString()} pictures; for others, look with a program that saves a small sheet of them and gives no answer)` : ''}` : ''}:\n${rows.join('\n')}` : 'It made no file and changed nothing.',
     ].filter(Boolean).join('\n'),
     picture: cells.length ? sheetOf(cells, edge, across === 1 && !alone ? 4 : wide) : null,
   };

@@ -194,7 +194,7 @@ export class ProgramBoxResults {
 
   add(header: Rec, payload: Uint8Array): void {
     if (!this.open) {
-      if (this.done.length >= PROGRAM_BOX_LIMITS.results) refuse('too many results');
+      if (this.done.length >= PROGRAM_BOX_LIMITS.results) refuse(`more than ${PROGRAM_BOX_LIMITS.results.toString()} results`);
       const length = header.length;
       if (!isWhole(length, 0, PROGRAM_BOX_LIMITS.itemBytes)) return refuse('too large');
       const head = checkResultHead(header.result, length);
@@ -221,6 +221,8 @@ export class ProgramBoxResults {
     const names = [...this.given.filter(name => !moved.has(name)), ...this.done.flatMap(one => (one.kind === 'layer' ? [] : [one.name]))].map(name => name.normalize('NFC').toLowerCase());
     const twice = names.find((name, index) => names.indexOf(name) !== index);
     if (twice !== undefined) refuse(`two files called ${plainBoxText(twice)}`);
+    const folders = new Set(names.flatMap(name => name.split('/').slice(0, -1).map((_, depth) => name.split('/').slice(0, depth + 1).join('/')))), both = names.find(name => folders.has(name));
+    if (both !== undefined) refuse(`a file and a folder called ${plainBoxText(both)}`);
     return this.done;
   }
 }

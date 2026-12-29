@@ -10,7 +10,7 @@ import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
 import { joinPsd, type LayerRecord, type PsdParts, type Resource } from './container';
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
-import { giveResult, type KitFolder } from './folder';
+import { giveResult, quoted, type KitFolder } from './folder';
 import { blankPicture, checkedPicture as checked, colorText, fill, inRange, readColor, resize, type Box, type Picture } from './pictures';
 import { sameTo, stretchMiddle } from './layout';
 import * as records from './records';
@@ -488,8 +488,8 @@ export class Doc {
     return this.all().filter((layer) => Object.entries(wanted).every(([key, value]) => { if (key === 'color' && typeof value === 'string') return layer.colors.includes(value.toLowerCase()); const own = layer[key as keyof Layer]; return value instanceof RegExp ? typeof own === 'string' && matches(own, value) : own === value; }));
   }
   one(wanted: Wanted): Layer {
-    const found = this.find(wanted), names = (found.length ? found : this.all()).slice(0, 40).map(({ path }) => `“${path}”`).join(', ');
-    if (found.length !== 1) throw new Error(`${found.length ? `${found.length.toString()} layers fit` : 'No layer fits'} ${String(typeof wanted === 'object' && !(wanted instanceof RegExp) ? JSON.stringify(wanted) : wanted)}. ${found.length ? 'They are' : 'There are'}: ${names}. Use the whole path, or find() for several.`);
+    const found = this.find(wanted), names = (found.length ? found : this.all()).map(({ path }) => path);
+    if (found.length !== 1) throw new Error(`${found.length ? `${found.length.toString()} layers fit` : 'No layer fits'} ${String(typeof wanted === 'object' && !(wanted instanceof RegExp) ? JSON.stringify(wanted) : wanted)}. Use the whole path, or find() for several. ${found.length ? 'They are' : 'There are'}: ${quoted(names)}.`);
     return found[0]!;
   }
 
@@ -586,11 +586,11 @@ export class Doc {
   }
   /** The flattened picture and the small preview, which other programs show. */
   private finished(parts: PsdParts, notes: string[]): Partial<PsdParts> {
-    const reasons = parts.depth !== 8 || parts.mode !== 3 ? ['its colors are not 8-bit RGB'] : parts.channels > 4 || (parts.channels === 4 && !parts.mergedAlpha) ? ['the file holds saved selections'] : whatCannotBeDrawn(this.inside.map((layer) => layer.drawable()));
-    const isResized = this.width !== this.original.width || this.height !== this.original.height;
+    const causes = parts.depth !== 8 || parts.mode !== 3 ? ['its colors are not 8-bit RGB'] : parts.channels > 4 || (parts.channels === 4 && !parts.mergedAlpha) ? ['the file holds saved selections'] : whatCannotBeDrawn(this.inside.map((layer) => layer.drawable()));
+    const reasons = causes.length > 5 ? [...causes.slice(0, 5), `and ${(causes.length - 5).toString()} more reasons`] : causes, isResized = this.width !== this.original.width || this.height !== this.original.height;
     if (reasons.length) {
-      if (isResized) throw new Error(`The canvas has a new size, so the file needs a new finished picture, and it cannot be drawn here because ${reasons.slice(0, 5).join('; ')}. Hide those layers, or crop in Photoshop.`);
-      notes.push(`The finished picture inside the file is the old one, because ${reasons.slice(0, 5).join('; ')}. Previews show it until Photoshop saves the file again.`);
+      if (isResized) throw new Error(`The canvas has a new size, so the file needs a new finished picture, and it cannot be drawn here because ${reasons.join('; ')}. Hide those layers, or crop in Photoshop.`);
+      notes.push(`The finished picture inside the file is the old one, because ${reasons.join('; ')}. Previews show it until Photoshop saves the file again.`);
       return { resources: parts.resources.filter(({ id }) => id !== 1036).map((resource) => (resource.id === 1057 && resource.data.length > 4 ? { ...resource, data: Uint8Array.from(resource.data, (value, at) => (at === 4 ? 0 : value)) } : resource)) };
     }
     const picture = this.draw(), { width, height, data } = picture, made = records.makeParts(parts, { width, height, imageData: { width, height, data } });

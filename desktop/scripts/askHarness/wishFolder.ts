@@ -1,5 +1,5 @@
 /** The files a wish is about: what the box is handed of them, the little a writer sees of them, and the folder as a program leaves it. */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import type { ProgramBoxFacts, ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
@@ -41,11 +41,12 @@ const ON_A_LARGE_SHEET = 12, OF_VERY_MANY = 192, ACROSS_MANY = 5;
 const MOST_WORDS = 8000;
 
 export interface Glance { readonly words: string; readonly picture: Picture | null }
-const MOST_LINES = 60;
+const MOST_LINES = 60, MOST_LETTERS = 4000;
 /** A list as the writer sees it: whole while it is short, else its beginning, and that there is more. */
 export function beginningOf(text: string): string {
-  const lines = text.trimEnd().split(/\r?\n/u);
-  return lines.length <= MOST_LINES ? lines.join('\n') : [...lines.slice(0, MOST_LINES), `(only the first ${MOST_LINES.toString()} of ${lines.length.toString()} lines; readText gives all)`].join('\n');
+  const lines = text.trimEnd().split(/\r?\n/u), words = lines.slice(0, MOST_LINES).join('\n');
+  if (words.length > MOST_LETTERS) return `${words.slice(0, MOST_LETTERS)}\n(only the first ${MOST_LETTERS.toString()} of ${text.length.toString()} letters; readText gives all)`;
+  return lines.length <= MOST_LINES ? words : `${words}\n(only the first ${MOST_LINES.toString()} of ${lines.length.toString()} lines; readText gives all)`;
 }
 
 /** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. */
@@ -53,7 +54,7 @@ export async function glanceAt(folder: string): Promise<Glance> {
   const names = filesIn(folder), photos = names.filter((name) => PHOTO.test(name)), isMany = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length > ON_A_LARGE_SHEET, isAlone = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length === 1, rows: string[] = [], small: Picture[] = [];
   /** Puts a picture on the sheet, while there is room, and says where it is. */
   const see = (picture: Picture): string => {
-    if (small.length >= MOST_PHOTOS) return ', not on the sheet: look at it with a program';
+    if (small.length >= MOST_PHOTOS) return ', not on the sheet: look at it with a program that saves a small copy and gives no answer';
     small.push(smaller(picture, isAlone ? ONE_PHOTO : isMany ? OF_VERY_MANY : OF_MANY));
     return isAlone ? '' : `, number ${small.length.toString()} on the sheet`;
   };
@@ -65,12 +66,17 @@ export async function glanceAt(folder: string): Promise<Glance> {
     rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${see(photo)}`);
   }
   let left = MOST_WORDS;
-  const say = (name: string, words: string): void => { if (words.length > left) rows.push(`${name}: not shown here`); else { rows.push(`${name}:\n${words}`); left -= words.length; } };
+  /** While there is room its words, then a beginning of them, then only that it is there and how to read it. */
+  const say = (name: string, words: string, whole: string): void => {
+    const shown = words.length <= left ? words : left > 200 ? `${words.slice(0, left)}\n(cut off here for want of room; ${whole} gives all)` : '';
+    rows.push(shown ? `${name}:\n${shown}` : `${name}: not shown here for want of room; ${whole} gives all`);
+    left -= shown.length;
+  };
   for (const name of names.filter((one) => !PHOTO.test(one))) {
-    if (!PHOTOSHOP.test(name)) { say(name, beginningOf(readFileSync(join(folder, name), 'utf8'))); continue; }
+    if (!PHOTOSHOP.test(name)) { say(name, beginningOf(readFileSync(join(folder, name), 'utf8')), 'readText'); continue; }
     try {
       const doc = await openHere(name, () => readFileSync(join(folder, name))), shown = drawn(doc);
-      say(`${name}${shown ? see(shown) : ''}`, doc.list({ show: ['place', 'text', 'color', 'look', 'effects'] }));
+      say(`${name}${shown ? see(shown) : ''}`, doc.list({ show: ['place', 'text', 'color', 'look', 'effects'] }), 'openFile and doc.list');
     } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
   }
   return { words: rows.join('\n'), picture: small.length > 1 ? isMany ? sheetOf(small, OF_VERY_MANY, ACROSS_MANY) : sheetOf(small) : small[0] ?? null };
@@ -103,18 +109,19 @@ export function sheetOf(pictures: readonly Picture[], edge = OF_MANY, most = ACR
 /** A fresh copy of the wish's files with everything the program made, renamed or answered: what the judge looks at. */
 export async function leaveFolder(given: string, to: string, outcome: ProgramBoxOutcome | null): Promise<void> {
   if (existsSync(to)) throw new Error(`${to} is there already.`);
-  // Real copies, also of links: a copied link would let the results be written into the wish itself.
-  cpSync(realpathSync(given), to, { recursive: true, dereference: true });
-  const results = outcome?.results ?? [], place = (name: string): string => { mkdirSync(dirname(join(to, name)), { recursive: true }); return join(to, name); };
-  // Two files may change names with each other, so all of them step aside first.
-  const moves = results.filter((one) => one.kind === 'move');
-  moves.forEach(({ from }, index) => { renameSync(join(to, from), join(to, `.moving-${index.toString()}`)); });
-  moves.forEach(({ name }, index) => { renameSync(join(to, `.moving-${index.toString()}`), place(name)); });
+  // It gets its name when all is in it: a run killed in the middle leaves no half folder that looks whole.
+  const part = `${to}.part`, results = outcome?.results ?? [], place = (name: string): string => { mkdirSync(dirname(join(part, name)), { recursive: true }); return join(part, name); };
+  rmSync(part, { recursive: true, force: true });
+  mkdirSync(part, { recursive: true });
+  // Each file is copied straight to its last name, so names may change places, and none stands in another's way.
+  const names = new Map(results.flatMap((one) => (one.kind === 'move' ? [[one.from, one.name] as const] : [])));
+  for (const name of filesIn(given)) copyFileSync(join(given, name), place(names.get(name) ?? name));
   for (const result of results) {
     if (result.kind === 'picture') await saveHandImage(place(result.name), result.width, result.height, result.bytes, result.quality === null ? {} : { quality: result.quality });
     else if (result.kind === 'photoshop' || result.kind === 'file') writeFileSync(place(result.name), result.bytes);
   }
   const { did = 'done', say = '', value = null } = outcome?.answer ?? {}, notes = results.flatMap((one) => (one.kind === 'photoshop' ? one.notes.map((note) => `${one.name}: ${note}`) : []));
-  writeFileSync(join(to, 'reply.json'), JSON.stringify({ did, say: [say, ...notes].join('\n'), value, files: results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])) }, null, 1));
+  writeFileSync(join(part, 'reply.json'), JSON.stringify({ did, say: [say, ...notes].join('\n'), value, files: results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])) }, null, 1));
+  renameSync(part, to);
 }
 export const isFolder = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();

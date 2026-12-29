@@ -107,7 +107,32 @@ it('never saves over a file that was handed in', () => {
   expect(() => { kit.savePicture(fill(2, 2, '#ffffff'), 'B.jpg'); }).toThrow('stays as it is');
   kit.rename('b.jpg', 'c.jpg');
   kit.savePicture(fill(2, 2, '#ffffff'), 'b.jpg');
-  expect(() => { kit.savePicture(fill(2, 2, '#ffffff'), 'c.jpg'); }).toThrow('before');
+  expect(() => { kit.savePicture(fill(2, 2, '#ffffff'), 'c.jpg'); }).toThrow('two files cannot share it');
+});
+
+/** A program that ended: what it said, or why its names do not fit together. */
+const ended = (names: readonly string[], program: (rename: Names['rename']) => void): string[] => {
+  const own: KitFolder = { ...folder, names, results: [] }, { names: commands, said } = makeCommands(own);
+  program((commands as unknown as Names).rename);
+  said();
+  return own.results.flatMap((one) => (one.kind === 'move' ? [`${one.from} > ${one.name}`] : []));
+};
+
+it('counts all renames together when the program has ended: chains, rings, capitals, folders, a name in between', () => {
+  const three = ['1.jpg', '2.jpg', '3.jpg'];
+  expect(ended(three, (rename) => { rename('1.jpg', '2.jpg'); rename('2.jpg', '3.jpg'); rename('3.jpg', '4.jpg'); })).toEqual(['1.jpg > 2.jpg', '2.jpg > 3.jpg', '3.jpg > 4.jpg']);
+  expect(ended(three, (rename) => { rename('1.jpg', '2.jpg'); rename('2.jpg', '3.jpg'); rename('3.jpg', '1.jpg'); })).toHaveLength(3);
+  expect(ended(three, (rename) => { rename('1.jpg', 'x.jpg'); rename('2.jpg', '1.jpg'); rename('x.jpg', '2.jpg'); })).toEqual(['2.jpg > 1.jpg', '1.jpg > 2.jpg']);
+  expect(ended(three, (rename) => { rename('1.jpg', 'x.jpg'); rename('x.jpg', '1.jpg'); })).toEqual([]);
+  expect(ended(['A.JPG', 'in/b.jpg'], (rename) => { rename('A.JPG', 'in/b.jpg'); rename('in/b.jpg', 'a.jpg'); })).toHaveLength(2);
+  expect(ended(['A.JPG'], (rename) => { rename('A.JPG', 'a.jpg'); })).toEqual(['A.JPG > a.jpg']);
+});
+
+it('refuses two files of one name, and the name of a file that stays, and says what to do', () => {
+  expect(() => ended(['1.jpg', '2.jpg'], (rename) => { rename('1.jpg', '2.jpg'); })).toThrow('Give those files another name in the same program, or take other names. They are: “2.jpg”');
+  expect(() => ended(['1.jpg', '2.jpg'], (rename) => { rename('1.jpg', 'c.jpg'); rename('2.jpg', 'C.jpg'); })).toThrow('two files cannot share it');
+  expect(() => ended(['1.jpg'], (rename) => { rename('1.jpg', '2.jpg'); rename('1.jpg', '3.jpg'); })).toThrow('name each file once');
+  expect(() => ended(['old/1.jpg'], (rename) => { rename('old', 'new'); })).toThrow('is a folder');
 });
 
 it('gives only the new layers of the open picture back', async () => {
