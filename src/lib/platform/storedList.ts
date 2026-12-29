@@ -24,9 +24,9 @@ function tellNotStored(reason: NotStoredReason): void {
 }
 
 /** Stores one text, or takes the key away for null. False when the browser refused; `strict`: the caller tells it. */
-export function storeText(key: string, text: string | null, strict = false, storage?: Pick<Storage, 'removeItem' | 'setItem'>): boolean {
+export function storeText(key: string, text: string | null, strict = false, storage?: Pick<Storage, 'setItem'> & Partial<Pick<Storage, 'removeItem'>>): boolean {
   try {
-    if (text === null) (storage ?? localStorage).removeItem(key);
+    if (text === null) (storage ?? localStorage).removeItem!(key);
     else (storage ?? localStorage).setItem(key, text);
     return true;
   } catch (error) {
@@ -121,7 +121,8 @@ export function storedRows<Row>({ key, row, tidy = rows => rows, strict }: {
   return storedValue<readonly Row[]>({
     key, strict, empty: [],
     parse: raw => tidy(listIn(raw).map(row).filter(entry => entry !== null)),
-    text: (rows, raw) => listJsonKeepingUnreadable(tidy(rows), raw, row),
+    // No rows: the key goes, which a full disk never refuses.
+    text: (rows, raw) => { const json = listJsonKeepingUnreadable(tidy(rows), raw, row); return json === '[]' ? null : json; },
   });
 }
 
