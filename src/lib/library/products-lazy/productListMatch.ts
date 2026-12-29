@@ -4,7 +4,7 @@
  */
 import type { LibraryDocumentRef, LibraryProductDetails, LibraryProject } from '@/lib/library/types';
 import { freeFamilyId, type ProductPlacement } from './productEdits';
-import { compactCode, type ListedProduct } from './productListTable';
+import { compactCode, type ListDetail, type ListedProduct } from './productListTable';
 import { newProductId, readProductSheet, type ProductRow } from '@/lib/library/productSheet';
 import { isShotWord } from './productShots';
 import { nameTokens, withoutImageExtension } from './productText';
@@ -95,15 +95,22 @@ function matchOne(names: readonly string[], byFile: ReadonlyMap<string, readonly
 type Match = Omit<PhotoMatch, 'photoId'>;
 const wordsKey = (name: string, variant: string | null | undefined) => `${nameTokens(name).join(' ')}|${nameTokens(variant ?? '').join(' ')}`;
 
+/** Listed products without a color whose name is listed once: such a one can be the only saved product of that name, whatever its color. */
+function listedWithoutColor(products: readonly ListedProduct[]): ReadonlyMap<string, ListedProduct> {
+  const byName = new Map<string, ListedProduct[]>();
+  for (const product of products) push(byName, wordsKey(product.name, null), product);
+  return new Map([...byName].flatMap(([name, listed]) => (listed.length === 1 && !listed[0]!.variant ? [[name, listed[0]!] as const] : [])));
+}
+
 /**
  * What the list calls the product a photo is already in. The same name and color under another number can be a corrected
  * number or another product, and a number that now has another name can have changed hands: both are asked, never assumed.
  */
 function matchOwnRow(row: MatchPhoto['row'], byCode: ReadonlyMap<string, readonly ListedProduct[]>, byWords: ReadonlyMap<string, readonly ListedProduct[]>,
-  taken: ReadonlySet<ListedProduct>): Match | null {
+  taken: ReadonlySet<ListedProduct>, colorless: ListedProduct | undefined): Match | null {
   if (!row?.saved) return null;
   const code = compactCode(row.code ?? '');
-  const numbered = code ? byCode.get(code) ?? [] : [], named = byWords.get(wordsKey(row.name, row.variant)) ?? [];
+  const numbered = code ? byCode.get(code) ?? [] : [], named = byWords.get(wordsKey(row.name, row.variant)) ?? (colorless ? [colorless] : []);
   const both = numbered.filter(product => named.includes(product));
   if (both.length === 1) return { options: [{ key: both[0]!.key, reason: 'code' }], sure: true };
   const free = named.filter(product => !taken.has(product));
@@ -145,11 +152,16 @@ export function matchPhotosToList(photos: readonly MatchPhoto[], products: reado
     if (!row?.saved || !row.code) continue;
     for (const product of byCode.get(compactCode(row.code)) ?? []) if (wordsKey(product.name, product.variant) === wordsKey(row.name, row.variant)) taken.add(product);
   }
+  const colorless = listedWithoutColor(products), rowsOfName = new Map<string, Set<string | null>>();
+  for (const { row, rowId } of photos) {
+    if (row?.saved) rowsOfName.set(wordsKey(row.name, null), (rowsOfName.get(wordsKey(row.name, null)) ?? new Set()).add(rowId));
+  }
   const matches = new Map<string, PhotoMatch>();
   for (const photo of photos) {
     // The file's own name first: a title may have been edited.
     const names = [...new Set([photo.fileName, photo.title].filter((name): name is string => Boolean(name)))];
-    const match = weighed(matchOwnRow(photo.row, byCode, byWords, taken), matchOne(names, byFile, byCode, byName, byWord));
+    const name = wordsKey(photo.row?.name ?? '', null);
+    const match = weighed(matchOwnRow(photo.row, byCode, byWords, taken, rowsOfName.get(name)?.size === 1 ? colorless.get(name) : undefined), matchOne(names, byFile, byCode, byName, byWord));
     if (match) matches.set(photo.id, { photoId: photo.id, ...match });
   }
   const rows = new Map<string, Set<string>>();
@@ -166,12 +178,15 @@ export function matchPhotosToList(photos: readonly MatchPhoto[], products: reado
   return photos.flatMap(photo => matches.get(photo.id) ?? []);
 }
 
-/** The saved product a listed one is, by code, or by name and colour when neither side has a code to compare. */
-function savedMatch(saved: readonly LibraryProductDetails[], product: ListedProduct): LibraryProductDetails | undefined {
+/** The saved product a listed one is, by code, or by name and color when neither side has a code to compare. */
+function savedMatch(saved: readonly LibraryProductDetails[], product: ListedProduct, colorless: ReadonlyMap<string, ListedProduct>): LibraryProductDetails | undefined {
   const code = compactCode(product.code ?? '');
-  const words = (text: string | undefined) => nameTokens(text ?? '').join(' ');
-  return (code ? saved.find(row => compactCode(row.code ?? '') === code) : undefined)
-    ?? saved.find(row => (!code || !row.code) && words(row.name) === words(product.name) && words(row.variant) === words(product.variant));
+  const numbered = code ? saved.find(row => compactCode(row.code ?? '') === code) : undefined;
+  if (numbered) return numbered;
+  const name = wordsKey(product.name, null), own = wordsKey(product.name, product.variant);
+  const named = saved.filter(row => wordsKey(row.name, null) === name);
+  const free = named.filter(row => !code || !row.code);
+  return free.find(row => wordsKey(row.name, row.variant) === own) ?? (named.length === 1 && colorless.get(name) === product ? free[0] : undefined);
 }
 
 /**
@@ -187,10 +202,11 @@ export function planPlacements(
   for (const [photoId, key] of chosen) if (here.has(photoId)) push(photosOf, key, photoId);
   const savedRows = readProductSheet(project).products;
   const used = new Set<string>();
+  const colorless = listedWithoutColor(products);
   const listedCodes = new Set(products.map(product => compactCode(product.code ?? '')));
   return products.map(product => {
     const photoIds = photosOf.get(product.key) ?? [];
-    const earlier = savedMatch(savedRows, product);
+    const earlier = savedMatch(savedRows, product, colorless);
     let id = earlier && !used.has(earlier.id) ? earlier.id : null;
     let earlierCode = earlier?.code ?? null;
     if (id === null && photoIds.length > 0) {
@@ -201,17 +217,32 @@ export function planPlacements(
     }
     if (id === null || (used.has(id))) { id = newProductId(); earlierCode = null; }
     used.add(id);
+    // What the list has no column for stays; an empty cell empties. A row taken over for a product of another name keeps nothing.
+    const taken = earlier?.id === id ? earlier : savedRows.find(row => row.id === id && wordsKey(row.name, null) === wordsKey(product.name, null));
+    const kept = (column: ListDetail) => (product.emptied?.includes(column) ? undefined : taken?.[column]);
     // A list without names calls a product by its code; that never replaces a name the person has saved.
-    const name = earlier && product.name === product.code ? earlier.name : product.name;
-    const { code = earlier?.code, variant = earlier?.variant, note = earlier?.note } = product;
+    const name = product.name === product.code ? kept('name') ?? product.name : product.name;
+    const { code = kept('code'), variant = kept('variant'), note = kept('note') } = product;
     return { product: { id, name, ...(code ? { code } : {}), ...(variant ? { variant } : {}), ...(note ? { note } : {}) }, photoIds, earlierCode };
   });
 }
 
-/** Saved products on the page that this imported list does not include, given the current photo answers. */
-export function savedProductsNotInList(
-  project: LibraryProject, rows: readonly ProductRow[], products: readonly ListedProduct[], chosen: ReadonlyMap<string, string>,
-): ProductRow[] {
-  const placedIds = new Set(planPlacements(project, rows, products, chosen).map(placement => placement.product.id));
+/** Saved products on the page that the imported list, placed as in `placements`, does not include. */
+export function savedProductsNotInList(rows: readonly ProductRow[], placements: readonly ProductPlacement[]): ProductRow[] {
+  const placedIds = new Set(placements.map(placement => placement.product.id));
   return rows.filter(row => row.saved && !placedIds.has(row.id));
+}
+
+/** A saved detail that importing the list takes away, and the product as it is saved now. */
+export interface EmptiedValue { readonly column: ListDetail; readonly product: LibraryProductDetails }
+
+/** By column, then in the list's order. A name counts when the product is called by its code from then on. */
+export function valuesEmptiedByList(project: LibraryProject, placements: readonly ProductPlacement[]): EmptiedValue[] {
+  const saved = new Map(readProductSheet(project).products.map(product => [product.id, product]));
+  return (['name', 'code', 'variant', 'note'] as const).flatMap(column => placements.flatMap(({ product: next }) => {
+    const product = saved.get(next.id);
+    if (!product?.[column]) return [];
+    const isEmptied = column === 'name' ? next.name === next.code && next.name !== product.name : next[column] === undefined;
+    return isEmptied ? [{ column, product }] : [];
+  }));
 }

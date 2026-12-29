@@ -95,6 +95,13 @@ export const IMPORT_COPY = {
   absent: 'No photos yet',
   notInThisList: 'Not in this list',
   notInListHint: 'These saved products are not in this list. They and their photos stay in the project.',
+  emptied: (column: 'name' | 'code' | 'variant' | 'note', products: readonly string[]) => {
+    const count = products.length, noun = countNoun(count, column === 'variant' ? 'color' : column);
+    const rest = count > 3 ? `, and ${(count - 3).toString()} more` : '';
+    const change = column === 'name' ? (count === 1 ? 'is replaced by its code' : 'are replaced by their codes') : count === 1 ? 'becomes empty' : 'become empty';
+    return `${noun} ${change}: ${products.slice(0, 3).join(', ')}${rest}.`;
+  },
+  emptiedHint: 'This list has nothing there. To keep what is saved, go Back and set that column to Not in the list.',
   unsureHint: 'These photos fit more than one product, or a product’s number changed in this list. Choose the product, or leave the photo out.',
   currentProduct: (label: string) => `Now: ${label}`,
   photoCount: (count: number) => countNoun(count, 'photo'),

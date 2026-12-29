@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { editProduct, invertedPatch, movePhotosToProduct, placeProducts, productPatch, removeProduct, renamePhotos, saveProduct, setPhotoShots, setShotList, undonePatch } from './productEdits';
-import { matchPhotosToList, planPlacements, savedProductsNotInList } from './productListMatch';
+import { matchPhotosToList, planPlacements, savedProductsNotInList, valuesEmptiedByList } from './productListMatch';
 import { csvText, decodeListBytes, guessListColumns, listedProducts, parseListTable, productListCsvRows } from './productListTable';
 import { countPhotosNamedByOldCode, planPhotoNames, readSavedRenamePattern, saveRenamePattern } from './productNames';
 import { DEFAULT_SHOTS, productRows, readProductSheet } from '@/lib/library/productSheet';
@@ -196,7 +196,7 @@ describe('product list', () => {
       [{ product: saved[0]!, photoIds: ['1'], earlierCode: null }, { product: saved[1]!, photoIds: ['2'], earlierCode: null }]);
     const rows = productRows(start.documents, saved, []);
     const { products } = listedProducts(parseListTable('Number,Name\n4702,Bath Oil\n'), { code: 0, name: 1, variant: null, note: null, files: null }, true);
-    expect(savedProductsNotInList(start, rows, products, new Map([['1', 'code:4702']])).map(row => row.id)).toEqual(['list:vase']);
+    expect(savedProductsNotInList(rows, planPlacements(start, rows, products, new Map([['1', 'code:4702']]))).map(row => row.id)).toEqual(['list:vase']);
     const after = placeProducts(start, planPlacements(start, rows, products, new Map([['1', 'code:4702']])), { markUnlisted: true });
     expect(productRows(after.documents, readProductSheet(after).products, []).map(row => [row.id, row.notInList])).toEqual([
       ['list:oil', false], ['list:vase', true],
@@ -205,6 +205,60 @@ describe('product list', () => {
     expect(productRows(undone.documents, readProductSheet(undone).products, []).map(row => [row.id, row.notInList])).toEqual([
       ['list:oil', false], ['list:vase', false],
     ]);
+  });
+
+  it('empties what a new list left empty, keeps what it has no column for, and undoes in one step', () => {
+    const saved = [
+      { id: 'list:tray', name: 'Tray', code: 'P-1', variant: 'Walnut', note: '$51.80' }, { id: 'list:bowl', name: 'Bowl', code: 'P-2', variant: 'White', note: '$20' },
+      { id: 'list:lamp', name: 'Lamp', code: 'P-3', variant: 'Black', note: '$30' },
+    ];
+    const start = placeProducts(project([photo('1', 'P-1'), photo('3', 'P-3')]),
+      [{ product: saved[0]!, photoIds: ['1'], earlierCode: null }, { product: saved[1]!, photoIds: [], earlierCode: null }, { product: saved[2]!, photoIds: ['3'], earlierCode: null }]);
+    const rows = productRows(start.documents, saved, []);
+    const placed = (text: string) => {
+      const table = parseListTable(text), { products } = listedProducts(table, guessListColumns(table).mapping, true);
+      return planPlacements(start, rows, products, new Map([['1', products[0]!.key]]));
+    };
+    const plan = placed('Code,Name,Color,Note\nP-1,Tray,Walnut,\nP-2,Bowl,,$21\n,Lamp,Black,$30\n');
+    const after = placeProducts(start, plan, { markUnlisted: true });
+    expect(readProductSheet(after).products).toEqual([
+      { id: 'list:tray', name: 'Tray', code: 'P-1', variant: 'Walnut' }, { id: 'list:bowl', name: 'Bowl', code: 'P-2', note: '$21' }, { id: 'list:lamp', name: 'Lamp', variant: 'Black', note: '$30' },
+    ]);
+    expect(valuesEmptiedByList(start, plan).map(entry => [entry.column, entry.product.name])).toEqual([['code', 'Lamp'], ['variant', 'Bowl'], ['note', 'Tray']]);
+    expect(undonePatch(after, 1, productPatch(start, after)).project!.productSheet).toEqual(start.productSheet);
+    // No column for them: name, color and note stay. An empty name in a name column gives way to the code.
+    expect(placed('Code\nP-1\n')[0]!.product).toEqual(saved[0]);
+    expect(valuesEmptiedByList(start, placed('Code\nP-1\n'))).toEqual([]);
+    const unnamed = placed('Code,Name\nP-1,\nP-2,Bowl\n');
+    expect(unnamed[0]!.product).toEqual({ ...saved[0], name: 'P-1' });
+    expect(valuesEmptiedByList(start, unnamed).map(entry => [entry.column, entry.product.name])).toEqual([['name', 'Tray']]);
+    // One row per photo with the price on a later row only is not an emptied price.
+    expect(placed('Code,Name,Note\nP-1,Tray,\nP-1,Tray,$60\n')[0]!.product.note).toBe('$60');
+  });
+
+  it('keeps the note of a renumbered product when the list has no column for it, but never gives it to another product', () => {
+    const vase = { id: 'list:vase', name: 'Vase', code: '0815', note: '$40' };
+    const start = placeProducts(project([photo('1', 'IMG_1')]), [{ product: vase, photoIds: ['1'], earlierCode: null }]);
+    const plan = (name: string) => planPlacements(start, productRows(start.documents, [vase], []), [{ key: 'k', line: 2, name, code: '815', files: [] }], new Map([['1', 'k']]));
+    expect(plan('Vase')[0]!.product).toEqual({ ...vase, code: '815' });
+    expect(plan('Jug')[0]!.product).toEqual({ id: 'list:vase', name: 'Jug', code: '815' });
+    expect(valuesEmptiedByList(start, plan('Jug')).map(entry => entry.column)).toEqual(['note']);
+  });
+
+  it('finds a saved product again in a list without colors, unless two saved products share the name', () => {
+    const lamp = { id: 'list:lamp', name: 'Lamp', variant: 'Black', note: '$30' };
+    const imported = (saved: typeof lamp[]) => {
+      const start = placeProducts(project(saved.map((_, at) => photo(at.toString(), `IMG_${at.toString()}`))), saved.map((product, at) => ({ product, photoIds: [at.toString()], earlierCode: null })));
+      const rows = productRows(start.documents, saved, []);
+      const { products } = listedProducts(parseListTable('Code,Name\nP-3,Lamp\n'), { code: 0, name: 1, variant: null, note: null, files: null }, true);
+      const matches = matchPhotosToList(start.documents.map((ref, at) => ({ id: ref.id, title: ref.title, fileName: ref.title, rowId: saved[at]!.id, row: rows[at] })), products);
+      const sure = matches.filter(match => match.sure).map(match => [match.photoId, match.options[0]!.key] as const);
+      return { sure, product: planPlacements(start, rows, products, new Map(sure))[0]!.product };
+    };
+    expect(imported([lamp])).toEqual({ sure: [['0', 'code:p3']], product: { ...lamp, code: 'P-3' } });
+    const two = imported([lamp, { ...lamp, id: 'list:lamp2', variant: 'White' }]);
+    expect(two.sure).toEqual([]);
+    expect(two.product.id).not.toMatch(/^list:lamp/u);
   });
 
   it('expands file-name ranges while leaving dates and SKU dashes alone', () => {

@@ -17,6 +17,8 @@ export interface ListTable {
 }
 
 export type ListColumn = 'name' | 'code' | 'variant' | 'note' | 'files';
+/** The columns that become a product's details. */
+export type ListDetail = Exclude<ListColumn, 'files'>;
 export type ListMapping = Readonly<Record<ListColumn, number | null>>;
 
 export interface ListedProduct {
@@ -27,6 +29,8 @@ export interface ListedProduct {
   readonly variant?: string;
   readonly note?: string;
   readonly files: readonly string[];
+  /** Columns the list has, with nothing in them for this product. A column the list does not have is not named. */
+  readonly emptied?: readonly ListDetail[];
 }
 
 export interface ListIssue {
@@ -172,15 +176,17 @@ function fileHints(value: string): string[] {
   return expanded;
 }
 
+type ProductInReading = { -readonly [Key in keyof ListedProduct]: ListedProduct[Key] } & { files: string[]; emptied: readonly ListDetail[] };
+
 /**
- * Rows as products. Rows that repeat a code are one product: the first row's details count and every row's file names
- * do. A row with only a file name belongs to the product above it, as store exports write it.
+ * Rows as products. Rows that repeat a code are one product: the first row that has a detail counts for it, and every
+ * row's file names do. A row with only a file name belongs to the product above it, as store exports write it.
  */
 export function listedProducts(table: ListTable, mapping: ListMapping, hasHeadings: boolean): { readonly products: ListedProduct[]; readonly issues: ListIssue[] } {
-  const products: (ListedProduct & { files: string[] })[] = [];
+  const products: ProductInReading[] = [];
   const issues: ListIssue[] = [];
-  const byKey = new Map<string, ListedProduct & { files: string[] }>();
-  let above: (ListedProduct & { files: string[] }) | null = null;
+  const byKey = new Map<string, ProductInReading>();
+  let above: ProductInReading | null = null;
   for (let index = hasHeadings ? 1 : 0; index < table.rows.length; index += 1) {
     const row = table.rows[index]!, line = table.lines[index]!;
     // Without the mark `csvCell` puts before a formula, so a saved list opened again changes nothing.
@@ -201,6 +207,11 @@ export function listedProducts(table: ListTable, mapping: ListMapping, hasHeadin
     if (earlier) {
       for (const file of files) addFile(earlier.files, file);
       above = earlier;
+      for (const [column, value] of [['name', listedName], ['variant', variant], ['note', note]] as const) {
+        if (value === undefined || !earlier.emptied.includes(column)) continue;
+        earlier[column] = value;
+        earlier.emptied = earlier.emptied.filter(other => other !== column);
+      }
       // Another row of the same product, such as one per photo, needs no word; different details do.
       if (code && ((listedName !== undefined && listedName !== earlier.name) || (variant !== undefined && variant !== earlier.variant))) {
         issues.push({ line, kind: 'same-code', code, usedLine: earlier.line });
@@ -208,7 +219,9 @@ export function listedProducts(table: ListTable, mapping: ListMapping, hasHeadin
       continue;
     }
     if (products.length >= MAX_PRODUCTS) { issues.push({ line, kind: 'too-many' }); break; }
-    const product = { key, line, name, ...(code ? { code } : {}), ...(variant ? { variant } : {}), ...(note ? { note } : {}), files: [] as string[] };
+    const details = { name: listedName, code, variant, note };
+    const emptied = (Object.keys(details) as ListDetail[]).filter(column => mapping[column] !== null && details[column] === undefined);
+    const product: ProductInReading = { key, line, name, ...(code ? { code } : {}), ...(variant ? { variant } : {}), ...(note ? { note } : {}), files: [], emptied };
     for (const file of files) addFile(product.files, file);
     byKey.set(key, product);
     products.push(product);

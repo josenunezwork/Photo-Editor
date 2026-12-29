@@ -3,7 +3,7 @@ import { Check } from 'lucide-react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ProductRow } from '@/lib/library/productSheet';
 import { MAX_LIST_BYTES, decodeListBytes, guessListColumns, listedProducts, parseListTable, type ListColumn, type ListMapping, type ListTable, type ListedProduct } from '@/lib/library/products-lazy/productListTable';
-import { matchPhotosToList, savedProductsNotInList, type MatchPhoto, type PhotoMatch } from '@/lib/library/products-lazy/productListMatch';
+import { matchPhotosToList, planPlacements, savedProductsNotInList, valuesEmptiedByList, type MatchPhoto, type PhotoMatch } from '@/lib/library/products-lazy/productListMatch';
 import { FileSpreadsheet } from '@/ui/icons/moreIcons';
 import { Checkbox, Dialog, Select } from '@/ui/primitives';
 import { BUTTON_CHIP, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
@@ -128,7 +128,10 @@ function PhotosStep({ project, rows, documents, photos, products, matches, answe
   const sure = matches.filter(match => match.sure), unsure = matches.filter(match => !match.sure);
   const named = new Set(matches.map(match => match.photoId)), used = new Set(matches.flatMap(match => match.options.map(option => option.key)));
   const unmatched = documents.filter(photo => !named.has(photo.id)), absent = products.filter(product => !used.has(product.key));
-  const notInList = useMemo(() => savedProductsNotInList(project, rows, products, chosen), [chosen, products, project, rows]);
+  const { notInList, emptied } = useMemo(() => {
+    const placements = planPlacements(project, rows, products, chosen);
+    return { notInList: savedProductsNotInList(rows, placements), emptied: valuesEmptiedByList(project, placements) };
+  }, [chosen, products, project, rows]);
   const [tab, setTab] = useState<Tab>(unsure.length > 0 ? 'unsure' : 'sure');
   const [shown, setShown] = useState(LISTED_AT_A_TIME);
   const counts: Record<Tab, number> = { unsure: unsure.length, sure: sure.length, unmatched: unmatched.length, absent: absent.length, notInThisList: notInList.length };
@@ -143,7 +146,13 @@ function PhotosStep({ project, rows, documents, photos, products, matches, answe
       <span className="block truncate text-primary" title={photo.title}>{photo.title}</span>
       {subtitle ? <span className="block truncate text-[11px] text-muted" title={subtitle}>{subtitle}</span> : null}
     </span>{end}</li>;
+  const emptiedLines = (['name', 'code', 'variant', 'note'] as const).map(column => ({ column, products: emptied.filter(entry => entry.column === column).map(({ product }) =>
+    rowLabel({ name: product.name, variant: product.variant ?? null, code: product.code ?? null })) })).filter(entry => entry.products.length > 0);
   return <>
+    {emptiedLines.length > 0 ? <div data-import-emptied="true" role="status">
+      {emptiedLines.map(entry => <p className="text-primary" key={entry.column}>{COPY.emptied(entry.column, entry.products)}</p>)}
+      <p>{COPY.emptiedHint}</p>
+    </div> : null}
     <div aria-label={COPY.title} className={SEGMENT_TRACK} role="group">{tabs.map(name =>
       <button aria-pressed={activeTab === name} className={BUTTON_SEGMENT} key={name} onClick={() => { setTab(name); setShown(LISTED_AT_A_TIME); }} type="button">{COPY[name]}<span className="numeric text-muted">{counts[name]}</span></button>)}</div>
     {activeTab === 'unsure' ? (unsure.length === 0 ? <p>{COPY.noneUnsure}</p> : <div className="flex items-center justify-between gap-3"><p>{COPY.unsureHint}{open > 0 ? ` ${COPY.leftOut(open)}` : ''}</p>

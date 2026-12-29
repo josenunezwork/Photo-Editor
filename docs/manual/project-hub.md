@@ -147,6 +147,8 @@ Turn on **View ▸ Group similar shots** to stack repeated shots of the same mom
 with **Import List…**, pasted from a spreadsheet or as a CSV file; photos with a matching name or code join their product.
 Importing an updated list asks before moving a photo whose product number changed, marks saved products missing from the new
 list, and offers to rename photos still carrying an old number.
+A cell you emptied in the new list empties that detail here too, and the window names what becomes empty before you import.
+A column the list does not have leaves the saved details alone.
 **Shot List…** says which photos every product needs (front, side, detail), **Missing Shots…** lists what is still to be
 taken, and **Rename Photos…** names photos after code, color and shot.
 
