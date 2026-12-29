@@ -157,6 +157,10 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     isIngestable: name => (ingestable ? ingestable(name) : /\.(jpe?g|png|webp|tiff?|heic)$/iu.test(name)),
     projectDeleted: () => projectDeleted(projectId),
     addPhoto,
+    async isOriginal(path, file) {
+      const { loadKnownOriginals } = await import('@/lib/library/knownOriginals');
+      return (await loadKnownOriginals()).has({ name: file.name, file, grant: { grantId, path } }, false);
+    },
     // A file that comes back with new contents waits for the person's Replace or Add as New Photo.
     reshot: reshotPort(projectId),
     replacePhoto: (documentId, file) => replacePort({ id: projectId }, addPhoto)(documentId, file),

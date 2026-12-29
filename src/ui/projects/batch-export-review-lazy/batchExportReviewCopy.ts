@@ -20,6 +20,12 @@ function noSkuMatches(count: number): string {
     : `None of these ${countNoun(count, 'photo')} have a matched SKU or handle.`;
 }
 
+/** The first five names in quotes, then how many more. */
+function quotedNames(names: readonly string[]): string {
+  const shown = names.slice(0, 5).map(name => `“${name}”`).join(', ');
+  return names.length > 5 ? `${shown} and ${countNoun(names.length - 5, 'other')}` : shown;
+}
+
 export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   title: 'Export Selected Photos',
   projectTitle: 'Export Photos',
@@ -217,10 +223,24 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   },
   /** The end-of-export line naming kept photos whose look could not be drawn again, so that their saved picture went out. */
   savedPictureSummary: (names: readonly string[]) => {
-    const shown = names.slice(0, 5).map(name => `“${name}”`);
-    const more = names.length - shown.length;
-    const list = more > 0 ? `${shown.join(', ')} and ${countNoun(more, 'other')}` : shown.join(', ');
-    return `${countNoun(names.length, 'photo was exported as it was saved, because its look', 'photos were exported as they were saved, because their look')} could not be drawn again: ${list}. The colors or edges can differ slightly.`;
+    return `${countNoun(names.length, 'photo was exported as it was saved, because its look', 'photos were exported as they were saved, because their look')} could not be drawn again: ${quotedNames(names)}. The colors or edges can differ slightly.`;
+  },
+  /** The end-of-export line for "Replace it": which files stayed because they are not the app's own. */
+  filesStayed: (names: readonly string[]) => names.length === 1
+    ? `A file in the folder may be yours, so it was left alone: ${quotedNames(names)}. The new one is beside it, with a number in its name.`
+    : `${countNoun(names.length, 'file')} in the folder may be yours, so they were left alone: ${quotedNames(names)}. The new ones are beside them, with a number in the name.`,
+  replaceQuestion: {
+    title: (count: number) => count === 1 ? 'Replace a file that may be yours?' : `Replace ${countNoun(count, 'file')} that may be yours?`,
+    meaning: (count: number) => `${count === 1
+      ? 'The app has no record of writing this file as it is now. It may be your own photo, an original of a project that was renamed or moved since, an export changed since, or one from an earlier version of the app. If you keep it, the new one goes beside it.'
+      : 'The app has no record of writing these files as they are now. They may be your own photos, originals of a project that were renamed or moved since, exports changed since, or exports from an earlier version of the app. If you keep them, the new ones go beside them.'} Replacing cannot be undone.`,
+    list: 'Files that may be yours',
+    stayingList: 'Files that stay in any case',
+    staying: (count: number) => `${count === 1 ? 'This file stays' : 'These files stay'} in any case: a project uses ${count === 1 ? 'it as its original' : 'them as originals'}, or the app cannot make sure that none does.`,
+    otherWay: 'For a folder with only the new photos, cancel and choose an empty one.',
+    cancel: 'Cancel',
+    replace: (count: number) => count === 1 ? 'Replace This File' : `Replace These ${countText(count)} Files`,
+    keep: (count: number) => count === 1 ? 'Keep It' : 'Keep Them',
   },
   fileMetadata: {
     authorLabel: 'Author in each file',
@@ -348,9 +368,9 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     skip: 'Skip it',
     replace: 'Replace it',
   } satisfies Record<BatchExportConflictPolicy, string>,
-  conflictReplaceWarning: 'Replace overwrites files with the same name in the folder you pick. This choice is not remembered.',
+  conflictReplaceWarning: 'Replaces only files that an earlier export wrote and nobody has changed since. Any other file stays, and the new photo goes beside it. This choice is not remembered.',
   /** Says what each choice does, without steering to Replace: a sequence number can differ from the older file's. */
-  conflictChangedHint: 'Exporting to the same folder? Keep both adds numbered copies beside the older files. Replace it overwrites any file with the same name, so check the file names first.',
+  conflictChangedHint: 'Exporting to the same folder? Keep both adds numbered copies beside the older files. Replace it writes over the file an earlier export left under the same name, so check the file names first.',
   couldNotDecode: 'This photo could not be read. Open it in the editor to check the file.',
   linkedCompositeMissing: 'The linked file has no saved flattened image.',
   zipWriteFailed: 'The ZIP could not be finished. Try again.',
