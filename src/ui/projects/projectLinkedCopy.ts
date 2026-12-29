@@ -43,6 +43,8 @@ export const PROJECT_LINKED_COPY = {
   conflictRecoveryUnavailable: 'Your edit is still in its editor tab.',
   /** Said beside Reload Latest and Save as New Version: a refused save loses nothing. */
   conflictEditsOpen: 'Your edits are still open in this tab. Nothing was saved over the other change.',
+  /** The same place when the tab holds nothing the project lacks: opened and only looked at, or saved before the other change. */
+  conflictNothingUnsaved: 'You have no unsaved changes in this tab.',
   reviewSaveConflict: 'Review Save Conflict',
   reloadLatest: 'Reload Latest', saveAsNewVersion: 'Save as New Version',
   reloadFailed: 'The latest photo could not be opened. Your editor tab is still available.',
