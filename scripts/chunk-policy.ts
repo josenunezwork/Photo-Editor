@@ -920,7 +920,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/layer/agentLayerExecution.ts',
   'src/lib/automation/agent/layer/agentLayerTransformExecution.ts',
   'src/lib/automation/agent/recipe/agentRecipeActionExecution.ts',
-  'src/lib/automation/agent/selection/agentSelectionExecution.ts',
   'src/lib/automation/agent/layer/agentLayerMaskExecution.ts',
   'src/lib/automation/agent/review/agentObservation.ts',
   'src/lib/automation/agent/agentRunBudget.ts',

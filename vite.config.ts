@@ -828,7 +828,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterDialog.tsx' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/ownFilterValues.ts' },
-  { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
@@ -892,7 +891,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // These shared leaves are reached only after their owning workspace opens.
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/provider/localPlanningFailure.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/memory/procedureSkillRetrieval.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalRegionHandoff.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionText.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/shared/BatchTreatmentJourney.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },

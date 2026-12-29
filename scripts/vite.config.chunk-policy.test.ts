@@ -373,7 +373,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const path of [
       'src/tools/select/fuzzy.ts',
       'src/lib/automation/agent/agentImageInspection.ts',
-      'src/lib/automation/agent/selection/agentColorRangeSelection.ts',
     ]) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
     }
@@ -2495,7 +2494,6 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts',
   'src/lib/automation/provider/localPlanningFailure.ts',
   'src/lib/automation/project/memory/procedureSkillRetrieval.ts',
-  'src/lib/automation/agent/local/agentLocalRegionHandoff.ts',
   'src/lib/automation/spatial/regionSuggestionText.ts',
   'src/ui/automation/shared/BatchTreatmentJourney.tsx',
   'src/lib/automation/project/projectVisualAnalysis.ts',
