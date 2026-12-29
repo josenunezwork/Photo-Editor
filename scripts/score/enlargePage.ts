@@ -11,6 +11,7 @@ import {
   compareLetters,
   knowEnlarge,
   LETTER_ALPHABET,
+  normalizeVec,
   type EnlargeReading,
   type GlyphBox,
   type KnownEnlarge,
@@ -312,22 +313,14 @@ function buildGlyphTemplates(fontPx: number, size = 20): Map<string, Float32Arra
     const w = Math.round(fontPx * 0.85), h = Math.round(fontPx * 1.05);
     const x0 = Math.round((c.width - w) / 2), y0 = Math.round((c.height - h) / 2);
     const vec = new Float32Array(size * size);
-    let mean = 0;
     for (let py = 0; py < size; py += 1) {
       const sy = Math.min(c.height - 1, Math.floor(y0 + ((py + 0.5) / size) * h));
       for (let px = 0; px < size; px += 1) {
         const sx = Math.min(c.width - 1, Math.floor(x0 + ((px + 0.5) / size) * w));
-        const v = img.data[(sy * c.width + sx) * 4]!;
-        vec[py * size + px] = v;
-        mean += v;
+        vec[py * size + px] = img.data[(sy * c.width + sx) * 4]!;
       }
     }
-    mean /= vec.length;
-    let sq = 0;
-    for (let i = 0; i < vec.length; i += 1) { vec[i] = vec[i]! - mean; sq += vec[i]! * vec[i]!; }
-    const norm = Math.sqrt(sq);
-    if (norm > 1e-5) for (let i = 0; i < vec.length; i += 1) vec[i] = vec[i]! / norm;
-    map.set(ch, vec);
+    map.set(ch, normalizeVec(vec));
   }
   return map;
 }

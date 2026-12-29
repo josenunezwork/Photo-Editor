@@ -172,35 +172,30 @@ function deblockSource(photo: Picture, firstX: number, firstY: number, channels:
     if (w > blocky[q0]!) blocky[q0] = w;
   };
 
+  const deblockLine = (p1: number, p0: number, q0: number, q1: number, neighborStep: number) => {
+    const d = stepOf(p1, p0, q0, q1);
+    if (d === 0) return;
+    const dPrev = stepOf(p1 - neighborStep, p0 - neighborStep, q0 - neighborStep, q1 - neighborStep);
+    const dNext = stepOf(p1 + neighborStep, p0 + neighborStep, q0 + neighborStep, q1 + neighborStep);
+    const ad = Math.abs(d);
+    if (!(d * dPrev > 0 && Math.abs(dPrev - d) <= 0.85 * ad + 0.004) && !(d * dNext > 0 && Math.abs(dNext - d) <= 0.85 * ad + 0.004)) return;
+    const dInt = 0.5 * (Math.abs(tone[p0]! - tone[p1]!) + Math.abs(tone[q1]! - tone[q0]!));
+    const w = smoothstep(0.58, 0.1, dInt / (ad + 1e-5)) * smoothstep(0.052, 0.025, ad);
+    if (w > 0.05) apply(p1, p0, q0, q1, w);
+  };
+
   for (let x = 1; x < sw - 2; x += 1) {
     if (((firstX + x) & 7) !== 7) continue;
     for (let y = 1; y < sh - 1; y += 1) {
-      const r = y * sw, d = stepOf(r + x - 1, r + x, r + x + 1, r + x + 2);
-      if (d === 0) continue;
-      const dU = stepOf(r - sw + x - 1, r - sw + x, r - sw + x + 1, r - sw + x + 2);
-      const dD = stepOf(r + sw + x - 1, r + sw + x, r + sw + x + 1, r + sw + x + 2);
-      const ad = Math.abs(d);
-      if (!(d * dU > 0 && Math.abs(dU - d) <= 0.85 * ad + 0.004) && !(d * dD > 0 && Math.abs(dD - d) <= 0.85 * ad + 0.004)) continue;
-      const dInt = 0.5 * (Math.abs(tone[r + x]! - tone[r + x - 1]!) + Math.abs(tone[r + x + 2]! - tone[r + x + 1]!));
-      const w = smoothstep(0.58, 0.1, dInt / (ad + 1e-5)) * smoothstep(0.052, 0.025, ad);
-      if (w > 0.05) apply(r + x - 1, r + x, r + x + 1, r + x + 2, w);
+      const i = y * sw + x;
+      deblockLine(i - 1, i, i + 1, i + 2, sw);
     }
   }
   readTone();
   for (let y = 1; y < sh - 2; y += 1) {
     if (((firstY + y) & 7) !== 7) continue;
     const r0 = (y - 1) * sw, r1 = y * sw, r2 = (y + 1) * sw, r3 = (y + 2) * sw;
-    for (let x = 1; x < sw - 1; x += 1) {
-      const d = stepOf(r0 + x, r1 + x, r2 + x, r3 + x);
-      if (d === 0) continue;
-      const dL = stepOf(r0 + x - 1, r1 + x - 1, r2 + x - 1, r3 + x - 1);
-      const dR = stepOf(r0 + x + 1, r1 + x + 1, r2 + x + 1, r3 + x + 1);
-      const ad = Math.abs(d);
-      if (!(d * dL > 0 && Math.abs(dL - d) <= 0.85 * ad + 0.004) && !(d * dR > 0 && Math.abs(dR - d) <= 0.85 * ad + 0.004)) continue;
-      const dInt = 0.5 * (Math.abs(tone[r1 + x]! - tone[r0 + x]!) + Math.abs(tone[r3 + x]! - tone[r2 + x]!));
-      const w = smoothstep(0.58, 0.1, dInt / (ad + 1e-5)) * smoothstep(0.052, 0.025, ad);
-      if (w > 0.05) apply(r0 + x, r1 + x, r2 + x, r3 + x, w);
-    }
+    for (let x = 1; x < sw - 1; x += 1) deblockLine(r0 + x, r1 + x, r2 + x, r3 + x, 1);
   }
   const tmp = new Float32Array(sw * sh);
   for (let y = 0; y < sh; y += 1) {
@@ -487,41 +482,20 @@ function smoothAlongEdges(largeSqrt: Float32Array, w: number, h: number, channel
   }
 }
 
-/** Converts perceptual `sqrt(rgb) * alpha` into linear premultiplied `rgb * alpha` for physical box downsampling. */
-function sqrtToLinearPremul(src: Float32Array, dst: Float32Array, channels: 3 | 4): void {
+/** Converts between perceptual `sqrt(rgb) * alpha` and linear premultiplied `rgb * alpha`. */
+function convertPremul(src: Float32Array, dst: Float32Array, channels: 3 | 4, toLinear: boolean): void {
+  const map = toLinear ? signedSquare : signedSqrt;
   if (channels === 3) {
-    for (let i = 0; i < src.length; i += 1) dst[i] = signedSquare(src[i]!);
+    for (let i = 0; i < src.length; i += 1) dst[i] = map(src[i]!);
     return;
   }
   for (let at = 0; at < src.length; at += 4) {
     const alpha = src[at + 3]!;
     if (alpha > 1e-4) {
       const inv = 1 / alpha;
-      dst[at] = signedSquare(src[at]! * inv) * alpha;
-      dst[at + 1] = signedSquare(src[at + 1]! * inv) * alpha;
-      dst[at + 2] = signedSquare(src[at + 2]! * inv) * alpha;
-    } else {
-      dst[at] = 0;
-      dst[at + 1] = 0;
-      dst[at + 2] = 0;
-    }
-    dst[at + 3] = alpha;
-  }
-}
-
-/** Converts linear premultiplied `rgb * alpha` into perceptual `sqrt(rgb) * alpha`. */
-function linearPremulToSqrt(src: Float32Array, dst: Float32Array, channels: 3 | 4): void {
-  if (channels === 3) {
-    for (let i = 0; i < src.length; i += 1) dst[i] = signedSqrt(src[i]!);
-    return;
-  }
-  for (let at = 0; at < src.length; at += 4) {
-    const alpha = src[at + 3]!;
-    if (alpha > 1e-4) {
-      const inv = 1 / alpha;
-      dst[at] = signedSqrt(src[at]! * inv) * alpha;
-      dst[at + 1] = signedSqrt(src[at + 1]! * inv) * alpha;
-      dst[at + 2] = signedSqrt(src[at + 2]! * inv) * alpha;
+      dst[at] = map(src[at]! * inv) * alpha;
+      dst[at + 1] = map(src[at + 1]! * inv) * alpha;
+      dst[at + 2] = map(src[at + 2]! * inv) * alpha;
     } else {
       dst[at] = 0;
       dst[at + 1] = 0;
@@ -580,7 +554,7 @@ function enlargeTile(
 
   // 2. Perceptual `sqrt(rgb) * alpha` directional doubling and resampling (identical RGB for opaque vs transparent tiles).
   const photoSqrt: Picture = { data: new Float32Array(photo.data.length), width: sw, height: sh };
-  linearPremulToSqrt(photo.data, photoSqrt.data, channels);
+  convertPremul(photo.data, photoSqrt.data, channels, false);
 
   let drawn = photoSqrt;
   for (let count = 0; count < plan.doublings; count += 1) drawn = doubled(drawn, channels);
@@ -628,9 +602,9 @@ function enlargeTile(
     const share = 0.56 + 0.36 * crispness;
     const missingSqrt = new Float32Array(uw * uh * channels);
     for (let round = 0; round < rounds; round += 1) {
-      sqrtToLinearPremul(largeSqrt, large, channels);
+      convertPremul(largeSqrt, large, channels, true);
       const missingLin = resampled({ data: large, width: w, height: h }, shrinkX, shrinkY, channels).data;
-      linearPremulToSqrt(missingLin, missingSqrt, channels);
+      convertPremul(missingLin, missingSqrt, channels, false);
       for (let i = 0, at = 0; i < uw * uh; i += 1, at += channels) {
         const g = damp[i]!;
         for (let c = 0; c < channels; c += 1) missingSqrt[at + c] = (underSqrt[at + c]! - missingSqrt[at + c]!) * g;

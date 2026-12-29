@@ -297,7 +297,7 @@ export interface GlyphBox {
   readonly inverted: boolean;
 }
 
-function normalizeVec(arr: Float32Array): Float32Array {
+export function normalizeVec(arr: Float32Array): Float32Array {
   let mean = 0;
   for (let i = 0; i < arr.length; i += 1) mean += arr[i]!;
   mean /= Math.max(1, arr.length);
