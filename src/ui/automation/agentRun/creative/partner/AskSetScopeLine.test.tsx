@@ -64,7 +64,7 @@ it('says how many photos a filter leaves on the grid, and offers exactly those',
 
 it('takes the photos Ask’s own review lists, until another choice puts the review away', () => {
   const list = (ids: readonly string[]) => useProjectTriageStore.setState({ view: { projectId: project.id, createdAt: project.createdAt, token: {}, phase: 'ready', done: 5, total: 5,
-    offer: null, undo: null, message: null, busy: false, result: { request: { kind: 'dark' }, flag: 'reject', measured: 5, unavailable: 0, summary: '', photos: ids.map(id => ({ id, score: 1, reason: '' })) } } });
+    offer: null, undo: null, message: null, busy: false, result: { request: { kind: 'dark' }, flag: 'reject', measured: 5, unavailable: 0, missed: [], summary: '', photos: ids.map(id => ({ id, score: 1, reason: '' })) } } });
   publishShownGridPhotos(project.id, ['p2', 'p5']);
   try {
     list(['p5', 'p2']);

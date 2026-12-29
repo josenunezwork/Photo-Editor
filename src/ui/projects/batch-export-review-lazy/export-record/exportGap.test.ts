@@ -75,6 +75,14 @@ describe('exportGap', () => {
     expect(count(gap, 'not-chosen')).toBe(167);
   });
 
+  it('calls plain photos outside the export not-chosen rather than no-look when nothing in the export has a kept look', () => {
+    const three = photos('shot', 3);
+    const gap = exportGap({ universe: three, included: three.slice(0, 2), lookStates: new Map(), lookStatusReady: true });
+    addsUp(gap, three, three.slice(0, 2));
+    expect(gap.notInExport).toEqual([{ id: 'shot3', title: 'shot-3.jpg', why: 'not-chosen' }]);
+    expect(gap.unfinishedInExport).toEqual([]);
+  });
+
   it('still adds up while the look states are not known, and claims no state for any photo', () => {
     const gap = exportGap({ universe: mixed, included: mixed.slice(0, 120), lookStates: mixedStates, lookStatusReady: false });
     addsUp(gap, mixed, mixed.slice(0, 120));

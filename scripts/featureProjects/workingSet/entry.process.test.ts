@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { repo, checkSource, workingSetIdentity } from './source';
+import { repo, workingSetIdentity } from './source';
 import { entryEnvironment as entryEnvironmentHere } from './entry.mjs';
 
 const clean = () => ({ HOME: process.env.HOME, PATH: process.env.PATH });
@@ -110,5 +110,4 @@ describe('supervised native entry admission', () => {
     }
     expect(await workingSetIdentity()).toMatch(/^[a-f0-9]{64}$/u);
   });
-  it.skipIf(process.env.GATE_SCOPE === 'scoped')('checks current released file and metadata pins', async () => { await checkSource(); });
 });

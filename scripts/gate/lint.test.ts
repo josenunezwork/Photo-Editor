@@ -10,16 +10,16 @@ const lintScript = join(__dirname, 'lint.mjs');
 const tmps: string[] = [];
 afterEach(() => { for (const d of tmps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-/** Fake oxlint/eslint binaries that append their argv (one JSON line) to a log and exit with a code. */
+/** Fake oxlint/eslint binaries that append their name and arguments (one line, split by \x1f) to a log and exit with a code. */
 function fakeBins(oxExit: number, esExit: number) {
   const dir = mkdtempSync(join(tmpdir(), 'lint-fake-'));
   tmps.push(dir);
   const log = join(dir, 'calls.log');
   for (const [name, code] of [['oxlint', oxExit], ['eslint', esExit]] as const) {
-    writeFileSync(join(dir, name), `#!/bin/sh\nnode -e 'require("fs").appendFileSync(process.argv[1], JSON.stringify([process.argv[2], process.argv.slice(3)])+"\\n")' "${log}" ${name} "$@"\nexit ${code}\n`);
+    writeFileSync(join(dir, name), `#!/bin/sh\n{ printf %s ${name}; printf '\\037%s' "$@"; echo; } >> "${log}"\nexit ${code}\n`);
     chmodSync(join(dir, name), 0o755);
   }
-  return { dir, calls: () => { try { return readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as [string, string[]]); } catch { return []; } } };
+  return { dir, calls: () => { try { return readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l): [string, string[]] => { const [name, ...args] = l.split('\x1f'); return [name!, args]; }); } catch { return []; } } };
 }
 
 function runLint(fake: ReturnType<typeof fakeBins>, env: Record<string, string> = {}) {

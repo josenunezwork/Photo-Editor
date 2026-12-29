@@ -10,6 +10,7 @@ import {
   type TextCaps,
   type TextContent,
 } from '@/model/Layer';
+import { rememberTextFonts } from './fontPresence';
 import { activeTextBend, paintTextOnBend, RTL_LETTER } from './textBend';
 
 /**
@@ -1141,6 +1142,7 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
 
   ctx.clearRect(0, 0, width, height);
   paintText(ctx, text);
+  rememberTextFonts(text);
 
   const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
   // Its memory goes back now, not when the browser next clears up: a large text's canvas is as large as its pixels.

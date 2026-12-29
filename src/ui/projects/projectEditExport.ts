@@ -8,6 +8,30 @@ import { isLinkedFileUnproven, readLinkedFile } from '@/lib/library/linkedSource
 import { projectEditorSession, projectSessionHasUnsavedEdit } from './projectEditorSession';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
+export interface ProjectEditExportOptions {
+  /**
+   * Hands over the linked file's own bytes, with any place and camera details in them. Only for a caller that makes
+   * its own new file from the pixels, as Ask does, or whose choice tells the person that these details stay in.
+   */
+  readonly untouched?: true;
+}
+
+const SOURCE_EXTENSION = /\.(?:png|jpe?g|webp|avif|tiff?|bmp|heic|heif|gif|svg|psd|xcf|gimpshop|dng|cr2|cr3|nef|arw|orf|rw2|raf|pef|srw)$/i;
+
+/** One linked file through the same export as Export Photos: made new from the pixels, so no place, camera, owner or date leaves. */
+async function withoutSourceDetails(ref: LibraryDocumentRef, source: ProjectExportOriginalSource, file: File): Promise<File> {
+  const [{ exportConfiguredProjectPhotoDetailed }, { DEFAULT_BATCH_EXPORT_SETTINGS }] = await Promise.all([
+    import('./batch-export-review-lazy/convertBatchExportFile'), import('@/lib/library/batchExportSettings')]);
+  const head = String.fromCharCode(...new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+  // Any other kind (TIFF, HEIC, RAW, layered files) leaves as PNG, which loses none of its pixels.
+  const format = head.startsWith('\xff\xd8\xff') ? 'jpeg' : head.startsWith('RIFF') && head.endsWith('WEBP') ? 'webp' : 'png';
+  const name = `${file.name.trim().replace(SOURCE_EXTENSION, '') || 'Untitled'}.${format === 'jpeg' ? /\.jpeg$/i.test(file.name) ? 'jpeg' : 'jpg' : format}`;
+  const made = await exportConfiguredProjectPhotoDetailed({ ...ref, source }, name,
+    { ...DEFAULT_BATCH_EXPORT_SETTINGS, format, quality: 92 }, async () => file);
+  if (!made) throw new Error(COPY.changed);
+  return made.file;
+}
+
 /** A photo edited before the app kept fingerprints gets one from the first file that passed for its own. */
 async function keepFirstFingerprint(ref: LibraryDocumentRef, file: File, isDated: boolean): Promise<void> {
   if (!isLinkedFileUnproven(ref)) return;
@@ -69,14 +93,27 @@ export function projectDocumentHasEdits(
   return hasActiveOriginal || (session !== null && projectSessionHasUnsavedEdit(ref, session));
 }
 
-export async function projectEditExportFile(projectId: string, ref: LibraryDocumentRef, choice: 'edited' | 'originals', actions: CanvasActions, original: (ref: LibraryDocumentRef) => Promise<File | null>): Promise<File | null> {
+export async function projectEditExportFile(
+  projectId: string,
+  ref: LibraryDocumentRef,
+  choice: 'edited' | 'originals',
+  actions: CanvasActions,
+  original: (ref: LibraryDocumentRef) => Promise<File | null>,
+  options?: ProjectEditExportOptions,
+): Promise<File | null> {
   if (choice === 'originals') {
     const source = projectExportOriginalSource(ref);
-    return source ? readProjectExportOriginalSource(source, ref) : original(ref);
+    if (!source) return original(ref);
+    const file = await readProjectExportOriginalSource(source, ref);
+    return options?.untouched ? file : withoutSourceDetails(ref, source, file);
   }
   const tabs = useDocumentTabsStore.getState();
   const session = projectEditorSession(projectId, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
-  if (!session) return original(ref);
+  if (!session) {
+    const file = await original(ref);
+    if (!file) return null;
+    return !options?.untouched && (ref.source.kind === 'handle' || ref.source.kind === 'folder') ? withoutSourceDetails(ref, ref.source, file) : file;
+  }
   try {
     await actions.switchDocumentTab(session.tabId);
     if (useEditorStore.getState().document !== session.document) throw new Error(COPY.changed);

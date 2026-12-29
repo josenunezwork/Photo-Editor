@@ -66,6 +66,16 @@ describe('catalogueExportLeftOut', () => {
   it('names only the photos still waiting for the person when it sends just what changed', () => {
     expect(catalogueExportLeftOut({ documents: [photos[0]!], project, decisions, changedOnly: true })).toBe('1 left out: still needs you');
   });
+
+  it('does not claim "no look" for plain photos left out when nothing in the export has a kept look', () => {
+    const plain = photos.slice(0, 3);
+    const none = { lookStates: new Map(), fixKinds: new Map() };
+    expect(catalogueExportLeftOut({ documents: plain.slice(0, 2), project: plain, decisions: none, changedOnly: false }))
+      .toBe('1 left out');
+    expect(catalogueExportLeftOut({
+      documents: [plain[0]!], project: [plain[0]!, plain[1]!, { ...plain[2]!, flag: 'reject' as const }], decisions: none, changedOnly: false,
+    })).toBe('2 left out: 1 rejected, 1 not chosen');
+  });
 });
 
 describe('two customers on one device', () => {

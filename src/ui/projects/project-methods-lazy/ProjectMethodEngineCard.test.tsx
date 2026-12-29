@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { ENGINE_CONNECTION_COPY as ENGINE } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as ENGINE, engineMethodRefusalSentence } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { ENGINE_DOOR_COPY as DOOR } from '@/ui/automation/agentRun/generalImage/engineDoorCopy';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
@@ -180,6 +180,19 @@ it('shows checking until method readiness settles, then takes the user to on-dev
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider', { name: COPY.margin })));
   expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
+});
+
+it('says the engine did not answer, and Check Again asks it once more', async () => {
+  mocks.ready.mockRejectedValueOnce(new Error('timed out'));
+  await openRequest();
+  expect(await screen.findByText(engineMethodRefusalSentence('no-answer'))).toBeTruthy();
+  expect(screen.queryByText(ENGINE.methodUnavailable)).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.engineOnDevice })).toBeTruthy();
+  mocks.discover.mockImplementationOnce(async () => { connection = { ...connection }; for (const listener of connectionListeners) listener(); });
+  fireEvent.click(screen.getByRole('button', { name: DOOR.action.checkAgain }));
+  await waitFor(() => expect(mocks.ready).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText(engineMethodRefusalSentence('no-answer'))).toBeNull());
+  expect(mocks.author).not.toHaveBeenCalled();
 });
 
 it('discloses and sends the same lower cap when the tab already has a spending limit', async () => {
