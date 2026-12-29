@@ -174,7 +174,8 @@ import { recordOpenedPhoto } from '@/lib/effect/openedPhoto';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
-import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome, showPhotosOnTheirWay } from './photoAskedForLast';
+import { showScreensOnTheirWay } from './leftPhotoScreens';
+import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome } from './photoAskedForLast';
 import { useDocumentTabPaging } from './useDocumentTabPaging';
 import { returningTabView } from './returningTabView';
 import { countAsWork, saveIsWaiting } from './saveAfterWork';
@@ -2357,20 +2358,20 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try {
         useDocumentTabsStore.setState({ arrivingTabId: targetTabId, askedTabId: asked ? targetTabId : null });
         transitionToken = useEditorStore.getState().acquireDocumentTransition();
-        stopShowing = showPhotosOnTheirWay(currentTabId, openTab);
+        stopShowing = showScreensOnTheirWay(compositorRef.current, currentTabId, openTab);
         const renderer = compositorRef.current;
-        const paging = await import('./documentTabPaging');
+        const [paging, { writeAfterCopy }] = await Promise.all([import('./documentTabPaging'), import('./copyBeforeLeaving')]);
         if (renderer) releaseResourceVisit = await paging.acquireDocumentResourceVisit(renderer);
         observeDocumentTabTransition(observer, () => ({ phase: 'publication', owner: photoOwner(targetTab, useEditorStore.getState().documentReplacementEpoch + 1) }));
         const captured = captureLiveDocumentTab(currentTabId);
-        const staysLoadedBeside = (tab: DocumentTabSession) => renderer !== null && twoUpArrival(tab.id) !== null
-          && !!tab.session?.document && paging.photosFitTogether(captured, tab);
+        const staysLoadedBeside = (tab: DocumentTabSession) => renderer !== null && twoUpArrival(tab.id) !== null && !!tab.session?.document && paging.photosFitTogether(captured, tab);
         const leftLoaded = (tab: DocumentTabSession) => renderer ? paging.photosLeftLoaded(renderer, captured, tab, documentTabsRef.current) : new Set<string>();
+        const holdVisit = (next?: () => void) => { releaseResourceVisit?.(); releaseResourceVisit = next; };
         const front = (await loadPhotoAskedForLast({
           leaving: captured, readTab: openTab, tabInFrontNow,
           mayStayLoaded: (arriving) => staysLoadedBeside(arriving) || leftLoaded(arriving).size > 0,
-          writeLeaving: (stayLoaded) => pageSourceForTransition(captured, stayLoaded), load: hydratePagedDocument,
-          ...paging.pageOutForArrival(renderer, () => documentTabsRef.current, (next) => { releaseResourceVisit?.(); releaseResourceVisit = next; }),
+          writeLeaving: (stayLoaded) => writeAfterCopy(stayLoaded ? null : renderer, captured, holdVisit, () => pageSourceForTransition(captured, stayLoaded)), load: hydratePagedDocument,
+          ...paging.pageOutForArrival(renderer, () => documentTabsRef.current, holdVisit),
         })).id;
         if (front === currentTabId) {
           // The person came back before anything was published, so the open photo never changed.
