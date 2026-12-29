@@ -28,7 +28,7 @@ export function jpegCutAt(bytes: Uint8Array): number | null {
     if (bytes[mark] !== 0xff) return null;
     let code = mark + 1;
     while (bytes[code] === 0xff) code += 1;
-    const marker = bytes[code];
+    const marker: number | undefined = bytes[code];
     if (marker === MARKER.end) return null;
     if (inScan && (marker === 0 || (marker !== undefined && marker >= MARKER.firstRestart && marker <= MARKER.lastRestart))) {
       at = code + 1;
