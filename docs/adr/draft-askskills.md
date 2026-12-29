@@ -12,7 +12,7 @@ question which habits of coding tools ("skills", checks, saved recipes, better e
   The writer decides, and may keep its result.
 - **A program's own names win over those of the page.** `const words = …` was an error before; now that name is the program's.
 - **An error says what was handed over**, not only what was expected, where a picture was expected.
-- **One word of a line can take a color** (`setColor(color, {words})`).
+- **One word of a line can take a color** (`setColor(color, {on})`; it was `words` until the lanes were joined).
 - The runner keeps every program beside its results (`programs/<wish>/<number>.js`).
 
 ## Tried and left out
