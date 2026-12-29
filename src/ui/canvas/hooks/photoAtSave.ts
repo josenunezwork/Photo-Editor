@@ -161,8 +161,9 @@ export function capturePhotoAtSave(
 ): PhotoToSave {
   const isWhole = fullResolutionBlockReason(document.id) === null
     && !document.layers.some((layer) => layer.hasMask && compositor.maskIsGone(layer));
-  // `store` refuses this size with its own words; reading it first could exhaust memory.
-  const isTooLarge = isTooLargeToRead(document);
+  // Such a photo is never held in memory at once. `store` streams it one layer at a time where the Mac has the room
+  // (16 GB or more); browsers and 8 GB machines refuse it there without reading its layers.
+  const exceedsImmediate = isTooLargeToRead(document);
   const readLater = async (): Promise<{ thumbnail: PixelBuffer | null; pixels: PhotoPixels }> => {
     // Never store a progressive open's 2048 px preview as the full-size layer. The pixels are not here to take yet, so
     // this one kind of save needs the photo left alone until they are.
@@ -178,22 +179,26 @@ export function capturePhotoAtSave(
     const thumbnail = readThumbnail(compositor, document);
     return { thumbnail, pixels: await readPhoto(compositor, { document, lost: [], unreadable: [], older: [] }, 'editable') };
   };
-  // Its small picture is taken all the same: without one the save would blame the graphics card and never ask `store`.
-  const smallPicture = isTooLarge ? readThumbnail(compositor, document) : null;
-  const read = isTooLarge ? null : isWhole ? readNow() : readLater();
+  const read = exceedsImmediate ? null : isWhole ? readNow() : readLater();
   read?.catch(() => undefined);
+  // Take the small picture synchronously when deferring or refusing so `store` can proceed (or report too-large instead
+  // of blaming the graphics card for a missing thumbnail).
+  const immediatePicture = exceedsImmediate && isWhole ? readThumbnail(compositor, document) : null;
   void warmPhotoReads(compositor).catch(() => undefined);
 
   return {
     document,
     thumbnail: async () => {
-      const pixels = read ? (await read).thumbnail : smallPicture;
+      const pixels = read ? (await read).thumbnail : immediatePicture ?? readThumbnail(compositor, document);
       return pixels ? encodeStoredPicture(prepareBoundedPngSource(pixels)) : null;
     },
     store: async () => {
       const library = await loadProjectDocuments();
       await assertSnapshotFits(library, document, 'editable');
-      if (!read) throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened, { cause: new PhotoLeftAloneError(TOO_LARGE_MESSAGE) });
+      if (!read) {
+        const { streamPhotoAtSave } = await import('./streamPhotoAtSave');
+        return streamPhotoAtSave(document, { compositor, savedSelections, tabId, holdsUnchanged, noteStoredVersion, showToast }, { isWhole, readsSubmitAtOnce });
+      }
       const { pixels } = await read;
       const saved = await library.saveProjectDocumentSnapshotAtIdV1(snapshotOf(pixels, 'editable', savedSelections), createId('library-doc'));
       noteStoredVersion(document, { leftMaskOut: pixels.settled.unreadable.length > 0, storedDepth: saved.storedDepth, savedSelections });

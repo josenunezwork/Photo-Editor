@@ -1548,7 +1548,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The project page's catalogue surfaces open through `import()` and are built on the Look dialog's review, run and
   // proposal code. Unpinned, each became an install-precached chunk that statically imports this first-use root.
   ...[
-    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'deliveryStep.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
+    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'deliveryStep.ts', 'catalogueCheckStripCopy.ts',
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'findPassingSamples.ts', 'catalogueKeepAllReady.ts',
     'keepUndoStep.ts', 'keepUndoStepCopy.ts', 'takeBackKeep.ts',
@@ -1654,7 +1654,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // w-precachetrim: each group below is read only by the first-use chunk it is pinned to; unpinned, Rollup gave each an
   // install-precached `assets/` chunk that is useless offline without that chunk (7.3 kB gzip of precache on main).
   ...([
-    'src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts',
     'src/lib/automation/project/context/contextForgetStore.ts',
     'src/lib/automation/project/context/contextPreselect.ts',
     'src/lib/automation/project/context/contextPreselectSetting.ts',

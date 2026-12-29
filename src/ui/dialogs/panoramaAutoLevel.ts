@@ -247,29 +247,6 @@ function roundClampedProposal(deg: number): number {
   return Math.round(clamped * 10) / 10;
 }
 
-/**
- * Estimates a small automatic horizon correction in degrees for under-constrained panoramas (2-view, narrow 3-view,
- * and 2×2 grids) using line-segment consensus (`proposeSureStraighten` + asymmetry-verified `proposeStraighten`).
- * Returns `0` whenever straight-line evidence is absent, diagonal, or belongs to a centered object.
- */
-export function computePanoramaAutoTiltDeg(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  mode: 'sure' | 'full' = 'full',
-): number {
-  if (width < 32 || height < 32) return 0;
-  const sample = buildSample(rgba, width, height, MAX_AREA_PIXELS);
-  const lines = photoLines(sample);
-  const sureDeg = acceptSureFromLines(sample, lines);
-  if (sureDeg !== null) return sureDeg;
-  if (mode === 'sure') return 0;
-  const houghSample = buildSample(rgba, width, height, MAX_HOUGH_PIXELS);
-  const cand = pickAcceptableProposal(houghSample, lines);
-  if (!cand || !hasBroadAsymmetricSupport(houghSample, cand.proposal.angle, cand.proposal.axis, cand.proposal.confidence)) return 0;
-  return roundClampedProposal(cand.deg);
-}
-
 function yieldTick(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'));
   return new Promise((resolve, reject) => {

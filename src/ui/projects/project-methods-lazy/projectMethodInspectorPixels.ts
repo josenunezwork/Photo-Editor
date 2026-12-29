@@ -85,9 +85,3 @@ export function initialInspectorPan(candidate: InspectorPanCandidate, viewport: 
     zoom,
   );
 }
-
-export function visibleOutputWindow(pan: InspectorPoint, output: InspectorSize, viewport: InspectorSize, zoom: number): RgbaCrop {
-  const x = Math.max(0, -pan.x / zoom), y = Math.max(0, -pan.y / zoom);
-  return { x, y, width: Math.max(0, Math.min(output.width, (viewport.width - pan.x) / zoom) - x),
-    height: Math.max(0, Math.min(output.height, (viewport.height - pan.y) / zoom) - y) };
-}

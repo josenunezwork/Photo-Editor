@@ -30,6 +30,8 @@ import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { deepCopiesBytes, eightBitDocument } from './deepHalfPixelPack';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTES } from './projectSnapshotLimits';
+import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import {
   normalizeSnapshotSavedSelections,
   projectSnapshotLayerDeepResourceId,
@@ -109,22 +111,60 @@ export { PROJECT_SNAPSHOT_TILE_DATABASE };
 
 /** Fallback aggregate ceiling. */
 export const MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES = 4 * 1024 * 1024 * 1024;
-export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTES } from './projectSnapshotLimits';
+export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTES };
+
+/**
+ * Per-snapshot logical ceiling in the desktop app on computers with 16 GB of memory or more.
+ * Each raster plane is stored as its own CAS entry and streamed one at a time on save and reopen,
+ * so a 2 GiB layered photo (such as 50 MP with 5–8 layers) never holds all layers in memory at once.
+ */
+const MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES = 2 * 1024 * 1024 * 1024;
+
+const GIB = 1024 ** 3;
+const WEB_NUMBERS_RAM_BYTES = 8 * GIB;
+const MIN_MAC_RAM_BYTES = 16 * GIB;
+const MAC_RAM_FRACTION = 1 / 8;
+const MAC_WINDOW_CAP_BYTES = 6 * GIB;
+
+/**
+ * Working-memory room matching `workingRoomBytes` (cx/mb-u5-macunbound): browsers and 8 GB machines keep `webBytes`;
+ * desktop hosts with 16 GB+ scale with RAM up to `most` and the 6 GiB window cap. Pure and worker-safe.
+ */
+function snapshotWorkingRoomBytes(webBytes: number, ramBytes: number | null, most = Infinity): number {
+  if (ramBytes === null || !(ramBytes >= MIN_MAC_RAM_BYTES)) return webBytes;
+  const room = Math.min(MAC_WINDOW_CAP_BYTES, Math.floor(ramBytes * MAC_RAM_FRACTION));
+  return Math.max(webBytes, Math.min(most, room, Math.floor(webBytes * (ramBytes / WEB_NUMBERS_RAM_BYTES))));
+}
+
+/** True when the desktop host has enough RAM (>= 16 GB) to stream large layered snapshots beyond browser defaults. */
+function hasExpandedSnapshotRoom(ramBytes: number | null): boolean {
+  return ramBytes !== null && ramBytes >= MIN_MAC_RAM_BYTES;
+}
+
+/** Transient working-memory limit for editable snapshot capture: 640 MiB on web/8 GB, scaled by RAM on >= 16 GB desktop. */
+function editableSnapshotTransientLimitBytes(ramBytes: number | null): number {
+  return snapshotWorkingRoomBytes(MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, ramBytes);
+}
+
+/** Per-snapshot logical limit: 1 GiB on web/8 GB, up to 2 GiB on >= 16 GB desktop. */
+function projectSnapshotRecordLimitBytes(ramBytes: number | null): number {
+  return snapshotWorkingRoomBytes(MAX_PROJECT_SNAPSHOT_RECORD_BYTES, ramBytes, MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES);
+}
 
 /** Reserved resource id for the flattened full-document raster. */
 export { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID };
 
-const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE, reuseConnection: true });
+export const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE, reuseConnection: true });
 
 let snapshotMutationQueue: Promise<void> = Promise.resolve();
 
-function enqueueSnapshotMutation<T>(work: () => Promise<T>): Promise<T> {
+export function enqueueSnapshotMutation<T>(work: () => Promise<T>): Promise<T> {
   const pending = snapshotMutationQueue.then(work, work);
   snapshotMutationQueue = pending.then(() => undefined, () => undefined);
   return pending;
 }
 
-function idbAvailable(): boolean {
+export function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
@@ -264,7 +304,7 @@ export function assembleSnapshotPixelBuffer(
   return { width, height, data: blitRgbaTiles(tiles, width, height, tileSize) };
 }
 
-function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, label: string): void {
+export function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, label: string): void {
   if (pixels.width !== width || pixels.height !== height || pixels.data.byteLength !== width * height * 4) {
     throw new Error(`Snapshot ${label} pixels do not match the expected ${width}×${height} dimensions.`);
   }
@@ -275,7 +315,7 @@ function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, l
  * (`embeddedColorProfile`, selection data) are represented by their byte length
  * rather than serialized, mirroring `sessionRecovery.ts`'s estimate.
  */
-function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelections?: readonly SavedSelection[]): number {
+export function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelections?: readonly SavedSelection[]): number {
   const json = JSON.stringify(document, (_key, value) => (
     ArrayBuffer.isView(value) ? { byteLength: value.byteLength } : value
   ));
@@ -287,7 +327,7 @@ function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelectio
   return new TextEncoder().encode(json ?? '').byteLength + typedArrayBytes;
 }
 
-function rgbaBytes(width: number, height: number): number {
+export function rgbaBytes(width: number, height: number): number {
   return width * height * 4;
 }
 
@@ -314,6 +354,14 @@ export function estimateProjectSnapshotBytes(document: Document, fidelity: Snaps
   }
 
   return bytes;
+}
+
+/** Peak 8-bit logical bytes held during streaming editable capture (largest single plane plus metadata). */
+export function estimateStreamingSnapshotTransientBytes(document: Document): number {
+  const largest = document.layers.reduce((max, layer) => (
+    layer.type !== 'raster' && !layer.hasMask ? max : Math.max(max, rgbaBytes(layerSourceSize(layer).w, layerSourceSize(layer).h))
+  ), rgbaBytes(document.width, document.height));
+  return largest + metadataBytes(document);
 }
 
 function requiredEditableResourceIds(document: Document): string[] {
@@ -376,8 +424,12 @@ function normalizedFlattenedDocument(document: Document): Document {
  */
 // ── 2. Capacity, Budgets and Headroom ──────────────────────────────────────────────────────────────────────────────
 
-export function projectSnapshotBudgetError(estimatedBytes: number, aggregateBytes: number): string | null {
-  if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES) {
+export function projectSnapshotBudgetError(
+  estimatedBytes: number,
+  aggregateBytes: number,
+  recordLimitBytes = projectSnapshotRecordLimitBytes(readHostDeviceMemoryBytes()),
+): string | null {
+  if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > recordLimitBytes) {
     return PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE;
   }
 
@@ -512,26 +564,18 @@ export interface ProjectSnapshotCapacityAssessment {
 }
 
 function assessFidelityCapacity(
-  document: Document,
-  fidelity: SnapshotFidelity,
-  aggregateBytes: number,
-  originAvailableBytes: number | null = null,
+  document: Document, fidelity: SnapshotFidelity, aggregateBytes: number, originAvailableBytes: number | null = null,
 ): ProjectSnapshotFidelityCapacity {
   const estimatedBytes = estimateProjectSnapshotBytes(document, fidelity);
-  const transientLimitExceeded = fidelity === 'editable' && estimatedBytes > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES;
-  const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes)
-    || estimatedBytes < 0
-    || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES;
-  const availableBytes = originAvailableBytes !== null
-    ? originAvailableBytes
-    : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
+  const ramBytes = readHostDeviceMemoryBytes();
+  // Desktop hosts with >= 16 GB RAM stream editable saves one plane at a time against `workingRoomBytes`; browsers and 8 GB keep 640 MiB / 1 GiB.
+  const transientBytes = hasExpandedSnapshotRoom(ramBytes) ? estimateStreamingSnapshotTransientBytes(document) : estimatedBytes;
+  const transientLimitExceeded = fidelity === 'editable' && transientBytes > editableSnapshotTransientLimitBytes(ramBytes);
+  const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > projectSnapshotRecordLimitBytes(ramBytes);
+  const availableBytes = originAvailableBytes !== null ? originAvailableBytes : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
   const aggregateLimitExceeded = !recordLimitExceeded && estimatedBytes > availableBytes;
   return {
-    fidelity,
-    estimatedBytes,
-    transientLimitExceeded,
-    recordLimitExceeded,
-    aggregateLimitExceeded,
+    fidelity, estimatedBytes, transientLimitExceeded, recordLimitExceeded, aggregateLimitExceeded,
     canSave: !transientLimitExceeded && !recordLimitExceeded && !aggregateLimitExceeded,
   };
 }
@@ -722,10 +766,11 @@ function scopedStoredHashes(scope: ProjectSnapshotHashScope, relist = false): Pr
 }
 
 /** The 16-bit copies are never why a version cannot be stored: where there is no room for them, it holds 8 bits. */
-async function persistWithDepthIfItFits(prepared: PreparedProjectDocumentSnapshot,
-  tileDocumentId: string, createOnly: boolean): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+export async function persistWithDepthIfItFits(prepared: PreparedProjectDocumentSnapshot,
+  tileDocumentId: string, createOnly: boolean,
+  reserveFresh = reserveFreshTileProvisioningV1): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   try {
-    return await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly);
+    return await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly, false, reserveFresh);
   } catch (error) {
     if (prepared.storedDepth !== 16 || !(error instanceof ProjectSnapshotCapacityError || error instanceof StorageFullError)) throw error;
     return persistPreparedProjectDocumentSnapshot(withoutDeepCopies(prepared), tileDocumentId, createOnly);
@@ -775,10 +820,13 @@ export function listProjectSnapshotCasHashes(): Promise<Set<string>> {
  * Hashes and deflates one resource off the main thread. The worker runs the same codec, so the stored
  * bytes are identical; if the worker is lost the codec runs here so a save never fails for that reason.
  */
-async function encodeSnapshotResourceOffThread(request: EncodeRecoveryPixelResourceInput): Promise<EncodedRecoveryPixelResource> {
+export async function encodeSnapshotResourceOffThread(
+  request: EncodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
+): Promise<EncodedRecoveryPixelResource> {
   try {
     return await encodeRecoveryPixelResourceAsync(request);
-  } catch {
+  } catch (error) {
+    if (request.transferInput && request.pixels.byteLength === 0 && request.width * request.height > 0) throw error;
     return encodeRecoveryPixelResource(request);
   }
 }
@@ -1441,6 +1489,12 @@ async function decodeProjectDocumentSnapshotHeader(
       h: rawDocument.height,
     }),
   });
+  // Refuse a version larger than this device's record limit (e.g. a 2 GB Mac version opened in a browser) before reading rasters.
+  if (estimateProjectSnapshotBytes(document, fidelity) > projectSnapshotRecordLimitBytes(readHostDeviceMemoryBytes())) {
+    throw new ProjectSnapshotCapacityError(getPlatformHost().memory === null
+      ? 'This saved version is too large to open in a browser. The saved copy is unchanged.'
+      : 'This saved version is too large for this device’s memory. The saved copy is unchanged.');
+  }
   const savedSelections = payload.savedSelections !== undefined
     ? normalizeSnapshotSavedSelections(payload.savedSelections)
     : undefined;

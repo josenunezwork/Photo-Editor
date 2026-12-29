@@ -26,7 +26,7 @@ export const paintRefusalCopy = {
 } as const;
 
 /** Runs against the live store: the notice can outlive the document or layer it was about. */
-function onLiveLayer(documentId: string, layerId: string, run: (state: ReturnType<typeof useEditorStore.getState>) => void): () => void {
+export function onLiveLayer(documentId: string, layerId: string, run: (state: ReturnType<typeof useEditorStore.getState>) => void): () => void {
   return () => {
     const live = useEditorStore.getState();
     if (live.document?.id === documentId && live.document.activeLayerId === layerId) run(live);

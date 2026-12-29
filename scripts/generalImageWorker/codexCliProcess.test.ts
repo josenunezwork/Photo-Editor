@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chmod, chown, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, codexCliEnvironment, codexProcessRefusalCause, codexProviderStatusCause, resolveOwnPath, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
 import { OWN_PATH_CASES } from './__fixtures__/ownPathCases';
@@ -64,6 +64,7 @@ describe('Codex process owner', () => {
     const result = await invoke(executable), value = JSON.parse(Buffer.from(result.stdout).toString());
     expect(value).toMatchObject({ mode: 0o700, schema: '{}', schemaMode: 0o600, image: 'pixels', imageMode: 0o600, input: 'fixture-only', keys: [], home: '/fixture/codex' });
     expect(value.a).toEqual(codexCliArguments({ ...args, workspace: value.cwd, schemaPath: join(value.cwd, 'schema.json'), lastMessagePath: join(value.cwd, 'last-message.json'), imagePaths: [join(value.cwd, 'image-01.png')] }));
+    expect(basename(value.cwd)).toMatch(new RegExp(`^gimpshop-photo-scratch-codex-cli-${String(process.pid)}-[A-Za-z0-9_-]{6}$`));
     expect(Buffer.from(result.lastMessage).toString()).toBe('{}'); expect(result.receipt).toMatchObject({ failure: null, groupAbsent: true, workspaceRemoved: true }); await expect(stat(value.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
   });
   it('reads the engine instructions from a private file and retains the execution guards', async () => {

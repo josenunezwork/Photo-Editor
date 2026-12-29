@@ -67,7 +67,7 @@ import { HubOpeningPhoto } from './HubOpeningPhoto';
 import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
 import { noteLibraryHydrated } from './hubFirstRun';
 import { HubProjectsCountContext } from './hubProjectsCountContext';
-import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
+import { PROJECT_HUB_COPY } from './projectHubCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
 import {
@@ -267,7 +267,7 @@ export function ProjectHub(props: ProjectHubProps) {
     && !(hydrationStatus === 'loading' && !hydrated)
     && hydrationStatus !== 'error'
     && (projects.length > 0 || remoteProjects.length > 0)
-    ? PROJECTS_SECTION_COPY.projectCountLabel(projects.length, projects.length, remoteProjects.length)
+    ? PROJECT_HUB_COPY.projectCountLabel(projects.length, projects.length, remoteProjects.length)
     : null;
   const projectsCountLabel = showProjectsHeaderTitle
     ? (reportedProjectsCount !== undefined ? reportedProjectsCount : fallbackProjectsCount)
@@ -831,7 +831,7 @@ export function ProjectHub(props: ProjectHubProps) {
       },
     });
     if (folderPicker) pick(folderPicker);
-    else void loadFolderPicker().then(pick, () => { actions.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'); });
+    else void loadFolderPicker().then(pick, () => { actions.showToast(PROJECT_HUB_COPY.importFolderFailed, 'error'); });
   };
 
   const startNewProject = () => { requestProjectCreation(); navigate('projects'); };
@@ -1054,7 +1054,7 @@ export function ProjectHub(props: ProjectHubProps) {
             >
               {projectsCountLabel}
             </span>
-            <span className="sr-only">{PROJECTS_SECTION_COPY.projectCountSpoken(projectsCountLabel)}</span>
+            <span className="sr-only">{PROJECT_HUB_COPY.projectCountSpoken(projectsCountLabel)}</span>
           </>
         ) : null}
 
