@@ -1,21 +1,35 @@
 // @vitest-environment jsdom
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { createTextDraftSession, updateTextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
+import { applyTextDraftMutation, createTextDraftSession, updateTextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
+import { remapImportedDocumentIds } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { inlineTextExitCopy } from '@/ui/canvas/textEditCopy';
 
+import {
+  buildStoredInlineTextDraft,
+  putStoredInlineTextDraft,
+  readStoredInlineTextDrafts,
+  resetInlineTextDraftScheduler,
+  whenInlineTextDraftStoreSettled,
+} from './inlineTextDraftStore';
 import type { InlineTextEditState } from './interactionTypes';
 import { useInlineTextExit } from './useInlineTextExit';
 
 beforeEach(() => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  resetInlineTextDraftScheduler();
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null, busy: false, transitioning: false });
   useEditorStore.setState({ hubOpen: false, resourceBridge: null });
   useEditorStore.getState().newDocument(320, 180, 'transparent');
   useEditorStore.getState().addTextLayer({ content: 'Sale', position: { x: 10, y: 10 } });
 });
-afterEach(() => { cleanup(); document.body.replaceChildren(); vi.restoreAllMocks(); });
+afterEach(() => { resetInlineTextDraftScheduler(); cleanup(); document.body.replaceChildren(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const textLayer = () => useEditorStore.getState().document!.layers.find(layer => layer.text)!;
 
@@ -129,4 +143,67 @@ it('names a text layer applied empty and deletes it only on request, only while 
   expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
   act(() => useEditorStore.getState().undo());
   expect(textLayer().id).toBe(id);
+});
+
+it('reopens saved crash-recovery typed words as a draft when a recovered photo lands, and clears them on leave', async () => {
+  const beforeDoc = useEditorStore.getState().document!;
+  const layer = textLayer();
+  const baseSession = createTextDraftSession(layer.text!, { start: 4, end: 4, direction: 'forward' });
+  const typed = applyTextDraftMutation(baseSession, {
+    afterValue: 'Sale today',
+    inputType: 'insertText',
+    isComposing: false,
+    selectionBefore: { start: 4, end: 4, direction: 'forward' },
+    selectionAfter: { start: 10, end: 10, direction: 'forward' },
+    splice: { start: 4, end: 4, insert: ' today' },
+  });
+  if (!typed.ok) throw new Error('mutation refused');
+  const preCrashEdit: InlineTextEditState = {
+    bounds: { x: 10, y: 10, w: 40, h: 20 },
+    baseContent: 'Sale',
+    baseRevision: beforeDoc.revision,
+    baseText: layer.text!,
+    currentText: typed.session.current.currentText,
+    readable: null,
+    documentId: beforeDoc.id,
+    expectedDocument: beforeDoc,
+    draft: 'Sale today',
+    layerId: layer.id,
+    original: 'Sale',
+    splices: typed.session.splices,
+  };
+  await putStoredInlineTextDraft(buildStoredInlineTextDraft(preCrashEdit, typed.session, beforeDoc, typed.session.current.selection)!);
+
+  // Restore installs a remapped copy of the document in a recovered tab.
+  const restoredDoc = remapImportedDocumentIds(beforeDoc).document;
+  useEditorStore.getState().setActiveTool('move');
+  useEditorStore.getState().setDocument(restoredDoc, { dirty: true });
+  const historyBefore = useEditorStore.getState().history;
+  const { reopen, result } = harness();
+  act(() => {
+    useDocumentTabsStore.setState({
+      tabs: [{ id: 'tab-recovered', title: restoredDoc.name, kind: 'document', dirty: true, memoryBytes: 0, session: null, origin: { kind: 'recovered', name: restoredDoc.name } }],
+      activeTabId: 'tab-recovered',
+      busy: false,
+      transitioning: false,
+    });
+  });
+
+  await vi.waitFor(() => {
+    expect(reopen).toHaveBeenCalledTimes(1);
+  });
+  const [reopenedEdit, reopenedSession] = reopen.mock.calls[0] as [InlineTextEditState, TextDraftSession];
+  expect(reopenedEdit.draft).toBe('Sale today');
+  expect(reopenedEdit.documentId).toBe(restoredDoc.id);
+  expect(reopenedSession.past).toHaveLength(1);
+  // Stays a draft: History is untouched and Text tool is borrowed.
+  expect(useEditorStore.getState().history).toBe(historyBefore);
+  expect(useEditorStore.getState().activeTool).toBe('text');
+
+  // Leaving (Apply or Cancel) clears the pre-crash draft record.
+  act(() => result.current.leave());
+  await vi.waitFor(async () => {
+    await whenInlineTextDraftStoreSettled();
+    expect(await readStoredInlineTextDrafts()).toEqual([]);
+  });
 });

@@ -19,7 +19,6 @@ export type MultiLayerMergeKind = 'exposure-fusion' | 'focus-stack' | 'take-peop
  * memory fence — every input is one document-sized RGBA readback plus float pyramids (or
  * streaming RGBA8 buffers for Less Noise, which admits up to 12 shots).
  */
-export const MULTI_LAYER_MERGE_MIN_INPUTS = 2;
 export const MULTI_LAYER_MERGE_MAX_INPUTS = 8;
 export const LESS_NOISE_MAX_INPUTS = 12;
 
@@ -126,10 +125,6 @@ export function multiLayerMergeMemoryBlocked(
   const frameBytes = width * height * 4;
   return frameBytes > MAX_RGBA8_BUFFER_BYTES
     || estimateMultiLayerMergeBytes(inputCount, width, height, kind) > workingLimitBytes;
-}
-
-export function multiLayerMergeLabel(kind: MultiLayerMergeKind): string {
-  return MERGE_KINDS[kind].label;
 }
 
 export interface MultiLayerMergeActionMeta {

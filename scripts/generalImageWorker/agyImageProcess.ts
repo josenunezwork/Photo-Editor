@@ -1,12 +1,13 @@
 /** Runs one image edit through the person's signed-in Antigravity CLI: one `agy -p` child, one private folder, one picture back. */
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY } from '@/lib/automation/generalImage/errors';
 import { isRecord } from '@/lib/guards';
 import { agyCliEnvironment, type VerifiedClaudeExecutable } from './agyCliProcess';
+import { createPhotoScratchFolder, sweepPhotoScratchFolders } from './photoScratchFolder';
 
 /** Where agy keeps each conversation's own files; only the folder of this call's conversation is ever read. */
 export const AGY_IMAGE_RESULT_ROOT = join(homedir(), '.gemini', 'antigravity-cli', 'brain');
@@ -175,7 +176,7 @@ interface ChildOutcome { readonly code: number | null; readonly stdout: string; 
  * Waits on a pipe that only this process holds open. When this process ends in any way, a crash included, the pipe closes:
  * agy's group is killed and the folder with the pictures is removed.
  */
-const GUARD = 'read -r _; kill -KILL "-$1" 2>/dev/null; case "$2" in */gimpshop-agy-image-*) rm -rf -- "$2";; esac';
+const GUARD = 'read -r _; kill -KILL "-$1" 2>/dev/null; case "$2" in */gimpshop-photo-scratch-agy-image-*) rm -rf -- "$2";; esac';
 function guardChild(pid: number, folder: string): () => void {
   const guard = spawn('/bin/sh', ['-c', GUARD, 'gimpshop-agy-guard', String(pid), folder], { cwd: '/', env: {}, detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
   guard.once('error', () => { /* The stale-folder sweep and agy's own time limit remain. */ });
@@ -296,7 +297,7 @@ function streamResult(stdout: string): unknown {
 
 /** One agy run in a private folder of its own, which is gone again before this returns. */
 async function attempt(call: AgyImageCall, deadline: number): Promise<Uint8Array> {
-  const directory = await mkdtemp(join(await realpath(tmpdir()), `${SCRATCH_PREFIX}${String(process.pid)}-`));
+  const directory = await createPhotoScratchFolder('agy-image');
   let unguard = null as (() => void) | null;
   try {
     const paths: string[] = [];
@@ -343,20 +344,9 @@ async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedA
   }
 }
 
-const SCRATCH_PREFIX = 'gimpshop-agy-image-';
-/** No call lasts this long, so an older folder is left over even when its owner's number is in use again. */
-const SCRATCH_MAX_AGE_MS = 15 * 60_000;
-/** Removes the folders of engines that ended without cleaning up (a power cut, for example). */
+/** Removes the photo scratch folders of engines that ended without cleaning up (a power cut, for example). */
 export async function sweepAgyImageFolders(parent = tmpdir()): Promise<void> {
-  for (const name of await readdir(parent).catch(() => [] as string[])) {
-    const owner = /^gimpshop-agy-image-(\d+)-\w{6}$/.exec(name)?.[1];
-    if (!owner) continue;
-    const path = join(parent, name), folder = await lstat(path).catch(() => null);
-    if (!folder?.isDirectory() || folder.uid !== process.getuid?.()) continue;
-    let alive = true;
-    try { process.kill(Number(owner), 0); } catch (error) { alive = !isRecord(error) || error.code !== 'ESRCH'; }
-    if (!alive || Date.now() - folder.mtimeMs > SCRATCH_MAX_AGE_MS) await rm(path, { recursive: true, force: true }).catch(() => undefined);
-  }
+  await sweepPhotoScratchFolders(parent);
 }
 
 /**

@@ -86,13 +86,14 @@ export class FolderLinkedReadError extends Error {
 }
 
 // The shell answers `not-found` both for a deleted file and for a forgotten grant; one
-// `grants` call tells them apart. A failed `grants` call keeps the file reading as missing.
-async function folderGrantKnown(folders: PlatformFoldersSection, grantId: string): Promise<boolean> {
+// `grants` call tells them apart. A damaged grants list stays distinct from a missing file.
+async function folderGrantKnown(folders: PlatformFoldersSection, grantId: string): Promise<'known' | 'forgotten' | 'damaged'> {
   try {
     const grants = await folders.grants({});
-    return !grants.ok || grants.value.some(grant => grant.id === grantId);
+    if (!grants.ok) return grants.code === 'damaged' ? 'damaged' : 'known';
+    return grants.value.some(grant => grant.id === grantId) ? 'known' : 'forgotten';
   } catch {
-    return true;
+    return 'known';
   }
 }
 
@@ -126,9 +127,21 @@ async function readFolderLinkedFile(source: LibraryDocumentFolderSource, options
     return { ok: true, file: new File([read.value as Uint8Array<ArrayBuffer>], name, { type: mimeForName(name) }) };
   }
   if (read.code === 'not-found') {
-    return await folderGrantKnown(folders, source.grantId)
-      ? { ok: false, reason: 'missing', error: new DOMException('The linked file is gone from its folder.', 'NotFoundError') }
-      : { ok: false, reason: 'no-access', error: new DOMException('The linked folder is no longer granted.', 'NotAllowedError') };
+    const grantState = await folderGrantKnown(folders, source.grantId);
+    if (grantState === 'known') {
+      return { ok: false, reason: 'missing', error: new DOMException('The linked file is gone from its folder.', 'NotFoundError') };
+    }
+    return {
+      ok: false,
+      reason: 'no-access',
+      error: new DOMException(
+        grantState === 'damaged' ? 'The saved list of linked folders is damaged. Choose the folder again.' : 'The linked folder is no longer granted.',
+        'NotAllowedError',
+      ),
+    };
+  }
+  if (read.code === 'damaged') {
+    return { ok: false, reason: 'no-access', error: new DOMException('The saved list of linked folders is damaged. Choose the folder again.', 'NotAllowedError') };
   }
   if (read.code === 'gone' || read.code === 'denied') {
     return { ok: false, reason: 'no-access', error: new DOMException('The linked folder was moved or refused.', 'NotAllowedError') };

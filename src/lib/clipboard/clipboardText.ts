@@ -207,11 +207,6 @@ function scanClipboardColors(text: string): { colors: string[]; translucent: num
   return { colors, translucent };
 }
 
-/** Opaque colours in the order pasted, as `#rrggbb`. Text that is not a colour, or a translucent colour, is skipped. */
-export function parsePaletteClipboardText(text: string): string[] {
-  return scanClipboardColors(text).colors;
-}
-
 export function paletteClipboardText(colors: readonly string[]): string | null {
   const normalizedColors: string[] = [];
 
