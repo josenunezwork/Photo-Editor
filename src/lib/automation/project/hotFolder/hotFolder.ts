@@ -25,7 +25,7 @@ export interface HotFolderConfig {
  * `ledger-damaged`: the saved ledger could not be understood; it is left untouched and nothing runs.
  * `project-deleted`: the project went to Recently deleted (or for good). Restoring it resumes nothing: only `start()` does.
  */
-export type HotFolderPauseReason = 'person' | 'project-deleted' | 'gone' | 'too-many' | 'no-output-folder' | 'ledger-damaged' | 'failed';
+export type HotFolderPauseReason = 'person' | 'project-deleted' | 'gone' | 'denied' | 'grants-damaged' | 'too-many' | 'no-output-folder' | 'ledger-damaged' | 'failed';
 
 export type HotFolderStatus =
   | { readonly kind: 'off' }
@@ -46,6 +46,8 @@ export type HotFolderStatus =
     readonly asking: number;
     /** Records in the saved ledger that could not be read: their files are left alone. Absent when there are none. */
     readonly unreadable?: number;
+    /** Subfolders below the watched folder whose contents could not be listed. Absent when there are none. */
+    readonly unreadableFolders?: number;
   };
 
 /** What adding one photo to the project gave. */
@@ -62,8 +64,9 @@ export type HotFolderAddResult =
 /**
  * `busy`: tried again a debounce later. `not-turned-on`: the Look may not start by itself; the photos
  * wait, queued and not submitted, until the folder changes, its next regular check, `recheck()` or a Resume.
+ * `alreadyRun`: the same, but the person ran the Look on these ones by hand, so their kept results are written.
  */
-export type HotFolderRunResult = 'started' | 'busy' | 'not-turned-on' | 'failed';
+export type HotFolderRunResult = 'started' | 'busy' | 'not-turned-on' | 'failed' | { readonly alreadyRun: readonly string[] };
 
 /** A file already in the project that came back under the same name with a new size or modified time. */
 export interface HotFolderReshotFile {
@@ -109,6 +112,8 @@ export interface HotFolderDeps {
   runLook(documentIds: readonly string[], watching: () => boolean): Promise<HotFolderRunResult>;
   /** The photo's current head; `null` when it is no longer in the project. Asked for every photo at each status, so it must be cheap. */
   photoHead(documentId: string): string | null;
+  /** Those of these photos on which the person kept a result of the Look, or their own edit in its place; null when that cannot be read. Only they are written. */
+  keptPhotos(documentIds: readonly string[]): Promise<ReadonlySet<string> | null>;
   /** The kept result as a file to write, or null when it cannot be read. */
   exportPhoto(documentId: string): Promise<File | null>;
   /** Whether a project uses this file of the output subfolder as an original; then it is never replaced. */

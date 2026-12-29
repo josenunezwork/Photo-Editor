@@ -190,3 +190,119 @@ it('inverts an adjustment layer mask on Cmd+I, says when it has no mask, and kee
     useEditorStore.setState({ addEffectToActiveLayer: prevAdd, setLayerMaskProperties: prevMask, activeEditTarget: null });
   }
 });
+
+it('routes menu-backed keys through runCommand so disabled keys report their menu reason, while held keys, text fields and already-satisfied keys stay quiet', () => {
+  const runCommand = vi.fn();
+  const showToast = vi.fn();
+  useEditorStore.setState({ hubOpen: false });
+  useEditorStore.getState().clearHistory();
+
+  function Host() {
+    useGlobalKeymap({ showToast } as unknown as CanvasActions, {
+      runCommand, toggleCommandPalette: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <><button type="button">Canvas</button><input aria-label="Name" /></>;
+  }
+
+  render(<Host />);
+  const canvas = screen.getByRole('button', { name: 'Canvas' });
+  const field = screen.getByRole('textbox', { name: 'Name' });
+
+  const routed: Array<[KeyboardEventInit, string]> = [
+    [{ key: 'l', metaKey: true }, 'editor.image.levels'],
+    [{ key: 'm', metaKey: true }, 'editor.image.curves'],
+    [{ key: 'u', metaKey: true }, 'editor.image.hue-saturation'],
+    [{ key: 'b', metaKey: true }, 'editor.image.color-balance'],
+    [{ key: 'i', metaKey: true }, 'editor.image.invert'],
+    [{ key: 'U', metaKey: true, shiftKey: true }, 'editor.image.desaturate'],
+    [{ key: '©', code: 'KeyG', metaKey: true, altKey: true }, 'editor.layer.create-clipping-mask'],
+    [{ key: 'G', metaKey: true, shiftKey: true }, 'editor.layer.ungroup-layer'],
+    [{ key: 'I', metaKey: true, shiftKey: true }, 'editor.select.invert'],
+    [{ key: 'D', metaKey: true, shiftKey: true }, 'editor.select.reselect'],
+    [{ key: 'y' }, 'editor.view.toggle-before-after-compare'],
+    [{ key: 'h', ctrlKey: true }, 'editor.view.toggle-selection-edges'],
+    [{ key: '/', code: 'Slash' }, 'editor.layer.toggle-transparency-lock'],
+    [{ key: 'z', metaKey: true }, 'editor.edit.undo'],
+    [{ key: 'Z', metaKey: true, shiftKey: true }, 'editor.edit.redo'],
+    [{ key: 'y', ctrlKey: true }, 'editor.edit.redo'],
+    [{ key: '\\', code: 'Backslash' }, 'editor.layer.show-mask-overlay'],
+  ];
+
+  for (const [init, id] of routed) {
+    runCommand.mockClear();
+    fireEvent.keyDown(canvas, init);
+    expect(runCommand.mock.calls, id).toEqual([[id]]);
+  }
+
+  // Cmd+H with nothing selected keeps macOS Hide (not prevented, no Selection Edges notice).
+  runCommand.mockClear();
+  expect(fireEvent.keyDown(canvas, { key: 'h', metaKey: true })).toBe(true);
+  expect(runCommand).not.toHaveBeenCalled();
+
+  // Shift+Y with a single open photo reports why Two Up cannot open yet.
+  showToast.mockClear();
+  fireEvent.keyDown(canvas, { key: 'Y', shiftKey: true });
+  expect(showToast).toHaveBeenCalledWith('Open another photo to see two at once', 'info');
+
+  // Already-satisfied keys (Cmd+D, Cmd+[, Cmd+], Shift+Cmd+[, Shift+Cmd+]) never invoke runCommand or toast.
+  runCommand.mockClear();
+  showToast.mockClear();
+  for (const init of [
+    { key: 'd', metaKey: true },
+    { key: '[', code: 'BracketLeft', metaKey: true },
+    { key: ']', code: 'BracketRight', metaKey: true },
+    { key: '{', code: 'BracketLeft', metaKey: true, shiftKey: true },
+    { key: '}', code: 'BracketRight', metaKey: true, shiftKey: true },
+  ]) fireEvent.keyDown(canvas, init);
+  expect(runCommand).not.toHaveBeenCalled();
+  expect(showToast).not.toHaveBeenCalled();
+
+  // Held keys (repeat: true) and keys inside a text field never trigger a refusal notice.
+  for (const [init] of [...routed, [{ key: 'Y', shiftKey: true }, 'two-up'] as [KeyboardEventInit, string]]) {
+    fireEvent.keyDown(canvas, { ...init, repeat: true });
+    field.focus();
+    fireEvent.keyDown(field, init);
+  }
+  expect(runCommand).not.toHaveBeenCalled();
+  expect(showToast).not.toHaveBeenCalled();
+});
+
+it('runs a held command key once, and lets Undo go on', () => {
+  const openMergeDown = vi.fn(), documentUndo = vi.fn();
+  useEditorStore.setState({ undo: documentUndo, hubOpen: false });
+  function Host() {
+    // New callbacks on every render, as after each edit in the app.
+    useGlobalKeymap(null, {
+      openMergeDown, toggleCommandPalette: vi.fn(), openExport: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <button type="button">Canvas</button>;
+  }
+  const { rerender } = render(<Host />);
+  const canvas = screen.getByRole('button', { name: 'Canvas' });
+  const hold = (key: string, code: string) => [false, true, true].map((repeat) => {
+    const taken = !fireEvent.keyDown(canvas, { key, code, metaKey: true, repeat });
+    rerender(<Host />);
+    return taken;
+  });
+  expect(hold('e', 'KeyE')).toEqual([true, true, true]);
+  expect(openMergeDown).toHaveBeenCalledTimes(1);
+  hold('e', 'KeyE');
+  expect(openMergeDown).toHaveBeenCalledTimes(2);
+  hold('z', 'KeyZ');
+  expect(documentUndo).toHaveBeenCalledTimes(3);
+});
+
+it('leaves Control with Command to the Mac', () => {
+  const openMergeDown = vi.fn();
+  useEditorStore.setState({ hubOpen: false });
+  function Host() {
+    useGlobalKeymap(null, {
+      openMergeDown, toggleCommandPalette: vi.fn(), openExport: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <button type="button">Canvas</button>;
+  }
+  render(<Host />);
+  const canvas = screen.getByRole('button', { name: 'Canvas' });
+  for (const [key, code] of [['e', 'KeyE'], ['f', 'KeyF'], ['m', 'KeyM']]) expect(fireEvent.keyDown(canvas, { key, code, metaKey: true, ctrlKey: true })).toBe(true);
+  expect(openMergeDown).not.toHaveBeenCalled();
+});

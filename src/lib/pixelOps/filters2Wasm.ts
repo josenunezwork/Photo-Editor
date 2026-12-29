@@ -353,15 +353,6 @@ export function reducePlaneWasmInto(
   return ok === true;
 }
 
-/** WASM `reducePlane` body (5-tap `[1,4,6,4,1]/16` with ceil halving). Returns null to run JS. */
-export function reducePlaneWasm(data: Float32Array, width: number, height: number): Float32Array | null {
-  if (!withinCap(width, height) || data.length !== width * height) return null;
-  const outWidth = Math.max(1, Math.ceil(width / 2));
-  const outHeight = Math.max(1, Math.ceil(height / 2));
-  const out = new Float32Array(outWidth * outHeight);
-  return reducePlaneWasmInto(data, width, height, out) ? out : null;
-}
-
 /** WASM `expandPlane` into a caller-owned `out` buffer (avoids per-level plane allocations). */
 export function expandPlaneWasmInto(
   data: Float32Array,
@@ -388,19 +379,6 @@ export function expandPlaneWasmInto(
     return code === 0 ? true : null;
   });
   return ok === true;
-}
-
-/** WASM `expandPlane` body (bilinear upsample to `width x height`). Returns null to run JS. */
-export function expandPlaneWasm(
-  data: Float32Array,
-  srcWidth: number,
-  srcHeight: number,
-  width: number,
-  height: number,
-): Float32Array | null {
-  if (!withinCap(srcWidth, srcHeight) || !withinCap(width, height) || data.length !== srcWidth * srcHeight) return null;
-  const out = new Float32Array(width * height);
-  return expandPlaneWasmInto(data, srcWidth, srcHeight, width, height, out) ? out : null;
 }
 
 /** WASM `laplacian3x3` body (4-neighbour replicate-edge Laplacian). Returns null to run JS. */

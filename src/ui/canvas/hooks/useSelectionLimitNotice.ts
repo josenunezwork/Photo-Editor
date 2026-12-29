@@ -1,11 +1,13 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, type RefObject } from 'react';
 
+import type { Compositor } from '@/engine/Compositor';
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import type { ToolId } from '@/model/toolRegistry';
 import { selectionBoundsInWindow, type PointShape, type Selection } from '@/model/Selection';
 import { hasPendingRasterCommit, useEditorStore, type EditorState } from '@/state/editorStore';
 import { mirrorPoints, type RadialSymmetryOptions, type SymmetryMode } from '@/tools/paint/symmetry';
+import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 
 /** How often a release looks whether a large photo's stroke has reached History. */
@@ -44,11 +46,16 @@ export interface WatchedStroke {
   readonly radialSymmetry?: RadialSymmetryOptions;
 }
 
-interface Watch {
+/** One stroke as it was drawn, from its press on. Document pixels. */
+export interface Watch {
   readonly stroke: WatchedStroke;
   readonly document: Document;
   readonly selection: Selection | null;
   readonly history: unknown;
+  readonly target: EditorState['activeEditTarget'];
+  /** The tool only changes pixels that are there, so on an empty layer the stroke does nothing. */
+  readonly needsPixels: boolean;
+  readonly points: PointShape[];
   readonly radius: number;
   readonly strong: boolean;
   last: PointShape;
@@ -71,14 +78,16 @@ export interface SelectionLimitNotice {
 /**
  * Says that a selection limits painting when a stroke or fill falls wholly outside it, which otherwise looks
  * like a dead tool. Once per selection, until some paint lands: the next strokes are quiet.
+ * A stroke that changed nothing for want of pixels goes to `emptyLayerStroke`, which loads with the first one.
  */
-export function useSelectionLimitNotice(showToast: ShowNotification): SelectionLimitNotice {
+export function useSelectionLimitNotice(showToast: ShowNotification, compositorRef: RefObject<Compositor | null>): SelectionLimitNotice {
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
 
   return useMemo(() => {
     let watch = null as Watch | null;
     let toldAbout = null as string | null;
+    let judge = null as Promise<typeof import('./emptyLayerStroke')> | null;
     /** The end of the last stroke, where a Shift-click line starts. */
     let lineStart = null as PointShape | null;
 
@@ -102,6 +111,7 @@ export function useSelectionLimitNotice(showToast: ShowNotification): SelectionL
     const extend = (current: Watch, to: PointShape) => {
       const from = current.last;
       current.last = to;
+      if (current.needsPixels) current.points.push(to);
       const { document, radius, selection, stroke } = current;
       if (current.reached || !selection) return;
       const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / Math.max(1, radius / 2)));
@@ -118,12 +128,13 @@ export function useSelectionLimitNotice(showToast: ShowNotification): SelectionL
     return {
       press: (stroke, point, diameter, strong) => {
         watch = null;
-        const { document, history } = useEditorStore.getState();
+        const { activeEditTarget: target, activeTool, document, history } = useEditorStore.getState();
         if (!stroke || !document) return;
         const start = stroke.straightSegment && lineStart ? lineStart : point;
         watch = {
-          stroke, document, selection: document.selection, history, radius: diameter / 2, strong,
-          last: start, overPhoto: false, reached: false,
+          stroke, document, selection: document.selection, history, radius: diameter / 2, strong, target,
+          needsPixels: TOOL_CANVAS[activeTool].changesPixels && !TOOL_CANVAS[activeTool].paintsOnEmptyLayer,
+          points: [start], last: start, overPhoto: false, reached: false,
         };
         extend(watch, start);
         extend(watch, point);
@@ -137,7 +148,8 @@ export function useSelectionLimitNotice(showToast: ShowNotification): SelectionL
         if (ended?.stroke.pointerId !== pointerId) return;
         watch = null;
         lineStart = ended.last;
-        if (!finished || !ended.strong || (!ended.reached && !ended.overPhoto)) return;
+        const mayBeLimited = ended.reached || ended.overPhoto;
+        if (!finished || !ended.strong || !(mayBeLimited || ended.needsPixels)) return;
         // The pixels decide: a large photo's stroke reaches History a little after the release.
         const land = () => {
           if (hasPendingRasterCommit()) {
@@ -145,11 +157,17 @@ export function useSelectionLimitNotice(showToast: ShowNotification): SelectionL
             return;
           }
           const live = useEditorStore.getState();
-          if (live.document?.id === ended.document.id) settle(ended.document, !ended.reached && live.history === ended.history);
+          if (live.document?.id !== ended.document.id) return;
+          const isUnchanged = live.history === ended.history;
+          if (mayBeLimited) settle(ended.document, !ended.reached && isUnchanged);
+          // The judge, once it is here, also hears of strokes that landed: it then forgets that it told the layer.
+          if (!ended.needsPixels || !(isUnchanged || judge)) return;
+          judge ??= import('./emptyLayerStroke');
+          void judge.then(({ judgeStroke }) => { judgeStroke(ended, compositorRef.current, showToastRef.current); }).catch(() => { judge = null; });
         };
         land();
       },
       fill: settle,
     };
-  }, []);
+  }, [compositorRef]);
 }

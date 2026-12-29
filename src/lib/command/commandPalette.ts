@@ -809,17 +809,6 @@ export function commandPaletteClearQueryMeta(
   return commandSearchClearCopy(trimmed);
 }
 
-export function commandPaletteSuggestedQueries(
-  commandCount: number,
-  mode: ExperienceMode = 'pro',
-): PaletteSuggestedQuery[] {
-  if (commandCount <= 0) {
-    return [];
-  }
-
-  return suggestedQueriesForMode(mode).map((item) => ({ ...item }));
-}
-
 export function commandPaletteSuggestedQueryItems(
   commands: readonly PaletteCommand[],
   mode: ExperienceMode = 'pro',
