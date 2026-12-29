@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -162,6 +163,17 @@ describe('durable collection authority journal', () => {
     await expect(replay.record(attempt(2, 50, 20, 2))).rejects.toThrow();
     await replay.record(attempt(2, 40, 20, 2));
     expect(replay.events().filter(event => event.kind === 'charge')).toHaveLength(4);
+  });
+  it('opens again after every restart that had to stop a running set, also with a stop written in the old field order', async () => {
+    const path = await location(); let journal = await opened(path); await admitted(journal); await journal.close();
+    for (let start = 0; start < 3; start += 1) { journal = await opened(path); await journal.close(); }
+    const lines = (await readFile(path, 'utf8')).trim().split('\n'), stop = JSON.parse(lines.pop()!) as { sequence: number; previous: string; event: { eventId: string; collectionId: string; executionEpoch: number } };
+    const { eventId, collectionId, executionEpoch } = stop.event, payload = { version: 1, sequence: stop.sequence, previous: stop.previous, event: { kind: 'stop', eventId, collectionId, executionEpoch } };
+    const old = JSON.stringify({ ...payload, hash: createHash('sha256').update(JSON.stringify(payload)).digest('hex') });
+    await writeFile(path, `${[...lines, old].join('\n')}\n`);
+    journal = await opened(path); expect(journal.events().map(event => event.kind)).toEqual(['admission', 'epoch', 'stop']); await journal.close();
+    await writeFile(path, `${[...lines, old.replace('"executionEpoch":1', '"executionEpoch":2')].join('\n')}\n`);
+    await expect(openCollectionJournal(path)).rejects.toThrow();
   });
   it('rejects canary bypass, undersettled charges, uncertain refunds and reused identities', async () => {
     const journal = await opened(await location()); await admitted(journal);

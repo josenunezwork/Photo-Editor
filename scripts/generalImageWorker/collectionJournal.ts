@@ -368,7 +368,8 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       const bytes = Buffer.byteLength(line) + 1;
       const value: unknown = JSON.parse(line);
       if (!isRecord(value) || !keys(value, ['version', 'sequence', 'previous', 'event', 'hash']) || value.version !== 1 || value.sequence !== events.length + 1 || value.previous !== previous || !digest(value.hash)) throw fault();
-      const event = parseEvent(value.event), serialized = JSON.stringify(event), payload = JSON.stringify({ version: 1, sequence: value.sequence, previous, event });
+      // The hash covers the record as it was written: restart stops from earlier versions carry their fields in another order.
+      const event = parseEvent(value.event), serialized = JSON.stringify(event), payload = JSON.stringify({ version: 1, sequence: value.sequence, previous, event: value.event });
       if (createHash('sha256').update(payload).digest('hex') !== value.hash || seen.has(event.eventId)) throw fault();
       validate(event, true); capacity(event, bytes); apply(event, serialized, bytes); previous = value.hash;
     }
@@ -410,7 +411,7 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       byteLength += bytes.length; previous = hash; apply(event, serialized, bytes.length);
     }
     // Restart stops every prior epoch; its retained holds and attempted-member tombstones remain unchanged.
-    for (const [collectionId, job] of jobs) if (job.epoch > 0 && !job.stopped) await append({ kind: 'stop', eventId: randomUUID(), collectionId, executionEpoch: job.epoch });
+    for (const [collectionId, job] of jobs) if (job.epoch > 0 && !job.stopped) await append(parseEvent({ kind: 'stop', eventId: randomUUID(), collectionId, executionEpoch: job.epoch }));
     return {
       status: 'ready', events: () => Object.freeze([...events]),
       eventsSince: after => { if (!integer(after, events.length)) throw fault(); return Object.freeze(events.slice(after)); },
