@@ -147,6 +147,10 @@ it('lays the same paid reply over anew when something else is to stay', async ()
   await call('paint', paintBody({ keep: Buffer.from(packedHole(new Uint8Array(W * H))).toString('base64') }));
   expect(await finished(key)).toMatchObject({ status: 200, body: { isNew: false, usd: 0 } });
   expect((await said(call('paint', paintBody({ keep: 'AAAA' })))).status).toBe(400);
+  const laid = (await finished(key)).body.patch;
+  await call('paint', paintBody({ asDrawn: true }));
+  const { body: { patch, usd } } = await finished(key);
+  expect([patch === laid, usd]).toEqual([false, 0]);
   expect(post).toHaveBeenCalledTimes(1);
 }, 30_000);
 

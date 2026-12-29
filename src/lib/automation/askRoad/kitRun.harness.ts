@@ -1,4 +1,5 @@
 /** For tests: the real kit without a box around it, two photos of one color each, and stand-ins for the two photo tools. */
+import { cut } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
 import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
@@ -25,6 +26,6 @@ export const run = async (program: string, tools: ProgramBoxTools): Promise<Prog
   return { results: folder.results, answer: said(), printed: '' };
 };
 /** Finds a square of 20 pixels, whatever it is asked for. */
-export const thing: CutOut = ({ box, photo }) => { const cover = new Uint8Array(photo.width * photo.height); for (let y = 10; y < 30; y += 1) for (let x = 10; x < 30; x += 1) cover[y * photo.width + x] = 255; return Promise.resolve({ ok: true, usd: 0, said: 'cut', made: { box: { left: 10, top: 10, right: 30, bottom: 30 }, cover, foot: 30, cutOff: [], exact: box.left < 0 } }); };
+export const thing: CutOut = ({ box, photo }) => { const at = { left: 10, top: 10, right: 30, bottom: 30 }; return Promise.resolve({ ok: true, usd: 0, said: 'cut', made: { box: at, pixels: cut(photo, at), foot: 30, cutOff: [], exact: box.left < 0 } }); };
 /** Draws the photo darker by 50. */
 export const darker: Imagine = ({ photo }) => Promise.resolve({ ok: true, usd: 0.05, said: 'drawn', made: { ...photo, data: photo.data.map((one, n) => (n % 4 === 3 ? one : one - 50)) } });

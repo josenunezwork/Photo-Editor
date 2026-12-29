@@ -56,7 +56,7 @@ export interface ChainExchange {
   readonly send: (status: number, body: unknown) => void;
 }
 interface Reply { readonly status: number; readonly body: Readonly<Record<string, unknown>> }
-interface Job { /** What is to stay is no part of the key: the paid reply is the same, how it is laid over is not. */ readonly keep: Uint8Array | undefined; done: Reply | null; /** The page has had the answer, with its cost. */ isTold: boolean; /** Nothing left, so the same question may be sent. */ isUnsent: boolean }
+interface Job { /** What is to stay is no part of the key: the paid reply is the same, how it is laid over is not. */ readonly question: PaintAsk; done: Reply | null; /** The page has had the answer, with its cost. */ isTold: boolean; /** Nothing left, so the same question may be sent. */ isUnsent: boolean }
 
 const MODELS: Readonly<Record<string, string>> = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' };
 const PAINTER = 'gemini-nano-banana-3';
@@ -156,10 +156,10 @@ async function pictureFrom(png: string, most: number): Promise<Pixels | string> 
 }
 async function paintIn(value: unknown): Promise<PaintAsk | string> {
   if (!isExactDataRecord(value)) return 'This is no picture question.';
-  const { attempt, hole: packed, keep: stays, others: beside = [], part: png, shape, whole = false, words } = value;
+  const { asDrawn = false, attempt, hole: packed, keep: stays, others: beside = [], part: png, shape, whole = false, words } = value;
   if (typeof png !== 'string' || typeof packed !== 'string' || !isText(words, MOST_PAINT_WORDS) || typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt < 0) return 'This is no picture question.';
   if (typeof shape !== 'string' || !(PART_SHAPES as readonly string[]).includes(shape)) return 'The image model has no such shape.';
-  if (typeof whole !== 'boolean' || !Array.isArray(beside) || beside.length > (whole ? MOST_BESIDE : 0) || !beside.every((one) => typeof one === 'string')) return 'This is no picture question.';
+  if (typeof whole !== 'boolean' || typeof asDrawn !== 'boolean' || !Array.isArray(beside) || beside.length > (whole ? MOST_BESIDE : 0) || !beside.every((one) => typeof one === 'string')) return 'This is no picture question.';
   const part = await pictureFrom(png, MOST_PART_EDGE), others: Pixels[] = [];
   if (typeof part === 'string') return part;
   for (const one of beside as string[]) { const read = await pictureFrom(one, MOST_BESIDE_EDGE); if (typeof read === 'string') return read; others.push(read); }
@@ -168,7 +168,7 @@ async function paintIn(value: unknown): Promise<PaintAsk | string> {
   if (!hole?.some(Boolean)) return 'The hole is empty or of another size than the part.';
   const keep = typeof stays === 'string' ? unpackedHole(Buffer.from(stays, 'base64'), width * height) : null;
   if (stays !== undefined && !keep) return 'What is to stay is of another size than the part.';
-  return { part, hole, ...(keep ? { keep } : {}), ...(whole ? { whole, others } : {}), words, shape, attempt };
+  return { part, hole, ...(keep ? { keep } : {}), ...(whole ? { whole, others } : {}), ...(asDrawn ? { asDrawn } : {}), words, shape, attempt };
 }
 
 /** The last picture anywhere in the steps of a reply: one before it may be a thought. */
@@ -332,7 +332,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
 
   /** Works without anybody waiting. `maySend` is false for one that only reads what is on disk. */
   function start(key: string, question: PaintAsk, home: string, maySend: boolean): void {
-    const job: Job = { keep: question.keep, done: null, isTold: false, isUnsent: false };
+    const job: Job = { question, done: null, isTold: false, isUnsent: false };
     let usd = 0, over!: () => void;
     const isKept = new Promise<void>((done) => { over = done; });
     const send: SendPicture = async (one) => {
@@ -364,9 +364,10 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
 
   const isThere = (home: string, name: string): Promise<boolean> => lstat(join(home, name)).then(() => true, () => false);
   const wasAsked = async (home: string, key: string): Promise<boolean> => await isThere(home, `${key}.reply`) || await isThere(home, `${key}.json`);
-  const isSame = (one: Uint8Array | undefined, other: Uint8Array | undefined): boolean => Buffer.compare(one ?? Buffer.alloc(0), other ?? Buffer.alloc(0)) === 0;
+  /** One question, and its reply is to be laid over in the same way. */
+  const isSame = (one: PaintAsk, other: PaintAsk): boolean => one.asDrawn === other.asDrawn && Buffer.compare(one.keep ?? Buffer.alloc(0), other.keep ?? Buffer.alloc(0)) === 0;
   /** Under way or answered; not when it may be sent again, or is to be laid over in another way. */
-  const isHere = (key: string, { keep }: PaintAsk): boolean => { const job = jobs.get(key); return job !== undefined && !(job.done && (job.isUnsent || !isSame(job.keep, keep))); };
+  const isHere = (key: string, question: PaintAsk): boolean => { const job = jobs.get(key); return job !== undefined && !(job.done && (job.isUnsent || !isSame(job.question, question))); };
 
   async function paint(value: unknown, signal: AbortSignal): Promise<Reply> {
     const question = await paintIn(value);
@@ -387,7 +388,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
     }
     // Nothing is waited for from here on: two pages with one question start it once.
     const job = jobs.get(key);
-    if (job && !job.done && !isSame(job.keep, question.keep)) return { status: 429, body: { code: 'busy' } };
+    if (job && !job.done && !isSame(job.question, question)) return { status: 429, body: { code: 'busy' } };
     if (!isHere(key, question)) {
       if (going() >= MOST_PAINTS) return { status: 429, body: { code: 'busy' } };
       if (folder !== null) { jobs.delete(key); start(key, question, folder, true); }

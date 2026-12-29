@@ -287,6 +287,13 @@ describe('a photo that was sent whole', () => {
     expect([other.placed, other.patch.data[3]]).toEqual(['other', 255]);
     await expect(paint(answers(part), newFolder())(whole(), on)).rejects.toThrow('Nothing was done');
   });
+  it('is given as the model drew it, in its own size, from the same paid reply', async () => {
+    const large = moved(wall, 0, 0, 1, 2), send = answers(large), folder = newFolder();
+    await paint(send, folder)(whole(), on);
+    const { patch, usd } = await paint(send, folder)(whole({ asDrawn: true }), on);
+    expect([patch.width, patch.height, usd, send.mock.calls.length]).toEqual([W * 2, H * 2, 0, 1]);
+    expect(patch.data).toEqual(large.data);
+  });
   it('is another question with another photo beside it, and sends that photo', async () => {
     const send = answers(truth), folder = newFolder(), small = draw(wall, 40, 30);
     await paint(send, folder)(whole({ others: [small] }), on);

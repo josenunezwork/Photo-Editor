@@ -5,8 +5,7 @@
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { cut } from '@/lib/automation/askChain/picture';
-import { lifted } from '@/lib/automation/askChain/programPort';
-import type { Pixels } from '@/lib/automation/askChain/types';
+import type { Pixels, Size } from '@/lib/automation/askChain/types';
 import type { PictureRef } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
@@ -26,6 +25,8 @@ export class NotDrawnYet extends ProgramBoxError {
   constructor(error: ProgramBoxError) { super('program', `${error.detail}\nThis was found before the picture is drawn: \`imagine\` stood for the photo as it is, and nothing was paid for it. Keep the words of every cutOut and imagine that is right.`, error.line, error.printed); this.name = 'NotDrawnYet'; }
 }
 
+/** `on`: the size of the photo it was cut out of. */
+interface Lifted { readonly thing: Thing; readonly on: Size }
 export interface Step {
   readonly key: string;
   readonly tool: 'cutOut' | 'imagine';
@@ -33,14 +34,14 @@ export interface Step {
   /** The file it is of, or what made the picture. */
   readonly of: string;
   state: 'noted' | 'doing' | 'done' | 'refused';
-  made: { readonly thing: Thing; readonly photo: Pixels } | { readonly picture: Pixels } | null;
+  made: Lifted | { readonly picture: Pixels } | null;
   said: string;
   usd: number;
   ms: number;
 }
 /** What was done for one job, by key: it outlives a program, not the job. */
-export interface Memory { readonly steps: Map<string, Step>; readonly attempts: Map<string, number>; readonly prints: Map<string, string>; /** Held before a picture is sent, so that several at once cannot pass the limit together. */ readonly paid: { pictures: number; usd: number } }
-export const newMemory = (): Memory => ({ steps: new Map(), attempts: new Map(), prints: new Map(), paid: { pictures: 0, usd: 0 } });
+export interface Memory { readonly steps: Map<string, Step>; readonly prints: Map<string, string>; /** Held before a picture is sent, so that several at once cannot pass the limit together. */ readonly paid: { pictures: number; usd: number } }
+export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), paid: { pictures: 0, usd: 0 } });
 /** What a job may cost when nothing else was agreed, and what one picture is held for. */
 const AGREED = { pictures: 6, usd: 0.5 }, PICTURE = 0.07;
 
@@ -76,9 +77,6 @@ function wordsRefused(words: string, program: string, wish: string): string | nu
   return isUndressingWish(words) || isUndressingWish(wish) ? 'Pictures of people without their clothes are not made here. Let `answer` refuse it.' : null;
 }
 
-type Lifted = { readonly thing: Thing; readonly photo: Pixels };
-/** A thing as a picture: its own pixels in its own box, clear around it. */
-const aloneOf = ({ photo, thing }: Lifted): Pixels => lifted({ name: '', box: thing.box, cover: thing.cover, from: () => photo });
 const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 
 /** The one gate before a picture is paid, for a drawing and for the edge of a cut-out alike. */
@@ -89,7 +87,7 @@ const gated = (ports: ToolPorts, { paid }: Memory, agreed: NonNullable<PassJob['
 } } : {}) });
 
 export async function runInPasses(program: string, job: PassJob): Promise<ProgramBoxOutcome> {
-  const { memory: { attempts, prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, ports = gated(job.ports, job.memory, job.agreed ?? AGREED), now = Date.now(), tries = new Map<string, number>();
+  const { memory: { prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, ports = gated(job.ports, job.memory, job.agreed ?? AGREED), now = Date.now(), tries = new Map<string, number>();
   /** The picture itself, and its print; null when it is a stand-in, or a step that is not done. */
   const really = async (ref: PictureRef): Promise<{ readonly pixels: Pixels; readonly print: string; readonly said: string; readonly lifted: Lifted | null } | null> => {
     if ('standIn' in ref) return null;
@@ -102,7 +100,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     }
     const step = steps.get(ref.step);
     if (step?.state !== 'done' || !step.made) return null;
-    return { print: step.key, said: `what ${step.tool} made of ${step.of}`, ...('picture' in step.made ? { pixels: step.made.picture, lifted: null } : { pixels: aloneOf(step.made), lifted: step.made }) };
+    return { print: step.key, said: `what ${step.tool} made of ${step.of}`, ...('picture' in step.made ? { pixels: step.made.picture, lifted: null } : { pixels: step.made.thing.pixels, lifted: step.made }) };
   };
 
   for (let pass = 1; ; pass += 1) {
@@ -124,21 +122,21 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         return { header: { left, top, width: part.width, height: part.height, foot: top + part.height, cutOff: [] }, data: bytesOf(part) };
       };
       if (!isReal) { isOpen = true; return standIn(); }
-      if (kept.some((one) => one!.lifted!.photo.width !== main.pixels.width || one!.lifted!.photo.height !== main.pixels.height)) return { header: { refused: '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
+      if (kept.some((one) => one!.lifted!.on.width !== main.pixels.width || one!.lifted!.on.height !== main.pixels.height)) return { header: { refused: '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
       // What decides the answer decides the key: the place counts for a drawing, too.
-      const base = await hex(JSON.stringify([tool, words, box]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), key = await hex(base, String(attempts.get(base) ?? 1)), before = steps.get(key);
+      const key = await hex(JSON.stringify([tool, words, box]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), before = steps.get(key);
       if (before?.state === 'refused') return { header: { refused: before.said } };
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
-        const { box: { left, top }, cutOff, foot } = before.made.thing, alone = aloneOf(before.made);
-        return { header: { left, top, width: alone.width, height: alone.height, foot, cutOff, step: key }, data: bytesOf(alone) };
+        const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
+        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key }, data: bytesOf(pixels) };
       }
       const step: Step = before ?? { key, tool, words, of: main.said, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
       steps.set(key, step);
       if (!before) onStep?.(step);
       noted.set(key, { step, photo: main.pixels, run: () => (tool === 'cutOut'
         ? job.cutOut({ photo: main.pixels, words, box: box! }, ports, signal)
-        : job.imagine({ photo: main.pixels, words, wish, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box, attempt: attempts.get(base) ?? 1 }, ports, signal)) });
+        : job.imagine({ photo: main.pixels, words, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box }, ports, signal)) });
       return standIn();
     };
 
@@ -157,7 +155,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       try {
         const { usd, ...did } = await run();
         step.usd += usd;
-        if (did.ok) { step.made = 'cover' in did.made ? { thing: did.made, photo: of } : { picture: did.made }; step.said = did.said; step.state = 'done'; } else { step.said = did.say; step.state = 'refused'; }
+        if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; } else { step.said = did.say; step.state = 'refused'; }
       } catch (error) {
         if (error instanceof NotAgreed) { step.said = error.message; step.state = 'refused'; return; }
         const n = (tries.get(step.key) ?? 0) + 1;

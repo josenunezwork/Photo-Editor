@@ -197,6 +197,12 @@ function shiftOver(hole: Uint8Array, width: number, height: number, { scaleX, sc
 const MOST_BESIDE = 2;
 const maskOf = (hole: Uint8Array): Uint8Array => { const mask = new Uint8Array(hole.length * 4); hole.forEach((is, p) => { if (is) mask[p * 4 + 3] = 255; }); return mask; };
 
+/** As the model drew it. Whoever asked lays it over the photo. */
+async function drawn(image: NonNullable<Reply['image']>, signal: AbortSignal): Promise<Pick<Painted, 'patch' | 'placed' | 'shift'>> {
+  const { data, height, width } = await decoded(image, signal);
+  return { patch: { width, height, data: new Uint8ClampedArray(data) }, placed: 'unknown', shift: 0 };
+}
+
 /** Free, and the same again from the same reply. */
 async function laidOver({ hole: given, keep, part, whole: isWhole }: PaintAsk, image: NonNullable<Reply['image']>, signal: AbortSignal): Promise<Pick<Painted, 'patch' | 'placed' | 'shift'>> {
   const { height, width } = part, source = bytesOf(part);
@@ -284,7 +290,7 @@ export function chainPainter({ folder, send }: { readonly folder: string; readon
     if (isNew) await saveAnswered(home, key, { width: ask.part.width, height: ask.part.height, words: ask.words, attempt: ask.attempt }, got.reply, true);
     try {
       if (!image) throw new NoAnswer(`The model gave no picture. It says: ${wordsIn(raw) || 'nothing'}`);
-      return { ...await laidOver(ask, image, signal), usd: isNew ? usd : 0, isNew };
+      return { ...await (ask.asDrawn ? drawn(image, signal) : laidOver(ask, image, signal)), usd: isNew ? usd : 0, isNew };
     } catch (error) { throw isNew && error instanceof Error ? Object.assign(error, { usd }) : error; }
   };
 }

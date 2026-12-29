@@ -55,14 +55,17 @@ export async function cutOut({ box, exact, find, photo, thing }: CutAsk, signal:
   if (isEmpty(asked) || Math.min(asked.right - asked.left, asked.bottom - asked.top) < 8) return { ok: false, say: `The box for “${thing}” lies outside the photo, which is ${photo.width.toString()}x${photo.height.toString()}.` };
   const tried: Kept[] = [], tryOut = (one: Found | null): boolean => { const made = one && finished(photo, thing, asked, one); if (made) tried.push(made); return made?.use === 'yes'; };
   const byModel = await found(photo, asked, find, signal);
-  if (!tryOut(byModel) && !tryOut(await byGround(photo, asked, byModel, signal)) && exact) {
-    const area = roomy(asked, 0.25, photo), clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
-    signal.throwIfAborted();
-    tryOut(mine && { ...mine, area, grid: GRID, agrees: null });
-  }
+  if (!tryOut(byModel) && !tryOut(await byGround(photo, asked, byModel, signal)) && exact) { const made = await cutByMask({ box, photo, thing }, exact, signal); if (made.ok) tried.push(made); }
   return tried.length ? tried.reduce((best, one) => (one.report.doubt < best.report.doubt ? one : best)) : { ok: false, say: `Nothing that stands out was found in the box for “${thing}”. Give a box around all of it.` };
 }
 type Kept = Cut & { readonly ok: true };
+
+/** The same with a mask that whoever calls gets elsewhere: from an image model that cleared the ground. */
+export async function cutByMask({ box, photo, thing }: Pick<CutAsk, 'box' | 'photo' | 'thing'>, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal): Promise<Cut> {
+  const asked = within(box ?? whole(photo), photo), area = roomy(asked, 0.25, photo), clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
+  signal.throwIfAborted();
+  return (mine && finished(photo, thing, asked, { ...mine, area, grid: GRID, agrees: null })) ?? { ok: false, say: `The image model did not show “${thing}” where it lies in the photo.` };
+}
 
 interface Found { readonly area: Box; readonly cover: Uint8Array; /** The long side of the grid it was found on. */ readonly grid: number; readonly loose: number; /** How far two looks at different parts of the photo say the same, 0 to 1. */ readonly agrees: number | null }
 

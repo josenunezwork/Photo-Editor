@@ -14,10 +14,11 @@ export interface ToolPorts {
   readonly ask: ChainPorts['ask'];
 }
 
-/** A thing alone: `cover` is as large as its photo. */
+/** A thing alone. `box` says where it lay in its photo. */
 export interface Thing {
   readonly box: Box;
-  readonly cover: Uint8Array;
+  /** As large as the box, clear around the thing, and nothing of its old ground in the rim. */
+  readonly pixels: Pixels;
   /** The y on which it stands. */
   readonly foot: number;
   /** Sides at which the photo itself ends it. */
@@ -29,23 +30,19 @@ export interface CutOutAsk { readonly photo: Pixels; /** The thing, and what bel
 export interface ImagineAsk {
   readonly photo: Pixels;
   readonly words: string;
-  /** What the person said: only whoever looks at the changes reads it, the image model does not. */
-  readonly wish: string;
   /** Other photos the model must see. */
   readonly see: readonly Pixels[];
   /** Things that stay to the pixel, though the change goes right up to them. */
   readonly keep: readonly Thing[];
   /** Only this place is sent and changed. */
   readonly at: Box | null;
-  /** A higher one is a new, paid question. */
-  readonly attempt: number;
 }
 /** `said`: one line for the writer. A refusal says which step would mend it. */
 export type Tooled<T> =
   | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number }
   | { readonly ok: false; readonly say: string; readonly usd: number };
 export type CutOut = (ask: CutOutAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Thing>>;
-/** What it makes is as large as the photo; every pixel outside of the wanted places is the photo's own. */
+/** What it makes is as large as the photo; what nobody asked to change is the photo's own. */
 export type Imagine = (ask: ImagineAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Pixels>>;
 
 /** One question, and once more when nobody can read the answer. */
