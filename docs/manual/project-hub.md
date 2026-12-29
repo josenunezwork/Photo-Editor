@@ -168,8 +168,10 @@ A photo kept from a look and exported as a PNG at full size is the same file the
 photo, the export shows your edit.
 
 **Project options ▸ Destinations…** remembers where the photos go, such as a web shop, a marketplace and social media, each
-with its own size, and shows what each one still needs. To hand over several projects at once, select them on Projects and
-choose **Export to Destinations…**: choose one folder once and each project gets its own folder and one combined report.
+with its own size (exact size, longest side, width, or own size), and shows what each one still needs. Before exporting, it
+notes photos whose light edge differs from an added background, and afterwards it keeps track of files that stayed over a
+size limit. To hand over several projects at once, select them on Projects and choose **Export to Destinations…**: choose
+one folder once and each project gets its own folder and one combined report.
 
 After such an export, **See Report ▸ Shop List…** saves a product list (CSV) in the form Shopify imports, with the new pictures. Choose
 the list you exported from the shop, and everything else in it stays as it is. Shopify takes pictures only from web addresses, so

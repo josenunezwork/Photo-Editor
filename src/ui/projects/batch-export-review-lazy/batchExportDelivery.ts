@@ -417,6 +417,8 @@ export interface DeliveredExportPart {
   readonly receiptId: string;
   readonly via: BatchExportDestination['kind'];
   readonly photoIds: readonly string[];
+  /** Subset of `photoIds` exported although no quality brought them under the file-size limit. */
+  readonly overCapIds?: readonly string[];
 }
 
 /** One part of an export after it ended. A photo in none of the lists was not reached. */
@@ -489,7 +491,10 @@ export async function runConfiguredBatchExport(input: ConfiguredBatchExportInput
   if (single.settled) {
     const { settled } = single;
     if (settled.delivered.length > 0) {
-      input.onPartDelivered?.({ index: 0, receiptId: settled.receiptId, via: input.destination.kind, photoIds: settled.delivered });
+      input.onPartDelivered?.({
+        index: 0, receiptId: settled.receiptId, via: input.destination.kind, photoIds: settled.delivered,
+        ...(settled.overCap.size > 0 ? { overCapIds: [...settled.overCap] } : {}),
+      });
     }
     input.onPartsSettled?.([{ ...settled, index: 0 }]);
   }
@@ -526,7 +531,10 @@ async function runPresetBatchExport(
     settledParts.push({ ...single.settled, index });
     // A ZIP holds nothing until the whole archive is saved.
     if (destination.kind === 'folder' && single.settled.delivered.length > 0) {
-      input.onPartDelivered?.({ index, receiptId: batchReceiptId(single.settled), via: 'folder', photoIds: single.settled.delivered });
+      input.onPartDelivered?.({
+        index, receiptId: batchReceiptId(single.settled), via: 'folder', photoIds: single.settled.delivered,
+        ...(single.settled.overCap.size > 0 ? { overCapIds: [...single.settled.overCap] } : {}),
+      });
     }
   };
   const settled = input.onPartDelivered || input.onPartsSettled ? { settled: true } : {};
@@ -596,7 +604,12 @@ async function runPresetBatchExport(
           } else {
             archiveSaved = true;
             for (const part of settledParts) {
-              if (part.delivered.length > 0) input.onPartDelivered?.({ index: part.index, receiptId: batchReceiptId(part), via: 'zip', photoIds: part.delivered });
+              if (part.delivered.length > 0) {
+                input.onPartDelivered?.({
+                  index: part.index, receiptId: batchReceiptId(part), via: 'zip', photoIds: part.delivered,
+                  ...(part.overCap.size > 0 ? { overCapIds: [...part.overCap] } : {}),
+                });
+              }
             }
           }
         } catch {
@@ -637,7 +650,11 @@ async function runPresetBatchExport(
     const summary = COPY.presets.several.summary(sequence.results, zipIssue !== null && destination.kind === 'zip');
     // A ZIP that was never downloaded wrote nothing, so it names no photo as over the limit.
     const shownOverCap = destination.kind === 'zip' && zipIssue !== null ? [] : overCapLines;
-    input.onPresetsSettled?.([summary, ...shownOverCap].join(' '));
+    if (input.onPresetsSettled) {
+      input.onPresetsSettled([summary, ...shownOverCap].join(' '));
+    } else if (shownOverCap.length > 0) {
+      input.onOverFileSizeCap?.(shownOverCap.join(' '));
+    }
     if (savedPictureNames.size > 0 && !(destination.kind === 'zip' && zipIssue !== null)) input.onSavedPicturesUsed?.(COPY.savedPictureSummary([...savedPictureNames]));
     if (stayedNames.length > 0) input.onFilesStayed?.(COPY.filesStayed(stayedNames));
     return merged;

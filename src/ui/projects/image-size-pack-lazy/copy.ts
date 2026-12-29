@@ -1,23 +1,32 @@
 import { formatBytes } from '@/lib/document/documentStats';
 import { LIMITS } from '@/lib/export/pngSizePack/contract';
-import { countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
+/** Where any number of photos, camera files among them, is made in sizes a person sets. */
+const PROJECT_WAY = `import them as a project and use ${arrowText('Project options', 'Destinations')}`;
 export const COPY = {
   scope: 'Plain PNG and standard JPEG photos with no transparency, color profile or extra metadata. Anything else is skipped and left unchanged.',
   choose: 'Choose Photos…', replace: 'Replace…', targets: 'Sizes', add: 'Add Size', sizeLimit: `You can prepare up to ${countNoun(LIMITS.targets, 'size')} at once.`,
   name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'These photos have no color profile; treat them as standard (sRGB) color.', srgbLabel: 'Standard color (sRGB)',
   dropHint: 'Drop PNG or JPEG photos here', removeSize: (index: number) => `Remove Size ${index + 1}`, sizeGroup: (index: number) => `Size ${index + 1}`,
-  prepare: (sizes: number) => `Prepare ${countNoun(sizes, 'Size')}`, stop: 'Stop', fit: 'Fit', native: '100%', previewSize: 'Preview size', preview: 'Output preview', previewAction: 'Preview',
+  prepare: (sizes: number) => `Prepare ${countNoun(sizes, 'Size')}`,
+  prepareToFolder: 'Prepare & Save to Folder…',
+  stop: 'Stop', fit: 'Fit', native: '100%', previewSize: 'Preview size', preview: 'Output preview', previewAction: 'Preview',
   results: 'Sized copies', photo: (index: number) => `Photo ${index + 1}`,
   pending: 'Waiting', held: 'Not made',
   sourceDetails: 'Show photos', formatDetails: 'Which photos work',
   setupLocked: 'Stop to change photos or sizes.',
   selectionHint: 'Your sized copies appear here.',
   selectionReadyHint: 'Choose the copies to save.',
+  streamDoneHint: 'Saved to your chosen folder as each copy was made.',
   noneReady: 'None of these sizes could be made.',
   allReady: (count: number) => `Select All (${count})`, clearSelection: 'Clear Selection',
   selectOutput: (filename: string) => `Select ${filename}`, inspect: (filename: string) => `Preview ${filename}`,
   counts: (ready: number, held: number) => `${countNoun(ready, 'copy', 'copies')} ready${held ? ` · ${countText(held)} not made` : ''}`,
-  plan: (copies: number) => `Makes ${countNoun(copies, 'copy', 'copies')}.`,
+  savedDirectly: (saved: number, held: number) => `${countNoun(saved, 'copy', 'copies')} saved to folder${held ? ` · ${countText(held)} not made` : ''}`,
+  plan: (copies: number, room = copies) => room < copies
+    ? `Makes up to ${countText(room)} of ${countNoun(copies, 'copy', 'copies')}: there is no room for more at once here. For all of them: ${PROJECT_WAY}.`
+    : `Makes ${countNoun(copies, 'copy', 'copies')}.`,
+  planStream: (copies: number, room: number) => `Prepare holds up to ${countText(room)} of ${countNoun(copies, 'copy', 'copies')} in memory. Prepare & Save to Folder writes all ${countText(copies)} as they are made.`,
   preparing: 'Preparing sizes',
   invalidTargets: 'Correct the highlighted size fields before preparing.',
   targetErrors: { name: 'Enter a name of 1–80 characters.', 'duplicate-name': 'Another size has this name.', dimension: 'Enter whole pixels from 1 to 4096, up to 2,073,600 px in all (1920 × 1080).', 'duplicate-dimensions': 'Another size has these dimensions.' },
@@ -41,10 +50,12 @@ export const COPY = {
   wrongType: (skipped: number) => `${countNoun(skipped, 'file')} not added. Only PNG and JPEG photos work here.`,
   needFiles: 'Choose PNG or JPEG photos first.',
   needSrgb: 'Turn on Standard color (sRGB) to confirm these photos have no color profile.',
-  countLimit: `Choose up to ${countNoun(LIMITS.sources, 'photo')} at once.`,
+  countLimit: `Choose up to ${countNoun(LIMITS.sources, 'photo')} at once. For more: ${PROJECT_WAY}.`,
   unexpected: 'Processing could not finish. Prepare the sizes again.',
   deliveryError: (_reason: string) => 'Saving stopped. Check each file below before trying again. Files already created were not removed.',
 } as const;
+/** Both limits count over the whole run, so a held copy says nothing about its photo. */
+const NO_ROOM_LEFT = 'There was no room left for this copy. Save the finished ones, then prepare the rest.';
 const reasons: Record<string, string> = {
   'metadata-unsupported': 'This PNG has extra metadata. Save a plain copy without it.',
   'alpha-unsupported': 'This PNG contains transparent or translucent pixels.', 'png-format': 'Use noninterlaced 8-bit RGB or RGBA PNG.',
@@ -58,8 +69,8 @@ const reasons: Record<string, string> = {
   'source-bytes-limit': 'This file is over the 32 MB limit.', 'source-dimensions-limit': 'This photo is over 8 million pixels or 8,192 px on a side.',
   'target-dimensions-limit': 'Enter whole dimensions within 2,073,600 pixels and 4,096 px on a side.',
   'target-name': 'Enter a size name of 1–80 characters.', 'duplicate-target': 'Size names and dimensions must be distinct.',
-  'resample-work-or-memory-limit': 'This photo is too large to resize to this size here.', 'retained-memory-limit': 'This photo and size need more memory for previews than this tool has.',
-  'batch-work-limit': 'This photo and size need more work than this tool can do in one go.', 'stopped': 'Stopped. Prepare the sizes again to make this copy.',
+  'resample-work-or-memory-limit': 'This photo is too large to resize to this size here.', 'retained-memory-limit': NO_ROOM_LEFT,
+  'batch-work-limit': NO_ROOM_LEFT, 'stopped': 'Stopped. Prepare the sizes again to make this copy.',
   'worker-failed': 'Preparing the sizes stopped unexpectedly. Your source files are unchanged. Try again.', 'processing-failed': COPY.unexpected,
 };
 const jpegDamaged = new Set([
@@ -69,7 +80,7 @@ const jpegDamaged = new Set([
   'jpeg-invalid-quantization-table', 'jpeg-invalid-huffman-table', 'jpeg-missing-quantization-table',
   'jpeg-invalid-or-missing-huffman-table',
 ]);
-const jpegMetadata = 'This JPEG has extra metadata. Save a plain copy without it.';
+const jpegMetadata = 'This JPEG carries a color profile or camera details, which can’t be used here. A project can export it.';
 const jpegContainer = 'Use a complete, standard JPEG. Progressive JPEGs don’t work here.';
 export const heldReason = (reason?: string) => reasons[reason ?? '']
   ?? (reason && jpegDamaged.has(reason) ? reasons['jpeg-invalid-data']!

@@ -26,6 +26,8 @@ export interface DeliveryRow extends DestinationProjectKey {
   readonly via: DeliveryVia;
   /** The export's receipt in Activity. */
   readonly receiptId: string;
+  /** Exported although no quality brought it under the destination's file-size limit. Absent when under limit or no limit. */
+  readonly overCap?: true;
 }
 
 /** A person's own answer for one photo and one destination; absent means the usual rule (culled rejects stay out). */
@@ -50,9 +52,13 @@ function sharedFields(value: unknown): Record<string, unknown> | null {
 export function parseDeliveryRow(value: unknown): DeliveryRow | null {
   const raw = sharedFields(value);
   if (!raw || typeof raw.version !== 'string' || !VERSION_KEY.test(raw.version) || typeof raw.recipe !== 'string' || !HASH.test(raw.recipe)
-    || (raw.via !== 'folder' && raw.via !== 'zip' && raw.via !== 'downloads') || !isStoredId(raw.receiptId)) return null;
+    || (raw.via !== 'folder' && raw.via !== 'zip' && raw.via !== 'downloads') || !isStoredId(raw.receiptId)
+    || (raw.overCap !== undefined && raw.overCap !== true)) return null;
   const { projectId, projectCreatedAt, destinationId, photoId, version, recipe, at, via, receiptId } = raw as unknown as DeliveryRow;
-  return { v: 1, projectId, projectCreatedAt, destinationId, photoId, version, recipe, at, via, receiptId };
+  return {
+    v: 1, projectId, projectCreatedAt, destinationId, photoId, version, recipe, at, via, receiptId,
+    ...(raw.overCap === true ? { overCap: true as const } : {}),
+  };
 }
 
 export function parseDeliveryChoiceRow(value: unknown): DeliveryChoiceRow | null {
@@ -96,6 +102,8 @@ export interface DestinationDelivery {
   readonly counts: Readonly<Record<DeliveryState, number>>;
   /** Photos that are 'changed' only because the settings were edited. */
   readonly settingsOnly: number;
+  /** Current photos that were exported over the destination's file-size limit. */
+  readonly overCap: number;
   readonly lastAt: number | null;
 }
 
@@ -117,6 +125,7 @@ export function destinationDelivery(
   const recipe = recipeFingerprint(destination.recipe);
   const counts: Record<DeliveryState, number> = { current: 0, changed: 0, never: 0, held: 0, 'left-out': 0 };
   let settingsOnly = 0;
+  let overCap = 0;
   let lastAt: number | null = null;
   const photos = here.map((ref): PhotoDelivery => {
     const last = deliveries.get(ref.id);
@@ -132,14 +141,18 @@ export function destinationDelivery(
     }
     const photo = last !== undefined && (last.version !== photoVersionKey(ref) || (fileTimes?.get(ref.id) ?? 0) > last.at);
     const settings = last !== undefined && last.recipe !== recipe;
-    if (last && !photo && !settings) { counts.current += 1; return { ...base, state: 'current' }; }
+    if (last && !photo && !settings) {
+      counts.current += 1;
+      if (last.overCap) overCap += 1;
+      return { ...base, state: 'current' };
+    }
     if (standing === 'undecided') { counts.held += 1; return { ...base, state: 'held' }; }
     if (!last) { counts.never += 1; return { ...base, state: 'never' }; }
     counts.changed += 1;
     if (!photo) settingsOnly += 1;
     return { ...base, state: 'changed', changed: photo ? settings ? 'both' : 'photo' : 'settings' };
   });
-  return { destination, photos, counts, settingsOnly, lastAt };
+  return { destination, photos, counts, settingsOnly, overCap, lastAt };
 }
 
 /** The photos a destination still needs: changed since they were exported, or never exported. */

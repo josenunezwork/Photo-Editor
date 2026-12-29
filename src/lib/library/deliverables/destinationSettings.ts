@@ -33,6 +33,7 @@ export function destinationExportSettings(
     longEdgePreset: recipe.shape === 'original' ? 'full' : 'custom',
     customLongEdgePx: recipe.shape === 'canvas' ? Math.max(recipe.width, recipe.height) : recipe.longEdge,
     ...(recipe.shape === 'canvas' ? { canvas: { width: recipe.width, height: recipe.height } } : {}),
+    ...(recipe.shape === 'fit' && recipe.fitBy === 'width' ? { fitBy: 'width' as const } : {}),
     ...(recipe.background === null ? {} : { backgroundColor: recipe.background }),
     ...(recipe.maxFileKb === null || recipe.format === 'png' ? {} : { maxFileKb: recipe.maxFileKb }),
     namingPattern: 'template',

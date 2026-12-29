@@ -78,11 +78,13 @@ export function deliveryRun(input: DeliveryRunInput): { review: ConfirmedBatchEx
       ...(several ? { presetRuns: runs } : {}),
       parts: {
         onPartDelivered: part => {
+          const overCap = new Set(part.overCapIds);
           const rows = part.photoIds.flatMap((photoId): DeliveryRow[] => {
             const version = versions.get(photoId);
             return version ? [{
               v: 1, projectId: project.id, projectCreatedAt: project.createdAt, destinationId: going[part.index]!.delivery.destination.id,
               photoId, version, recipe: recipes[part.index]!, at: now.getTime(), via: part.via, receiptId: part.receiptId,
+              ...(overCap.has(photoId) ? { overCap: true as const } : {}),
             }] : [];
           });
           input.store.record(rows).catch(() => { unnoted = true; show(); });
@@ -114,9 +116,11 @@ function reportSection(
     const photo = titleOf(ref);
     if (delivered.has(ref.id)) {
       const name = part?.names.get(ref.id);
-      const reason = [originals.has(ref.id) ? COPY.report.original : '', part?.overCap.has(ref.id) ? COPY.report.overCap : ''].filter(Boolean).join('. ');
+      const isOverCap = part?.overCap.has(ref.id) === true;
+      const reason = [originals.has(ref.id) ? COPY.report.original : '', isOverCap ? COPY.report.overCap : ''].filter(Boolean).join('. ');
       return {
-        photo, photoId: ref.id, outcome: 'exported', ...(name ? { file: folder ? `${folder}/${name}` : name } : {}), ...(reason ? { reason } : {}),
+        photo, photoId: ref.id, outcome: 'exported', ...(name ? { file: folder ? `${folder}/${name}` : name } : {}),
+        ...(reason ? { reason } : {}), ...(isOverCap ? { overCap: true as const } : {}),
       };
     }
     const problem = part?.problems.get(ref.id);
@@ -139,5 +143,9 @@ function reportSection(
     delivery.counts.current - again > 0 ? COPY.report.upToDate(delivery.counts.current - again) : '',
     elsewhere > 0 ? COPY.report.elsewhere(elsewhere) : '',
   ].filter(Boolean).join('. ');
-  return { destinationId: destination.id, name: destination.name, recipe: recipeSummary(destination.recipe), rows, ...(note ? { note: `${note}.` } : {}) };
+  const maxFileKb = destination.recipe.maxFileKb !== null && destination.recipe.format !== 'png' ? destination.recipe.maxFileKb : undefined;
+  return {
+    destinationId: destination.id, name: destination.name, recipe: recipeSummary(destination.recipe), rows,
+    ...(maxFileKb !== undefined ? { maxFileKb } : {}), ...(note ? { note: `${note}.` } : {}),
+  };
 }

@@ -122,7 +122,7 @@ A list of what will change appears before the file is made.
   All Sizes** in Export Image sends them in one press, each in the format and with the name it last had. After that,
   **File ▸ Quick Export** sends them all again.
 - **Many photo files in exact sizes:** **File ▸ Make from Photos ▸ Prepare Image Sizes…** takes JPEG and PNG files and puts white around them where
-  the shape differs, without cutting anything off. It makes copies.
+  the shape differs, without cutting anything off. It makes copies, and **Prepare & Save to Folder…** writes each copy to a chosen folder as it is made.
 - **All photos of a project:** **Export Photos…** in the project, see [Projects](project-hub.md#export).
 - **Thousands of files, or files from a price list:** [Batch tools](../BATCH_TOOLS.md).
 

@@ -2,7 +2,7 @@ import { useDeferredValue, useId, useMemo, useState } from 'react';
 
 import {
   DEFAULT_DESTINATION_BACKGROUND, MAX_DESTINATION_EDGE, MAX_DESTINATION_FILE_KB, MAX_DESTINATION_NAME_LENGTH, MAX_DESTINATION_TEMPLATE_LENGTH, MIN_DESTINATION_EDGE,
-  MIN_DESTINATION_FILE_KB, cleanDestinationName, type DestinationFormat, type DestinationRecipe, type DestinationShape,
+  MIN_DESTINATION_FILE_KB, cleanDestinationName, type DestinationFitBy, type DestinationFormat, type DestinationRecipe, type DestinationShape,
 } from '@/lib/library/deliverables/destination';
 import { destinationExportSettings, destinationNameClashes, destinationNames, destinationTemplateError } from '@/lib/library/deliverables/destinationSettings';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -83,8 +83,13 @@ export function DestinationEditor({ draft, onChange, takenNames, universe, proje
           <ToggleGroup label={COPY.shape} value={recipe.shape} onValueChange={value => set({ shape: value as DestinationShape })}
             items={(['canvas', 'fit', 'original'] as const).map(value => ({ value, label: COPY.shapes[value] }))} />
           {recipe.shape === 'canvas' ? <div className="flex flex-wrap gap-3">{edge(COPY.width, 'width')}{edge(COPY.height, 'height')}</div>
-            : recipe.shape === 'fit' ? <div className="flex">{edge(COPY.longEdge, 'longEdge')}</div> : null}
-          <p className="text-[11px] leading-4 text-muted">{COPY.shapeHelp[recipe.shape]}</p>
+            : recipe.shape === 'fit' ? <div className="flex flex-wrap items-center gap-3">
+              {edge(COPY.longEdge, 'longEdge')}
+              <ToggleGroup label={COPY.fitBy} value={recipe.fitBy === 'width' ? 'width' : 'long-edge'}
+                onValueChange={value => set({ fitBy: value as DestinationFitBy })}
+                items={(['long-edge', 'width'] as const).map(value => ({ value, label: COPY.fitByChoices[value] }))} />
+            </div> : null}
+          <p className="text-[11px] leading-4 text-muted">{recipe.shape === 'fit' && recipe.fitBy === 'width' ? COPY.shapeHelpFitWidth : COPY.shapeHelp[recipe.shape]}</p>
         </div>
       </div>
       <div className="pl-[92px] empty:hidden"><ClampNotice text={clampText} /></div>

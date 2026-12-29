@@ -164,6 +164,21 @@ describe('photos still over the file-size limit at the end of an export', () => 
     expect(single).toEqual([]);
   });
 
+  it('still calls onOverFileSizeCap when exporting several destinations without onPresetsSettled', async () => {
+    mockConversion(new Set(['p0', 'p4']));
+    const root = memoryDirectory();
+    const runs: PresetExportRun[] = [
+      { presetId: 'site', presetName: 'Site', folderName: 'Site', settings: { ...capped, maxFileKb: 200 }, names: names() },
+      { presetId: 'plain', presetName: 'Plain', folderName: 'Plain', settings: { ...capped, maxFileKb: undefined }, names: names() },
+    ];
+    const overLines: string[] = [];
+    await runConfiguredBatchExport(exportInput({ kind: 'folder', directory: root.handle }, {
+      presetRuns: runs,
+      onOverFileSizeCap: line => overLines.push(line),
+    }));
+    expect(overLines).toEqual([COPY.presets.several.overCap('Site', COPY.fileSize.overCapSummary(['p0.jpg', 'p4.jpg'], 200))]);
+  });
+
   it('keeps the several-preset summary exactly as before when no preset missed its limit', async () => {
     mockConversion(new Set());
     const runs: PresetExportRun[] = ['A', 'B'].map(name => ({ presetId: name, presetName: name, folderName: name, settings: capped, names: names() }));

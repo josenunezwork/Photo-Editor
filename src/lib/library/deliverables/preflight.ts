@@ -4,7 +4,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { DestinationRecipe } from './destination';
 import { photoStanding, type PhotoDecisions } from './photoStanding';
 
-export type PreflightCheckId = 'draft' | 'elsewhere' | 'unreadable' | 'permission' | 'unsaved' | 'small' | 'padded';
+export type PreflightCheckId = 'draft' | 'elsewhere' | 'unreadable' | 'permission' | 'unsaved' | 'small' | 'padded' | 'edge-band';
 
 export interface PreflightCheck {
   readonly id: PreflightCheckId;
@@ -22,6 +22,8 @@ export interface PreflightInput {
   readonly decisions: PhotoDecisions;
   readonly unsavedIds: ReadonlySet<string>;
   readonly access: ReadonlyMap<string, PhotoAccess>;
+  /** Padded photos whose own edge is light but differs from the destination's chosen background, so added bands show. */
+  readonly edgeBandIds?: ReadonlySet<string>;
 }
 
 export interface Preflight {
@@ -35,8 +37,25 @@ const knownSize = ({ width, height }: LibraryDocumentRef) => width > 0 && height
 /** The photo cannot reach the asked size without being enlarged, and no export enlarges. */
 export function isTooSmall(ref: LibraryDocumentRef, recipe: DestinationRecipe): boolean {
   if (!knownSize(ref) || recipe.shape === 'original') return false;
-  return recipe.shape === 'fit' ? Math.max(ref.width, ref.height) < recipe.longEdge
-    : ref.width < recipe.width && ref.height < recipe.height;
+  if (recipe.shape === 'fit') {
+    return (recipe.fitBy === 'width' ? ref.width : Math.max(ref.width, ref.height)) < recipe.longEdge;
+  }
+  return ref.width < recipe.width && ref.height < recipe.height;
+}
+
+export interface PaddingSides {
+  readonly horizontal: boolean;
+  readonly vertical: boolean;
+}
+
+/** Which sides of a photo receive added background on a canvas (including photos smaller than the canvas). */
+export function canvasPaddingSides(ref: LibraryDocumentRef, recipe: DestinationRecipe): PaddingSides {
+  if (!knownSize(ref) || recipe.shape !== 'canvas') return { horizontal: false, vertical: false };
+  const scale = Math.min(1, recipe.width / ref.width, recipe.height / ref.height);
+  return {
+    horizontal: recipe.width - ref.width * scale >= 1,
+    vertical: recipe.height - ref.height * scale >= 1,
+  };
 }
 
 /** The photo has another shape than the canvas, so background shows beside it. Rounding to whole pixels is no gap. */
@@ -46,9 +65,9 @@ export function needsPadding(ref: LibraryDocumentRef, recipe: DestinationRecipe)
   return recipe.width - ref.width * scale >= 1 || recipe.height - ref.height * scale >= 1;
 }
 
-export function preflight({ recipe, wanted, elsewhere, decisions, unsavedIds, access }: PreflightInput): Preflight {
+export function preflight({ recipe, wanted, elsewhere, decisions, unsavedIds, access, edgeBandIds }: PreflightInput): Preflight {
   const ids: Record<PreflightCheckId, string[]> = {
-    draft: [], elsewhere: elsewhere.map(ref => ref.id), unreadable: [], permission: [], unsaved: [], small: [], padded: [],
+    draft: [], elsewhere: elsewhere.map(ref => ref.id), unreadable: [], permission: [], unsaved: [], small: [], padded: [], 'edge-band': [],
   };
   const ready: LibraryDocumentRef[] = [];
   for (const ref of wanted) {
@@ -61,6 +80,10 @@ export function preflight({ recipe, wanted, elsewhere, decisions, unsavedIds, ac
     if (unsavedIds.has(ref.id)) ids.unsaved.push(ref.id);
     if (isTooSmall(ref, recipe)) ids.small.push(ref.id);
     else if (needsPadding(ref, recipe)) ids.padded.push(ref.id);
+    if (edgeBandIds?.has(ref.id)) {
+      const sides = canvasPaddingSides(ref, recipe);
+      if (sides.horizontal || sides.vertical) ids['edge-band'].push(ref.id);
+    }
   }
   const blocking = new Set<PreflightCheckId>(['draft', 'elsewhere', 'unreadable']);
   return {
