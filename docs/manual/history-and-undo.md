@@ -48,7 +48,7 @@ Not every step can be repeated: a brush stroke belongs to one photo. The app say
 - **Closing the photo or reloading the page ends it.** The project file keeps your layers and adjustments, but not the list of
   steps.
 - The list holds up to 2,000 steps, or as much as your computer's memory allows. The oldest steps go first, and the app tells you.
-- **Clear History…** frees that memory. The photo stays as it is, but you cannot go back any more.
+- **⋯ ▸ Clear History…** (or **Edit ▸ Clear History**) frees that memory. The photo stays as it is, but you cannot go back any more.
 
 For a state you want to have next week, save it. A photo in a project keeps its older saved versions, see
 [Version history](project-hub.md#version-history).
