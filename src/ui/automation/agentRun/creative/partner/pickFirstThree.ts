@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import { chooseFirstThree, type FirstThreePhoto, type FirstThreeReason, type SetWishKind, type SmallPicture } from '@/lib/automation/agent/creativePartner/photoSet/chooseFirstThree';
 import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import type { SetFollowUpLog } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
@@ -95,7 +96,7 @@ const WHY: Readonly<Record<FirstThreeReason, string>> = {
 };
 
 export const FIRST_THREE_COPY = {
-  title: (count: number, total: number) => `First ${count} of ${total} photos`,
+  title: (count: number, total: number) => `First ${count} of ${countNoun(total, 'photo')}`,
   chosen: 'The hardest one, and two that differ most from it. The other photos are untouched.',
   why: ({ reason, hardest }: FirstThreePhoto) => hardest ? `Hardest: ${WHY[reason].charAt(0).toLowerCase()}${WHY[reason].slice(1)}` : WHY[reason],
   before: 'Before',
@@ -115,5 +116,5 @@ export const FIRST_THREE_COPY = {
   stop: 'Stop',
   waits: 'The three are still being made',
   restWaits: 'Go On does the rest.',
-  reply: (total: number, needsYou: number) => `Here are 3 of the ${total} photos.${needsYou > 0 ? ` ${needsYou === 1 ? 'One needs' : needsYou === 2 ? 'Two need' : 'All three need'} a closer look.` : ''} Go on with the rest?`,
+  reply: (total: number, needsYou: number) => `Here are 3 of the ${countNoun(total, 'photo')}.${needsYou > 0 ? ` ${needsYou === 1 ? 'One needs' : needsYou === 2 ? 'Two need' : 'All three need'} a closer look.` : ''} Go on with the rest?`,
 };
