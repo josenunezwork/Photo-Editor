@@ -2201,7 +2201,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if(path==='/v1/collection/register-reference'){
           const registration=parseGeneralImageCollectionReferenceRegistrationRequest(value);
           if(!registration){send(response,400,{code:'invalid-request'},origin);return;}
-          const handle=collection.beginReferenceRegistration(registration);
+          const sets=collection,handle=sets.beginReferenceRegistration(registration);
           if(!handle){send(response,409,{code:'collection-reference-unavailable'},origin);return;}
           operation.collectionParentKey=JSON.stringify([registration.collectionId,registration.manifestDigest,registration.ledgerId,registration.admissionId,registration.executionEpoch]);
           operation.collectionEpochKey=JSON.stringify([registration.collectionId,registration.manifestDigest,registration.ledgerId,registration.executionEpoch]);
@@ -2209,7 +2209,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           try{
             if(signal.aborted)controller.abort();
             if(!beforeDeadline())return;
-            const receipt=await runWorkerRaster(signal, () => collection.registerReference(handle,registration,signal));
+            const receipt=await runWorkerRaster(signal, () => sets.registerReference(handle,registration,signal));
             if(signal.aborted)controller.abort();
             if(beforeDeadline())send(response,receipt?200:409,receipt??{code:'collection-reference-unavailable'},origin);
           }catch(error){if(signal.aborted)controller.abort();throw error;}
@@ -2378,14 +2378,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if(!parsed||!grant||!collection||child?.kind!=='collection'||grant.experiments>=GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.experiments){send(response,409,{code:'task-unavailable'},origin);return;}
         const current=await routingPolicy(controller.signal);
         if(!current||!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.modelPolicy!==JSON.stringify(current.policy)){send(response,409,{code:'routing-policy-changed'},origin);return;}
-        const consumed=await collection.consumeRepair(parsed,controller.signal);
+        const sets=collection,consumed=await sets.consumeRepair(parsed,controller.signal);
         if(!consumed||!await validMethodExecution(consumed.request,grant.assets)||!beforeDeadline(grant)||!collection.current(consumed.child)){if(consumed)collection.finish(consumed.child);send(response,409,{code:'task-unavailable'},origin);return;}
         const dispatchPolicy=await routingPolicy(controller.signal);
         if(!dispatchPolicy||grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy)||!beforeDeadline(grant)||!collection.current(consumed.child)){collection.finish(consumed.child);send(response,409,{code:'routing-policy-changed'},origin);return;}
         grant.experiments++;operation.computeStarted=true;
         try{
           const outcome=parseGeneralImageExperimentOutcome(await options.runner.experiment(consumed.request,controller.signal));
-          if(!outcome||outcome.kind!=='candidate'||!await runWorkerRaster(controller.signal, () => collection.candidate(consumed.child,outcome.pixels))){collection.finish(consumed.child);if(beforeDeadline(grant))send(response,502,{code:'invalid-worker-result'},origin);return;}
+          if(!outcome||outcome.kind!=='candidate'||!await runWorkerRaster(controller.signal, () => sets.candidate(consumed.child,outcome.pixels))){collection.finish(consumed.child);if(beforeDeadline(grant))send(response,502,{code:'invalid-worker-result'},origin);return;}
           if(outcome&&beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response,200,{variant:consumed.variant,outcome},origin);
         }catch(error){collection.finish(consumed.child);throw error;}
         return;
