@@ -334,10 +334,6 @@
   ],
   "nonScanners": [
     {
-      "test": "scripts/catalogue/oneShape.test.ts",
-      "reason": "Lists only temporary folders its own cases make."
-    },
-    {
       "test": "scripts/catalogue/showProduct/showProduct.test.ts",
       "reason": "Lists only temporary folders its own cases make."
     },
