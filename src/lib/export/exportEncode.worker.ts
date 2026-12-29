@@ -4,7 +4,7 @@ import { exportResamplePlan, resampleExportPixels } from './exportResample';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { readBrowserRaster } from './browserRaster';
-import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
+import { WEBP_REFUSAL_COPY } from './webpRefusalCopy';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob, setWebpEncoder } from './exportEncoders';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 import type { PixelBuffer } from './exportFormats';
@@ -42,7 +42,7 @@ async function ensureMozjpegRegistered(options: EncoderRequest['options']): Prom
 // Safari's canvas writes no WebP, and every canvas turns thin red letters brown. The encoder for both (`export-webp`, 134 kB
 // with its wasm) is fetched here when the first such file is wanted.
 setWebpEncoder(async (...pixels) => {
-  const { encodeWebp } = await import('./webpEncode').catch((cause: unknown) => { throw new Error(EXPORT_DELIVERY_COPY.webpNotLoaded, { cause }); });
+  const { encodeWebp } = await import('./webpEncode').catch((cause: unknown) => { throw new Error(WEBP_REFUSAL_COPY.webpNotLoaded, { cause }); });
   return encodeWebp(...pixels);
 });
 
