@@ -5,6 +5,7 @@ import type { ProjectMethodSubjectFraming } from '@/lib/library/projectPhotoPrep
 import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import {
   keepableSizeSuggestionNote,
   largestKeepableProjectMethodSize,
@@ -140,12 +141,12 @@ export function smallerSizeChoice(widening: MarginWidening, choices: readonly Lo
 
 /** Suggestion chip string for a keepable size, understood verbatim by `reviseHandBuiltLook`. */
 function keepableSizeSuggestionText(size: Size): string {
-  return size.width === size.height ? `${size.width} px square` : `${size.width} x ${size.height} px`;
+  return size.width === size.height ? `${size.width} px square` : dimensionText(size.width, size.height);
 }
 
 /** Reads an explicit pixel size from typed words so even sizes above `handBuiltSizeIssue` keep their aspect ratio. */
 function requestedTypedSize(words: string, fallback: Size): Size {
-  const normalized = words.toLowerCase().replace(/×/g, ' x ').replace(/(\d+(?:\.\d+)?)k\b/g, (_, n: string) => String(Math.round(Number(n) * 1000)));
+  const normalized = words.toLowerCase().replace(/×/g, 'x').replace(/(\d+(?:\.\d+)?)k\b/g, (_, n: string) => String(Math.round(Number(n) * 1000)));
   const pair = /\b(\d{1,7})\s*(?:px\s*)?(?:x|by|\*)\s*(\d{1,7})\b/.exec(normalized);
   if (pair) {
     const width = Number(pair[1]), height = Number(pair[2]);
