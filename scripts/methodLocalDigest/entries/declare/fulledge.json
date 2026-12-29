@@ -1,1 +1,0 @@
-{ "lane": "fulledge", "files": ["src/lib/automation/generalImage/methodLocalRunner.ts", "src/lib/marketplace/outlineAtFullSize.ts"], "kind": "identity-change", "reason": "On a ground that is not white the outline is drawn on the photo's own edge at full size, so the edge of the finished picture changes." }
