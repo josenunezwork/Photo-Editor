@@ -222,7 +222,8 @@ async function readHeld({ disk }: World, device: Device): Promise<Held | null> {
   }
 }
 
-async function checkBetween(world: World): Promise<void> {
+/** Whoever had a copy still has it, also of an original that is gone. */
+async function checkCopies(world: World): Promise<void> {
   if (world.isHarmed || world.isFolderLost) return;
   const held = await readHeld(world, world.here);
   if (world.hadCopy && (held?.a == null || held.b == null)) world.wrong.add('a photo that was copied is in no copy');
@@ -275,11 +276,12 @@ async function tryRun({ rounds, beforeFirstCopy = false, own = {} }: Run): Promi
     const said = await copyRound(world);
     for (const name of names) BREAKS[name]!.off?.(world);
     // A true "Copied" was checked already, and nothing has changed since.
-    if (said !== 'copied' || world.theirs || names.some(name => BREAKS[name]!.off)) await checkBetween(world);
+    if (said !== 'copied' || world.theirs || names.some(name => BREAKS[name]!.off)) await checkCopies(world);
   }
   await copyRound(world);
   if (world.there.known) await copyRound(world, world.there);
   await checkEnd(world, await copyRound(world));
+  await checkCopies(world);
   return [...world.wrong];
 }
 
