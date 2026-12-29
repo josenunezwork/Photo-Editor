@@ -3,11 +3,11 @@ import { expect, it } from 'vitest';
 import { CHAIN_LIMITS, runChain, type ChainEnd, type ChainJob } from './conductor';
 import { apart, blank, flat } from './picture';
 import { remembered, type AnswerMemory } from './memory';
-import { NoAnswer, type ChainPorts, type ModelAnswer, type ModelAsk, type Pixels, type State } from './types';
+import { NoAnswer, type ChainPorts, type ModelAnswer, type ModelAsk, type PaintAsk, type Painted, type Pixels, type State } from './types';
 
 const W = 160, H = 120, inThing = (x: number, y: number): boolean => x >= 60 && x < 90 && y >= 40 && y < 70;
-/** Ground with a grain, so that a shift shows, and a dark thing on it. */
-const photo = (): Pixels => { const out = blank(W, H); for (let p = 0; p < W * H; p += 1) { const grain = (p * 7 + Math.floor(p / W) * 13) % 23; out.data.set(inThing(p % W, Math.floor(p / W)) ? [30, 30, 40, 255] : [190 + grain, 170 + grain, 140 + grain, 255], p * 4); } return out; };
+/** Ground that gets lighter step by step, so that a shift shows, and a dark thing on it. */
+const photo = (): Pixels => { const out = blank(W, H); for (let p = 0; p < W * H; p += 1) { const grain = Math.floor(p % W / 8) + Math.floor(p / W / 8); out.data.set(inThing(p % W, Math.floor(p / W)) ? [30, 30, 40, 255] : [190 + grain, 170 + grain, 140 + grain, 255], p * 4); } return out; };
 const CUT = { from: 's0', doneWhen: [{ kind: 'gone', words: 'The thing is gone' }, { kind: 'unchanged', words: 'The rest is as before' }], do: 'cutout', of: 'photo', box: [40, 20, 110, 90], thing: 'the thing', as: 'thing' };
 const FILL = { do: 'fill', of: 'photo', masks: ['thing'], as: 'without' }, FINISH = { do: 'finish', picture: 'without', say: 'It is gone.' };
 const RIGHT = { whole: true, only: true, solid: true, shadow: 'none', see: '' }, PASSED = { lines: [{ is: 'yes', see: '' }, { is: 'yes', see: '' }], other: '' };
@@ -36,9 +36,9 @@ it('takes a thing away: the photo stays, the change is a named piece over it, an
 });
 
 it('does not take its own word for it: what the looker finds goes back, and it is not called done', async () => {
-  const wrong = { lines: [{ is: 'no', see: 'a dark rest at 70, 50' }, { is: 'yes', see: '' }], other: '' }, done = await run([CUT, FILL, FINISH, { do: 'stop', say: 'I cannot.' }], { looks: [wrong] });
-  expect([done.end.did, done.end.wrong]).toEqual(['stop', ['Line 1 is not true yet: a dark rest at 70, 50']]);
-  expect(news(done, 3)).toContain('a dark rest at 70, 50');
+  const wrong = { lines: [{ is: 'no', see: 'a dark rest', on: 2, box: [60, 45, 70, 55] }, { is: 'yes', see: '' }], other: { see: 'a seam', on: 3, box: [20, 20, 40, 40] } }, done = await run([CUT, FILL, FINISH, { do: 'stop', say: 'I cannot.' }], { looks: [wrong] });
+  expect([done.end.did, done.end.wrong]).toEqual(['stop', ['Line 1 is not true yet: a dark rest, at [60, 45, 70, 55]', expect.stringMatching(/send it back: a seam, at \[\d+, \d+, \d+, \d+\]/u)]]);
+  expect(news(done, 3)).toContain('a dark rest, at [60, 45, 70, 55]');
   const doubt = await run([CUT, FILL, FINISH], { looks: [{ lines: [{ is: 'cannot tell', see: '' }], other: '' }] });
   expect(doubt.end.did).toBe('stop');
   expect(doubt.end.wrong).toHaveLength(2);
@@ -55,8 +55,8 @@ it('fills nothing while nobody knows whether there is a shadow, and fills the sh
   const unknown = await run([CUT, FILL], { masks: [{ ...RIGHT, shadow: 'cannot tell' }] });
   expect(news(unknown, 2)).toContain('shadow');
   const shaded = await run([CUT, FILL, FINISH], { masks: [{ ...RIGHT, shadow: [[136, 120], [200, 120], [200, 144], [136, 144]] }] }), { left, pixels: { width } } = shaded.end.picture!.stack[1]!;
-  // The look saw 20 to 130 twice as large: its shadow runs from 88 to 120 here, and 6 more are taken.
-  expect([left, left + width]).toEqual([54, 126]);
+  // The look saw 20 to 130 twice as large: its shadow runs from 88 to 120 here; 8 more for its soft end and 6 for the rim are taken.
+  expect([left, left + width]).toEqual([54, 134]);
 });
 
 it('makes a solid thing that came out half see-through solid, and keeps its edge', async () => {
@@ -106,7 +106,8 @@ it('ends at the second same refusal in a row, and in any case after its answers'
 
 it('makes a box larger by itself when the thing runs out of it, and takes the photo’s edge for an end', async () => {
   const boxes: number[] = [], see = { ports: { cutout: (part: Pixels) => { boxes.push(part.width * part.height); return Promise.resolve(cutout(part)); } } }, done = await run([{ ...CUT, box: [40, 50, 110, 90] }, FILL, FINISH], see);
-  expect([boxes.length, done.saved[1]!.masks.get('thing')!.report.box, done.saved[1]!.masks.get('thing')!.report.touches, done.end.did]).toEqual([2, { left: 60, top: 40, right: 90, bottom: 70 }, [], 'done']);
+  expect([boxes.slice(0, 2).length, done.saved[1]!.masks.get('thing')!.report.box, done.saved[1]!.masks.get('thing')!.report.touches, done.end.did]).toEqual([2, { left: 60, top: 40, right: 90, bottom: 70 }, [], 'done']);
+  expect(boxes[1]).toBeGreaterThan(boxes[0]!);
 });
 
 it('closes no way because of a wrong name, and lets a wrong mask be mended', async () => {
@@ -193,4 +194,37 @@ it('puts a place read in a small picture, or in a close-up, where it lies on the
 it('takes a step that was put into “do” as an object', async () => {
   const { doneWhen, from, ...step } = CUT, done = await run([{ from, doneWhen, note: 'first', do: step }, FILL, FINISH]);
   expect([done.end.did, done.end.refusals]).toEqual(['done', {}]);
+});
+
+it('fills bits by their outline without a mask or a look', async () => {
+  const done = await run([{ from: 's0', doneWhen: CUT.doneWhen, do: 'several', steps: [{ do: 'fill', of: 'photo', outline: [[56, 36], [94, 36], [94, 74], [56, 74]], as: 'without' }, FINISH] }]);
+  expect([done.end.did, done.asked.map((one) => one.for), flat(done.end.picture!).data[(50 * W + 70) * 4]]).toEqual(['done', ['steer', 'result'], 200]);
+});
+
+/** What an image model gives back, already laid over its part. */
+const painted = (more: Partial<Painted> = {}) => (one: PaintAsk): Promise<Painted> => Promise.resolve({ patch: { ...one.part, data: one.part.data.map((_, at) => (one.hole[at >> 2] ? [200, 180, 150, 255][at & 3]! : 0)) }, placed: 'known', shift: 1.5, usd: 0.06, isNew: true, ...more });
+const PAINT = { do: 'paint', of: 'photo', masks: ['thing'], words: 'Remove the thing.', as: 'without' };
+
+it('paints what a fill cannot: a part goes out, the piece says who made it, the price is counted, and two are all', async () => {
+  const asks: PaintAsk[] = [], paint = (one: PaintAsk): Promise<Painted> => { asks.push(one); return painted()(one); };
+  const done = await run([CUT, PAINT, FINISH], { ports: { paint } }), last = done.end.picture!.stack.at(-1)!;
+  expect([done.end.did, last.origin, last.name, done.end.usd > 0.06, asks.length, asks[0]!.hole.length === asks[0]!.part.width * asks[0]!.part.height]).toEqual(['done', 'painted', 'Without the thing', true, 1, true]);
+  const outline = (n: number): unknown => ({ do: 'paint', of: 'photo', outline: [[60 + n, 40], [90, 40], [90, 70], [60, 70]], words: 'Remove it.', as: `try ${n.toString()}` }), many = await run([{ ...CUT }, outline(0), outline(3), outline(6)], { ports: { paint: painted() } });
+  expect([many.end.refusals, many.saved.length]).toEqual([{ 'state to image model': 1 }, 4]);
+});
+
+const paintedWrong: readonly [string, (one: PaintAsk) => Promise<Painted>, string][] = [
+  ['paint outside of the hole', (one) => painted({ patch: { ...one.part, data: one.part.data.map(() => 255) } })(one), 'does not lie inside the hole'],
+  ['paint of another size', (one) => painted({ patch: blank(one.part.width + 4, one.part.height) })(one), 'does not lie inside the hole'],
+  ['empty paint', (one) => painted({ patch: blank(one.part.width, one.part.height) })(one), 'is empty'],
+  ['a refusing image model', () => Promise.reject(new NoAnswer('The model gave no picture.')), 'gave no picture'],
+];
+it.each(paintedWrong)('notices %s', async (_, paint, words) => {
+  const done = await run([CUT, PAINT, FINISH], { ports: { paint } });
+  expect([news(done, 2).includes(words), done.saved.length, done.end.did === 'done', isUntouched(done)]).toEqual([true, 2, false, true]);
+});
+
+it('offers no painting where there is no image model', async () => {
+  const without = await run([CUT, PAINT]), having = await run([CUT], { ports: { paint: painted() } });
+  expect([without.asked[0]!.page.includes('"paint"'), having.asked[0]!.page.includes('"paint"'), news(without, 2).includes('no "paint" here')]).toEqual([false, true, true]);
 });

@@ -21,6 +21,11 @@ export function placeIn({ box: { left, top }, by, pixels: { height, width } }: V
   const over = 0.03;
   return points.every(([x, y]) => x >= -width * over && y >= -height * over && x <= width * (1 + over) && y <= height * (1 + over)) ? points.map(([x, y]) => [left + x / by, top + y / by]) : null;
 }
+/** A box from pixels of what was seen to the frame. */
+export function boxAt(view: View, { bottom, left, right, top }: Box): Box | null {
+  const at = placeIn(view, [[left, top], [right, bottom]]);
+  return at && within({ left: at[0]![0], top: at[0]![1], right: at[1]![0], bottom: at[1]![1] }, view.frame);
+}
 /** A place in the words of a model: pixels of the whole picture as it is shown. */
 export const told = ({ bottom, left, right, top }: Box, frame: Size): string => { const by = wholeBy(frame); return `[${[left, top, right, bottom].map((at) => Math.round(at * by)).join(', ')}]`; };
 
@@ -35,14 +40,11 @@ function onSquares(from: Pixels): Pixels {
   return out;
 }
 
-/** The picture with the outline of a mask on it; what the mask leaves out is paler. */
+/** The picture with a thin outline of a mask on it. Nothing else changes: a shadow beside the thing must be seen. */
 export function outlined(from: Pixels, cover: Uint8Array): Pixels {
-  const out = { ...from, data: new Uint8ClampedArray(from.data) }, thick = Math.max(2, Math.round(Math.max(from.width, from.height) / 500));
+  const out = { ...from, data: new Uint8ClampedArray(from.data) }, thick = Math.max(1, Math.round(Math.max(from.width, from.height) / 500));
   const far = stepsTo((p) => cover[p]! >= 128, from.width, from.height, thick + 1);
-  for (let p = 0; p < cover.length; p += 1) {
-    if (far[p]! >= 1 && far[p]! <= thick) out.data.set(MARK, p * 4);
-    else if (far[p]! > thick) for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = out.data[p * 4 + c]! * 0.55 + 255 * 0.45;
-  }
+  for (let p = 0; p < cover.length; p += 1) if (far[p]! >= 1 && far[p]! <= thick) out.data.set(MARK, p * 4);
   return out;
 }
 

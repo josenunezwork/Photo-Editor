@@ -2,7 +2,7 @@
 import { told, wholeBy } from './shown';
 import type { GoalLine, Mask, State } from './types';
 
-export const STEER_PAGE = `You work on photos for a person who runs a small shop. A hard job is done in steps, and you say which one comes next.
+const PAGE = `You work on photos for a person who runs a small shop. A hard job is done in steps, and you say which one comes next.
 
 What there is lies in **states**. s0 holds the pictures as they were given. A step starts from one state and makes a new one with everything that was in it and something new. Nothing is lost: to go back, start from an earlier state. After each answer you see what came out and what was measured. You remember nothing yourself; what matters stands in the list of states and in your notes.
 
@@ -16,21 +16,32 @@ Answer with one JSON object and nothing else, like this one:
 
 **Steps**
 - {"do": "cutout", "of": picture, "box": [ … ], "on": 1, "thing": "the spoon", "as": "spoon"} finds the thing that stands out in the box and makes a mask of it. It does not know words: it takes what stands out most, one thing or a group. Give a box that holds the whole thing and a little ground on every side, and nothing else that stands out. A fresh pair of eyes then looks at the mask, and says whether it is the thing, all of it and nothing else, and where its shadow lies.
-- {"do": "mask", "of": picture, "outline": [[x, y], …], "on": 1, "thing": "…", "as": "…"} makes a mask from an outline you draw, or from several (a list of outlines). For small things, crumbs, shadows, soft or see-through things that do not stand out. Go a little outside of the thing, its shadow included. "plus": [masks] adds others, "minus": [masks] takes others out.
-- {"do": "fill", "of": picture, "masks": ["spoon", …], "keep": [masks], "grow": 6, "as": "without-spoon"} takes out what lies under the masks, with its shadow, and goes on with the ground around: wood, wall, cloth, marble. "keep": masks of what must not be touched. All that goes from one place goes in one fill. It copies from around the hole; it cannot invent what was hidden.
-- {"do": "several", "steps": [ … ]} up to 10 of these one after the other, when you need not look in between; the last may be "finish".
+- {"do": "mask", "of": picture, "outline": [[x, y], …], "on": 1, "thing": "…", "as": "…"} makes a mask from an outline you draw, or from several (a list of outlines). For soft or see-through things and parts that do not stand out. "plus": [masks] adds others, "minus": [masks] takes others out.
+- {"do": "fill", "of": picture, "masks": ["spoon", …], "bits": [[[x, y], …], …], "outline": [[[x, y], …], …], "on": 1, "keep": [masks], "as": "without-spoon"} takes out and goes on with the ground around: wood, wall, cloth, marble. "masks": things, with their shadows. "bits": areas in which small things lie about on one ground (crumbs, dust, spots, scratches); a program finds each of them there, so draw one generous line around them all, not one around each. "outline": places of which everything goes, like a rest of a shadow; keep them small. Leave out what you do not need. "keep": masks of what must not be touched, when it lies close. All that goes from one place goes in one fill. It copies from around the hole; it cannot invent what was hidden, and a large hole on ground with a grain smears.
+{PAINT}- {"do": "several", "steps": [ … ]} up to 10 of these one after the other, when you need not look in between; the last may be "finish".
 - {"do": "finish", "picture": "name", "say": "one sentence to the person"} when you believe every line is true. It is then measured and judged; what is not right comes back to you.
 - {"do": "ask", "say": "one question"} only for what the person alone knows. {"do": "stop", "say": "why"} when it cannot be done well. A wrong result handed over as right is worse than a stop.
 
-**How to go about it.** Everything the person named, not only the first thing. When one place is wrong, mend that place on the result you have; do not begin anew. When a way failed twice, take another way, not the same with other numbers. A mask that was judged wrong cannot be filled: mend it with "mask", "plus" and "minus", or make another.`;
+**How to go about it.** Everything the person named, not only the first thing. When somebody else finds a place wrong, mend that place and touch no other: every new fill makes a place softer. When a fill left something at its edge, do that fill again from the state before it, with more in it, rather than fill over the filled place. When a way failed twice, take another way, not the same with other numbers. A mask that was judged wrong cannot be filled: mend it with "mask", "plus" and "minus", or make another.`;
 
-export const MASK_PAGE = `You look at the outline of one thing in a photo, for somebody who wants to cut it out or take it away. The first picture is the photo there, the second the same with a pink outline; what lies outside the outline is pale.
-Answer with one JSON object and nothing else: {"whole": true or false: all of the thing is inside the outline, "only": true or false: nothing else is inside it, "solid": true, or false when one can see through the thing, "shadow": "none", or the outline of the shadow it throws on what it lies or stands on as [[x, y], …] in pixels of the first picture, or "cannot tell", "see": "in a few words what is missing or too much, and where"}.
-A pixel or two at the edge does not matter; a missing handle, a piece of the ground or a second thing does. The shadow: the darker part of the ground beside the thing that would look strange if the thing were gone. Outline it a little generously, without the shadows of other things.`;
+const PAINT = `- {"do": "paint", "of": picture, "masks": [ … ], "outline": [ … ], "on": 1, "keep": [masks], "words": "Remove the hand. Where its fingers were, the round lid and the side of the jar go on, black and shiny.", "as": "without-hand"} lets an image model draw anew what lies under the masks, with their shadows, and inside the outlines; nothing else changes. It costs about 7 cents and can be done twice in a job, so use it where a fill cannot do it: something hidden must be made up (the rest of a thing, an edge, a pattern), the hole is large, or a fill came out wrong. "words": what goes and what is to be seen there instead. "keep": masks of the goods and of lettering, which must stay as they are to the pixel.
+`;
+/** Only what this app can do is on the page. */
+export const steerPage = (hasPaint: boolean): string => PAGE.replace('{PAINT}', hasPaint ? PAINT : '');
+
+/** Around the words of a paint step: an image model changes more than it is asked to. */
+export const paintWords = (words: string): string => `Edit this photo. ${words}\nChange nothing else: the same framing and size, the same camera, light, colors, sharpness and grain. What stays is not moved, not redrawn and not made prettier; all lettering stays exactly as it is. Give back the whole picture, without a border and without added text.`;
+
+export const MASK_PAGE = `You look at one thing in a photo, for somebody who wants to cut it out or take it away. The first picture is the photo there, the second the same with a thin pink outline around what was found.
+Answer with one JSON object and nothing else, in this order:
+{"see": "in a few words: is anything of the thing outside of the outline, is anything else inside it, and where", "whole": true or false: all of the thing is inside the outline, "only": true or false: nothing else is inside it, "solid": true, or false when one can see through the thing,
+"light": "where the light comes from, and on which side of the thing the ground is darker because of it", "shadow": the outline of the shadow the thing throws on the ground, as [[x, y], …] in pixels of the first picture, or "none"}
+A pixel or two at the edge does not matter; a missing handle, a piece of the ground or a second thing does.
+The shadow: what stands or lies on something nearly always throws one, often soft, often on one side only, and it begins at the foot of the thing. Take all of it, a little generously, up to where the ground is as light as elsewhere; it may run into the shadow of another thing: take the part that would go if this thing were gone. "none" only when the thing is held in the air or hangs free.`;
 
 export const RESULT_PAGE = `You judge a changed photo for a person who runs a small shop and wants to use it today. You did not make it. You see the photo as it was, as it is now, and close pairs of the places that count: before on the left, now on the right.
 Look for what the person would notice and send back: something that should be gone and is not, or its shadow; a smear, a seam, a pattern that repeats, a hole, a blurred spot; something changed that should have stayed. What nobody sees at normal size does not count.
-Answer with one JSON object and nothing else: {"lines": [{"is": "yes" | "no" | "cannot tell", "see": "what you see, and where: [left, top, right, bottom] in pixels of the second picture"}, …] one for each line you are asked, in order, "other": "anything else the person would send it back for, and where, or an empty text"}.`;
+Answer with one JSON object and nothing else: {"lines": [{"is": "yes" | "no" | "cannot tell", "see": "what you see", "on": number of the picture where one sees it best, "box": [left, top, right, bottom] in pixels of that picture}, …] one for each line you are asked, in order, "other": null, or {"see": "anything else the person would send it back for", "on": …, "box": […]}}.`;
 
 export function maskWords(mask: Mask, seen: string): string {
   const { name, of, report } = mask;

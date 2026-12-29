@@ -7,9 +7,9 @@ import type { AnswerMemory } from '@/lib/automation/askChain/memory';
 import { NoAnswer, type ChainPorts, type ChainStore, type ModelAsk, type ModelAnswer, type Pixels, type State } from '@/lib/automation/askChain/types';
 import { flat } from '@/lib/automation/askChain/picture';
 import { fillContentAware } from '@/lib/fill/contentAwareFill';
-import { FILL_HOLE } from '@/lib/fill/textureFill';
 
 import { saveHandImage } from '../../../scripts/hand/io';
+import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
 import { resize } from '../../src/codeBox/kit/pictures';
 
@@ -80,6 +80,17 @@ export function madeUp(answers: Readonly<Partial<Record<ModelAsk['for'], readonl
   return ({ for: what }) => { const n = at[what] ?? 0, said = answers[what]?.[n] ?? last[what]; at[what] = n + 1; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0, ms: 0 }); };
 }
 
+/** The image model through a command: {png, words, ratio, size} on stdin, {raw, picture, mime, usd} or {none, notSent} back. Everything paid lies in `folder`. */
+export function paintBy(painter: string, folder: string, env: NodeJS.ProcessEnv): NonNullable<ChainPorts['paint']> {
+  const send: SendPicture = async ({ height, png, shape, width, words }, signal) => {
+    const said = JSON.parse(await commandSays('node', [painter], JSON.stringify({ png: Buffer.from(png).toString('base64'), words, ratio: shape, size: Math.max(width, height) > 1100 ? '2K' : '1K' }), signal, env)) as { raw?: string; picture?: string; mime?: string; usd?: number; none?: string; notSent?: boolean };
+    if (said.raw === undefined) throw Object.assign(new NoAnswer(said.none ?? 'The image model gave no answer.'), { notSent: said.notSent === true });
+    return { raw: Buffer.from(said.raw), image: said.picture ? { bytes: Buffer.from(said.picture, 'base64'), mimeType: said.mime ?? 'image/jpeg' } : null, usd: said.usd ?? 0 };
+  };
+  mkdirSync(folder, { recursive: true });
+  return chainPainter({ folder, send });
+}
+
 /** No model is fetched: what is not on this Mac is not there. */
 export function localTools(): Pick<ChainPorts, 'cutout' | 'fill'> & { close(): void } {
   const model = openLocalObjectModel({ fetch: () => Promise.reject(new Error('The cut-out model is not on this Mac.')) });
@@ -91,8 +102,8 @@ export function localTools(): Pick<ChainPorts, 'cutout' | 'fill'> & { close(): v
       for (let p = 0; p < cover.length; p += 1) cover[p] = large.data[p * 4]!;
       return cover;
     },
-    fill(photo, hole) {
-      const data = fillContentAware(photo, hole.map((is) => (is ? FILL_HOLE : 0)));
+    fill(photo, roles) {
+      const data = fillContentAware(photo, roles);
       return Promise.resolve(data && { width: photo.width, height: photo.height, data: data as Uint8ClampedArray<ArrayBuffer> });
     },
     close: () => { model.close(); },

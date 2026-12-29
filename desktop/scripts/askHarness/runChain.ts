@@ -1,10 +1,11 @@
 /**
  * Does jobs in steps from the command line, with the same conductor as the app; this file only hands it photos, tools and models.
  *
- *   npx vite-node desktop/scripts/askHarness/runChain.ts -- --jobs <folder of jobs> --out <folder> [--only J01,J02] [--steer small|large] [--effort low] [--at-once 4] [--cap 15] [--asker <file.mjs>] [--made-up answers.json | --recorded]
+ *   npx vite-node desktop/scripts/askHarness/runChain.ts -- --jobs <folder of jobs> --out <folder> [--only J01,J02] [--steer small|large] [--effort low] [--at-once 4] [--cap 15] [--asker <file.mjs>] [--painter <file.mjs>] [--made-up answers.json | --recorded]
  *
  * Try it for nothing first: --made-up takes its answers from a list {job: {steer, mask, result}}, --recorded only what was
- * answered before (<out>/../answers). It asks through the signed-in `claude` command, or through --asker <file.mjs>. Every dollar goes into <out>/../spent.jsonl; at --cap it stops. A job that has a result.json is not done again.
+ * answered before (<out>/../answers). It asks through the signed-in `claude` command, or through --asker <file.mjs>;
+ * pictures are painted only with --painter <file.mjs>, and what was paid lies in <out>/../paid. Every dollar goes into <out>/../spent.jsonl; at --cap it stops. A job that has a result.json is not done again.
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -15,15 +16,16 @@ import { remembered } from '@/lib/automation/askChain/memory';
 import { flat } from '@/lib/automation/askChain/picture';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
-import { answersIn, askClaude, folderStore, localTools, madeUp, takeSecrets } from './chainPorts';
+import { answersIn, askClaude, folderStore, localTools, madeUp, paintBy, takeSecrets } from './chainPorts';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, steer: { type: 'string', default: 'small' }, effort: { type: 'string', default: 'low' }, 'at-once': { type: 'string', default: '4' }, cap: { type: 'string', default: '15' }, 'made-up': { type: 'string' }, asker: { type: 'string' }, recorded: { type: 'boolean', default: false } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, steer: { type: 'string', default: 'small' }, effort: { type: 'string', default: 'low' }, 'at-once': { type: 'string', default: '4' }, cap: { type: 'string', default: '15' }, 'made-up': { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, recorded: { type: 'boolean', default: false } } });
 if (!args.jobs || !args.out) throw new Error('Usage: runChain.ts -- --jobs <folder> --out <folder>');
 const env = takeSecrets(), asker = args.asker ? resolve(args.asker) : null, jobs = resolve(args.jobs), out = resolve(args.out), ledger = join(dirname(out), 'spent.jsonl');
 mkdirSync(out, { recursive: true });
 const spentSoFar = (): number => (existsSync(ledger) ? readFileSync(ledger, 'utf8').split('\n').filter(Boolean).reduce((sum, line) => sum + (JSON.parse(line) as { usd: number }).usd, 0) : 0);
 const list = args['made-up'] ? JSON.parse(readFileSync(args['made-up'], 'utf8')) as Record<string, Parameters<typeof madeUp>[0]> : null;
 let isPaused = false;
+const painter = args.painter ? paintBy(resolve(args.painter), join(dirname(out), 'paid'), env) : null;
 const tools = localTools(), next = readdirSync(jobs).filter((id) => existsSync(join(jobs, id, 'job.json')) && (!args.only || args.only.split(',').includes(id)) && !existsSync(join(out, id, 'result.json')));
 
 await Promise.all(Array.from({ length: Number(args['at-once']) }, async () => {
@@ -35,7 +37,7 @@ await Promise.all(Array.from({ length: Number(args['at-once']) }, async () => {
     const texts = new Map(job.files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => [name, readFileSync(join(home, 'in', name), 'utf8')]));
     try {
       const live = askClaude({ asker, env, desk: join(desk, 'asked'), effort: args.effort, spent: (line) => { appendFileSync(ledger, `${JSON.stringify({ job: who, run: basename(out), ...line })}\n`); } }), ask = list ? madeUp(list[id] ?? {}) : remembered(args.recorded ? null : live, answersIn(join(dirname(out), 'answers', args.effort)));
-      const end = await runChain({ wish: job.words, pictures, texts }, { ...tools, ask }, folderStore(desk), { signal: AbortSignal.timeout(15 * 60_000), steer: args.steer === 'large' ? 'large' : 'small' });
+      const end = await runChain({ wish: job.words, pictures, texts }, { ...tools, ask, ...(painter ? { paint: painter } : {}) }, folderStore(desk), { signal: AbortSignal.timeout(15 * 60_000), steer: args.steer === 'large' ? 'large' : 'small' });
       if (end.picture) { const { data, height, width } = flat(end.picture); await saveHandImage(join(desk, 'result.png'), width, height, data); }
       if (end.did === 'paused') { isPaused = true; console.log(`${id} paused: ${end.say} Run it again to go on.`); return; }
       writeFileSync(join(desk, 'result.json'), JSON.stringify({ did: end.did, say: end.say, wrong: end.wrong, states: end.states.length, layers: end.picture?.stack.map(({ name, origin }) => `${name} (${origin})`) ?? [], usd: end.usd, ms: Date.now() - from, refusals: end.refusals }, null, 1));

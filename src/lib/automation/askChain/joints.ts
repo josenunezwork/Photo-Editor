@@ -37,16 +37,17 @@ export function maskFor(joint: string, state: State, name: string, photo: Pixels
   return holds(mask, photo) ? crossed(mask) : refused(joint, `The picture has changed where “${name}” lies since its mask was made. Make the mask anew on this picture.`);
 }
 
-const RIM = 6;
+/** So far beyond what goes a hole reaches, at least: the edge of a thing is mixed with the ground. */
+export const RIM = 6;
 /** What it is of says it. */
 export const isShadow = ({ of }: Pick<Mask, 'of'>): boolean => /shadow/iu.test(of);
-/** Thing and shadow together, larger by a rim, without what is to stay. */
-export function holeFor(masks: readonly Mask[], keep: readonly Mask[], photo: Pixels, grow: number, most: number): Crossed<Uint8Array> {
+/** Things, their shadows and what was outlined, larger by a rim, without what is to stay. */
+export function holeFor(masks: readonly Mask[], outlined: Uint8Array | null, keep: readonly Mask[], photo: Pixels, most: number): Crossed<Uint8Array> {
   const unknown = masks.some(isShadow) ? undefined : masks.find(({ report }) => report.shadow === 'unknown' || report.shadow === 'longer');
   if (unknown) return refused('mask to fill', `Whether “${unknown.name}” has a shadow is not known, and a shadow left behind shows. Draw it with "mask", "thing": "the shadow of ${unknown.of}", and give both masks. If there is none, draw the darker ground right at its foot.`);
   const hole = new Uint8Array(photo.width * photo.height);
   let kept = 0, size = 0;
-  for (const { cover, shadow } of masks) for (const [part, by] of [[cover, grow], [shadow, RIM]] as const) if (part) grown(part, photo.width, by).forEach((value, p) => { if (value) hole[p] = 1; });
+  for (const part of [...masks.flatMap(({ cover, shadow }) => [cover, shadow]), outlined]) if (part) grown(part, photo.width, RIM).forEach((value, p) => { if (value) hole[p] = 1; });
   for (const { cover } of keep) { const near = stepsTo((p) => cover[p]! >= 128, photo.width, photo.height, 2); hole.forEach((is, p) => { if (is && near[p]! < 2) { hole[p] = 0; kept += 1; } }); }
   for (const is of hole) size += is;
   if (!size) return refused('mask to fill', 'Nothing is left to fill once what stays is taken out. Are the masks the wrong way round?');

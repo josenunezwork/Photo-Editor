@@ -2,16 +2,21 @@
  * Does a hard job in steps. The one place that decides: a model proposes a step, this admits it, has it done, measures
  * what came out and keeps it as a new state, or sends back why not. "Finished" is a proposal, too: others look.
  */
-import { asCover, boxIn, filledInto, holeFor, isShadow, maskFor } from './joints';
-import { reportOn, stepsTo, underOf } from './maskReport';
-import { apart, boxOf, cut, cutCover, flat, pieceOf, printOf, whole, within } from './picture';
-import { readMaskLook, readReply, readResultLook, type FindView } from './reply';
-import { EDGE, MOST_EDGE, outlined, placeIn, places, roomy, tokensOf, told, view, type View } from './shown';
-import { crossed, NoAnswer, refused, type Box, type ChainPorts, type ChainStore, type Crossed, type GoalLine, type Mask, type ModelAsk, type Picture, type Pixels, type Refused, type State, type Step } from './types';
-import { fileWords, goalWords, MASK_PAGE, maskWords, RESULT_PAGE, statesWords, STEER_PAGE } from './words';
+import { asCover, boxIn, filledInto, holeFor, isShadow, maskFor, RIM } from './joints';
+import { isRecord } from '@/lib/guards';
 
-export interface ChainLimits { readonly answers: number; readonly steps: number; readonly usd: number; readonly ms: number; /** For one answer. */ readonly askMs: number }
-export const CHAIN_LIMITS: ChainLimits = { answers: 14, steps: 30, usd: 0.5, ms: 600_000, askMs: 90_000 };
+import { bitsIn } from './bits';
+import { rolesFor, roughness } from './ground';
+import { grown, reportOn, stepsTo, underOf } from './maskReport';
+import { apart, boxOf, cut, cutCover, flat, pieceOf, printOf, whole, within } from './picture';
+import { partFor } from './part';
+import { readMaskLook, readReply, readResultLook, type FindView, type Seen } from './reply';
+import { EDGE, MOST_EDGE, outlined, placeIn, places, roomy, tokensOf, told, boxAt, view, wholeBy, type View } from './shown';
+import { crossed, NoAnswer, refused, type Box, type ChainPorts, type ChainStore, type Crossed, type GoalLine, type Mask, type ModelAsk, type Picture, type Pixels, type Refused, type State, type Step } from './types';
+import { fileWords, goalWords, MASK_PAGE, maskWords, paintWords, RESULT_PAGE, statesWords, steerPage } from './words';
+
+export interface ChainLimits { readonly answers: number; readonly steps: number; /** Paid pictures. */ readonly paints: number; readonly usd: number; readonly ms: number; /** For one answer. */ readonly askMs: number }
+export const CHAIN_LIMITS: ChainLimits = { answers: 14, steps: 30, paints: 2, usd: 0.5, ms: 600_000, askMs: 90_000 };
 export interface ChainJob { readonly wish: string; readonly pictures: readonly { readonly name: string; readonly pixels: Pixels }[]; readonly texts: ReadonlyMap<string, string> }
 export interface ChainEnd {
   readonly did: 'done' | 'ask' | 'stop' | 'stopped' | 'paused' | 'limit';
@@ -25,11 +30,14 @@ export interface ChainEnd {
   readonly refusals: Readonly<Record<string, number>>;
 }
 
-const MOST_FILLED = 0.6, GHOST = 0.06, MOST_TRIES = 2;
+/** So many pixels of a small picture a drawn line is off. */
+const SLACK = 3;
+interface Wrong { readonly say: string; readonly at: Box | null }
+const SHADOW_REACH = 0.1, MOST_FILLED = 0.6, MOST_ROUGH = 0.12, PLAIN = 2, GHOST = 0.06, MOST_TRIES = 2;
 
 export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainStore, { limits = CHAIN_LIMITS, onState, signal, steer = 'small' }: { readonly limits?: ChainLimits; readonly signal: AbortSignal; readonly onState?: (state: State) => void; /** Who says what comes next. The looks are always the small model's. */ readonly steer?: ModelAsk['model'] }): Promise<ChainEnd> {
   const began = Date.now(), states: State[] = [], refusals: Record<string, number> = {}, tried = new Set<string>(), failed = new Map<string, number>();
-  let usd = 0, goals: readonly GoalLine[] = [], best: { picture: Picture; wrong: string[] } | null = null, ran = false, before = '', isStuck = false;
+  let usd = 0, goals: readonly GoalLine[] = [], best: { picture: Picture; wrong: Wrong[] } | null = null, ran = false, painted = 0, before = '', isStuck = false;
 
   const add = async (state: Omit<State, 'number'>): Promise<State> => { const one: State = { ...state, number: states.length }; await store.save(one); states.push(one); onState?.(one); return one; };
   /** What did not cross a joint goes back in words. The same words twice in a row: it does not understand them, and would not the third time. */
@@ -57,7 +65,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
   /** Asked once more, in other words, when the answer cannot be read. */
   const askFor = async <T>(one: ModelAsk, read: (answer: string) => T | null): Promise<T | null> => read(await ask(one)) ?? read(await ask({ ...one, words: `${one.words}\n\nAnswer with the JSON object alone, complete.` }));
   /** With the finished picture, else with the best that was judged, else with the newest, and what is wrong with it. */
-  const end = (did: ChainEnd['did'], say: string, done: Picture | null = null): ChainEnd => { const picture = done ?? best?.picture ?? lastShown(states); return { did, say, picture, wrong: done || !picture ? [] : best?.wrong ?? ['Nobody has looked at it yet.'], states, usd, refusals }; };
+  const end = (did: ChainEnd['did'], say: string, done: Picture | null = null): ChainEnd => { const picture = done ?? best?.picture ?? lastShown(states); return { did, say, picture, wrong: done || !picture ? [] : best?.wrong.map(({ say: one }) => one) ?? ['Nobody has looked at it yet.'], states, usd, refusals }; };
 
   /** Before its first use, somebody who did not make it looks at a mask: is it the thing, is it solid, where is its shadow. */
   async function lookedAt(photo: Pixels, mask: Omit<Mask, 'seen'>): Promise<{ mask: Mask; say: string }> {
@@ -70,7 +78,11 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
     if (known === 'unknown' && answer.shadow !== 'cannot tell') {
       const outlines = answer.shadow === 'none' ? [] : answer.shadow.flatMap((line) => { const at = placeIn(seen, line); return at ? [at] : []; });
       if (answer.shadow === 'none') { known = 'none'; shadow = null; }
-      else if (outlines.length) { known = 'found'; shadow = drawn(outlines, photo).map((value, p) => (now[p]! >= 128 ? 0 : value)); }
+      else if (outlines.length) {
+        // The side is right, the reach is short: a soft end is not seen in a small picture. Ground taken too much is only filled with ground.
+        const reach = Math.max(8, Math.round(Math.max(mask.report.box.right - mask.report.box.left, mask.report.box.bottom - mask.report.box.top) * SHADOW_REACH));
+        known = 'found'; shadow = grown(drawn(outlines, photo), photo.width, reach).map((value, p) => (now[p]! >= 128 ? 0 : value));
+      }
     }
     return {
       mask: { ...mask, cover: now, shadow, report: { ...mask.report, shadow: known }, seen: answer.isRight ? 'right' : 'wrong' },
@@ -90,7 +102,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
   async function doStep(state: State, step: Step, note: string): Promise<Crossed<State>> {
     const picture = state.pictures.get(step.of);
     if (!picture) return refused('model to step', `There is no picture “${step.of}” in s${state.number.toString()}. It has: ${[...state.pictures.keys()].join(', ')}.`);
-    if (step.do === 'fill' ? state.pictures.has(step.as) : state.masks.has(step.as)) return refused('model to step', `“${step.as}” is there already. Take a new name.`);
+    if (step.do === 'fill' || step.do === 'paint' ? state.pictures.has(step.as) : state.masks.has(step.as)) return refused('model to step', `“${step.as}” is there already. Take a new name.`);
     const photo = flat(picture), covers = 'masks' in step ? [...step.masks, ...step.keep] : step.do === 'mask' ? [...step.plus, ...step.minus] : [], print = JSON.stringify([step, underOf(photo, whole(photo)), covers.map((name) => printOf(state.masks.get(name)?.cover ?? []))], (key, value: unknown) => (key === 'as' ? undefined : value));
     if (tried.has(print)) return refused('model to step', 'Just this step was done on just this picture before, and comes out the same. Try another way.');
     ran = false;
@@ -123,26 +135,72 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
     }
     const masks: Mask[] = [], keep: Mask[] = [];
     for (const [list, into] of [[step.masks, masks], [step.keep, keep]] as const) for (const name of list) { const mask = maskFor('mask to fill', state, name, photo); if (!mask.ok) return mask; into.push(mask.value); }
-    const hole = holeFor(masks, keep, photo, step.grow, MOST_FILLED);
+    const drawnOver = step.outlines.length ? drawn(step.outlines, photo) : new Uint8Array(photo.width * photo.height), slack = Math.round(SLACK / wholeBy(photo));
+    if (step.do === 'fill' && step.bits.length) { const area = grown(drawn(step.bits, photo), photo.width, slack), found = bitsIn(photo, area); (found ?? area).forEach((is, p) => { if (is) drawnOver[p] = 255; }); }
+    const hole = holeFor(masks, step.outlines.length ? grown(drawnOver, photo.width, slack) : drawnOver, keep, photo, MOST_FILLED);
     if (!hole.ok) return hole;
+    const name = `Without ${[...masks.map(({ of }) => of), ...(step.do === 'fill' && (step.bits.length || (!masks.length && step.outlines.length)) ? ['bits'] : [])].join(', ')}`;
+    if (step.do === 'paint') return paint(state, step, picture, photo, hole.value, masks.length ? name : 'Drawn anew', note, runs);
+    const area = roomy(boxOf(hole.value, photo.width, 1)!, photo, 0.8), own = new Uint8Array(hole.value.length), stands = new Uint8Array(hole.value.length), found = await ports.cutout(cut(photo, area), signal), wide = area.right - area.left;
+    if (found.length === wide * (area.bottom - area.top)) for (let y = area.top; y < area.bottom; y += 1) stands.set(found.subarray((y - area.top) * wide, (y - area.top + 1) * wide), y * photo.width + area.left);
+    for (const { cover } of masks) cover.forEach((value, p) => { if (value >= 40) own[p] = 1; });
+    const known = rolesFor(hole.value, own, stands, photo.width);
+    for (const { cover } of keep) cover.forEach((value, p) => { if (value >= 40 && !known[p]) known[p] = 2; });
+    const size = known.reduce((sum, role) => sum + (role === 1 ? 1 : 0), 0) / known.length;
+    if (size > MOST_ROUGH && roughness(photo, known) > PLAIN) return refused('mask to fill', `The hole takes ${Math.round(size * 100).toString()} % of the picture and the ground there has a grain: a fill that large smears. Take only what must go, close around it (at most ${(MOST_ROUGH * 100).toString()} %)${ports.paint ? ', or "paint" it' : ''}.`);
     runs();
-    const made = filledInto(photo, await ports.fill(photo, hole.value, signal), hole.value);
+    // With too little ground left, everything around is ground.
+    let given = await ports.fill(photo, known, signal), roles = known;
+    if (!given) { roles = hole.value; given = await ports.fill(photo, roles, signal); }
+    const now = roles.map((role) => (role === 1 ? 1 : 0)), made = filledInto(photo, given, now);
     if (!made.ok) return made;
-    const piece = pieceOf(made.value, hole.value.map((is) => is * 255), { name: `Without ${masks.map(({ of }) => of).join(', ')}`, origin: 'filled', source: null })!;
-    const changed = boxOf(apart(photo, made.value), photo.width, 3);
-    return crossed(await add({ ...state, parent: state.number, did: `fill “${step.as}” of ${step.of} without ${step.masks.join(', ')}`, note, pictures: new Map(state.pictures).set(step.as, { ...picture, name: step.as, stack: [...picture.stack, piece] }), facts: [`${changed ? `Changed only inside ${told(changed, photo)}` : 'Hardly anything changed'}; every other pixel is as it was.${hole.say ? ` ${hole.say}` : ''}`], shows: step.as, near: step.as, usd, ms: Date.now() - began }));
+    // Soft over the rim, where the photo still shows the same ground; full over all that goes.
+    const deep = stepsTo((p) => !now[p], photo.width, photo.height, RIM - 1), cover = now.map((is, p) => (!is ? 0 : own[p] ? 255 : Math.round(255 * Math.min(1, deep[p]! / (RIM - 2)))));
+    const piece = pieceOf(made.value, cover, { name, origin: 'filled', source: null })!;
+    const next: Picture = { ...picture, name: step.as, stack: [...picture.stack, piece] }, changed = boxOf(apart(photo, flat(next)), photo.width, 3);
+    return crossed(await add({ ...state, parent: state.number, did: `fill “${step.as}” of ${step.of} without ${[...step.masks, ...(step.bits.length ? ['the bits'] : []), ...(step.outlines.length ? [`${step.outlines.length.toString()} outlined`] : [])].join(', ')}`, note, pictures: new Map(state.pictures).set(step.as, next), facts: [`${changed ? `Changed only inside ${told(changed, photo)}` : 'Hardly anything changed'}; every other pixel is as it was.${hole.say ? ` ${hole.say}` : ''}`], shows: step.as, near: step.as, usd, ms: Date.now() - began }));
+  }
+
+  /** A part goes to the image model; what comes back is a piece over the photo. */
+  async function paint(state: State, step: Extract<Step, { do: 'paint' }>, picture: Picture, photo: Pixels, hole: Uint8Array, name: string, note: string, runs: () => void): Promise<Crossed<State>> {
+    if (!ports.paint) return refused('model to step', 'There is no "paint" here.');
+    if (painted >= limits.paints) return refused('state to image model', `${limits.paints.toString()} pictures were painted already, that is all for one job. Take another way, or stop.`);
+    const part = partFor(boxOf(hole, photo.width, 1)!, photo);
+    if (!part) return refused('state to image model', 'That place is too large to be drawn as sharp as the photo is. Take a smaller one.');
+    runs();
+    painted += 1;
+    const { box, shape } = part, ask = { part: cut(photo, box), hole: cutCover(hole, photo.width, box), words: paintWords(step.words), attempt: 1, shape };
+    let made;
+    try { made = await ports.paint(ask, signal); } catch (error) {
+      signal.throwIfAborted();
+      if (isRecord(error) && typeof error.usd === 'number') usd += error.usd;
+      return refused('image model to piece', `${error instanceof Error ? error.message : 'The image model failed.'} Nothing was changed.`);
+    }
+    usd += made.usd;
+    const { patch, placed, shift } = made, cover = new Uint8Array(patch.width * patch.height).map((_, p) => patch.data[p * 4 + 3]!), outside = cover.some((is, p) => is > 0 && !ask.hole[p]);
+    if (patch.width !== ask.part.width || patch.height !== ask.part.height || patch.data.length !== cover.length * 4 || outside) return refused('image model to piece', 'What came back does not lie inside the hole. Nothing was changed.');
+    if (!cover.some((is) => is > 0)) return refused('image model to piece', 'What came back is empty. Nothing was changed.');
+    const next: Picture = { ...picture, name: step.as, stack: [...picture.stack, { name, origin: 'painted', pixels: patch, left: box.left, top: box.top, source: null }] }, changed = boxOf(apart(photo, flat(next)), photo.width, 3);
+    return crossed(await add({ ...state, parent: state.number, did: `paint “${step.as}” of ${step.of}: ${step.words.slice(0, 120)}`, note, pictures: new Map(state.pictures).set(step.as, next), facts: [`${changed ? `Changed only inside ${told(changed, photo)}` : 'Hardly anything changed'}; every other pixel is as it was. ${placed === 'known' ? `It came back ${shift.toFixed(1)} pixels off and was put right.` : 'Whether it lies exactly right could not be measured: look at its edges.'}`], shows: step.as, near: step.as, usd, ms: Date.now() - began }));
   }
 
   /** Before, now, and close pairs of what changed and of what lies around it: a shadow left behind is no change. */
-  async function judged(picture: Picture): Promise<string[] | 'as given' | null> {
+  async function judged(picture: Picture): Promise<Wrong[] | 'as given' | null> {
     const first = [...states[0]!.pictures.values()][0]!, before = flat(first), now = flat(picture), lines = goals.length ? goals : [{ kind: 'look' as const, words: job.wish }];
     const isSame = before.width === now.width && before.height === now.height, spots = isSame ? places(apart(before, now).map((by) => (by > 3 ? 1 : 0)), now.width, 4) : [];
     if (isSame && !spots.length) return 'as given';
-    const pairs = spots.map((spot) => { const area = roomy(spot, now, 0.4); return beside(view(before, '', area, 480).pixels, view(now, '', area, 480).pixels); });
+    const pairs = spots.map((spot) => { const area = roomy(spot, now, 0.4), was = view(before, '', area, 480), is = view(now, '', area, 480); return { is, pixels: beside(was.pixels, is.pixels), half: was.pixels.width + GAP }; }), full = view(now, '');
     const words = `The person said: “${job.wish}”\n\nPicture 1: as it was. Picture 2: as it is now.${pairs.length ? ` Then ${pairs.length.toString()} close ${pairs.length === 1 ? 'pair' : 'pairs'}.` : ''}\n\nIs this true of the picture as it is now?\n${goalWords(lines)}`;
-    const look = await askFor({ for: 'result', model: 'small', page: RESULT_PAGE, words, pictures: [view(before, '').pixels, view(now, '').pixels, ...pairs] }, (answer) => readResultLook(answer, lines.length));
+    const look = await askFor({ for: 'result', model: 'small', page: RESULT_PAGE, words, pictures: [view(before, '').pixels, full.pixels, ...pairs.map(({ pixels }) => pixels)] }, (answer) => readResultLook(answer, lines.length));
     if (!look) return null;
-    return [...look.lines.flatMap(({ passed, see }, n) => (passed ? [] : [`Line ${(n + 1).toString()} is not true yet: ${see}`])), ...(look.other ? [`The person would send it back: ${look.other}`] : [])];
+    /** From the picture it was seen in to the frame; a pair shows the same place twice. */
+    const place = (at: Seen['at']): Box | null => {
+      if (!at) return null;
+      const pair = pairs[at.on - 3], { bottom, left, right, top } = at.box, by = pair && left >= pair.half - GAP ? pair.half : 0;
+      return pair ? boxAt(pair.is, { left: left - by, top, right: right - by, bottom }) : at.on === 2 || (at.on === 1 && isSame) ? boxAt(full, at.box) : null;
+    };
+    const wrongAt = (say: string, seen: Seen): Wrong => { const at = place(seen.at); return { say: `${say}: ${seen.see}${at ? `, at ${told(at, now)}` : ''}`, at }; };
+    return [...look.lines.flatMap((line, n) => (line.passed ? [] : [wrongAt(`Line ${(n + 1).toString()} is not true yet`, line)])), ...(look.other ? [wrongAt('The person would send it back', look.other)] : [])];
   }
 
   await add({ parent: null, did: 'as given', note: '', texts: job.texts, masks: new Map(), facts: [], shows: null, near: null, usd: 0, ms: 0, pictures: new Map(job.pictures.map(({ name, pixels }) => [name, { name, width: pixels.width, height: pixels.height, stack: [{ name, origin: 'photo' as const, pixels, left: 0, top: 0, source: { picture: name, box: whole(pixels), scale: 1 } }] }])) });
@@ -171,7 +229,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
       for (const { box, file } of show) { const picture = last.pictures.get(file); if (picture) put(picture, box); }
       const texts = [...job.texts].map(([name, text]) => fileWords(name, text));
       const words = [`The person says: “${job.wish}”`, ...texts, goals.length ? `doneWhen:\n${goalWords(goals)}` : 'This is your first answer: it needs "doneWhen".', `States:\n${statesWords(states)}`, news && `What came of your last answer:\n${news}`, captions.join('\n'), `${(limits.answers - answers).toString()} answers left. What next?`].filter(Boolean).join('\n\n');
-      const read = readReply(await ask({ for: 'steer', model: steer, page: STEER_PAGE, words, pictures: seen.map(({ pixels }) => pixels) }), find);
+      const read = readReply(await ask({ for: 'steer', model: steer, page: steerPage(ports.paint !== undefined), words, pictures: seen.map(({ pixels }) => pixels) }), find);
       if (!read.ok) { news = await back(read); continue; }
       const reply = read.value, said: string[] = [];
       show = [...reply.show];
@@ -183,12 +241,12 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
       for (const step of reply.steps) {
         signal.throwIfAborted();
         steps += 1;
-        const kind = `${step.do} ${'thing' in step ? step.thing : step.masks.join('+')}`, result: Crossed<State> = (failed.get(kind) ?? 0) >= MOST_TRIES ? refused('model to step', `${step.do} failed twice for this. Take another way.`) : await doStep(state!, step, reply.note);
+        const kind = `${step.do} ${'thing' in step ? step.thing : `${step.of} ${step.masks.join('+')}`}`, result: Crossed<State> = (failed.get(kind) ?? 0) >= MOST_TRIES ? refused('model to step', `${step.do} failed twice for this. Take another way.`) : await doStep(state!, step, reply.note);
         // Only what was really done can have failed: a wrong name says nothing about the way.
         if (!result.ok) { if (ran) failed.set(kind, (failed.get(kind) ?? 0) + 1); said.push(`${step.do} “${step.as}” was not done: ${await back(result)}`); isDone = false; break; }
         state = result.value;
         before = '';
-        if (step.do !== 'fill' && state.masks.get(step.as)?.seen !== 'right') failed.set(kind, (failed.get(kind) ?? 0) + 1);
+        if (step.do !== 'fill' && step.do !== 'paint' && state.masks.get(step.as)?.seen !== 'right') failed.set(kind, (failed.get(kind) ?? 0) + 1);
         said.push(`s${state.number.toString()}: ${state.facts.join(' ')}`);
       }
       news = said.join('\n');
@@ -199,15 +257,18 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
       const wrong = await judged(picture);
       if (wrong === null) { news = await back(refused('picture to looker', 'The one who judges gave no clear answer. Finish again.')); continue; }
       if (wrong === 'as given') { news = await back(refused('picture to looker', `“${picture.name}” is as it was given: nothing was done to it.`)); continue; }
-      if (!best || wrong.length <= best.wrong.length) best = { picture, wrong };
+      // Of two that are equally wrong the one with less done to it.
+      if (!best || wrong.length < best.wrong.length) best = { picture, wrong };
       if (!wrong.length) return end('done', say, picture);
-      news = `${news}\nYou said it is finished. Somebody else looked and says:\n- ${wrong.join('\n- ')}\nMend these places on “${picture.name}”.`;
+      news = `${news}\nYou said it is finished. Somebody else looked at “${picture.name}” and says:\n- ${wrong.map(({ say: one }) => one).join('\n- ')}\nMend these places and touch no other.`;
+      // The places that were named, sharp: whoever is to mend them must see them.
+      if (!show.length) show = wrong.flatMap(({ at }) => (at ? [{ file: picture.name, box: roomy(at, picture, 0.6) }] : [])).slice(0, 2);
     }
     // Out of answers: what was made last may be right all the same.
     const left = lastShown(states);
     if (left && left !== best?.picture) {
       const wrong = await judged(left);
-      if (Array.isArray(wrong)) { if (!wrong.length) return end('done', 'It is done.', left); if (!best || wrong.length <= best.wrong.length) best = { picture: left, wrong }; }
+      if (Array.isArray(wrong)) { if (!wrong.length) return end('done', 'It is done.', left); if (!best || wrong.length < best.wrong.length) best = { picture: left, wrong }; }
     }
   } catch (error) {
     if (signal.aborted) return end('stopped', 'Stopped.');
@@ -238,9 +299,10 @@ function drawn(outlines: readonly (readonly (readonly [number, number])[])[], { 
   return cover;
 }
 
+const GAP = 12;
 /** Two pictures side by side with a gap. */
 function beside(one: Pixels, other: Pixels): Pixels {
-  const width = one.width + other.width + 12, height = Math.max(one.height, other.height), out: Pixels = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
-  for (const [from, left] of [[one, 0], [other, one.width + 12]] as const) for (let y = 0; y < from.height; y += 1) out.data.set(from.data.subarray(y * from.width * 4, (y + 1) * from.width * 4), (y * width + left) * 4);
+  const width = one.width + other.width + GAP, height = Math.max(one.height, other.height), out: Pixels = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
+  for (const [from, left] of [[one, 0], [other, one.width + GAP]] as const) for (let y = 0; y < from.height; y += 1) out.data.set(from.data.subarray(y * from.width * 4, (y + 1) * from.width * 4), (y * width + left) * 4);
   return out;
 }

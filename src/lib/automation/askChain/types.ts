@@ -68,11 +68,16 @@ export interface State {
 
 export interface GoalLine { readonly kind: 'gone' | 'there' | 'unchanged' | 'text' | 'size' | 'look'; readonly words: string }
 
+/** Closed lines, each a list of [x, y] in pixels of the frame. */
+export type Outlines = readonly (readonly (readonly [number, number])[])[];
+
 /** What a step may be. Names are of the state it starts from. */
 export type Step =
   | { readonly do: 'cutout'; readonly of: string; readonly box: Box | null; readonly thing: string; readonly as: string }
-  | { readonly do: 'mask'; readonly of: string; readonly thing: string; readonly as: string; readonly outlines: readonly (readonly (readonly [number, number])[])[]; readonly plus: readonly string[]; readonly minus: readonly string[] }
-  | { readonly do: 'fill'; readonly of: string; readonly masks: readonly string[]; readonly keep: readonly string[]; readonly grow: number; readonly as: string };
+  | { readonly do: 'mask'; readonly of: string; readonly thing: string; readonly as: string; readonly outlines: Outlines; readonly plus: readonly string[]; readonly minus: readonly string[] }
+  | { readonly do: 'fill'; readonly of: string; readonly masks: readonly string[]; readonly outlines: Outlines; /** Areas in which small things lie about: they go, their ground stays. */ readonly bits: Outlines; readonly keep: readonly string[]; readonly as: string }
+  /** `words`: what an image model is to do there. */
+  | { readonly do: 'paint'; readonly of: string; readonly masks: readonly string[]; readonly outlines: Outlines; readonly keep: readonly string[]; readonly words: string; readonly as: string };
 export type StepKind = Step['do'];
 
 /** What crosses a joint, or why it does not, with the step that would mend it. */
@@ -89,7 +94,7 @@ export interface ModelAnswer { readonly text: string; readonly usd: number; read
 export class NoAnswer extends Error {}
 
 /** What goes to an image model: a part of a picture, never all of a large one; what of it may change (1 in `hole`); words. A new `attempt` is a new, paid question. */
-export interface PaintAsk { readonly part: Pixels; readonly hole: Uint8Array; readonly words: string; readonly attempt: number }
+export interface PaintAsk { readonly part: Pixels; readonly hole: Uint8Array; readonly words: string; readonly attempt: number; /** Width to height of `part`, as the model names it. */ readonly shape: string }
 /** Its answer, laid over `part`: of the same size, clear outside of the hole. `placed`: whether enough points told how it lies. */
 export interface Painted { readonly patch: Pixels; readonly placed: 'known' | 'unknown'; readonly shift: number; readonly usd: number; readonly isNew: boolean }
 
@@ -98,8 +103,8 @@ export interface ChainPorts {
   ask(ask: ModelAsk, signal: AbortSignal): Promise<ModelAnswer>;
   /** Of the whole of what it is given; soft, of the same size. */
   cutout(photo: Pixels, signal: AbortSignal): Promise<Uint8Array>;
-  /** Pixels where `hole` is 1, made from what lies around; null when there is too little. */
-  fill(photo: Pixels, hole: Uint8Array, signal: AbortSignal): Promise<Pixels | null>;
+  /** Pixels where `roles` is 1, made from what lies around and is not 2; null when there is too little. */
+  fill(photo: Pixels, roles: Uint8Array, signal: AbortSignal): Promise<Pixels | null>;
   /** Paid, and never twice for the same question: the reply is on disk before anybody uses it. Absent where there is no image model. */
   paint?(ask: PaintAsk, signal: AbortSignal): Promise<Painted>;
 }
