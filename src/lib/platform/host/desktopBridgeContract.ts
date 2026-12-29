@@ -290,6 +290,11 @@ export interface DesktopEngineConfigure {
 }
 
 export interface DesktopPhotoItem { readonly name: string; readonly bytes: Uint8Array; readonly width?: number; readonly height?: number }
+export interface DesktopPhotosReply {
+  readonly items: readonly DesktopPhotoItem[];
+  /** The picked pictures that could not be handed over, by the names Photos has for them. An older shell leaves it out. */
+  readonly left?: readonly string[];
+}
 
 // --- Primitive checks -------------------------------------------------------------------------
 
@@ -470,6 +475,14 @@ function copyPhotoItem(item: DesktopPhotoItem): DesktopPhotoItem {
     ...(item.width === undefined ? {} : { width: item.width }),
     ...(item.height === undefined ? {} : { height: item.height }),
   };
+}
+
+function photosReply(input: unknown): DesktopPhotosReply | undefined {
+  if (!hasExactKeys(input, ['items'], ['left'])) return undefined;
+  if (!arrayOf(input.items, DESKTOP_MAX_PHOTOS, isPhotoItem) || !withinTransferCap(input.items)) return undefined;
+  const { left } = input;
+  if (left !== undefined && !arrayOf(left, DESKTOP_MAX_PHOTOS, isSafeFileName)) return undefined;
+  return { items: input.items.map(copyPhotoItem), ...(left === undefined ? {} : { left: [...left] }) };
 }
 
 function isSegmentPoint(value: unknown, width: number, height: number): value is DesktopSegmentPoint {
@@ -1099,11 +1112,7 @@ export const DESKTOP_CHANNELS = Object.freeze({
       hasExactKeys(input, ['max']) && isPositiveCount(input.max, DESKTOP_MAX_PHOTOS) ? { max: input.max } : undefined
     ),
     // `denied`, `cancelled` and `unavailable` arrive as error replies.
-    response: (input: unknown): { readonly items: readonly DesktopPhotoItem[] } | undefined => (
-      hasExactKeys(input, ['items']) && arrayOf(input.items, DESKTOP_MAX_PHOTOS, isPhotoItem) && withinTransferCap(input.items)
-        ? { items: input.items.map(copyPhotoItem) }
-        : undefined
-    ),
+    response: photosReply,
   },
   'accounts.list': { section: 'accounts', request: accountListRequest, response: accountList },
   'accounts.refresh': { section: 'accounts', request: accountListRequest, response: accountList },

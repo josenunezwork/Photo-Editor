@@ -2893,7 +2893,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         },
       });
       // A pick that a Stop overtook says nothing more: the stop already reported itself.
-      const notice = owner.controller.signal.aborted ? null : photosImportNotice(result.status, PROJECT_INGEST_BUSY);
+      const notice = owner.controller.signal.aborted ? null : photosImportNotice(result, PROJECT_INGEST_BUSY);
       if (notice) actions?.showToast(notice, result.status === 'not-taken' ? 'info' : 'error');
     } finally {
       if (!taken) releaseIngest(owner);

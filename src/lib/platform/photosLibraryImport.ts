@@ -15,7 +15,10 @@ import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platform
 export const PHOTOS_IMPORT_MAX = 100;
 
 export type PhotosImportResult =
-  | { readonly status: 'imported'; readonly count: number }
+  /** `missing` names the picked pictures that did not come in. */
+  | { readonly status: 'imported'; readonly count: number; readonly missing: readonly string[] }
+  /** Not one picked picture could be handed over. */
+  | { readonly status: 'none'; readonly missing: readonly string[] }
   /** The editor did not take the drop, even after the retries (or the caller's target is gone). */
   | { readonly status: 'not-taken'; readonly count: number }
   | { readonly status: 'cancelled' | 'denied' | 'unavailable' | 'too-large' | 'timeout' | 'failed' | 'refused' };
@@ -61,7 +64,8 @@ export async function importFromPhotos(trigger: PersonEvent, deps: Partial<Photo
       }
     }
     const files = reply.value.items.map(item => new File([item.bytes as BlobPart], item.name, { type: mimeForName(item.name) }));
-    if (files.length === 0) return { status: 'cancelled' };
+    const missing = reply.value.left ?? [];
+    if (files.length === 0) return missing.length === 0 ? { status: 'cancelled' } : { status: 'none', missing };
     const retry = deps.retry ?? deps.drop === undefined;
     const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
     let taken = false;
@@ -70,7 +74,7 @@ export async function importFromPhotos(trigger: PersonEvent, deps: Partial<Photo
       try { taken = drop(files); } catch { taken = false; }
       if (taken) break;
     }
-    return { status: taken ? 'imported' : 'not-taken', count: files.length };
+    return taken ? { status: 'imported', count: files.length, missing } : { status: 'not-taken', count: files.length };
   } catch {
     return { status: 'failed' };
   }

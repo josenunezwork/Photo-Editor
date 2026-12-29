@@ -665,9 +665,9 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   'photos.pick': {
     good: { max: 100 },
     badRequests: [{ max: 0 }, { max: 101 }, { max: 1.5 }, { max: '3' }, {}, { max: 3, album: 'All' }],
-    goodReply: { items: [{ name: 'IMG_0001.HEIC', bytes: BYTES, width: 4032, height: 3024 }, { name: 'b.jpg', bytes: BYTES }] },
+    goodReply: { items: [{ name: 'IMG_0001.HEIC', bytes: BYTES, width: 4032, height: 3024 }, { name: 'b.jpg', bytes: BYTES }], left: ['IMG_0002.cr2'] },
     badReplies: [
-      { items: [{ name: 'a.jpg', bytes: BYTES, assetId: 'x' }] }, { items: [{ name: '../a.jpg', bytes: BYTES }] },
+      { items: [], left: ['../a.jpg'] }, { items: [], left: 1 }, { items: [{ name: 'a.jpg', bytes: BYTES, assetId: 'x' }] }, { items: [{ name: '../a.jpg', bytes: BYTES }] },
       { items: [{ name: 'a.jpg', bytes: new Uint8Array(0) }] }, { items: [{ name: 'a.jpg', bytes: BYTES, width: 0 }] },
       { items: new Array(101).fill({ name: 'a.jpg', bytes: BYTES }) }, { items: [], ok: false },
     ],
