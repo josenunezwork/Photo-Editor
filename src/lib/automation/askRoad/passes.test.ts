@@ -1,10 +1,11 @@
 import { expect, it, vi } from 'vitest';
 
+import { NoAnswer } from '@/lib/automation/askChain/types';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
 import type { CutOut, Imagine } from './contract';
 import { darker, photos, run, thing } from './kitRun.harness';
-import { newMemory, NotDrawnYet, NotSent, runInPasses, type PassJob } from './passes';
+import { cardOf, goingOn, newMemory, NotDrawnYet, NotSent, runInPasses, type PassJob, type PassPlan } from './passes';
 
 const job = (over: Partial<PassJob> = {}): PassJob & { cutOut: ReturnType<typeof vi.fn<CutOut>>; imagine: ReturnType<typeof vi.fn<Imagine>> } => ({
   wish: 'Take the hand away', run, photo: (name: string) => Promise.resolve(photos[name] ?? null), memory: newMemory(), ports: {} as PassJob['ports'], signal: new AbortController().signal,
@@ -74,10 +75,37 @@ it('gives a mistake back before the drawing is paid, and pays when its writer st
 
 it('asks a busy tool again, and says a refusal to the program', async () => {
   let n = 0;
-  const mine = job({ cutOut: vi.fn<CutOut>((...all) => { n += 1; return n === 1 ? Promise.reject(new NotSent('busy')) : thing(...all); }) });
+  const mine = job({ cutOut: vi.fn<CutOut>((...all) => { n += 1; return n === 1 ? Promise.reject(new NotSent('busy', 1)) : thing(...all); }) });
   await runInPasses(`const photo = await readPicture('a.jpg'), done = ${CUT}; ${END}`, mine);
   expect(n).toBe(2);
   const wrong = job({ cutOut: vi.fn<CutOut>(() => Promise.resolve({ ok: false, usd: 0, say: 'It is cut off.' })) });
   await expect(runInPasses(`const photo = await readPicture('a.jpg'), done = ${CUT}; ${END}`, wrong)).rejects.toMatchObject({ detail: 'It is cut off.' });
   expect(wrong.cutOut).toHaveBeenCalledTimes(1);
+});
+
+/** A tool that pays for its picture, as the real one does. */
+const paying: Imagine = async (ask, ports, signal) => { const { usd } = await ports.paint!({ words: ask.words } as never, signal); return { ...await darker(ask, ports, signal), usd }; };
+const TWO = `const photo = await readPicture('a.jpg'); const one = await imagine(photo, 'the jar in green'), done = await imagine(photo, 'the jar in navy', {at: [5, 5, 40, 40]}); ${END}`;
+
+it('asks the person once before the first picture is paid, for all of them, and tells what was spent', async () => {
+  const plans: PassPlan[] = [], spent: number[] = [], paint = vi.fn(() => Promise.resolve({ usd: 0.06 }));
+  const mine = job({ imagine: vi.fn(paying), ports: { paint } as never, agree: (plan) => { plans.push(plan); expect(paint).not.toHaveBeenCalled(); return Promise.resolve(true); }, onSpent: (usd) => { spent.push(Math.round(usd * 100)); } });
+  await runInPasses(TWO, mine);
+  expect(plans.map(({ aboutUsd, mostUsd, pictures }) => [Math.round(aboutUsd * 100), mostUsd, pictures.map(({ at, words }) => [words, at !== null])])).toEqual([[14, 0.5, [['the jar in green', false], ['the jar in navy', true]]]]);
+  expect(spent).toEqual([6, 12]);
+});
+
+it('pays nothing after a no, says so to the program, and may ask again with the next sentence', async () => {
+  const paint = vi.fn(() => Promise.resolve({ usd: 0.06 })), agree = vi.fn(() => Promise.resolve(false)), mine = job({ imagine: vi.fn(paying), ports: { paint } as never, agree });
+  await expect(runInPasses(TWO, mine)).rejects.toMatchObject({ detail: expect.stringContaining('does not want to pay') });
+  await expect(runInPasses(TWO, mine)).rejects.toThrow(ProgramBoxError);
+  expect([agree.mock.calls.length, paint.mock.calls.length]).toEqual([1, 0]);
+  await runInPasses(TWO, { ...mine, memory: goingOn(mine.memory), agree: () => Promise.resolve(true) });
+  expect(paint).toHaveBeenCalledTimes(2);
+});
+
+it('tells the program when no picture came, and counts what that cost', async () => {
+  const memory = newMemory(), paint = vi.fn(() => Promise.reject(Object.assign(new NoAnswer('The model gave no picture. It says: no.'), { usd: 0.01 })));
+  await expect(runInPasses(TWO, job({ memory, imagine: vi.fn(paying), ports: { paint } as never }))).rejects.toMatchObject({ detail: expect.stringContaining('The model gave no picture') });
+  expect([paint.mock.calls.length, Math.round(memory.paid.usd * 100), cardOf(memory).split('\n').length]).toEqual([2, 2, 2]);
 });

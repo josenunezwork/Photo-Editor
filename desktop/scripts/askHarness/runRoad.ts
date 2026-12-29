@@ -60,7 +60,7 @@ function drawingsOf(id: string, note: (line: string) => void): ((ask: PaintAsk) 
     const { words } = question, from = sentFrom.get(question);
     if (!from) return Promise.resolve({ patch: { width: 1, height: 1, data: new Uint8ClampedArray(4) }, placed: 'unknown', shift: 0, usd: 0, isNew: false });
     const [best] = left.filter(({ photo }) => apart(pixelsOf(photo), from.photo) < 9).sort((one, other) => likeness(words, other.words) - likeness(words, one.words));
-    if (!best) return Promise.reject(new NoAnswer('No picture that was paid for before fits this question.'));
+    if (!best) return Promise.reject(new Error('No picture that was paid for before fits this question.'));
     left.splice(left.indexOf(best), 1);
     note(`laid the picture ${best.id}, asked for with: “${best.words.slice(0, 160)}”`);
     const all = pixelsOf(best.drawn), { area, photo } = from, x = all.width / photo.width, y = all.height / photo.height;

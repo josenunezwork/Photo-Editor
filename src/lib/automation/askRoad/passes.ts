@@ -5,10 +5,11 @@
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { cut } from '@/lib/automation/askChain/picture';
-import type { Pixels, Size } from '@/lib/automation/askChain/types';
+import { NoAnswer, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
 import type { PictureRef } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { isRecord } from '@/lib/guards';
 
 import type { CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
 
@@ -16,10 +17,10 @@ import type { CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
 export const MOST_PASSES = 5;
 const MOST_TRIES = 3;
 
-/** The tool was busy, or nothing left this Mac: the step is asked again, and nobody mends the program for it. */
-export class NotSent extends Error {}
-/** The money or the pictures that were agreed are used up. */
-class NotAgreed extends Error {}
+/** The tool was busy, and nothing left this Mac: the step is asked again after a while, and nobody mends the program for it. */
+export class NotSent extends Error { constructor(message: string, readonly afterMs = 4000) { super(message); } }
+/** Nobody pays for it: the person does not want to, or what they agreed to is used up. */
+class NotPaid extends Error {}
 /** The program stopped before its pictures were drawn. Nothing was paid; its writer sees the mistake first. */
 export class NotDrawnYet extends ProgramBoxError {
   constructor(error: ProgramBoxError) { super('program', `${error.detail}\nThis was found before the picture is drawn: \`imagine\` stood for the photo as it is, and nothing was paid for it. Keep the words of every cutOut and imagine that is right.`, error.line, error.printed); this.name = 'NotDrawnYet'; }
@@ -34,16 +35,27 @@ export interface Step {
   /** The file it is of, or what made the picture. */
   readonly of: string;
   state: 'noted' | 'doing' | 'done' | 'refused';
+  /** Refused for want of money or of an answer, and not for what was asked. */
+  isOnlyNow?: boolean;
   made: Lifted | { readonly picture: Pixels } | null;
   said: string;
   usd: number;
   ms: number;
 }
 /** What was done for one job, by key: it outlives a program, not the job. */
-export interface Memory { readonly steps: Map<string, Step>; readonly prints: Map<string, string>; /** Held before a picture is sent, so that several at once cannot pass the limit together. */ readonly paid: { pictures: number; usd: number } }
-export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), paid: { pictures: 0, usd: 0 } });
+export interface Memory {
+  readonly steps: Map<string, Step>;
+  readonly prints: Map<string, string>;
+  /** `held`: for pictures that are being drawn, so that several at once cannot pass the limit together. `agreed`: what the person said when they were asked. */
+  readonly paid: { pictures: number; usd: number; held: number; agreed: Promise<boolean> | null };
+}
+export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), paid: { pictures: 0, usd: 0, held: 0, agreed: null } });
+/** For the next sentence about the same files: what was done stays done, what nobody paid for or answered may be asked again, and the person is asked anew before anything is paid. */
+export const goingOn = ({ prints, steps }: Memory): Memory => ({ ...newMemory(), prints, steps: new Map([...steps].filter(([, { isOnlyNow }]) => !isOnlyNow)) });
 /** What a job may cost when nothing else was agreed, and what one picture is held for. */
 const AGREED = { pictures: 6, usd: 0.5 }, PICTURE = 0.07;
+/** What is about to be paid for. `mostUsd`: with all that may have to be drawn again. */
+export interface PassPlan { readonly pictures: readonly { readonly of: string; readonly words: string; readonly at: Box | null }[]; readonly aboutUsd: number; readonly mostUsd: number }
 
 export interface PassJob {
   readonly wish: string;
@@ -55,13 +67,17 @@ export interface PassJob {
   readonly imagine: Imagine;
   readonly signal: AbortSignal;
   readonly agreed?: { readonly pictures: number; readonly usd: number };
+  /** Asked once, before the first picture is paid; false: none is. */
+  readonly agree?: (plan: PassPlan) => Promise<boolean>;
+  /** All that was paid so far, after each picture. */
+  readonly onSpent?: (usd: number) => void;
   /** Its writer has seen the mistake, and says that it only comes from the pictures that are not drawn yet. */
   readonly standsBy?: boolean;
   /** Told whenever a step changes. */
   readonly onStep?: (step: Step) => void;
 }
 
-interface Real { readonly step: Step; readonly photo: Pixels; readonly run: () => Promise<Tooled<Thing | Pixels>> }
+interface Real { readonly step: Step; readonly photo: Pixels; readonly at: Box | null; readonly run: () => Promise<Tooled<Thing | Pixels>> }
 
 const hex = async (...parts: readonly (string | Uint8Array | Uint8ClampedArray)[]): Promise<string> => {
   const each = await Promise.all(parts.map((one) => crypto.subtle.digest('SHA-256', (typeof one === 'string' ? new TextEncoder().encode(one) : new Uint8Array(one.buffer, one.byteOffset, one.byteLength)) as Uint8Array<ArrayBuffer>)));
@@ -79,15 +95,27 @@ function wordsRefused(words: string, program: string, wish: string): string | nu
 
 const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 
+const mayPay = ({ agree, agreed = AGREED, memory: { paid } }: PassJob, pictures: PassPlan['pictures']): Promise<boolean> => (paid.agreed ??= agree ? agree({ pictures, aboutUsd: pictures.length * PICTURE, mostUsd: agreed.usd }) : Promise.resolve(true));
+/** What an answer that cannot be used has cost; one that never came counts as paid. */
+const costOf = (error: unknown): number => (isRecord(error) && typeof error.usd === 'number' ? error.usd : PICTURE);
 /** The one gate before a picture is paid, for a drawing and for the edge of a cut-out alike. */
-const gated = (ports: ToolPorts, { paid }: Memory, agreed: NonNullable<PassJob['agreed']>): ToolPorts => ({ ...ports, ...(ports.paint ? { paint: async (ask, signal) => {
-  if (paid.pictures >= agreed.pictures || paid.usd + PICTURE > agreed.usd + 1e-9) throw new NotAgreed(`This wish may cost ${agreed.pictures.toString()} pictures and $${agreed.usd.toFixed(2)} at most, and that is used up. Use the pictures that are drawn, by the same words; do the rest with the kit, or let \`answer\` say what is missing.`);
-  paid.pictures += 1; paid.usd += PICTURE;
-  try { const made = await ports.paint!(ask, signal); paid.usd += made.usd - PICTURE; return made; } catch (error) { if (error instanceof NotSent) { paid.pictures -= 1; paid.usd -= PICTURE; } throw error; }
-} } : {}) });
+function gated(job: PassJob): ToolPorts {
+  const { agreed = AGREED, memory: { paid }, onSpent, ports } = job, { paint } = ports;
+  return !paint ? ports : { ...ports, paint: async (ask, signal) => {
+    if (!await mayPay(job, [{ of: 'a thing whose edge this Mac cannot find', words: ask.words, at: null }])) throw new NotPaid('The person does not want to pay for pictures. Do it with the kit, or let `answer` say what is missing.');
+    if (paid.pictures >= agreed.pictures || paid.usd + paid.held + PICTURE > agreed.usd + 1e-9) throw new NotPaid(`This wish may cost ${agreed.pictures.toString()} pictures and $${agreed.usd.toFixed(2)} at most, and that is used up. Use the pictures that are drawn, by the same words; do the rest with the kit, or let \`answer\` say what is missing.`);
+    paid.pictures += 1; paid.held += PICTURE;
+    try { const made = await paint(ask, signal); paid.usd += made.usd; return made; } catch (error) { if (error instanceof NotSent) paid.pictures -= 1; else paid.usd += costOf(error); throw error; } finally { paid.held -= PICTURE; onSpent?.(paid.usd); }
+  } };
+}
+const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((done, fail) => { const stop = (): void => { clearTimeout(timer); fail(signal.reason as Error); }, timer = setTimeout(() => { signal.removeEventListener('abort', stop); done(); }, ms); signal.addEventListener('abort', stop, { once: true }); });
+/** A busy tool is asked again a little later. */
+async function patient<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  for (let n = 1; ; n += 1) try { return await work(); } catch (error) { if (!(error instanceof NotSent) || n >= MOST_TRIES) throw error; await pause(error.afterMs * n, signal); }
+}
 
 export async function runInPasses(program: string, job: PassJob): Promise<ProgramBoxOutcome> {
-  const { memory: { prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, ports = gated(job.ports, job.memory, job.agreed ?? AGREED), now = Date.now(), tries = new Map<string, number>();
+  const { memory: { prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, ports = gated(job), now = Date.now();
   /** The picture itself, and its print; null when it is a stand-in, or a step that is not done. */
   const really = async (ref: PictureRef): Promise<{ readonly pixels: Pixels; readonly print: string; readonly said: string; readonly lifted: Lifted | null } | null> => {
     if ('standIn' in ref) return null;
@@ -134,7 +162,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       const step: Step = before ?? { key, tool, words, of: main.said, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
       steps.set(key, step);
       if (!before) onStep?.(step);
-      noted.set(key, { step, photo: main.pixels, run: () => (tool === 'cutOut'
+      noted.set(key, { step, photo: main.pixels, at: box, run: () => (tool === 'cutOut'
         ? job.cutOut({ photo: main.pixels, words, box: box! }, ports, signal)
         : job.imagine({ photo: main.pixels, words, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box }, ports, signal)) });
       return standIn();
@@ -149,18 +177,21 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     if (failure && !cuts.length && !standsBy) throw new NotDrawnYet(failure);
     // Nothing is paid that no run is left to use.
     if (!todo.length || pass >= MOST_PASSES) throw failure ?? new ProgramBoxError('program', isOpen && !todo.length ? 'Its steps wait for each other without end' : `It needs more than ${MOST_PASSES.toString()} rounds of cutOut and imagine. Ask for what does not depend on another picture at once, one after the other in the program.`);
+    // Asked once, and for all that is drawn now.
+    if (!cuts.length && ports.paint) { await mayPay(job, todo.map(({ at, step }) => ({ of: step.of, words: step.words, at }))); signal.throwIfAborted(); }
     await Promise.all(todo.map(async ({ photo: of, run, step }) => {
       const from = Date.now();
       step.state = 'doing'; onStep?.(step);
       try {
-        const { usd, ...did } = await run();
+        const { usd, ...did } = await patient(run, signal);
         step.usd += usd;
         if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; } else { step.said = did.say; step.state = 'refused'; }
       } catch (error) {
-        if (error instanceof NotAgreed) { step.said = error.message; step.state = 'refused'; return; }
-        const n = (tries.get(step.key) ?? 0) + 1;
-        tries.set(step.key, n); step.state = 'noted';
-        if (!(error instanceof NotSent) || n >= MOST_TRIES) throw error;
+        step.state = 'noted';
+        // The program can do without it, or say so: that is for its writer to decide.
+        if (!(error instanceof NotPaid || error instanceof NotSent || error instanceof NoAnswer)) throw error;
+        step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) : 0;
+        step.said = error instanceof NotPaid ? error.message : `${step.tool} “${step.words}”: no picture came. ${error.message} Say it in other words, do it with the kit, or let \`answer\` say what is missing.`;
       } finally { step.ms += Date.now() - from; onStep?.(step); }
     }));
   }
