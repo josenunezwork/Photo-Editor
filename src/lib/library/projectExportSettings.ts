@@ -4,7 +4,6 @@ import {
   readRememberedSeveralPresetIds, type BatchExportPreset,
 } from './batchExportPresets';
 import {
-  BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
   lookBatchExportSettings,
   normalizeBatchExportSettings,
