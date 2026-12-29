@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
-import { publishPointMove } from '@/lib/document/canvasPointMoves';
+import { materializeDocumentGeometryPlan, planDocumentGeometry, planPhotoPlacement } from '@/lib/document/documentGeometry';
+import { publishPointMove, publishUnevenMove } from '@/lib/document/canvasPointMoves';
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { createSavedSelection } from '@/model/SavedSelection';
 import { createFullSelection, createSelectionFromNormalizedMask } from '@/model/Selection';
 import { reselectableSelection, useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
@@ -183,6 +184,44 @@ describe('manual document geometry history', () => {
     expect(savedAfter).not.toBe(savedBefore);
     expect(apart).toEqual([]);
     stop();
+  });
+
+  it('moves them with a step that changes only the document, and empties them where no point keeps its place', () => {
+    const store = useEditorStore.getState;
+    store().setDocument(resourceFreeResizeSource());
+    store().selectAll();
+    store().saveActiveSelection('All');
+    store().selectNone();
+    const before = store().document!;
+    const saved = () => store().savedSelections[before.id]![0]!;
+    const kept = saved();
+    const plan = planDocumentGeometry(before, { kind: 'resize-canvas', width: 8, height: 3, anchor: 'bottom-right' });
+    if (plan.kind !== 'planned') throw new Error('fixture geometry plan was unexpectedly unavailable');
+    publishPointMove(plan, () => store().commitDocumentChange('Canvas size', before, plan.after));
+    expect(saved()).toMatchObject({ width: 8, bounds: { x: 4, y: 0, w: 4, h: 3 } });
+    store().undo();
+    expect(saved()).toBe(kept);
+    store().redo();
+    expect(saved().bounds.x).toBe(4);
+    store().undo();
+    publishUnevenMove({ w: 2, h: 3 }, () => store().commitCompletedDocumentResourceCommand('Content-Aware Scale', before, { ...before, width: 2 }, vi.fn(), vi.fn()));
+    expect(store().loadSavedSelection(kept.id)).toBe('empty');
+    store().undo();
+    expect(saved()).toBe(kept);
+  });
+
+  it('follows a photo drawn anew inside a frame, scaled and turned', () => {
+    const document = createDocument({ id: 'placed', name: 'Placed', width: 100, height: 60, layers: [] });
+    const mask = Float32Array.from({ length: 6000 }, (_, at) => Number(at % 100 >= 70 && at % 100 < 80 && at >= 2000 && at < 3000));
+    const record = createSavedSelection({ id: 'spot', name: 'Spot', selection: createSelectionFromNormalizedMask(100, 60, mask) })!;
+    // The spot is 25 right of the point in the middle and 5 above it; a quarter turn to the right puts it 5 right and 25 below, twice as large.
+    const plan = planPhotoPlacement(document, { angle: Math.PI / 2, center: { x: 50, y: 30 }, output: { w: 200, h: 200 }, scale: 2 })!;
+    const middle = plan.mapPoint({ x: 75, y: 25 });
+    expect([middle.x, middle.y].map(Math.round)).toEqual([110, 150]);
+    const { bounds } = plan.moveSavedSelections([record], { w: 100, h: 60 }, plan.selectionOperation)[0]!;
+    expect(Math.abs(bounds.x + bounds.w / 2 - 110)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bounds.y + bounds.h / 2 - 150)).toBeLessThanOrEqual(1);
+    expect(planPhotoPlacement(document, { center: { x: 50, y: 30 }, output: { w: 100, h: 60 }, scale: 1 })).toBeNull();
   });
 
   it('puts the moved saved selections back on Redo', () => {
