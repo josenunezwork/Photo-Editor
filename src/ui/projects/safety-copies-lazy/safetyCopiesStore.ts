@@ -464,15 +464,25 @@ async function withFolder<T>(signal: AbortSignal, work: () => Promise<T>): Promi
 async function mayBeReplaced({ projectId, stamp }: ReplacedProject): Promise<boolean> {
   const project = useLibraryStore.getState().projects.find(entry => entry.id === projectId && isCopied(entry));
   if (!project || await presentStamp(project) !== stamp) return false;
+  return !await isOpen(projectId);
+}
+
+async function isOnlyStarted(projectId: string): Promise<boolean> {
+  const project = useLibraryStore.getState().projects.find(entry => entry.id === projectId && isCopied(entry));
+  return project !== undefined && project.documents.every(ref => !ref.versions?.length) && !await isOpen(projectId);
+}
+
+/** Whether a photo of the project is open in this window or another one. */
+async function isOpen(projectId: string): Promise<boolean> {
   const [{ isTiledRecoverySession, readRecoveryInventory }, { getProjectDocumentLink }, { useDocumentTabsStore }, { useEditorStore }] = await Promise.all([
     import('@/lib/platform/lazySessionRecovery'), import('@/ui/projects/projectDocumentLinkState'), import('@/state/documentTabsStore'), import('@/state/editorStore')]);
   const openHere = [...useDocumentTabsStore.getState().tabs.map(tab => tab.session?.document), useEditorStore.getState().document];
-  if (openHere.some(document => document && getProjectDocumentLink(document.id)?.projectId === projectId)) return false;
+  if (openHere.some(document => document && getProjectDocumentLink(document.id)?.projectId === projectId)) return true;
   const [everywhere, waiting] = await Promise.all([readRecoveryInventory({ lockManager: null }), readRecoveryInventory()]);
-  if (everywhere.status !== 'read' || waiting.status !== 'read') return false;
+  if (everywhere.status !== 'read' || waiting.status !== 'read') return true;
   // What is not waiting is open in another window.
   const free = new Set(waiting.sessions.map(session => session.tabId));
-  return !everywhere.sessions.some(session => isTiledRecoverySession(session) && session.projectLink?.projectId === projectId && !free.has(session.tabId));
+  return everywhere.sessions.some(session => isTiledRecoverySession(session) && session.projectLink?.projectId === projectId && !free.has(session.tabId));
 }
 
 export interface BroughtCopy { readonly name: string; readonly back: BroughtBack | null; readonly replaced: boolean; /** It was to take the place of the project here, and stands beside it. */ readonly beside: boolean }
@@ -482,7 +492,7 @@ export async function bringBackCopies(
   handle: FileSystemDirectoryHandle, folder: SafetyCopyFolder, chosen: readonly { readonly copy: SafetyCopy; readonly replaces?: ReplacedProject | undefined }[], own: readonly OwnThings[], signal: AbortSignal,
   onProgress: (progress: BringBackProgress) => void,
 ): Promise<{ readonly projects: BroughtCopy[]; readonly own: OwnThingsBack | null }> {
-  const { bringBackProject } = await import('./bringBackProject');
+  const [{ bringBackProject }, { forgetStarted, startedFrom }] = await Promise.all([import('./bringBackProject'), import('./startedProjects')]);
   windows?.postMessage(LET_GO);
   await endRound();
   const done: BroughtCopy[] = [];
@@ -499,12 +509,19 @@ export async function bringBackCopies(
       const { name } = copy.manifest.project;
       try {
         const inPlaceOf = replaces && await mayBeReplaced(replaces) ? replaces : null;
+        // Halves of this copy that the person has not worked in since: no version, nothing open.
+        const halves = [];
+        for (const id of startedFrom(copy.id)) if (await isOnlyStarted(id)) halves.push(id);
         const back = await bringBackProject(folder, copy, (photo, total) =>
-          onProgress({ name, project: index, projects: chosen.length, done: photo, total }), signal, inPlaceOf?.projectId);
+          onProgress({ name, project: index, projects: chosen.length, done: photo, total }), signal, [...inPlaceOf ? [inPlaceOf.projectId] : [], ...halves]);
         if (back.known && belongs) await saveCopiedProject(back.known, pick);
         // Only after the newer state is whole here, and only while nobody changed the other one meanwhile.
         const replaced = inPlaceOf !== null && back.known !== null && await mayBeReplaced(inPlaceOf);
         if (replaced) await useLibraryStore.getState().deleteProject(inPlaceOf.projectId);
+        if (back.known) {
+          for (const id of halves) if (await isOnlyStarted(id)) await useLibraryStore.getState().deleteProject(id);
+          forgetStarted(halves);
+        }
         done.push({ name, back, replaced, beside: replaces !== undefined && !replaced });
         if (back.result.storageFull !== undefined) break;
       } catch { done.push({ name, back: null, replaced: false, beside: false }); }

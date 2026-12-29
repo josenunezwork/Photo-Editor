@@ -10,6 +10,7 @@ import { createId } from '@/model/Layer';
 import { useLibraryStore } from '@/state/libraryStore';
 import { saveRestoredProjectDetails } from '@/ui/projects/projectBackupDetails';
 import { SAFETY_COPIES_COPY } from './safetyCopiesCopy';
+import { forgetStarted, rememberStarted } from './startedProjects';
 
 /** The original goes into the app's own storage as the file it was, so it is not unpacked into pixels and copies as the same file. */
 async function keepOriginal(file: File): Promise<{ handle: FileSystemFileHandle; discard: () => Promise<void> }> {
@@ -40,9 +41,9 @@ function readUnlessStopped<T>(read: Promise<T>, signal: AbortSignal): Promise<T>
   });
 }
 
-/** Adds the copy as a project beside those that are here. With `inPlaceOf`, that project's name is free for it: the caller deletes it afterwards. */
+/** Adds the copy as a project beside those that are here. The names of `inPlaceOf` are free for it: the caller deletes those projects afterwards. */
 export async function bringBackProject(
-  folder: SafetyCopyFolder, copy: SafetyCopy, onPhoto: (done: number, total: number) => void, signal: AbortSignal, inPlaceOf?: string,
+  folder: SafetyCopyFolder, copy: SafetyCopy, onPhoto: (done: number, total: number) => void, signal: AbortSignal, inPlaceOf: readonly string[] = [],
 ): Promise<BroughtBack> {
   const { manifest, unread } = copy;
   const byEntry = new Map(Object.values(copy.photos).map(photo => [photo.entry, photo]));
@@ -58,9 +59,10 @@ export async function bringBackProject(
       return bytes;
     },
   }, {
-    existingProjectNames: library().projects.filter(project => project.deletedAt === undefined && project.id !== inPlaceOf).map(project => project.name),
+    existingProjectNames: library().projects.filter(project => project.deletedAt === undefined && !inPlaceOf.includes(project.id)).map(project => project.name),
     createProject: async input => {
       const project = await library().createProject(input.name);
+      rememberStarted(project.id, copy.id);
       if (input.notes !== undefined) await library().setProjectNotes(project.id, input.notes);
       if (input.colorTag !== undefined) await library().setProjectColor(project.id, input.colorTag);
       return project;
@@ -97,6 +99,8 @@ export async function bringBackProject(
       return summary;
     },
   });
+  // It came to its end, whole or with a list of what is missing.
+  forgetStarted([result.projectId]);
   const whole = result.added === result.total && result.storageFull === undefined && result.details.unsaved.length === 0;
   return { result, known: whole ? { projectId: result.projectId, copyId: null, writeId: '', cameFrom: { copyId: copy.id, writeId: copy.writeId }, past: pastWith(copy.past ?? [], await contentHash(copy)), stamp: '', photos, uncopied: [] } : null };
 }
