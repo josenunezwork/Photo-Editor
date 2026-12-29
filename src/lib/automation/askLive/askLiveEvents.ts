@@ -11,7 +11,7 @@ export interface AskLiveBox { readonly left: number; readonly top: number; reado
 export type AskLivePlace = { readonly layer: string } | { readonly file: string } | { readonly box: AskLiveBox; readonly name: string };
 
 export type AskLiveEvent =
-  /** Sent in the click itself. `files`: in the order they are shown; none for the open photo. */
+  /** Sent in the click itself; without a `who` a `saying` follows at once. `files`: in the order they are shown; none for the open photo. */
   | { readonly kind: 'started'; /** Who was asked; null when no model is. */ readonly who: string | null; readonly files?: readonly string[] }
   /** A new step, in a whole sentence that is true now. */
   | { readonly kind: 'saying'; readonly words: string }
@@ -46,7 +46,7 @@ export interface AskLiveNow {
 export const NOTHING_LIVE: AskLiveNow = { line: '', beside: '', steps: [], tiles: [], places: [], text: '', end: null };
 
 export const ASK_LIVE_COPY = {
-  reads: (who: string) => `${who} reads your wish`, begins: 'Beginning', stopped: 'Stopped. Everything is as it was.', gaveUp: 'It did not work. Everything is as it was.', finished: 'Done',
+  reads: (who: string) => `${who} reads your wish`, stopped: 'Stopped. Everything is as it was.', gaveUp: 'It did not work. Everything is as it was.', finished: 'Done',
   count: (at: number, of: number) => `${String(at)} of ${String(of)}`,
 } as const;
 
@@ -56,7 +56,7 @@ const withTile = (tiles: readonly AskLiveTile[], name: string, tile: Omit<AskLiv
 
 /** One event more. After an end nothing moves any more, whatever still arrives. */
 export function nextAskLive(now: AskLiveNow, event: AskLiveEvent): AskLiveNow {
-  if (event.kind === 'started') return { ...NOTHING_LIVE, line: event.who === null ? ASK_LIVE_COPY.begins : ASK_LIVE_COPY.reads(event.who), tiles: (event.files ?? []).map(name => ({ name, is: 'waiting' })) };
+  if (event.kind === 'started') return { ...NOTHING_LIVE, line: event.who === null ? '' : ASK_LIVE_COPY.reads(event.who), tiles: (event.files ?? []).map(name => ({ name, is: 'waiting' })) };
   if (now.end !== null) return now;
   switch (event.kind) {
     case 'saying':
@@ -68,8 +68,9 @@ export function nextAskLive(now: AskLiveNow, event: AskLiveEvent): AskLiveNow {
     }
     case 'made': {
       const from = event.from ?? event.name, picture = event.picture ? { picture: event.picture } : {};
+      // The line is empty right after another one was made: all that one step made stays lit together.
       if (now.tiles.some(({ name }) => name === from)) return { ...now, tiles: withTile(now.tiles, from, { is: 'made', ...picture }) };
-      return { ...now, places: event.box ? [{ box: event.box, name: event.name }] : now.places, steps: [...behind(now), { words: event.name, ...picture, ...(event.state === undefined ? {} : { state: event.state }) }], line: '' };
+      return { ...now, places: event.box ? [...(now.line === '' ? now.places : []), { box: event.box, name: event.name }] : now.places, steps: [...behind(now), { words: event.name, ...picture, ...(event.state === undefined ? {} : { state: event.state }) }], line: '' };
     }
     case 'checking': return { ...now, line: event.words, beside: '', steps: behind(now) };
     case 'went back':

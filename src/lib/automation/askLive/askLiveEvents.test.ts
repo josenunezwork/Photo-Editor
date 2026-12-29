@@ -19,14 +19,14 @@ it('shows nothing of what a stopped job had made, and nothing that still arrives
 });
 
 it('goes back to a state: the steps after it are gone, and so is their text', () => {
-  const now = readAskLive([{ kind: 'started', who: null }, { kind: 'made', name: 'Cut out', state: 1 }, { kind: 'made', name: 'New ground', state: 2 }, { kind: 'saying', piece: 'x' }, { kind: 'went back', why: 'The edge was cut.', to: 1 }]);
-  expect(now.steps.map(({ words }) => words)).toEqual(['Beginning', 'Cut out']);
+  const now = readAskLive([{ kind: 'started', who: null }, { kind: 'saying', words: 'Cutting out the mug' }, { kind: 'made', name: 'Cut out', state: 1 }, { kind: 'made', name: 'New ground', state: 2 }, { kind: 'saying', piece: 'x' }, { kind: 'went back', why: 'The edge was cut.', to: 1 }]);
+  expect(now.steps.map(({ words }) => words)).toEqual(['Cutting out the mug', 'Cut out']);
   expect(now).toMatchObject({ line: 'The edge was cut.', text: '' });
 });
 
 it('plans only with commands that already stand in the program, not in its words or notes', () => {
-  const text = "Here it is:\n```js\nconst doc = await openFile(), price = doc.one('Sale/Price');\n// then cut(it)\nprice.setText('9 €');\ndoc.one(`Logo`).move({top: 0});\ndoc.saveCopy();\n```";
-  expect(programPlan(text)).toEqual({ layers: ['Sale/Price', 'Logo'], steps: ['Look into what you gave', 'Change the words in “Price”', 'Move “Logo”', 'Save the result'] });
-  expect(programPlan(text.slice(0, text.indexOf('setText'))).steps).toEqual(['Look into what you gave']);
+  const text = "Here it is:\n```js\nconst doc = await openFile(), price = doc.one('Sale/Price');\n// then cut(it)\nprice.setText('9 €');\ndoc.one(`Logo`).move({top: 0});\ndoc.add(resize(price.picture(), {width: 9}), {name: 'Small price'});\ndoc.saveCopy();\n```";
+  expect(programPlan(text)).toEqual({ layers: ['Sale/Price', 'Logo'], steps: ['Look at what is there', 'Change the words in “Price”', 'Move “Logo”', 'Add “Small price”', 'Change the size of “Price”', 'Save the result'] });
+  expect(programPlan(text.slice(0, text.indexOf('setText'))).steps).toEqual(['Look at what is there']);
   expect(programPlan('KEEP').steps).toEqual([]);
 });

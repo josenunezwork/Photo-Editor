@@ -12,7 +12,7 @@ import { AskLivePlaces } from './AskLivePlaces';
 import { useSteadyLine } from './useAskLive';
 
 const COPY = {
-  stop: 'Stop', plan: 'What it is going to do', before: 'Steps so far', program: 'Show the Program', files: 'Your files', more: (count: number) => `and ${String(count)} more`,
+  stop: 'Stop', plan: 'What it is going to do', before: 'So far', program: 'Show the Program', files: 'Your files', more: (count: number) => `and ${String(count)} more`,
   tile: { waiting: 'waiting', read: 'in hand', made: 'done' }, goTo: (words: string) => `Show “${words}”`,
 } as const;
 const SMALL = 'text-[12px] leading-4', MOST_TILES = 40, MOST_PLANNED = 6;
@@ -34,12 +34,12 @@ export function AskLive({ now, onShow, onStop, sources }: Readonly<{ now: AskLiv
         {isOver ? null : <button className={BUTTON_SECONDARY} onClick={onStop} type="button">{COPY.stop}</button>}
       </div>
       {tiles.length > 0 ? (
-        <ul aria-label={COPY.files} className="grid max-h-56 grid-cols-6 gap-1.5 overflow-y-auto">
+        <ul aria-label={COPY.files} className="grid max-h-64 shrink-0 grid-cols-6 content-start gap-1.5 overflow-y-auto">
           {tiles.map(({ is, name, picture }) => {
             const load = picture ?? sources?.get(name);
             return (
               <li aria-label={`${name}, ${COPY.tile[is]}`} className="relative aspect-square min-w-0 overflow-hidden rounded bg-inset" data-ask-live-tile={is} key={name} title={name}>
-                {load ? <AskLivePictureView className={`h-full w-full object-cover transition-opacity duration-150 motion-reduce:transition-none ${is === 'waiting' ? 'opacity-35' : ''}`} key={picture ? 'made' : 'given'} label="" load={load} /> : <span className="block truncate p-1 text-[11px] text-secondary">{name}</span>}
+                {load ? <AskLivePictureView className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-150 motion-reduce:transition-none ${is === 'waiting' ? 'opacity-35' : ''}`} key={picture ? 'made' : 'given'} label="" load={load} /> : <span className={`block p-1 text-[11px] leading-[14px] [overflow-wrap:anywhere] ${is === 'waiting' ? 'text-muted' : 'text-primary'}`}>{name}</span>}
                 {is === 'made' ? <span className="mo-light absolute bottom-1 right-1 grid h-4 w-4 place-items-center rounded-full bg-black text-white"><Check aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={3} /></span> : null}
               </li>
             );
@@ -57,7 +57,9 @@ export function AskLive({ now, onShow, onStop, sources }: Readonly<{ now: AskLiv
         </div>
       ) : null}
       {steps.length > 0 ? (
-        <ol aria-label={COPY.before} className={`${SMALL} flex max-h-40 flex-col gap-1.5 overflow-y-auto text-secondary`}>
+        <div className={`${SMALL} text-secondary`}>
+        <p className="mb-1">{COPY.before}</p>
+        <ol className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
           {steps.map(({ picture, state, words }, index) => {
             const inside = <>{picture ? <AskLivePictureView className="h-10 w-10 shrink-0 rounded bg-inset object-cover" label="" load={picture} /> : null}<span className="min-w-0 [overflow-wrap:anywhere]">{words}</span></>;
             return <li key={`${String(index)} ${words}`}>{onShow && state !== undefined
@@ -65,6 +67,7 @@ export function AskLive({ now, onShow, onStop, sources }: Readonly<{ now: AskLiv
               : <span className="flex items-center gap-2">{inside}</span>}</li>;
           })}
         </ol>
+        </div>
       ) : null}
       {!isOver && now.text !== '' ? (
         <details className={`${SMALL} text-secondary`}>

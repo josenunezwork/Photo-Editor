@@ -225,8 +225,9 @@ function ProgramBoxSheet() {
         {writer && writers ? <>
           <textarea aria-label={COPY.wish} className={`${TEXT_AREA_CLASS.panel} min-h-[56px] resize-y`} maxLength={2_000} onChange={(event) => { setWish(event.target.value); setAnswers([]); }} placeholder={COPY.wish} readOnly={busy} ref={wishRef} value={wish} />
           {asks ? <label className={`${SMALL} grid gap-1 text-primary`}>{asks}<input aria-label={COPY.answer} className={TEXT_FIELD_CLASS.panel} maxLength={500} onChange={event => setReply(event.target.value)} value={reply} /></label> : null}
-          {ended && !asks && ended.wish === wish ? null : <WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
-            ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} writer={writer} writers={writers} />}
+          {/* Hidden and not gone while it works: a picture the person keeps back stays kept back. */}
+          {ended && !asks && ended.wish === wish ? null : <div hidden={busy}><WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
+            ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} writer={writer} writers={writers} /></div>}
         </> : null}
         {busy || live.end === 'stopped' || (live.end === 'finished' && live.tiles.length > 6) ? <AskLive now={live} onStop={() => runRef.current?.abort()} sources={sources} /> : <AskLivePlaces isOver places={live.places} />}
         {trouble && !hasChanged ? <p className={`${SMALL} text-primary [overflow-wrap:anywhere]`} role="alert">{trouble}</p> : null}
@@ -250,7 +251,7 @@ function ProgramBoxSheet() {
         </div>
         {naming === null ? null : <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); keepButton(); }}><input aria-label={COPY.buttonName} autoFocus className={`${TEXT_FIELD_CLASS.panel} min-w-0 flex-1`} maxLength={60} onChange={event => setNaming(event.target.value)} placeholder={COPY.buttonName} value={naming} /><button className={BUTTON_SECONDARY} disabled={naming.trim() === ''} type="submit">{COPY.saveButton}</button></form>}
         {writers ? (
-          <details className={`${SMALL} text-secondary`} open={writers.length === 0 || undefined}>
+          <details className={`${SMALL} text-secondary`} hidden={busy && live.text !== ''} open={writers.length === 0 || undefined}>
             <summary className="focus-ring cursor-pointer rounded hover:text-primary">{program ? COPY.showProgram : COPY.ownProgram}</summary>
             <div className="mt-2 flex flex-col gap-2">
               {mistake ? <p className="[overflow-wrap:anywhere]">{mistake}</p> : null}

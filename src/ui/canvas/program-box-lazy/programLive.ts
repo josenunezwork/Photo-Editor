@@ -6,7 +6,7 @@ import type { WishJob } from '@/lib/automation/program/writeProgram';
 
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 const COPY = {
-  plans: 'Working out the steps', tries: 'Trying it on your photo', triesFiles: (count: number) => (count === 1 ? 'Trying it on your file' : `Trying it on ${String(count)} files`), triesThree: (all: number) => `Trying it on the first three of ${String(all)}`,
+  plans: 'Working out the steps', plansAgain: 'Working out another way', works: 'Working on your photo', worksFiles: (count: number) => (count === 1 ? 'Working on your file' : `Working on ${String(count)} files`), tries: 'Trying it on your photo', triesFiles: (count: number) => (count === 1 ? 'Trying it on your file' : `Trying it on ${String(count)} files`), triesThree: (all: number) => `Trying it on the first three of ${String(all)}`,
   checks: (who: string) => `${who} looks at the result`, wentWrong: 'That did not work. Trying another way.', noProgram: 'No whole answer came. Asking again.', again: 'Not right yet. Doing it again.', onceMore: (who: string) => `Asks ${who} once more`, looked: 'It looked closer first. Now it writes the change.',
 } as const;
 
@@ -30,8 +30,9 @@ export interface ProgramLive {
 }
 
 export function programLive(send: (event: AskLiveEvent) => void, { allFiles, files, who }: Readonly<{ /** Null: no model is asked. */ who: string | null; /** Null: the open photo. */ files: readonly string[] | null; /** Set when these are only the first three. */ allFiles: number | null }>): ProgramLive {
-  let text = '', lit = '', isCheck = false, last: 'worked' | 'looked' | 'broke' | 'no program' = 'no program';
+  let text = '', lit = '', isCheck = false, plans: string = COPY.plans, last: 'worked' | 'looked' | 'broke' | 'no program' = 'no program';
   send({ kind: 'started', who, ...(files ? { files } : {}) });
+  if (who === null) send({ kind: 'saying', words: files ? COPY.worksFiles(files.length) : COPY.works });
   return {
     piece(more) {
       const isFirst = text === '';
@@ -44,7 +45,7 @@ export function programLive(send: (event: AskLiveEvent) => void, { allFiles, fil
         send({ kind: 'saying', piece: text });
         return;
       }
-      if (isFirst) send({ kind: 'saying', words: COPY.plans });
+      if (isFirst) send({ kind: 'saying', words: plans });
       send({ kind: 'saying', piece: more });
       const layer = files ? undefined : programPlan(text).layers.at(-1);
       if (layer !== undefined && layer !== lit) { lit = layer; send({ kind: 'touching', places: [{ layer }] }); }
@@ -53,16 +54,16 @@ export function programLive(send: (event: AskLiveEvent) => void, { allFiles, fil
       if (step === 'running') { send({ kind: 'saying', words: allFiles !== null ? COPY.triesThree(allFiles) : files ? COPY.triesFiles(files.length) : COPY.tries }); last = 'no program'; return; }
       text = ''; lit = ''; isCheck = step === 'looking';
       if (step === 'looking') send({ kind: 'checking', words: COPY.checks(who ?? '') });
-      else if (step === 'mending') send({ kind: 'went back', why: last === 'looked' ? COPY.looked : last === 'broke' ? COPY.wentWrong : last === 'worked' ? COPY.again : COPY.noProgram, ...(who ? { cost: COPY.onceMore(who) } : {}) });
+      else if (step === 'mending') { plans = last === 'looked' ? COPY.plans : COPY.plansAgain; send({ kind: 'went back', why: last === 'looked' ? COPY.looked : last === 'broke' ? COPY.wentWrong : last === 'worked' ? COPY.again : COPY.noProgram, ...(who ? { cost: COPY.onceMore(who) } : {}) }); }
     },
     ran(outcome) { last = outcome === null ? 'broke' : outcome.answer ? 'worked' : 'looked'; },
     reads(place) { send({ kind: 'touching', places: [place] }); },
     made({ results }) {
       for (const one of results) {
         if (one.kind === 'layer') { const box = paintedBox(one); send({ kind: 'made', name: one.name, ...(box ? { box } : {}) }); continue; }
-        // A new name repeats the name of the photo it was made of, or it is a file of its own.
+        // A new name repeats the name of the photo it was made of. A file of its own, like a list, stands under Results.
         const stem = (name: string): string => name.split('/').at(-1)!.replace(/\.[^.]*$/u, '').toLowerCase(), from = one.kind === 'move' ? one.from : files?.filter(name => stem(one.name).includes(stem(name))).sort((a, b) => b.length - a.length)[0];
-        send({ kind: 'made', name: one.name, ...(from ? { from } : {}), ...(one.kind === 'picture' ? { picture: () => createImageBitmap(new ImageData(new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength), one.width, one.height)) } : {}) });
+        if (from) send({ kind: 'made', name: one.name, from, ...(one.kind === 'picture' ? { picture: () => createImageBitmap(new ImageData(new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength), one.width, one.height)) } : {}) });
       }
     },
   };
