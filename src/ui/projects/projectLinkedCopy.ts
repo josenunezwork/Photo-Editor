@@ -27,6 +27,7 @@ export const PROJECT_LINKED_COPY = {
   firstSaveChanged: 'The photo changed before it could be saved to Projects. Try again.',
   firstSaveFromEditor: 'Return to the editor to save to Projects.',
   pictureRefused: 'The photo could not be drawn with all its edits, usually because graphics memory is full. Nothing was saved to Projects, and your edits are still open. Close other documents and try again, or save the photo as a file from the File menu.',
+  tooLarge: 'This photo is too large to save to Projects with its layers. Your edits are still open. To keep the layers, choose Save Project As from the File menu.',
   saveCopy: 'Save a Copy as File…',
   saveProjectAs: 'Save Project As…',
   saveTo: (name: string) => `Save to ${name}`,
@@ -78,6 +79,10 @@ export function projectLinkedFailureMessage(error: unknown, fallback = PROJECT_L
       changed: PROJECT_LINKED_COPY.changed, 'not-drawn': PROJECT_LINKED_COPY.pictureRefused, 'not-loaded': FULL_RESOLUTION_COPY.failed,
     };
     return words[(error as PhotoNotTakenError).reason];
+  }
+  // Its own words say what is short; for a photo that is too large they name a button only the project panel has.
+  if (error instanceof Error && error.name === 'ProjectSnapshotCapacityError') {
+    return error.cause instanceof Error && error.cause.name === 'PhotoLeftAloneError' ? PROJECT_LINKED_COPY.tooLarge : error.message;
   }
   if (error instanceof Error && [
     PROJECT_LINKED_COPY.changed,
