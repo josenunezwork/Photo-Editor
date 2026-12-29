@@ -245,6 +245,22 @@ describe('product list', () => {
     expect(valuesEmptiedByList(start, plan('Jug')).map(entry => entry.column)).toEqual(['note']);
   });
 
+  it('finds a saved product again in a list without colors, unless two saved products share the name', () => {
+    const lamp = { id: 'list:lamp', name: 'Lamp', variant: 'Black', note: '$30' };
+    const imported = (saved: typeof lamp[]) => {
+      const start = placeProducts(project(saved.map((_, at) => photo(at.toString(), `IMG_${at.toString()}`))), saved.map((product, at) => ({ product, photoIds: [at.toString()], earlierCode: null })));
+      const rows = productRows(start.documents, saved, []);
+      const { products } = listedProducts(parseListTable('Code,Name\nP-3,Lamp\n'), { code: 0, name: 1, variant: null, note: null, files: null }, true);
+      const matches = matchPhotosToList(start.documents.map((ref, at) => ({ id: ref.id, title: ref.title, fileName: ref.title, rowId: saved[at]!.id, row: rows[at] })), products);
+      const sure = matches.filter(match => match.sure).map(match => [match.photoId, match.options[0]!.key] as const);
+      return { sure, product: planPlacements(start, rows, products, new Map(sure))[0]!.product };
+    };
+    expect(imported([lamp])).toEqual({ sure: [['0', 'code:p3']], product: { ...lamp, code: 'P-3' } });
+    const two = imported([lamp, { ...lamp, id: 'list:lamp2', variant: 'White' }]);
+    expect(two.sure).toEqual([]);
+    expect(two.product.id).not.toMatch(/^list:lamp/u);
+  });
+
   it('expands file-name ranges while leaving dates and SKU dashes alone', () => {
     const list = [
       'Number,Name,Files',
