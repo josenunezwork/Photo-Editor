@@ -11,7 +11,7 @@ export const SAFETY_COPIES_COPY = {
   open: 'Safety copies',
   intro: 'Projects live in this browser, and clearing its data deletes them. Pick a folder once, and every changed project is copied there by itself while the app is open.',
   where: 'A folder on another drive is safest. If a service such as iCloud syncs the folder, the copies go there too.',
-  holds: 'Copies hold photos with their layers, original files, names, ratings and notes. Beside the projects lie your looks, styles, recipes, presets, colors, brush tips, brand kits with logos, and edits you have not saved yet. Anyone who can open the folder can open them.',
+  holds: 'Copies hold photos with their layers, original files, names, ratings and notes. Beside the projects lie your looks, styles, recipes, presets, colors, brush tips, brand kits with logos, pins, export settings, and edits you have not saved yet. Anyone who can open the folder can open them.',
   ownTitle: 'Also in the folder',
   staysTitle: 'What stays on this computer',
   staysThere: 'What stays on the other computer',
@@ -60,7 +60,7 @@ export const SAFETY_COPIES_COPY = {
   photoGone: 'Its copy is missing from the folder.',
   otherFolder: 'Choose Another Folder…',
   newTitle: 'New here',
-  updatesTitle: 'Brought up to date here',
+  updatesTitle: 'Will change here',
   beside: 'They are added beside the projects that are here.',
   updates: 'A project that is brought up to date keeps its film, pin, versions and exports. A changed photo keeps the one before it, and no photo is taken out.',
   bringButton: (count: number) => count === 0 ? 'Bring Back' : `Bring Back ${countNoun(count, 'Project')}`,
@@ -123,6 +123,8 @@ export const uncopiedText = ({ project, title, why, copy }: UncopiedHere): strin
 /** What is said behind a copy's name, or null when it is whole and not here. */
 export function foundCopyNote(found: FoundCopy): string | null {
   if (found.copy === null) return { damaged: 'Damaged, cannot be brought back', newer: `Needs a newer version of ${APP_SHORT_NAME}`, unread: 'Cannot be read right now' }[found.state];
-  const place = { away: null, here: null, half: 'Stopped before, goes on where it stopped', newer: 'Newer than here', older: 'The one here is newer', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
-  return [found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, found.difference ? `${place ?? ''}: ${found.difference}` : place].filter(Boolean).join(' · ') || null;
+  const place = { away: null, here: null, half: 'Goes on where it stopped, in', newer: 'Newer than here', older: 'The one here is newer', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
+  const { name } = found.copy.manifest.project;
+  const here = found.updates && found.updates.name !== name ? `Changes ${found.updates.name} here` : null;
+  return [here, found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, found.difference ? `${place ?? ''}${found.state === 'half' ? ' ' : ': '}${found.difference}` : place].filter(Boolean).join(' · ') || null;
 }

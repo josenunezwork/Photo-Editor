@@ -351,7 +351,7 @@ export async function turnOffSafetyCopies(): Promise<void> {
  */
 export type FoundCopy =
   | { readonly id: string; readonly copy: SafetyCopy; readonly photos: number; readonly missing: number; readonly state: 'away' | 'half' | 'here' | 'newer' | 'older' | 'here-other' | 'deleted' | 'earlier';
-    /** What differs from the project here, in words. */
+    /** What differs from the project here, in words. For `half`, the name of the project it goes on in. */
     readonly difference?: string;
     /** For `newer`: the project it brings up to date, as it was when the two were compared. */
     readonly updates?: UpdatedProject }
@@ -441,8 +441,8 @@ export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ f
     let missing = copy.manifest.excluded.length;
     for (const photo of stored) if (!await photoIsThere(folder, photo)) missing += 1;
     const place = placeOf(copy);
-    const isHalf = place.state !== 'here' && await halfOf(copy).catch(() => null) !== null;
-    copies.push({ id, copy, photos: stored.length + copy.manifest.excluded.length, missing, ...isHalf ? { state: 'half' } : place });
+    const half = place.state === 'here' ? null : await halfOf(copy).catch(() => null);
+    copies.push({ id, copy, photos: stored.length + copy.manifest.excluded.length, missing, ...half ? { state: 'half', difference: projects.find(project => project.id === half.projectId)?.name ?? '' } : place });
   }
   copies.sort((a, b) => (b.copy?.manifest.project.updatedAt ?? 0) - (a.copy?.manifest.project.updatedAt ?? 0));
   const { things, unread } = await findOwnThings(folder, await loadDeviceId());
@@ -503,7 +503,8 @@ export interface BroughtCopy {
   readonly back: Pick<BroughtBack, 'result' | 'known' | 'found'> | null;
   /** The project here that took over the later state, with the photos that only it has. */
   readonly updated: { readonly name: string; readonly onlyHere: readonly string[] } | null;
-  readonly wentOn: boolean;
+  /** The name of the project that an earlier try had left half, and that is complete now. */
+  readonly wentOn: string | null;
   /** Not every photo could be read, so the project here was not brought up to date. */
   readonly unchanged: boolean;
   /** It was to bring the project here up to date, and stands beside it. */
@@ -539,9 +540,9 @@ export async function bringBackCopies(
         if (back.known && belongs) await saveCopiedProject(back.known, pick);
         if (!updated || updated.known) found.set(copy.projectId, back.found);
         done.push({ name, back, updated: updated?.known && project ? { name: project.name, onlyHere: updated.onlyHere } : null,
-          wentOn: 'wentOn' in back && back.wentOn, unchanged: updated?.known === null, beside: updates !== undefined && !updated });
+          wentOn: 'wentOn' in back && back.wentOn ? useLibraryStore.getState().projects.find(({ id }) => id === back.result.projectId)?.name ?? name : null, unchanged: updated?.known === null, beside: updates !== undefined && !updated });
         if (back.result.storageFull !== undefined) break;
-      } catch { done.push({ name, back: null, updated: null, wentOn: false, unchanged: false, beside: false }); }
+      } catch { done.push({ name, back: null, updated: null, wentOn: null, unchanged: false, beside: false }); }
     }
     if (own.length > 0 && !signal.aborted) ownBack = await (await import('./ownThingsHere')).bringBackOwnThings(folder, own, await loadDeviceId(), found);
   });

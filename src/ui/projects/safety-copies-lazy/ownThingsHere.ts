@@ -9,7 +9,7 @@ import { projectIsPinned, readProjectPins, setProjectPinned } from '@/lib/librar
 import type { CopiedProject } from '@/lib/library/safetyCopies/copyProject';
 import type { LibraryProject } from '@/lib/library/types';
 import { setFavoriteLook, FAVORITE_LOOKS_STORAGE_KEY } from '@/lib/effect/favoriteLooks';
-import { mergeOwnList, OWN_LISTS, PROJECT_SETTINGS, type OwnRow } from '@/lib/library/safetyCopies/ownThings';
+import { mergeOwnList, OWN_LISTS, PROJECT_SETTINGS, someOf, type OwnRow } from '@/lib/library/safetyCopies/ownThings';
 import {
   ownPartIsThere, ownThingsDevices, readOwnPart, readOwnThings, storeOwnPart, writeOwnThings,
   type BesideProject, type OwnLogo, type OwnThings, type PhotoOfProject, type UnsavedPhoto,
@@ -307,8 +307,8 @@ function linkHere(photo: PhotoOfProject | undefined, found: FoundProjects): Reco
 async function bringUnsaved(folder: SafetyCopyFolder, all: readonly OwnThings[], deviceId: string, found: FoundProjects, lost: boolean, stayed: string[]): Promise<string[]> {
   const known = loadPast();
   const here = new Map((await sessionsHere() ?? []).map(session => [idOfSession(session, deviceId), session.savedAt]));
-  const linked: string[] = [];
-  const alone: string[] = [];
+  /** By the name of the project here; the empty name holds those that belong to none. */
+  const linked = new Map<string, string[]>();
   for (const photo of all.flatMap(things => things.unsaved)) {
     if ((here.get(photo.id) ?? -1) >= photo.savedAt) continue;
     if (!lost && Number(known[unsavedKey(photo.id)]?.[0] ?? -1) >= photo.savedAt) { stayed.push(`Unsaved edits of ${photo.name} were here before, and were saved or closed`); continue; }
@@ -323,8 +323,9 @@ async function bringUnsaved(folder: SafetyCopyFolder, all: readonly OwnThings[],
     if (!bytes || (await loadRecoverySession(tab))?.savedAt !== savedAt) { stayed.push(`Unsaved edits of ${name} could not be ${bytes ? 'saved in this browser' : 'read from the copy'}`); continue; }
     here.set(photo.id, savedAt);
     rememberStates([[unsavedKey(photo.id), [savedAt.toString()]]]);
-    if (projectLink) linked.push(`${name} in ${projectLink.projectName ?? ''}`);
-    else alone.push(photo.photo ? `${name} (${photo.photo.project} is not here, so it opens on its own)` : name);
+    const project = projectLink?.projectName ?? '';
+    linked.set(project, [...linked.get(project) ?? [], name]);
+    if (!projectLink && photo.photo) stayed.push(`${photo.photo.project} is not here, so the unsaved edits of ${name} open on their own`);
   }
-  return linked.length + alone.length > 0 ? [`Unsaved edits of ${[...linked, ...alone].join(', ')}. Projects offers them as unsaved work`] : [];
+  return [...linked].map(([project, names]) => `Unsaved edits${project ? ` in ${project}` : ''}: ${someOf(names)}. Projects offers them as unsaved work`);
 }

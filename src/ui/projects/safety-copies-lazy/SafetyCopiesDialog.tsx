@@ -163,7 +163,7 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
     const added = results.projects.filter(({ back, updated, unchanged }) => back !== null && !updated && !unchanged);
     setStep({ kind: 'done', handle: from.handle, trouble, own: results.own,
       projects: added.length, photos: added.reduce((sum, { back }) => sum + (back?.result.added ?? 0), 0),
-      updated: results.projects.flatMap(({ updated }) => updated ? [updated.name] : []), wentOn: results.projects.flatMap(({ name, wentOn }) => wentOn ? [name] : []) });
+      updated: results.projects.flatMap(({ updated }) => updated ? [updated.name] : []), wentOn: results.projects.flatMap(({ wentOn }) => wentOn === null ? [] : [wentOn]) });
   };
 
   const listed = step.kind === 'list' ? step.copies.filter(found => found.state !== 'here') : [];

@@ -113,10 +113,16 @@ export function whatStays(): { readonly why: string; readonly what: string }[] {
   return [...byWhy].map(([why, what]) => ({ why, what: [...what].join(', ') }));
 }
 
-/** What the file holds, in words: "looks from Adjust: 4", then the unsaved photos. */
-export function ownThingsLines({ lists, unsaved }: Pick<OwnThings, 'lists' | 'unsaved'>): string[] {
+/** The first names, and how many more there are. */
+export const someOf = (names: readonly string[]): string => names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${(names.length - 3).toString()} more` : names.join(', ');
+
+/** What the file holds, in words: "looks from Adjust: 4", then what lies beside projects, and the unsaved photos. */
+export function ownThingsLines({ lists, projects = {}, unsaved }: Pick<OwnThings, 'lists' | 'projects' | 'unsaved'>): string[] {
+  const beside = Object.values(projects);
+  const [pinned, set] = [beside.filter(project => project.isPinned), beside.filter(project => project.settings)].map(found => found.map(project => project.name)) as [string[], string[]];
   return [
     ...OWN_LISTS.flatMap(({ key, label, shape }) => { const count = ownRows(lists[key] ?? null, shape)?.length ?? 0; return count > 0 ? [`${label}: ${count.toString()}`] : []; }),
-    ...(unsaved.length > 0 ? [`${countNoun(unsaved.length, 'photo')} with unsaved edits: ${unsaved.map(photo => photo.name).join(', ')}`] : []),
+    ...(pinned.length > 0 ? [`pinned projects: ${someOf(pinned)}`] : []), ...(set.length > 0 ? [`export settings: ${someOf(set)}`] : []),
+    ...(unsaved.length > 0 ? [`${countNoun(unsaved.length, 'photo')} with unsaved edits: ${someOf(unsaved.map(photo => photo.name))}`] : []),
   ].map(line => line.charAt(0).toUpperCase() + line.slice(1));
 }

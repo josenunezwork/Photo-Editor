@@ -15,6 +15,16 @@ vi.mock('@/lib/library/syncArchive', async original => {
   return { ...actual, syncArchiveToSnapshot: (bytes: Uint8Array) => actual.syncArchiveToSnapshot(bytes, { decodePng: async data => decodeRgba8Png(data) }) };
 });
 
+/** A test's folder cannot be stored in a database as a browser's can, so its name is, and the folder is put back on reading. */
+const plugged = vi.hoisted(() => ({ stick: null as FileSystemDirectoryHandle | null }));
+vi.mock('./safetyCopiesDb', async original => {
+  const actual = await original<typeof import('./safetyCopiesDb')>();
+  const withStick = <T,>(folder: T): T => folder && typeof folder === 'object' ? { ...folder, handle: plugged.stick } : folder;
+  return { ...actual,
+    saveRememberedFolder: (folder: import('./safetyCopiesDb').RememberedFolder, forget?: boolean) => actual.saveRememberedFolder({ ...folder, handle: { kind: 'directory', name: 'stick' } as FileSystemDirectoryHandle }, forget),
+    loadRememberedFolder: async () => withStick(await actual.loadRememberedFolder()), saveCopiedAt: async (pick: string, at: number) => withStick(await actual.saveCopiedAt(pick, at)) };
+});
+
 const KITS = 'gimpshop.brandKits.v1';
 const LOGO = encodeRgba8Png({ width: 2, height: 2, data: new Uint8Array(16).fill(200) });
 const picture = (seed: number) => ({ width: 4, height: 2, data: Uint8Array.from({ length: 32 }, (_, index) => index % 4 === 3 ? 255 : (seed + index) % 256) });
@@ -47,6 +57,8 @@ let disk: Disk;
 let stick: FileSystemDirectoryHandle;
 beforeEach(() => {
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  vi.stubGlobal('window', { localStorage, dispatchEvent: () => true, addEventListener: () => undefined, removeEventListener: () => undefined });
+  vi.stubGlobal('StorageEvent', class {});
   let last: Promise<unknown> = Promise.resolve();
   vi.stubGlobal('navigator', { ...globalThis.navigator, locks: { request: (name: string, ...rest: unknown[]) => {
     const work = rest.at(-1) as (lock: unknown) => Promise<unknown>;
@@ -57,6 +69,7 @@ beforeEach(() => {
   } } });
   disk = new Disk();
   stick = disk.directory();
+  plugged.stick = stick;
 });
 
 async function photo({ documents }: App, id: string, seed: number): Promise<LibraryDocumentRef> {
@@ -143,7 +156,7 @@ it('goes on in the half that a crash left, and keeps what the person did there',
   disk.silent = false;
   await away.use(async app => {
     const { projects } = await arrive(app);
-    expect(projects).toMatchObject([{ wentOn: true }]);
+    expect(projects).toMatchObject([{ wentOn: 'Mugs for Anna' }]);
     expect(app.library.useLibraryStore.getState().projects.map(({ name, deletedAt, documents }) => [name, deletedAt, documents.map(ref => ref.title), documents[0]!.rating]))
       .toEqual([['Mugs for Anna', undefined, ['one.png', 'two.png', 'three.png'], 4]]);
     expect(await app.db.loadStarted()).toEqual({});
@@ -155,6 +168,7 @@ it('keeps both changes to a kit, brings a logo that was damaged at first, and le
   await home.use(async app => {
     const project = await firstHome(app);
     const saved = await app.logos.createBrandKitLogoStore().save(LOGO);
+    expect(saved.status).toBe('saved');
     localStorage.setItem(KITS, kit({ logo: (saved as { ref: object }).ref }));
     await app.recovery.saveRecoverySession(new Uint8Array([1, 2, 3]), { name: 'one', width: 4, height: 2, layerCount: 1, savedAt: 50,
       projectLink: { projectId: project, refId: 'one', head: { tileDocumentId: (live(app)[0]!.documents[0]!.source as { tileDocumentId: string }).tileDocumentId, revisionAtAdd: 1 } } }, 'tab');
