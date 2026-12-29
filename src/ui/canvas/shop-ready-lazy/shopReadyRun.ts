@@ -1,4 +1,5 @@
 import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { planShopReady, type ShopReadyFacts, type ShopReadyPlan, type ShopReadySwitches } from '@/lib/layer/shopReadyPlan';
@@ -119,9 +120,10 @@ function commitPlan(facts: ShopReadyFacts, switches: ShopReadySwitches): { comma
   const coverage = facts.cutout?.coverage ?? null;
   const masks = install(plan, coverage, facts.layerId);
   const keptBytes = masks.reduce((bytes, mask) => bytes + mask.bytes.byteLength, plan.masked ? coverage?.data.byteLength ?? 0 : 0);
-  const witness = commitCompletedDocumentResourceCommand(COPY.history, before, plan.after,
+  const publish = () => commitCompletedDocumentResourceCommand(COPY.history, before, plan.after,
     () => { install(plan, coverage, facts.layerId); }, () => remove(plan, facts.layerId, masks), [],
     keptBytes, { fitViewportOnSizeChange: true, selectedLayerIdsAfter: [facts.layerId] });
+  const witness = plan.move ? publishPointMove(plan.move, publish) : publish();
   if (!witness) {
     remove(plan, facts.layerId, masks);
     return null;

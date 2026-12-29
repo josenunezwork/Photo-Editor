@@ -236,7 +236,20 @@ function ownedCoverage(data: Uint8Array): Uint8Array {
 }
 
 /** Human-readable coverage line for the dialog list ("1024 × 768 · RLE · 12 KB"). */
+/** A saved selection that covers nothing in the photo as it is now: it keeps its name, and loading it says so. */
+export function withoutCoverage(record: SavedSelection, width: number, height: number): SavedSelection {
+  // No file can hold an empty box, so it is one pixel of nothing.
+  return Object.freeze({ ...record, width, height, bounds: { x: 0, y: 0, w: 1, h: 1 }, encoding: 'raw8' as const, data: new Uint8Array(1) });
+}
+
+/** What a list says of such a one in place of a size. */
+export const SAVED_SELECTION_EMPTY = 'Empty';
+
+export const savedSelectionIsEmpty = ({ bounds, data, encoding }: SavedSelection): boolean =>
+  bounds.w === 1 && bounds.h === 1 && data[encoding === 'rle8' ? 1 : 0] === 0;
+
 export function savedSelectionSummary(record: SavedSelection): string {
+  if (savedSelectionIsEmpty(record)) return SAVED_SELECTION_EMPTY;
   return record.bounds.w.toString()
     + ' × ' + record.bounds.h.toString()
     + ' · ' + (record.encoding === 'rle8' ? 'RLE' : 'raw')

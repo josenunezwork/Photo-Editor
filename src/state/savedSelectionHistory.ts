@@ -7,8 +7,10 @@ import {
   savedSelectionBuffers,
   savedSelectionRetainedBytes,
   savedSelectionsSessionRetainedBytes,
+  withoutCoverage,
   type SavedSelection,
 } from '@/model/SavedSelection';
+import { publishingSavedSelectionMove } from '@/lib/document/canvasPointMoves';
 import type { Command, HistoryState, RetainedSelectionBuffer } from './history';
 
 export type SavedSelectionMetadataKind = 'save' | 'replace' | 'delete' | 'rename';
@@ -42,11 +44,6 @@ export function savedSelectionMovePatch(
   if (!moved) return null;
   const [from, to] = direction === 'redo' ? [moved.before, moved.after] : [moved.after, moved.before];
   return savedSelections[moved.documentId] === from ? { savedSelections: { ...savedSelections, [moved.documentId]: to } } : null;
-}
-
-/** A saved selection that covers nothing in the photo as it is now: it keeps its name, and loading it says so. */
-export function withoutCoverage(record: SavedSelection, width: number, height: number): SavedSelection {
-  return Object.freeze({ ...record, width, height, bounds: { x: 0, y: 0, w: 1, h: 1 }, encoding: 'raw8' as const, data: new Uint8Array(1) });
 }
 
 /** Compressed records are owned by reachable commands, never by a second strong timeline registry. */
@@ -145,5 +142,16 @@ export function createSavedSelectionHistory() {
     return { documentId, before, after };
   };
 
-  return { register, registerMoved, dispose, plan, retainedCommands, witness: (command: Command) => witnesses.get(command) };
+  /** Moves the photo's saved selections as the step being published says, and ties both lists to its command. Null when it moves none. */
+  const followPublishing = (
+    current: Readonly<Record<string, SavedSelection[]>>, command: Command, documentId: string, sources: () => SavedSelectionRetentionSources,
+  ): MovedSavedSelections | null => {
+    const move = publishingSavedSelectionMove(), records = current[documentId];
+    if (!move || !records?.length) return null;
+    const retire = command.dispose;
+    command.dispose = () => { dispose(command); retire?.(); };
+    return registerMoved(current, command, documentId, move(records), sources());
+  };
+
+  return { register, registerMoved, followPublishing, dispose, plan, retainedCommands, witness: (command: Command) => witnesses.get(command) };
 }

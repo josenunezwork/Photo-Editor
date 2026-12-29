@@ -1,7 +1,6 @@
 import type { Size } from '@/model/types';
-import { createSavedSelection, decodeSavedSelectionCoverage, savedSelectionToSelection, type SavedSelection } from '@/model/SavedSelection';
+import { createSavedSelection, decodeSavedSelectionCoverage, savedSelectionToSelection, withoutCoverage, type SavedSelection } from '@/model/SavedSelection';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
-import { withoutCoverage } from '@/state/savedSelectionHistory';
 
 import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation } from './selectionGeometry';
 

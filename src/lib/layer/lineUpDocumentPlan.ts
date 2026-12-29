@@ -1,5 +1,5 @@
 import { computeSharedCropRect, type CropRect } from '@/lib/align/photoAlign';
-import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { materializeDocumentGeometryPlan, planDocumentGeometry, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { applyHomography, isRenderableQuad, quadSignedArea, type Homography, type QuadCorners } from '@/lib/homography';
 import { layerDocumentCorners, layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
@@ -12,6 +12,8 @@ export interface LineUpDocumentPlan {
   readonly commitDocument: Document;
   readonly sharedCrop: CropRect | null;
   readonly croppedInCommit: boolean;
+  /** The crop in `commitDocument`, which saved selections go along with. */
+  readonly move: DocumentGeometryPlan | null;
   readonly hasMaskCropResources: boolean;
   readonly movedLayerCount: number;
 }
@@ -52,14 +54,14 @@ export function buildLineUpDocumentPlan(input: {
 
   const sharedCrop = quads.length >= 2 ? computeSharedCropRect(before.width, before.height, quads) : null;
   const cropChanges = sharedCrop !== null && (sharedCrop.x !== 0 || sharedCrop.y !== 0 || sharedCrop.width !== before.width || sharedCrop.height !== before.height);
-  let commitDocument = previewDoc, croppedInCommit = false, hasMaskCropResources = false;
+  let commitDocument = previewDoc, croppedInCommit = false, hasMaskCropResources = false, move: DocumentGeometryPlan | null = null;
   if (cropToShared && sharedCrop && cropChanges) {
     const gp = planDocumentGeometry(previewDoc, { kind: 'crop', ...sharedCrop });
     const mat = gp.kind === 'planned' ? materializeDocumentGeometryPlan(gp, previewDoc) : null;
     if (gp.kind === 'planned' && mat) {
-      commitDocument = mat; croppedInCommit = true;
+      commitDocument = mat; croppedInCommit = true; move = gp;
       hasMaskCropResources = gp.resourceEntries.some((e) => e.source !== null || e.mask !== null);
     }
   }
-  return { previewDocument: previewDoc, commitDocument, sharedCrop, croppedInCommit, hasMaskCropResources, movedLayerCount };
+  return { previewDocument: previewDoc, commitDocument, sharedCrop, croppedInCommit, move, hasMaskCropResources, movedLayerCount };
 }

@@ -143,7 +143,7 @@ import {
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
-import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
+import { buildResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, opFindsItsArea, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
@@ -231,7 +231,7 @@ import {
 import type { DrawableKind } from '@/engine/Compositor';
 import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { isPublishingPointMove, publishingSavedSelectionMove } from '@/lib/document/canvasPointMoves';
+import { isPublishingPointMove } from '@/lib/document/canvasPointMoves';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { layingPixelsAnew } from '@/lib/document/layerPixelRecord';
 
@@ -5550,16 +5550,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             ? beforeSelectedLayerIds
             : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : []),
       );
+      let movedSavedSelections: MovedSavedSelections | null = null;
       const command: Command = {
         label,
         do: () => {
           inheritedResources?.redo();
-          setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds);
+          setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds, undefined, false, (state) => savedSelectionMovePatch(state, movedSavedSelections, 'redo'));
           if (inheritedResources?.freshStartContext) set({ documentStartContext: null });
         },
         undo: () => {
           inheritedResources?.undo();
-          setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds);
+          setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds, undefined, false, (state) => savedSelectionMovePatch(state, movedSavedSelections, 'undo'));
           if (inheritedResources?.freshStartContext) set({ documentStartContext: inheritedResources.freshStartContext });
         },
         // The pixels it brings back are held on.
@@ -5575,7 +5576,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       if (options?.undoDocument && resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
       if (inheritedResources) coalescedResourceHooks.set(command, inheritedResources);
-      return pushCompletedCommand(command, resolved, after, before, afterSelectedLayerIds);
+      movedSavedSelections = savedSelectionHistory.followPublishing(get().savedSelections, command, before.id, savedSelectionRetentionSources);
+      return pushCompletedCommand(command, resolved, after, before, afterSelectedLayerIds, undefined, undefined, undefined, undefined, movedSavedSelections);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
       const refitViewport = (options?.fitViewportOnSizeChange === true && (before.width !== after.width || before.height !== after.height))
@@ -5783,9 +5785,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const forgetMovedSelection = () => {
         if (movesPicture && get().droppedSelection?.documentId === before.id) set({ droppedSelection: null });
       };
-      const moveSavedSelections = publishingSavedSelectionMove();
-      const savedBefore = get().savedSelections[before.id] ?? EMPTY_SAVED_SELECTIONS;
-      const movesSavedSelections = moveSavedSelections !== null && savedBefore.length > 0;
       const command: Command =
         {
           label,
@@ -5801,17 +5800,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           structuralSnapshot: (memoryBytes ?? 0) > 0 || options?.spillController ? true : undefined,
           ...(rasterizedAdjustments?.length ? { rasterizedAdjustments } : {}),
           spill: options?.spillController,
-          dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, movesSavedSelections
-            ? { ...options, onRetire: () => { savedSelectionHistory.dispose(command); options?.onRetire?.(); } } : options),
+          dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
           coalesceKey: options?.coalesceKey,
           ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
         };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
       completedDocumentCommandWitnesses.set(command, commandWitness);
-      if (movesSavedSelections) {
-        movedSavedSelections = savedSelectionHistory.registerMoved(get().savedSelections, command, before.id,
-          moveSavedSelections(savedBefore), savedSelectionRetentionSources());
-      }
+      movedSavedSelections = savedSelectionHistory.followPublishing(get().savedSelections, command, before.id, savedSelectionRetentionSources);
       // Resource callers may already have performed a GPU mutation before
       // publication. Their established recovery/retirement path owns that
       // case, so the model-only exact-predecessor fence is not applicable.
@@ -5961,6 +5956,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
       if (options?.isolationToken === undefined) return;
+      settleRasterEditsBeforeHistoryMoves();
       const before = get().document;
       if (before && (before.width !== safeWidth || before.height !== safeHeight) && hasCanvasSizedMaskV1(before)) {
         throw new Error('An automation can’t change the canvas size while a look or a group has a mask. Use Canvas Size in the Image menu, or remove the mask.');
@@ -5969,11 +5965,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Growth admission before any command or resource work. The resize
       // builder is a pure model map, so previewing the after-state here is
       // side-effect free; shrinks always admit.
-      if (before && !admitDocumentGrowthOrWarn(before, bumpResizedCanvasDocumentV1(before, safeWidth, safeHeight, anchor))) {
-        return;
-      }
+      const after = before && buildResizedCanvasDocumentV1(before, safeWidth, safeHeight, anchor);
+      if (!before || !after || after === before || !admitDocumentGrowthOrWarn(before, after)) return;
 
-      runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
+      get().commitDocumentChange('Canvas size', before, after, options);
       const resized = get().document;
       const resizeCommand = resized && resized !== before ? publishedCommandsByDocument.get(resized) : undefined;
       if (before && resized && resizeCommand?.label === 'Canvas size') {

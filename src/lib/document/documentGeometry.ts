@@ -16,6 +16,7 @@ import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { isSelectionMaskFinite, materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
 import { moveSavedSelections } from '@/lib/selection/savedSelectionGeometry';
+import type { PointMovePlan } from './canvasPointMoves';
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
@@ -524,6 +525,32 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
 }
 
 /** Applies an already-admitted selection result only while the exact plan source is current. */
+/**
+ * The move of a step that draws the photo anew inside a frame: `center` of the photo lies in the middle of `output`, at
+ * `scale` and turned by `angle` (radians). Null when the picture stays where it was.
+ */
+export function planPhotoPlacement(before: Document, { angle = 0, center, output, scale }: {
+  readonly angle?: number; readonly center: Point; readonly output: Size; readonly scale: number;
+}): PointMovePlan | null {
+  const middle = { x: before.width / 2, y: before.height / 2 };
+  const turned = rotatePointAround(center, middle, angle);
+  // Coverage is sampled from whole pixels of the photo, so the frame starts on one.
+  const x = Math.round(turned.x - output.w / 2 / scale), y = Math.round(turned.y - output.h / 2 / scale);
+  if (!angle && scale === 1 && x === 0 && y === 0 && output.w === before.width && output.h === before.height) return null;
+  return {
+    expectedDocument: before,
+    outputSize: output,
+    operation: { kind: 'crop', x, y, width: Math.round(output.w / scale), height: Math.round(output.h / scale), ...(angle ? { angle } : {}), pastEdges: true },
+    mapPoint: (point) => {
+      const at = rotatePointAround(point, center, angle);
+      return { x: output.w / 2 + (at.x - center.x) * scale, y: output.h / 2 + (at.y - center.y) * scale };
+    },
+    selectionOperation: { kind: 'crop', width: output.w, height: output.h, offset: { x: -x, y: -y }, ...(angle ? { angle } : {}), ...(scale !== 1 ? { scale } : {}) },
+    moveSavedSelections,
+    resourceEntries: [],
+  };
+}
+
 export function materializeDocumentGeometryPlan(
   plan: DocumentGeometryPlan,
   current: Document,

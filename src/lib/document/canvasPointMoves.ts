@@ -1,5 +1,5 @@
 import type { Point, Size } from '@/model/types';
-import type { SavedSelection } from '@/model/SavedSelection';
+import { withoutCoverage, type SavedSelection } from '@/model/SavedSelection';
 import type { Command } from '@/state/history';
 
 import type { DocumentGeometryPlan } from './documentGeometry';
@@ -29,9 +29,12 @@ function inverseOf(map: PointMap): PointMap {
   return ({ x, y }) => ({ x: (d * (x - o.x) - c * (y - o.y)) / det, y: (a * (y - o.y) - b * (x - o.x)) / det });
 }
 
+/** What a step on the whole photo must say of itself to be published. */
+export type PointMovePlan = Pick<DocumentGeometryPlan, 'expectedDocument' | 'outputSize' | 'mapPoint' | 'operation' | 'resourceEntries' | 'selectionOperation' | 'moveSavedSelections'>;
+
 /** Runs the synchronous commit of a whole-photo step, and ties the way its points moved to the History step it makes. */
 export function publishPointMove<Result>(
-  plan: Pick<DocumentGeometryPlan, 'expectedDocument' | 'outputSize' | 'mapPoint' | 'operation' | 'resourceEntries' | 'selectionOperation' | 'moveSavedSelections'>,
+  plan: PointMovePlan,
   publish: () => Result,
 ): Result {
   const { expectedDocument: { width: w, height: h }, outputSize, mapPoint } = plan;
@@ -41,6 +44,19 @@ export function publishPointMove<Result>(
     return layingPixelsAnew(photoPixelMoves(plan), publish)();
   } finally {
     publishing = null;
+    publishingSelections = null;
+  }
+}
+
+/**
+ * Runs the synchronous commit of a step after which no point of the photo has one known place, such as Content-Aware
+ * Scale: no saved selection can go along, so each keeps its name and covers nothing until Undo.
+ */
+export function publishUnevenMove<Result>(to: Size, publish: () => Result): Result {
+  publishingSelections = (records) => records.map((record) => withoutCoverage(record, to.w, to.h));
+  try {
+    return publish();
+  } finally {
     publishingSelections = null;
   }
 }
