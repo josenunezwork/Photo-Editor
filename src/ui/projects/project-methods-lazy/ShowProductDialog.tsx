@@ -202,6 +202,9 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     const { left, top, width, height } = picture.current!.getBoundingClientRect();
     return { x: inside((event.clientX - left) / width), y: inside((event.clientY - top) / height) };
   };
+  // The places without a clear edge go with the outline as the person's own answer. Before the check has named them, a press would send none, and
+  // the look would hold the photo for exactly those places after the person has gone on.
+  const checking = step.mask !== null && closer?.mask !== step.mask;
   const next = () => setLine(before => before.slice(1));
   const nextPlace = () => {
     const to = near?.next ?? 0, place = places[to];
@@ -209,7 +212,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     setNear(place ? { place, next: to + 1 } : null);
   };
   const use = () => {
-    if (!open || !step.mask) return;
+    if (!open || !step.mask || checking) return;
     if (faults.length && !isWarned) { setNote(null); setWarned(step.mask); setNear({ place: faults[0]!.place, next: left + 1 }); return; }
     const index = at, { width, height } = open.photo, outline = { width, height, alpha: step.mask, places: isWarned ? [...unclear, ...faults.map(({ seen }) => seen)] : unclear };
     setWork(before => ({ ...before, running: before.running + 1 }));
@@ -284,7 +287,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
       {stuck?.mendable ? <button className={GHOST} onClick={goBack} type="button">{COPY.back}</button> : null}
       <button className={GHOST} onClick={onClose} type="button">{finished ? COPY.close : COPY.cancel}</button>
       {photos.length > 1 && !finished ? <button className={GHOST} onClick={next} type="button">{COPY.skip}</button> : null}
-      {!finished ? <button className={`${PRIMARY} ${BUSY_REFUSED_CLASS}`} data-show-product-use="true" type="button" {...busyRefusal(!step.mask || looking, use)}>{isWarned ? COPY.useAnyway : steps.length > 1 ? COPY.use : COPY.allOfIt}</button> : null}
+      {!finished ? <button className={`${PRIMARY} ${BUSY_REFUSED_CLASS}`} data-show-product-use="true" type="button" {...busyRefusal(!step.mask || looking || checking, use)}>{isWarned ? COPY.useAnyway : steps.length > 1 ? COPY.use : COPY.allOfIt}</button> : null}
     </div>}>
     <div className="grid gap-2" onKeyDown={event => {
       if (event.key.toLowerCase() !== 'z' || event.shiftKey || !(event.metaKey || event.ctrlKey)) return;
