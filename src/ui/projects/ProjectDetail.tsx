@@ -1328,8 +1328,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     release: () => setWorking(false),
     busy: () => documentWorkRef.current,
     families: familyUndoPort,
-    // A Keep has its own Undo, never the page's: with nothing else to take back, say where it is.
-    undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length, askSet.undoAllCount) : null,
+    // Asked with no step left: a Keep is a step only until the project is left or reloaded.
+    undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length, askSet.undoAllCount) : resultRunTargetIds.some(id => photoResolvedStates.get(id) === 'kept') ? PROJECT_DOCUMENT_SELECTION_COPY.undoKeepInReview : null,
     noticeCard: () => noStatusRow.current ? actions?.showToast ?? null : null,
   });
   const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {
