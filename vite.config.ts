@@ -2859,7 +2859,7 @@ export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
-  const isCanvasOnly = createCanvasChunkRule(chunkPolicyCache);
+  const isCanvasOnly = createCanvasChunkRule();
   const iconChunk = createIconChunkRule(chunkPolicyCache, source => isBackgroundSource(source, cspBuildMode));
   const sharedLazyWasmState = createSharedLazyWasmBuildState();
   const speed = buildSpeedOptions(process.env);

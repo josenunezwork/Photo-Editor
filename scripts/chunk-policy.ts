@@ -40,8 +40,9 @@ export interface ChunkPolicyModuleInfo {
   readonly dynamicImporters: readonly string[];
   /** The transformed source, when the build has it; `startupIconFiles` reads import names from it. */
   readonly code?: string | null;
-  /** What the module imports with a plain `import`; only `createCanvasChunkRule` reads it. */
+  /** What the module imports with a plain `import` and with `import()`; only `createCanvasChunkRule` reads them. */
   readonly importedIds?: readonly string[];
+  readonly dynamicallyImportedIds?: readonly string[];
 }
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
@@ -306,6 +307,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-shortcuts': ['src/ui/dialogs/ShortcutsDialog.copy.ts', 'src/ui/dialogs/ShortcutsDialog.tsx'],
   'menu-rare-canvas-dialogs': [
     'src/lib/document/trimScan.ts',
+    'src/lib/shell/guideLayout.ts',
     'src/ui/dialogs/CanvasEdgesOnPhoto.tsx',
     'src/ui/dialogs/CanvasSizeDialog.tsx',
     'src/ui/dialogs/DuplicateLayerDialog.tsx',
@@ -1792,18 +1794,26 @@ export function isEagerReachable(
 const CANVAS_ENTRY = '/src/ui/canvas/CanvasView.tsx';
 
 /**
- * The sources only the canvas brings: `CanvasView` imports them and the start does not. They load together right after
- * the first picture (`EditorStage`), so they travel in one file; left to Rollup they fall into dozens, one for each set of
- * panels that shares some of them, and every install pays for the seams. Derived from the import graph, so nobody keeps a list.
+ * The sources only the canvas brings: `CanvasView` imports them, and nothing the start can reach, now or later, does so
+ * without passing through the canvas. They load together right after the first picture (`EditorStage`), so they travel in
+ * one file; left to Rollup they fall into dozens, and every install pays for the seams. A source that recovery or the
+ * project page reads too stays out, or those would wait for the canvas. Derived from the import graph: nobody keeps a list.
  */
-export function createCanvasChunkRule(cache: Map<string, boolean>): (id: string, getInfo: GetChunkPolicyModuleInfo, ids: () => Iterable<string>) => boolean {
+export function createCanvasChunkRule(): (id: string, getInfo: GetChunkPolicyModuleInfo, ids: () => Iterable<string>) => boolean {
   let canvas: Set<string> | null = null;
   return (id, getInfo, ids) => {
     if (canvas === null) {
-      canvas = new Set([...ids()].filter((each) => each.endsWith(CANVAS_ENTRY)));
-      for (const each of canvas) for (const imported of getInfo(each)?.importedIds ?? []) canvas.add(imported);
+      const all = [...ids()];
+      const isCanvas = (each: string) => each.endsWith(CANVAS_ENTRY);
+      const elsewhere = new Set(all.filter((each) => getInfo(each)?.isEntry));
+      for (const each of elsewhere) {
+        const info = getInfo(each);
+        for (const imported of [...info?.importedIds ?? [], ...info?.dynamicallyImportedIds ?? []]) if (!isCanvas(imported)) elsewhere.add(imported);
+      }
+      canvas = new Set(all.filter(isCanvas));
+      for (const each of canvas) for (const imported of getInfo(each)?.importedIds ?? []) if (!elsewhere.has(imported)) canvas.add(imported);
     }
-    return canvas.has(id) && id.includes('/src/') && !id.includes('/src/ui/icons/') && !isEagerReachable(id, getInfo, cache);
+    return canvas.has(id) && id.includes('/src/') && !id.includes('/src/ui/icons/');
   };
 }
 
