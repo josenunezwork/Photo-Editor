@@ -1,7 +1,7 @@
 /** Closed same-task ORIGINAL image alternatives; broker proof remains private. */
 import type {
   GENERAL_IMAGE_PROTOCOL, GeneralImageImageReceipt, GeneralImageAsset, GeneralImageImageServiceDescriptor,
-  GeneralImageModelRequest, GeneralImageModelReceipt, GeneralImageServiceResult,
+  GeneralImageModelReceipt, GeneralImageServiceResult,
   GeneralImagePreview, GeneralImageRequirementInfo,
   GeneralImagePartialPreviewListener,
   GeneralImagePixels,
@@ -193,26 +193,4 @@ export interface GeneralImageImageVariantsBounds {
   readonly hasMask: boolean;
   readonly variants: GeneralImageImageVariantCount;
   readonly availableCandidateSlots: number;
-}
-
-/** Controller-owned pending holds, transferred to existing actual model-call accounting. */
-export interface GeneralImageImageVariantsReviewHolds {
-  reserve(taskId: string, intentEpoch: number, count: GeneralImageImageVariantCount, reviewCeilingMicros: number, selectorCeilingMicros: number): boolean;
-  bind(result: GeneralImageImageVariantsResult): boolean;
-  snapshot(): Readonly<{ heldModelCalls: number; heldModelMicros: number }>;
-  consume(request: GeneralImageModelRequest, ceilingMicros: number): number;
-  consumeSelector(taskId: string, intentEpoch: number, batchId: string, ceilingMicros: number): number;
-  clear(): void;
-}
-
-export interface GeneralImageImageVariantReviewedChoice {
-  readonly ordinal: number;
-  readonly candidateId: string;
-  readonly hardChecksPassed: boolean;
-  readonly changedPixels: number;
-  readonly review: 'accepted' | 'revise' | 'rejected' | 'unreviewed';
-  readonly reviewRevision: number | null;
-  readonly metRequirementIds: readonly string[];
-  readonly canonicalReviewBound: boolean;
-  readonly modelReceipt: GeneralImageModelReceipt | null;
 }

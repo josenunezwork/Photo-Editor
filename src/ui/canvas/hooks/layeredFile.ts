@@ -23,6 +23,7 @@ import type { ContextReopenSource } from './contextReopenSources';
 import { installPreparedReopen, prepareContextReopen, type PreparedReopenLayers } from './contextRestoreSource';
 import { DOCUMENT_IO_ERROR_COPY } from './documentIoErrorCopy';
 import { FileOpenRefusal } from './fileOpenRefusal';
+import { looksDifferentFrom } from './photoshopLayersOnScreen';
 
 export type LayeredFile = Extract<ContextReopenSource, { readonly kind: 'project' | 'openraster' | 'photoshop' }>;
 
@@ -33,6 +34,8 @@ export interface ReadLayers {
   readonly loss: LossOnReading;
   /** Puts the layers on the graphics card. `own` hears of each before anything is uploaded, so a failure can free them. */
   readonly upload: (renderer: Compositor, own: (layerId: string) => void) => void;
+  /** Refuses a Photoshop file whose uploaded layers look different here than its finished picture: nobody would see it. */
+  readonly assertLooksAsSaved: (renderer: Compositor) => Promise<void>;
   /** Frees what was decoded, uploaded or not. */
   readonly close: () => void;
 }
@@ -65,8 +68,9 @@ function lossOnReading({ document, report }: PreparedReopenLayers): LossOnReadin
 
 export async function readLayers(layered: LayeredFile, maxTextureSize: number): Promise<ReadLayers> {
   // The reader refuses it too, but only after the whole file is in memory.
-  if (layered.kind === 'photoshop' && !layered.layeredTiff && layered.file.size > (await loadPhotoshop()).MAX_PHOTOSHOP_FILE_BYTES) {
-    throw new FileOpenRefusal(DOCUMENT_IO_ERROR_COPY.largePhotoshop);
+  if (layered.kind === 'photoshop' && !layered.layeredTiff) {
+    const { MAX_PHOTOSHOP_FILE_BYTES: limit } = await loadPhotoshop();
+    if (layered.file.size > limit) throw new FileOpenRefusal(DOCUMENT_IO_ERROR_COPY.largePhotoshop(limit));
   }
   const prepared = await prepareContextReopen(layered, { maxTextureSize });
   if (prepared.kind !== 'layers') throw new Error('The file did not open as layers.');
@@ -84,6 +88,10 @@ export async function readLayers(layered: LayeredFile, maxTextureSize: number): 
       upload: (renderer, own) => {
         for (const layer of document.layers) own(layer.id);
         installPreparedReopen(prepared, document, renderer);
+      },
+      assertLooksAsSaved: async (renderer) => {
+        const { finishedPicture: picture } = prepared;
+        if (picture && await looksDifferentFrom({ width: picture.width, height: picture.height, data: picture.data }, document, renderer)) throw new LayersLeftOutError();
       },
     };
   } catch (error) {
@@ -109,11 +117,12 @@ function admitUnseen(document: Document, loss: LossOnReading): void {
  */
 export async function loadEveryLayer(layered: LayeredFile, renderer: Compositor, own: (layerId: string) => void,
   admit?: (document: Document) => void): Promise<Document> {
-  const { close, document, loss, upload } = await readLayers(layered, renderer.caps.maxTextureSize);
+  const { assertLooksAsSaved, close, document, loss, upload } = await readLayers(layered, renderer.caps.maxTextureSize);
   try {
     admit?.(document);
     admitUnseen(document, loss);
     upload(renderer, own);
+    await assertLooksAsSaved(renderer);
     return document;
   } finally { close(); }
 }
@@ -182,11 +191,12 @@ async function openFile(file: File, { compositorRef, openPicture, setLoadedDocum
     if (document && document !== before) openedWithoutLayers.documentId = document.id;
     return;
   }
-  const { close, document, loss, savedSelections, upload } = read;
+  const { assertLooksAsSaved, close, document, loss, savedSelections, upload } = read;
   const owned: string[] = [];
   try {
     admitUnseen(document, loss);
     upload(renderer, (layerId) => { owned.push(layerId); });
+    await assertLooksAsSaved(renderer);
     setLoadedDocument(document, { dirty: false, savedProjectName: null, transitionToken, initialSavedSelections: savedSelections, reopenSource: layered });
   } catch (error) {
     for (const layerId of owned) renderer.disposeLayerResource(layerId);

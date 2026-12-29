@@ -175,7 +175,7 @@ describe('a sideways handle record set upright on re-add', () => {
     const file = jpegFile();
     await storeHandleRecord(file);
     const fix = await provenFix(file);
-    await mutateProject('p1', (project) => ({ ...project, deletedAt: 500, updatedAt: 500 }));
+    await mutateProject('p1', (project) => ({ ...project, deletedAt: 500, updatedAt: 500 }), 'not-the-person');
     const before = await loadProject('p1');
     await reconcileSidewaysRecord('p1', fix, NEW_THUMB);
     expect(await loadProject('p1')).toEqual(before);

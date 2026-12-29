@@ -184,7 +184,9 @@ logo on the open photo as its own layer. Kits stay on this device; **Save to Fil
 
 | To take back | Do this |
 | --- | --- |
-| A rating, a flag, a name, a product detail, Make Shop-Ready | **⌘Z** on the project's page |
+| The last thing done in a project: a rating, a flag, a name, notes, the color, added photos, a product detail, Make Shop-Ready | **⌘Z** on the project's page. What it cannot take back, it says, and the next **⌘Z** goes on to the step before |
+| The last thing done to a project on the Projects screen: a name, the color, Archive, Delete, dropped photos | **⌘Z** there |
+| Photos that are still being added | **⌘Z**, then **Stop and Keep Photos** or **Stop and Take Out** |
 | A look you kept, or an edit you saved | The details button (**…**) on the photo, then **Versions**: open an earlier one as a copy, or restore it |
 | Everything done to some photos | Select them, then **More ▸ Back to Original** |
 | Deleting a project | **Recently deleted** on the Projects screen, then **Restore** |
@@ -237,6 +239,8 @@ Firefox, need **Back Up Project** from time to time.
 | *Another Creative Gates tab has the library database open* | Close the other tab, then **Try Again** |
 | *Permission to read the file was denied* | The browser asks again after a restart. Allow it, or open the project from the same folder |
 | *This photo's saved copy is no longer on this device* | The browser's storage was cleared, or the file moved. Add the file again |
+| *The files for “…” were replaced after they were added* | Click **Say What They Are…** and choose for each photo: the same product, or another photo. Until then no edit goes onto it, and an unedited one is not exported |
+| *Photos from an earlier version: nobody can check whether their files are still their own* | The export of originals says it once. Look at these photos if you copied new files over the old ones |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |
 | *Could not add* under **Watch Folder** | Make room or repair the file, then press **Pause** and **Resume**: these photos are tried again |
 | *Could not save* under **Watch Folder** | Make room on the disk that holds the folder, or unlock the folder. The kept photos are then saved by themselves |

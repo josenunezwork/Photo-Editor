@@ -78,11 +78,6 @@ export function detectAttachedObjectShadow(input: ShadowInput): AttachedObjectSh
   return detectShadow(input, true);
 }
 
-/** Test-only: the same measure run on the whole frame, the reference the windowed run must equal bit for bit. */
-export function detectAttachedObjectShadowWholeFrame(input: ShadowInput): AttachedObjectShadow | null {
-  return detectShadow(input, false);
-}
-
 function detectShadow(input: ShadowInput, windowed: boolean): AttachedObjectShadow | null {
   const { source, core, protectedMask, bound } = input;
   const { width, height, data } = source;
@@ -236,11 +231,6 @@ export function measureAttachedShadowConfidence(input: ConfidenceInput): Attache
   if (!box.count) return measureConfidence(input);
   const crop = cropGrid(source, frameWindow(width, height, box, CONFIDENCE_RING_PX, CONFIDENCE_RING_PX, CONFIDENCE_RING_PX));
   return measureConfidence({ source: crop.source, core: crop.plane(core), shadow: crop.plane(shadow) });
-}
-
-/** Test-only: the same measure run on the whole frame, the reference the windowed run must equal. */
-export function measureAttachedShadowConfidenceWholeFrame(input: ConfidenceInput): AttachedShadowConfidence {
-  return measureConfidence(input);
 }
 
 type ConfidenceInput = Readonly<{ source: Source; core: Uint8Array; shadow: Uint8Array }>;

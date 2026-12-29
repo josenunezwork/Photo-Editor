@@ -1,7 +1,6 @@
 import type { GeneralImageAsset, GeneralImageExperimentDiagnostic, GeneralImageInspectionRect, GeneralImageProgramReport, GeneralImagePreview } from './types';
 
 export const GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA = 'diagnostic-raster-v1' as const;
-export const GENERAL_IMAGE_DIAGNOSTIC_RASTER_DIGEST_DOMAIN = 'general-image-diagnostic-raster-v1' as const;
 export const GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS = /*#__PURE__*/ Object.freeze({ maxCropEdge: 512, maxRetained: 2, maxLabelCharacters: 120, maxEncodingCharacters: 300 } as const);
 export interface GeneralImageDiagnosticRasterCapability {
   readonly version: typeof GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA;

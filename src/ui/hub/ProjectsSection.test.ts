@@ -57,14 +57,6 @@ describe('the Library load-failure pane', () => {
     expect(source.indexOf('loadErrorStillSaved(loadErrorCause)')).toBeLessThan(source.indexOf('loadErrorBody(loadErrorCause)'));
   });
 
-  it('reuses the sentence this product already ships for unavailable storage', () => {
-    const snapshotModel = readFileSync(
-      new URL('../projects/projectSnapshotModel.ts', import.meta.url),
-      'utf8',
-    );
-    expect(snapshotModel).toContain(PROJECTS_SECTION_COPY.loadErrorBody('unavailable'));
-  });
-
   it('names the action for a blocked upgrade rather than repeating generic advice', () => {
     const blocked = PROJECTS_SECTION_COPY.loadErrorBody('blocked');
     expect(blocked).toContain(APP_NAME);

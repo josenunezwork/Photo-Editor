@@ -5,9 +5,9 @@
  * Adobe RGB (1998), ProPhoto RGB, Display P3, linear sRGB) plus grey `kTRC` profiles, and converts
  * decoded samples to 8-bit sRGB with relative colorimetric intent: TRC to linear, the profile's
  * D50 colorants to PCS XYZ, the Bradford-adapted XYZ(D50) -> linear sRGB matrix, clip, sRGB encode.
- * That is what LittleCMS and skcms do for these profiles. LUT-based (A2B*) data, Lab PCS and
- * CMYK/other colour spaces are not converted: the decoder keeps its untagged reading and reports a
- * warning. Why a pure transform and not the browser's colour management: docs/adr/0243-draft-adr-tiff-colour-profiles-and-float-samples-in-the.md.
+ * That is what LittleCMS and skcms do for these profiles. A CMYK profile is a table and has its own
+ * reader (`cmykIccTable.ts`). Other LUT-based (A2B*) data, Lab PCS and colour spaces are not converted:
+ * the decoder keeps its untagged reading and reports a warning. Why a pure transform and not the browser's colour management: docs/adr/0243-draft-adr-tiff-colour-profiles-and-float-samples-in-the.md.
  *
  * A profile that is sRGB to within half an 8-bit level is reported as `srgb` and not applied, so
  * TIFFs tagged sRGB decode byte-identically to the untagged reading.
@@ -41,7 +41,7 @@ export class IccProfileError extends Error {
 }
 
 /** Bradford-adapted XYZ (D50, the ICC PCS) to linear sRGB (D65). */
-const XYZ_D50_TO_LINEAR_SRGB = [
+export const XYZ_D50_TO_LINEAR_SRGB = [
   3.1338561, -1.6168667, -0.4906146,
   -0.9787684, 1.9161415, 0.0334540,
   0.0719453, -0.2289914, 1.4052427,
@@ -53,15 +53,11 @@ function ascii(bytes: Uint8Array, at: number): string {
   return String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
 }
 
-/** Parses an embedded profile. Throws IccProfileError for anything it cannot convert. */
-export function parseIccProfile(bytes: Uint8Array): ParsedIccProfile {
+/** The color space, connection space and tags of a profile. Throws IccProfileError when it is not one or is damaged. */
+export function readIccTags(bytes: Uint8Array): { space: string; pcs: string; tag: (sig: string) => Uint8Array | undefined } {
   if (bytes.length < 132) throw new IccProfileError('The embedded color profile is too short.');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (ascii(bytes, 36) !== 'acsp') throw new IccProfileError('The embedded color profile is not an ICC profile.');
-  const space = ascii(bytes, 16);
-  if (space !== 'RGB ' && space !== 'GRAY') throw new IccProfileError(`Color profiles for '${space.trim()}' data are not applied.`);
-  const pcs = ascii(bytes, 20);
-  if (pcs !== 'XYZ ') throw new IccProfileError(`Color profiles with a '${pcs.trim()}' connection space (only XYZ) are not supported.`);
   const count = view.getUint32(128);
   if (count > MAX_TAGS || 132 + count * 12 > bytes.length) throw new IccProfileError('The embedded color profile tag table is malformed.');
   const tags = new Map<string, Uint8Array>();
@@ -72,8 +68,16 @@ export function parseIccProfile(bytes: Uint8Array): ParsedIccProfile {
     if (offset + size > bytes.length || size < 8) throw new IccProfileError('An embedded color profile tag lies outside the profile.');
     tags.set(ascii(bytes, at), bytes.subarray(offset, offset + size));
   }
+  return { space: ascii(bytes, 16), pcs: ascii(bytes, 20), tag: (sig) => tags.get(sig) };
+}
+
+/** Parses an embedded profile. Throws IccProfileError for anything it cannot convert. */
+export function parseIccProfile(bytes: Uint8Array): ParsedIccProfile {
+  const { space, pcs, tag: find } = readIccTags(bytes);
+  if (space !== 'RGB ' && space !== 'GRAY') throw new IccProfileError(`Color profiles for '${space.trim()}' data are not applied.`);
+  if (pcs !== 'XYZ ') throw new IccProfileError(`Color profiles with a '${pcs.trim()}' connection space (only XYZ) are not supported.`);
   const tag = (sig: string): Uint8Array => {
-    const data = tags.get(sig);
+    const data = find(sig);
     if (!data) throw new IccProfileError(`The embedded color profile has no '${sig}' tag (only matrix/TRC profiles are applied).`);
     return data;
   };
@@ -286,21 +290,45 @@ export function notAppliedWarning(reason: string): string {
   return `The embedded color profile was not applied; sRGB was assumed: ${reason}`;
 }
 
+/**
+ * The ink table of a CMYK profile, checked to be one `cmykIccTable.ts` can read: here so that start-up code can say
+ * whether a profile is applied without loading that reader. Throws IccProfileError.
+ */
+export function findCmykTable(icc: Uint8Array): { data: Uint8Array; wide: boolean; grid: number; inputs: number; outputs: number; start: number } {
+  const { space, pcs, tag } = readIccTags(icc);
+  if (space !== 'CMYK') throw new IccProfileError('It does not match the image\'s color channels.');
+  const data = tag('A2B0') ?? tag('A2B1');
+  const type = data && data.length >= 52 ? ascii(data, 0) : '';
+  const wide = type === 'mft2';
+  if (!data || !(wide || type === 'mft1') || pcs !== 'Lab ') throw new IccProfileError('This kind of CMYK color profile is not supported.');
+  const word = (at: number) => (wide ? (data[at]! << 8) | data[at + 1]! : 256);
+  const grid = data[10]!, inputs = word(48), outputs = word(50), start = wide ? 52 : 48;
+  if (data[8] !== 4 || data[9] !== 3 || grid < 2 || inputs < 2 || outputs < 2
+    || start + (inputs * 4 + grid ** 4 * 3 + outputs * 3) * (wide ? 2 : 1) > data.length) {
+    throw new IccProfileError('The embedded color profile table is malformed.');
+  }
+  return { data, wide, grid, inputs, outputs, start };
+}
+
 /** The colour channels a TIFF's PhotometricInterpretation gives its profile. */
-export function tiffProfileChannels(photometric: number): 'rgb' | 'grey' | 'other' {
-  return photometric === 2 || photometric === 3 ? 'rgb' : photometric === 0 || photometric === 1 ? 'grey' : 'other';
+export function tiffProfileChannels(photometric: number): 'rgb' | 'grey' | 'cmyk' | 'other' {
+  return photometric === 5 ? 'cmyk' : photometric === 2 || photometric === 3 ? 'rgb' : photometric === 0 || photometric === 1 ? 'grey' : 'other';
 }
 
 /**
  * Decides how a TIFF's embedded profile is used. Never throws: an unreadable or mismatched profile
- * yields `ignored` with a warning and no converter (sRGB assumed).
+ * yields `ignored` with a warning and no converter (sRGB assumed). An `applied` CMYK profile has no `profile`: it is a table.
  */
 export function resolveTiffProfile(
-  iccBytes: Uint8Array | null, channels: 'rgb' | 'grey' | 'other',
+  iccBytes: Uint8Array | null, channels: 'rgb' | 'grey' | 'cmyk' | 'other',
 ): { status: TiffColourProfile; profile: ParsedIccProfile | null; warning?: string } {
   if (!iccBytes || iccBytes.length === 0) return { status: 'none', profile: null };
   let profile: ParsedIccProfile;
   try {
+    if (channels === 'cmyk') {
+      findCmykTable(iccBytes);
+      return { status: 'applied', profile: null };
+    }
     profile = parseIccProfile(iccBytes);
   } catch (error) {
     const reason = error instanceof IccProfileError ? error.message : 'It could not be read.';

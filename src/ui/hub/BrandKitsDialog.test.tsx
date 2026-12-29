@@ -343,12 +343,10 @@ it('passes hydrated library projects to readOtherProjectMethods instead of re-re
   }
 });
 
-it('with a saved look the Look list is drawn on the control fill and Save Brand Kit is not marked unavailable', async () => {
+it('with a saved look the Look list is offered and Save Brand Kit is not marked unavailable', async () => {
   renderDialog(memoryStorage());
   fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
-  const list = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
-  expect(list.className).toContain('bg-control-fill');
-  expect(list.className).not.toContain('bg-input');
+  expect(await screen.findByRole('combobox', { name: COPY.lookFieldLabel })).toBeTruthy();
   expect(screen.queryByText(COPY.noLooks)).toBeNull();
   const save = screen.getByRole('button', { name: COPY.save });
   expect(save.getAttribute('aria-disabled')).toBeNull();

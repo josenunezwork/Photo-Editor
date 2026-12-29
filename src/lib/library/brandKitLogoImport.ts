@@ -10,6 +10,7 @@ import { preloadExportResizeWasm, resizeExportPixels } from '@/lib/export/resize
 import { inspectPlainPngBytes, probeStillLogoHeader } from '@/lib/image/plainPng';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { BRAND_KIT_LIMITS } from './brandKitStore';
 
 export const BRAND_LOGO_FILE_LIMITS = Object.freeze({
@@ -29,7 +30,7 @@ const LONGEST_EDGES = [BRAND_KIT_LIMITS.maxLogoDimension, 1_448, 1_024];
 const refuse = (error: BrandLogoImportError): BrandLogoImport => ({ ok: false, error });
 
 async function bitmapPixels(source: Blob): Promise<Rgba8Pixels> {
-  const bitmap = await createImageBitmap(source, { colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none' });
+  const bitmap = await createImageBitmap(await uprightImageSource(source), { colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none' });
   try {
     return readSrgbExportBitmapPixels(bitmap);
   } finally {

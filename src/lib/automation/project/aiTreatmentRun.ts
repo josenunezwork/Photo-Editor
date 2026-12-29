@@ -50,11 +50,6 @@ export interface AiTreatmentTargetProof {
   uncertain?: boolean;
 }
 
-export interface AiTreatmentMutationEvidence {
-  applied: boolean;
-  exportFiles: string[];
-}
-
 export interface AiTreatmentRunReport {
   approvalFingerprint: string | null;
   /** Rollout receipts never imply that target 1 was replayed in this invocation. */
@@ -330,31 +325,9 @@ export function aiTreatmentLocalReplayProof(
     : { applied: false, editorExportFiles: exportFiles, mutationState: 'uncertain' };
 }
 
-/** A tool call is not proof of an edit: only an applied mutation receipt counts. */
-export function aiTreatmentEvidenceFromMutationProofs(proofs: AiTreatmentMutationEvidence[]): {
-  applied: boolean;
-  editorExportFiles: string[];
-} {
-  const applied = proofs.some((proof) => proof.applied);
-  const exportFiles = proofs.flatMap((proof) => proof.applied ? proof.exportFiles : []);
-  return { applied, editorExportFiles: exportFiles };
-}
-
 /** An editor claiming export is insufficient: the browser download must persist too. */
 export function aiTreatmentPersistedExportReceipt(editorExportFiles: string[], savedPaths: string[]): { files: string[] } | undefined {
   return editorExportFiles.length > 0 && savedPaths.length > 0 ? { files: savedPaths } : undefined;
-}
-
-export function safeAiTreatmentExportName(suggestedName: string, occupiedNames: ReadonlySet<string>, fallback = 'treatment-export'): string {
-  const source = suggestedName.split(/[\\/]/).pop() || fallback;
-  const clean = source.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '') || fallback;
-  const dot = clean.lastIndexOf('.');
-  const stem = dot > 0 ? clean.slice(0, dot) : clean;
-  const extension = dot > 0 ? clean.slice(dot) : '';
-  let index = 1;
-  let candidate = clean;
-  while (occupiedNames.has(candidate)) { candidate = stem + '-' + index.toString() + extension; index += 1; }
-  return candidate;
 }
 
 export type AiTreatmentExecutionMode = 'preview' | 'rollout';

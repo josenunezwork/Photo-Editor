@@ -77,7 +77,7 @@ export function findTwice(photos: readonly Known[]): Map<string, string> {
 }
 
 /** Reasons of the decoder that say the file is broken; the others say that this computer has no way to read it. */
-const BROKEN = /^(?:decode-failed|jpeg-no-frame-header|png-no-ihdr|unsupported-format)/u;
+const BROKEN = /^(?:decode-failed|jpeg-no-frame-header|png-no-ihdr|unsupported-format|photo-unsafe: This [A-Z]+ is damaged)/u;
 const PLAINLY: readonly (readonly [RegExp, string])[] = [[/^too-large/u, 'it has more than 64 million pixels'], [/^cmyk/u, 'it is in printing colors (CMYK)']];
 
 /** What a photo gets that left the folder while the check ran. */
