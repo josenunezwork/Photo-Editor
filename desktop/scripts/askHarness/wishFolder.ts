@@ -35,6 +35,13 @@ const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4, MOST_PHOTOS = 12;
 const MOST_WORDS = 8000;
 
 export interface Glance { readonly words: string; readonly picture: Picture | null }
+const MOST_LINES = 60;
+/** A list as the writer sees it: whole while it is short, else its beginning, and that there is more. */
+export function beginningOf(text: string): string {
+  const lines = text.trimEnd().split(/\r?\n/u);
+  return lines.length <= MOST_LINES ? lines.join('\n') : [...lines.slice(0, MOST_LINES), `(only the first ${MOST_LINES.toString()} of ${lines.length.toString()} lines; readText gives all)`].join('\n');
+}
+
 /** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. */
 export async function glanceAt(folder: string): Promise<Glance> {
   const names = filesIn(folder), photos = names.filter((name) => PHOTO.test(name)), isAlone = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length === 1, rows: string[] = [], small: Picture[] = [];
@@ -52,7 +59,7 @@ export async function glanceAt(folder: string): Promise<Glance> {
   let left = MOST_WORDS;
   const say = (name: string, words: string): void => { if (words.length > left) rows.push(`${name}: not shown here`); else { rows.push(`${name}:\n${words}`); left -= words.length; } };
   for (const name of names.filter((one) => !PHOTO.test(one))) {
-    if (!PHOTOSHOP.test(name)) { say(name, readFileSync(join(folder, name), 'utf8').split('\n').slice(0, 5).join('\n')); continue; }
+    if (!PHOTOSHOP.test(name)) { say(name, beginningOf(readFileSync(join(folder, name), 'utf8'))); continue; }
     try {
       const doc = await openHere(name, () => readFileSync(join(folder, name))), shown = drawn(doc);
       say(`${name}${shown ? see(shown) : ''}`, doc.list({ show: ['place', 'text', 'color', 'look', 'effects'] }));
