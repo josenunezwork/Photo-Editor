@@ -30,12 +30,12 @@ async function jpeg({ data, height, width }: Pixels, path: string): Promise<stri
 }
 
 /** `asker`: a command that takes the request on stdin and gives {text, usage} or {none}; null for the signed-in `claude` command. */
-export interface AskOptions { readonly asker: string | null; readonly env: NodeJS.ProcessEnv; readonly desk: string; readonly effort: string; readonly small: keyof typeof MODELS; readonly spent: (line: { readonly usd: number } & Readonly<Record<string, unknown>>) => void }
-export function askClaude({ asker, desk, effort, env, small, spent }: AskOptions): ChainPorts['ask'] {
+export interface AskOptions { readonly asker: string | null; readonly env: NodeJS.ProcessEnv; readonly desk: string; readonly effort: string; readonly spent: (line: { readonly usd: number } & Readonly<Record<string, unknown>>) => void }
+export function askClaude({ asker, desk, effort, env, spent }: AskOptions): ChainPorts['ask'] {
   let count = 0;
   mkdirSync(desk, { recursive: true });
   return async ({ for: what, model, page, pictures, words }: ModelAsk, signal): Promise<ModelAnswer> => {
-    const from = Date.now(), n = (count += 1), { in: inPrice, name, out: outPrice } = MODELS[model === 'small' ? small : model];
+    const from = Date.now(), n = (count += 1), { in: inPrice, name, out: outPrice } = MODELS[model];
     const content = [...await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), { type: 'text', text: words }];
     writeFileSync(join(desk, `${n.toString().padStart(2, '0')}-${what}.txt`), words);
     if (asker === null) return byCommand(name, page, content, effort, from, signal);

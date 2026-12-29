@@ -14,6 +14,9 @@ export interface Reply {
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+/** "None" is what a model says when there is nothing to say. */
+const complaint = (value: unknown): string => { const said = text(value).slice(0, 300); return /^(?:none|nothing|no|nope|n\/a|null|-+|empty|nothing else)?[.!]?$/iu.test(said) ? '' : said; };
+const isYes = (value: unknown): boolean | null => (value === true || (typeof value === 'string' && /^(?:yes|true)$/iu.test(value.trim())) ? true : value === false || (typeof value === 'string' && /^(?:no|false)$/iu.test(value.trim())) ? false : null);
 const names = (value: unknown): string[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]).map(text).filter(Boolean);
 const boxFrom = (value: unknown): Box | null => (Array.isArray(value) && value.length === 4 && value.every((one) => typeof one === 'number' && Number.isFinite(one)) ? { left: value[0] as number, top: value[1] as number, right: value[2] as number, bottom: value[3] as number } : null);
 /** Outlines as lists of [x, y]; one alone may come without the outer list. */
@@ -65,27 +68,36 @@ const unwrapped = (raw: unknown): unknown => (isRecord(raw) && isRecord(raw.do) 
 export function readReply(answer: string, find: FindView): Crossed<Reply> {
   const raw = unwrapped(jsonIn(answer)), back = (say: string): Crossed<never> => refused('model to step', say);
   if (!isRecord(raw)) return back('Answer with one JSON object, as the page says.');
+  /** A picture that a step before this one will make lies as the one it is made of. */
+  const from0 = new Map<string, string>(), findNow: FindView = (on, of) => find(on, from0.get(of) ?? of);
   const lines = Array.isArray(raw.doneWhen) ? raw.doneWhen.flatMap((one: unknown): GoalLine[] => {
     const words = isRecord(one) ? text(one.words) : text(one), kind = isRecord(one) ? KINDS.find((known) => known === text(one.kind)) : undefined;
     return words ? [{ kind: kind ?? 'look', words }] : [];
   }).slice(0, 8) : [];
-  const kind = text(raw.do), given = kind === 'several' ? (Array.isArray(raw.steps) ? raw.steps as unknown[] : []) : [raw], steps: Step[] = [], isEnd = kind === 'finish' || kind === 'ask' || kind === 'stop';
-  if (!isEnd) for (const one of given.slice(0, 10)) { const step = stepFrom(unwrapped(one), find); if (typeof step === 'string') return back(step); steps.push(step); }
-  if (!isEnd && !steps.length) return back('"several" needs "steps", a list of steps.');
-  const say = text(raw.say), from = /\d+/u.exec(text(raw.from) || String(typeof raw.from === 'number' ? raw.from : ''))?.[0];
+  const parts = (text(raw.do) === 'several' ? (Array.isArray(raw.steps) ? raw.steps as unknown[] : []) : [raw]).slice(0, 11).map(unwrapped), last = parts.at(-1), steps: Step[] = [];
+  if (!isRecord(last)) return back('"several" needs "steps", a list of steps.');
+  const kind = text(last.do), isEnd = kind === 'finish' || kind === 'ask' || kind === 'stop';
+  for (const one of isEnd ? parts.slice(0, -1) : parts) {
+    const step = stepFrom(one, findNow);
+    if (typeof step === 'string') return back(step);
+    if (step.do === 'fill') from0.set(step.as, from0.get(step.of) ?? step.of);
+    steps.push(step);
+  }
+  const say = text(last.say), from = /\d+/u.exec(text(raw.from) || String(typeof raw.from === 'number' ? raw.from : ''))?.[0];
   if ((kind === 'ask' || kind === 'stop') && !say) return back(`"${kind}" needs "say": what the person reads.`);
   return crossed({
-    doneWhen: lines.length ? lines : null, from: from === undefined ? null : Number(from), note: text(raw.note).slice(0, 300), steps, end: isEnd ? { do: kind, picture: text(raw.picture) || null, say } : null,
-    show: (Array.isArray(raw.show) ? raw.show as unknown[] : []).flatMap((one) => { const file = isRecord(one) ? text(one.picture) || text(one.file) : '', box = file ? placedBox(one as Record<string, unknown>, file, find) : null; return file && typeof box !== 'string' ? [{ file, box }] : []; }).slice(0, 2),
+    doneWhen: lines.length ? lines : null, from: from === undefined ? null : Number(from), note: text(raw.note).slice(0, 300), steps, end: isEnd ? { do: kind, picture: text(last.picture) || null, say } : null,
+    show: (Array.isArray(raw.show) ? raw.show as unknown[] : []).flatMap((one) => { const file = isRecord(one) ? text(one.picture) || text(one.file) : '', box = file ? placedBox(one as Record<string, unknown>, file, findNow) : null; return file && typeof box !== 'string' ? [{ file, box }] : []; }).slice(0, 2),
   });
 }
 
 export interface MaskLook { readonly isRight: boolean; readonly isSolid: boolean | null; readonly shadow: 'none' | 'cannot tell' | readonly (readonly [number, number])[][]; readonly see: string }
 export function readMaskLook(answer: string): MaskLook | null {
   const raw = jsonIn(answer);
-  if (!isRecord(raw) || typeof raw.whole !== 'boolean' || typeof raw.only !== 'boolean') return null;
-  const outlines = outlinesFrom(raw.shadow);
-  return { isRight: raw.whole && raw.only, isSolid: typeof raw.solid === 'boolean' ? raw.solid : null, shadow: outlines.length ? outlines : text(raw.shadow) === 'none' ? 'none' : 'cannot tell', see: text(raw.see).slice(0, 300) };
+  if (!isRecord(raw)) return null;
+  const isWhole = isYes(raw.whole), isAlone = isYes(raw.only), outlines = outlinesFrom(raw.shadow);
+  if (isWhole === null || isAlone === null) return null;
+  return { isRight: isWhole && isAlone, isSolid: isYes(raw.solid), shadow: outlines.length ? outlines : /^none\b/iu.test(text(raw.shadow)) ? 'none' : 'cannot tell', see: text(raw.see).slice(0, 300) };
 }
 export interface ResultLook { readonly lines: readonly { readonly passed: boolean; readonly see: string }[]; readonly other: string }
 /** A line that was not answered, or answered with a doubt, did not pass. */
@@ -93,5 +105,5 @@ export function readResultLook(answer: string, asked: number): ResultLook | null
   const raw = jsonIn(answer);
   if (!isRecord(raw) || !Array.isArray(raw.lines)) return null;
   const said = raw.lines as unknown[];
-  return { lines: Array.from({ length: asked }, (_, n) => { const one = said[n]; return isRecord(one) ? { passed: text(one.is) === 'yes', see: text(one.see).slice(0, 300) } : { passed: false, see: 'not answered' }; }), other: text(raw.other).slice(0, 300) };
+  return { lines: Array.from({ length: asked }, (_, n) => { const one = said[n]; return isRecord(one) ? { passed: isYes(one.is) === true, see: text(one.see).slice(0, 300) } : { passed: false, see: 'not answered' }; }), other: complaint(raw.other) };
 }

@@ -29,20 +29,21 @@ export function asCover(given: Uint8Array | null, size: Size): Crossed<Uint8Arra
 }
 
 /** What was looked at and still holds, by its name. */
-export function maskFor(joint: string, state: State, name: string, photo: Pixels): Crossed<Mask> {
+export function maskFor(joint: string, state: State, name: string, photo: Pixels, mayBeWrong = false): Crossed<Mask> {
   const mask = state.masks.get(name);
   if (!mask) return refused(joint, `There is no mask “${name}” in s${state.number.toString()}. It has: ${all(state.masks.keys())}.`);
   if (mask.width !== photo.width || mask.height !== photo.height) return refused(joint, `The mask “${name}” is for a picture of ${mask.width.toString()}x${mask.height.toString()}, this one has ${photo.width.toString()}x${photo.height.toString()}. Make it anew on this picture.`);
-  if (mask.seen !== 'right') return refused(joint, `The mask “${name}” is not right, as a look at it said. Make a better one first.`);
+  if (mask.seen !== 'right' && !mayBeWrong) return refused(joint, `The mask “${name}” is not right, as a look at it said. Make a better one first: "mask" can add to it or take from it.`);
   return holds(mask, photo) ? crossed(mask) : refused(joint, `The picture has changed where “${name}” lies since its mask was made. Make the mask anew on this picture.`);
 }
 
 const RIM = 6;
+/** What it is of says it. */
+export const isShadow = ({ of }: Pick<Mask, 'of'>): boolean => /shadow/iu.test(of);
 /** Thing and shadow together, larger by a rim, without what is to stay. */
 export function holeFor(masks: readonly Mask[], keep: readonly Mask[], photo: Pixels, grow: number, most: number): Crossed<Uint8Array> {
-  // More than one mask: the shadow was drawn, or it is one of them. One alone is the thing without it.
-  const unknown = masks.length > 1 ? undefined : masks.find(({ report }) => report.shadow === 'unknown' || report.shadow === 'longer');
-  if (unknown) return refused('mask to fill', `Whether “${unknown.name}” has a shadow is not known, and a shadow left behind shows. Draw the shadow with "mask" and give both masks.`);
+  const unknown = masks.some(isShadow) ? undefined : masks.find(({ report }) => report.shadow === 'unknown' || report.shadow === 'longer');
+  if (unknown) return refused('mask to fill', `Whether “${unknown.name}” has a shadow is not known, and a shadow left behind shows. Draw it with "mask", "thing": "the shadow of ${unknown.of}", and give both masks. If there is none, draw the darker ground right at its foot.`);
   const hole = new Uint8Array(photo.width * photo.height);
   let kept = 0, size = 0;
   for (const { cover, shadow } of masks) for (const [part, by] of [[cover, grow], [shadow, RIM]] as const) if (part) grown(part, photo.width, by).forEach((value, p) => { if (value) hole[p] = 1; });

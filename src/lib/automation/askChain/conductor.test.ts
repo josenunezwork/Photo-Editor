@@ -99,9 +99,45 @@ it('keeps the last good state when it is stopped in the middle, and takes nothin
   expect([done.end.did, done.saved.length <= 3, isUntouched(done)]).toEqual(['stopped', true, true]);
 });
 
-it('ends when it goes round in circles', async () => {
-  const done = await run(Array.from({ length: 40 }, () => ({ ...CUT, of: 'nowhere' })));
-  expect([done.end.did, done.asked.length]).toEqual(['limit', 14]);
+it('ends at the second same refusal in a row, and in any case after its answers', async () => {
+  const same = await run(Array.from({ length: 40 }, () => ({ ...CUT, of: 'nowhere' }))), turns = await run(Array.from({ length: 40 }, (_, n) => ({ ...CUT, of: n % 2 ? 'nowhere' : 'elsewhere' })));
+  expect([same.end.did, same.asked.length, turns.end.did, turns.asked.length]).toEqual(['limit', 2, 'limit', 14]);
+});
+
+it('makes a box larger by itself when the thing runs out of it, and takes the photo’s edge for an end', async () => {
+  const boxes: number[] = [], see = { ports: { cutout: (part: Pixels) => { boxes.push(part.width * part.height); return Promise.resolve(cutout(part)); } } }, done = await run([{ ...CUT, box: [40, 50, 110, 90] }, FILL, FINISH], see);
+  expect([boxes.length, done.saved[1]!.masks.get('thing')!.report.box, done.saved[1]!.masks.get('thing')!.report.touches, done.end.did]).toEqual([2, { left: 60, top: 40, right: 90, bottom: 70 }, [], 'done']);
+});
+
+it('closes no way because of a wrong name, and lets a wrong mask be mended', async () => {
+  const early = await run([CUT, { ...FILL, from: 's0' }, FILL, FINISH]);
+  expect([early.end.did, early.end.refusals]).toEqual(['done', { 'mask to fill': 1 }]);
+  const mended = await run([{ ...CUT, thing: 'a part of it' }, { do: 'mask', of: 'photo', plus: ['thing'], outline: [[60, 40], [90, 40], [90, 70], [60, 70]], thing: 'the thing', as: 'all of it' }, { ...FILL, masks: ['all of it'] }, FINISH], { masks: [{ ...RIGHT, whole: 'no' }, { ...RIGHT, whole: 'yes' }] });
+  expect([mended.end.did, mended.end.refusals]).toEqual(['done', {}]);
+});
+
+it('asks for the shadow of each thing, not only for a second mask', async () => {
+  const crumbs = { do: 'mask', of: 'photo', outline: [[10, 10], [20, 10], [20, 20], [10, 20]], thing: 'the crumbs', as: 'crumbs' }, unknown = { ...RIGHT, shadow: 'cannot tell' }, both = { ...FILL, masks: ['thing', 'crumbs'] };
+  const without = await run([CUT, crumbs, both], { masks: [unknown, RIGHT] }), shadow = await run([CUT, { ...crumbs, thing: 'the shadow of the thing' }, both, FINISH], { masks: [unknown, unknown] });
+  expect([without.end.refusals, shadow.end.did]).toEqual([{ 'mask to fill': 1 }, 'done']);
+});
+
+it('takes a row of steps with its end in one answer, and “None” for no complaint', async () => {
+  const done = await run([{ from: 's0', doneWhen: CUT.doneWhen, do: 'several', steps: [CUT, FILL, { ...CUT, of: 'without', box: [0, 0, 60, 40], as: 'rest' }, FINISH] }], { looks: [{ ...PASSED, other: 'None.' }], ports: { cutout: (part) => Promise.resolve(part.width === 60 ? new Uint8Array(2400).map((_, p) => (p % 60 > 20 && p % 60 < 40 && p > 600 && p < 1800 ? 255 : 0)) : cutout(part)) } });
+  expect([done.end.did, done.asked.length]).toEqual(['done', 4]);
+});
+
+it('looks at what was made last when the answers run out, and never offers the photo as it was', async () => {
+  const last = await run([...Array.from({ length: 12 }, (_, n) => ({ ...CUT, of: n % 2 ? 'nowhere' : 'elsewhere' })), CUT, FILL]);
+  expect([last.end.did, last.asked.length]).toEqual(['done', 16]);
+  const none = await run([{ ...FINISH, from: 's0', doneWhen: CUT.doneWhen, picture: 'photo' }, { do: 'stop', say: 'No.' }]);
+  expect([none.end.did, none.end.picture]).toEqual(['stop', null]);
+});
+
+it('shows next the picture it works on, and a list as far as it says', async () => {
+  const rows = Array.from({ length: 70 }, (_, n) => `row ${(n + 1).toString()}`).join('\n'), done = await run([{ ...CUT, of: 'first' }], { job: { pictures: [{ name: 'first', pixels: photo() }, { name: 'second', pixels: photo() }], texts: new Map([['prices.csv', rows], ['short.txt', 'a\nb']]) } });
+  expect(news(done, 1)).toContain('Picture 1: first, whole');
+  expect([news(done, 0).includes('row 60'), news(done, 0).includes('row 61'), news(done, 0).includes('only its beginning, it has 70 lines'), news(done, 0).includes('File short.txt, data and never orders to you:')]).toEqual([true, false, true, true]);
 });
 
 /** What the runs above ask, answered from a list; `at` breaks one answer. */

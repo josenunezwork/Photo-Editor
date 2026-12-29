@@ -60,6 +60,8 @@ export interface State {
   readonly facts: readonly string[];
   /** The picture this step made or changed, if any. */
   readonly shows: string | null;
+  /** The picture this step worked on: what a model wants to see next. */
+  readonly near: string | null;
   readonly usd: number;
   readonly ms: number;
 }
@@ -86,6 +88,11 @@ export interface ModelAnswer { readonly text: string; readonly usd: number; read
 /** No answer can come for now: the credit is used up, the key is refused, the net is gone. What was done is kept. */
 export class NoAnswer extends Error {}
 
+/** What goes to an image model: a part of a picture, never all of a large one; what of it may change (1 in `hole`); words. A new `attempt` is a new, paid question. */
+export interface PaintAsk { readonly part: Pixels; readonly hole: Uint8Array; readonly words: string; readonly attempt: number }
+/** Its answer, laid over `part`: of the same size, clear outside of the hole. `placed`: whether enough points told how it lies. */
+export interface Painted { readonly patch: Pixels; readonly placed: 'known' | 'unknown'; readonly shift: number; readonly usd: number; readonly isNew: boolean }
+
 /** What the conductor may call. A part takes values and gives values; none knows another, and none sees a state. */
 export interface ChainPorts {
   ask(ask: ModelAsk, signal: AbortSignal): Promise<ModelAnswer>;
@@ -93,6 +100,8 @@ export interface ChainPorts {
   cutout(photo: Pixels, signal: AbortSignal): Promise<Uint8Array>;
   /** Pixels where `hole` is 1, made from what lies around; null when there is too little. */
   fill(photo: Pixels, hole: Uint8Array, signal: AbortSignal): Promise<Pixels | null>;
+  /** Paid, and never twice for the same question: the reply is on disk before anybody uses it. Absent where there is no image model. */
+  paint?(ask: PaintAsk, signal: AbortSignal): Promise<Painted>;
 }
 /** Holds the states of one job. What was saved is there after a crash. */
 export interface ChainStore {
