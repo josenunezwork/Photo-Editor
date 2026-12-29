@@ -6,6 +6,7 @@ import type { AskFaceEvent, AskRoad } from '@/lib/automation/askFace/askFace';
 
 import { AskFace } from './AskFace';
 import { lensPlace } from './AskFaceOnPhoto';
+import { AskFaceTable } from './AskFaceTable';
 
 let send: (event: AskFaceEvent) => void = () => undefined;
 const run = { agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn(() => Promise.resolve(null)), drop: vi.fn() };
@@ -44,4 +45,19 @@ it('puts the close look beside the photo, and over it only where there is no roo
   const canvas = { width: 1300, height: 700 }, box = { left: 100, top: 300, width: 200, height: 100 };
   expect(lensPlace(box, { width: 1600 }, { panX: 250, panY: 40, zoom: 0.5 }, canvas, 340)).toMatchObject({ left: 26, line: { left: 234, width: 63 } });
   expect(lensPlace(box, { width: 2500 }, { panX: 20, panY: 40, zoom: 0.5 }, canvas, 340)).toMatchObject({ left: 1080, line: null });
+});
+
+it('makes the pair in doubt before the rest of three hundred, and never reads a file that is out of view again', async () => {
+  const read: string[] = [], waits: (() => void)[] = [];
+  const load = (name: string) => () => new Promise<ImageBitmap>((_, reject) => { read.push(name); waits.push(() => reject(new Error('no picture here'))); });
+  const names = Array.from({ length: 300 }, (_, at) => `${String(at)}.jpg`), sources = new Map(names.map(name => [name, load(name)])), tiles = names.map(name => ({ name, is: 'waiting' as const }));
+  const table = (now: typeof tiles, doubts: { name: string; why: string }[]) => <AskFaceTable bottom={0} doubts={doubts.map(doubt => ({ ...doubt, at: 1 }))} left={new Set()} onAnswer={() => undefined} sources={sources} tiles={now} />;
+  const next = () => act(async () => { waits.shift()!(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+  const { rerender } = render(table(tiles, []));
+  expect(read).toEqual(['0.jpg']);
+  rerender(table(tiles.slice(200), [{ name: '290.jpg', why: 'Cut off at the edge.' }]));
+  await next();
+  expect(read[1]).toBe('290.jpg');
+  await next();
+  expect(read[2]).toBe('200.jpg');
 });
