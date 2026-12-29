@@ -1,5 +1,5 @@
 import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey, type LookPhotoAdaptation, type OpPreset } from '@/engine/ops/presets';
-import { topRepairOver } from '@/lib/layer/repairLayers';
+import { repairOver, topRepairOver } from '@/lib/layer/repairLayers';
 import { layerUnitMap, rebaseAdjustmentAreas, stampAdjustmentAreas, type AdjustmentsAdded } from '@/model/AdjustmentArea';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { replaceLayers, type Document } from '@/model/Document';
@@ -92,7 +92,7 @@ export function lookLayers(document: Document, layerId: string): readonly Layer[
     if (layer.type !== 'adjustment' || layer.parentId !== own.parentId || !(free || layer.clipToBelow)) break;
     over.unshift(layer);
   }
-  const repair = topRepairOver(document, own), worn = repair && adjustmentsOver(layers, repair).find(({ effects }) => lookOnLayer(effects));
+  const repair = repairOver(document, own), worn = repair && adjustmentsOver(layers, repair).find(({ effects }) => lookOnLayer(effects));
   return [...(worn ? [worn] : []), ...over, own];
 }
 

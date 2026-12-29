@@ -72,4 +72,30 @@ describe('an adjustment on a photo with repairs over it', () => {
     store().addEffectToActiveLayer('exposure');
     expect(store().document!.layers.find(({ id }) => id === photo.id)!.effects).toHaveLength(1);
   });
+
+  it.each(['under the photo', 'laid round the product'])('leaves a white background %s white', (where) => {
+    const { photo, restored } = openRestored();
+    const fill = { id: 'fill', type: 'color-fill' as const, enabled: true, params: { color: '#ffffff', opacity: 1 } };
+    const removal = createRasterLayer({ name: REPAIR_LAYER_NAMES.removal, ...size });
+    const layers = where === 'under the photo'
+      ? [createRasterLayer({ name: 'White Background', ...size }), photo, removal]
+      : [photo, createAdjustmentLayer({ name: photo.name, ...size, effects: [fill] }), removal];
+    const open = () => useEditorStore.setState({ document: replaceLayers(restored, layers, photo.id), activeLayerId: photo.id, selectedLayerIds: [photo.id] });
+    const onPhoto = () => store().document!.layers.find(({ id }) => id === photo.id)!.effects.map(({ type }) => type);
+    open();
+    store().addEffectToActiveLayer('exposure');
+    expect(names()).toEqual(layers.map(({ name }) => name));
+    expect(onPhoto()).toEqual(['exposure']);
+    open();
+    expect(putLookOn(getPreset('sepia')!)).toBe('');
+    expect(lookSeenOn(store().document!, photo.id)?.preset.id).toBe('sepia');
+    expect(names().at(-1)).toBe(REPAIR_LAYER_NAMES.removal);
+  });
+
+  it('is seen while the group of the repairs is hidden', () => {
+    const { photo, group, restored } = openRestored();
+    useEditorStore.setState({ document: replaceLayers(restored, restored.layers.map((layer) => layer === group ? { ...layer, visible: false } : layer), photo.id) });
+    store().addEffectToActiveLayer('exposure');
+    expect(store().document!.layers.find(({ id }) => id === photo.id)!.effects).toHaveLength(1);
+  });
 });
