@@ -142,8 +142,12 @@ export const ProductTableRow = memo(function ProductTableRow({ rowKey, row, cove
   const { over, props } = useDropTarget(id => actions.drop(id, row, null), !readOnly);
   const cover = coverage.byShot.get(shots[0]?.id ?? '')?.photos[0] ?? row.photos[0];
   const missing = coverage.missing.map(shot => shot.label);
-  const status = row.photos.length === 0 ? COPY.noPhotos : missing.length === 0 ? COPY.complete : COPY.missingShots(missing);
-  return <li className={`border-b border-hairline ${over ? 'bg-accent-surface-strong' : ''}`} data-product-row={row.id} {...props}>
+  const baseStatus = row.photos.length === 0 ? COPY.noPhotos : missing.length === 0 ? COPY.complete : COPY.missingShots(missing);
+  const status = row.notInList ? COPY.notInList : baseStatus;
+  const statusTitle = row.notInList
+    ? (missing.length > 0 ? `${COPY.notInList} · ${missing.map(COPY.noShot).join(', ')}` : COPY.notInList)
+    : (missing.length > 0 ? missing.map(COPY.noShot).join(', ') : undefined);
+  return <li className={`border-b border-hairline ${over ? 'bg-accent-surface-strong' : ''}`} data-product-not-in-list={row.notInList ? 'true' : undefined} data-product-row={row.id} {...props}>
     <div className="group grid min-h-[52px] items-center gap-x-2 px-2" style={rowColumns(shots.length)}>
       {row.photos.length > 0 ? <button aria-expanded={expanded} aria-label={COPY.showPhotos(row.name)} className={BUTTON_ICON_MINI} onClick={() => actions.toggle(rowKey)} type="button">
         <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 ${expanded ? 'rotate-90' : ''}`} /></button> : <span />}
@@ -155,7 +159,7 @@ export const ProductTableRow = memo(function ProductTableRow({ rowKey, row, cove
       {shots.map(shot => <ShotCell enabled={!readOnly} found={coverage.byShot.get(shot.id)} key={shot.id} onDrop={id => actions.drop(id, row, shot.id)} shot={shot} />)}
       <span className="numeric text-center text-[12px] text-secondary">{row.photos.length}</span>
       <span className="flex min-w-0 items-center gap-1 text-[12px]">
-        <span className={`min-w-0 truncate ${missing.length === 0 ? 'text-secondary' : 'text-primary'}`} title={missing.length > 0 ? missing.map(COPY.noShot).join(', ') : undefined}>{status}</span>
+        <span className={`min-w-0 truncate ${missing.length === 0 && !row.notInList ? 'text-secondary' : 'text-primary'}`} title={statusTitle}>{status}</span>
         {row.photos.length === 0 && !readOnly ? <Tooltip content={COPY.remove}><button aria-label={`${COPY.remove}: ${row.name}`} className={BUTTON_ICON_SMALL} onClick={() => actions.remove(row)} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button></Tooltip> : null}
       </span>
     </div>

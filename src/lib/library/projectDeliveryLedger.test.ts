@@ -40,7 +40,21 @@ describe('photoDeliveryHeadWitness', () => {
     expect(photoDeliveryHeadWitness({ ...base, revisionAtAdd: 4 })).not.toBe(witness);
     expect(photoDeliveryHeadWitness({ ...base, versions: [{ id: 'v1' } as never] })).not.toBe(witness);
     expect(photoDeliveryHeadWitness({ ...base, width: 999 })).not.toBe(witness);
+    expect(photoDeliveryHeadWitness({ ...base, title: '4821-1.jpg' })).not.toBe(witness);
+    expect(photoDeliveryHeadWitness({ ...base, product: { sku: '4821' } })).not.toBe(witness);
     expect(witness).toMatch(/^[0-9a-z]{1,16}$/);
+  });
+
+  it('marks photos changed after renaming or renumbering, without storing names or codes', () => {
+    const refs = [photo(1, { title: '4702-1', product: { sku: '4702' } }), photo(2, { title: '4900-1', product: { sku: '4900' } })];
+    expect(record(refs)).toBe(true);
+    const renamed = [photo(1, { title: '4821-1', product: { sku: '4821' } }), refs[1]!];
+    const state = diffProjectDeliveryState(renamed, readProjectDeliveryHeads(project.projectId, project.projectCreatedAt));
+    expect(state.changedOrNew.map(ref => ref.id)).toEqual(['photo-1']);
+    expect(state.unchangedExportedCount).toBe(1);
+    const raw = localStorage.getItem(PROJECT_DELIVERY_LEDGER_KEY)!;
+    expect(raw).not.toContain('4702');
+    expect(raw).not.toContain('4821');
   });
 });
 

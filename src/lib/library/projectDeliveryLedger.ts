@@ -5,11 +5,12 @@
  * and holds only what those cannot: per photo, a short hash of the photo's
  * head identity at export time.
  *
- * The witness hashes non-sensitive head fields only (source kind, tile id,
- * add time and revision, replacement epoch, version count, dimensions). The
- * store never holds pixels, titles, file or folder names, paths, handles or
- * error text. It is strictly local (kept rule 2): nothing here is synced,
- * archived or reported. The envelope is versioned; a record with any field
+ * The witness hashes non-sensitive head fields (source kind, tile id, add time
+ * and revision, replacement epoch, version count, dimensions, and the photo's
+ * title and product number so renames and renumbering mark it changed since the
+ * last export). The store holds only the short hash — never pixels, titles,
+ * SKUs, file or folder names, paths, handles or error text. It is strictly local
+ * (kept rule 2): nothing here is synced, archived or reported. The envelope is versioned; a record with any field
  * outside the schema is dropped rather than repaired. Retention: the
  * {@link PROJECT_DELIVERY_PROJECT_LIMIT} most recently delivered projects and
  * at most {@link PROJECT_DELIVERY_PHOTO_LIMIT} photos per project.
@@ -66,7 +67,7 @@ function hash(text: string, seed: number): number {
   return value >>> 0;
 }
 
-/** A short, stable hash of the photo's head identity. Editorial metadata (rating, flag, notes, opens) is not part of it. */
+/** A short, stable hash of the photo's exported identity (head, name and product number). Editorial metadata (rating, flag, notes, opens) is not part of it. */
 export function photoDeliveryHeadWitness(ref: LibraryDocumentRef): string {
   const { source } = ref;
   const identity = [
@@ -77,6 +78,8 @@ export function photoDeliveryHeadWitness(ref: LibraryDocumentRef): string {
     photoReplacementEpoch(ref),
     ref.versions?.length ?? 0,
     `${ref.width}:${ref.height}`,
+    ref.title,
+    ref.product?.sku ?? '',
   ].join('\u0000');
   return hash(identity, 0x811c9dc5).toString(36) + hash(identity, 0x9e3779b9).toString(36);
 }

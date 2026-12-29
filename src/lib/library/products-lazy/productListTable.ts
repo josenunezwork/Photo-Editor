@@ -1,5 +1,6 @@
 /** A product list as a person has it: a pasted table or a CSV/TSV file, read on this device into rows and then products. */
-import { MAX_PRODUCTS, PRODUCT_LIMITS, cleanProductText } from '@/lib/library/productSheet';
+import type { LibraryDocumentRef, LibraryProductShot } from '@/lib/library/types';
+import { MAX_PRODUCTS, PRODUCT_LIMITS, cleanProductText, photoShotId, type ProductRow } from '@/lib/library/productSheet';
 import { nameTokens } from './productText';
 
 export const MAX_LIST_BYTES = 8 * 1024 * 1024;
@@ -98,10 +99,10 @@ export function parseListTable(raw: string): ListTable {
 }
 
 const HEADINGS: Readonly<Record<ListColumn, readonly string[]>> = {
-  code: ['sku', 'variant sku', 'product sku', 'item sku', 'code', 'product code', 'item code', 'item number', 'item no', 'item', 'part number', 'part no', 'model', 'model number', 'style', 'style number', 'article', 'ref', 'reference', 'id', 'barcode', 'ean', 'upc', 'gtin', 'handle'],
+  code: ['sku', 'variant sku', 'product sku', 'item sku', 'code', 'product code', 'item code', 'item number', 'item no', 'item', 'part number', 'part no', 'model', 'model number', 'style', 'style number', 'article', 'article number', 'article no', 'number', 'ref', 'reference', 'id', 'barcode', 'ean', 'upc', 'gtin', 'handle'],
   name: ['name', 'product name', 'product', 'title', 'product title', 'item name', 'description', 'item description'],
   variant: ['colour', 'color', 'variant', 'finish', 'option', 'option1 value', 'option 1 value', 'colourway', 'colorway', 'size', 'material'],
-  files: ['file', 'files', 'file name', 'file names', 'filename', 'filenames', 'photo', 'photos', 'photo file names', 'image', 'images', 'image file', 'image src', 'variant image', 'image url', 'picture', 'pictures'],
+  files: ['photo file names', 'file names', 'file name', 'filenames', 'filename', 'files', 'file', 'image file', 'image src', 'variant image', 'image url', 'photos', 'photo', 'images', 'image', 'pictures', 'picture'],
   note: ['note', 'notes', 'comment', 'comments', 'remarks'],
 };
 const COLUMN_ORDER: readonly ListColumn[] = ['code', 'name', 'variant', 'files', 'note'];
@@ -148,6 +149,29 @@ function fileHint(value: string): string | null {
   return cleanProductText(name, 256) ?? null;
 }
 
+const FILE_RANGE = /^([^\d]*?)(\d{2,8})\s*[-–]\s*([^\d]*?)(\d{2,8})(\.[a-z0-9]{1,8})?$/iu;
+
+/** Expands a camera-order range such as `IMG_5201-5204` or `DSC0098-0102.jpg`, leaving dates and ordinary dashes alone. */
+function fileHints(value: string): string[] {
+  const single = fileHint(value);
+  if (!single) return [];
+  const match = FILE_RANGE.exec(single);
+  if (!match) return [single];
+  const [, prefix = '', startText = '', repeatPrefix = '', endText = '', ext = ''] = match;
+  if (repeatPrefix !== '' && repeatPrefix.toLowerCase() !== prefix.toLowerCase()) return [single];
+  // Without a prefix, require at least 3 digits so short numbers are not treated as ranges.
+  if (prefix === '' && startText.length < 3) return [single];
+  const start = Number(startText), end = Number(endText);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start || end - start >= MAX_HINTS) return [single];
+  if (endText.length < startText.length || endText.length > startText.length + 1) return [single];
+  const width = startText.length;
+  const expanded: string[] = [];
+  for (let current = start; current <= end; current += 1) {
+    expanded.push(`${prefix}${current.toString().padStart(width, '0')}${ext}`);
+  }
+  return expanded;
+}
+
 /**
  * Rows as products. Rows that repeat a code are one product: the first row's details count and every row's file names
  * do. A row with only a file name belongs to the product above it, as store exports write it.
@@ -165,7 +189,7 @@ export function listedProducts(table: ListTable, mapping: ListMapping, hasHeadin
     const listedName = cleanProductText(cell('name'), PRODUCT_LIMITS.name);
     const variant = cleanProductText(cell('variant'), PRODUCT_LIMITS.variant);
     const note = cleanProductText(cell('note'), PRODUCT_LIMITS.note);
-    const files = cell('files').split(/[|;\n]+/u).map(fileHint).filter(name => name !== null);
+    const files = cell('files').split(/[|;\n]+/u).flatMap(fileHints);
     const name = listedName ?? code;
     if (!name) {
       if (files.length > 0 && above) for (const file of files) addFile(above.files, file);
@@ -206,4 +230,26 @@ export function csvCell(value: string): string {
 /** With the mark that makes spreadsheets read accents correctly. */
 export function csvText(rows: readonly (readonly string[])[]): string {
   return `\ufeff${rows.map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}
+
+/** Rows for "Save Product List…", with both the original file names and each photo's current name in the project. */
+export function productListCsvRows(
+  rows: readonly ProductRow[],
+  shots: readonly LibraryProductShot[],
+  fileNameOf: (photo: LibraryDocumentRef) => string | undefined,
+): string[][] {
+  const shotCount = (row: ProductRow, wantedShot: string) => row.photos.filter(photo => photoShotId(photo, shots) === wantedShot).length.toString();
+  return [
+    ['Name', 'Code', 'Color', 'Note', 'Photos', 'Photo file names', 'Name in the project', ...shots.map(shot => shot.label)],
+    ...rows.map(row => [
+      row.name,
+      row.code ?? '',
+      row.variant ?? '',
+      row.note ?? '',
+      row.photos.length.toString(),
+      row.photos.map(photo => fileNameOf(photo) ?? photo.title).join(' | '),
+      row.photos.map(photo => photo.title).join(' | '),
+      ...shots.map(shot => shotCount(row, shot.id)),
+    ]),
+  ];
 }
