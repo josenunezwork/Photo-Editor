@@ -100,6 +100,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/generalImage/capability/programBox.ts',
     'src/lib/automation/generalImage/capability/programBoxFacts.ts',
     'src/lib/automation/generalImage/capability/programBoxRun.ts',
+    'src/lib/export/convertPhotos/cameraData.ts',
     'src/ui/canvas/program-box-lazy/ProgramBoxWindow.tsx',
     'src/ui/canvas/program-box-lazy/programBoxCopy.ts',
     'src/ui/canvas/program-box-lazy/programBoxDraft.ts',
