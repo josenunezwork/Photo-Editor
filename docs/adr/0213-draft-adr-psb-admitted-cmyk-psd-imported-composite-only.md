@@ -18,7 +18,7 @@ Status: draft (lane compat-r2-psd). Amends the PSD capability contract in `src/l
 8-bit CMYK, Lab and Duotone open with their layers, and Indexed opens as its one picture (`photoshopColorModes.ts`). The mode list
 of ag-psd is still not touched: only its check of the header refuses these modes, so the header says RGB or gray while it reads, and
 each layer is then unpacked by its own mode. If the layers of a CMYK file cannot be read, it comes in as one picture as before.
-So does one that shows an adjustment layer: none of them can be taken over in CMYK, and without it the photo looked wrong.
+So does any Photoshop file whose layers look different here (`draft-cmykflat.md`).
 CMYK and Lab at 16 bits and Multichannel stay refused.
 
 ## Why composite-only

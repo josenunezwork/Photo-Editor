@@ -1455,6 +1455,19 @@ describe('Photoshop PSD common-subset export', () => {
     expect(warningCodes(result.warnings)).toContain('adjustment-layer-not-exported');
   });
 
+  it('saves without the masks of groups, and says so, where only they would make the file too large', () => {
+    const groups = ['a', 'b'].map((id) => createGroupLayer({ hasMask: true, height: 400, id, name: id, width: 400 }));
+    const layer = createRasterLayer({ height: 400, id: 'photo', name: 'Photo', parentId: 'a', width: 400 });
+    const save = (maxWorkingSetBytes?: number) => createPhotoshopDocument({
+      document: createDocument({ height: 400, layers: [...groups, layer], name: 'Large', width: 400 }), maxWorkingSetBytes,
+      readLayerPixels: () => pixels(400, 400), readMaskPixels: () => pixels(400, 400),
+    });
+    expect(warningCodes(save().warnings)).not.toContain('group-mask-not-exported');
+    const tight = save(21 * 1024 * 1024);
+    expect(tight.warnings.filter(({ code }) => code === 'group-mask-not-exported').map(({ layerId }) => layerId)).toEqual(['a', 'b']);
+    expect(parsePhotoshopBuffer(tight.data).document.layers).toHaveLength(3);
+  });
+
   it('rejects an oversized aggregate export working set before invoking any readback', () => {
     const layer = createRasterLayer({
       hasMask: true,

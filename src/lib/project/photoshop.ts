@@ -231,7 +231,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-color result can differ.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB, applying embedded matrix/TRC ICC profiles (such as Display P3, Adobe RGB, and ProPhoto RGB) and converting 16/32-bit data to 8-bit sRGB; unsupported profiles fall back to sRGB with a warning, and embedded ICC profiles are omitted on PSD export.' },
   { area: 'PSB (Large Document Format)', import: 'partial', export: 'none', note: 'Version 2 files import under the same file-size, decoded-memory and dimension limits as PSD (ag-psd reads 64-bit section lengths). Export always writes PSD.' },
-  { area: 'CMYK and unsupported color modes', import: 'partial', export: 'none', note: '8-bit CMYK, Lab and Duotone import with their layers, and Indexed as its one picture. CMYK is converted without its profile, R = (255-C)(255-K)/255, so colors are approximate; a CMYK file that shows an adjustment layer, or whose layers cannot be read, imports as one flattened composite. 16-bit CMYK and Lab, and Multichannel, are rejected with a clear error.' },
+  { area: 'CMYK and unsupported color modes', import: 'partial', export: 'none', note: '8-bit CMYK, Lab and Duotone import with their layers, and Indexed as its one picture. CMYK is converted without its profile, R = (255-C)(255-K)/255, so colors are approximate; a CMYK file whose layers cannot be read imports as one flattened composite. 16-bit CMYK and Lab, and Multichannel, are rejected with a clear error.' },
 ] satisfies readonly PhotoshopCapabilityEntry[];
 
 export const PHOTOSHOP_CAPABILITY_REPORT: PhotoshopCapabilityReport = Object.freeze({
@@ -271,6 +271,7 @@ interface ExportContext {
   document: Document;
   drawLayer?: DrawPhotoshopLayer;
   exportedLayerIds: Set<string>;
+  keepsGroupMasks: boolean;
   numericIdByLayerId: Map<string, number>;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
   readMaskPixels?: (layer: Layer) => ReadbackPixels | null;
@@ -1023,13 +1024,15 @@ export function createPhotoshopDocument({
     MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES,
     'PSD export working-set limit',
   );
-  assertPhotoshopExportWorkingSet(
-    document,
-    Boolean(readMaskPixels),
-    Boolean(readMergedPixels),
-    workingSetLimit,
-    Boolean(drawLayer),
+  const neededBytes = (withGroupMasks: boolean): number => (
+    photoshopExportWorkingSetBytes(document, Boolean(readMaskPixels), Boolean(readMergedPixels), withGroupMasks, Boolean(drawLayer))
   );
+  // Where only the masks of groups make it too large, it is saved without them, and that is said.
+  const keepsGroupMasks = neededBytes(true) <= workingSetLimit;
+  if (!keepsGroupMasks && neededBytes(false) > workingSetLimit) {
+    const [size, sizeLimit] = byteSizeAndLimit(neededBytes(true), workingSetLimit);
+    throw exportSizeRefusal(`This document is too large to export as PSD. It needs about ${size} of memory, above the ${sizeLimit} limit.`);
+  }
   const warnings: PhotoshopWarning[] = [];
   const numericIdByLayerId = new Map(document.layers.map((layer, index) => [layer.id, index + 1]));
   const childrenByParent = buildExportHierarchy(document.layers, warnings);
@@ -1039,6 +1042,7 @@ export function createPhotoshopDocument({
     document,
     drawLayer,
     exportedLayerIds: new Set(),
+    keepsGroupMasks,
     numericIdByLayerId,
     readLayerPixels,
     readMaskPixels,
@@ -1145,13 +1149,13 @@ export function createPhotoshopDocument({
  * default keeps ordinary layered documents available while refusing exports
  * whose synchronous browser working set is likely to exhaust the renderer.
  */
-function assertPhotoshopExportWorkingSet(
+function photoshopExportWorkingSetBytes(
   document: Document,
   includeMaskReadbacks: boolean,
   includeCompositeReadback: boolean,
-  limit: number,
+  includeGroupMasks: boolean,
   drawsLayers: boolean,
-): void {
+): number {
   const documentBytes = checkedRgba8BufferByteLength(
     document.width,
     document.height,
@@ -1166,7 +1170,7 @@ function assertPhotoshopExportWorkingSet(
   );
 
   for (const layer of document.layers) {
-    if (layer.type === 'group' && includeMaskReadbacks && layer.hasMask) {
+    if (layer.type === 'group' && includeMaskReadbacks && includeGroupMasks && layer.hasMask) {
       const { h, w } = layerSourceSize(layer);
       const maskBytes = checkedRgba8BufferByteLength(w, h, `PSD mask "${layer.name}"`);
       retainedReadbackBytes = checkedByteSum(retainedReadbackBytes, maskBytes, 'PSD export retained-mask estimate');
@@ -1221,7 +1225,7 @@ function assertPhotoshopExportWorkingSet(
     PHOTOSHOP_EXPORT_METADATA_RESERVE_BYTES,
     'PSD export output reserve',
   );
-  const estimatedBytes = [
+  return [
     retainedReadbackBytes,
     documentBytes,
     writerScratchBytes,
@@ -1230,11 +1234,6 @@ function assertPhotoshopExportWorkingSet(
     (total, bytes) => checkedByteSum(total, bytes, 'PSD export working-set estimate'),
     0,
   );
-
-  if (estimatedBytes > limit) {
-    const [size, sizeLimit] = byteSizeAndLimit(estimatedBytes, limit);
-    throw exportSizeRefusal(`This document is too large to export as PSD. It needs about ${size} of memory, above the ${sizeLimit} limit.`);
-  }
 }
 
 function checkedByteSum(left: number, right: number, label: string): number {
@@ -3016,9 +3015,11 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     };
 
     if (layer.type === 'group') {
-      const maskPixels = layer.hasMask ? context.readMaskPixels?.(layer) ?? null : null;
+      const maskPixels = layer.hasMask && context.keepsGroupMasks ? context.readMaskPixels?.(layer) ?? null : null;
       if (layer.hasMask && !maskPixels) {
-        addWarning(context.warnings, 'group-mask-not-exported', 'The mask of this group could not be read, so all of the group shows.', 'lossy', layer);
+        addWarning(context.warnings, 'group-mask-not-exported', context.keepsGroupMasks
+          ? 'The mask of this group could not be read, so all of the group shows.'
+          : 'This document is too large to save the masks of its groups too, so all of the group shows.', 'lossy', layer);
       }
       if (maskPixels && losesMaskSettings(layer)) noteLostMaskSettings(layer, context.warnings);
 

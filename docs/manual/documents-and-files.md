@@ -51,8 +51,9 @@ Layers, groups, masks, clipping, blend modes and the common layer styles come in
 Some things come in as a picture of what they looked like, among them Smart Objects, shapes and color fills. Of the adjustment
 layers, Levels, Curves, Invert, Posterize and Channel Mixer stay adjustments you can change; the others are left out. See-through
 layers get a **Legacy** blend mode, which mixes colors as Photoshop does. The message after opening lists what was changed. Colors
-above 8 bits become 8 bits. Files in CMYK, Lab, Duotone or Indexed color open as RGB. A CMYK
-file with adjustment layers opens as one picture, the way it was saved. At 16 bits, CMYK and Lab can’t be read. Files
+above 8 bits become 8 bits. Files in CMYK, Lab, Duotone or Indexed color open as RGB. If the
+layers of a file look different here than the finished picture it was saved with, it opens as that picture; press **Open with Layers**
+in the message to get the layers in a tab of their own. At 16 bits, CMYK and Lab can’t be read. Files
 with dozens of large layers open too, up to 512 MB. If a file needs more memory than there is, the app says so and leaves your open
 photos as they are.
 
