@@ -33,4 +33,4 @@ What broke was seeing.
 The same question over 168 photos, Haiku, one run each: one call with five sheets 165 right, five calls side by side 164,
 fourteen calls with larger pictures 166. No difference shown, so there is one look, inside the writer's own call.
 Many small looks marked their doubts better (none wrong and sure, against two), and would be the next thing to try where a
-detail decides: photos with only a hand in them were missed in three of five runs.
+detail decides: photos with only a hand in them were missed by Haiku in three of four runs; Sonnet, asked once, found all.
