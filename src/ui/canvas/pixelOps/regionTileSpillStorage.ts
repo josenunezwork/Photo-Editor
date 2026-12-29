@@ -20,6 +20,7 @@ import {
   type RegionTileSpillLockManager,
   type RegionTileSpillResult,
 } from './regionTileSpillStore';
+import type { SpillFileAnswer, SpillFileRequest } from './regionTileSpillFile.worker';
 
 interface OpfsWritableLike {
   write: (data: Uint8Array) => Promise<void>;
@@ -82,6 +83,42 @@ async function resolveOpfsDirectory(): Promise<OpfsDirectoryHandleLike | null> {
     })();
   }
   return cachedOpfsDirPromise;
+}
+
+let fileWorker: Worker | null = null;
+let fileWorkerRefused = false;
+let nextFileRequest = 0;
+const fileRequests = new Map<number, { resolve: (bytes: Uint8Array | null) => void; reject: (error: unknown) => void }>();
+
+/** No worker, or one that cannot do it: the page's own way below is used for the rest of the session. */
+function refuseFileWorker(error: unknown): void {
+  fileWorkerRefused = true;
+  fileWorker?.terminate();
+  fileWorker = null;
+  for (const request of fileRequests.values()) request.reject(error);
+  fileRequests.clear();
+}
+
+/** Writes `bytes`, or reads the record when there are none. The bytes are copied, so the caller keeps its own. */
+function askFileWorker(spillId: string, bytes: Uint8Array | null): Promise<Uint8Array | null> {
+  if (fileWorkerRefused || typeof Worker === 'undefined') return Promise.reject(new Error('Undo files have no worker here.'));
+  if (!fileWorker) {
+    try { fileWorker = new Worker(new URL('./regionTileSpillFile.worker.ts', import.meta.url), { type: 'module' }); }
+    catch (error) { refuseFileWorker(error); return Promise.reject(error instanceof Error ? error : new Error(String(error))); }
+    fileWorker.onerror = () => { refuseFileWorker(new Error('The worker for Undo files stopped.')); };
+    fileWorker.onmessage = ({ data }: MessageEvent<SpillFileAnswer>) => {
+      const request = fileRequests.get(data.id);
+      fileRequests.delete(data.id);
+      if (data.error) request?.reject(new DOMException(data.error.message, data.error.name));
+      else request?.resolve(data.bytes ?? null);
+    };
+  }
+  const id = nextFileRequest += 1;
+  return new Promise((resolve, reject) => {
+    fileRequests.set(id, { resolve, reject });
+    try { fileWorker!.postMessage({ id, directory: SPILL_NAMESPACE, name: `${spillId}.bin`, bytes: bytes as Uint8Array<ArrayBuffer> | null } satisfies SpillFileRequest); }
+    catch (error) { fileRequests.delete(id); reject(error instanceof Error ? error : new Error(String(error))); }
+  });
 }
 
 function openSpillIdb(): Promise<IDBDatabase> {
@@ -320,6 +357,16 @@ export async function writeRegionTileSpillRecord(
     const name = `${spillId}.bin`;
     let writable: OpfsWritableLike | undefined;
     try {
+      // A record written before is replaced the page's way: that one keeps the old file until the new one is whole.
+      const written = !backendBySpillId.has(spillId) && await askFileWorker(spillId, payload).then(() => true, (error: unknown) => {
+        if (isQuotaExceededError(error)) throw error;
+        return false;
+      });
+      if (written) {
+        backendBySpillId.set(spillId, 'opfs');
+        attachPagehideCleanup();
+        return 'opfs';
+      }
       const fileHandle = await opfsDir.getFileHandle(name, { create: true });
       if (!fileHandle.createWritable) throw new Error('Undo spill writing is unavailable.');
       writable = await fileHandle.createWritable();
@@ -359,6 +406,8 @@ export async function readRegionTileSpillRecord(spillId: string): Promise<Uint8A
   if (preferred === 'opfs' || preferred === undefined) {
     const opfsDir = await resolveOpfsDirectory().catch(() => null);
     if (opfsDir) {
+      const bytes = await askFileWorker(spillId, null).catch(() => null);
+      if (bytes) return bytes;
       try {
         const fileHandle = await opfsDir.getFileHandle(`${spillId}.bin`, { create: false });
         const file = await fileHandle.getFile();
@@ -416,4 +465,6 @@ export function resetRegionTileSpillStoreForTests(): void {
   opfsDisabledForSession = false;
   backendBySpillId.clear();
   pagehideCleanupAttached = false;
+  refuseFileWorker(new Error('Reset.'));
+  fileWorkerRefused = false;
 }
