@@ -2,7 +2,7 @@ import { DEFAULT_EFFECT_COMPARISON_SPLIT, effectComparisonSplitOnScreen, effectC
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/platform/appearance';
 import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExperienceMode as nextExperienceMode, type ExperienceMode } from '@/lib/shell/experienceMode';
-import { loadRecentColors, MAX_RECENT_COLORS, registerRecentColorBridge } from '@/lib/recent/recentColors';
+import { loadRecentColors, MAX_RECENT_COLORS, recentColorRow, registerRecentColorBridge } from '@/lib/recent/recentColors';
 import { storedSettings } from '@/lib/platform/storedList';
 import { savedColorPalette, savedColorsMoved, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
 import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, movedPanelOrder, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type InspectorDisclosureId, type PanelColumnId, type PanelDockLayoutPrefs, type PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -260,6 +260,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   }
 
   savedColorPalette.subscribe(() => set({ savedColors: [...savedColorPalette.read()] }));
+  recentColorRow.subscribe(() => set((state) => stringListsEqual(state.recentColors, recentColorRow.read()) ? {} : { recentColors: loadRecentColors() }));
   // A refused write throws before anything is shown, so the caller sees it and the palette is unchanged.
   function changeSavedPalette(change: (before: string[]) => string[]): SavedPaletteMutationReceipt {
     const before = [...savedColorPalette.read()];

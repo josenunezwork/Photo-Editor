@@ -11,7 +11,7 @@ import {
 import { fuzzyMatch } from '@/lib/command/commandPaletteCore';
 import {
   loadRecentCommands,
-  persistRecentCommands,
+  RECENT_COMMANDS_STORAGE_KEY,
 } from '@/lib/recent/recentCommands';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import {
@@ -223,7 +223,7 @@ describe('CommandPalette execution and recent-command hygiene', () => {
     vi.useFakeTimers();
     const first = makeCommand({ id: 'cmd.first', title: 'Alpha Command' });
     const second = makeCommand({ id: 'cmd.second', title: 'Beta Command' });
-    persistRecentCommands(['cmd.first', 'cmd.second']);
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify(['cmd.first', 'cmd.second']));
 
     const { rerender } = render(
       <TooltipProvider>

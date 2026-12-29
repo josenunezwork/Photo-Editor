@@ -107,7 +107,7 @@ import { useRecentFilters } from '@/lib/shell/repeatLastFilter';
 import { hasPhotoLayer } from '@/lib/shell/smoothSkinRequest';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
-import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
+import { rememberRecentCommand } from '@/lib/recent/recentCommands';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
@@ -2246,7 +2246,7 @@ export function MenuBar() {
     if (item.onSelect && !(item.menuOnly && !item.commandId && !item.originalLabel)) {
       const id = menuLeafPaletteId(group, item);
       if (id !== 'editor.edit.command-palette') {
-        persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));
+        rememberRecentCommand(id);
       }
     }
     return true;

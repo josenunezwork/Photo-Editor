@@ -1,10 +1,11 @@
+import { storeText } from '@/lib/platform/storedList';
 import type { ContextualCommandSuggestion, ContextualSuggestionPreview } from './contextualCommands';
 import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
 import type { HistogramData } from '@/model/Histogram';
 import { countNoun } from './copyFormat';
 import { menuEffectPreviewPreset } from './menuEffectPreview';
 import type { ExperienceMode } from './experienceMode';
-import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
+import { rememberRecentCommand } from '@/lib/recent/recentCommands';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
 
@@ -41,13 +42,7 @@ export function loadNextStepsStripCollapsed(): boolean {
 }
 
 export function persistNextStepsStripCollapsed(collapsed: boolean): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(NEXT_STEPS_STRIP_COLLAPSED_KEY, collapsed.toString());
-    }
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  storeText(NEXT_STEPS_STRIP_COLLAPSED_KEY, collapsed.toString());
 }
 
 export type NextStepsStripEmphasis = 'primary' | 'secondary';
@@ -140,16 +135,6 @@ export function contextualPreviewPreset(
 }
 
 const AUTO_PREVIEW_LABELS = { color: 'Auto Color', contrast: 'Auto Contrast', 'white-balance': 'Auto White Balance' } as const;
-
-export interface NextStepsStripRecentCommandAdapter {
-  load: () => readonly string[];
-  persist: (ids: readonly string[]) => void;
-}
-
-const browserRecentCommandAdapter: NextStepsStripRecentCommandAdapter = {
-  load: loadRecentCommands,
-  persist: persistRecentCommands,
-};
 
 function sentence(value: string, fallback: string): string {
   const normalized = value.trim() || fallback;
@@ -257,15 +242,13 @@ export function nextStepsStripDisclosureMeta(collapsed: boolean, suggestionCount
 
 export function runNextStepsStripSuggestion(
   suggestion: ContextualCommandSuggestion,
-  recentCommands: NextStepsStripRecentCommandAdapter = browserRecentCommandAdapter,
+  remember: (id: string) => void = rememberRecentCommand,
 ): boolean {
   if (!suggestion.command.enabled) {
     return false;
   }
 
-  const nextRecentCommandIds = recentCommandsWith(recentCommands.load(), suggestion.command.id);
-
-  recentCommands.persist(nextRecentCommandIds);
+  remember(suggestion.command.id);
   suggestion.command.run();
   return true;
 }

@@ -55,7 +55,7 @@ import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import {
   favoriteCommands,
 } from '@/lib/shell/favoriteCommands';
-import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
+import { clearRecentCommands, loadRecentCommands, rememberRecentCommand } from '@/lib/recent/recentCommands';
 import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
@@ -495,10 +495,7 @@ export function CommandPalette({
     // The synthetic agent-offer row is query-specific, and Command Palette itself
     // never enters Recent (matching MenuBar.tsx); every other real command records as before.
     if (command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID && command.id !== 'editor.edit.command-palette') {
-      const nextRecentCommandIds = recentCommandsWith(recentCommandIds, command.id);
-
-      setRecentCommandIds(nextRecentCommandIds);
-      persistRecentCommands(nextRecentCommandIds);
+      setRecentCommandIds(rememberRecentCommand(command.id));
     }
 
     ranRef.current = true;

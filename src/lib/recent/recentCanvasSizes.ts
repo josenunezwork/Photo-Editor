@@ -1,4 +1,5 @@
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
+import { storedRows } from '@/lib/platform/storedList';
 
 export interface RecentCanvasSize { readonly dpi: number; readonly height: number; readonly width: number }
 
@@ -14,22 +15,11 @@ function readSize(entry: unknown): RecentCanvasSize | null {
 }
 
 /** The sizes canvases were last made at, newest first. The `localStorage` getter itself throws when site data is blocked. */
-export function loadRecentCanvasSizes(): RecentCanvasSize[] {
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(RECENT_CANVAS_SIZES_KEY) ?? '[]') as unknown;
-    return Array.isArray(parsed) ? parsed.flatMap((entry) => readSize(entry) ?? []).slice(0, MAX_RECENT_CANVAS_SIZES) : [];
-  } catch {
-    return [];
-  }
-}
+const recent = storedRows<RecentCanvasSize>({ key: RECENT_CANVAS_SIZES_KEY, row: readSize, tidy: sizes => sizes.slice(0, MAX_RECENT_CANVAS_SIZES) });
+
+export const loadRecentCanvasSizes = (): RecentCanvasSize[] => [...recent.read()];
 
 export function rememberCanvasSize(size: RecentCanvasSize): void {
   const kept = readSize({ dpi: Math.round(size.dpi), height: Math.round(size.height), width: Math.round(size.width) });
-  if (!kept) return;
-  const others = loadRecentCanvasSizes().filter((one) => one.width !== kept.width || one.height !== kept.height || one.dpi !== kept.dpi);
-  try {
-    window.localStorage.setItem(RECENT_CANVAS_SIZES_KEY, JSON.stringify([kept, ...others].slice(0, MAX_RECENT_CANVAS_SIZES)));
-  } catch {
-    // Storage refused the write: the presets are still there.
-  }
+  if (kept) recent.change(sizes => [kept, ...sizes.filter((one) => one.width !== kept.width || one.height !== kept.height || one.dpi !== kept.dpi)]);
 }
