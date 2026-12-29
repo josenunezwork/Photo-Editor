@@ -1719,9 +1719,10 @@ export function AskExperience(props: AskExperienceProps) {
   // Options, the starter looks. A key with nothing of Ask's to act on is not consumed, so it keeps its old meaning.
   // Escape stops a running request first (no draft on the photo, an empty box), before it leaves the box or the column.
   const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented || taskWorkspaceActive || setReviewOpen) return;
-    // Cmd+Z in an empty box undoes the photo's last step when no draft stands open; Redo also works over an unchanged draft.
-    if (presentation === 'column' && view.publication !== 'committing' && !keepControl.pending && runAskEmptyBoxHistory(event, inputRef.current, props.getEditorCommands?.(), view.currentDraft !== null && view.publication !== 'committed')) return;
+    if (event.defaultPrevented || setReviewOpen) return;
+    // Cmd+Z in an empty box takes back the newest thing on the photo. An engine turn keeps the photo's own steps out of reach.
+    if (presentation === 'column' && view.publication !== 'committing' && !keepControl.pending && runAskEmptyBoxHistory(event, inputRef.current, taskWorkspaceActive ? undefined : props.getEditorCommands?.(), view.currentDraft !== null && view.publication !== 'committed')) return;
+    if (taskWorkspaceActive) return;
     const keyEvent = { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode };
     const action = askKeyAction(keyEvent, event.currentTarget);

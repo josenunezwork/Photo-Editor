@@ -8,7 +8,7 @@ import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { useEngineThreadSeat } from './useEngineThreadSeat';
 import { recordEngineKeepCommand, UNDO_ADMISSION_DELAY_MS, useAskTakesUpPhoto } from './useAskTakesUpPhoto';
-import { cancelAskRedoAdmission, endRestoredKeepRedo, findExternalRedoneAskKeep, holdRedoneDraft, noteRestoredKeepDraftInput, observeRestoredKeepDraft, reattachRestoredKeepDraft, reconcileExternalRedoneAskKeep, settleAskRedoneKeep, settledUndoCursorRef, syncRestoredKeepDraftBaseline, trackRestoredKeepDraft, type AskRedoAdmissionState, type AskRedoAdmissionTracker, type RedoableAskKeep } from './askRedoneKeep';
+import { cancelAskRedoAdmission, endRestoredKeepRedo, findExternalRedoneAskKeep, holdRedoneDraft, noteRestoredKeepDraftInput, observeRestoredKeepDraft, reconcileExternalRedoneAskKeep, settleAskRedoneKeep, settledUndoCursorRef, syncRestoredKeepDraftBaseline, trackRestoredKeepDraft, type AskRedoAdmissionState, type AskRedoAdmissionTracker, type RedoableAskKeep } from './askRedoneKeep';
 import { useAskUndoRenewal } from './useAskUndoRenewal';
 import { askOnePicture } from './askOnePicture';
 import { askForReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
@@ -69,7 +69,7 @@ import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSe
 import { askReuseTabsScope, askSetAsksOverDrafts, askSetHandlesWords, routeWordsOverOpenSet, usableSetRequest } from './askSetWordRouting';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
-import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
+import { useAskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
 import { carryOutInPlace, namesALayer, NOTHING_TO_DROP } from '@/ui/automation/agentRun/creative/partner/askInPlace';
 import { tapHears } from '@/ui/automation/agentRun/creative/partner/askTapHears';
 import { useAskHand } from '@/ui/automation/agentRun/creative/partner/useAskHand';
@@ -182,6 +182,7 @@ import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest, type AskInitialRequest } from './useAskInitialRequest';
 import { afterNextPaint } from './afterNextPaint';
 import { openAskSamplePhoto } from './askSamplePhoto';
+import { bringBackAskDraft, useAskDraftUndo, type AskDiscardedDeviceDraft, type AskHeldDraft } from './useAskDraftUndo';
 import { useAskDraftReplacement } from './useAskDraftReplacement';
 import { AskDraftReplacementReview } from './AskDraftReplacementReview';
 import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
@@ -237,8 +238,6 @@ type HeldEngineHandOff = Readonly<{ id: number; handOff: EngineHandOff; ownsRepl
  * What stages a device draft again: the requests that made it, its Strength and its turns. Bring back stages a
  * discarded one; a step row's Undo or Redo stages the one it took off the photo.
  */
-type AskHeldDraft = Readonly<{ requests: readonly string[]; strength: number | null; turns: readonly string[]; restoredKeepDraft?: import('./askDocumentConversations').AskRestoredKeepDraftState }>;
-type AskDiscardedDeviceDraft = AskDiscardedDraft<null, undefined, undefined, AskHeldDraft>;
 type GeneralImageKeptUndoSettledFor = import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>;
 /** Inputs that are not a new turn from the person: a source reconcile, Stop, or a preview dismissed. */
 const NOT_A_NEW_TURN: ReadonlySet<CreativeAssignmentInputV1['type']> = new Set(['reconcile-source', 'stop', 'dismiss-preview']);
@@ -1765,21 +1764,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     settleRedoneKeep(after, target, held);
     return true;
   };
-  /**
-   * Bring back: the draft Discard just took off comes back as an unkept draft, staged on the device from the requests
-   * that made it (no History, no engine, nothing spent). Its turns read as a draft again. Returns the draft's id.
-   */
-  const bringBackDraft = (): string | null => {
-    const live = sessionRef.current, current = live?.client.getView();
-    if (!live || !current || current.currentDraft || current.execution !== 'idle' || checkingRef.current) return null;
-    const held = discardedDraft.bringBack();
-    if (!held?.payload) return null;
-    reattachRestoredKeepDraft(conversation, held.payload.restoredKeepDraft, useEditorStore.getState().history);
-    const restoredTurns = new Set(held.payload.turns);
-    setMessages(messages => messages.map(message => restoredTurns.has(message.id) ? { ...message, discarded: undefined, unkept: true } : message));
-    restageHeldDraft(live, held.payload);
-    return held.draftId;
-  };
+  const bringBackDraft = (): string | null => (checkingRef.current ? null : bringBackAskDraft({ live: sessionRef.current, slot: discardedDraft, conversation, setMessages, restage: restageHeldDraft }));
   // The set's review in the panel. A set painted on the project grid stays live for routing (`askSet.view.open`) but
   // leaves the panel, its header and the photo's marking to the thread, as with no set.
   const setPanelOpen = askSet.view.open && askSet.view.onGrid !== true;
@@ -2331,6 +2316,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     host: { say: setFailure, clearBox: () => changeDraft({ text: '', context: null }), deviceServes: onDeviceServes, wouldPay: words => usualRequestGoesToEngine(words, false, false, true), placeMarked: () => resolveActiveAskArea(useEditorStore.getState().document).hasArea,
       draftOpen: () => view !== null && view.currentDraft !== null && view.publication !== 'committed',
       openEngine: words => { void generalImageConnection.discover(); handOffToEngine(reviewedHandOff(engineHandOffFor(words)), 'person', 'recorded'); } } });
+  useAskDraftUndo({
+    photo: active && !generalImageOpen && !projectScopeId ? currentDocumentId : null,
+    draft: () => { const open = sessionRef.current?.client.getView(); return open && hasDraftOnPhoto(open, messages) ? open.currentDraft?.branchId ?? null : null; },
+    isReading: () => hand.running !== null || acknowledgedRef.current !== null || isAssignmentStageActiveV1(sessionRef.current?.client.getView().execution ?? 'idle'),
+    stop: () => { if (hand.running) hand.running.onStop(); else stopFirstRequest(); },
+    putAway: () => { const live = sessionRef.current; if (live && dropOpenDraft(live)) return true; setFailure(ASK_TAKE_BACK_COPY.dropDraftFailed); return false; },
+    canReturn: () => discardedDraft.held() !== null, bringBack: () => bringBackDraft() !== null, isReturning: () => restoringRef.current,
+  });
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
     // Words that mean an added image, with none to go, stay in the box.
