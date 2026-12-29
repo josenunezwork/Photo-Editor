@@ -8,6 +8,8 @@ export const WHICH_PHOTOS_COPY = {
   only: (count: number) => count === 1 ? 'Only This One' : `Only These ${count}`,
   all: (count: number) => `All ${count}`,
   more: (count: number) => `+${count}`,
+  /** Said with the question while drafts of an earlier wish are open: a new set takes their place. */
+  discards: (drafts: number) => `That discards ${countNoun(drafts, 'unkept draft')}.`,
   stop: 'Stop',
   stopped: 'Stopped. No photo was changed.',
 };

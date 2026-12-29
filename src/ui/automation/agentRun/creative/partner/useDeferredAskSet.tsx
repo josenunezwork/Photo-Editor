@@ -107,7 +107,8 @@ export function useDeferredAskSet(options: {
     const onReply = record();
     if (question.named.ids.length === question.named.total) { startSetDraft(question.intent, onReply); return true; }
     setWhich({ ...question, onReply });
-    onReply(WHICH_PHOTOS_COPY.question(question.named), false);
+    const { drafts } = controllerRef.current?.draftCounts() ?? { drafts: 0 };
+    onReply([WHICH_PHOTOS_COPY.question(question.named), ...(drafts > 0 ? [WHICH_PHOTOS_COPY.discards(drafts)] : [])].join(' '), false);
     return true;
   };
   /**
