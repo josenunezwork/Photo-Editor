@@ -10,12 +10,43 @@ let present: CanvasActions | null = null;
 let isAsked = false;
 const waiting: Array<(actions: CanvasActions) => void> = [];
 const askedListeners = new Set<() => void>();
+const presenceListeners = new Set<() => void>();
 
 /** The canvas registers what it can do, or null as it leaves; whatever was asked before runs now, in the order asked. */
 export function publishCanvasPresence(actions: CanvasActions | null): void {
+  const isNews = (present === null) !== (actions === null);
   present = actions;
+  if (isNews) for (const listener of [...presenceListeners]) listener();
   if (!actions) return;
   for (const go of waiting.splice(0)) go(actions);
+}
+
+export const canvasIsHere = (): boolean => present !== null;
+export function subscribeCanvasPresence(listener: () => void): () => void {
+  presenceListeners.add(listener);
+  return () => { presenceListeners.delete(listener); };
+}
+
+/**
+ * Runs `task` in an idle moment once the canvas is here; returns a canceller. While the canvas is on its way the page only
+ * looks idle: code fetched ahead of its first use would take the line and the processor from the first photo.
+ */
+export function atIdleAfterCanvas(task: () => void, timeout: number): () => void {
+  let cancelIdle = (): void => undefined;
+  const ask = (): void => {
+    if (!canvasIsHere()) return;
+    unsubscribe();
+    if (typeof window.requestIdleCallback === 'function') {
+      const idle = window.requestIdleCallback(task, { timeout });
+      cancelIdle = () => { window.cancelIdleCallback(idle); };
+    } else {
+      const timer = window.setTimeout(task, 300);
+      cancelIdle = () => { window.clearTimeout(timer); };
+    }
+  };
+  const unsubscribe = subscribeCanvasPresence(ask);
+  ask();
+  return () => { unsubscribe(); cancelIdle(); };
 }
 
 /** Resolves with the canvas's own actions. While its code is still on the way, the asking itself brings it. */

@@ -70,7 +70,7 @@ is `13.86 ms / 100 kB`):
   `62.4 ms` isolated entry evaluation at `450 kB` (**derived from measurements**). **Per-change
   alarm: `+10 kB` gzip** (`ENTRY_ALARM_DELTA_GZIP_BYTES`, `5.4 ms` on Profile b, derived from
   measurements).
-- **Boot hard ceiling — `950 kB` gzip** (`BOOT_HARD_CEILING_GZIP_BYTES`; measured `653.15 kB`
+- **Boot hard ceiling — `950 kB` gzip, lowered to `655 kB` on 2026-12-28 when the canvas left the start** (`BOOT_HARD_CEILING_GZIP_BYTES`; measured `653.15 kB`
   standalone, `654.37 kB` agentic, `655.79 kB` hosted; measured cold usable Hub `765.3 ms` / FCP
   `672.0 ms` on Profile b, `114.3 ms` / `100.0 ms` desktop): yields `916–925 ms` cold usable Hub at
   `950 kB` on Profile (b) (**derived from measurements**), below the `950 ms` target. **Per-change

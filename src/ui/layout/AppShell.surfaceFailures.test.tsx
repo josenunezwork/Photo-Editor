@@ -29,6 +29,7 @@ vi.mock('@/ui/layout/PanelDock', () => ({ PanelDock: surface('Panels') }));
 vi.mock('@/ui/layout/StatusBar', () => ({ StatusBar: surface('Status Bar') }));
 
 import { useEditorStore } from '@/state/editorStore';
+import { publishCanvasPresence } from '@/ui/canvas/earlyCanvasActions';
 import { AppErrorBoundary, APP_ERROR_BOUNDARY_COPY } from '@/ui/AppErrorBoundary';
 import { TooltipProvider } from '@/ui/primitives';
 import { AppShell } from './AppShell';
@@ -41,8 +42,9 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true });
+  publishCanvasPresence({} as Parameters<typeof publishCanvasPresence>[0]);
 });
-afterEach(() => { cleanup(); fault.surface = null; vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); publishCanvasPresence(null); fault.surface = null; vi.restoreAllMocks(); });
 
 describe('a part of the editor that breaks', () => {
   it.each(CHROME)('%s fails in its own seat while the canvas and every other part stay up', async (name) => {

@@ -44,7 +44,7 @@ import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeat
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { OnceCanvasIsHere } from '@/ui/canvas/OnceCanvasIsHere';
+import { atIdleAfterCanvas } from '@/ui/canvas/earlyCanvasActions';
 import { HelpWindows } from '@/ui/manual/HelpWindows';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
@@ -213,17 +213,14 @@ function editorWarmupShouldSkip(): boolean {
 }
 
 /**
- * After the Hub's first painted frame, one idle callback runs the registered
+ * After the Hub's first painted frame and the canvas, one idle callback runs the registered
  * editor-entry warm-ups. Returns a canceller; `onSettled` fires once the run
  * happened or was skipped (Save-Data, 2G, hidden page).
  */
 function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
   let frame = null as number | null;
-  let idle = null as number | null;
-  let timer = null as number | null;
+  let cancelIdle = (): void => undefined;
   const run = () => {
-    idle = null;
-    timer = null;
     onSettled();
     if (!editorWarmupShouldSkip()) warmEditorEntry();
   };
@@ -233,16 +230,11 @@ function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
   }
   frame = window.requestAnimationFrame(() => {
     frame = null;
-    if (typeof window.requestIdleCallback === 'function') {
-      idle = window.requestIdleCallback(run, { timeout: IDLE_EDITOR_WARMUP_TIMEOUT_MS });
-    } else {
-      timer = window.setTimeout(run, 1000);
-    }
+    cancelIdle = atIdleAfterCanvas(run, IDLE_EDITOR_WARMUP_TIMEOUT_MS);
   });
   return () => {
     if (frame !== null) window.cancelAnimationFrame(frame);
-    if (idle !== null) window.cancelIdleCallback(idle);
-    if (timer !== null) window.clearTimeout(timer);
+    cancelIdle();
   };
 }
 
@@ -1306,7 +1298,11 @@ export function AppShell() {
     <LazyBoundary>
       <CanvasActionsProvider>
         <EditorCommandRegistryProvider>
-          {automationRootReady ? <OnceCanvasIsHere><Suspense fallback={null}><AutomationRoot /></Suspense></OnceCanvasIsHere> : null}
+          {automationRootReady ? (
+            <Suspense fallback={null}>
+              <AutomationRoot />
+            </Suspense>
+          ) : null}
           <ScheduledRunsSeat />
           <GiveEditSeat />
           <HistoryRecordingSeat />

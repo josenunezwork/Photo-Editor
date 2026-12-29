@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CanvasActions } from './CanvasActionsContext';
-import { canvasIsAsked, earlyCanvasActions, publishCanvasPresence, subscribeCanvasAsked } from './earlyCanvasActions';
+import { atIdleAfterCanvas, canvasIsAsked, earlyCanvasActions, publishCanvasPresence, subscribeCanvasAsked } from './earlyCanvasActions';
 
 const photo = (name: string) => new File(['x'], name, { type: 'image/jpeg' });
 
@@ -52,6 +52,20 @@ describe('what a person asks for before the canvas has loaded', () => {
     await opened;
     expect(openChosenFiles).toHaveBeenCalledTimes(1);
     click.mockRestore();
+  });
+
+  it('fetches code ahead of its use only once the canvas is there', () => {
+    vi.useFakeTimers();
+    const [warm, dropped] = [vi.fn(), vi.fn()];
+    atIdleAfterCanvas(warm, 1000);
+    atIdleAfterCanvas(dropped, 1000)();
+    vi.runAllTimers();
+    expect(warm).not.toHaveBeenCalled();
+    publishCanvasPresence({} as CanvasActions);
+    vi.runAllTimers();
+    expect(warm).toHaveBeenCalledTimes(1);
+    expect(dropped).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it('answers what must be read at once as an editor without a photo, and is no promise itself', async () => {

@@ -117,8 +117,9 @@ export const ENTRY_HARD_CEILING_GZIP_BYTES = 450 * KB;
 // Measured basis: target cold usable Project Hub <= 950 ms (FCP <= 850 ms) on
 // Profile (b) (4x CPU, 20 Mbps / 40 ms RTT). Standalone boots at 765.3 ms Hub /
 // 672.0 ms FCP for 653.15 kB gzip with a marginal slope of 50.71 ms / 100 kB gzip
-// (40.00 ms wire + 10.71 ms V8 eval); 950 kB bounds cold usable Hub to ~916-925 ms.
-export const BOOT_HARD_CEILING_GZIP_BYTES = 950 * KB;
+// (40.00 ms wire + 10.71 ms V8 eval). The canvas left the start on 2026-12-28 (docs/adr/draft-u5-bootsplit.md);
+// 655 kB is what was left, 644.58 kB, and 10 kB, so the room it made stays won.
+export const BOOT_HARD_CEILING_GZIP_BYTES = 655 * KB;
 
 // ADR 0162: hard ceiling for install-precached (`assets/`) JavaScript.
 // Measured basis: target cold time-to-offline-ready <= 2.0 s median on Profile (b)
@@ -1155,6 +1156,10 @@ export interface StartupResidentDynamicRoot {
 }
 
 export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot[] = [
+  {
+    chunkPathPrefix: 'assets/canvas-core-',
+    reason: 'EditorStage.tsx imports CanvasView on every visit right after the first frame (useCanvasMounts), so the canvas is no longer in the boot figure but still in every cold start.',
+  },
   {
     chunkPathPrefix: 'assets/AutomationRoot-',
     reason:
