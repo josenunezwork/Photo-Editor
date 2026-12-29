@@ -1,7 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { noteCanvasDraft, redoCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
-import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
-import { documentHistoryShortcut, isAutomationWorkspaceTarget, isStandardEditableTarget } from '@/lib/shell/shortcutBoundaries';
+import { noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
 
 const UNDO_OWNER = 'ask-picture';
 
@@ -41,19 +39,4 @@ export function useOnePictureUndo(input: OnePictureUndo): void {
   }, [picture]);
   // The menu's Redo names the picture until its way back has ended.
   useEffect(() => (discarded ? refreshCanvasDraftLabels : undefined), [discarded]);
-
-  const listens = picture !== null || discarded;
-  useEffect(() => {
-    if (!listens) return undefined;
-    // The photo's keys stop at Ask while an engine turn is open, and that is where the focus is when the picture arrives.
-    const onKeyDown = (event: KeyboardEvent) => {
-      const { target } = event;
-      const typing = isStandardEditableTarget(target) && !(target instanceof HTMLTextAreaElement && target.value === '');
-      const step = isAutomationWorkspaceTarget(target) && !typing ? documentHistoryShortcut(event) : null;
-      if (step === null || event.defaultPrevented || event.repeat || event.isComposing || hasOpenModalLayer()) return;
-      if (step === 'undo' ? undoCanvasDraft() : redoCanvasDraft()) event.preventDefault();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [listens]);
 }

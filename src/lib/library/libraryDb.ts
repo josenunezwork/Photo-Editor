@@ -29,7 +29,7 @@ import { SHARED_IMAGE_QUOTA_STORE, deleteProjectImageSetRows } from './sharedIma
 import { IMAGE_COLLECTION_STORE_NAMES, deleteProjectImageCollectionRows, type ImageCollectionRows, type ImageCollectionStores } from './imageCollectionSchema';
 import { collectionRows, collectionStores } from './imageCollectionTransactions';
 import { publishLibraryChangeOnCommit } from './libraryNotifications';
-import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
+import { createIndexedDbEnvelope, idbRequestResult, type IndexedDbEnvelope } from '@/lib/platform/indexedDb';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
@@ -195,8 +195,8 @@ export class LibraryProjectMissingError extends Error {
 /** Refuses a write or delete of a project row this build cannot read, so a newer version's project is never replaced. */
 export class ProjectFromNewerVersionError extends Error {
   override readonly name = 'ProjectFromNewerVersionError';
-  constructor() {
-    super(`Nothing was changed. This project holds something this version of ${APP_SHORT_NAME} can’t read, and saving could lose it. Reload the page to update ${APP_SHORT_NAME}, then try again.`);
+  constructor(reason = `This project holds something this version of ${APP_SHORT_NAME} can’t read, and saving could lose it.`) {
+    super(`Nothing was changed. ${reason} Reload the page to update ${APP_SHORT_NAME}, then try again.`);
   }
 }
 /** Residency cap for the recent-asset side-table. */
@@ -276,7 +276,7 @@ export function isLibraryStorageUnavailableError(error: unknown): boolean {
     || error.message.startsWith(`${LIBRARY_DB_UNAVAILABLE_PREFIX};`);
 }
 
-const libraryDb = createIndexedDbEnvelope({
+const libraryDb = /* @__PURE__ */ namingNewerVersion(/* @__PURE__ */ createIndexedDbEnvelope({
   databaseName: DB_NAME,
   version: DB_VERSION,
   upgrade: (db, tx) => {
@@ -322,7 +322,19 @@ const libraryDb = createIndexedDbEnvelope({
       }
   },
   messages: LIBRARY_DB_MESSAGES,
-});
+}));
+
+/**
+ * Every read and write fails until this window reloads, so its callers must not answer with their plain "Try again".
+ * Asked here and not in the shared envelope, which every worker with a store carries.
+ */
+function nameNewerVersion(error: unknown): never {
+  throw error instanceof Error && error.name === 'VersionError'
+    ? new ProjectFromNewerVersionError(`A newer version of ${APP_SHORT_NAME} has opened your projects in this browser.`) : error;
+}
+function namingNewerVersion(db: IndexedDbEnvelope): IndexedDbEnvelope {
+  return { open: () => db.open().catch(nameNewerVersion), transact: (...request) => db.transact(...request).catch(nameNewerVersion) };
+}
 
 function openDb(): Promise<IDBDatabase> { return libraryDb.open(); }
 

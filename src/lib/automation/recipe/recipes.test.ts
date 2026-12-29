@@ -637,6 +637,18 @@ describe('automation recipes', () => {
     } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalLocalStorage }); }
   });
 
+  it('keeps a stored recipe that only a newer version can read', () => {
+    const originalLocalStorage = globalThis.localStorage;
+    const [first, second] = BUILT_IN_AUTOMATION_RECIPES;
+    const newer = { ...first!, id: 'newer', steps: [{ type: 'step-of-a-newer-version' }] };
+    let value = JSON.stringify([first, newer]);
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => value, setItem: (_key: string, next: string) => { value = next; }, removeItem: () => undefined } });
+    try {
+      expect(persistCustomAutomationRecipesResult([...loadCustomAutomationRecipes(), second!])).toEqual({ status: 'saved' });
+      expect(JSON.parse(value)).toEqual([first, second, newer]);
+    } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalLocalStorage }); }
+  });
+
   it('reports saved, rolled-back, and uncertain persistence states honestly', () => {
     const originalLocalStorage = globalThis.localStorage;
     const recipe = BUILT_IN_AUTOMATION_RECIPES[0]!;
