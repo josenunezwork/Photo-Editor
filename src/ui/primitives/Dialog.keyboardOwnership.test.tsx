@@ -20,9 +20,6 @@ function makeDialogs() {
     openExport: vi.fn(),
     quickExport: vi.fn(),
     openMergeDown: vi.fn(),
-    openUngroupLayer: vi.fn(),
-    openImageSize: vi.fn(),
-    openCanvasSize: vi.fn(),
     copyEditorHandoffPack: vi.fn(),
   };
 }

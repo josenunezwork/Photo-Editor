@@ -721,17 +721,28 @@ describe('channel parsers', () => {
     });
   });
 
-  it('folders.entries carries optional exclude only as a safe relative path', () => {
+  it('folders.entries carries optional exclude and report: true, and accepts both array and report replies', () => {
     const plain = parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000 });
     expect(plain).toEqual({ ok: true, value: { grantId: GRANT, maxDepth: 3, maxFiles: 5000 } });
     expect(plain.ok && Object.prototype.hasOwnProperty.call(plain.value, 'exclude')).toBe(false);
+    expect(plain.ok && Object.prototype.hasOwnProperty.call(plain.value, 'report')).toBe(false);
     expect(parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'GIMPshop output' }))
       .toEqual({ ok: true, value: { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'GIMPshop output' } });
-    expect(parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'nested/out' }))
-      .toEqual({ ok: true, value: { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'nested/out' } });
+    expect(parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000, report: true }))
+      .toEqual({ ok: true, value: { grantId: GRANT, maxDepth: 3, maxFiles: 5000, report: true } });
+    expect(parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'nested/out', report: true }))
+      .toEqual({ ok: true, value: { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'nested/out', report: true } });
     for (const exclude of ['', '../out', '/out', 'a\\b', 'a/./b', null, undefined, 1]) {
       expect(parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude }).ok).toBe(false);
     }
+    for (const report of [false, 'true', 1, null, undefined]) {
+      expect(parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000, report }).ok).toBe(false);
+    }
+    const reportReply = { entries: [{ path: 'a.jpg', kind: 'file', size: 1, modified: 0 }], unreadableFolders: 2, truncated: true };
+    expect(parseResponse('folders.entries', { ok: true, value: reportReply })).toEqual({ ok: true, value: reportReply });
+    expect(parseResponse('folders.entries', { ok: true, value: { ...reportReply, unreadableFolders: -1 } }).ok).toBe(false);
+    expect(parseResponse('folders.entries', { ok: true, value: { ...reportReply, truncated: 'yes' } }).ok).toBe(false);
+    expect(parseResponse('folders.entries', { ok: true, value: { ...reportReply, extra: 1 } }).ok).toBe(false);
   });
 
   it('folders.write carries replace only as the literal true', () => {
@@ -754,8 +765,9 @@ describe('channel parsers', () => {
     }
   });
 
-  it('carries the gone code for a grant whose folder vanished', () => {
+  it('carries the gone and damaged codes for linked folders', () => {
     expect(parseResponse('folders.read', { ok: false, code: 'gone' })).toEqual({ ok: false, code: 'gone' });
+    expect(parseResponse('folders.grants', { ok: false, code: 'damaged' })).toEqual({ ok: false, code: 'damaged' });
   });
 
   it('rejects an oversized write without copying it', () => {

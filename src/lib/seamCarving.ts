@@ -58,140 +58,6 @@ function clampIndex(value: number, max: number): number {
 }
 
 /**
- * Dual-gradient energy: for each pixel, the sum over the R/G/B channels of the
- * squared central difference in x plus the squared central difference in y.
- * Borders replicate the edge pixel. Returns one float per pixel.
- *
- * A higher value means a stronger local edge — seams avoid these, so edges and
- * detail are preserved while flat regions are carved away.
- */
-export function computeEnergy(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  weights?: Float32Array,
-): Float32Array {
-  const energy = new Float32Array(width * height);
-
-  for (let y = 0; y < height; y += 1) {
-    const yUp = clampIndex(y - 1, height - 1);
-    const yDown = clampIndex(y + 1, height - 1);
-
-    for (let x = 0; x < width; x += 1) {
-      const xLeft = clampIndex(x - 1, width - 1);
-      const xRight = clampIndex(x + 1, width - 1);
-
-      const left = (y * width + xLeft) * 4;
-      const right = (y * width + xRight) * 4;
-      const up = (yUp * width + x) * 4;
-      const down = (yDown * width + x) * 4;
-
-      let gradient = 0;
-      for (let c = 0; c < 3; c += 1) {
-        const dx = data[right + c] - data[left + c];
-        const dy = data[down + c] - data[up + c];
-        gradient += dx * dx + dy * dy;
-      }
-
-      let value = Math.sqrt(gradient);
-      if (weights) {
-        value += weights[y * width + x] * WEIGHT_SCALE;
-      }
-      // Energy is non-negative; a strong "remove" bias can push it down, but the
-      // DP only needs relative ordering, so allow negatives.
-      energy[y * width + x] = value;
-    }
-  }
-
-  return energy;
-}
-
-/**
- * Find the minimum-energy top-to-bottom seam via dynamic programming.
- * Returns an array of length `height` giving the x coordinate in each row.
- */
-export function findVerticalSeam(energy: Float32Array, width: number, height: number): Int32Array {
-  if (width <= 1) {
-    return new Int32Array(height); // single column — seam is x=0 everywhere
-  }
-
-  // Cumulative cost and backpointer (relative: -1, 0, +1) per pixel.
-  const cost = new Float32Array(width * height);
-  const back = new Int8Array(width * height);
-
-  for (let x = 0; x < width; x += 1) {
-    cost[x] = energy[x];
-  }
-
-  for (let y = 1; y < height; y += 1) {
-    const row = y * width;
-    const prev = (y - 1) * width;
-    for (let x = 0; x < width; x += 1) {
-      let best = cost[prev + x];
-      let dir = 0;
-
-      if (x > 0 && cost[prev + x - 1] < best) {
-        best = cost[prev + x - 1];
-        dir = -1;
-      }
-      if (x < width - 1 && cost[prev + x + 1] < best) {
-        best = cost[prev + x + 1];
-        dir = 1;
-      }
-
-      cost[row + x] = energy[row + x] + best;
-      back[row + x] = dir;
-    }
-  }
-
-  // Cheapest endpoint on the bottom row.
-  const lastRow = (height - 1) * width;
-  let endX = 0;
-  let endCost = cost[lastRow];
-  for (let x = 1; x < width; x += 1) {
-    if (cost[lastRow + x] < endCost) {
-      endCost = cost[lastRow + x];
-      endX = x;
-    }
-  }
-
-  // Backtrack up.
-  const seam = new Int32Array(height);
-  let x = endX;
-  for (let y = height - 1; y >= 0; y -= 1) {
-    seam[y] = x;
-    x += back[y * width + x];
-    x = clampIndex(x, width - 1);
-  }
-
-  return seam;
-}
-
-/** Remove one vertical seam from an RGBA image, returning a width-1 image. */
-export function removeVerticalSeam(img: CarveImage, seam: Int32Array): CarveImage {
-  const { width, height, data } = img;
-  const newWidth = Math.max(1, width - 1);
-  const out = new Uint8ClampedArray(newWidth * height * 4);
-
-  for (let y = 0; y < height; y += 1) {
-    const remove = seam[y];
-    let writeX = 0;
-    for (let x = 0; x < width; x += 1) {
-      if (x === remove) continue;
-      const src = (y * width + x) * 4;
-      const dst = (y * newWidth + writeX) * 4;
-      out[dst] = data[src];
-      out[dst + 1] = data[src + 1];
-      out[dst + 2] = data[src + 2];
-      out[dst + 3] = data[src + 3];
-      writeX += 1;
-    }
-  }
-
-  return { width: newWidth, height, data: out };
-}
-
-/**
  * Locate `count` distinct low-energy vertical seams in the *original* coordinate
  * space. Works by carving a scratch copy one seam at a time while keeping an
  * index map back to original columns, so the returned seams (one x per row each)
@@ -386,77 +252,6 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
   return drainSync(findLowestVerticalSeamsSteps(img, count, weights));
 }
 
-/**
- * Insert `count` vertical seams, growing the image width. Each inserted column
- * is the average of its horizontal neighbours so the addition is smooth. At most
- * `width - 1` distinct seams exist, so a single call adds up to width-1 columns
- * ({@link carveWidth} loops for larger growth). The output width tracks the
- * number of seams actually found, so no column is ever left uninitialized.
- */
-export function insertVerticalSeams(img: CarveImage, count: number, weights?: Float32Array): CarveImage {
-  const { width, height, data } = img;
-  // findLowestVerticalSeams can return at most width-1 distinct seams (its
-  // scratch copy bottoms out at one column), so cap the request to match.
-  const safeCount = Math.min(count, Math.max(0, width - 1));
-  if (safeCount <= 0) return cloneImage(img);
-  drainSync(ensureLinearEncodeBytesSteps());
-
-  const seams = findLowestVerticalSeams(img, safeCount, weights);
-  const insertCount = seams.length;
-  if (insertCount <= 0) return cloneImage(img);
-
-  // Per row, how many inserts happen at each original column.
-  const insertsAt: number[][] = Array.from({ length: height }, () => []);
-  for (const seam of seams) {
-    for (let y = 0; y < height; y += 1) {
-      insertsAt[y].push(seam[y]);
-    }
-  }
-
-  const newWidth = width + insertCount;
-  const out = new Uint8ClampedArray(newWidth * height * 4);
-
-  for (let y = 0; y < height; y += 1) {
-    const columns = insertsAt[y].slice().sort((a, b) => a - b);
-    let ci = 0;
-    let writeX = 0;
-    for (let x = 0; x < width; x += 1) {
-      const src = (y * width + x) * 4;
-      const dst = (y * newWidth + writeX) * 4;
-      out[dst] = data[src];
-      out[dst + 1] = data[src + 1];
-      out[dst + 2] = data[src + 2];
-      out[dst + 3] = data[src + 3];
-      writeX += 1;
-
-      // Emit one duplicated column per scheduled insert at this x.
-      while (ci < columns.length && columns[ci] === x) {
-        const rightX = clampIndex(x + 1, width - 1);
-        const right = (y * width + rightX) * 4;
-        const ins = (y * newWidth + writeX) * 4;
-        interpolateRgbaLinearPremultiplied(
-          data,
-          out,
-          ins,
-          linearToSrgbByteFast,
-          src,
-          0.5,
-          right,
-          0.5,
-          src,
-          0,
-          src,
-          0,
-        );
-        writeX += 1;
-        ci += 1;
-      }
-    }
-  }
-
-  return { width: newWidth, height, data: out };
-}
-
 export function* insertVerticalSeamsSteps(img: CarveImage, count: number, weights?: Float32Array): Generator<void, CarveImage, void> {
   const { width, height, data } = img;
   const safeCount = Math.min(count, Math.max(0, width - 1));
@@ -508,40 +303,6 @@ export function* insertVerticalSeamsSteps(img: CarveImage, count: number, weight
   return { width: newWidth, height, data: out };
 }
 
-/**
- * Remove a batch of distinct vertical seams in a single compaction pass.
- * `seams` must reference distinct original columns per row (as produced by
- * {@link findLowestVerticalSeams}). Returns a width-(seams.length) image.
- */
-export function removeVerticalSeamsBatch(img: CarveImage, seams: Int32Array[]): CarveImage {
-  const { width, height, data } = img;
-  const removeCount = seams.length;
-  const newWidth = Math.max(1, width - removeCount);
-  const out = new Uint8ClampedArray(newWidth * height * 4);
-  const removeRow = new Uint8Array(width);
-
-  for (let y = 0; y < height; y += 1) {
-    removeRow.fill(0);
-    for (const seam of seams) {
-      const x = seam[y];
-      if (x >= 0 && x < width) removeRow[x] = 1;
-    }
-    let writeX = 0;
-    for (let x = 0; x < width && writeX < newWidth; x += 1) {
-      if (removeRow[x]) continue;
-      const src = (y * width + x) * 4;
-      const dst = (y * newWidth + writeX) * 4;
-      out[dst] = data[src];
-      out[dst + 1] = data[src + 1];
-      out[dst + 2] = data[src + 2];
-      out[dst + 3] = data[src + 3];
-      writeX += 1;
-    }
-  }
-
-  return { width: newWidth, height, data: out };
-}
-
 export function* removeVerticalSeamsBatchSteps(img: CarveImage, seams: Int32Array[]): Generator<void, CarveImage, void> {
   const { width, height, data } = img;
   const newWidth = Math.max(1, width - seams.length);
@@ -563,23 +324,6 @@ export function* removeVerticalSeamsBatchSteps(img: CarveImage, seams: Int32Arra
   }
   yield;
   return { width: newWidth, height, data: out };
-}
-
-/** Transpose an RGBA image (swap rows/columns) so vertical machinery handles horizontal seams. */
-export function transposeImage(img: CarveImage): CarveImage {
-  const { width, height, data } = img;
-  const out = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const src = (y * width + x) * 4;
-      const dst = (x * height + y) * 4;
-      out[dst] = data[src];
-      out[dst + 1] = data[src + 1];
-      out[dst + 2] = data[src + 2];
-      out[dst + 3] = data[src + 3];
-    }
-  }
-  return { width: height, height: width, data: out };
 }
 
 export function* transposeImageSteps(img: CarveImage): Generator<void, CarveImage, void> {
@@ -610,12 +354,7 @@ function* transposeScalarSteps(field: Float32Array, width: number, height: numbe
   return out;
 }
 
-/** Carve (remove or insert seams) along width to reach `targetWidth`. */
-export function carveWidth(img: CarveImage, targetWidth: number, weights?: Float32Array): CarveImage {
-  return drainSync(carveWidthSteps(img, targetWidth, weights));
-}
-
-/** Cooperative width-carving path; sync callers retain {@link carveWidth}. */
+/** Cooperative width-carving path. */
 export function* carveWidthSteps(img: CarveImage, targetWidth: number, weights?: Float32Array): Generator<void, CarveImage, void> {
   const target = Math.max(1, Math.round(targetWidth));
   if (target === img.width) return cloneImage(img);
@@ -634,11 +373,6 @@ export function* carveWidthSteps(img: CarveImage, targetWidth: number, weights?:
   }
   if (current.width !== target) return yield* resampleBilinearSteps(current, target, current.height);
   return current;
-}
-
-/** Carve along height to reach `targetHeight` (via transpose + width carve). */
-export function carveHeight(img: CarveImage, targetHeight: number, weights?: Float32Array): CarveImage {
-  return drainSync(carveHeightSteps(img, targetHeight, weights));
 }
 
 export function* carveHeightSteps(img: CarveImage, targetHeight: number, weights?: Float32Array): Generator<void, CarveImage, void> {

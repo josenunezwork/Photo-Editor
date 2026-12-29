@@ -1,15 +1,22 @@
 {
-  "base": "c1d4afb5f273a5f05778836e0656743cc6e2c2eacabc7e7dbcfcfdb5aac79f50",
-  "result": "b084fc8ca785d203647bb162ae91f00ba7d648b6c247c875cf5da0df498cc0f0",
+  "base": "b084fc8ca785d203647bb162ae91f00ba7d648b6c247c875cf5da0df498cc0f0",
+  "result": "1daeb3150046a055aa594cdd119a24a9fc8629e40d62028b2bbf3ecd0b1758a8",
   "declarations": [
     {
-      "lane": "mb-u5-ncolor",
+      "lane": "bigproject",
       "files": [
-        "src/lib/image/colorProfile.ts",
-        "src/lib/image/open.ts"
+        "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the sentence shown on opening a photo with a damaged color profile changes, through the summary's version, which no decoder or guard reads. Pixels, profile name and color space are read as before."
+      "reason": "Adds streaming one-layer-at-a-time CAS snapshot persistence and working-room-scaled snapshot limits for >= 16 GB desktop hosts, plus a browser/8 GB refusal guard for > 1 GiB versions on reopen. Stored CAS encoding, decoding, and pixel reconstruction are byte-identical; browser and 8 GB limits stay at 640 MiB and 1 GiB, so no saved Look changes output pixels, mattes, tones, or holds. projectDocuments.test.ts and methodLocalCatalog.test.ts pass."
+    },
+    {
+      "lane": "mb-u5-xuidead",
+      "files": [
+        "src/lib/pixelOps/filtersWasm.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Removed the unused anisotropicLaneCountsForTests export and its write-only anisotropicLanes counter readback; pixel outputs, WASM calls, and fallback paths are unchanged (verified by filtersWasm.parity.test.ts and diffusion.wasm.test.ts)."
     }
   ]
 }
