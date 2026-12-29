@@ -526,7 +526,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
   const exportsRemaining = primary?.kind === 'export' && primary.retryRemaining === true && handlers.onRetryExport !== undefined;
   const quickAgain = model.stage === 'delivered';
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
-    : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
+    : quickAgain ? COPY.exportAgainNow(quick.count) : COPY.exportNow(quick.count);
 
   // An Export that sends more than results says so beside the button, in its hint and in its name.
   const quickSplit = quick?.split ?? null;

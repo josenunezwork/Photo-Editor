@@ -24,12 +24,14 @@ export const PROJECT_OVERVIEW_STRIP_COPY = {
   todo: 'to do',
   todoName: (count: number) => `${n(count)} to do`,
   needAttention: (count: number) => count === 1 ? '1 thing in the way' : `${n(count)} things in the way`,
+  notSaved: (count: number) => `${countNoun(count, 'photo')} not saved`,
   healthHeading: 'In the way of delivery',
   sinceHeading: (words: string) => words.charAt(0).toUpperCase() + words.slice(1),
   sinceLine: (words: string, parts: readonly string[]) => `${words.charAt(0).toUpperCase()}${words.slice(1)}: ${parts.join(', ')}`,
   showPhotos: 'Show Photos',
   exportPending: (count: number) => `Export ${countNoun(count, 'Photo')}…`,
   openRun: 'Open Run',
+  save: 'Save',
 } as const;
 
 export function sinceVisitParts(since: SinceVisit): readonly string[] {

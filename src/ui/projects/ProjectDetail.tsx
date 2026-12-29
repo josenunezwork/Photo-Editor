@@ -52,6 +52,7 @@ import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
+import { useUnsavedProjectPhotoIds } from './useUnsavedProjectPhotoIds';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
@@ -1027,6 +1028,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoDecisions);
   const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent);
   const changedDelivery = useMemo(() => partitionChangedDelivery(delivery?.changed, overview), [delivery?.changed, overview]);
+  const unsavedIds = useUnsavedProjectPhotoIds(project);
   const [destinationsOpen, setDestinationsOpen] = useState(false);
   const [destinationShownIds, setDestinationShownIds] = useState<ReadonlySet<string> | null>(null);
   const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, destinationShownIds ?? usualShownIds ?? leftAloneIds, changedDelivery.ids, overview.ids);
@@ -2390,9 +2392,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return false;
     }
     const namingUniverse = guard?.namingUniverse ?? exportableProjectDocuments;
-    const tabs = useDocumentTabsStore.getState();
-    const editor = useEditorStore.getState();
-    const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
+    const unsavedPhotoIds = unsavedPhotoIdsNow();
     const elsewhere = project.documents.filter(ref => ref.source.kind === 'placeholder');
     void batchExportReview.review({ ...request, namingUniverse, elsewhere, unsavedPhotoIds }).then(async review => {
       const back = exportReturnRef.current;
@@ -3239,6 +3239,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       changed: delivery.changed?.length ?? null,
       originalsToSend: delivery.originalsToSend,
       ...(changedDelivery.untouched ? { untouched: changedDelivery.untouched } : {}),
+      unsaved: [...unsavedIds].filter(id => overview.ids.chosen.has(id) && !changedDelivery.ids.has(id)).length,
     } : null,
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
@@ -3375,9 +3376,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const kind = quickExportKind;
     if (refuseIfShopReadyRunning(project.id, actions?.showToast) || !quickExportCode || !kind || !actions || documentWorkRef.current || batchExportReview.showing) return;
     const openDialog = () => kind === 'export-changed' ? beginProjectExportReview(quickExportDocuments) : beginProjectExportReview();
-    const tabs = useDocumentTabsStore.getState();
-    const editor = useEditorStore.getState();
-    const unsaved = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
+    const unsaved = unsavedPhotoIdsNow();
     // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
     if (photoLookSnapshot.status !== 'ready' || project.documents.some(ref => unsaved.has(ref.id) && (ref.flag !== 'reject' || quickExportDocuments.includes(ref)))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
@@ -4583,7 +4582,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onChangeWithAsk={lookProposal => {
           if (waitsForKeep()) return;
           // Ask beside the project, composer first; where this build has no Ask, the Looks dialog takes the look as before.
-          if (__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ && openHubAskEntry(__AGENT_RUNS__, project.id)) return;
+          if (openHubAskEntry(__AGENT_RUNS__, project.id)) return;
           rememberDialogOpener(methodsTriggerRef.current);
           setMethodsOpen({ reviewJobId: null, lookProposal });
         }}
