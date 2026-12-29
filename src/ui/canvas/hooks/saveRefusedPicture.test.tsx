@@ -90,6 +90,8 @@ beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
   vi.stubGlobal('Blob', NodeBlob);
+  // Node's structuredClone backs the stand-in for IndexedDB; the store must know the bytes it reads back as its own kind.
+  vi.stubGlobal('Uint8Array', structuredClone(new Uint8Array()).constructor);
   clearProjectDocumentLinks();
   document = createDocument({ id: 'photo', name: 'Photo', width: 2, height: 2, layers: [createRasterLayer({ id: 'product', name: 'Product', width: 2, height: 2 })] });
   useLibraryStore.setState({ projects: [], hydrated: true });
