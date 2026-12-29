@@ -8,6 +8,8 @@ export interface StorageRoom { readonly usage?: number; readonly quota?: number 
 
 const PLENTY_BYTES = 2 * 1024 ** 3;
 const GOOD_FOR_MS = 10 * 60_000;
+/** Past this age an answer still serves, and the next one is fetched once the page has nothing to do. */
+const RENEW_AFTER_MS = 2 * 60_000;
 
 let kept: { readonly from: StorageManager['estimate']; readonly at: number; readonly answer: StorageRoom } | null = null;
 let asking: { readonly from: StorageManager['estimate']; readonly answer: Promise<StorageRoom> } | null = null;
@@ -20,12 +22,23 @@ export function noteStoredBytes(bytes: number): void {
   kept = quota - answer.usage > PLENTY_BYTES ? { ...kept, answer } : null;
 }
 
+let renewing = false;
+/** Asks ahead of the next write, so that write does not wait. */
+export function renewWhenIdle(): void {
+  if (renewing || typeof requestIdleCallback !== 'function') return;
+  renewing = true;
+  setTimeout(() => requestIdleCallback(() => { renewing = false; void storageRoom({ fresh: true })?.catch(() => undefined); }), 3_000);
+}
+
 /** Null where the browser does not say. Rejects when it fails to. */
 export function storageRoom({ fresh = false }: { readonly fresh?: boolean } = {}): Promise<StorageRoom> | null {
   const storage = typeof navigator === 'undefined' ? undefined : navigator.storage as StorageManager | undefined;
   if (typeof storage?.estimate !== 'function') return null;
   const from = storage.estimate;
-  if (!fresh && kept?.from === from && Date.now() - kept.at < GOOD_FOR_MS) return Promise.resolve(kept.answer);
+  if (!fresh && kept?.from === from && Date.now() - kept.at < GOOD_FOR_MS) {
+    if (Date.now() - kept.at > RENEW_AFTER_MS) renewWhenIdle();
+    return Promise.resolve(kept.answer);
+  }
   if (asking?.from === from) return asking.answer;
   const at = Date.now();
   const answer = (async () => {

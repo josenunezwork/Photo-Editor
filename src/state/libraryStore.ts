@@ -18,6 +18,7 @@ import { create } from 'zustand';
 
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { describeError, isQuotaExceededError, recordDiagnostic } from '@/lib/platform/errorLog';
+import { renewWhenIdle } from '@/lib/platform/storageRoom';
 import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,
@@ -1030,7 +1031,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       // It reads every project and every stored picture's name, so it waits until the projects are on screen.
       void afterTheStart().then(loadProjectDocuments).then(({ reconcileProjectDocumentTileIntegrity }) => (
         reconcileProjectDocumentTileIntegrity()
-      )).catch((error: unknown) => {
+      )).finally(renewWhenIdle).catch((error: unknown) => {
         recordDiagnostic({
           kind: 'notification',
           message: 'Project snapshot integrity maintenance was deferred: ' + describeError(error),
