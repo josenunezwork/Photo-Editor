@@ -3,10 +3,18 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Download, Page } from '@playwright/test';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   parseProjectCliArgs, prepareProjectCliCommand, runProjectCliCommand, runProjectCliWithReceipt, waitForProjectLookJob,
 } from './automation-project-adapter';
+
+const timers = vi.hoisted(() => ({ skipWaits: false }));
+// The half second between two status reads; only tests that end by themselves skip it.
+vi.mock('node:timers/promises', async original => {
+  const real = await original<typeof import('node:timers/promises')>();
+  return { ...real, setTimeout: (...args: Parameters<typeof real.setTimeout>) => timers.skipWaits ? Promise.resolve() : real.setTimeout(...args) };
+});
+afterEach(() => { timers.skipWaits = false; });
 
 const lookRequest = { projectId: 'p', jobId: 'job' };
 const wait = () => ({ timeoutSeconds: 3, signal: new AbortController().signal });
@@ -21,6 +29,7 @@ describe('closed project CLI adapter', () => {
   }, 25_000);
 
   it('keeps its browser tab alive while the durable look job is queued or running', async () => {
+    timers.skipWaits = true;
     const evaluate = vi.fn().mockResolvedValueOnce({ status: 'queued' }).mockResolvedValueOnce({ status: 'running' })
       .mockResolvedValueOnce({ status: 'succeeded', items: [{ status: 'succeeded' }, { status: 'skipped' }] });
     await waitForProjectLookJob({ evaluate } as unknown as Page, lookRequest, wait());
@@ -120,6 +129,7 @@ describe('closed project CLI adapter', () => {
   });
 
   it('emits look job progress lines only when status or item counts advance', async () => {
+    timers.skipWaits = true;
     const evaluate = vi.fn()
       .mockResolvedValueOnce({ status: 'queued', items: [{ status: 'queued' }, { status: 'queued' }] })
       .mockResolvedValueOnce({ status: 'queued', items: [{ status: 'queued' }, { status: 'queued' }] })
