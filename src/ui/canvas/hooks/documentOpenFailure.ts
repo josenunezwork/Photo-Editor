@@ -1,3 +1,5 @@
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
+import { graphicsMemorySentence } from '@/state/graphicsMemoryNotice';
 import { PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { FileOpenRefusal } from './fileOpenRefusal';
@@ -44,7 +46,7 @@ export function openFailureReason(error: unknown, fileName: string): OpenFailure
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
   if (error instanceof LayeredPlaceRefusal) return 'layered';
   if (isStalledDecode(error)) return 'stalled';
-  if (error instanceof TextureLimitError) return 'too-large';
+  if (error instanceof TextureLimitError || error instanceof TextureRefusedError) return 'too-large';
   const decodeReason = openDecodeReason(error, fileName);
   return decodeReason === 'tiff-layout' ? 'unsupported' : decodeReason ?? 'damaged';
 }
@@ -84,6 +86,7 @@ export function fileOpenFailure(error: unknown, fallback: string, fileName?: str
   if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
   if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
+  if (error instanceof TextureRefusedError) return graphicsMemorySentence('other');
   const decodeReason = openDecodeReason(error, fileName);
   return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : fallback;
 }
