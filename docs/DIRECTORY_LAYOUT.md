@@ -103,7 +103,7 @@ src/
         execution/    # canvas admission, exact command gates, publication witnesses, and cross-document execution
         ghost/        # provider-free planning previews and reversible staging
         layer/        # typed layer/effect proposals, transforms, masks, and execution
-        local/        # checked local planning, invariant proof, handoff, and tool execution
+        local/        # checked local planning, invariant proof, and tool execution
         mcp/          # companion inbox protocol, client, and tool catalog
         operation/    # operation policy, allowlist, taste ledgers, and persistence
         plan/         # plan records, edits, presets, and scorecards
@@ -111,18 +111,18 @@ src/
         recipe/       # photo-action conversion, agent recipe actions, and document builders
         review/       # run observations, outcome verification, and repair decisions
         run/          # conversations, checkpoints, history, receipts, replay, retries, and continuation
-        selection/    # color-range and saved-selection proposals, brief bindings, and execution
+        selection/    # color-range and saved-selection proposals and brief bindings
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
-      project/        # project planning, treatment handoff, and durable jobs/
+      project/        # project planning and durable jobs/
       provider/       # browser-safe protocol types and Node/loopback provider transports
                       #   (+ the ADR 0046 agentic-only browser responder, BYO key)
       recipe/         # closed recipes, command catalog, runtime, execution gate
       recorded/       # recorded automations: record once, generalize, compile, replay per photo
-      spatial/        # review-gated local region drafts, receipts, and provenance
+      spatial/        # review-gated local segmentation, region suggestions, and stored masks
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
     badge/           # drawn badges: designs, their words by region, colors and the calmest corner
     cables/          # finding, snapping, and removing power lines, cables, and wires for Find Cables and Wires

@@ -827,8 +827,6 @@ const PRECACHE_TRIM_PINS: Readonly<Record<string, string>> = Object.freeze({
   // assets/useCatalogueCheckDraft-*.js (3.27 kB gz), imported only by project-methods.
   'src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts': 'project-methods',
   'src/lib/automation/project/context/contextForgetStore.ts': 'project-methods',
-  'src/lib/automation/project/context/contextPreselect.ts': 'project-methods',
-  'src/lib/automation/project/context/contextPreselectSetting.ts': 'project-methods',
   'src/lib/automation/project/context/shadowNoteScore.ts': 'project-methods',
   // assets/folderConflictWriter-*.js (1.96 kB gz), imported only by batch-export-review.
   'src/lib/export/folderConflictWriter.ts': 'batch-export-review',

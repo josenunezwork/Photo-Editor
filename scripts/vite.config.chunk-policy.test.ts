@@ -373,7 +373,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const path of [
       'src/tools/select/fuzzy.ts',
       'src/lib/automation/agent/agentImageInspection.ts',
-      'src/lib/automation/agent/selection/agentColorRangeSelection.ts',
     ]) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
     }
@@ -2502,7 +2501,6 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts',
   'src/lib/automation/provider/localPlanningFailure.ts',
   'src/lib/automation/project/memory/procedureSkillRetrieval.ts',
-  'src/lib/automation/agent/local/agentLocalRegionHandoff.ts',
   'src/lib/automation/spatial/regionSuggestionText.ts',
   'src/ui/automation/shared/BatchTreatmentJourney.tsx',
   'src/lib/automation/project/projectVisualAnalysis.ts',
@@ -2510,18 +2508,6 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/jobs/automationCurrentRunCopy.ts',
   'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx',
   'src/ui/automation/jobs/AutomationCurrentRun.tsx',
-  'src/lib/automation/project/projectIntentTreatmentHandoff.ts',
-  'src/lib/automation/spatial/localSpatialReview.ts',
-  'src/lib/automation/spatial/regionSuggestionProvenance.ts',
-  'src/lib/automation/spatial/regionalBlurFullResolutionIntegrity.ts',
-  'src/lib/automation/spatial/spatialCleanup.ts',
-  'src/lib/automation/spatial/spatialCleanupReceiptExport.ts',
-  'src/lib/automation/spatial/spatialTreatment.ts',
-  'src/lib/automation/spatial/spatialTreatmentReceiptExport.ts',
-  'src/lib/automation/spatial/spatialTreatmentReceiptExportV3.ts',
-  'src/lib/automation/spatial/spatialTreatmentReceiptExportV4.ts',
-  'src/lib/automation/spatial/spatialTreatmentV3.ts',
-  'src/lib/automation/spatial/spatialTreatmentV4.ts',
 ];
 
 const AGENT_PROVIDER_SOURCES: readonly string[] = [

@@ -830,7 +830,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterDialog.tsx' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/ownFilterValues.ts' },
-  { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
@@ -894,7 +893,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // These shared leaves are reached only after their owning workspace opens.
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/provider/localPlanningFailure.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/memory/procedureSkillRetrieval.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalRegionHandoff.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionText.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/shared/BatchTreatmentJourney.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },
@@ -1221,18 +1219,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // their editor consumers.
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localSpatialReview.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionProvenance.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionalBlurFullResolutionIntegrity.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialCleanup.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialCleanupReceiptExport.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatment.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExport.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExportV3.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExportV4.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV3.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV4.ts' },
   //
   // (C) `agent-provider` — the OpenAI-shaped provider seat. These five modules
   // shipped inside the install-precached `assets/automationMutationExecutor-*.js`
@@ -1629,8 +1615,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts',
     'src/lib/automation/project/context/contextForgetStore.ts',
-    'src/lib/automation/project/context/contextPreselect.ts',
-    'src/lib/automation/project/context/contextPreselectSetting.ts',
     'src/lib/automation/project/context/shadowNoteScore.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'project-methods', match: 'exact', path })),
   // (batch-export-review and selection-refinement take theirs beside their own pins, in the reviewed-workflow inventory.)

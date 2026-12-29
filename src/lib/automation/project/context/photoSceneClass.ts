@@ -4,9 +4,6 @@
  */
 import type { PhotoSceneBackdrop, PhotoSceneLighting, PhotoSceneV1 } from './contextTypes';
 
-/** Version token for stored photo-feature rows so records from this sort stay distinct from earlier ones. */
-export const PHOTO_SCENE_CLASSIFIER = 'ring-steps-v2';
-
 /** Samples per side, at most; a smaller image samples each column or row once. */
 const GRID = 64;
 /** The border ring is the outer 6% of each side: where a backdrop shows around a centred subject. */
