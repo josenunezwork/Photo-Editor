@@ -110,7 +110,10 @@ export class HotFolderLedgerDamagedError extends Error {
   }
 }
 
-/** Bytes from the ledger file become a ledger; null (no file yet) an empty one. An emptied file is damaged: it held finished photos. Throws `HotFolderLedgerDamagedError` otherwise. */
+/**
+ * Bytes from the ledger file become a ledger; null (no file yet) an empty one. Throws `HotFolderLedgerDamagedError`
+ * otherwise, also for an emptied file: it held finished photos.
+ */
 export function parseHotFolderLedger(bytes: Uint8Array | null): HotFolderLedger {
   if (!bytes) return emptyHotFolderLedger();
   let parsed: unknown;
