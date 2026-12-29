@@ -1082,6 +1082,8 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
   const runHasShadow = runTarget?.version.definition.schema === 'general-image-method-v6' && (runTarget.version.definition.artifact.targetProfile.shadow === 'keep' || runTarget.version.definition.artifact.targetProfile.shadow === 'add');
   const runPhotos = useMemo(() => runIds.flatMap(id => documentById.get(id) ?? []), [runIds, documentById]);
   const runTooLarge = view === 'run' && runSize ? runPhotos.filter(photo => projectPhotoExceedsEditableLimit(photo, runSize, runHasShadow)) : [];
+  // Their result could never be kept, so they stay out of the run; the note under the scope says so.
+  const goingIds = runTooLarge.length > 0 ? runIds.filter(id => !runTooLarge.some(photo => photo.id === id)) : runIds;
   const showingCombinedSizeChoice = view === 'run' && effectiveRunScope === 'size-choice' && runSizeChoice?.choice.kind === 'all';
   const runSizeMix = showingCombinedSizeChoice ? sizeMixText(runPhotos) : undefined;
   const runOtherSizeCount = showingCombinedSizeChoice ? runSizeChoice.choice.otherPhotoIds.filter(id => eligibleIds.has(id)).length : 0;
@@ -1256,7 +1258,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
     watchAsked.current = watchHere;
     // A choice made on the page before any look existed now belongs to this look, as when the page's own look is used.
     if (leftAlone?.lookId === null && runLeftAlone.size) leftAlone.onLookUsed?.(runTarget.version.methodId);
-    await applyLook(runTarget, runIds, {
+    await applyLook(runTarget, goingIds, {
       fixedScope: Boolean(fixedScope),
       applyingUncoveredPhotos: Boolean(runTarget.newPhotoIds || (!scopedRunIds && (effectiveRunScope === 'new' || effectiveRunScope === 'waiting'))),
       retryMessage: () => runTarget.retryPhotoId ? retryPhotoMessage(runTarget.retryPhotoId, runTarget.undoneOperationId) : null,
@@ -1571,8 +1573,8 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
 
   const runFooter = view === 'run' && runTarget && !runProgress && !runTarget.stale ? <div className="flex w-full flex-wrap items-center justify-between gap-3">
     <p className="min-w-0 flex-1 text-[11px] text-secondary">{leavesAfterApply ? COPY.runHelpOnPage : COPY.runHelp}</p>
-    {leavesAfterApply ? <button className={`${BUTTON} w-fit`} disabled={runIds.length === 0 || asksForModel} onClick={() => void run(true)} type="button">{RUNNING_COPY.watchHere}</button> : null}
-    <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0 || asksForModel} onClick={() => void run()} ref={applyButton} type="button">{COPY.run(runIds.length)}</button>
+    {leavesAfterApply ? <button className={`${BUTTON} w-fit`} disabled={goingIds.length === 0 || asksForModel} onClick={() => void run(true)} type="button">{RUNNING_COPY.watchHere}</button> : null}
+    <button className={`${PRIMARY} w-fit`} disabled={goingIds.length === 0 || asksForModel} onClick={() => void run()} ref={applyButton} type="button">{COPY.run(goingIds.length)}</button>
   </div> : undefined;
 
   if (view === 'role') return <Dialog open icon={Play} title={ROLE_COPY.heading} description={recipeAutomationId ? ROLE_COPY.recipeDescription : ROLE_COPY.description}

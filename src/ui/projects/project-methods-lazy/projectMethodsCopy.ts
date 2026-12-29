@@ -659,8 +659,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   apply: 'Apply…',
   applySelected: 'Apply to Selection',
   runTooLargeOriginals: (count: number) => count === 1
-    ? '1 photo’s original is too large to save an editable result on this device. It will be held instead of kept.'
-    : `${countNoun(count, 'photo')} have originals too large to save editable results on this device. They will be held instead of kept.`,
+    ? '1 photo is too large to keep a result on this device. It is left out.'
+    : `${countNoun(count, 'photo')} are too large to keep a result on this device. They are left out.`,
   applyNew: PROJECT_CARD_COPY.applyToNewPhotos,
   applyWaiting: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   checkingLookCoverage: 'Checking which photos need this look…',

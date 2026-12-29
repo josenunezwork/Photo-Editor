@@ -3,7 +3,6 @@ import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodResult, typ
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryDocumentFolderSource } from '@/lib/library/types';
-import { projectPhotoExceedsEditableLimit } from '@/lib/library/projectSnapshotLimits';
 import type { PhotoContextInput } from '@/lib/automation/project/context/photoContext';
 import { photoSceneClass } from '@/lib/automation/project/context/photoSceneClass';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
@@ -68,14 +67,6 @@ export async function prepareProjectMethodItem(input: {
     : methodJobJson(witness) === methodJobJson(expected))) {
     report({ nativeWidth: source.width, nativeHeight: source.height, holdReason: COPY.staleSource });
     return { kind: 'skip', reason: COPY.staleSource };
-  }
-  if (definition.schema === 'general-image-method-v6') {
-    const profile = definition.artifact.targetProfile;
-    const hasShadow = profile.shadow === 'keep' || profile.shadow === 'add';
-    if (projectPhotoExceedsEditableLimit(source, profile, hasShadow)) {
-      report({ nativeWidth: source.width, nativeHeight: source.height, holdReason: 'source-resource-limit' });
-      return { kind: 'skip', reason: COPY.originalTooLarge, failureJson: methodJobJson({ failures: ['source-resource-limit'] }) };
-    }
   }
   let markEvidence: LocalMethodSource['markEvidence'];
   if (markSet) {

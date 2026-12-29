@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-readneonb",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodKeep.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the loop that keeps finished results changed: after the device has refused a write for lack of room, the photos not yet started are left as they are. No result is computed there, so no pixel, matte, tone or hold can differ; projectMethodFlow.test.ts shows that a photo too large to keep still lets the next one through."
+}

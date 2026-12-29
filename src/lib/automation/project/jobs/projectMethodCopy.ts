@@ -25,7 +25,6 @@ export const PROJECT_METHOD_LEGACY_REASONS = Object.freeze({
 
 export const PROJECT_METHOD_COPY = Object.freeze({
   staleSource: 'This photo changed after the run started. Its result was not saved. Run the look again on it.',
-  originalTooLarge: 'This original photo is too large to save an editable result on this device.',
   unavailableSource: 'This photo could not be read on the device.',
   fullSizeCheckFailed: 'The full-size result needs a check. This photo is unchanged.',
   failedChecks: 'This photo needs a check before it can continue.',

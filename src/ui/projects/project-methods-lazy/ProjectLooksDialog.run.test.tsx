@@ -567,6 +567,18 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   });
 });
 
+it('leaves out a photo whose result could never be kept, and says so before the run', async () => {
+  const { ids, method, project } = await catalogue();
+  ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 0, prepared: 0, total: 5, newPhotoIds: [] }]]));
+  const large = { ...project, documents: project.documents.map(ref => ref.id === ids[0] ? { ...ref, width: 9000, height: 12000 } : ref) };
+  mount({ project: large, selectedIds: [] });
+  fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
+  expect(screen.getByText(COPY.runTooLargeOriginals(1))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(4) }));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  expect((ports.submit.mock.calls[0]![0] as AutomationJobSubmission).plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual(ids.slice(1));
+});
+
 it('keeps the selected-photos entry scoped by default when no higher-priority scope applies, and preselects scopes in priority order', async () => {
   const { ids, method, project } = await catalogue();
   ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 5, prepared: 0, total: 5, newPhotoIds: [] }]]));
