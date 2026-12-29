@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import { readShownOutline, saveShownOutline } from '@/lib/library/shownOutlineStore';
+import { outlineBeside, readShownOutline } from '@/lib/library/shownOutlineStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
@@ -42,18 +42,19 @@ export function useSampleOutlines(project: LibraryProject, { authoring, step, ch
           const key = { projectId: project.id, projectCreatedAt: project.createdAt, photoId: id };
           const session = await openShowProduct(source, parseHexBackgroundColor(background), signal), { width, height } = session.photo;
           const before = await readShownOutline(key, witness);
-          return { session, shown: before && before.width === width && before.height === height ? before.alpha : null,
-            keep: outline => saveShownOutline(key, witness.pixelDigest, outline) };
+          return { session, shown: before && before.width === width && before.height === height ? before.alpha : null, beside: outlineBeside(key, witness.pixelDigest, before) };
         },
       }));
   }, [assessedOptions, background, documentById, passingKey, project, stuck, used]);
-  const { found, finding, markWrong, turned, turn } = useFoundOutlines(`${project.id} samples ${background}`, candidates, stuck);
+  const { found, finding, forget, markWrong, turned, turn } = useFoundOutlines(`${project.id} samples ${background}`, candidates, stuck);
   if (!stuck || (!finding && found.length + passing.length < 3)) return null;
   const looked = async (right: readonly FoundOutline[], wrong: readonly FoundOutline[]) => {
-    const kept = (await Promise.all(right.map(({ id, keep }) => keep().then(() => [id], () => [])))).flat();
+    const kept = (await Promise.all(right.map(({ id, keep }) => keep().then(kept => kept ? [id] : [], () => [])))).flat();
     setOpen(false);
     markWrong(wrong.map(({ id }) => id));
     setUsed(before => new Set([...before, ...kept]));
+    // Found again from the kept outline, should the look come back to them; until then their pictures are let go of.
+    forget(right.map(({ id }) => id));
     if (passing.length + kept.length >= 3) authoring.tryOutlinedSamples([...passing, ...kept].slice(0, 5));
   };
   return {

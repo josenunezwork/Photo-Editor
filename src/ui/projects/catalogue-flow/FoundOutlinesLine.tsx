@@ -11,7 +11,7 @@ import { useFoundOutlines, type FoundOutline, type OutlineCandidate } from '@/ui
 import { FOUND_OUTLINES_COPY as COPY } from '@/ui/projects/project-methods-lazy/foundOutlinesCopy';
 import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { canShowNeedCheckProduct } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
-import { keepShownOutline, openHeldPhoto, runWithShownOutline, type ShownPhotoInput } from '@/ui/projects/project-methods-lazy/showProductReview';
+import { openHeldPhoto, runWithShownOutline, type ShownPhotoInput } from '@/ui/projects/project-methods-lazy/showProductReview';
 
 const FoundOutlinesDialog = lazy(() => import('@/ui/projects/project-methods-lazy/FoundOutlinesDialog'));
 
@@ -29,32 +29,32 @@ export function FoundOutlinesLine({ project, jobId, held, waiting, onShow }: {
 }) {
   const model = useObjectModelAsk(), finder = model.state === 'on-device' || model.state === 'allowed';
   const [open, setOpen] = useState(false);
-  const [taken, setTaken] = useState<ReadonlySet<string>>(new Set());
   const [work, setWork] = useState({ running: 0, still: [] as readonly string[], notSaved: false });
   const queue = useRef<Promise<void>>(Promise.resolve()), pressed = useRef(new Set<string>());
   const showable = useMemo(() => held.filter(canShowNeedCheckProduct), [held]);
   const inputs = useMemo(() => new Map(showable.map(({ ordinal, documentRefId }) => [documentRefId, (signal: AbortSignal): ShownPhotoInput =>
     ({ jobId, ordinal, documentRefId, project, database: automationJobsDatabase, signal, readSource: (owner, id) => readProjectMethodSource(owner, id, { ensureReadPermission }) })])), [jobId, project, showable]);
-  const candidates = useMemo(() => showable.filter(({ documentRefId }) => !taken.has(documentRefId)).map(({ documentRefId: id }): OutlineCandidate => ({
+  const candidates = useMemo(() => showable.map(({ documentRefId: id }): OutlineCandidate => ({
     id, title: project.documents.find(ref => ref.id === id)?.title ?? id,
-    open: async signal => {
-      const input = inputs.get(id)!(signal), photo = await openHeldPhoto(input);
-      // An outline the person showed before was not enough for the look: the same yes would not help.
-      return photo && !photo.shown ? { ...photo, keep: outline => keepShownOutline({ ...input, signal: new AbortController().signal }, outline) } : null;
-    },
-  })), [inputs, project, showable, taken]);
+    // One with an outline the person showed before is offered with that: a window closed too early never ran the look on it.
+    open: signal => openHeldPhoto(inputs.get(id)!(signal)),
+  })), [inputs, project, showable]);
   const outlines = useFoundOutlines(jobId, candidates, finder && !waiting);
   const show = (ids: readonly string[]) => { const rows = held.filter(({ documentRefId }) => ids.includes(documentRefId)); if (rows.length) onShow(rows); };
   const looked = (right: readonly FoundOutline[], wrong: readonly FoundOutline[], last: boolean) => {
-    const wrongIds = wrong.map(({ id }) => id);
-    setTaken(before => new Set([...before, ...right.map(({ id }) => id)]));
-    setWork(before => ({ ...before, running: before.running + right.length, notSaved: false }));
+    // The queue below lives for minutes: it holds ids, never the outlines themselves.
+    const wrongIds = wrong.map(({ id }) => id), rightCount = right.length;
+    setWork(before => ({ ...before, running: before.running + rightCount, notSaved: false }));
+    outlines.markUsed(right.map(({ id }) => id));
     outlines.markWrong(wrongIds);
     for (const id of wrongIds) pressed.current.add(id);
-    for (const { id, keep } of right) {
-      const input = inputs.get(id)!(new AbortController().signal), kept = keep().then(() => true, () => false);
+    for (const [id, keeping] of right.map(({ id, keep }) => [id, keep().catch(() => 'not-saved' as const)] as const)) {
+      const input = inputs.get(id)!(new AbortController().signal);
       queue.current = queue.current.then(async () => {
-        const saved = await kept, why = saved ? await runWithShownOutline({ ...input, ensureReadPermission }).catch(() => [] as const) : 'not-saved';
+        const kept = await keeping;
+        // Another outline was shown meanwhile, in a second window: that one is looked at first.
+        if (kept === false) { outlines.forget([id]); setWork(before => ({ ...before, running: before.running - 1 })); return; }
+        const why = kept === true ? await runWithShownOutline({ ...input, ensureReadPermission }).catch(() => [] as const) : kept;
         setWork(before => ({ running: before.running - 1, still: why === null ? before.still : [...before.still, id], notSaved: before.notSaved || why === 'not-saved' }));
         void useAutomationJobsStore.getState().refresh().catch(() => undefined);
       });
