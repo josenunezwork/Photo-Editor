@@ -922,6 +922,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/model/AdjustmentArea.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/lutEffect.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/repairLayerNames.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/repairLayers.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/toneAdjustmentEntry.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/repeatLastFilter.ts' },
   // Quota feedback uses documentStats and errorLog. A shared shell chunk would import back into editor-core.
