@@ -92,22 +92,41 @@ export function photoshopMixing(mode: BlendMode, opacity: number, pixels: Pixels
   return twin ? { mode: twin } : { mode, loss: { code: 'see-through-blend-approximated', message: 'Photoshop mixes see-through layers differently in this blend mode, so the layer can look different.', loses: 'look' } };
 }
 
-/** Pixels where they lie in the picture. */
+/** Pixels where they lie in the picture. Reading `data` can unpack them from the file. */
 export interface PlacedPixels extends Pixels { readonly x: number; readonly y: number }
 
-export const placedPixels = ({ offset }: Layer, { data, height, width }: Pixels): PlacedPixels => ({ x: Math.round(offset.x), y: Math.round(offset.y), width, height, data });
+export const placedPixels = ({ offset }: Layer, pixels: Pixels): PlacedPixels =>
+  ({ x: Math.round(offset.x), y: Math.round(offset.y), width: pixels.width, height: pixels.height, get data() { return pixels.data; } });
 
-/** Whether every painted pixel of `part` inside the picture lies on a fully opaque pixel of one of `below`. */
-function liesOn(part: PlacedPixels, below: readonly PlacedPixels[], picture: Readonly<{ width: number; height: number }>): boolean {
-  const left = Math.max(0, part.x), right = Math.min(picture.width, part.x + part.width);
-  for (let y = Math.max(0, part.y); y < Math.min(picture.height, part.y + part.height); y += 1) {
-    const inRow = below.filter((under) => y >= under.y && y < under.y + under.height);
-    for (let x = left; x < right; x += 1) {
-      if (part.data[((y - part.y) * part.width + x - part.x) * 4 + 3] === 0) continue;
-      if (!inRow.some((under) => x >= under.x && x < under.x + under.width && under.data[((y - under.y) * under.width + x - under.x) * 4 + 3] === 255)) return false;
-    }
+/** The pixels of the picture under fully opaque ones of any layer added, so that no layer has to stay in memory for it. */
+class SolidGround {
+  private readonly bits: Uint8Array;
+
+  constructor(private readonly picture: Readonly<{ width: number; height: number }>) {
+    this.bits = new Uint8Array(Math.ceil(picture.width * picture.height / 8));
   }
-  return true;
+
+  add(part: PlacedPixels): void {
+    this.everyPixel(part, (alpha, at) => {
+      if (alpha === 255) this.bits[at >> 3]! |= 1 << (at & 7);
+      return true;
+    });
+  }
+
+  /** Whether every painted pixel of `part` inside the picture lies on it. */
+  carries(part: PlacedPixels): boolean {
+    return this.everyPixel(part, (alpha, at) => alpha === 0 || (this.bits[at >> 3]! & (1 << (at & 7))) !== 0);
+  }
+
+  private everyPixel({ data, height, width, x, y }: PlacedPixels, test: (alpha: number, at: number) => boolean): boolean {
+    const left = Math.max(0, x), right = Math.min(this.picture.width, x + width);
+    for (let row = Math.max(0, y); row < Math.min(this.picture.height, y + height); row += 1) {
+      for (let column = left; column < right; column += 1) {
+        if (!test(data[((row - y) * width + column - x) * 4 + 3]!, row * this.picture.width + column)) return false;
+      }
+    }
+    return true;
+  }
 }
 
 /**
@@ -116,7 +135,9 @@ function liesOn(part: PlacedPixels, below: readonly PlacedPixels[], picture: Rea
  */
 export class PhotoshopBackdrop {
   private isEmpty = true;
+  /** Not on the ground yet: most files never ask. */
   private readonly below: PlacedPixels[] = [];
+  private ground: SolidGround | null = null;
 
   constructor(private readonly picture: Readonly<{ width: number; height: number }>) {}
 
@@ -124,13 +145,19 @@ export class PhotoshopBackdrop {
   add({ blendMode: mode, clipToBelow, visible }: Layer, parts: readonly PlacedPixels[], solid: readonly PlacedPixels[]): { readonly mode: BlendMode; readonly loss?: MixingLoss } {
     if (!visible || clipToBelow || parts.length === 0) return { mode };
     const wasEmpty = this.isEmpty;
-    const isFine = NEEDS_NOTHING_BELOW.has(mode) || (!wasEmpty && parts.every((part) => liesOn(part, this.below, this.picture)));
+    const isFine = NEEDS_NOTHING_BELOW.has(mode) || (!wasEmpty && this.carries(parts));
     this.isEmpty = false;
     if (wasEmpty || NEEDS_NOTHING_BELOW.has(mode)) this.below.push(...solid);
     if (isFine) return { mode };
     return wasEmpty
       ? { mode: 'legacy-normal', loss: { code: 'blend-without-backdrop', message: 'Nothing lies below this layer in its group, so its blend mode was set to Normal, which looks the same.', loses: 'editing' } }
       : { mode, loss: { code: 'blend-beyond-backdrop', message: 'Where nothing lies below this layer in its group, Photoshop shows it and this editor does not.', loses: 'look' } };
+  }
+
+  private carries(parts: readonly PlacedPixels[]): boolean {
+    const ground = this.ground ??= new SolidGround(this.picture);
+    for (const part of this.below.splice(0)) ground.add(part);
+    return parts.every((part) => ground.carries(part));
   }
 }
 

@@ -381,10 +381,10 @@ describe('Photoshop PSD import', () => {
       children: [{ name: 'Group', mask: uniformMask(0), children: [{ name: 'Child', imageData: psdPixels(4, 3) }] }],
     }) });
     try {
-      const fits = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 3 * 48 });
+      const fits = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 2 * 48 });
       expect(fits.document.layers[0]).toMatchObject({ type: 'group', hasMask: true });
 
-      const parsed = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 3 * 48 - 1 });
+      const parsed = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 2 * 48 - 1 });
       expect(parsed.document.layers.map((layer) => layer.hasMask)).toEqual([false, false]);
       expect(parsed.maskAssets).toEqual({});
       expect(parsed.warnings).toContainEqual(expect.objectContaining({ code: 'mask-memory-limit-omitted', layerName: 'Group', loses: 'part', severity: 'lossy' }));
@@ -1081,7 +1081,7 @@ describe('Photoshop PSD import', () => {
         imageData: { data: new Uint8Array(4), height: 1, width: 1 },
         width: 4,
       };
-      expect(() => module.parsePhotoshopBuffer(bytes, { maxDecodedBytes: 4 })).toThrow(/decoded-memory limit/);
+      expect(() => module.parsePhotoshopBuffer(bytes, { maxDecodedBytes: 3 })).toThrow(/decoded-memory limit/);
 
       const bitmapHeader = bytes.slice();
       new DataView(bitmapHeader.buffer).setUint16(22, 1, false);
@@ -1774,7 +1774,7 @@ describe('embedded Smart Object source retention', () => {
   it('preserves the admitted preview when the source would exceed the decoded-memory limit', () => {
     const id = '20953ddb-9391-11ec-b4f1-c15674f50bc4';
     const placedLayer = { id, type: 'raster' as const, width: 1, height: 1, transform: [0, 0, 1, 0, 1, 1, 0, 1] };
-    const encoded = writePsdUint8Array({ width: 1, height: 1, imageData: psdPixels(1, 1, 30), linkedFiles: [{ id, name: 'source.psb', data: new Uint8Array(59) }], children: [{ name: 'Preview', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 40), placedLayer }] }, { noBackground: true });
+    const encoded = writePsdUint8Array({ width: 1, height: 1, imageData: psdPixels(1, 1, 30), linkedFiles: [{ id, name: 'source.psb', data: new Uint8Array(61) }], children: [{ name: 'Preview', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 40), placedLayer }] }, { noBackground: true });
     const expected = parsePhotoshopBuffer(new Uint8Array(encoded));
     const parsed = parsePhotoshopBuffer(new Uint8Array(encoded), { maxDecodedBytes: 64 });
     expect(Object.keys(parsed.document.originalEmbeddedSources)).toHaveLength(0);
@@ -1917,8 +1917,7 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     await expect(readPhotoshopHandleSummary(oversized)).rejects.toThrow(PhotoshopLimitError);
     expect(arrayBuffer).not.toHaveBeenCalled();
 
-    // 4×4 composite = 64 RGBA bytes; three 4×4 raster layers + composite = 256 bytes if layers are decoded.
-    // A 128-byte decoded-memory budget allows the composite alone (64 bytes) and rejects full layer decode.
+    // Every 4×4 picture is 64 RGBA bytes: the three layers pass 128 together, but none does alone.
     const bytes = writePsdUint8Array({
       width: 4,
       height: 4,
@@ -1937,14 +1936,30 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     });
     const file = new File([bytes as Uint8Array<ArrayBuffer>], 'multi.psd', { type: PHOTOSHOP_MIME_TYPE });
 
-    await expect(parsePhotoshopFile(file, { maxDecodedBytes: 128 })).rejects.toThrow(PhotoshopLimitError);
+    const full = parsePhotoshopBuffer(bytes);
+    expect((await parsePhotoshopFile(file, { maxDecodedBytes: 128 })).layerAssets).toEqual(full.layerAssets);
+    await expect(parsePhotoshopFile(file, { maxDecodedBytes: 63 })).rejects.toThrow(PhotoshopLimitError);
 
     const summary = await readPhotoshopHandleSummary(file, { maxDecodedBytes: 128 });
-    const full = parsePhotoshopBuffer(bytes);
     expect(summary.width).toBe(full.header.width);
     expect(summary.height).toBe(full.header.height);
     expect(summary.layerCount).toBe(full.document.layers.length);
     expect(summary.composite).toEqual(full.compositeAsset);
+  });
+
+  it('unpacks many layers one at a time, and refuses one too large alone and a file that unpacks to far too much', () => {
+    const file = (count: number, last: number) => writePsdUint8Array({
+      width: 4, height: 4, imageData: psdPixels(4, 4, 77),
+      children: Array.from({ length: count }, (_, index) => ({ name: `Layer ${index.toString()}`, imageData: index === count - 1 ? psdPixels(last, 4, index) : psdPixels(4, 4, index) })),
+    }, { noBackground: true });
+    const parsed = parsePhotoshopBuffer(file(6, 4), { maxDecodedBytes: 100 });
+    const assets = parsed.document.layers.map((layer) => parsed.layerAssets[layer.id]!);
+    expect(assets.map(({ data }) => Array.from(data))).toEqual([0, 1, 2, 3, 4, 5].map((seed) => Array.from(psdPixels(4, 4, seed).data)));
+    // Each reading unpacks anew: nothing holds the pixels of a layer that was let go.
+    expect(assets[0]!.data).not.toBe(assets[0]!.data);
+
+    expect(() => parsePhotoshopBuffer(file(2, 7), { maxDecodedBytes: 100 })).toThrow(PhotoshopLimitError);
+    expect(() => parsePhotoshopBuffer(file(7, 4), { maxDecodedBytes: 100 })).toThrow(/all of them together/);
   });
 
   it('rejects RLE CMYK composites whose decoded memory exceeds maxDecodedBytes before allocating buffers', async () => {
