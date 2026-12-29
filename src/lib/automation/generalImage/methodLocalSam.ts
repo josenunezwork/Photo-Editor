@@ -21,7 +21,7 @@ import { isAliveAlone, isThingAlone } from '@/lib/segmentation/thingOrPerson';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, analyzeLocalMethodPhotoMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte,
-  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localMethodWorkingSource, setsAsideCornerMarks, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
+  countSubjectMattePieces, deriveClassicalSubject, secondPieceShare, LOCAL_OBJECT_ROUTE, localMethodWorkingSource, setsAsideCornerMarks, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, type CapabilityExclusionMaskOutcome, type LocalMethodPhotoAnalysis, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import { SCENE_MODEL_LIMITS } from './sceneModelTypes';
@@ -83,6 +83,8 @@ export interface SubjectAdmissionRecord {
   readonly cornerMarksSetAside?: number;
   /** Specks of compression noise the classical matte left out, whichever way it was then answered. */
   readonly noiseCleared?: number;
+  /** Where the outline alone counted a second product: how large that piece is against the product. */
+  readonly secondPieceShare?: number;
 }
 
 const PRODUCT_NOUNS = ['product', 'footwear', 'bottle', 'container', 'bag', 'item'] as const;
@@ -432,6 +434,8 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
         ...(result.failedCapability ? { failedCapability: result.failedCapability } : {}),
         ...(alpha && settled.cornerMarksSetAside ? { cornerMarksSetAside: settled.cornerMarksSetAside } : {}),
         ...(initial.noiseCleared ? { noiseCleared: initial.noiseCleared } : {}),
+        ...(result.refusalReason === 'more-than-one-product' && route === initial.route && classical.workingAlpha
+          ? { secondPieceShare: secondPieceShare(classical.workingAlpha, working.width, working.height) } : {}),
       },
     };
   };

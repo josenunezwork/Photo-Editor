@@ -105,7 +105,7 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
   ...each('backdrop-left', 'backdropLeak', 'holes'),
   ...each('backdrop-not-clean', 'background', 'background-evenness', 'background-residual', 'background-residual-outlier', 'subjectVisible', 'background-colour'),
   ...each('edge-rim', 'halo', 'fringe'),
-  ...each('loose-bits', 'specks', 'debris'),
+  ...each('loose-bits', 'loose-piece', 'specks', 'debris'),
   ...each('shadow-wrong', 'shadow', 'shadow-policy-conflict'),
   // Size and framing
   ...each('photo-too-small', 'source-enlargement-required', 'source-too-small', 'native-size-too-small', 'frame-enlarges', 'canvas-larger', 'size-withheld', 'subjectArea'),

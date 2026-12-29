@@ -1,10 +1,12 @@
 /** What happened to each held photo of a release, for the person or program that reads the end of the run and not the report. */
-import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { LIFESTYLE_SOURCE_HOLD, LOOSE_PIECE_HOLD } from './lifestyleSource';
 import type { ReleasePersonReading } from './releasePersonCheck';
 
 interface HeldRow {
   readonly source: string; readonly status: string; readonly reasons: readonly string[];
-  readonly draft?: { readonly outputs: readonly { readonly path: string }[] }; readonly personCheck?: ReleasePersonReading;
+  /** What the last stage found. Prepare's guesses stand beside it in `reasons`, also where this stage found otherwise. */
+  readonly methodReasons?: readonly string[];
+  readonly draft?: { readonly stage?: string; readonly outputs: readonly { readonly path: string }[] }; readonly personCheck?: ReleasePersonReading;
 }
 /** More photos than this are left to the report. */
 const MOST = 20;
@@ -16,7 +18,9 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^run-incomplete$/u, 'The release did not finish this photo. Run the same command again.'],
   [/^paid-outline-refused\b/u, 'The online outline was refused for this photo.'],
   [/^paid-outline-/u, 'The online outline did not finish for this photo.'],
+  [/^room-scene:ground-not-plain/u, 'The background is not plain, and the product could not be told from it.'],
   [/^(?:room-scene|busy-scene)/u, 'It shows a scene or a person, not one product on a plain ground.'],
+  [/^loose-piece/u, 'Beside the product lies something small: a shadow, a logo or a loose part.'],
   [/more-than-one-product|multi-product|incomplete-pair/u, 'There is more than one product in it.'],
   [/enlargement|too-small/u, 'The product is too small in the photo for this size.'],
   [/^logo-uncertain/u, 'Something like a logo is in it, and it is not one that the photos of this folder share.'],
@@ -42,7 +46,9 @@ const LABELS: readonly (readonly [RegExp, string])[] = [
   [/^run-incomplete$/u, 'Run did not finish'],
   [/^paid-outline-refused\b/u, 'Online outline refused'],
   [/^paid-outline-/u, 'Online outline did not finish'],
+  [/^room-scene:ground-not-plain/u, 'Background is not plain'],
   [/^(?:room-scene|busy-scene)/u, 'Scene or person, not one product'],
+  [/^loose-piece/u, 'Something small beside the product'],
   [/more-than-one-product|multi-product|incomplete-pair/u, 'More than one product in photo'],
   [/enlargement|too-small/u, 'Product too small for output size'],
   [/^logo-uncertain/u, 'Something like a logo in photo'],
@@ -60,7 +66,8 @@ const LABELS: readonly (readonly [RegExp, string])[] = [
   [/^qualification:framing/u, 'Framing check failed'],
 ];
 
-export function heldLabels({ draft, personCheck, reasons }: HeldRow): string[] {
+export function heldLabels({ draft, personCheck, reasons: every }: HeldRow): string[] {
+  const reasons = every.includes(LOOSE_PIECE_HOLD) ? every.filter((reason) => reason !== 'more-than-one-product') : every;
   if (personCheck?.verdict === 'person' && personCheck.samSeesPerson === undefined && draft && reasons.every((reason) => reason === LIFESTYLE_SOURCE_HOLD)) {
     return ['Flagged as a person (unconfirmed)'];
   }
@@ -74,13 +81,19 @@ export function heldLabels({ draft, personCheck, reasons }: HeldRow): string[] {
   return labels.length ? labels : ['Held without a reason'];
 }
 
-export function heldWords({ draft, personCheck, reasons }: HeldRow): string {
+export function heldWords({ draft, methodReasons = [], personCheck, reasons }: HeldRow): string {
   // The small finder of people takes a shoe or a bag for one now and then, and only a second model can overrule it.
   if (personCheck?.verdict === 'person' && personCheck.samSeesPerson === undefined && draft && reasons.every((reason) => reason === LIFESTYLE_SOURCE_HOLD)) {
     return 'The picture is finished and passed every other check, but the finder of people took something in it for a person, and no second model is set up here to confirm that. Look at it: if there is no person, only this check was wrong.';
   }
-  const plain = reasons.filter((reason) => !/clipped=0|outputClipped=0/iu.test(reason));
-  for (const [pattern, words] of WORDS) if (plain.some((reason) => pattern.test(reason))) return words;
+  // A person outweighs everything. Then the stage that gave up last says why; an earlier guess counts only where it says nothing.
+  // "Perhaps a logo" is a doubt: a fault measured in the very picture the person looks at is said before it.
+  const doubtOnly = methodReasons.length > 0 && methodReasons.every((reason) => reason.startsWith('logo-uncertain'));
+  const seen = doubtOnly && draft?.stage === 'prepare' ? reasons.filter((reason) => reason.startsWith('render:')) : [];
+  for (const said of [reasons.filter((reason) => reason === LIFESTYLE_SOURCE_HOLD), seen, methodReasons, reasons]) {
+    const plain = said.filter((reason) => !/clipped=0|outputClipped=0/iu.test(reason));
+    for (const [pattern, words] of WORDS) if (plain.some((reason) => pattern.test(reason))) return words;
+  }
   return reasons.length ? `Held for ${reasons[0]!.split('(')[0]!}.` : 'Held without a reason.';
 }
 

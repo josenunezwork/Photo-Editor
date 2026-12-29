@@ -36,7 +36,7 @@ import { editableBeside, readRegularMethodFile as readOriginal } from './methodF
 import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue, writeBrandMarkFile } from './methodBrandMarkFile';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
-import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup } from './lifestyleSource';
+import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup, type CatalogueHoldReason } from './lifestyleSource';
 import { refuseHeldOutPath } from './batchJournal';
 import { BatchStoppedError, WorkerLostError } from './batchSupervisor';
 import { methodRowVerdict, smallPhotosNote } from './methodVerdict';
@@ -119,7 +119,7 @@ export interface MethodSetLearned {
 export interface MethodRunRow {
   readonly source: string; readonly sourceSha256: string | null; readonly originalUnchanged: boolean | null;
   readonly status: 'written' | 'needs-check'; readonly failures: readonly string[];
-  readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
+  readonly holdReason?: CatalogueHoldReason;
   readonly outputs: readonly { readonly path: string; readonly sha256: string; readonly verified: true }[];
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;

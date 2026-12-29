@@ -10,6 +10,8 @@ export interface FirstOutlines {
   readonly summary: { readonly asked: number; readonly shown: number; readonly failed?: number; readonly unavailable?: string };
   /** Method's row for each photo with a picture to show, and the folder, relative to the release, that holds it. */
   readonly shown: ReadonlyMap<string, { readonly row: MethodRunRow; readonly folder: string }>;
+  /** Photos with a person in them, seen before a picture was tried: they are held as that, not for their ground. */
+  readonly people?: ReadonlySet<string>;
 }
 export const firstOutlineLine = ({ asked, shown, unavailable }: FirstOutlines['summary']): string =>
   `first outline: ${asked} held photo(s) tried, ${shown} with a picture to look at` + (unavailable ? `; it could not finish (${unavailable})` : '');

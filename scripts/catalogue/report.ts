@@ -11,7 +11,7 @@ import { canonical, hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import type { PresentationSpec } from './spec';
 import type { ComparableViewApproval } from './comparableViews';
-import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE, lifestyleSourceGroup } from './lifestyleSource';
+import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE, lifestyleSourceGroup, type CatalogueHoldReason } from './lifestyleSource';
 
 export type MethodExceptionNextStep = 'smaller-frame' | 'keep-size' | 'engine-overlay-text' | 'manual-crop'
   | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast' | 'review-mark' | 'review-margin-marks' | 'keep-lifestyle-source';
@@ -177,7 +177,7 @@ export interface ImageRow {
   comparableViewApproval?: ComparableViewApproval;
   presentationSpec: PresentationSpec;
   status: 'prepared' | 'held' | 'error';
-  holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
+  holdReason?: CatalogueHoldReason;
   complete: boolean;
   outputs: OutputRow[];
   exceptions: ExceptionRow[];

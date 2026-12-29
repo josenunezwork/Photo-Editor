@@ -52,7 +52,7 @@ import { outlineHoldsBackdrop } from '@/lib/automation/generalImage/methodLocalL
 import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
-import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import type { CatalogueHoldReason } from './lifestyleSource';
 import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
 import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';
@@ -174,7 +174,7 @@ export interface RenderCandidateResponse {
   readonly colorProfile: ColorProfileSummary;
   readonly segmentationStatus: 'ok' | 'uncertain';
   readonly segmentationReason: string | null;
-  readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
+  readonly holdReason?: CatalogueHoldReason;
   readonly cutoutMethod: SubjectCutoutMethod | 'alpha-input' | 'none';
   readonly sourceBorderContact: number;
   readonly sourceCutoutCoverage: number | null;
