@@ -6,12 +6,15 @@
 import { getLayerImageData, readPsd, type Layer, type PixelData, type Psd, type ReadOptions } from 'ag-psd';
 
 import type { ReadingLoss } from './layersLeftOut';
+import { findImageResource } from './photoshopStoredPicture';
 
 const INDEXED = 2, CMYK = 4, DUOTONE = 8, LAB = 9;
 const GRAY = 1, RGB = 3;
 const OPENED_AS: ReadonlyMap<number, number> = new Map([[INDEXED, GRAY], [CMYK, RGB], [DUOTONE, GRAY], [LAB, RGB]]);
 /** Where the header keeps the color mode, in two bytes; the first is always 0. The color table of an Indexed file follows. */
 const MODE_AT = 25, TABLE_SIZE_AT = 26, TABLE_AT = 30, TABLE_BYTES = 768;
+/** Image resource 1047: which entry of the color table is see-through. */
+const SEE_THROUGH_ENTRY = 1047;
 
 export const isCmykMode = (mode: number): boolean => mode === CMYK;
 
@@ -48,17 +51,6 @@ export function readPhotoshopFile(bytes: Uint8Array, options: ReadOptions): Psd 
   return psd;
 }
 
-const showsAnAdjustment = (layers: readonly Layer[] | undefined): boolean => (layers ?? []).some((layer) => layer.hidden !== true && layer.opacity !== 0
-  && (layer.adjustment !== undefined || showsAnAdjustment(layer.children)));
-
-/**
- * No adjustment of a CMYK file can be taken over, and without it the photo would come in darker or in other colors than it was
- * saved. Such a file opens as its flattened picture, unless it was saved without one.
- */
-export const looksRightOnlyFlat = (psd: Psd, mode: number): boolean => (
-  mode === CMYK && psd.imageResources?.versionInfo?.hasRealMergedData !== false && showsAnAdjustment(psd.children)
-);
-
 /** ag-psd unpacks a layer by the mode noted on the layer itself. */
 function markLayers(layers: readonly Layer[] | undefined, mode: number): void {
   for (const layer of layers ?? []) {
@@ -75,9 +67,12 @@ export function readLayerPixels(stored: Layer): PixelData | undefined {
 }
 
 function paintFromTable(data: PixelData['data'], bytes: Uint8Array): void {
-  if (new DataView(bytes.buffer, bytes.byteOffset).getUint32(TABLE_SIZE_AT, false) !== TABLE_BYTES) throw new Error('The color table of this file is damaged.');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(TABLE_SIZE_AT, false) !== TABLE_BYTES) throw new Error('The color table of this file is damaged.');
+  const stored = findImageResource(bytes, SEE_THROUGH_ENTRY), seeThrough = stored?.size === 2 ? view.getUint16(stored.at, false) : -1;
   // All reds come first, then all greens, then all blues.
   for (let at = 0; at < data.length; at += 4) {
+    if (data[at] === seeThrough) data[at + 3] = 0;
     const entry = TABLE_AT + data[at]!;
     data[at] = bytes[entry]!;
     data[at + 1] = bytes[entry + 256]!;

@@ -18,9 +18,10 @@ import {
   toneAdjustmentToShaderControls,
   type ProductToneSample,
 } from '@/lib/marketplace/toneMatch';
-import { unseenLosses, type UnseenLoss } from '@/lib/project/layersLeftOut';
+import { LayersLeftOutError, unseenLosses, type UnseenLoss } from '@/lib/project/layersLeftOut';
 import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { savedRevertFileFor } from '@/ui/canvas/hooks/savedRevertSource';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -131,6 +132,11 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   const document = useEditorStore.getState().document;
   const tabId = useDocumentTabsStore.getState().activeTabId;
   if (!opened || !document || document === before || !tabId || useDocumentTabsStore.getState().tabs.find(tab => tab.id === tabId)?.session?.document !== document) throw new Error(COPY.capacity);
+  const saved = savedRevertFileFor(document.id);
+  if (!shown && saved?.kind === 'photoshop' && saved.isOnePicture) {
+    await actions.closeDocumentTab(tabId);
+    throw new LayersLeftOutError();
+  }
   rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
   if (loss) unseenLosses.set(document.id, loss);
   return { id: tabId, name: ref.title, document, projectRefId: ref.id };

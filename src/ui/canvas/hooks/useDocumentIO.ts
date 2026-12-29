@@ -115,7 +115,7 @@ import {
   withoutProjectFileExtension,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type CanvasActions, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, announceOpenRasterOpened, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, OPEN_WITH_LAYERS_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, announceOpenRasterOpened, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { LayeredExportPreflightRefusal } from './layeredExportRefusal';
 import { hasPendingOpeningTurn, inOpeningTurn, showOpenFailure, startScreenShows, tabsAreBusy, untilTabsAreIdle } from './openingTurn';
@@ -153,7 +153,7 @@ import { showMissingAreaNotice } from './missingAreaNotice';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { ensureSnapshotMaskLayerResource, hydratedSnapshotDocument, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { hydratedSnapshotDocument, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
@@ -1131,7 +1131,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openPhotoshop = useCallback(
-    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken, layeredTiff?: ParsedPhotoshopDocument) => {
+    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken, layeredTiff?: ParsedPhotoshopDocument, openLayers?: () => void) => {
       const compositor = compositorRef.current;
 
       // A layered TIFF arrives already read (and composite-checked) by the TIFF layer reader; it keeps
@@ -1153,94 +1153,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new FileOpenRefusal(IO_COPY.largePhotoshop);
       }
 
-      const content = await file.arrayBuffer();
+      const [content, { placePhotoshopLayers }] = await Promise.all([
+        file.arrayBuffer(),
+        import('./photoshopLayersOnScreen').catch((error: unknown) => { throw new PhotoshopSupportUnavailableError(error); }),
+      ]);
       const sourceProvenancePromise = import('@/lib/image/sourceProvenance').then((code) => code.createRasterSourceProvenance(file, 'open', content));
-      const project = layeredTiff ?? photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
-      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
-      const sourceProvenance = await sourceProvenancePromise;
-
-      const sourceDocument: EditorDocument = {
-        ...project.document,
-        layers: project.document.layers.map((layer) => (
-          layer.type === 'raster' ? { ...layer, sourceProvenance } : layer
-        )),
-      };
-      const runtimeProject = remapImportedProjectIds(sourceDocument);
-      const nextDocument = runtimeProject.document;
-
-      for (const layer of nextDocument.layers) {
-        if (layer.type !== 'raster' && !layer.hasMask) {
-          continue;
-        }
-
-        const sourceSize = layerSourceSize(layer);
-        const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-
-        if (layer.type === 'raster') {
-          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
-
-          if (!asset) {
-            throw new Error(`PSD layer "${layer.name}" is missing its decoded pixel asset.`);
-          }
-
-          assertLayerAssetFitsTextureLimit(layer, asset, compositor.caps.maxTextureSize);
-
-          if (asset.width !== sourceSize.w || asset.height !== sourceSize.h) {
-            throw new Error(`PSD layer "${layer.name}" source dimensions do not match its decoded pixels.`);
-          }
-        }
-
-        const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
-
-        if (mask && (mask.width !== sourceSize.w || mask.height !== sourceSize.h)) {
-          throw new Error(`PSD mask "${layer.name}" source dimensions do not match its layer.`);
-        }
-
-        if (mask) {
-          assertLayerAssetFitsTextureLimit(layer, mask, compositor.caps.maxTextureSize, 'mask');
-        }
-      }
-
-      refuseCancelledOpening(transitionToken);
-      if (!tabTransitionRef.current) {
-        compositor.resources.disposeAll();
-      }
-
-      const createdResourceIds = new Set<string>();
+      const parsed = layeredTiff ?? photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
+      const { document: nextDocument, free, isOnePicture, project } = await placePhotoshopLayers(options.keepsLayers ? photoshop.withLayersThatLookDifferent(parsed) : parsed, {
+        asOnePicture: layeredTiff || options.keepsLayers ? null : photoshop.photoshopAsOnePicture,
+        assertWanted: () => { refuseCancelledOpening(transitionToken); },
+        makeRoom: () => { if (!tabTransitionRef.current) compositor.resources.disposeAll(); },
+        remap: remapImportedProjectIds, renderer: compositor, sourceProvenance: await sourceProvenancePromise,
+      });
 
       try {
-        for (const layer of nextDocument.layers) {
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-          const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
-
-          if (layer.type !== 'raster') {
-            if (mask) {
-              createdResourceIds.add(layer.id);
-              ensureSnapshotMaskLayerResource(compositor.resources, layer);
-              compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
-            }
-            continue;
-          }
-
-          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
-
-          if (!asset) {
-            continue;
-          }
-
-          createdResourceIds.add(layer.id);
-          compositor.uploadPixelsToLayer(layer.id, asset.width, asset.height, asset.data);
-
-          if (mask) {
-            compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
-          }
-        }
-
-        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'photoshop', file, layeredTiff: Boolean(layeredTiff) } });
+        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'photoshop', file, layeredTiff: Boolean(layeredTiff), isOnePicture } });
       } catch (error) {
-        for (const resourceId of createdResourceIds) {
-          compositor.disposeLayerResource(resourceId);
-        }
+        free();
         throw error;
       }
       const warningSummary = photoshop.photoshopWarningSummary(project.warnings);
@@ -1251,7 +1180,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           captureRecentAssetRef.current(file.name, recentKind, options.recentCaptureToken);
         }
         if (warningSummary) {
-          showInstalledDocumentToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
+          showInstalledDocumentToast(`Opened ${file.name} · ${warningSummary}`, 'info', isOnePicture && openLayers ? { label: OPEN_WITH_LAYERS_LABEL, run: openLayers } : undefined, warningDetails);
         } else {
           noteOpened(`Opened ${file.name}`);
         }
@@ -2258,7 +2187,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const publicationEffects: OpenPublicationEffect[] = [];
     const tabName = layeredTiff ? file.name.replace(/\.[^.]+$/, '') || 'Image' : file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop';
     const opened = await runAsNewDocumentTab(tabName, async (transitionToken) => {
-      await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken, layeredTiff);
+      await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken, layeredTiff,
+        () => { void openPhotoshopInDocumentTab(file, { keepsLayers: true, recordRecent: false }); });
     }, {
       origin: { kind: 'opened-file', name: file.name },
       onFailure: options.onOpenFailure,

@@ -9,6 +9,7 @@ import { errorMessage } from '@/lib/platform/errors';
 
 import { readLayerPixels, readPhotoshopFile } from './photoshopColorModes';
 import { paintFill } from './photoshopFillLayer';
+import { fileWithStoredPicture, PhotoshopPictureCutOffError } from './photoshopStoredPicture';
 import { beginPsdInflate } from './psdCompressionAdapter';
 
 /** All layers of a file together may unpack to this many times the limit above, as in `psdCompressionAdapter.ts`. */
@@ -109,10 +110,10 @@ export function unpackLayer(stored: PsdLayer, name: string, context: UnpackBudge
   }
 }
 
-/** ag-psd's own `getCompositeImageData` forgets that a file is a PSB or has see-through parts, and checks no size. */
+/** Not for CMYK. ag-psd's own `getCompositeImageData` forgets that a file is a PSB or has see-through parts, and checks no size. */
 export function readPackedComposite(bytes: Uint8Array, maxDecodedBytes: number): PsdPixelData | undefined {
   try {
-    return readPhotoshopFile(bytes, {
+    return readPhotoshopFile(fileWithStoredPicture(bytes), {
       logMissingFeatures: false,
       skipLayerImageData: true,
       skipLinkedFilesData: true,
@@ -121,7 +122,7 @@ export function readPackedComposite(bytes: Uint8Array, maxDecodedBytes: number):
       useImageData: true,
     }).imageData;
   } catch (error) {
-    throw readPsdFailure(error);
+    throw error instanceof PhotoshopPictureCutOffError ? error : readPsdFailure(error);
   }
 }
 

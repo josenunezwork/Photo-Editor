@@ -2,8 +2,9 @@ import { photoshopEmbeddedSourceProofs, type PhotoshopEmbeddedSourceProof } from
 import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopAdjustment, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { beginPsdInflate } from './psdCompressionAdapter';
-import { assertReadableColorMode, colorModeNote, isCmykMode, looksRightOnlyFlat, readPhotoshopFile } from './photoshopColorModes';
+import { assertReadableColorMode, colorModeNote, isCmykMode, readPhotoshopFile } from './photoshopColorModes';
 import { paintFill, plainFillColor } from './photoshopFillLayer';
+import { findStoredPicture, PhotoshopPictureCutOffError } from './photoshopStoredPicture';
 import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from './interchangeLossWarnings';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import type { SavedSelection } from '@/model/SavedSelection';
@@ -102,6 +103,7 @@ import { assertGroupNestingReadable, MAX_FILE_GROUP_NESTING } from './documentFi
 // ── 1. Format Contracts and Capability ────────────────────────────────────────
 
 export { PhotoshopLimitError };
+export { photoshopAsOnePicture, withLayersThatLookDifferent } from './photoshopOnePicture';
 export const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
 export const MAX_PHOTOSHOP_FILE_BYTES = 512 * 1024 * 1024;
 export const MAX_PHOTOSHOP_DECODED_BYTES = MAX_RGBA8_BUFFER_BYTES;
@@ -167,6 +169,8 @@ export interface ParsePhotoshopOptions {
 
 export interface ParsedPhotoshopDocument {
   compositeAsset: PhotoshopPixelAsset | null;
+  /** The file has layers, and a finished picture of its own to hold them against. */
+  canCompareLayers: boolean;
   document: Document;
   fidelity: PhotoshopFidelity;
   header: PhotoshopHeader;
@@ -671,6 +675,7 @@ export async function readPhotoshopHandleSummary(
   try {
     psd = readPhotoshopFile(bytes, {
       logMissingFeatures: false,
+      skipCompositeImageData: true,
       skipLayerImageData: true,
       skipLinkedFilesData: true,
       skipThumbnail: true,
@@ -682,8 +687,8 @@ export async function readPhotoshopHandleSummary(
     if (!isCmykMode(header.colorMode)) throw readPsdFailure(error);
     psd = { width: header.width, height: header.height };
   }
-  if (looksRightOnlyFlat(psd, header.colorMode)) psd.children = undefined;
-  if (isCmykMode(header.colorMode)) psd.imageData = decodeCmykComposite(bytes, header, maxDecodedBytes);
+  const counts = countSummaryLayers(psd.children ?? [], header);
+  const picture = psd.imageData ?? readStoredPicture(bytes, header, maxDecodedBytes, counts.raster > 0);
 
   const context: ImportContext = {
     colorProfile: iccResolution.profile,
@@ -703,10 +708,7 @@ export async function readPhotoshopHandleSummary(
     pendingMasks: [],
     pendingSources: [],
   };
-  const composite = psd.imageData
-    ? normalizePixelData(psd.imageData, 'PSD composite', header.bitsPerChannel, context)
-    : null;
-  const counts = countSummaryLayers(psd.children ?? [], header);
+  const composite = picture ? normalizePixelData(picture, 'PSD composite', header.bitsPerChannel, context) : null;
   let layerCount = counts.total;
 
   if (counts.raster === 0) {
@@ -793,7 +795,6 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
   const header = readPhotoshopHeader(bytes);
   const iccResolution = resolvePsdIccProfile(bytes, header);
   let psd: Psd;
-  const readComposite = isCmykMode(header.colorMode) ? () => decodeCmykComposite(bytes, header, maxDecodedBytes) : () => readPackedComposite(bytes, maxDecodedBytes);
 
   try {
     psd = isFlat ? { width: header.width, height: header.height } : readPhotoshopFile(bytes, {
@@ -807,9 +808,6 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
   } catch (error) {
     throw readPsdFailure(error);
   }
-
-  const isFlatForLook = looksRightOnlyFlat(psd, header.colorMode);
-  if (isFlatForLook) psd.children = undefined;
 
   const warnings: PhotoshopWarning[] = [];
   // Hoisted above the layer walk: layer effects can carry sizes in inches or millimetres, and
@@ -842,10 +840,11 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
 
   // Unpacked once here although nobody may look at it: a file that was cut off has no whole picture at its end, and its
   // layers would come out empty without a word.
-  const compositeData = psd.imageData ?? readComposite();
+  const hasRasterLayer = layers.some((layer) => layer.type === 'raster');
+  const compositeData = psd.imageData ?? readStoredPicture(bytes, header, maxDecodedBytes, hasRasterLayer);
   const composite = compositeData ? normalizePixelData(compositeData, 'PSD composite', header.bitsPerChannel, context) : null;
   const compositeAsset = composite && !psd.imageData
-    ? unpackedOnDemand(composite, 'PSD composite', context, () => readComposite()!)
+    ? unpackedOnDemand(composite, 'PSD composite', context, () => readStoredPicture(bytes, header, maxDecodedBytes, false)!)
     : composite;
   importPendingMasks(context);
 
@@ -853,10 +852,11 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
     addWarning(warnings, 'artboards-flattened-to-canvas', 'PSD artboard metadata is not represented; layer positions remain in the shared document canvas.', 'lossy');
   }
 
-  if (isFlat || isFlatForLook) {
-    addWarning(warnings, 'cmyk-composite-only', isFlatForLook
-      ? 'Adjustment layers can’t be read in CMYK, so this file came in as one picture, the way it was saved.'
-      : 'The layers of this file could not be read, so it came in as one picture.', 'lossy', undefined, 'part');
+  if (isFlat) {
+    addWarning(warnings, 'cmyk-composite-only', 'The layers of this file could not be read, so it came in as one picture.', 'lossy', undefined, 'part');
+  }
+  if (!composite && hasRasterLayer) {
+    addWarning(warnings, 'finished-picture-cut-off', 'This file ends too early. Its layers are complete.', 'compatibility');
   }
 
   const modeNote = colorModeNote(header.colorMode);
@@ -872,7 +872,7 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
     addWarning(warnings, 'color-profile-assumed', 'This PSD uses an embedded color profile that could not be converted; RGB values were treated as sRGB.', 'lossy', undefined, 'look');
   }
 
-  if (!layers.some((layer) => layer.type === 'raster')) {
+  if (!hasRasterLayer) {
     if (!compositeAsset) {
       throw new Error('PSD contains no importable raster layer or composite image.');
     }
@@ -991,6 +991,7 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
   });
 
   return {
+    canCompareLayers: hasRasterLayer && composite !== null && psd.imageResources?.versionInfo?.hasRealMergedData !== false,
     compositeAsset,
     document,
     fidelity: fidelityFromWarnings(warnings),
@@ -1451,6 +1452,17 @@ function appendImportedSiblings(
   }
 }
 
+/** The finished picture. Null when a file that `hasLayers` was cut off after them. */
+function readStoredPicture(bytes: Uint8Array, header: PhotoshopHeader, maxDecodedBytes: number, hasLayers: boolean): PsdPixelData | null {
+  if (isCmykMode(header.colorMode)) return decodeCmykComposite(bytes, header, maxDecodedBytes);
+  try {
+    return readPackedComposite(bytes, maxDecodedBytes) ?? null;
+  } catch (error) {
+    if (hasLayers && error instanceof PhotoshopPictureCutOffError) return null;
+    throw error;
+  }
+}
+
 /**
  * Decodes the flattened 8-bit CMYK composite (raw or PackBits RLE, PSD or PSB) to straight RGBA.
  * Twin of the TIFF decoder's CMYK path (src/lib/image/tiffDecoder.ts where present): the naive device
@@ -1463,17 +1475,12 @@ function decodeCmykComposite(bytes: Uint8Array, header: PhotoshopHeader, maxDeco
   const large = header.version === PSB_VERSION;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const truncated = (): Error => new Error('PSD CMYK composite is truncated.');
-  let offset = 26;
-  for (const wide of [false, false, large]) { // colour mode data, image resources, layer and mask information
-    const size = wide ? 8 : 4;
-    if (offset + size > bytes.byteLength) throw truncated();
-    offset += size + (wide ? view.getUint32(offset, false) * 2 ** 32 + view.getUint32(offset + 4, false) : view.getUint32(offset, false));
-  }
-  if (offset + 2 > bytes.byteLength) throw truncated();
+  const { at: pictureAt, hasTransparency } = findStoredPicture(bytes);
+  let offset = pictureAt;
   const compression = view.getUint16(offset, false);
   offset += 2;
   const plane = width * height;
-  const channels = Math.min(header.channels, 5);
+  const channels = hasTransparency ? 5 : Math.min(header.channels, 4);
   if (channels < 4) throw new Error('PSD CMYK composite has fewer than four channels.');
   if (compression !== 0 && compression !== 1) {
     throw new Error(`PSD CMYK composite compression ${compression.toString()} is not supported.`);

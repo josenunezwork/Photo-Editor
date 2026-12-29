@@ -67,6 +67,8 @@ export function unsupportedOpenFileMessage(file: Pick<File, 'name' | 'type'>): s
 export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed. Your photo is unchanged. Choose the image again.';
 
 export const OPEN_IN_TAB_LABEL = 'Open in a Tab';
+/** Beside a Photoshop file that came in as its finished picture. */
+export const OPEN_WITH_LAYERS_LABEL = 'Open with Layers';
 
 export function placeLayeredRefusalMessage(name: string): string {
   return `${quotedFileName(name)} has its own layers, so it can’t be placed as one. Your photo is unchanged.`;
