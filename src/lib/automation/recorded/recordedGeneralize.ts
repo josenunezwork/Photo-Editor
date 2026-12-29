@@ -416,6 +416,13 @@ export function placeBoxInFrameV1(binding: AnchorNumbersV1, { box, of }: Pick<Re
   return { x: ax * frame.width + (box.x - ax * of.width) * scale, y: ay * frame.height + (box.y - ay * of.height) * scale, scale };
 }
 
+/** Where something put on a photo of the size `of` lies on another one: by the corner, edge or middle it is nearest to, at its share of the short edge. */
+export function placeAsOnPhotoV1({ box, of }: Pick<RecordedPlaceV1, 'box' | 'of'>, frame: Readonly<{ width: number; height: number }>): Readonly<{ x: number; y: number; scale: number }> {
+  const anchor = anchorInFrame(box, of), [ax, ay] = ANCHOR_POINTS[anchor];
+  const scale = scaleInFrameV1(anchor, of, { left: box.x, right: of.width - box.x - box.width, top: box.y, bottom: of.height - box.y - box.height }, frame, Infinity);
+  return { x: ax * frame.width + (box.x - ax * of.width) * scale, y: ay * frame.height + (box.y - ay * of.height) * scale, scale };
+}
+
 /**
  * Where a picture lies: it keeps its share of the photo's width, and its distance from the nearest edges grows with it.
  * A rule that names another corner ("keep the logo at the bottom right") gives the share of the short edge it stays off.

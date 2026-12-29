@@ -100,6 +100,7 @@ On a [project](project-hub.md) page Ask works on all its photos, or on those you
 which.
 
 - "make them all a little warmer" makes a draft of each photo, right in the grid, with a number.
+- "clean up all photos" measures each photo and mends its own light and color. Say "a lot brighter" after it to add more; what Ask could not do is named under "Not done".
 - "make #2 cooler" and "skip #3" change single ones.
 - Untick what you do not want, then **Keep 3 Selected**. **Before** shows the photos without the drafts. If a photo cannot be kept, Ask names it and says why, and its tile shows the reason.
 - After a Keep All, **Undo All** takes the whole set back in one press (even after closing and opening the project); any photo edited since stays as it is and is named.

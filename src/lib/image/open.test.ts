@@ -5,7 +5,7 @@ import type { ResourceManager } from '@/engine/ResourceManager';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE } from './colorProfile';
+import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE, summarizeIccProfile } from './colorProfile';
 import { withoutRepeatedDepthNote } from './depthNoteOnce';
 import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
 import { openedImageNotes } from './openDiagnosis';
@@ -342,6 +342,12 @@ describe('colour-profile notice on open', () => {
   it('warns in one plain sentence when a TIFF embedded profile could not be applied', () => {
     expect(imageColorProfileWarning({ source: 'unmanaged', name: TIFF_PROFILE_NOT_APPLIED }))
       .toBe('This photo’s embedded color profile could not be applied; its colors are shown as sRGB.');
+  });
+  it('does not claim a conversion for a damaged profile, which the browser leaves out', () => {
+    const profile = (stated: number) => { const bytes = new Uint8Array(200); new DataView(bytes.buffer).setUint32(0, stated); bytes.set([0x61, 0x63, 0x73, 0x70], 36); return summarizeIccProfile(bytes); };
+    const notApplied = 'This photo’s embedded color profile could not be applied; its colors are shown as sRGB.';
+    expect([summarizeIccProfile(new Uint8Array(200)), profile(201)].map(imageColorProfileWarning)).toEqual([notApplied, notApplied]);
+    expect(imageColorProfileWarning(profile(200))).toContain('were converted to sRGB');
   });
 });
 

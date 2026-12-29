@@ -322,6 +322,25 @@ describe('Merge Layers and Merge Visible', () => {
     expect(said(run('selected', ['b', 'c'], byLayers).showToast)).toContain('The photo looks different');
   });
 
+  it('compares a photo too large to read at once too, instead of saying it looks different', async () => {
+    const width = 2_500, height = 1_700, pixels = { data: new Uint8Array(4), height: 1, width: 1 };
+    const merge = async (shade: (layers: number) => number) => {
+      const { compositor } = makeCompositor();
+      const captureCompositeSample = vi.fn((target: { layers: readonly unknown[] }) => ({ data: new Uint8Array(4).fill(shade(target.layers.length)), height: 1, width: 1 }));
+      Object.assign(compositor, { captureCompositeSample, readCompositePixelsSrgb: vi.fn(() => pixels), readCompositePixelsSrgbAsync: vi.fn(async () => pixels) });
+      const layer = (id: string) => createRasterLayer({ height, id, name: id, width }), showToast = vi.fn();
+      useEditorStore.getState().setDocument(createDocument({ activeLayerId: 'b', height, layers: [layer('a'), { ...layer('b'), blendMode: 'multiply' }], name: 'Large', width }));
+      let work: void | Promise<void> = undefined;
+      const { result } = renderHook(() => useLayerMergeActions(makePorts({ compositorRef: { current: compositor }, deferHeavyWork: async (_label, run) => { work = run(); await work; }, showToast })));
+      result.current.mergeDown();
+      await work;
+      expect(captureCompositeSample).toHaveBeenCalledTimes(2);
+      return String(showToast.mock.calls[0]?.[0]);
+    };
+    expect(await merge(() => 90)).toBe('Merged layer down');
+    expect(await merge((layers) => layers * 60)).toContain('The photo looks different');
+  });
+
   it('refuses a single layer and changes nothing', () => {
     const { showToast } = run('selected', ['c']);
     expect(showToast).toHaveBeenCalledWith('Select two or more layers, or a group, first.', 'refused');
