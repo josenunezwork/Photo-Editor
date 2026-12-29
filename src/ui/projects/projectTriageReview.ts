@@ -2,7 +2,8 @@ import { photoMeasurementSourceKey, photoMeasurementFileKey } from '@/lib/librar
 import { loadProjectStrict, mutateProject } from '@/lib/library/libraryDb';
 import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { readProjectPhotoEvidence } from './projectPhotoSubjectEvidence';
-import { PHOTO_TRIAGE_COPY, triageProjectPhotos, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
+import { PHOTO_TRIAGE_COPY, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
+import { triageProjectPhotos } from '@/lib/library/projectPhotoTriageRun';
 import { applyTriageFlagChange, captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useProjectTriageStore, type ProjectTriageView, type TriageFlagRefusal } from '@/state/projectTriageStore';

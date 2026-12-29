@@ -490,6 +490,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-storage-copy': [
     'src/lib/platform/localStorageCopy.ts',
   ],
+  // Picks the best, dark or soft photos of a project. The review and the automation bridge ask for it, both on demand.
+  'menu-rare-photo-triage': [
+    'src/lib/library/projectPhotoTriageRun.ts',
+  ],
   // File ▸ Convert Photos: its window, and the host of its workers. What reads and writes the photos is in the workers.
   'menu-rare-convert-photos': [
     'src/lib/export/convertPhotos/convertDelivery.ts',
