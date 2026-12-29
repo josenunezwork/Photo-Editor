@@ -20,7 +20,7 @@ it('takes saved selections along when Ask makes the canvas larger to the left', 
     readLayerPixels: () => ({ width: 40, height: 20, data: new Uint8ClampedArray(40 * 20 * 4) }),
     installLayerPixelsChecked: () => true, disposeLayer: vi.fn(),
   } as unknown as LayerResourceBridge });
-  expect(extendAskCanvas({ side: 'left' })).toBe('extended');
+  expect(extendAskCanvas({ aspect: null, side: 'left' })).toBe('extended');
   const { width } = store().document!;
   expect(width).toBeGreaterThan(40);
   expect(store().savedSelections.photo![0]).toMatchObject({ width, bounds: { x: width - 40, y: 0, w: 40, h: 20 } });

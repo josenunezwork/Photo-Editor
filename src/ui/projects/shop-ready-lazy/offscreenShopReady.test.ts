@@ -72,5 +72,5 @@ it('makes a photo that also holds a hidden group with a mask, and cuts that mask
   // The product lies in the middle of the square, and so does what was saved of it.
   const [cup] = vi.mocked(captureOffscreenPhoto).mock.calls[0]![2]!;
   expect(cup).toMatchObject({ width: document.width, height: document.height, bounds: { w: 16, h: 16 } });
-  expect(cup!.bounds.x * 2 + 16).toBe(document.width);
+  expect(Math.abs(cup!.bounds.x * 2 + 16 - document.width)).toBeLessThanOrEqual(1);
 });

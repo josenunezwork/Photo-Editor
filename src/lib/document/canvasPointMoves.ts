@@ -32,6 +32,13 @@ function inverseOf(map: PointMap): PointMap {
 /** What a step on the whole photo must say of itself to be published. */
 export type PointMovePlan = Pick<DocumentGeometryPlan, 'expectedDocument' | 'outputSize' | 'mapPoint' | 'operation' | 'resourceEntries' | 'selectionOperation' | 'moveSavedSelections'>;
 
+const movedAhead = new WeakMap<PointMovePlan, { readonly records: readonly SavedSelection[]; readonly moved: SavedSelection[] }>();
+
+/** Where `records` go with `plan`, worked out before its commit. Used only while they are still what the photo has saved. */
+export function holdMovedSavedSelections(plan: PointMovePlan, records: readonly SavedSelection[], moved: SavedSelection[]): void {
+  movedAhead.set(plan, { records, moved });
+}
+
 /** Runs the synchronous commit of a whole-photo step, and ties the way its points moved to the History step it makes. */
 export function publishPointMove<Result>(
   plan: PointMovePlan,
@@ -39,7 +46,8 @@ export function publishPointMove<Result>(
 ): Result {
   const { expectedDocument: { width: w, height: h }, outputSize, mapPoint } = plan;
   publishing = { from: { w, h }, to: outputSize, forward: mapPoint, back: inverseOf(mapPoint) };
-  publishingSelections = (records) => plan.moveSavedSelections(records, { w, h }, plan.selectionOperation);
+  const ahead = movedAhead.get(plan);
+  publishingSelections = (records) => (ahead?.records === records ? ahead.moved : plan.moveSavedSelections(records, { w, h }, plan.selectionOperation));
   try {
     return layingPixelsAnew(photoPixelMoves(plan), publish)();
   } finally {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { materializeDocumentGeometryPlan, planDocumentGeometry, planPhotoPlacement } from '@/lib/document/documentGeometry';
-import { publishPointMove, publishUnevenMove } from '@/lib/document/canvasPointMoves';
+import { holdMovedSavedSelections, publishPointMove, publishUnevenMove } from '@/lib/document/canvasPointMoves';
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -208,6 +208,27 @@ describe('manual document geometry history', () => {
     expect(store().loadSavedSelection(kept.id)).toBe('empty');
     store().undo();
     expect(saved()).toBe(kept);
+  });
+
+  it('takes the list worked out ahead only while it is still about what the photo has saved', () => {
+    const store = useEditorStore.getState;
+    store().setDocument(resourceFreeResizeSource());
+    store().selectAll();
+    store().saveActiveSelection('All');
+    const id = store().document!.id, ahead = store().savedSelections[id]!;
+    const turn = () => {
+      const before = store().document!, plan = planDocumentGeometry(before, { kind: 'rotate-90-cw' });
+      if (plan.kind !== 'planned') throw new Error('fixture geometry plan was unexpectedly unavailable');
+      const moved = plan.moveSavedSelections(ahead, { w: 4, h: 3 }, plan.selectionOperation);
+      holdMovedSavedSelections(plan, ahead, moved);
+      publishPointMove(plan, () => store().commitDocumentChange('Rotate', before, plan.after));
+      return moved;
+    };
+    expect(turn()[0]).toBe(store().savedSelections[id]![0]);
+    store().undo();
+    store().saveActiveSelection('Saved since');
+    turn();
+    expect(store().savedSelections[id]!.map(({ name, width }) => [name, width])).toEqual([['All', 3], ['Saved since', 3]]);
   });
 
   it('follows a photo drawn anew inside a frame, scaled and turned', () => {

@@ -13,6 +13,7 @@ import {
   runAutomationProjectBatch,
   runAutomationProjectBatchWhileExclusive,
   runAutomationRecipe,
+  runAutomationRecipeWhileExclusive,
   runAutomationVariantQueue,
   withAutomationRuntimeSession,
   type AutomationRuntime,
