@@ -7,7 +7,6 @@
  */
 
 const HIDDEN_RECENT_WORK_KEY = 'gimpshop.hiddenRecentWork.v1';
-const MAX_HIDDEN_RECENT_WORK = 64;
 
 export type HiddenRecentWorkMap = Readonly<Record<string, number>>;
 
@@ -27,10 +26,6 @@ function parseHiddenMap(raw: string | null): HiddenRecentWorkMap {
       if (typeof at === 'number' && Number.isFinite(at)) entries.push([id, at]);
     }
     if (entries.length === 0) return EMPTY;
-    if (entries.length > MAX_HIDDEN_RECENT_WORK) {
-      entries.sort((a, b) => b[1] - a[1]);
-      return Object.freeze(Object.fromEntries(entries.slice(0, MAX_HIDDEN_RECENT_WORK)));
-    }
     return Object.freeze(Object.fromEntries(entries));
   } catch {
     return EMPTY;
@@ -94,12 +89,7 @@ export function hideRecentWork(id: string, at: number): boolean {
     const raw = window.localStorage.getItem(HIDDEN_RECENT_WORK_KEY);
     const current = parseHiddenMap(raw);
     const nextAt = Math.max(current[id] ?? -Infinity, at);
-    // Keep the newly hidden id unconditionally so hiding an older photo never evicts itself.
-    const others = Object.entries(current)
-      .filter(([key]) => key !== id)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, MAX_HIDDEN_RECENT_WORK - 1);
-    const next = Object.fromEntries([[id, nextAt] as const, ...others]);
+    const next = { ...current, [id]: nextAt };
     const serialized = JSON.stringify(next);
     window.localStorage.setItem(HIDDEN_RECENT_WORK_KEY, serialized);
     cachedRaw = serialized;

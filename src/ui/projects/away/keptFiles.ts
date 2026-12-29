@@ -4,7 +4,7 @@
  *
  * Per project, this device's localStorage maps photo id → the file's path inside the granted folder,
  * exactly as the folder reported it (`gimpshop.keptFiles.v1:<projectId>`, at most
- * {@link KEPT_FILES_LIMIT}, oldest dropped). Names and paths stay here: the delivery record gets only
+ * {@link KEPT_FILES_LIMIT}, past it the oldest of photos no longer in the project go). Names and paths stay here: the delivery record gets only
  * head witnesses through `recordWatchedFolderDelivery`.
  */
 import { localStorageOrNull } from '@/lib/library/localRecordList';

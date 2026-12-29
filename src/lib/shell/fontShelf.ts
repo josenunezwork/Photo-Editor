@@ -5,7 +5,8 @@ export interface FontShelf {
 }
 
 const KEYS = { favorites: 'gimpshop.favoriteFonts.v1', recent: 'gimpshop.recentFonts.v1' } as const;
-const LIMITS = { favorites: 60, recent: 5 } as const;
+/** Only the fonts used last give way; a kept font stays until the person takes it off. */
+const LIMITS = { favorites: Infinity, recent: 5 } as const;
 
 const listeners = new Set<() => void>();
 let shelf: FontShelf | null = null;

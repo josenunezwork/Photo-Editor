@@ -71,13 +71,13 @@ describe('kept files', () => {
     expect(localStorage.getItem(`${KEPT_FILES_KEY_PREFIX}project-1`)).toBeNull();
   });
 
-  it(`keeps at most ${KEPT_FILES_LIMIT} files per project, dropping the oldest`, () => {
-    const port = keptFilePort({ id: 'project-1', createdAt: 1, documents: [] });
+  it(`keeps at most ${KEPT_FILES_LIMIT} files per project, dropping only files of photos that left it`, () => {
+    const port = keptFilePort({ id: 'project-1', createdAt: 1, documents: [photo(0)] });
     const files = Array.from({ length: KEPT_FILES_LIMIT }, (_, index) => [`photo-${index}`, `out/${index}.png`]);
     localStorage.setItem(`${KEPT_FILES_KEY_PREFIX}project-1`, JSON.stringify({ version: 1, files }));
     port({ path: 'new.jpg', documentId: 'photo-new', output: 'out/new.png' });
-    expect(savedFor('project-1', ['photo-0'])).toEqual([]);
-    expect(savedFor('project-1', ['photo-1', 'photo-new'])).toHaveLength(2);
+    expect(savedFor('project-1', ['photo-1'])).toEqual([]);
+    expect(savedFor('project-1', ['photo-0', 'photo-2'])).toHaveLength(2);
   });
 
   it('reads a damaged saved list as empty', () => {

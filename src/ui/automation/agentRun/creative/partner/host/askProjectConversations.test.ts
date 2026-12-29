@@ -1,5 +1,6 @@
 import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import { expect, it, vi } from 'vitest';
 import { askProjectConversationKey, askProjectThreadForDisplay, clearAskProjectConversation, isAskProjectKeptFix, projectConversationWords, readAskProjectConversation, withAskProjectKeptFix, writeAskProjectConversation } from './askProjectConversations';
 
@@ -20,8 +21,38 @@ it('loads a transcript after a fresh module session and never reconstructs draft
   const reloaded = await import('./askProjectConversations');
   expect(reloaded.readAskProjectConversation(key)).toEqual([{ id: 'r', role: 'user', text: 'Clean up', reply: 'Done' }]);
 });
-it('bounds persisted words and ignores corrupt storage', () => {
-  expect(projectConversationWords(Array.from({ length: 150 }, (_, i) => ({ id: String(i), role: 'user' as const, text: 'x'.repeat(9000) })))).toHaveLength(100);
+it('keeps every line of a long talk: the newest in its own key, the earlier ones in the project notes', async () => {
+  const key = askProjectConversationKey('a year', 1);
+  const lines = Array.from({ length: 250 }, (_, i) => ({ id: `ask-message-${i + 1}`, role: 'user' as const, text: `Request ${i + 1}` }));
+  for (let said = 90; said <= 210; said += 40) writeAskProjectConversation(key, lines.slice(0, said));
+  expect(JSON.parse(localStorage.getItem(key)!).length).toBeGreaterThan(100);
+  await vi.waitFor(() => expect(JSON.parse(localStorage.getItem(key)!)).toEqual(lines.slice(110, 210)));
+  writeAskProjectConversation(key, lines);
+  await vi.waitFor(() => expect(JSON.parse(localStorage.getItem(key)!)).toEqual(lines.slice(150)));
+  vi.resetModules();
+  const reloaded = await import('./askProjectConversations');
+  expect(reloaded.readAskProjectConversation(key)).toHaveLength(100);
+  await vi.waitFor(() => expect(reloaded.readAskProjectConversation(key)).toEqual(lines));
+  expect(reloaded.clearAskProjectConversation(key)).toBe(true);
+  vi.resetModules();
+  const cleared = await import('./askProjectConversations');
+  cleared.readAskProjectConversation(key);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(cleared.readAskProjectConversation(key)).toEqual([]);
+});
+it('leaves the earlier lines where they are while their row cannot be stored', async () => {
+  const key = askProjectConversationKey('no notes', 1);
+  const lines = Array.from({ length: 130 }, (_, i) => ({ id: `ask-message-${i + 1}`, role: 'user' as const, text: `Request ${i + 1}` }));
+  vi.stubGlobal('indexedDB', { open: () => { throw new Error('blocked'); } });
+  vi.resetModules();
+  const blocked = await import('./askProjectConversations');
+  expect(blocked.writeAskProjectConversation(key, lines)).toBe(true);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual(lines);
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+it('bounds each line and ignores corrupt storage', () => {
   expect(projectConversationWords([{ id: 'r', role: 'assistant', text: 'x'.repeat(9000) }])[0]?.text).toHaveLength(8000);
   const key = askProjectConversationKey('invalid', 1);
   localStorage.setItem(key, JSON.stringify([{ role: 'user', text: 4 }]));

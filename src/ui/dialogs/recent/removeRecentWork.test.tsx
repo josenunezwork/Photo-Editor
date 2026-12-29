@@ -286,12 +286,13 @@ describe('remove single photo from Recents', () => {
     expect(clearRecoverySessionIfCurrentMock).toHaveBeenCalledTimes(1);
     expect(readRecoveryDeparture().has('tab-rec')).toBe(false);
 
-    // Hiding a 65th older photo keeps the newly hidden id instead of evicting itself.
+    // Hiding a 65th photo brings none of the others back.
     for (let i = 0; i < 64; i += 1) {
       expect(hideRecentWork(`photo:p:${i}`, 10_000 + i)).toBe(true);
     }
     expect(hideRecentWork('photo:p:older', 500)).toBe(true);
     expect(isRecentWorkHidden(getHiddenRecentWorkSnapshot(), 'photo:p:older', 500)).toBe(true);
+    expect(isRecentWorkHidden(getHiddenRecentWorkSnapshot(), 'photo:p:0', 10_000)).toBe(true);
   });
 
   it('cancels inline row confirmation in Open Recent with Escape without closing the dialog', async () => {

@@ -5,8 +5,11 @@ import { keyFor, VERSION, listeners, type KeptFilesProject, type KeptFileWritten
 
 export const KEPT_FILES_LIMIT = 5000;
 
-function writeKeptFiles(projectId: string, files: Map<string, string>): void {
-  const entries = [...files].slice(Math.max(0, files.size - KEPT_FILES_LIMIT));
+/** Past the limit, which is also the most photos a project holds, the oldest files of photos that left the project give way. */
+function writeKeptFiles({ id: projectId, documents }: KeptFilesProject, files: Map<string, string>): void {
+  const inProject = new Set(documents.map(({ id }) => id));
+  let beyond = files.size - KEPT_FILES_LIMIT;
+  const entries = [...files].filter(([documentId]) => beyond <= 0 || inProject.has(documentId) || (beyond -= 1) < 0);
   try {
     localStorageOrNull()?.setItem(keyFor(projectId), JSON.stringify({ version: VERSION, files: entries }));
   } catch {
@@ -24,11 +27,11 @@ export function recordKeptFiles(project: KeptFilesProject, written: readonly Kep
   if (valid.length === 0) return;
   const files = readKeptFiles(project.id);
   for (const item of valid) {
-    // Re-inserting moves the photo to the newest position, so the cap drops the oldest.
+    // Re-inserting moves the photo to the newest position.
     files.delete(item.documentId);
     files.set(item.documentId, item.output);
   }
-  writeKeptFiles(project.id, files);
+  writeKeptFiles(project, files);
   const byId = new Map(project.documents.map(document => [document.id, document]));
   const refs: LibraryDocumentRef[] = [];
   for (const item of valid) {
