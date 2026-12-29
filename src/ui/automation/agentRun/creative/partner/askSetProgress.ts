@@ -124,7 +124,8 @@ export function askSetTileRuns<T extends RunTile>(tiles: readonly T[], stoppedWi
 }
 
 /** `withEngine` and `waitingOnAnswer` are optional so callers that build counts by hand (and read no engine part) keep compiling. */
-export type AskSetReviewCounts = Omit<ReturnType<typeof countAskSetOutcomes>, 'withEngine' | 'waitingOnAnswer'> & {
+export type AskSetReviewCounts = Omit<ReturnType<typeof countAskSetOutcomes>, 'withEngine' | 'waitingOnAnswer' | 'edgeDrafts'> & {
+  readonly edgeDrafts?: number;
   readonly withEngine?: number;
   readonly waitingOnAnswer?: number;
 };
