@@ -2,7 +2,7 @@
  * A WebP whose Exif block says it is stored turned. Chromium and Firefox show such a file as it is stored, so it goes the
  * way of the files no browser reads (`foreignImageFormat.ts`): decoded here, turned, and handed on with its profile.
  */
-import { extractColorProfileFromBytes } from './colorProfile';
+import { extractWebpProfile } from './colorProfile';
 import { readExifOrientation } from './jpegXmpOrientation';
 import { turnPixelsUpright } from './turnPixelsUpright';
 
@@ -28,6 +28,11 @@ export async function webpTurn(file: Blob): Promise<{ orientation: number; start
   return null;
 }
 
+/** Null as well for a profile too large to be one: the photo then opens as sRGB, like any other WebP. */
+function profileOf(bytes: Uint8Array): Uint8Array | null {
+  try { return extractWebpProfile(bytes)?.data ?? null; } catch { return null; }
+}
+
 /** The photo upright, straight alpha, its pixels still in the space of its profile. */
 export async function decodeTurnedWebp(bytes: Uint8Array): Promise<{ width: number; height: number; data: Uint8Array; iccProfile: Uint8Array | null }> {
   const source = bytes as Uint8Array<ArrayBuffer>;
@@ -42,5 +47,5 @@ export async function decodeTurnedWebp(bytes: Uint8Array): Promise<{ width: numb
   } finally {
     bitmap.close();
   }
-  return { ...turnPixelsUpright(stored.data, stored.width, stored.height, turn?.orientation ?? 1), iccProfile: extractColorProfileFromBytes(bytes).data };
+  return { ...turnPixelsUpright(stored.data, stored.width, stored.height, turn?.orientation ?? 1), iccProfile: profileOf(bytes) };
 }

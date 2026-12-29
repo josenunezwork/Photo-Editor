@@ -235,7 +235,8 @@ function extractJpegProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb
   return { data: concatBytes(ordered), declaredSrgb: false };
 }
 
-function extractWebpProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb: false } | null {
+/** Exported alone for the image workers, which must not carry the other containers' readers. */
+export function extractWebpProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb: false } | null {
   let offset = 12;
 
   while (offset + 8 <= bytes.length) {

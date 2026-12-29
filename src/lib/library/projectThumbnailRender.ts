@@ -222,7 +222,10 @@ async function decodeDirectFileToCanvas(
     return { handled: true, canvas: await decodeInterchangePngToCanvas(mergedBytes, targetEdge) };
   }
   const foreign = await sniffForeignImageFile(file);
-  if (foreign === 'raw' || foreign === 'turned-webp') {
+  if (foreign === 'heic') {
+    return { handled: true, canvas: await decodeHeicToCanvas(file, targetEdge) };
+  }
+  if (foreign) {
     const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
     return { handled: true, canvas: canvasFromPixelBuffer(downsamplePixelBuffer(await decodeForeignImageToSrgbPixels(file), targetEdge)) };
   }
@@ -230,9 +233,6 @@ async function decodeDirectFileToCanvas(
     const { decodeTiff } = await import('@/lib/image/tiffDecoder');
     const { width, height, data } = decodeTiff(new Uint8Array(await file.arrayBuffer()));
     return { handled: true, canvas: canvasFromPixelBuffer(downsamplePixelBuffer({ width, height, data }, targetEdge)) };
-  }
-  if (foreign === 'heic') {
-    return { handled: true, canvas: await decodeHeicToCanvas(file, targetEdge) };
   }
   return { handled: false };
 }

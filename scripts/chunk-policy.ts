@@ -251,7 +251,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/layout/menuBar/recipePackText.ts',
   ],
   // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.
-  'menu-rare-tiff': ['src/lib/image/tiffDecoder.ts'],
+  'menu-rare-tiff': ['src/lib/image/tiffDecoder.ts', 'src/lib/image/cmykIccTable.ts'],
   'menu-rare-tiff-layers': ['src/lib/image/tiffLayers.ts'],
   'menu-rare-layered-file': ['src/ui/canvas/hooks/layeredFile.ts'],
   'menu-rare-tool-hint': [
