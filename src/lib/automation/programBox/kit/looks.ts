@@ -33,7 +33,7 @@ export interface LookTools {
 /** A sheet of a look, by its place and what it shows; `programLook.ts` reads both out of the name. */
 const sheetName = (at: number, shows = ''): string => `${at.toString()} ${shows.replace(/[\\/:<>|?*".]+/gu, ' ').slice(0, 80)}.jpg`;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
-const ONE_PHOTO = SEEN_EDGE, MOST_ALONE = 8, OF_MANY = 320, ONE_RESULT = 400, OF_SOME = 256, ACROSS = 4, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
+const ONE_PHOTO = 448, MOST_ALONE = 8, OF_MANY = 224, ONE_RESULT = 400, OF_SOME = 256, ACROSS = 4, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
 /** Of many results so many are told and shown one by one; a sheet that a program made to look at is shown as large as `LOOK`. */
 const ONE_BY_ONE = 3, LOOK = 1000;
 /** Letters of a look at many files, their names and all the rest: a whole question has 24,000. */
@@ -89,20 +89,20 @@ const LAYERS = { show: ['place', 'text', 'color', 'look', 'effects'] } as const;
 /** All that is told of a file whose kind the card over the button does not name (`sentWords`). */
 const NO_LIST = 'no picture and no list, so nothing of it is shown here; if it holds words, readText gives them';
 
-/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. `each`: a picture of its own for each of a few, so that places can be read off it (`seen`). */
+/** One picture at 448 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. `each`: a picture of its own for each of a few, larger, so that places can be read off it (`seen`). */
 export async function showGiven(tools: LookTools, { each = false } = {}): Promise<void> {
   const { names, openFile, print, readPicture, readText, savePicture } = tools, pictures = names.filter(isPicture).length, isAlone = pictures === 1, isEach = each && pictures <= MOST_ALONE, small: Picture[] = [];
   if (pictures > MANY) return showMany(tools);
   const { say, tell } = teller(print, MOST_WORDS);
   /** Puts a picture on the sheet and says where it is. */
   const see = (picture: Picture): string => {
-    small.push(smaller(picture, isAlone || isEach ? ONE_PHOTO : OF_MANY));
+    small.push(smaller(picture, isEach ? SEEN_EDGE : isAlone ? ONE_PHOTO : OF_MANY));
     return isEach ? `, picture ${small.length.toString()} beside this text` : isAlone ? '' : `, number ${small.length.toString()} on the sheet`;
   };
   for (const name of names.filter((one) => PHOTO.test(one))) {
     try {
       const photo = await readPicture(name), size = `${name}: photo, ${sizeOf(photo)}`;
-      if (isEach) { small.push(smaller(photo, ONE_PHOTO)); tell(`${name}: photo, picture ${small.length.toString()} beside this text, ${sizeOf(small.at(-1)!)} as you see it there; places for \`seen\` are pixels of that. The file itself is ${sizeOf(photo)}`); continue; }
+      if (isEach) { small.push(smaller(photo, SEEN_EDGE)); tell(`${name}: photo, picture ${small.length.toString()} beside this text, ${sizeOf(small.at(-1)!)} as you see it there; places for \`seen\` are pixels of that. The file itself is ${sizeOf(photo)}`); continue; }
       if (name === photoAlone(names)) { const seen = withThings(photo); small.push(seen.picture); tell(`${size}${seen.words}`); } else tell(`${size}${see(photo)}`);
     } catch { tell(`${name}: cannot be read`); }
   }
