@@ -6,5 +6,5 @@
     "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
   ],
   "kind": "identity-change",
-  "reason": "A look now reads a WebP whose Exif block says it is stored turned, and a JPEG that says so only in its XMP, upright, as the tile already shows them; decodeBlobToSrgbBitmap hands every other file to the same decoder as before (turnedWebp.test.ts). Keep compares the digest of the linked file itself, so such a file is no longer taken for a changed one."
+  "reason": "A look now reads a WebP whose Exif block says it is stored turned upright, as the tile already shows it; decodeBlobToSrgbBitmap hands every other file to the same decoder as before (turnedWebp.test.ts). Keep compares the digest of the linked file itself, so such a file is no longer taken for a changed one."
 }

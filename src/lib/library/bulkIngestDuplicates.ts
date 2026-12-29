@@ -375,7 +375,7 @@ export interface SidewaysSnapshotHead {
 async function ignoredQuarterTurnFrame(file: File): Promise<ProbedImageDimensions | null> {
   const head = new Uint8Array(await file.slice(0, JPEG_XMP_ORIENTATION_HEAD_BYTES).arrayBuffer());
   const orientation = await sniffForeignImageFile(file) === 'turned-webp'
-    ? (await (await import('@/lib/image/turnedWebp')).webpTurn(file))?.orientation ?? null
+    ? (await (await import('@/lib/image/webpTurn')).webpTurn(file))?.orientation ?? null
     : jpegXmpOnlyOrientation(head);
   if (orientation === null || orientation < 5) return null;
   return parseImageMetadataDimensionsFromPrefix(head, file.size);

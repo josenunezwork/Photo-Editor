@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { decodeForeignImageToSrgbPixels } from './foreignImageDecode';
 import { sniffForeignImageFile } from './foreignImageFormat';
 import { decodeBlobToSrgbBitmap } from './open';
-import { webpOrientation } from './turnedWebp';
+import { webpOrientation } from './webpTurn';
 import { uprightImageSource } from './uprightImageSource';
 
 // A lossless 4 × 3 WebP with orientation 6 in the trailing EXIF chunk.

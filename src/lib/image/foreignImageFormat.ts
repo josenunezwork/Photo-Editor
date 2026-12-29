@@ -12,7 +12,7 @@ import type { PlatformImageSection } from '@/lib/platform/host/platformHost';
 import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
 import { jpegFileWithXmpOrientation } from './jpegXmpOrientation';
 
-/** `'turned-webp'`: a WebP stored turned by its Exif Orientation, which browsers ignore (`turnedWebp.ts`). */
+/** `'turned-webp'`: a WebP stored turned by its Exif Orientation, which browsers ignore (`webpTurn.ts`). */
 export type ForeignImageFormat = 'heic' | 'raw' | 'turned-webp';
 export type ForeignImageSurface = Exclude<ForeignImageDecodeReply, { png: File }>;
 
@@ -198,7 +198,7 @@ export async function sniffForeignImageFile(file: Blob): Promise<ForeignImageFor
   if (tiff && 'name' in file && hasRawImageExtension(file.name as string)) return 'raw';
   // A WebP (`VP8X`) with its Exif flag: whether the block turns the photo is read from the file.
   if (brandAt(head, 12) === 'VP8X' && head[20]! & 8) {
-    return await (await import('./turnedWebp')).webpTurn(file) ? 'turned-webp' : null;
+    return await (await import('./webpTurn')).webpTurn(file) ? 'turned-webp' : null;
   }
   return sniffForeignImageFormat(tiff ? new Uint8Array(await file.slice(0, RAW_SNIFF_BYTES).arrayBuffer()) : head);
 }
