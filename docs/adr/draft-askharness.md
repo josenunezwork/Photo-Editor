@@ -4,21 +4,23 @@ Status: draft, a developer's tool. What the app itself sends: draft-askdoor.md. 
 on the owner's order to measure any model on the same wishes.
 
 ## What may now happen
-- `desktop/scripts/askHarness/runWishes.ts`, started by hand, hands a wish to a writer: any command named on the command line.
-  The writer reads the wish, the page of commands (`desktop/src/codeBox/kit/PAGE.md`), a small picture (640 pixels for one
-  file, a sheet of at most twelve small ones for several; since lane haikubet also of Photoshop files, as they show), and of
-  Photoshop files the short list of layers, with their names, places and texts.
+- `desktop/scripts/askHarness/runWishes.ts`, started by hand, takes a wish the app's own way (lane askone, 29 December): the
+  looks, the words, the loop, the row for the model (`src/lib/automation/program`) and the start of the person's `claude`
+  (`desktop/src/sections/ai.ts`) are the app's. For a model the app has no door to, any command can be named instead.
+- The writer reads the wish, the page of commands (`desktop/src/codeBox/kit/PAGE.md`), a small picture (640 pixels for one
+  file, a sheet of at most twelve small ones for several; also of Photoshop files, as they show), and of Photoshop files the
+  short list of layers, with their names, places and texts. The box makes both (`kit/looks.ts`).
 - Its program runs in the program box of draft-codebox.md, behind the same walls. If it stops, or only looked, the writer gets
   the sentence of the kit, the line, and what its own program printed, at most twice. This replaces the rule of
   draft-codebox.md that a model is told a code and a line and no words: the sentence can repeat names out of the file, but the
   writer was given those names with the task, and without the sentence it cannot mend anything.
-- What came out goes back to the writer before it counts (lane haikubet, 29 December): its own answer, what changed,
-  compared by program (`whatCameOut.ts`), and one sheet with at most six results beside what they were made of, 560 pixels
+- Where the row says `look: 'always'`, what came out goes back to the writer before it counts (lane haikubet, 29 December): its
+  own answer, what changed, compared by program (`kit/looks.ts`), and one sheet with at most six results beside what they were made of, 560 pixels
   each or smaller, and the changed part close. It keeps it, or writes again, at most twice, and then sees all its results and
   keeps the best: a last program nobody looked at spoiled good results. A program that only looked may
   save pictures; at most six of them go to the writer the same way, and nothing of them is kept. So a model can now see a part
   of a photo larger than on the first small picture: whatever asks a person before sending must say so.
-- What the writer reads goes wherever that command sends it, at the cost of whoever starts it. The wishes are made-up files.
+- What the writer reads goes to its provider, on the account of whoever starts the run. The wishes are made-up files.
 
 ## What still may not happen
 - What a program printed counts as sent, too: a program can print any pixel or word of the files it was handed. In the app the

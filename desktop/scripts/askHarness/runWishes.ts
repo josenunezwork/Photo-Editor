@@ -7,7 +7,7 @@
  *     [--source claude] [--model <name>] [--effort low|medium|high] [--look never|always]  each instead of the row in writerGears.ts
  *     [--writer '<command>']    a model the app has no door to: the task comes on standard input, the pictures' paths in
  *                               $ASK_PICTURES, a line for each; it prints its answer, alone or as JSON with its own token count
- *     [--as-in-the-app]         no word of the form a bare answer should have, which only a judge needs
+ *     [--as-in-the-app]         the form a judge needs of a bare answer stands in the person's own words, as a test types it there
  *     [--draw 12 --lot <word>]  that many wishes by lot, the same ones for the same word
  *     [--at-once 4] [--writer-seconds 120]
  *
@@ -94,7 +94,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
     const { picture, words } = await inBox(() => lookAtFiles(tools, names));
     const written = await writeProgram({
       page, picture, look: gear.look, signal: new AbortController().signal, onStep: () => undefined,
-      task: { words: wish.words, about: words, hasPicture: picture !== null, ...(args['as-in-the-app'] ? {} : { reply: wish.reply }), ...(three ? { allFiles: all.length } : {}) },
+      task: { ...(args['as-in-the-app'] ? { words: `${wish.words} What I expect back: ${wish.reply}. A bare answer goes into \`value\`, in just that form.` } : { words: wish.words, reply: wish.reply }), about: words, hasPicture: picture !== null, ...(three ? { allFiles: all.length } : {}) },
       ask: async (prompt, pictures) => {
         asked += 1;
         const { isEstimate, ms, text, tokensIn, tokensOut } = await askWriter(ask, join(own, `try-${asked.toString()}`), prompt, pictures, Number(args['writer-seconds']));

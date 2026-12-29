@@ -24,7 +24,8 @@ export function readGiven(folder: string, name: string): ProgramBoxGiven | null 
 export async function leaveFolder(given: string, to: string, outcome: ProgramBoxOutcome | null): Promise<void> {
   if (existsSync(to)) throw new Error(`${to} is there already.`);
   cpSync(given, to, { recursive: true });
-  const results = outcome?.results ?? [], place = (name: string): string => { mkdirSync(dirname(join(to, name)), { recursive: true }); return join(to, name); };
+  // As in the app: a question or a refusal leaves nothing behind.
+  const results = outcome?.answer?.did === 'done' ? outcome.results : [], place = (name: string): string => { mkdirSync(dirname(join(to, name)), { recursive: true }); return join(to, name); };
   // Two files may change names with each other, so all of them step aside first.
   const moves = results.filter((one) => one.kind === 'move');
   moves.forEach(({ from }, index) => { renameSync(join(to, from), join(to, `.moving-${index.toString()}`)); });

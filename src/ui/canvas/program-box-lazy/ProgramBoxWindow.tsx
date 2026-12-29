@@ -40,10 +40,6 @@ type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 interface Ended { readonly run: number; readonly over: readonly File[]; readonly program: string; readonly results: readonly ProgramBoxResult[]; readonly said: readonly string[]; readonly asks: string | null; readonly isFirstThree: boolean; readonly isRight: boolean; /** The wish it answers: other words may be sent again. */ readonly wish: string }
 
 const SMALL = 'text-[12px] leading-4';
-const valueWords = (value: unknown, say: string): string => {
-  const words = Array.isArray(value) ? value.map(one => (typeof one === 'object' ? JSON.stringify(one) : String(one))).join(', ') : value === null || typeof value === 'object' ? '' : String(value);
-  return say.includes(words) ? '' : words.slice(0, 1_000);
-};
 
 function ProgramBoxSheet() {
   usePhotoSheetPreviewHold();
@@ -122,7 +118,7 @@ function ProgramBoxSheet() {
       const { outcome, program: text } = await work(port, stop.signal, one => runOver(port, one, over, stop.signal, looked, unread));
       setProgram(text);
       const { answer, printed } = outcome, results = answer && answer.did !== 'done' ? [] : outcome.results, layers = results.filter((one): one is LayerResult => one.kind === 'layer');
-      const said = [answer?.say ?? printed, valueWords(answer?.value ?? null, answer?.say ?? ''), ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], looked, unread, results))].filter(Boolean);
+      const said = [answer?.say ?? printed, ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], looked, unread, results))].filter(Boolean);
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
       if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
       if (opened === COPY.changed) { setTrouble(opened); return; }
