@@ -329,6 +329,47 @@ it('switches the shown white matte to PNG only on explicit request', async () =>
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
+it('opens a see-through photo on PNG, whatever ordinary photos went out as, until such a photo was exported otherwise', async () => {
+  const user = userEvent.setup({ delay: null });
+  const bridge = useEditorStore.getState().resourceBridge;
+  const look = (alpha: number) => useEditorStore.setState({ resourceBridge: { ...bridge,
+    captureCompositeSampleAsync: async () => ({ width: 4, height: 4, data: new Uint8Array(64).fill(alpha) }) } as unknown as typeof bridge });
+  const shop: QuickExportPreset = { ...QUICK_EXPORT_PRESETS.find(({ id }) => id === 'shop')!, id: 'last-used' };
+  const openedOn = async (documentId: string) => {
+    const dialog = renderExportDialog({ firstExport: true, documentId });
+    await screen.findByRole('button', { name: EXPORT_ONE });
+    return { ...dialog, preset: quickPresetChips().value };
+  };
+  try {
+    look(0);
+    const first = await openedOn('cutout-1');
+    expect([first.preset, chosenFormat()]).toEqual(['png', 'png']);
+    first.unmount();
+
+    saveLastExportPreset(shop, undefined, 'ordinary');
+    const second = await openedOn('cutout-2');
+    expect([second.preset, chosenFormat()]).toEqual(['png', 'png']);
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
+    await waitFor(() => expect(loadLastExportPreset('cutout-3', true)?.size).toEqual({ kind: 'long-edge', pixels: 2048 }));
+    second.unmount();
+
+    saveLastExportPreset(shop, undefined, 'ordinary');
+    const third = await openedOn('cutout-3');
+    expect([third.preset, chosenFormat()]).toEqual(['last-used', 'jpeg']);
+    third.unmount();
+
+    look(255);
+    const ordinary = await openedOn('ordinary-2');
+    expect([ordinary.preset, chosenFormat()]).toEqual(['last-used', 'jpeg']);
+    expect(loadLastExportPreset('ordinary-2')?.size).toEqual(shop.size);
+  } finally {
+    useEditorStore.setState({ resourceBridge: bridge });
+    localStorage.removeItem('gimpshop:export-last-used:v1');
+    localStorage.removeItem('gimpshop:export-last-used-see-through:v1');
+  }
+});
+
 it('says that a JPEG fills transparent areas and keeps them with PNG', async () => {
   const user = userEvent.setup({ delay: null });
   const onBackgroundChange = vi.fn();
@@ -336,7 +377,8 @@ it('says that a JPEG fills transparent areas and keeps them with PNG', async () 
   const small = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
   useEditorStore.setState({ resourceBridge: { ...bridge, captureCompositeSampleAsync: async () => small } as unknown as typeof bridge });
   try {
-    renderExportDialog({ initialFormat: 'jpeg', onBackgroundChange });
+    saveLastExportPreset(QUICK_EXPORT_PRESETS.find(({ id }) => id === 'jpeg')!, undefined, 'cutout');
+    renderExportDialog({ documentId: 'cutout', initialFormat: 'jpeg', onBackgroundChange });
     expect(await screen.findByText(EXPORT_CODEC_COPY.transparentFilled('white'))).toBeTruthy();
     expect(screen.queryByText(EXPORT_CODEC_COPY.lossyWhite)).toBeNull();
     await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useTransparentPng }));

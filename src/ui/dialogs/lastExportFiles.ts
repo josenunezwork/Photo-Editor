@@ -1,7 +1,7 @@
 import { freeExportName } from '@/lib/export/exportedNames';
 import { exportTargetFileName } from '@/lib/export/exportSizePresets';
 import {
-  quickExportSizeForTarget, saveLastExportPreset, type ExportPrint, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
+  hasSeeThroughExport, loadLastExportPreset, quickExportSizeForTarget, saveLastExportPreset, type ExportPrint, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
 } from '@/lib/export/quickPresets';
 import { exportBatchEncodingLabel, exportBatchOutcomeMessage, isExportRefusalReason } from './exportBatchCopy';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
@@ -18,6 +18,8 @@ function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], a
 type AskedRun = Pick<ExportRunRecord, 'files' | 'quality' | 'scope' | 'targets'>;
 interface RunAsSet {
   askedScale?: number; wantedQuality?: number; print?: ExportPrint | null;
+  /** The photo has see-through areas: the next one like it opens on these settings. */
+  seeThrough?: boolean;
   /** Written down before the run: it goes out with the other sizes, this one as set here. */
   withSizes?: true;
   /** The files Last used holds, when this run repeated them: a small photo makes fewer, the next one makes them all again. */
@@ -50,7 +52,19 @@ export function rememberExportRun(run: AskedRun & Pick<ExportRunRecord, 'complet
   const settings = run.completed === 0 && !asSet.withSizes ? null : exportRunSettings(run, documentName, asSet);
   if (!settings) return;
   const metadata = keptTargets(run).find((target) => target.metadata)?.metadata;
-  saveLastExportPreset(settings, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined, run.documentId);
+  saveLastExportPreset(settings, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined, run.documentId, { seeThrough: asSet.seeThrough });
+}
+
+const keepsSeeThrough = ({ background, format }: QuickExportPreset): boolean => background === 'transparent' && format !== 'jpeg' && format !== 'bmp';
+
+/**
+ * What the Export window opens on: Last used, else the photo at its own size. Settings that only ordinary photos went
+ * out with do not fill a see-through one: it opens on PNG, until it or another like it has been exported otherwise.
+ */
+export function openingExportPreset(documentId: string, seeThrough: boolean, presets: readonly QuickExportPreset[]): QuickExportPreset | undefined {
+  const last = loadLastExportPreset(documentId, seeThrough);
+  if (last && (!seeThrough || keepsSeeThrough(last) || hasSeeThroughExport(documentId))) return { ...last, id: 'last-used' };
+  return presets.find(({ id }) => id === (seeThrough ? 'png' : 'jpeg'));
 }
 
 export interface RepeatedFile extends QuickExportFile { readonly scale: number }

@@ -65,7 +65,7 @@ import { ExportQuickPresetChips } from './ExportQuickPresetChips';
 import { INITIAL_EXPORT_PREVIEW_STATE, type ExportPreviewState } from './exportPreviewState';
 import { createExportPreviewView } from './exportPreviewView';
 import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
-import { PREVIEW_PLATE_CLASS, PreviewBusy, QUIET_LINK_CLASS, QUIET_NOTE_CLASS, TransparentAreasNote, exportSizeText, type MeasuredSize } from './exportPreviewStatus';
+import { PREVIEW_PLATE_CLASS, PreviewBusy, QUIET_LINK_CLASS, QUIET_NOTE_CLASS, TransparentAreasNote, exportSizeText, useSeeThroughLook, type MeasuredSize } from './exportPreviewStatus';
 import { useExportChoiceSizes } from './useExportChoiceSizes';
 import { SAMPLE_DETAIL_ZOOM, exportSampleRegion, useExportPreviewDetail } from './useExportPreviewDetail';
 import { useExportLiveSize, useExportOriginal, type ExportEncodeInput } from './useExportPreviewEncodes';
@@ -110,7 +110,7 @@ import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSu
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, useExportMoreOptions } from './exportMoreOptions';
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
 import { ExportAllSizes } from './ExportAllSizes';
-import { exportRunSettings, rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
+import { exportRunSettings, openingExportPreset, rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
 import { AddSizeButton, ExportSizeTabs } from './ExportSizeTabs';
 import { ExportWebpRefusal } from './ExportWebpRefusal';
 import { useWhiteEdge } from './useWhiteEdge';
@@ -184,8 +184,6 @@ const DEEP_ACTUAL_PIXELS_FAILED_REASON = 'A full-size region of this 16-bit TIFF
 /** How long a changed setting (a Quality drag) must hold before the preview encodes it. */
 const EXPORT_PREVIEW_SETTLE_MS = 120;
 const EXPORT_PRESET_NONE = '__none__';
-/** The preset an export opens on when nothing has been exported on this device yet. */
-const EXPORT_OPENING_PRESET_ID = 'jpeg';
 const EXPORT_PRESET_MODIFIED = '__modified__';
 /** 16-bit output never passes the 8-bit resampler, so its queue is one native-size target. */
 const DEEP_SIZE_TARGETS: ExportSizeTarget[] = [{ scale: 1, suffix: '' }];
@@ -326,6 +324,8 @@ export function ExportDialog({
   }, []);
   const sourceReview = useExportSourceReview(open, visit, retirePreview);
   const { review, isCurrent: sourceIsCurrent } = sourceReview;
+  const shownDocument = review?.expectation.document.deref();
+  const seeThrough = useSeeThroughLook(shownDocument ?? null);
   const sourceCurrent = sourceIsCurrent(review);
   const source = review?.summary;
   const documentId = source?.documentId ?? null;
@@ -485,7 +485,6 @@ export function ExportDialog({
     onQualityChange(quality);
   };
 
-  const shownDocument = review?.expectation.document.deref();
   const aiMark = useExportAiMark(shownDocument, exportScope);
   const to8Bits = shownDocument?.bitDepth === 16 && !deepColor;
   const fileChoices: ExportFileChoices = {
@@ -650,7 +649,7 @@ export function ExportDialog({
   const matchingQuickPreset = driftedFromQuickPreset ? quickPresets.find((preset) => !quickPresetDiffers(preset)) : undefined;
   const shownQuickPreset = matchingQuickPreset ?? selectedQuickPreset;
   const quickPresetIsModified = driftedFromQuickPreset && matchingQuickPreset === undefined;
-  const lastPreset = loadLastExportPreset(documentId);
+  const lastPreset = loadLastExportPreset(documentId, seeThrough);
   // Saved as chosen; the file it wrote had the fill its format needs.
   if (lastPreset?.background === 'transparent' && (lastPreset.format === 'jpeg' || lastPreset.format === 'bmp')) lastPreset.background = 'white';
   const activeQuickPresetId = quickPresetId === 'last-used' && lastPreset && !quickPresetDiffers(lastPreset) ? 'last-used'
@@ -981,7 +980,7 @@ export function ExportDialog({
       setInitializedVisit(null);
       return;
     }
-    if (!openingSettingsPending || !sourceIsCurrent(review)) return;
+    if (!openingSettingsPending || !sourceIsCurrent(review) || seeThrough === undefined) return;
 
     // Only an explicit preset save or a requested download can carry output settings across visits.
     formatDraftsRef.current = {};
@@ -1006,18 +1005,16 @@ export function ExportDialog({
     // Open ready: the last-used settings, else the photo at its own size — never an empty "Choose a preset".
     const requested = requestedExportPreset(review.summary.documentId);
     const asked = typeof requested === 'string' ? quickPresets.find((preset) => preset.id === requested) : requested;
-    const last = loadLastExportPreset(review.summary.documentId);
-    const opening = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
+    const opening = openingExportPreset(review.summary.documentId, seeThrough, quickPresets);
     if (asked) {
       applyQuickPreset(asked);
       // Back from cropping to the paper: the author and description typed before it are still here.
       if (asked === requested) setMetadataDraft(metadataDraft);
-    } else if (last) applyQuickPreset({ ...last, id: 'last-used' });
     // The default opening must not change the document's matte: PNG/WebP chosen later export what main did.
-    else if (opening) applyQuickPreset({ ...opening, background: exportBackground });
+    } else if (opening) applyQuickPreset(opening.id === 'last-used' ? opening : { ...opening, background: exportBackground });
     setInitializedVisit(visit);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Seed opening settings once per visit after the source is current; a later refresh preserves the person's edits.
-  }, [open, openingSettingsPending, review, sourceIsCurrent, visit]);
+  }, [open, openingSettingsPending, review, seeThrough, sourceIsCurrent, visit]);
 
   useEffect(() => {
     if (!open) {
@@ -1668,7 +1665,7 @@ export function ExportDialog({
         batch = stopped >= 0 && ownsRun() && !controller.signal.aborted && isExportRefusalReason(admitted.files[sending[stopped]!]!.reason)
           ? sending.slice(stopped + 1) : [];
       }
-      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, { askedScale: limitAskedScale, wantedQuality, print,
+      rememberExportRun(admitted, review.summary.documentName, review.expectation.replacementEpoch, { askedScale: limitAskedScale, wantedQuality, print, seeThrough,
         repeated: activeQuickPresetId === 'last-used' ? lastPreset?.files : undefined });
       if (!ownsRun()) return;
 
@@ -2323,7 +2320,7 @@ export function ExportDialog({
                   {exportFormat === 'tiff' && shownDocument ? <TiffExportLossNotice document={shownDocument} onKeep16Bits={deepColorAvailable ? () => setBitDepth(16) : undefined} scope={exportScope} to8Bits={to8Bits} /> : null}
                   {sizeNote ? <p className="text-[11px] leading-4 text-muted">{sizeNote}</p> : null}
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
-                  <TransparentAreasNote document={exportFormat === 'jpeg' && matteHidden && exportScope === 'document' && !sizeNote ? shownDocument ?? null : null}
+                  <TransparentAreasNote shown={seeThrough === true && exportFormat === 'jpeg' && matteHidden && exportScope === 'document' && !sizeNote}
                     fill={backgroundForFormat === 'black' ? 'black' : 'white'} onUsePng={switchToPng('transparent')}>
                     {offerExactWhite && !sizeNote ? <div className={QUIET_NOTE_CLASS}>
                       <p className="min-w-0">{EXPORT_CODEC_COPY.lossyWhite}</p>
@@ -2585,7 +2582,7 @@ export function ExportDialog({
                 </Tooltip>}
                 {settledComplete || partialBatch || exporting || exportScope !== 'document' ? null : <ExportAllSizes
                   disabledReason={primaryDisabledReason} guard={sizeGuard} quality={exportQuality} targets={selectedDownloadTargets} onClose={() => onOpenChange(false)}
-                  asSetHere={{ askedScale: limitAskedScale, wantedQuality, print }} source={() => (sourceIsCurrent(review) ? review : null)} />}
+                  asSetHere={{ askedScale: limitAskedScale, wantedQuality, print, seeThrough }} source={() => (sourceIsCurrent(review) ? review : null)} />}
                 {revealExport ? <button
                   className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
                   onClick={revealExport.run} type="button">{revealExport.label}</button> : null}

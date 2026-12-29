@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
@@ -21,6 +21,8 @@ export const QUIET_LINK_CLASS = 'btn btn-ghost btn-hit focus-ring relative round
 const MIN_VISIBLE_MS = 300;
 /** The longest side of the small copy that is looked through for transparent areas. */
 const TRANSPARENCY_LOOK_EDGE = 256;
+/** Export opens without the answer after this long, rather than keep a person waiting for it. */
+const TRANSPARENCY_LOOK_MS = 600;
 
 /** Says the picture is being made, once it has taken long enough to notice. */
 export function PreviewBusy({ active, label }: { active: boolean; label: string }) {
@@ -54,25 +56,32 @@ function hasTransparentAreas({ data, height, width }: ScopeSourceData): boolean 
   return false;
 }
 
-/** Says that a JPEG fills the transparent areas, with the way to keep them. For a photo without any, it shows the note it holds. */
-export function TransparentAreasNote({ children, document, fill, onUsePng }: {
+/** Whether the photo has see-through areas; undefined while that is still being looked at. */
+export function useSeeThroughLook(document: Document | null): boolean | undefined {
+  const read = useEditorStore((state) => state.resourceBridge?.captureCompositeSampleAsync);
+  const [look, setLook] = useState<{ document: Document; seeThrough: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (!document || !read) return;
+    const looking = new AbortController();
+    const answer = (seeThrough: boolean) => { if (!looking.signal.aborted) setLook({ document, seeThrough }); };
+    const timer = window.setTimeout(answer, TRANSPARENCY_LOOK_MS, false);
+    void read(TRANSPARENCY_LOOK_EDGE, looking.signal)
+      .then((small) => answer(small !== null && hasTransparentAreas(small)), () => answer(false))
+      .finally(() => window.clearTimeout(timer));
+    return () => { window.clearTimeout(timer); looking.abort(); };
+  }, [document, read]);
+  if (!document || !read) return false;
+  return look?.document === document ? look.seeThrough : undefined;
+}
+
+/** Says that a JPEG fills the transparent areas, with the way to keep them. When there is nothing to say, it shows the note it holds. */
+export function TransparentAreasNote({ children, fill, onUsePng, shown }: {
   children: ReactNode;
-  /** The photo to look through; null while there is nothing to say. */
-  document: Document | null;
   fill: 'white' | 'black';
   onUsePng: MouseEventHandler<HTMLButtonElement>;
+  shown: boolean;
 }) {
-  const [transparent, setTransparent] = useState<Document | null>(null);
-  useEffect(() => {
-    const read = document && useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync;
-    if (!read) return;
-    const looking = new AbortController();
-    void read(TRANSPARENCY_LOOK_EDGE, looking.signal).then((small) => {
-      if (!looking.signal.aborted) setTransparent(small && hasTransparentAreas(small) ? document : null);
-    }, () => undefined);
-    return () => looking.abort();
-  }, [document]);
-  if (!document || transparent !== document) return children;
+  if (!shown) return children;
   return <div className={QUIET_NOTE_CLASS}>
     <p className="min-w-0">{EXPORT_CODEC_COPY.transparentFilled(fill)}</p>
     <button type="button" className={QUIET_LINK_CLASS} onClick={onUsePng}>{EXPORT_CODEC_COPY.useTransparentPng}</button>
