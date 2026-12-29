@@ -75,9 +75,19 @@ function resolveImport(from: string, specifier: string, overlay: Overlay): strin
   return candidates.find(candidate => /\.(?:ts|tsx|mjs|js|json)$/.test(candidate) && (overlay.has(candidate) || existsSync(candidate))) ?? null;
 }
 
+/** Specifiers of the files on disk, parsed once: the walks below share almost every module. Overlay text is never stored. */
+const parsedOnDisk = new Map<string, string[]>();
+
 /** The specifiers a module loads at run time: value imports, re-exports, `import()` and `require()`; `import type` is erased. */
 function runtimeSpecifiers(file: string, overlay: Overlay): string[] {
-  const source = ts.createSourceFile(file, sourceOf(file, overlay), ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  if (overlay.has(file)) return parseSpecifiers(file, overlay.get(file)!);
+  let specifiers = parsedOnDisk.get(file);
+  if (!specifiers) parsedOnDisk.set(file, specifiers = parseSpecifiers(file, readFileSync(file, 'utf8')));
+  return specifiers;
+}
+
+function parseSpecifiers(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly && ts.isStringLiteral(node.moduleSpecifier)) found.push(node.moduleSpecifier.text);

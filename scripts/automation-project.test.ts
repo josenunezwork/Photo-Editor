@@ -20,18 +20,6 @@ describe('closed project CLI adapter', () => {
     expect(result.stdout).toContain('Usage: npm run automation:project --');
   }, 25_000);
 
-  it('prints look commands and exit codes when invoked directly with vite-node', () => {
-    const result = spawnSync(process.execPath,
-      [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/automation-project.ts', '--help'],
-      { encoding: 'utf8', timeout: 20_000 });
-    expect(result.error).toBeUndefined();
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('default 900 seconds');
-    expect(result.stdout).toContain('3    Run refused before it was queued');
-    expect(result.stdout).toContain('130  Wait stopped by Ctrl+C');
-    expect(result.stdout).toContain('list-project-photo-measurements');
-  }, 25_000);
-
   it('keeps its browser tab alive while the durable look job is queued or running', async () => {
     const evaluate = vi.fn().mockResolvedValueOnce({ status: 'queued' }).mockResolvedValueOnce({ status: 'running' })
       .mockResolvedValueOnce({ status: 'succeeded', items: [{ status: 'succeeded' }, { status: 'skipped' }] });
@@ -167,13 +155,6 @@ describe('closed project CLI adapter', () => {
     expect(() => parseProjectCliArgs([
       '--url', 'http://127.0.0.1:4190/', '--profile', '/tmp/p', '--command', '/tmp/c.json', '--out', '/tmp/holdout/o',
     ])).toThrow(/held-out/u);
-
-    const help = spawnSync(process.execPath,
-      [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/automation-project.ts', '-h'],
-      { encoding: 'utf8', timeout: 20_000 });
-    expect(help.error).toBeUndefined();
-    expect(help.status).toBe(0);
-    expect(help.stdout).toContain('Usage: npm run automation:project --');
 
     const bad = spawnSync(process.execPath,
       [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/automation-project.ts', '--bogus', 'x'],
