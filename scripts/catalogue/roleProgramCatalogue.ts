@@ -44,7 +44,8 @@ import type {
 } from '@/lib/automation/generalImage/roleProgramTypes';
 import { encodePngBytes } from '../engine-eval/imageIo';
 import { decodeSource, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
-import { firstSameFile, publishNewFile } from './folderPhotoFiles';
+import { firstSameFile } from './nameOnDisk';
+import { publishNewFile } from './publishNewFile';
 import { readRegularMethodFile } from './methodFileIO';
 import { decodeSourceSrgbCached, decodedSourceCacheForkEnv, resolveCatalogueSubject } from './localMethod';
 import { runOrderedMethodBatch } from './methodBatch';

@@ -25,7 +25,7 @@ import {
 import { firstLine, PersistentPhotoWorker, WorkerLosses, WorkerLostError } from './batchSupervisor';
 import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { writeBatchTriage } from './batchTriage';
-import { firstSameFile } from './folderPhotoFiles';
+import { firstSameFile } from './nameOnDisk';
 import { hash } from './identity';
 import {
   decodedSourceCacheForkEnv, decodeSourceSrgbCached, joinDecodedSourceCache,

@@ -2,7 +2,9 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { firstSameFile, publishNewFile, readListedPhoto, writeWholePhoto } from './folderPhotoFiles';
+import { readListedPhoto, writeWholePhoto } from './folderPhotoFiles';
+import { firstSameFile } from './nameOnDisk';
+import { publishNewFile } from './publishNewFile';
 import { readWanted, webNames } from './webPhotos';
 
 it('gives names that work in a web address, and never one twice', () => {

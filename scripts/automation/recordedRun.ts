@@ -39,7 +39,8 @@ import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedRe
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { batchInput, batchJson, batchOutputRoot, batchRead, missing, refuseHeldOutPath } from '../catalogue/batchJournal';
-import { firstSameFile, publishNewFile } from '../catalogue/folderPhotoFiles';
+import { firstSameFile } from '../catalogue/nameOnDisk';
+import { publishNewFile } from '../catalogue/publishNewFile';
 import { hash } from '../catalogue/identity';
 import { inside } from '../catalogue/storage';
 import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
