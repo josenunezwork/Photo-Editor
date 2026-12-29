@@ -1,0 +1,6 @@
+{
+  "lane": "truereasons",
+  "files": ["scripts/catalogue/lifestyleSource.ts", "scripts/catalogue/localMethod.ts", "scripts/catalogue/methodRun.ts", "src/lib/automation/generalImage/methodLocalSam.ts", "src/lib/automation/generalImage/methodLocalSubject.ts"],
+  "kind": "equivalent",
+  "reason": "Only the word a held photo carries changes. A release over 78 photos before and after: no status, no failure, no released picture and no draft differs (compared by sha256); the hold reason differs on 12. The new measure is taken after a photo was refused and admits nothing."
+}
