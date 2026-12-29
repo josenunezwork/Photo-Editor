@@ -138,7 +138,7 @@ src/
     effect/          # effect metadata, comparison, and solo-preview helpers
     export/          # raster encoding and Export-for-Web helpers
     fill/            # full-size texture and smooth fills behind the selection fill commands
-    referenceImages/ # device-local generated-reference records and database
+    referenceImages/ # checks a picture and keeps only its pixels, as a fresh PNG
     hand/            # brush strokes placed by a model: the edge or line under a path, the stroke itself, and a report of what it did
     history/         # history bookmarks, summaries, and visuals
     hosted/          # optional hosted control-plane and Cloud-backup clients
