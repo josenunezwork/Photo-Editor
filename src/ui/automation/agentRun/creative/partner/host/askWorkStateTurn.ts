@@ -210,6 +210,7 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState, progres
     const { steps: named } = wish;
     if (step.asked && splitWishes(step.asked).some(part => findNamedStep(named, [{ label: '', words: [part] }]) < 0)) return COPY.oneStep(stepName(step));
   }
+  if (count < 1) return `Nothing was undone. The newest step is ${stepOn(newest)}.`;
   let only: ReadonlySet<string> | undefined;
   if (wish.photos !== 'all' || wish.except !== null) {
     if (count > 1 || !newest.canUndoPart) return COPY.wholeOnly(count > 1 ? 'Several steps at once' : stepName(newest));

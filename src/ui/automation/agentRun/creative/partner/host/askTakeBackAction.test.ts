@@ -71,7 +71,8 @@ describe('askTakeBackAction', () => {
     store().clearHistory();
     store().addEffectToActiveLayer('sepia');
     recordAskKeepCommand(store().history.undoStack.at(-1)!);
-    const say = () => runAskTakeBackAction({ text: 'undo that', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false });
+    // The photo's own memory of a Keep holds this visit's too.
+    const say = () => runAskTakeBackAction({ text: 'undo that', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: true });
     expect(say()).toBeNull();
     store().addEffectToActiveLayer('vignette');
     expect(say()).toEqual({ kind: 'plain-reply', reply: 'Nothing was undone. The newest step, Vignette, was made by hand after the Keep. Choose Edit > Undo to take it back, or pick a step in History.' });

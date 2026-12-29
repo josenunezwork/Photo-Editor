@@ -262,8 +262,8 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
     }
   }
 
-  // Reloaded tab with an earlier visit's Keep: let takeOffEarlierKeep handle pure take-back.
-  if (!named && input.hasEarlierKeep && follow.keepOpen === null) return null;
+  // Reloaded tab with an earlier visit's Keep: let takeOffEarlierKeep handle pure take-back. It leaves a Keep that History still holds.
+  if (!named && input.hasEarlierKeep && follow.keepOpen === null && !askKeepInHistory(undoStack)) return null;
 
   if (undoStack.length > 0) {
     // "That" may be the Keep or the step made by hand above it: neither goes on a guess, and the words get an answer.

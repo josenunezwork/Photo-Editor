@@ -55,6 +55,11 @@ it('presses Undo once for each step that was named, and no more', async () => {
   expect(left()).toEqual(['Rating']);
 });
 
+it('answers a count of none, and presses nothing', async () => {
+  expect(await say('undo the last 0')).toBe('Nothing was undone. The newest step is “sharper” on 2 photos.');
+  expect(pressed).toBe(0);
+});
+
 it('says so when fewer steps are there than were named', async () => {
   expect(await say('undo the last 5 things')).toContain('Only 3 steps were there.');
   expect(left()).toEqual([]);
@@ -70,6 +75,12 @@ it('stops at a step that stays for one photo, and names the ones it did not reac
 it('leaves a step that is under others, and says which words take it back', async () => {
   expect(await say('undo the brightening')).toBe('Nothing was undone. “brighter” on 3 photos is under “sharper” on 2 photos, which Undo takes back first. Say “undo the last 2” to take back both.');
   expect(pressed).toBe(0);
+});
+
+it('hears a take-back over live drafts only for photos the Keep still holds', () => {
+  const drafting = { ...place, drafts: 1 };
+  expect(readAskWorkWords('undo that on photo 2', drafting)).toMatchObject({ takeBack: { photos: [2] } });
+  for (const words of ['undo that on photo 3', 'undo that', 'undo that for the selected ones']) expect(readAskWorkWords(words, drafting)).toBeNull();
 });
 
 it('never takes back what the same words want to keep', async () => {

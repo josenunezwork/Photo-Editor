@@ -40,6 +40,13 @@ export function placeOfNamedStep(named: NamedTakeBack, steps: readonly { readonl
 /** What one open photo can answer by itself; everything else is about a project. */
 const OF_ONE_PHOTO: ReadonlySet<WorkQuestion['about']> = new Set(['last-step', 'steps', 'unsaved', 'before', 'undoable', 'one-photo', 'opened', 'dated']);
 
+/** One photo taken back stands as a draft again. "And the second too" then still speaks of the Keep, as long as it holds that photo. */
+function isForKept(takeBack: WorkTakeBack, newest: ProjectChange | undefined): boolean {
+  if (takeBack.kind !== 'undo' || takeBack.except !== null || typeof takeBack.photos === 'string') return false;
+  const still = newest?.kept?.still?.();
+  return Array.isArray(still) && takeBack.photos.some(at => still.includes(newest!.changes.at(at < 0 ? at : at - 1)?.id));
+}
+
 /**
  * Whether Ask answers these words from what it did and how the project stands, on the device and without a model. An
  * open photo's own "undo that" stays with `askTakeBackAction`, and so do words said over live drafts with their set.
@@ -48,9 +55,9 @@ export function readAskWorkWords(text: string, place: AskWorkPlace): AskWorkWord
   const { projectId, documentId, drafts } = place;
   const question = readWorkQuestion(text);
   if (question) return projectId !== null || documentId !== null && OF_ONE_PHOTO.has(question.about) ? { place, question } : null;
-  if (projectId === null || documentId !== null || drafts > 0) return null;
+  if (projectId === null || documentId !== null) return null;
   const takeBack = readWorkTakeBack(text);
-  if (!takeBack) return null;
+  if (!takeBack || drafts > 0 && !isForKept(takeBack, projectChangesOf(projectId)[0])) return null;
   const steps = projectChangesOf(projectId).map(change => ({ name: projectChangeName(change), asked: change.kept?.asked ?? null }));
   if (takeBack.kind === 'less') return steps[0]?.asked ? { place, takeBack } : null;
   // "Bring back the panels" may be a command of the app: only "undo", "revert" and "only the … back" speak of a step whatever they name.
