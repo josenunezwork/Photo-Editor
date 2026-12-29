@@ -33,6 +33,48 @@ function photo() {
   return { document, composite, readLayerPixels: () => composite, readMaskPixels: () => null };
 }
 
+describe('photos taken out by Undo', () => {
+  /** One stored photo that Undo took out of its project, in a window that is not this one. */
+  async function takenOut() {
+    const { loadTileMaintenanceRecords, removeProjectDocumentsWithTileIntegrity, saveProject } = await import('./libraryDb');
+    const documents = await import('./projectDocuments');
+    estimate.mockResolvedValue({ quotaBytes: 10 * GiB, usageBytes: GiB });
+    await documents.saveProjectDocumentSnapshotAtIdV1(photo(), 'library-doc-out');
+    await saveProject({ id: 'p', name: 'p', createdAt: 1, updatedAt: 1, documents: [{ id: 'out', title: 'out', width: 2, height: 2, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'library-doc-out' } }] });
+    await removeProjectDocumentsWithTileIntegrity('p', ['out'], 2, Date.now(), undefined, 86_400_000);
+    const stored = async () => Boolean((await documents.loadProjectDocumentSnapshotHeaders(['library-doc-out'])).get('library-doc-out'));
+    expect(await stored()).toBe(true);
+    return { ...documents, loadTileMaintenanceRecords, stored };
+  }
+
+  it('make room for a photo that would not fit', async () => {
+    const { saveProjectDocumentSnapshotAtIdV1 } = await takenOut();
+    estimate.mockImplementation(async () => ({ quotaBytes: 10 * GiB, usageBytes: store.deleted.includes('library-doc-out') ? GiB : 10 * GiB }));
+    await expect(saveProjectDocumentSnapshotAtIdV1(photo(), 'library-doc-next')).resolves.toMatchObject({ tileDocumentId: 'library-doc-next' });
+  });
+
+  it('go when the app starts, but not while another window can still bring them back', async () => {
+    const { holdRedoPhotos, reconcileProjectDocumentTileIntegrity, stored } = await takenOut();
+    const held: { name: string }[] = [];
+    vi.stubGlobal('navigator', { locks: {
+      query: async () => ({ held: [...held] }),
+      request: async (name: string, ...rest: unknown[]) => {
+        const lock = { name };
+        held.push(lock);
+        try { return await (rest.at(-1) as () => unknown)(); } finally { held.splice(held.indexOf(lock), 1); }
+      },
+    } });
+    const otherWindowCloses = await holdRedoPhotos();
+    await reconcileProjectDocumentTileIntegrity();
+    expect(await stored()).toBe(true);
+    otherWindowCloses();
+    await vi.waitFor(() => expect(held).toEqual([]));
+    await reconcileProjectDocumentTileIntegrity();
+    expect(await stored()).toBe(false);
+  });
+});
+
 describe('kept grid previews and photo storage', () => {
   it('give their space back before a photo save is refused for space', async () => {
     // Full until the previews (200 MB) are cleared.
