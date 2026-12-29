@@ -12,7 +12,7 @@ const LONGEST_TURN_MS = 5_000;
 
 /**
  * Everything a person did to a stored project, newest first, for all projects: the project page takes back the newest of
- * its project, the Library the newest that is about a project itself. Every write says how it goes back, or that it
+ * its project, the Library the newest that can be done on its list. Every write says how it goes back, or that it
  * cannot (`ProjectWriteStep`). Kept in memory for this tab, until the person goes elsewhere (`clearProjectChanges`).
  * Exports and what a run does never go in. Make Shop-Ready on many photos and Keep on a look's results
  * or of Ask's drafts do (`beginProjectStep` in `projectLongStep`): each is one press, and one Undo takes all of it back.
@@ -87,6 +87,13 @@ function joinedSteps(before: ProjectChange, change: ProjectChange): ProjectChang
 
 /** Puts a change on top of the order, for one that is already saved, and returns the step it became. */
 export function recordNewest(change: ProjectChange): ProjectChange {
+  // Photos that arrive in a project just made (a drop, a backup brought back) belong to its making, whatever was set in between.
+  const made = change.field === 'added' ? useOrder.getState().find(entry => entry.projectId === change.projectId && entry.cannot === 'created') : undefined;
+  if (made) {
+    clearProjectChanges(change.projectId);
+    recordProjectChangeAt(made);
+    return made;
+  }
   const newest = newestProjectChange(change.projectId, change.createdAt);
   // A color set back by hand or by its notice, and Restore on what was just deleted, take the step back: a second one would only return to it.
   if (newest && (change.field === 'colorTag' || change.field === 'archivedAt' || change.field === 'deletedAt')
@@ -114,7 +121,7 @@ export function recordProjectRemoval(project: LibraryProject, removedIds: readon
 
 /** Lets go of a step nothing takes back and returns the one under it, in the project or in the Library's order. With none under it, it stays: null. */
 export function passStepWithoutUndo(step: ProjectChange, inLibrary: boolean): ProjectChange | null {
-  const own = useOrder.getState().filter(inLibrary ? isAboutProject : entry => entry.projectId === step.projectId && entry.createdAt === step.createdAt);
+  const own = useOrder.getState().filter(inLibrary ? isDoneInLibrary : entry => entry.projectId === step.projectId && entry.createdAt === step.createdAt);
   const under = own[own.indexOf(step) + 1];
   if (under) retireProjectChange(step);
   return under ?? null;
@@ -198,12 +205,12 @@ export function newestProjectChange(projectId: string, createdAt: number): Proje
   return useOrder.getState().find(change => change.projectId === projectId && change.createdAt === createdAt) ?? null;
 }
 
-/** About a project itself, as the Library shows it: its one entry carries the project's id. */
-const isAboutProject = ({ projectId, changes }: ProjectChange): boolean => changes[0]?.id === projectId;
+/** What a person can do on the Library's list: change a project itself (its one entry carries the project's id) or drop photos on it. */
+const isDoneInLibrary = ({ projectId, field, changes }: ProjectChange): boolean => field === 'added' || changes[0]?.id === projectId;
 
 /** The change Undo takes back next in the Library, whichever project it was made to. */
-export const newestLibraryChange = (): ProjectChange | null => useOrder.getState().find(isAboutProject) ?? null;
-export const useNewestLibraryChange = (): ProjectChange | null => useOrder(order => order.find(isAboutProject)) ?? null;
+export const newestLibraryChange = (): ProjectChange | null => useOrder.getState().find(isDoneInLibrary) ?? null;
+export const useNewestLibraryChange = (): ProjectChange | null => useOrder(order => order.find(isDoneInLibrary)) ?? null;
 
 /** The change Redo makes again next. */
 export function newestTakenBackChange(projectId: string, createdAt: number): ProjectChange | null {

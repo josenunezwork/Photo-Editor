@@ -229,4 +229,17 @@ describe('whatever is done after a rating, Undo takes it back or says why, and n
     expect((await now(two.id)).archivedAt).toBeUndefined();
     expect(newestLibraryChange()?.cannot).toBe('created');
   });
+
+  it('in the Library takes out photos dropped on a project, but counts those of a project just made as its making', async () => {
+    await start('one');
+    await store().addDocumentsToProject('one', [added('x')]);
+    await undoProjectGridChange(newestLibraryChange()!, true);
+    expect((await now('one')).documents).toHaveLength(IDS.length);
+    const back = await store().createProject('Brought back');
+    await store().setProjectNotes(back.id, 'From the backup');
+    await store().addDocumentToProject(back.id, added('y'));
+    await store().addDocumentToProject(back.id, { ...added('z'), addedAt: 99 });
+    expect(await undoProjectGridChange(newestLibraryChange()!, true)).toBe(COPY.cannotUndo.created);
+    expect((await now(back.id)).documents).toHaveLength(2);
+  });
 });

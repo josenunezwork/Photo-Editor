@@ -16,7 +16,7 @@ import { inProjectTurn, newestProjectChange, newestTakenBackChange, projectChang
 import { projectStepRunning } from '@/state/projectLongStep';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { catalogueKeepAllProgress } from './catalogue-flow/catalogueKeepAllState';
-import { redoProjectGridChange, UNDO_CARD, undoProjectGridChange } from './projectGridUndo';
+import { redoProjectGridChange, UNDO_CARD, undoCard, undoProjectGridChange } from './projectGridUndo';
 import { lastProjectTileSpot, projectTileTarget } from './projectTileSpot';
 import { projectTriageFlagging } from './projectTriageActions';
 import { flushProjectNotesDraft } from './projectNotesDraftSession';
@@ -395,10 +395,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
    * What an Undo or Redo did. On a page without a status row, what the photos show (`shown`) is only read aloud; the rest
    * gets a card, and so does the answer after it, or the card would still tell of the step before.
    */
-  const tell = (createdAt: number, message: string, shown: boolean) => {
+  const tell = (createdAt: number, message: string, shown: boolean, policy = UNDO_CARD) => {
     const card = shown && !cardUp.current ? null : ports.current.noticeCard?.();
     cardUp.current = Boolean(card) && !shown;
-    if (card) { card(message, 'info', undefined, undefined, UNDO_CARD); return; }
+    if (card) { card(message, 'info', undefined, undefined, policy); return; }
     setMarkNotice({ id: ++markNoticeSeq.current, projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
   };
   /**
@@ -408,7 +408,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const undoMarks = (asked?: ProjectChange): Promise<boolean> => {
     const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
     if (createdAt === undefined) return Promise.resolve(false);
-    const say = (message: string, shown = false) => tell(createdAt, message, shown);
+    const say = (message: string, shown = false, policy = UNDO_CARD) => tell(createdAt, message, shown, policy);
     if (projectTriageFlagging(projectId)) {
       say(PROJECT_DOCUMENT_SELECTION_COPY.undoWhileFlagging);
       return Promise.resolve(false);
@@ -441,7 +441,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
           if (!request.current()) return false;
           // A step that stays the newest keeps its line: photos were removed and nothing before that can be undone.
           if (change === latestResultChange.current && newestProjectChange(projectId, createdAt) !== change) setResult(null);
-          say(message, newestTakenBackChange(projectId, createdAt) === change);
+          say(message, newestTakenBackChange(projectId, createdAt) === change && change.field !== 'notes' && change.field !== 'colorTag', undoCard(change));
           return true;
         } catch (error) {
           if (request.current()) say(projectDocumentFailureMessage(error));
