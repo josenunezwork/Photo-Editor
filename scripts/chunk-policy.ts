@@ -358,7 +358,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   // Offers a download, so it needs the network anyway.
   'menu-rare-model-offer': ['src/ui/projects/away/ObjectModelAskLine.tsx'],
-  'menu-rare-approved-mask': ['src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'],
   'menu-rare-designs': ['src/lib/design/designCatalog.ts', 'src/lib/design/designColorSets.ts', 'src/ui/designs/DesignColorStrip.tsx', 'src/ui/designs/DesignDrawing.tsx', 'src/ui/designs/DesignPickerDialog.tsx', 'src/ui/designs/createDesignDocument.ts', 'src/ui/designs/designSamplePhotos.ts'],
   // Runs in the decode worker, so it stays apart from the collage window, which would bring the whole editor into the worker.
   'menu-rare-collage-decode': ['src/lib/image/collageDecode.ts', 'src/lib/image/collagePhotoSize.ts'],
@@ -926,7 +925,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/agentRunBudget.ts',
   'src/lib/automation/agent/run/agentRunReceipt.ts',
   'src/lib/automation/agent/run/agentConversation.ts',
-  'src/automationRuntime/proposalPreviewCoordinator.ts',
   'src/lib/automation/agent/run/agentRunTelemetry.ts',
   'src/lib/automation/agent/plan/agentPlanScorecard.ts',
   'src/lib/automation/agent/plan/agentPlanBoardRecord.ts',

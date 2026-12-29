@@ -400,10 +400,7 @@ export const CITATION_BACKLOG: Readonly<Record<string, number>> = {
   'src/ui/primitives/ToggleGroup.tsx': 1,
 };
 
-/** Rule 4's residue: two lane tags in a types file, outside the trim lanes' buckets. */
-export const ROUND_TAG_BACKLOG: Readonly<Record<string, number>> = {
-  'src/ui/automation/agentRun/workspace/types.ts': 2,
-};
+export const ROUND_TAG_BACKLOG: Readonly<Record<string, number>> = {};
 
 /**
  * Rule 5's residue. `CanvasView.tsx` states what IS optional and contrasts it
@@ -432,7 +429,6 @@ export const ORPHANED_JSDOC_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/pixelOps/lutCube.ts': 1,
   'src/model/Layer.ts': 1,
   'src/state/editorStore.ts': 1,
-  'src/ui/automation/agentRun/workspace/types.ts': 1,
   'src/ui/canvas/agent/agentSelectionCoverageCompute.ts': 1,
 };
 

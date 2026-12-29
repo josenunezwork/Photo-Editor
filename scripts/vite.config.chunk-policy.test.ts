@@ -2102,7 +2102,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/projectBriefEditorCopy.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/projectBriefProtection.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
   'src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts': ['agent-image-program', 'agent-image-task'],
   'src/ui/canvas/agent/generalImage/generalImageCanvasSafety.ts': ['agent-image-core', 'agent-image-task'],
   'src/ui/canvas/agent/generalImage/generalImageLivePreview.ts': ['agent-image-core', 'agent-image-task'],
