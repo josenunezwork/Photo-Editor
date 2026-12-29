@@ -53,11 +53,9 @@ export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | n
  */
 export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/AutomationRoot.tsx',
-  'src/lib/automation/core/budgets.ts',
   'src/lib/automation/core/fnv1a64.ts',
   'src/lib/automation/core/planningGoalSafety.ts',
   'src/lib/automation/core/sourceFileWitness.ts',
-  'src/lib/automation/guards.ts',
   'src/lib/automation/project/jobs/adaptiveResolver.ts',
   'src/lib/automation/project/jobs/batchResultPreviews.ts',
   'src/lib/automation/project/jobs/database.ts',
