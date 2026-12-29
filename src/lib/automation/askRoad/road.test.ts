@@ -67,13 +67,15 @@ it('runs a program on when its writer says that the mistake only comes from the 
   expect([mine.imagine.mock.calls.length, end.program, end.outcome.results.length]).toEqual([1, program, 1]);
 });
 
-it('lets a wish that needs no photo tool go the way it has', async () => {
-  const { asked, mine } = job({ writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});"), 'KEEP'] });
+it('looks close at a picture that needed no photo tool, too, and lets an answer without one go the way it has', async () => {
+  const { asked, mine } = job({ writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] });
   await takeRoad(mine);
-  expect([mine.glance.mock.calls.length, asked.length, mine.write.mock.calls.length]).toEqual([1, 0, 2]);
-  const { mine: quick } = job({ look: 'never', writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] });
-  await takeRoad(quick);
-  expect(quick.write.mock.calls.length).toBe(1);
+  expect([mine.glance.mock.calls.length, asked.length, mine.write.mock.calls.length]).toEqual([0, 1, 1]);
+  for (const [look, writes, count] of [['always', [js("answer({say: 'There are 3.'});"), 'KEEP'], 2], ['never', [js("answer({say: 'There are 3.'});")], 1]] as const) {
+    const { asked: none, mine: words } = job({ look, writes: [...writes] });
+    await takeRoad(words);
+    expect([words.glance.mock.calls.length, none.length, words.write.mock.calls.length]).toEqual([1, 0, count]);
+  }
 });
 
 it('draws no more pictures than were agreed, and says so to the writer', async () => {

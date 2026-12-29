@@ -91,10 +91,14 @@ export interface ProgramBoxFacts {
   readonly kind: string;
 }
 
+/** In pixels of a picture. */
+export interface ProgramBoxPlace { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+
 export type ProgramBoxResultHead =
   /** A new layer for the open picture. */
   | { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly opacity: number; /** In Photoshop's words. The app takes one it does not know as 'normal'. */ readonly blendMode: string }
-  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null }
+  /** `laid`: where the program laid things and words on it. Only told to whoever looks at it close; a program may say anything there. */
+  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null; readonly laid?: readonly ProgramBoxPlace[] }
   /** `notes`: what a person must know about this copy, said by the kit and not by the program. */
   | { readonly kind: 'photoshop'; readonly name: string; readonly notes: readonly string[] }
   | { readonly kind: 'file'; readonly name: string }
@@ -172,6 +176,7 @@ const endingOf = (path: string): string => /\.[^./]+$/u.exec(path)?.[0].toLowerC
 /** A new name never makes another kind of file of one: a list called .command would start something when it is opened. */
 export const keepsEnding = (from: string, to: string): boolean => endingOf(from) === endingOf(to);
 
+const MOST_PLACES = 24;
 /** Checks what a program says about one result, and gives back a fresh copy with nothing in it that was not asked for. */
 export function checkResultHead(input: unknown, bytes: number): ProgramBoxResultHead {
   const { edge, pixels, itemBytes } = PROGRAM_BOX_LIMITS;
@@ -181,7 +186,10 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
     const { width, height } = input;
     if (!isWhole(width, 1, edge) || !isWhole(height, 1, edge) || width * height > pixels) return refuse('size');
     if (bytes !== width * height * 4) return refuse('bytes do not match the size');
-    if (input.kind === 'picture') return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null };
+    if (input.kind === 'picture') {
+      const laid = (Array.isArray(input.laid) ? input.laid as unknown[] : []).slice(0, MOST_PLACES).flatMap(one => (isRecord(one) && isWhole(one.left, 0, width) && isWhole(one.top, 0, height) && isWhole(one.right, one.left + 1, width) && isWhole(one.bottom, one.top + 1, height) ? [{ left: one.left, top: one.top, right: one.right, bottom: one.bottom }] : []));
+      return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null, ...(laid.length ? { laid } : {}) };
+    }
     const { left, top } = input;
     if (!isWhole(left, -edge, edge) || !isWhole(top, -edge, edge)) return refuse('place');
     const { blendMode = 'normal', opacity = 1 } = input;

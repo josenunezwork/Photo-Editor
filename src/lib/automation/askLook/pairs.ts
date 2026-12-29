@@ -44,14 +44,24 @@ function near(box: Box, size: Pixels): Box {
 }
 const holds = (one: Box, other: Box): boolean => { const x = (other.left + other.right) / 2, y = (other.top + other.bottom) / 2; return x >= one.left && x <= one.right && y >= one.top && y <= one.bottom; };
 
-/** The places worth a look, those with a sign first. Without a picture of the same size to compare with, only what is seen on the result itself. */
-export function closePlaces(before: Pixels | null, after: Pixels, most = MOST): Close {
+/** A thing that was laid there: all of it with some ground around it, and its foot by itself where that is lost in the whole. */
+function laidPlaces(box: Box, size: Pixels): Box[] {
+  const wide = box.right - box.left, high = box.bottom - box.top, all = roomy(box, size, 0.12);
+  if (Math.max(wide, high) <= HALF * 1.5 || high < wide * 0.3) return [all];
+  return [all, within({ left: box.left - wide * 0.08, top: box.bottom - high * 0.18, right: box.right + wide * 0.08, bottom: box.bottom + high * 0.1 }, size)];
+}
+
+/** The places worth a look: where something was laid, all of them; then up to `most` others, those with a sign first. Without a picture of the same size to compare with, only what is seen on the result itself. */
+export function closePlaces(before: Pixels | null, after: Pixels, laid: readonly Box[] = [], most = MOST): Close {
   const isClear = isPartlyClear(after), isPair = before !== null && before.width === after.width && before.height === after.height, signs = signsOf(before, after), found: { box: Box; signs: Sign[] }[] = [];
   const old = before && isClear ? groundOf(before) : null, ground = isClear ? (old && Math.max(...old) < 110 ? 'light' : 'dark') : null, now = ground ? onGround(after, ground === 'dark' ? 40 : 245) : after;
   const add = (box: Box, sign: Sign | null): void => { const known = found.find((one) => holds(one.box, box)); if (known) { if (sign) known.signs.push(sign); } else if (found.length < most) found.push({ box, signs: sign ? [sign] : [] }); };
   for (const sign of signs) add(near(sign.box, after), sign);
+  const seen = laid.flatMap((box) => laidPlaces(box, after)).map((box) => ({ box, signs: [] as Sign[] }));
   if (isPair && !isClear) for (const spot of places(changedIn(before, after), after.width, 4)) add(roomy(spot, after, 0.4), null);
-  if (!found.length && isClear) add(whole(after), null);
-  return { places: found.map((one) => { const plain = view(now, '', one.box, HALF).pixels, half = one.signs.some(({ kind }) => kind === 'strip') ? banded(plain, one.box, after) : plain; return { ...one, picture: isPair ? beside(view(before, '', one.box, HALF).pixels, half) : half }; }), isPair, ground };
+  if (!found.length && !seen.length && isClear) add(whole(after), null);
+  // A changed place inside of what is shown as a laid thing is seen there.
+  const others = found.filter((one) => one.signs.length > 0 || !seen.some(({ box }) => holds(box, one.box)));
+  return { places: [...seen, ...others].map((one) => { const plain = view(now, '', one.box, HALF).pixels, half = one.signs.some(({ kind }) => kind === 'strip') ? banded(plain, one.box, after) : plain; return { ...one, picture: isPair ? beside(view(before, '', one.box, HALF).pixels, half) : half }; }), isPair, ground };
 }
 export { onGround };

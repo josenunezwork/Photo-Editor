@@ -36,6 +36,15 @@ describe('where a finished picture may be bad', () => {
   });
 });
 
+it('looks at all that was laid on a picture, in more than one question, and is sure only when each is answered', async () => {
+  const now = drawn(1600, 400, (x) => (x % 200 < 100 ? RED : WALL)), laid = Array.from({ length: 8 }, (_, n) => ({ left: n * 200, top: 100, right: n * 200 + 100, bottom: 300 })), asked: number[] = [];
+  const answer = (count: number, back: number): string => JSON.stringify({ places: Array.from({ length: count }, (_, n) => ({ see: 'a thing', back: n === back, why: 'It floats.' })), whole: { see: '', back: back >= 0, why: 'Not even.' } });
+  const look = (say: (count: number) => string): ReturnType<typeof lookAt> => lookAt('Set them in a row.', { name: 'row.png', now, before: null, given: null, known: '', laid }, ({ pictures }) => { asked.push(pictures.length - 1); return Promise.resolve(say(pictures.length - 1)); });
+  const { doubts } = await look((count) => answer(count, 1));
+  expect([asked, doubts?.map(({ place, why }) => [place?.box.left ?? null, why])]).toEqual([[6, 2], [[160, 'It floats.'], [null, 'Not even.'], [1360, 'It floats.']]]);
+  expect((await look((count) => (count === 2 ? 'Fine.' : answer(count, -1)))).doubts).toBeNull();
+});
+
 describe('what a “Done” rests on', () => {
   const wall = drawn(300, 300, () => WALL), given = drawn(300, 300, shadow), finished = { name: 'a-clean.png', now: wall, before: given, given: null, known: '' };
   it('never calls a picture checked when no clear answer came', async () => {

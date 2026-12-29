@@ -1,6 +1,6 @@
 /** Somebody who did not make it looks at a finished picture before it reaches the person: small and whole, then close where it changed. */
 import { view } from '@/lib/automation/askChain/shown';
-import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
+import type { Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { quoted } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -40,6 +40,8 @@ export interface Finished {
   readonly given: Pixels | null;
   /** What our program read of the file, which a picture does not show or shows wrongly. */
   readonly known: string;
+  /** Where things and words were laid on it. */
+  readonly laid?: readonly Box[];
 }
 export interface Doubt { readonly place: Place | null; /** What is wrong, in a sentence for the person. */ readonly why: string }
 export interface Looked { readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
@@ -68,10 +70,18 @@ export function readLook(answer: string, places: readonly Place[]): Doubt[] | nu
   });
 }
 
+/** Close pictures in one question. */
+const AT_ONCE = 6;
+/** Of the picture as a whole every question says something: once is enough. */
+const onceWhole = (doubts: readonly Doubt[]): Doubt[] => { const first = doubts.find(({ place }) => !place); return doubts.filter((one) => one.place !== null || one === first); };
+
 /** `also`: more that is sent back, one line for each. */
 export async function lookAt(wish: string, finished: Finished, ask: (question: Omit<ModelAsk, 'model'>) => Promise<string>, also: readonly string[] = []): Promise<Looked> {
-  const close = closePlaces(finished.before, finished.now), question = questionFor(wish, finished, close, also);
-  let doubts = readLook(await ask(question), close.places);
-  doubts ??= readLook(await ask({ ...question, words: `${question.words}\n\nAnswer with the JSON object only, ${close.places.length.toString()} in “places”.` }), close.places);
-  return { name: finished.name, doubts, close };
+  const close = closePlaces(finished.before, finished.now, finished.laid), parts = close.places.length ? Array.from({ length: Math.ceil(close.places.length / AT_ONCE) }, (_, n) => close.places.slice(n * AT_ONCE, (n + 1) * AT_ONCE)) : [[]];
+  // Among too many close pictures nobody finds the bad one: they go in several questions, side by side.
+  const all = await Promise.all(parts.map(async (places) => {
+    const question = questionFor(wish, finished, { ...close, places }, also);
+    return readLook(await ask(question), places) ?? readLook(await ask({ ...question, words: `${question.words}\n\nAnswer with the JSON object only, ${places.length.toString()} in “places”.` }), places);
+  }));
+  return { name: finished.name, doubts: all.includes(null) ? null : onceWhole(all.flatMap((one) => one!)), close };
 }

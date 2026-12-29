@@ -16,7 +16,7 @@ import { blankPicture, checkedPicture as checked, colorText, fill, inRange, read
 import { sameTo, stretchMiddle } from './layout';
 import * as records from './records';
 import { wordsDrawnAnew } from './redraw';
-import { checkWhole, rememberLayer } from './whole';
+import { checkWhole, rememberLaid, rememberLayer } from './whole';
 
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
@@ -571,7 +571,7 @@ export class Doc {
   draw(): Picture {
     if (this.file.depth !== 8 || this.file.mode !== 3) this.assertCanWritePixels('draw');
     checkWhole(this.width, this.height, inOrder(this.inside));
-    return drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable()));
+    return rememberLaid(drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable())), inOrder(this.inside));
   }
 
   /** A copy under a new name. Without a name, for the picture that is open: its new and changed layers, as new layers on top. */

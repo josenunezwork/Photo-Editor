@@ -13,7 +13,7 @@ import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
 
 import type { ToolPorts } from './contract';
-import { finishedIn, tooSmall } from './finishedIn';
+import { finishedIn, MOST_LOOKED_AT, tooSmall } from './finishedIn';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob } from './passes';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
@@ -28,14 +28,14 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   /** What the lists among them say, for whoever compares lettering. */
   readonly lists: string;
   readonly write: (prompt: string, pictures: readonly SeenPicture[], who: 'small' | 'large', signal: AbortSignal) => Promise<string>;
-  /** The look of a wish that needed no photo tool, and of a program that only looked. */
+  /** The look at an answer, a list, layers or very many pictures, and at a program that only looked. */
   readonly glance: WishJob['lookAt'];
   /** Whether such a look goes to the writer, or only a sign that our own code finds. */
   readonly look: WishJob['look'];
   readonly jpeg: (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
   readonly onStage: WishJob['onStep'];
 }
-export interface RoadEnd extends WrittenProgram { /** Of each finished picture in which a photo tool had a hand; what is still in doubt is told to the person. */ readonly looks: readonly Looked[]; readonly memory: Memory }
+export interface RoadEnd extends WrittenProgram { /** Of each finished picture that was looked at close; what is still in doubt is told to the person. */ readonly looks: readonly Looked[]; readonly memory: Memory }
 
 /** Programs the small model writes before the large one is asked. */
 const BY_THE_SMALL = 2;
@@ -96,7 +96,9 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         catch (error) { if (error instanceof NotDrawnYet) early = text; throw error; }
       },
       lookAt: async (outcome) => {
-        if (!usesTools || outcome.answer?.did !== 'done') { const seen = await glance(outcome); isPlain = outcome.answer !== null && look === 'never' && !signsOf(seen.words).length; return seen; }
+        // A picture is looked at close, whether or not a photo tool had a hand in it. Many of them are the work of one simple rule: a glance at a sheet.
+        const count = outcome.results.filter(({ kind }) => kind === 'picture').length;
+        if (outcome.answer?.did !== 'done' || count === 0 || (!usesTools && count > MOST_LOOKED_AT)) { const seen = await glance(outcome); isPlain = outcome.answer !== null && look === 'never' && !signsOf(seen.words).length; return seen; }
         const finished = await finishedIn(outcome, files, photo, lists), given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
           const looked = await lookAt(wish, one, async (question) => (await ports.ask({ ...question, model: 'small' }, signal)).text, ALSO), small = tooSmall(one.now, given, wish);
           return { finished: one, looked: small ? { ...looked, doubts: [{ place: null, why: small }, ...looked.doubts ?? []] } : looked };

@@ -1,4 +1,6 @@
 /** Guards against placing a cut-off thing free in the open where the flat edge of its source photo would show. */
+import type { ProgramBoxPlace } from '@/lib/automation/programBox/programBox';
+
 import type { Picture } from './pictures';
 
 export interface PlacedLayer {
@@ -18,6 +20,8 @@ const EDGE_TOLERANCE = 2;
 const shadows = new WeakSet<Picture>();
 const cutOffByLayer = new WeakMap<object, readonly string[]>();
 const shadowLayers = new WeakSet<object>();
+const added = new WeakSet<object>();
+const laid = new WeakMap<Picture, readonly ProgramBoxPlace[]>();
 
 /** Marks a generated shadow picture so it never counts as a backing photo that hides a cut-off edge. */
 export function markShadow<T extends Picture>(picture: T): T {
@@ -27,12 +31,27 @@ export function markShadow<T extends Picture>(picture: T): T {
 
 /** Records a picture's cut-off sides and shadow role on the layer that holds it. */
 export function rememberLayer<T extends object>(layer: T, picture: Picture & { readonly cutOff?: readonly string[] }): T {
+  added.add(layer);
   if (picture.cutOff?.length) cutOffByLayer.set(layer, [...picture.cutOff]);
   else cutOffByLayer.delete(layer);
   if (shadows.has(picture)) shadowLayers.add(layer);
   else shadowLayers.delete(layer);
   return layer;
 }
+
+/** What covers so much of both sides is the ground, and nothing that was laid on it. */
+const GROUND = 0.9;
+/** Remembers with a finished picture where things and words were laid on it, for whoever looks at it close. */
+export function rememberLaid(picture: Picture, layers: readonly PlacedLayer[]): Picture {
+  const { height, width } = picture, places = layers.flatMap((layer) => {
+    if (layer.inside || !layer.shown || !added.has(layer) || shadowLayers.has(layer)) return [];
+    const left = Math.max(0, layer.left), top = Math.max(0, layer.top), right = Math.min(width, layer.left + layer.width), bottom = Math.min(height, layer.top + layer.height);
+    return right <= left || bottom <= top || (right - left > width * GROUND && bottom - top > height * GROUND) ? [] : [{ left, top, right, bottom }];
+  });
+  if (places.length) laid.set(picture, places);
+  return picture;
+}
+export const laidOn = (picture: Picture): { readonly laid?: readonly ProgramBoxPlace[] } => { const places = laid.get(picture); return places ? { laid: places } : {}; };
 
 /** Tight [left, top, right, bottom] bounds of solid pixels in canvas coordinates, or null when nothing is solid. */
 function solidEnds(picture: Picture): readonly [number, number, number, number] | null {

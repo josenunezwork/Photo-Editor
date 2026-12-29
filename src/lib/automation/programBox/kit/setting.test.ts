@@ -92,3 +92,12 @@ it('stands no thing free that the photo itself cuts off, and says what is to be 
   other.add(names.stand(pouch, { centerX: 200, foot: 400 }), { name: 'Pouch' });
   expect(other.draw().width).toBe(400);
 });
+
+it('tells with a saved picture where things were laid on it, and not of its ground or their shadows', () => {
+  const results: { laid?: unknown }[] = [], names = makeCommands({ names: [], open: null, results, letters: () => null, print: () => undefined } as unknown as KitFolder).names as unknown as Names & { fill(width: number, height: number, color: string): Picture; savePicture(picture: Picture, name: string): void };
+  const doc = names.newFile({ width: 400, height: 400 }), jar = names.stand(box(100, 200), { centerX: 200, foot: 300 });
+  for (const one of [names.fill(400, 400, '#CFE3EE'), names.shadow(jar), jar]) doc.add(one, { name: 'One' });
+  names.savePicture(doc.draw(), 'jar.png');
+  names.savePicture(names.fill(400, 400, '#CFE3EE'), 'plain.png');
+  expect(results.map(({ laid }) => laid)).toEqual([[{ left: 150, top: 100, right: 250, bottom: 300 }], undefined]);
+});

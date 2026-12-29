@@ -21,12 +21,14 @@ function lay({ data, height, width }: Pixels, over: Pixels, left: number, top: n
   }
 }
 
+/** What is sent of a photo: one place goes with ground around it, as sharp as it is. */
+export const sentOf = (at: Box | null, photo: Pixels): Box => (at ? roomy(at, photo, 0.5) : whole(photo));
+
 export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, signal) => {
   let usd = 0;
   const no = (say: string): Tooled<Pixels> => ({ ok: false, usd, say: `imagine “${words}”: ${say}` });
   if (!ports.paint) return no('there is no image model here. Do it with the kit, or let `answer` say that it cannot be done.');
-  // One place goes with ground around it, as sharp as it is.
-  const area = at ? roomy(at, photo, 0.5) : whole(photo), own = cut(photo, area), here = opaque(own), fits = wholePart(here), many = here.width * here.height;
+  const area = sentOf(at, photo), own = cut(photo, area), here = opaque(own), fits = wholePart(here), many = here.width * here.height;
   if (!fits) return no('the picture is too long and narrow for the image model. Name one place of it with `at`.');
   const stays = new Uint8Array(many);
   for (const { box, pixels } of keep) for (let p = 0; p < pixels.width * pixels.height; p += 1) {

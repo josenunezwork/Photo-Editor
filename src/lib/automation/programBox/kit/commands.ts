@@ -12,6 +12,7 @@ import { known, photoTools } from './photoTools';
 import { recolor } from './recolor';
 import { arrange as arrangeSet, shadow, stand, type ArrangeOptions, type Named } from './setting';
 import { straight } from './straight';
+import { laidOn } from './whole';
 import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
 import * as records from './records';
 import * as own from './ownPlaces';
@@ -117,7 +118,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (!data.length) throw new Error('This picture is empty: there is nothing to save.');
     if (quality !== undefined) inRange(quality, 1, 100, 'quality', '90 is good, 60 is small.');
     if (/\.jpe?g$/iu.test(path)) for (let at = 0; at < bytes.length; at += 4) { const a = bytes[at + 3]! / 255; for (let channel = 0; channel < 3; channel += 1) bytes[at + channel] = 255 - (255 - bytes[at + channel]!) * a; bytes[at + 3] = 255; }
-    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
+    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
   };
   /** Text or bytes as they are: a table, a list, the file of a smart object. */
   const saveFile = (content: string | Uint8Array, path: string): void => {
