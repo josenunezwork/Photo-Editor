@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
-import { isPhotoFile } from './programBoxResults';
+import { isPhotoFile, smallPhoto } from './programBoxResults';
 
 type PictureResult = Extract<ProgramBoxResult, { readonly kind: 'picture' }>;
 const EDGE = 320, MOST = 6;
@@ -41,7 +41,7 @@ export function ResultPictures({ files, results }: { readonly files: readonly Fi
         return (
           <li className="grid min-w-0 gap-1" key={name}>
             <div className={source ? 'grid grid-cols-2 gap-1' : 'grid'}>
-              {source ? <Small label={`${COPY.before}: ${source.name}`} load={() => createImageBitmap(source, { imageOrientation: 'from-image' })} /> : null}
+              {source ? <Small label={`${COPY.before}: ${source.name}`} load={() => smallPhoto(source)} /> : null}
               <Small label={`${COPY.after}: ${name}`} load={() => createImageBitmap(new ImageData(new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength), width, height))} />
             </div>
           </li>

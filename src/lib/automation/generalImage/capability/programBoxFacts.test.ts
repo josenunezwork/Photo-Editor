@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { packBoxFrame, readBoxFrame, type ProgramBoxFacts } from '@/lib/automation/programBox/programBox';
 import { readProgramBoxFacts } from './programBoxFacts';
@@ -27,7 +27,7 @@ const facts = (file: Blob, name = 'a.jpg') => readProgramBoxFacts(file, name, ()
 it('gives the size as shown, and the date of the shutter alone', async () => {
   const turned = jpeg([[0x0112, 6], [0x0132, '2026:12:20 18:00:00']], [[0x9003, '2026:03:29 02:30:00']]);
   expect(await facts(turned)).toEqual({ bytes: turned.size, taken: '2026-03-29 02:30:00', width: 40, height: 30, kind: 'jpg' });
-  for (const other of [jpeg([[0x0132, '2026:12:20 18:00:00']], [[0x9004, '2026:12:20 18:00:00']]), jpeg([], [[0x9003, '0000:00:00 00:00:00']]), jpeg([], [[0x9003, '2026:02:31 10:00:00']])]) expect((await facts(other)).taken).toBeNull();
+  for (const other of [jpeg([[0x0132, '2026:12:20 18:00:00']], [[0x9004, '2026:12:20 18:00:00']]), jpeg([], [[0x9003, '0000:00:00 00:00:00']]), jpeg([], [[0x9003, '2026:02:31 10:00:00']])]) expect((await facts(other))?.taken).toBeNull();
   expect(await facts(new Blob(['a,b']), 'list.CSV')).toEqual({ bytes: 3, taken: null, width: null, height: null, kind: 'csv' });
 });
 
@@ -36,4 +36,12 @@ it('hands a program nothing else of the photo, whatever the app may know', async
   const replies = [packBoxFrame({ say: 'want', facts: 'a.jpg' }), packBoxFrame({ say: 'done' })], next = () => Promise.resolve({ frame: replies.shift()!, failed: null });
   await runProgramInBox({ start: next, step: (frame) => { given.push(readBoxFrame(frame).header); return next(); }, end: () => undefined }, { folder: { files: ['a.jpg'], open: null }, program: '', readFile: () => Promise.resolve(null), readFacts: () => Promise.resolve(known) });
   expect(given).toEqual([{ op: 'give', facts: { bytes: 1, taken: null, width: 1, height: 1, kind: 'jpg' } }]);
+});
+
+it('reads nothing of a file that is too large for the box', async () => {
+  const huge = new Blob([new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8X')]), read = vi.spyOn(Blob.prototype, 'arrayBuffer');
+  Object.defineProperty(huge, 'size', { value: 600 * 1024 ** 2 });
+  expect(await readProgramBoxFacts(huge, 'huge.txt', () => Promise.resolve(null))).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  read.mockRestore();
 });

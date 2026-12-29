@@ -1,5 +1,5 @@
 /** The little a writer sees of the open photo or the chosen files: words, and one small picture. The window shows both before anything is sent. */
-import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
+
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { lookAtFiles, lookAtOutcome, type Look, type LookTools } from '@/lib/automation/program/programLook';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
@@ -17,7 +17,7 @@ function toolsFor(port: ProgramBoxPort, files: readonly File[], signal: AbortSig
   const given = new Map(files.map(file => [file.name, file]));
   return {
     port, signal, jpeg,
-    readFile: async (name) => { const file = given.get(name); return file && file.size <= PROGRAM_BOX_LIMITS.itemBytes ? readForProgram(file) : null; },
+    readFile: async (name) => { const file = given.get(name); return file ? readForProgram(file) : null; },
   };
 }
 

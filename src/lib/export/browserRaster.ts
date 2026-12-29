@@ -111,7 +111,8 @@ export async function readBrowserRaster(blob: Blob, options?: ReadBrowserRasterO
   }
 }
 
-async function loadImageElement(blob: Blob): Promise<HTMLImageElement> {
+/** Reads the head of a picture and none of its pixels: `naturalWidth` and `naturalHeight` are known before anything is decoded. */
+export async function loadImageElement(blob: Blob): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(blob);
 
   try {

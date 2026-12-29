@@ -4,7 +4,7 @@ import { packBoxFrame, ProgramBoxError } from '@/lib/automation/programBox/progr
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { plainSay } from './programBoxCopy';
-import { leavingOutUnread, saveResults } from './programBoxResults';
+import { leavingOutUnread, readForProgram, saveResults, smallPhoto } from './programBoxResults';
 
 const downloads = vi.hoisted(() => ({ open: 0, most: 0, names: [] as string[] }));
 vi.mock('@/lib/export/saveToDownloads', () => ({
@@ -59,4 +59,31 @@ describe('a program on the open photo', () => {
 
 it('takes a “done” away from what a program says, and leaves the name of a file alone', () => {
   expect(['done', 'Done. In each file the wood is new.', 'done: sorted by price', 'done with 5 photos', 'mug.psd is first now.', 'All are sorted.'].map(plainSay)).toEqual(['', 'In each file the wood is new.', 'Sorted by price', 'Done with 5 photos', 'mug.psd is first now.', 'All are sorted.']);
+});
+
+it('looks how large a photo is before it decodes it, and reads no file that is too large for the box', async () => {
+  const decode = vi.fn(() => Promise.reject(new Error('decoded'))), size = { naturalWidth: 30_000, naturalHeight: 20_000 };
+  vi.stubGlobal('createImageBitmap', decode);
+  vi.stubGlobal('Image', class { naturalWidth = size.naturalWidth; naturalHeight = size.naturalHeight; onload: () => void = () => undefined; set src(_url: string) { queueMicrotask(() => this.onload()); } });
+  const photo = new File(['a'], 'a.png');
+  expect(await readForProgram(photo)).toBeNull();
+  await expect(smallPhoto(photo)).rejects.toThrow();
+  expect(decode).not.toHaveBeenCalled();
+  size.naturalWidth = 400; size.naturalHeight = 300;
+  await readForProgram(photo);
+  expect(decode).toHaveBeenCalledTimes(1);
+  const huge = new File(['a'], 'a.csv'), read = vi.spyOn(huge, 'arrayBuffer');
+  Object.defineProperty(huge, 'size', { value: 600 * 1024 ** 2 });
+  expect(await readForProgram(huge)).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+it('decodes the photos it shows small one after the other', async () => {
+  let open = 0, most = 0;
+  vi.stubGlobal('Image', class { naturalWidth = 4; naturalHeight = 4; onload: () => void = () => undefined; set src(_url: string) { queueMicrotask(() => this.onload()); } });
+  vi.stubGlobal('createImageBitmap', async () => { most = Math.max(most, open += 1); await new Promise(resolve => { setTimeout(resolve, 1); }); open -= 1; return {}; });
+  await Promise.all(Array.from({ length: 5 }, (_, at) => smallPhoto(new File(['a'], `${String(at)}.jpg`))));
+  expect(most).toBe(1);
+  vi.unstubAllGlobals();
 });

@@ -23,7 +23,7 @@ export function readGiven(folder: string, name: string): ProgramBoxGiven | null 
   } catch { return null; }
 }
 
-export const factsOf = (folder: string, name: string): Promise<ProgramBoxFacts> => readProgramBoxFacts(new Blob([readFileSync(join(folder, name))]), name, () => Promise.resolve(readGiven(folder, name)));
+export const factsOf = (folder: string, name: string): Promise<ProgramBoxFacts | null> => readProgramBoxFacts(new Blob([readFileSync(join(folder, name))]), name, () => Promise.resolve(readGiven(folder, name)));
 
 /** A fresh copy of the wish's files with everything the program made, renamed or answered: what the judge looks at. */
 export async function leaveFolder(given: string, to: string, outcome: ProgramBoxOutcome | null, rests: unknown = null): Promise<void> {

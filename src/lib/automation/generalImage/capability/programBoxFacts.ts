@@ -5,7 +5,7 @@ import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
-import { startsAsPhotoshopFile, type ProgramBoxFacts, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
+import { PROGRAM_BOX_LIMITS, startsAsPhotoshopFile, type ProgramBoxFacts, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 
 /** In a JPEG and a PNG the camera data lies before the picture. */
 const HEAD_BYTES = 512 * 1024;
@@ -18,8 +18,9 @@ function kindOf(head: Uint8Array, name: string): string {
   return isTiffSignature(head) ? 'tif' : /\.([^./]+)$/u.exec(name)?.[1]?.toLowerCase() ?? '';
 }
 
-/** `decode`: the file as the program would get it. */
-export async function readProgramBoxFacts(file: Blob, name: string, decode: () => Promise<ProgramBoxGiven | null>): Promise<ProgramBoxFacts> {
+/** `decode`: the file as the program would get it. Null when the file is too large for the box: this runs in the app itself, whose memory nobody counts. */
+export async function readProgramBoxFacts(file: Blob, name: string, decode: () => Promise<ProgramBoxGiven | null>): Promise<ProgramBoxFacts | null> {
+  if (file.size > PROGRAM_BOX_LIMITS.itemBytes) return null;
   const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer()), kind = kindOf(head, name), known = { bytes: file.size, taken: null, width: null, height: null, kind };
   if (kind === 'psd') { const view = new DataView(head.buffer); return { ...known, width: view.getUint32(18), height: view.getUint32(14) }; }
   if (!['jpg', 'png', 'webp', 'tif'].includes(kind)) return known;

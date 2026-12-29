@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkle, X } from 'lucide-react';
 
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
-import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import type { Look } from '@/lib/automation/program/programLook';
@@ -27,7 +27,7 @@ import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClas
 
 import { failureWords, plainSay, PROGRAM_BOX_COPY as COPY, writerName, writerTrouble } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { inFolder, leavingOutUnread, isPhotoFile, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults } from './programBoxResults';
+import { inFolder, leavingOutUnread, isPhotoFile, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults, smallPhoto } from './programBoxResults';
 import { changeProgramButtons, programButtons, type ProgramButton } from './programButtons';
 import { glanceAtFiles, glanceAtOpen, glanceAtOutcome } from './programGlance';
 import { programLive, type ProgramLive } from './programLive';
@@ -60,7 +60,7 @@ function ProgramBoxSheet() {
   const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null);
   const [buttons, setButtons] = useState(programButtons), [naming, setNaming] = useState<string | null>(null), [gone, setGone] = useState<ProgramButton | null>(null);
   const runRef = useRef<AbortController | null>(null), runs = useRef(0), [live, sendLive] = useAskLive(), liveRef = useRef<ProgramLive | null>(null), [liveOn, setLiveOn] = useState<string | null>(null);
-  const sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => createImageBitmap(file, { imageOrientation: 'from-image' })])), [files]);
+  const sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => smallPhoto(file)])), [files]);
   const three = useMemo(() => (files ? firstThree(files) : null), [files]), writer = writers?.find(({ id }) => id === writerId) ?? null;
   /** A question belongs to the wish it was asked about: with other words there is nothing to answer. */
   const asks = ended?.wish === wish ? ended.asks : null;
@@ -105,7 +105,7 @@ function ProgramBoxSheet() {
         const file = chosen.get(name);
         looked.add(name);
         liveRef.current?.reads({ file: name });
-        const given = file && file.size <= PROGRAM_BOX_LIMITS.itemBytes ? await readForProgram(file) : null;
+        const given = file ? await readForProgram(file) : null;
         if (!given) unread.add(name);
         return given;
       },

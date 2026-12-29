@@ -1,20 +1,37 @@
 /** What a program is handed of the chosen files, and its results that are no layers: named by `ProgramBoxResults`, never like a file that was handed in, and saved by a press. */
 import { leftAlone } from '@/lib/automation/programBox/manyNames';
-import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxGiven, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { decodeBlobToImageData, type ExportFormat } from '@/lib/export/exportFormats';
+import { loadImageElement } from '@/lib/export/browserRaster';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
 import { saveToDownloads } from '@/lib/export/saveToDownloads';
 
 export const PROGRAM_BOX_FILES = '.psd,.psb,.png,.jpg,.jpeg,.webp,.csv,.txt';
 export const isPhotoFile = ({ name }: File): boolean => /\.(?:png|jpe?g|webp)$/iu.test(name);
 
-/** Photos go in as upright sRGB pixels, all else as its bytes. Null when the file cannot be read. */
+/** Throws when a photo has more pixels than the box takes. It is asked before any is decoded: a small file can say that it is 30,000 by 30,000, and the app's own memory has no guard. */
+async function checkSize(file: File): Promise<void> {
+  const { naturalHeight: height, naturalWidth: width } = await loadImageElement(file), { edge, pixels } = PROGRAM_BOX_LIMITS;
+  if (width > edge || height > edge || width * height > pixels) throw new RangeError('This photo is too large.');
+}
+
+/** Photos go in as upright sRGB pixels, all else as its bytes. Null when the file cannot be read, or is too large. */
 export async function readForProgram(file: File): Promise<ProgramBoxGiven | null> {
+  if (file.size > PROGRAM_BOX_LIMITS.itemBytes) return null;
   if (!isPhotoFile(file)) return { bytes: new Uint8Array(await file.arrayBuffer()) };
   try {
+    await checkSize(file);
     const { data, height, width } = await decodeBlobToImageData(file);
     return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
   } catch { return null; }
+}
+
+let decoding: Promise<unknown> = Promise.resolve();
+/** A chosen photo for a small view. One after the other: a whole photo is decoded for it, and forty at once would fill the memory. */
+export function smallPhoto(file: File): Promise<ImageBitmap> {
+  const mine = decoding.then(async () => { await checkSize(file); return createImageBitmap(file, { imageOrientation: 'from-image' }); });
+  decoding = mine.catch(() => undefined);
+  return mine;
 }
 
 const FORMATS: Readonly<Record<string, ExportFormat>> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', webp: 'webp', tif: 'tiff', tiff: 'tiff' };
