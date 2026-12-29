@@ -31,7 +31,7 @@ function ProgramBoxSheet() {
   const actions = useCanvasActions(), surfaceStyle = usePhotoSheetOverPanels(true), textRef = useRef<HTMLTextAreaElement>(null), filesRef = useRef<HTMLInputElement>(null);
   const [program, setProgram] = useState(''), [progress, setProgress] = useState<string | null>(null), [trouble, setTrouble] = useState<string | null>(null);
   const [results, setResults] = useState<readonly ProgramBoxResult[]>([]), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
-  const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null);
   const runRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => runRef.current?.abort(), []);
@@ -45,7 +45,7 @@ function ProgramBoxSheet() {
     runRef.current = stop;
     // Here and not at the end: by then another run may have the box.
     stop.signal.addEventListener('abort', () => port.end(), { once: true });
-    setDraft(null); setSaved(false); setResults([]); setTrouble(null); setShowsBefore(false); setProgress(COPY.photo);
+    setDraft(null); setSaved(null); setResults([]); setTrouble(null); setShowsBefore(false); setProgress(COPY.photo);
     try {
       if (files) {
         setTrouble(filesWords(await runOnFiles(port, files, program, found, stop.signal, at => setProgress(`${String(at + 1)} of ${String(files.length)}`)), files.length));
@@ -74,9 +74,9 @@ function ProgramBoxSheet() {
   };
 
   const save = async (wanted: readonly ProgramBoxResult[]) => {
-    setTrouble(null); setSaved(false);
-    try { await saveResults(wanted, at => setSaving(COPY.saving(at, wanted.length))); setSaved(true); }
-    catch (error) { setTrouble(error instanceof Error ? error.message : COPY.failed); }
+    setSaved(null);
+    try { await saveResults(wanted, at => setSaving(COPY.saving(at, wanted.length))); setSaved(COPY.saved); }
+    catch (error) { setSaved(error instanceof Error ? error.message : COPY.notSaved); }
     finally { setSaving(null); }
   };
   const keep = () => { const refusal = draft?.keep(); if (refusal) setTrouble(refusal); else close(); };
@@ -96,7 +96,7 @@ function ProgramBoxSheet() {
             <button className={BUTTON_SECONDARY} disabled={!canRun} onClick={() => filesRef.current?.click()} type="button">{COPY.files}</button>
           </>}
           {busy ? <span className="flex items-center gap-2 text-[12px] text-secondary" role="status"><BusyMark />{progress}</span> : null}
-          <input accept=".psd,.psb" className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []].slice(0, 200); event.target.value = ''; if (chosen.length > 0) void run(chosen); }} ref={filesRef} type="file" />
+          <input accept=".psd,.psb" className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; if (chosen.length > 0) void run(chosen); }} ref={filesRef} type="file" />
         </div>
         {trouble ? <p className="text-[12px] leading-4 text-primary [overflow-wrap:anywhere]" role="alert">{trouble}</p> : null}
         {results.length > 0 ? (
@@ -112,7 +112,7 @@ function ProgramBoxSheet() {
         {files.length > 0 ? (
           <div className="flex items-center gap-2">
             {files.length > 1 ? <button className={BUTTON_SECONDARY} disabled={saving !== null} onClick={() => void save(files)} type="button">{COPY.saveAll}</button> : null}
-            <span className="flex items-center gap-2 text-[12px] text-secondary" role="status">{saving ? <><BusyMark />{saving}</> : saved ? COPY.saved : null}</span>
+            <span className="flex min-w-0 items-center gap-2 text-[12px] leading-4 text-secondary [overflow-wrap:anywhere]" role="status">{saving ? <><BusyMark />{saving}</> : saved}</span>
           </div>
         ) : null}
       </div>

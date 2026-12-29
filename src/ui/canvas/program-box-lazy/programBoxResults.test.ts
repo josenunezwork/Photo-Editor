@@ -68,11 +68,12 @@ describe('a program over many files', () => {
 
   it('stops when the results are full, words of tables counted, and says which file was the last', async () => {
     const table: Reply = { head: { kind: 'table', columns: ['a'], rows: Array.from({ length: 10 }, () => ['x'.repeat(100)]) } };
-    const tables = await run(fakePort(() => table), 200, { bytes: 20_000, results: 9 });
+    const tables = await run(fakePort(() => table), 200, { bytes: 20_000, results: 9, files: 200 });
     expect(tables.outcome).toEqual({ skipped: [], fullAfter: { name: '9.psd', done: 9 } });
     expect(tables.found).toMatchObject([{ rows: { length: 90 } }]);
-    expect((await run(fakePort(() => picture('p')), 200, { bytes: 20_000, results: 9 })).outcome).toMatchObject({ fullAfter: { done: 9 } });
-    expect((await run(fakePort(() => picture('p')), 200, { bytes: 10, results: 9 })).outcome).toEqual({ skipped: [], fullAfter: { name: '2.psd', done: 2 } });
+    expect((await run(fakePort(() => picture('p')), 200, { bytes: 20_000, results: 9, files: 200 })).outcome).toMatchObject({ fullAfter: { done: 9 } });
+    expect((await run(fakePort(() => picture('p')), 200, { bytes: 10, results: 9, files: 200 })).outcome).toEqual({ skipped: [], fullAfter: { name: '2.psd', done: 2 } });
+    expect((await run(fakePort(() => picture('p')), 250)).outcome).toEqual({ skipped: [], fullAfter: { name: '200.psd', done: 200 } });
   });
 });
 

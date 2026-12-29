@@ -155,6 +155,8 @@ async function start(header: Record<string, unknown>, payload: Uint8Array): Prom
   } catch (error) {
     answers = false;
     outgoing = [];
+    // An answer out of turn is lost: with a question still open, the person would read "too long" instead of the mistake.
+    await asking;
     reply({ say: 'failed', line: lineOf(error), detail: (error instanceof Error ? `${error.name}: ${error.message}` : 'The program stopped').slice(0, 400) });
   }
 }

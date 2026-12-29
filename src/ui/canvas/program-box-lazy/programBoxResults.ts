@@ -40,12 +40,12 @@ const asSavable = (result: ProgramBoxResult): ProgramBoxResult => (result.kind =
 
 export interface FilesOutcome {
   readonly skipped: readonly { readonly name: string; readonly error: ProgramBoxError }[];
-  /** The last file whose results are here, when the ones after it did not run because the results are full. */
+  /** The last file that ran, when the ones after it did not because one run holds no more. */
   readonly fullAfter: { readonly name: string; readonly done: number } | null;
 }
 
 /** What a run may hold: memory, and so many rows and saves as a person can still look at. */
-const MOST = { bytes: PROGRAM_BOX_LIMITS.resultBytes, results: 2_000 } as const;
+const MOST = { bytes: PROGRAM_BOX_LIMITS.resultBytes, results: 2_000, files: 200 } as const;
 /** Of files that fail before any was right, so many are tried: then it is the program, not the files. */
 const TRIES = 3;
 
@@ -53,7 +53,7 @@ const TRIES = 3;
  * Runs the program on one file after the other and gathers in `found`. A file that fails is left out and named, and the
  * others still run. Throws when the person stopped, the box cannot be opened, or the first files all failed.
  */
-export async function runOnFiles(port: ProgramBoxPort, files: readonly File[], program: string, found: ProgramBoxResult[], signal: AbortSignal, onFile: (at: number) => void, most: { readonly bytes: number; readonly results: number } = MOST): Promise<FilesOutcome> {
+export async function runOnFiles(port: ProgramBoxPort, files: readonly File[], program: string, found: ProgramBoxResult[], signal: AbortSignal, onFile: (at: number) => void, most: { readonly bytes: number; readonly results: number; readonly files: number } = MOST): Promise<FilesOutcome> {
   const names = files.map(({ name }) => name), skipped: { name: string; error: ProgramBoxError }[] = [], next = new Map<string, number>();
   let held = 0;
   for (const [at, file] of files.entries()) {
@@ -72,9 +72,8 @@ export async function runOnFiles(port: ProgramBoxPort, files: readonly File[], p
       if (error.code === 'result' && error.detail === NO_ROOM_LEFT && held > 0) return { skipped, fullAfter: { name: files[at - 1]!.name, done: at } };
       skipped.push({ name: file.name, error });
       if (skipped.length > at && (at + 1 >= TRIES || at + 1 === files.length)) throw error;
-      continue;
     }
-    if (at + 1 < files.length && (held >= most.bytes || found.length >= most.results)) return { skipped, fullAfter: { name: file.name, done: at + 1 } };
+    if (at + 1 < files.length && (held >= most.bytes || found.length >= most.results || at + 1 >= most.files)) return { skipped, fullAfter: { name: file.name, done: at + 1 } };
   }
   return { skipped, fullAfter: null };
 }
