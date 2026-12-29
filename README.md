@@ -22,7 +22,8 @@ account and no upload, and it works offline.
 It is becoming a workshop. You fix one picture by hand, by clicking on a thing, or by saying what
 you want. The app does the same to a whole shop's worth of photos and shows you the doubtful ones.
 
-Everything below works today and was filmed in the real app. The results were made on the computer
+Everything below works today and was filmed in the real app, except the part called
+[In the works](#in-the-works). The results were made on the computer
 itself; only the two image engine clips used online models. Waits are cut, and some parts play
 faster. The photos were made for this page, so no real people, products or brands appear.
 
@@ -168,6 +169,19 @@ Words behind a mountain, one curves layer for the dusk, and the photo underneath
   DNG, NEF and ARW files.
 - **Save** a project file that keeps every layer, or export PNG, JPEG, WebP, AVIF, TIFF, BMP, PDF,
   SVG, PSD or OpenRaster. See [what each format keeps](./docs/manual/documents-and-files.md).
+
+## In the works
+
+Not in the app yet: Ask writes a small program for wishes no command covers, and you watch it work.
+The part of the photo it has in hand lights up, the steps are told in plain words, and new layers
+land where they belong. Stop gives back exactly what was there, and nothing changes until you press
+Keep. It is being built for the Mac app, with your own connected model.
+
+This is an early version, and the model's answer was recorded for the film. The window will be named
+Ask.
+
+<p><img src="./docs/readme/clip-ask-live.webp" alt="A mug on a wooden table with a logo and a price tag on the photo. The wish asks for a second, small logo and a paler copy of the price. The steps appear one by one while the logo and then the price light up. Both new layers land on the photo, and Keep is ready." width="800" loading="lazy" /></p>
+<br>
 
 ## Run it
 
