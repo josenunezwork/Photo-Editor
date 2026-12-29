@@ -42,7 +42,8 @@ export const PROJECT_STATUS_BAND_COPY = {
   exportAgain: 'Export Again…',
   /** One click, the remembered settings; Change… beside it opens the full export dialog. */
   exportNow: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,
-  exportAgainNow: 'Export Again',
+  /** With its number: the last export may have been two changed photos, and this sends them all. */
+  exportAgainNow: (count: number) => `Export ${countText(count)} Again`,
   exportChangedNow: (count: number) => `Export ${countText(count)} Changed`,
   exportChange: 'Change…',
   exportChangeLabel: 'Change export settings',
@@ -80,6 +81,9 @@ export const PROJECT_STATUS_BAND_COPY = {
   showAll: 'Show All',
   /** Not "every photo": rejects and photos still waiting for the person were never in it. */
   upToDate: 'No changes since',
+  /** In its place while a photo open in the editor holds changes the project does not have yet. */
+  unsavedSince: (count: number) => `${countNoun(count, 'photo')} changed, not saved yet`,
+  unsavedToo: (count: number) => `${countText(count)} more not saved yet`,
   /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */
   keepReady: (count: number) => `Keep ${countText(count)}`,
   /** The band's line over a finished run's results: what is ready, what the person set aside and how many wait on them. */
@@ -87,6 +91,13 @@ export const PROJECT_STATUS_BAND_COPY = {
   /** The results line while ready drafts are still being measured at full size; Keep takes only the measured ones. */
   measuring: (drafts: number, measured: number, needYou: number, setAside = 0) =>
     `${countNoun(drafts, 'draft')} · ${countText(measured)} checked at full size${rest(needYou, setAside)}`,
+  /**
+   * Either line above, when drafts of an earlier run wait too (`all` is every ready draft on the grid): Keep takes the
+   * last run's, then the band offers the others.
+   */
+  resultsInAll: ({ line, ready, measured, needYou, setAside }: { readonly line: string; readonly ready: number; readonly measured: number | null; readonly needYou: number; readonly setAside: number }, all: number) =>
+    all <= ready ? line : `${countText(ready)} of ${countNoun(all, 'draft')}${measured === null ? ' ready' : ''}, from the last run${
+      measured === null ? '' : ` · ${countText(measured)} checked at full size`}${rest(needYou, setAside)}`,
   /** The band's first button after a spot check was changed while ready results not yet looked at remain. */
   lookThroughRest: 'Look Through the Rest',
   spotChecksSection: 'Your spot checks',

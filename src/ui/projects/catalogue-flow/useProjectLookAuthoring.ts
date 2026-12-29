@@ -24,7 +24,7 @@ import { findPassingSamples, nextSampleCandidates, samplePassed } from './findPa
 import { shouldWarmLookObjectModel, warmLookObjectModel } from '@/ui/projects/project-methods-lazy/projectMethodSampleTrialClient';
 import type { prepareProjectLookReproof } from '@/ui/projects/project-methods-lazy/projectMethodReproof';
 import type { ImportedProjectLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
-import { preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMethodSizeMix, projectMethodSizeSplit, projectMethodSizingFix,
+import { mixedShapeSquare, preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMethodPhotoSize, projectMethodSizeMix, projectMethodSizeSplit, projectMethodSizingFix,
   representativeProjectMethodSize, sameProjectMethodSize, withinProjectMethodSizeGroup, type ProjectMethodSizeGroup,
   type ProjectMethodSizingFix } from '@/ui/projects/project-methods-lazy/projectMethodSizing';
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from '@/ui/projects/project-methods-lazy/projectMethodSampleSubject';
@@ -615,15 +615,23 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const tooFewPassed = !selectedSamples && suggested.length < 3 && allChosenChecked && brandMarksReady
     && currentInventory?.pending.length === 0;
   const checkedSubstitute = substituteId && exactSubjects?.has(substituteId) ? substituteId : undefined;
-  const photoDefaults = useMemo(() => projectMethodDefaults(
-    sourcePhotos,
-    allChosenChecked ? samples.flatMap(id => exactSubjects?.get(id)?.framing ?? []) : [],
-    samples.length,
-  ), [sourcePhotos, allChosenChecked, samples, exactSubjects]);
+  const framings = useMemo(() => allChosenChecked ? samples.flatMap(id => exactSubjects?.get(id)?.framing ?? []) : [],
+    [allChosenChecked, samples, exactSubjects]);
+  /** What the "photos" size choice stands for: the photos' own size. */
+  const photoDefaults = useMemo(() => projectMethodDefaults(sourcePhotos, framings, samples.length), [sourcePhotos, framings, samples.length]);
+  const newLook = !base && !reproof && !importedLook;
+  // Judged on every photo, not on `sourcePhotos`: "one size for all" leaves wide photos out of its scope, yet the
+  // project page's run frames them too.
+  const mixedSquare = useMemo(() => newLook
+    ? mixedShapeSquare(sizeChoice?.kind === 'group' ? sourcePhotos : baseSourcePhotos, projectMethodPhotoSize(sourcePhotos)) : undefined,
+  [newLook, sizeChoice, sourcePhotos, baseSourcePhotos]);
+  const proposedDefaults = useMemo(() => mixedSquare ? projectMethodDefaults(sourcePhotos, framings, samples.length, mixedSquare) : photoDefaults,
+    [mixedSquare, sourcePhotos, framings, samples.length, photoDefaults]);
+  const ownSizeChosen = Boolean(settingsDraft.size && photoDefaults.size && sameProjectMethodSize(settingsDraft.size, photoDefaults.size));
   const settings: HandBuiltMethodSettings = {
     ...settingsDraft,
-    size: settingsDraft.size ?? photoDefaults.size,
-    margin: automaticSettings && !marginEdited ? photoDefaults.margin : settingsDraft.margin,
+    size: settingsDraft.size ?? proposedDefaults.size,
+    margin: automaticSettings && !marginEdited ? (ownSizeChosen ? photoDefaults : proposedDefaults).margin : settingsDraft.margin,
     logos: automaticSettings && !logosEdited && (markSet?.templates.length ?? 0) > 0 ? { policy: 'remove' } : settingsDraft.logos,
   };
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
@@ -712,7 +720,8 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   };
   const measuringMargin = automaticSettings && !marginEdited && Boolean(sampleCheckStatus && !allChosenChecked);
   const requestBlockedReason = samples.length < 3 || samples.length > 5 ? COPY.requestSamplesNeeded : null;
-  const usePhotoSize = () => { handSettingsEdited.current = true; setSettings(current => ({ ...current, size: undefined })); };
+  // An unset size means the proposal, so with a proposed square the photos' own size has to be set by name.
+  const usePhotoSize = () => { handSettingsEdited.current = true; setSettings(current => ({ ...current, size: mixedSquare ? photoDefaults.size : undefined })); };
   const updateSettings = (next: HandBuiltMethodSettings) => {
     if (!sameHandSettings(settings, next)) handSettingsEdited.current = true;
     const marginChanged = next.margin !== settings.margin || Boolean(next.anchorClipped) !== anchorClipped;
@@ -782,7 +791,8 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const proofSettings = version?.provenance.model === 'on-device' && !reproof ? handBuiltSettingsOf(version) : null;
   const refused = trials.filter(t => t.enlargementFraming && !previousTrials.includes(t.refId));
   const sizingFix = proofSettings?.size ? projectMethodSizingFix(
-    refused.flatMap(t => t.witness ?? []), refused.flatMap(t => t.enlargementFraming ?? []),
+    // The refused photos' own size would bring back one photo's shape where a square was proposed for many.
+    mixedSquare ? [] : refused.flatMap(t => t.witness ?? []), refused.flatMap(t => t.enlargementFraming ?? []),
     proofSettings.size, proofSettings.margin,
   ) : undefined;
   const retryWithSizingFix = (fix: ProjectMethodSizingFix) => {

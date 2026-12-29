@@ -611,8 +611,9 @@ describe('Project Detail reviewed selection export', () => {
     const before = useLibraryStore.getState().projects;
     const unsaved = { ...createDocument({ id: 'unsaved-export-trap', name: 'Unsaved trap', width: 8, height: 8 }), revision: 17 };
     act(() => {
-      useEditorStore.setState({ document: unsaved, dirty: true });
+      useEditorStore.setState({ document: { ...unsaved, revision: 1 }, dirty: false });
       rememberProjectDocumentLink(unsaved.id, projectDocumentLink(shown.id, shown.documents[1]!, 1, shown.createdAt));
+      useEditorStore.setState({ document: unsaved, dirty: true });
       const tab = { id: 'dirty-export-tab', title: unsaved.name, kind: 'document' as const, dirty: true, memoryBytes: 0, session: null };
       useDocumentTabsStore.setState({ tabs: [tab], activeTabId: tab.id });
     });

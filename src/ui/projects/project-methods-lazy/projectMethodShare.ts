@@ -5,7 +5,7 @@
  * proved this project's photos, and a look file contains only the look's schema version, name,
  * and recipe settings—never thumbnails, filenames, paths, or sample witnesses.
  */
-import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
+import { canonicalStableJson, hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import {
   GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
   GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
@@ -16,6 +16,7 @@ import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/genera
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import type { StoredCapabilityVerificationBundle } from '@/lib/automation/generalImage/methodLibrary';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
+import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition, GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { readBrandKits } from '@/lib/library/brandKitStore';
 import { loadProjectsStrict, readProjectLookLabels } from '@/lib/library/libraryDb';
@@ -23,7 +24,7 @@ import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectStartLook } from '@/ui/projects/projectMethodsRequest';
 import { readSavedProjectMethods, type ProjectSampleTrial, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodFlow';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { projectMethodSettingsSummary } from './ProjectMethodRequest';
 
@@ -62,6 +63,45 @@ function definitionWithParameters(
   return updated?.schema === 'general-image-method-v6' ? updated : null;
 }
 
+/** What a look can lose when it is rebuilt from its settings because its own steps have other revisions here. */
+export type LookPartLeftOut = 'product' | 'checks' | 'margin' | 'background' | 'steps' | 'other';
+type RecipeDefinition = Extract<GeneralImageMethodDefinition, { schema: 'general-image-method-v6' }>;
+
+/**
+ * A look's recipe as what it does: values instead of parameter names, defaults written out, and no step revisions,
+ * digests, limits or wording. A field nobody named here is compared under `other`, so a new one is never lost unsaid.
+ */
+function lookParts({ artifact, parameters }: RecipeDefinition): Record<LookPartLeftOut | 'lighting', unknown> {
+  const { capabilityRevision: _revision, limits: _limits, recipe, referenceProfileDigest, targetProfile, helpers, checks, subjectPrompt, ...other } = artifact;
+  const { tone, ...target } = targetProfile;
+  const matchesLighting = tone.mode === 'reference';
+  const fields = ({ revision: _stepRevision, digest: _digest, ...step }: { readonly revision: string; readonly digest: string }) =>
+    Object.fromEntries(Object.entries(step).map(([key, value]: [string, unknown]) => [key, value !== null && typeof value === 'object' && 'parameter' in value
+      ? parameters.find(parameter => parameter.name === value.parameter)?.default ?? null : value]));
+  // Measuring a photo changes nothing in it, and the lighting match brings a step and a check of its own.
+  const steps = helpers.filter(step => step.op !== 'measure-source' && !(matchesLighting && step.op === 'reference-tone'))
+    .map(step => step.op === 'frame-subject' ? { edgeClipped: 'needs-check', ...fields(step), margin: null } : fields(step));
+  const frame = helpers.find(step => step.op === 'frame-subject');
+  return {
+    lighting: [tone, referenceProfileDigest],
+    product: subjectPrompt ?? null,
+    checks: checks.filter(check => !(matchesLighting && check.metric === 'tone-clipping'))
+      .sort((a, b) => a.metric < b.metric ? -1 : 1).map(fields),
+    margin: frame ? fields(frame).margin : null,
+    background: { ...target, background: target.background.toLowerCase() },
+    steps: [steps, recipe.steps],
+    other: { logos: HAND_BUILT_LOGOS_DEFAULT, maxEnlargement: HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, whenTooSmall: HAND_BUILT_WHEN_TOO_SMALL_DEFAULT,
+      keepSizeMinFill: KEEP_SIZE_MIN_FILL, marginText: HAND_BUILT_MARGIN_TEXT_DEFAULT, ...other },
+  };
+}
+
+/** The parts of a look that its copy no longer has. */
+function lookPartsLeftOut(from: RecipeDefinition, to: RecipeDefinition): readonly (LookPartLeftOut | 'lighting')[] {
+  const before = lookParts(from), after = lookParts(to);
+  const text = (value: unknown) => canonicalStableJson(value, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET);
+  return (Object.keys(before) as (keyof typeof before)[]).filter(part => text(before[part]) !== text(after[part]));
+}
+
 export interface ImportedProjectLook {
   readonly name: string;
   readonly settings: HandBuiltMethodSettings;
@@ -71,6 +111,8 @@ export interface ImportedProjectLook {
   readonly maxEnlargementDefaulted?: boolean;
   /** The look matched lighting to a photo of the project it was made in. That photo stays there, so the copy keeps each photo's lighting. */
   readonly lightingLeftOut?: boolean;
+  /** Everything else the copy lost: the look came from a version of the editor whose steps this one no longer has. */
+  readonly partsLeftOut?: readonly LookPartLeftOut[];
   readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
   readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
 }
@@ -100,7 +142,7 @@ export async function prepareImportedProjectLook(
   };
   const decodedSettings = handBuiltSettingsOf(placeholderVersion);
   if (!decodedSettings) return null;
-  const { referenceTone: privateReference, ...rawSettings } = decodedSettings;
+  const { referenceTone: _privateReference, ...rawSettings } = decodedSettings;
   const maxEnlargementDefaulted = definition.artifact.maxEnlargement === undefined;
   const settings: HandBuiltMethodSettings = {
     ...rawSettings,
@@ -138,6 +180,9 @@ export async function prepareImportedProjectLook(
     next = await handBuiltMethodVersion(settings).catch(() => null);
   }
 
+  const leftOut = next?.definition.schema === 'general-image-method-v6' ? lookPartsLeftOut(updated, next.definition)
+    : updated.artifact.targetProfile.tone.mode === 'reference' ? ['lighting' as const] : [];
+  const partsLeftOut = leftOut.filter(part => part !== 'lighting');
   const trimmedSource = options.sourceProjectName?.trim().slice(0, 256);
   return {
     name: resolvedName,
@@ -145,7 +190,8 @@ export async function prepareImportedProjectLook(
     next,
     ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
     ...(maxEnlargementDefaulted ? { maxEnlargementDefaulted: true } : {}),
-    ...(privateReference ? { lightingLeftOut: true } : {}),
+    ...(leftOut.includes('lighting') ? { lightingLeftOut: true } : {}),
+    ...(partsLeftOut.length ? { partsLeftOut } : {}),
     ...(options.capabilityProofs ? { capabilityProofs: options.capabilityProofs } : {}),
     ...(options.capabilityVerificationBundles ? { capabilityVerificationBundles: options.capabilityVerificationBundles } : {}),
   };

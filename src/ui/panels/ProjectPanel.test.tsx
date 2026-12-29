@@ -10,6 +10,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   readLinkedFile: vi.fn(),
   readProjectLookLabels: vi.fn(),
   rememberLink: vi.fn(),
+  runConfiguredBatchExport: vi.fn(),
 }));
 
 function TestDialog({
@@ -103,6 +105,13 @@ vi.mock('@/ui/primitives', async () => ({
   ),
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
+vi.mock('@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog', () => ({
+  ProjectBatchExportReviewDialog: ({ documents, onCancel, onConfirm }: { documents: unknown; onCancel: () => void; onConfirm: (review: unknown) => void }) => <>
+    <button onClick={onCancel} type="button">Cancel export</button>
+    <button onClick={() => onConfirm({ documents, settings: { format: 'jpeg' } })} type="button">Confirm export</button>
+  </>,
+}));
+vi.mock('@/ui/projects/batch-export-review-lazy/batchExportDelivery', () => ({ runConfiguredBatchExport: mocks.runConfiguredBatchExport }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => mocks.actions.current,
 }));
@@ -609,40 +618,28 @@ describe('ProjectPanel', () => {
     expect(actions.showToast).not.toHaveBeenCalled();
   });
 
-  it('exports each available project document through the shared resolver and download seam', async () => {
-    const ref = snapshotRef({ title: 'Hero final.psd' });
-    const campaign = project({ documents: [ref] });
-    const file = new File(['png'], 'source.png', { type: 'image/png' });
-    const actions = makeActions();
-    mocks.actions.current = actions;
-    mocks.projectDocumentToFile.mockResolvedValue(file);
-    useLibraryStore.setState({ projects: [campaign] });
-    const user = userEvent.setup();
-    render(<ProjectPanel />);
-
-    await chooseFromMenu(user, 'Export all photos in Campaign');
-
-    await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledWith(ref));
-    expect(mocks.downloadBlob).toHaveBeenCalledWith(file, 'Hero final.png');
-    expect(actions.showToast).toHaveBeenCalledWith('Exported 1 document.', 'success');
-  });
-
-  it.each([[true, 1], [false, 0]] as const)('exports a linked file through readLinkedFile with one read check (granted %s)', async (granted, reads) => {
+  it('hands out no linked file by itself: Export asks in the Export Photos window, and its settings go with the export', async () => {
     const ref = handleRef();
-    const source = ref.source as { handle: FileSystemFileHandle };
-    useLibraryStore.setState({ projects: [project({ documents: [ref] })] });
+    const campaign = project({ documents: [ref] });
+    useLibraryStore.setState({ projects: [campaign] });
     mocks.actions.current = makeActions();
-    mocks.ensureReadPermission.mockResolvedValue(granted);
+    useAutomationJobsStore.setState({ jobs: [], hydrationState: 'ready' });
     mocks.readLinkedFile.mockClear();
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
     await chooseFromMenu(user, 'Export all photos in Campaign');
+    await user.click(await screen.findByRole('button', { name: 'Cancel export' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm export' })).toBeNull());
+    expect(mocks.runConfiguredBatchExport).not.toHaveBeenCalled();
 
-    await waitFor(() => expect(mocks.readLinkedFile).toHaveBeenCalledExactlyOnceWith(ref.source, { mustBe: ref, prompt: true }));
-    await waitFor(() => expect(source.handle.getFile).toHaveBeenCalledTimes(reads));
-    expect(mocks.ensureReadPermission).toHaveBeenCalledExactlyOnceWith(source.handle);
-    expect(mocks.downloadBlob).toHaveBeenCalledTimes(reads);
+    await chooseFromMenu(user, 'Export all photos in Campaign');
+    await user.click(await screen.findByRole('button', { name: 'Confirm export' }));
+    await waitFor(() => expect(mocks.runConfiguredBatchExport).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ project: campaign, refs: [ref], settings: { format: 'jpeg' } })));
+    // The panel itself reads and saves nothing: the original's bytes hold the place and camera data.
+    expect(mocks.readLinkedFile).not.toHaveBeenCalled();
+    expect(mocks.downloadBlob).not.toHaveBeenCalled();
   });
 
   it('opens a desktop folder-linked photo in ProjectPanel', async () => {

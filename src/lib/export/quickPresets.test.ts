@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  defaultExportPaper, EXPORT_PAPERS, fillsPaper, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, ofSizes, orderedExportPapers, paperScale, QUICK_EXPORT_PRESETS,
+  defaultExportPaper, EXPORT_PAPERS, fillsPaper, lastExportOfKind, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, ofSizes, orderedExportPapers, paperScale, QUICK_EXPORT_PRESETS,
   quickExportScale, saveLastExportPreset, saveQuickExportPreset,
 } from './quickPresets';
 import { photoProject } from './photoProject';
@@ -13,9 +13,10 @@ describe('quick export presets', () => {
   it('never sends a photo of one project out as a photo of another project went', () => {
     photoProject.of = id => ({ 'elm-1': 'elm', 'elm-2': 'elm', 'birch-1': 'birch' })[id];
     const last = { ...QUICK_EXPORT_PRESETS[0]!, id: 'last-used' };
-    saveLastExportPreset({ ...last, quality: 0.5 }, undefined, 'elm-1');
+    saveLastExportPreset({ ...last, quality: 0.5 }, undefined, 'elm-1', { seeThrough: true });
     expect(loadLastExportPreset('elm-2')?.quality).toBe(0.5);
     expect(loadLastExportPreset('birch-1')).toBeNull();
+    expect([lastExportOfKind(true, 'elm-2')?.quality, lastExportOfKind(true, 'birch-1'), lastExportOfKind(true, 'no-project')]).toEqual([0.5, null, null]);
     expect(loadLastExportPreset('no-project')).toBeNull();
     // A photo keeps its own way out when it is saved into a project afterwards.
     saveLastExportPreset({ ...last, quality: 0.7 }, undefined, 'loose');
