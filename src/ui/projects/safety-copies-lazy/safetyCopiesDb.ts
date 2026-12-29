@@ -10,6 +10,7 @@ const PROJECTS = 'projects';
 /** Beside the folder in its store: this browser's own id, and the files that were read there. */
 const DEVICE = 'device';
 const SEEN = 'seen';
+const STARTED = 'started';
 const FAILED = 'What is known of the safety copies could not be read.';
 
 export interface RememberedFolder {
@@ -117,3 +118,24 @@ export const loadDeviceId = (): Promise<string> => database.transact(FOLDER, 're
   await idbRequestResult(tx.objectStore(FOLDER).put(id, DEVICE), FAILED);
   return id;
 });
+
+/**
+ * Projects whose bringing back began and did not end, because the app was closed or the computer stopped: from which copy
+ * each came. Kept here and not in `localStorage`, which loses its last seconds when the browser is killed.
+ */
+const startedIn = async (tx: IDBTransaction): Promise<Record<string, string>> => {
+  const stored = await idbRequestResult<unknown>(tx.objectStore(FOLDER).get(STARTED), FAILED);
+  return isRecord(stored) ? Object.fromEntries(Object.entries(stored).filter((row): row is [string, string] => typeof row[1] === 'string')) : {};
+};
+
+export const rememberStarted = (projectId: string, copyId: string): Promise<void> => database.transact(FOLDER, 'readwrite', async tx => {
+  await idbRequestResult(tx.objectStore(FOLDER).put({ ...await startedIn(tx), [projectId]: copyId }, STARTED), FAILED);
+});
+
+export const forgetStarted = (projectIds: readonly string[]): Promise<void> => database.transact(FOLDER, 'readwrite', async tx => {
+  const left = Object.entries(await startedIn(tx)).filter(([id]) => !projectIds.includes(id));
+  await idbRequestResult(tx.objectStore(FOLDER).put(Object.fromEntries(left), STARTED), FAILED);
+});
+
+export const startedFrom = (copyId: string): Promise<string[]> => database.transact(FOLDER, 'readonly', async tx =>
+  Object.entries(await startedIn(tx)).flatMap(([id, from]) => from === copyId ? [id] : []));

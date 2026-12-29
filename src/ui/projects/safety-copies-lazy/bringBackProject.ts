@@ -10,7 +10,7 @@ import { createId } from '@/model/Layer';
 import { useLibraryStore } from '@/state/libraryStore';
 import { saveRestoredProjectDetails } from '@/ui/projects/projectBackupDetails';
 import { SAFETY_COPIES_COPY } from './safetyCopiesCopy';
-import { forgetStarted, rememberStarted } from './startedProjects';
+import { forgetStarted, rememberStarted } from './safetyCopiesDb';
 
 /** The original goes into the app's own storage as the file it was, so it is not unpacked into pixels and copies as the same file. */
 async function keepOriginal(file: File): Promise<{ handle: FileSystemFileHandle; discard: () => Promise<void> }> {
@@ -62,7 +62,8 @@ export async function bringBackProject(
     existingProjectNames: library().projects.filter(project => project.deletedAt === undefined && !inPlaceOf.includes(project.id)).map(project => project.name),
     createProject: async input => {
       const project = await library().createProject(input.name);
-      rememberStarted(project.id, copy.id);
+      // Without this note a half project may stay after a crash; that is no reason to bring nothing back.
+      await rememberStarted(project.id, copy.id).catch(() => undefined);
       if (input.notes !== undefined) await library().setProjectNotes(project.id, input.notes);
       if (input.colorTag !== undefined) await library().setProjectColor(project.id, input.colorTag);
       return project;
@@ -100,7 +101,7 @@ export async function bringBackProject(
     },
   });
   // It came to its end, whole or with a list of what is missing.
-  forgetStarted([result.projectId]);
+  await forgetStarted([result.projectId]).catch(() => undefined);
   const whole = result.added === result.total && result.storageFull === undefined && result.details.unsaved.length === 0;
   return { result, known: whole ? { projectId: result.projectId, copyId: null, writeId: '', cameFrom: { copyId: copy.id, writeId: copy.writeId }, past: pastWith(copy.past ?? [], await contentHash(copy)), stamp: '', photos, uncopied: [] } : null };
 }

@@ -27,6 +27,7 @@ vi.mock('./safetyCopiesDb', () => {
     loadSeenFiles: async () => new Map(shared.seen),
     saveSeenFiles: async (seen: Map<string, string>) => { shared.seen = seen; },
     loadDeviceId: async () => 'here',
+    startedFrom: async () => [], rememberStarted: async () => undefined, forgetStarted: async () => undefined,
   };
 });
 vi.mock('@/ui/projects/projectBackupDetails', () => ({ readProjectBackupExtras: async () => ({ details: shared.details }), saveRestoredProjectDetails: async () => ({}) }));

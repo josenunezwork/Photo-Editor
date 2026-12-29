@@ -16,7 +16,7 @@ import type { BroughtBack } from './bringBackProject';
 import type { OwnThingsBack } from './ownThingsHere';
 import { SAFETY_COPIES_COPY as COPY } from './safetyCopiesCopy';
 import {
-  loadCopiedProjects, loadCopyRecords, loadDeviceId, loadRememberedFolder, loadSeenFiles, saveCopiedAt, saveCopiedProject, saveRememberedFolder, saveSeenFiles,
+  forgetStarted, startedFrom, loadCopiedProjects, loadCopyRecords, loadDeviceId, loadRememberedFolder, loadSeenFiles, saveCopiedAt, saveCopiedProject, saveRememberedFolder, saveSeenFiles,
   type RememberedFolder,
 } from './safetyCopiesDb';
 
@@ -492,7 +492,7 @@ export async function bringBackCopies(
   handle: FileSystemDirectoryHandle, folder: SafetyCopyFolder, chosen: readonly { readonly copy: SafetyCopy; readonly replaces?: ReplacedProject | undefined }[], own: readonly OwnThings[], signal: AbortSignal,
   onProgress: (progress: BringBackProgress) => void,
 ): Promise<{ readonly projects: BroughtCopy[]; readonly own: OwnThingsBack | null }> {
-  const [{ bringBackProject }, { forgetStarted, startedFrom }] = await Promise.all([import('./bringBackProject'), import('./startedProjects')]);
+  const { bringBackProject } = await import('./bringBackProject');
   windows?.postMessage(LET_GO);
   await endRound();
   const done: BroughtCopy[] = [];
@@ -511,7 +511,7 @@ export async function bringBackCopies(
         const inPlaceOf = replaces && await mayBeReplaced(replaces) ? replaces : null;
         // Halves of this copy that the person has not worked in since: no version, nothing open.
         const halves = [];
-        for (const id of startedFrom(copy.id)) if (await isOnlyStarted(id)) halves.push(id);
+        for (const id of await startedFrom(copy.id).catch(() => [])) if (await isOnlyStarted(id)) halves.push(id);
         const back = await bringBackProject(folder, copy, (photo, total) =>
           onProgress({ name, project: index, projects: chosen.length, done: photo, total }), signal, [...inPlaceOf ? [inPlaceOf.projectId] : [], ...halves]);
         if (back.known && belongs) await saveCopiedProject(back.known, pick);
@@ -520,7 +520,7 @@ export async function bringBackCopies(
         if (replaced) await useLibraryStore.getState().deleteProject(inPlaceOf.projectId);
         if (back.known) {
           for (const id of halves) if (await isOnlyStarted(id)) await useLibraryStore.getState().deleteProject(id);
-          forgetStarted(halves);
+          if (halves.length > 0) await forgetStarted(halves).catch(() => undefined);
         }
         done.push({ name, back, replaced, beside: replaces !== undefined && !replaced });
         if (back.result.storageFull !== undefined) break;

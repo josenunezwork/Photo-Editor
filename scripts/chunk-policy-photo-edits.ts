@@ -480,7 +480,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/library/safetyCopies/safetyCopyFolder.ts',
     'src/ui/projects/safety-copies-lazy/bringBackProject.ts',
     'src/ui/projects/safety-copies-lazy/ownThingsHere.ts',
-    'src/ui/projects/safety-copies-lazy/startedProjects.ts',
     'src/ui/projects/safety-copies-lazy/unsavedPhotoFile.ts',
   ],
   // Its line on the Projects page and its window.

@@ -67,3 +67,16 @@ it('tells a damaged folder from none, and goes on without damaged side notes', a
   expect(await db.loadSeenFiles()).toEqual(new Map());
   expect(await db.loadDeviceId()).toMatch(/^[\w-]{13}$/u);
 });
+
+it('knows after a crash which projects were only begun from a copy, also with a damaged note', async () => {
+  await db.rememberStarted('half', 'copy');
+  await db.rememberStarted('other', 'another-copy');
+  vi.resetModules();
+  db = await import('./safetyCopiesDb');
+  expect(await db.startedFrom('copy')).toEqual(['half']);
+  await db.forgetStarted(['half']);
+  expect(await db.startedFrom('copy')).toEqual([]);
+  expect(await db.startedFrom('another-copy')).toEqual(['other']);
+  await put('folder', 7, 'started');
+  expect(await db.startedFrom('another-copy')).toEqual([]);
+});
