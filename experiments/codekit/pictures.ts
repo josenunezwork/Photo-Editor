@@ -31,8 +31,6 @@ export function fill(width: number, height: number, color: string): Picture {
   return picture;
 }
 
-export function boxOf({ height, left, top, width }: Picture): Box { return { left, top, right: left + width, bottom: top + height }; }
-
 function inkBox({ data, height, left, top, width }: Picture): Box | null {
   let first = width, last = -1, high = -1, low = -1;
   for (let y = 0, at = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) if (data[at]! > 0) {

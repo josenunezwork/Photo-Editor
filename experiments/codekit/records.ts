@@ -85,6 +85,14 @@ export const withFillOpacity = (file: PsdParts, record: LayerRecord, fillOpacity
 const EFFECT_BLOCKS = ['lfx2', 'lrFX', 'lmfx', 'lfxs'];
 export const withEffects = (file: PsdParts, record: LayerRecord, effects: PsdLayer['effects'] | null): LayerRecord =>
   (effects ? withMade(file, record, EFFECT_BLOCKS, { effects }) : withBlocks(record, EFFECT_BLOCKS, []));
+/** Whether writing these effects, as they were read, gives the bytes that are there: if not, something in them was not understood. */
+export function canWriteEffects(file: PsdParts, record: LayerRecord, effects: NonNullable<PsdLayer['effects']>): boolean {
+  const made = makeRecord(file, { effects }).blocks;
+  return record.blocks.filter(({ key }) => EFFECT_BLOCKS.includes(key)).every(({ data, key }) => {
+    const again = made.find((block) => block.key === key)?.data;
+    return again?.length === data.length && again.every((byte, at) => byte === data[at]);
+  });
+}
 export function withBlendMode(file: PsdParts, record: LayerRecord, blendMode: PsdLayer['blendMode']): LayerRecord {
   const made = makeRecord(file, { blendMode }).blend;
   // A group keeps its mode a second time in its own mark.
@@ -184,28 +192,46 @@ function withEngine(record: LayerRecord, { block, engine, engineAt, wordsAt }: R
   return { ...record, blocks: record.blocks.map((old) => (old === block ? { ...block, data: whole, pad: even } : old)) };
 }
 
-/** New words with the old styles: what stays at the start and at the end keeps its own, what is new takes the style of what it replaces. */
-export function withWords(record: LayerRecord, text: string): LayerRecord {
+const inWords = (text: string): string[] => text.match(/\p{L}+|\p{N}+|\s|[^\p{L}\p{N}\s]/gu) ?? [];
+
+/** For each letter of `now` the letter of `old` whose style it takes: a word that stayed its own, a new one that of the word it stands for. */
+function styledAfter(old: string, now: string): number[] {
+  const before = inWords(old), after = inWords(now), wide = after.length + 1, common = new Uint32Array((before.length + 1) * wide);
+  for (let i = before.length - 1; i >= 0; i -= 1) for (let j = after.length - 1; j >= 0; j -= 1) {
+    common[i * wide + j] = before[i] === after[j] ? common[(i + 1) * wide + j + 1]! + 1 : Math.max(common[(i + 1) * wide + j]!, common[i * wide + j + 1]!);
+  }
+  const starts = before.map((_, index) => before.slice(0, index).join('').length), from: number[] = [];
+  for (let i = 0, j = 0; i < before.length || j < after.length;) {
+    if (i < before.length && before[i] === after[j]) { for (let at = 0; at < after[j]!.length; at += 1) from.push(starts[i]! + at); i += 1; j += 1; continue; }
+    const first = i, fresh: string[] = [];
+    while ((i < before.length || j < after.length) && !(i < before.length && before[i] === after[j])) {
+      if (j >= after.length || (i < before.length && common[(i + 1) * wide + j]! >= common[i * wide + j + 1]!)) i += 1; else { fresh.push(after[j]!); j += 1; }
+    }
+    fresh.forEach((word, index) => { const like = i > first ? starts[Math.min(first + index, i - 1)]! : from.at(-1) ?? 0; for (let at = 0; at < word.length; at += 1) from.push(like); });
+  }
+  return from;
+}
+
+/** New words with the old styles. `losesStyle`: one of the styles has no words any more. */
+export function withWords(record: LayerRecord, text: string): { record: LayerRecord; losesStyle: boolean } {
   const found = textBlock(record), { Editor, ParagraphRun, StyleRun } = found.engine.EngineDict;
-  const old = Editor.Text, now = `${text.replaceAll(/\r\n|\n/gu, '\r')}${old.endsWith('\r') ? '\r' : ''}`, room = Math.min(old.length, now.length);
-  let start = 0, end = 0;
-  while (start < room && old[start] === now[start]) start += 1;
-  while (end < room - start && old[old.length - 1 - end] === now[now.length - 1 - end]) end += 1;
+  const old = Editor.Text, now = `${text.replaceAll(/\r\n|\n/gu, '\r')}${old.endsWith('\r') ? '\r' : ''}`, from = styledAfter(old, now);
   const spread = ({ RunLengthArray }: Runs): number[] => {
-    const before = RunLengthArray.flatMap((count, run) => Array.from({ length: count }, () => run)), replaced = start < old.length - end;
-    const taken = before[replaced ? start : Math.max(0, start - 1)] ?? 0;
-    return [...before.slice(0, start), ...Array.from({ length: now.length - start - end }, () => taken), ...before.slice(old.length - end, old.length)];
+    const before = RunLengthArray.flatMap((count, run) => Array.from({ length: count }, () => run));
+    return from.map((at) => before[at] ?? before.at(-1) ?? 0);
   };
   const put = (runs: Runs, starts: readonly number[], of: readonly number[]): void => {
     const sheets = starts.map((at) => runs.RunArray[of[at] ?? 0]);
     runs.RunLengthArray = starts.map((at, index) => (starts[index + 1] ?? now.length) - at);
     runs.RunArray = sheets;
   };
-  const styles = spread(StyleRun), paragraphs = spread(ParagraphRun), all = Array.from({ length: now.length }, (_, at) => at);
+  const countsBefore = [...StyleRun.RunLengthArray], styles = spread(StyleRun), paragraphs = spread(ParagraphRun), all = Array.from({ length: now.length }, (_, at) => at);
   put(StyleRun, all.filter((at) => at === 0 || styles[at] !== styles[at - 1]), styles);
   put(ParagraphRun, all.filter((at) => at === 0 || now[at - 1] === '\r'), paragraphs);
   Editor.Text = now;
-  return withEngine(record, found, now.replace(/\r$/u, ''));
+  // The end mark has a style too, which nobody sees.
+  const shown = new Set(styles.slice(0, -1)), hadShown = new Set(countsBefore.flatMap((count, run) => (count > 0 ? [run] : [])));
+  return { record: withEngine(record, found, now.replace(/\r$/u, '')), losesStyle: [...hadShown].some((run) => !shown.has(run)) };
 }
 
 /** Fill colors of the words, one per style. */

@@ -7,9 +7,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { change, cut, fill, measure, newFile, openFile, readPicture, resize, savePicture } from './kit';
+import { change, cut, fill, measure, newFile, openFile, readPicture, resize, saveFile, savePicture } from './kit';
 
-const kit = { change, cut, fill, measure, newFile, openFile, readPicture, resize, savePicture };
+const kit = { change, cut, fill, measure, newFile, openFile, readPicture, resize, saveFile, savePicture };
 const [folder, ...programs] = process.argv.slice(2);
 if (!folder || !programs.length) throw new Error('Usage: run.ts <folder> <program.js>…');
 const paths = programs.map((program) => resolve(program));

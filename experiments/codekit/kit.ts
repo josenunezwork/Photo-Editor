@@ -13,7 +13,7 @@ import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 import { assertAllowedPath, loadHandImage, saveHandImage } from '../../scripts/hand/io';
 import { joinPsd, splitPsd, type LayerRecord, type PsdParts, type Resource } from './container';
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
-import { blankPicture, boxOf, colorText, cut, fill, readColor, resize, type Box, type Picture } from './pictures';
+import { blankPicture, colorText, fill, readColor, resize, type Box, type Picture } from './pictures';
 import * as records from './records';
 
 export { change, cut, fill, measure, resize } from './pictures';
@@ -281,7 +281,9 @@ export class Layer {
     if (!this.facts.text) throw new Error(`“${this.name}” is a ${this.kind}, not a text layer. Text layers here: ${this.doc.find({ kind: 'text' }).map(({ name }) => `“${name}”`).join(', ') || 'none'}.`);
     if (text === this.text) return this;
     this.doc.forgetTextIndex();
-    return this.become(records.withWords(this.record, text), true);
+    const { losesStyle, record } = records.withWords(this.record, text);
+    if (losesStyle) this.doc.note(`“${this.name}” had words in several styles. One style has no words any more and is gone.`);
+    return this.become(record, true);
   }
   /** Of words, a fill or a shape. */
   setColor(color: string): this {
@@ -304,6 +306,7 @@ export class Layer {
     const wrong = effects && Object.keys(effects).find((key) => !EFFECTS.has(key));
     if (wrong) throw new Error(`There is no effect “${wrong}”. There are: ${[...EFFECTS].join(', ')}.`);
     for (const key of ['dropShadow', 'innerShadow', 'solidFill', 'stroke', 'gradientOverlay'] as const) if (effects?.[key] && !Array.isArray(effects[key])) throw new Error(`${key} is a list: ${key}: [{ … }].`);
+    if (effects && this.effects && !records.canWriteEffects(this.doc.file, this.record, this.effects)) this.doc.note(`“${this.name}” had effects with settings this kit does not know. Its effects were written anew without them: look at them in Photoshop.`);
     return this.become(records.withEffects(this.doc.file, this.record, effects && filledIn(effects)));
   }
 
@@ -389,9 +392,10 @@ export class Doc {
   assertCanWritePixels(command: string): void {
     if (this.file.depth !== 8 || this.file.mode !== 3) throw new Error(`${command} works on files with 8-bit RGB colors; this one has ${this.file.depth.toString()} bits in color mode ${this.file.mode.toString()}. Names, order, visibility, opacity and places can be changed; for pixels, convert a copy in Photoshop first.`);
   }
+  note(sentence: string): void { this.notes.add(sentence); }
   noteColors(): void {
     const profile = this.file.resources.find(({ id }) => id === 1039)?.data;
-    if (profile && !/sRGB/u.test(new TextDecoder('latin1').decode(profile).replaceAll('\0', ''))) this.notes.add('This file has a color profile that is not sRGB. New colors and pictures went in with their sRGB numbers and can look a little different.');
+    if (profile && !/sRGB/u.test(new TextDecoder('latin1').decode(profile).replaceAll('\0', ''))) this.note('This file has a color profile that is not sRGB. New colors and pictures went in with their sRGB numbers and can look a little different.');
   }
 
   /** Every layer at any depth, top first, as in the Layers panel. */
@@ -438,7 +442,10 @@ export class Doc {
   add(picture: Picture, { name, left = picture.left, top = picture.top }: { name: string; left?: number; top?: number }): Layer {
     this.assertCanWritePixels('add');
     this.noteColors();
-    const [record] = records.makeRecords(this.file, { name, id: this.freshId() }, { ...checked(picture), left: Math.round(left), top: Math.round(top) });
+    return this.lay({ ...checked(picture), left: Math.round(left), top: Math.round(top) }, name);
+  }
+  lay(picture: Picture, name: string): Layer {
+    const [record] = records.makeRecords(this.file, { name, id: this.freshId() }, picture);
     const layer = new Layer(this, record!, null);
     this.inside.push(layer);
     return layer;
@@ -479,10 +486,12 @@ export class Doc {
     assertFree(path, replace);
     const { file, original } = this, now = this.inside.flatMap((layer) => recordsOf(layer)), notes = [...this.notes];
     const isChanged = now.length !== original.records.length || now.some((record, index) => record !== original.records[index]) || file.width !== original.width || file.height !== original.height;
+    const looks = (list: readonly LayerRecord[]): readonly unknown[] => list.flatMap((record) => [...lookOf(record), null]), before = looks(original.records), after = looks(now);
+    const looksTheSame = before.length === after.length && before.every((part, index) => part === after[index]) && file.width === original.width && file.height === original.height;
     if (!isChanged) { writeFileSync(path, joinPsd({ ...file, records: original.records })); return { path, notes }; }
     for (const layer of this.all()) if (staleRecords.has(layer.record)) notes.push(`“${layer.name}”: the words are changed, but its picture still shows the old ones until Photoshop opens the file and updates the text. Other programs show the old words.`);
     const parts: PsdParts = { ...file, records: now, resources: keptResources(file.resources, original.records, now, notes) };
-    writeFileSync(path, joinPsd({ ...parts, ...this.finished(parts, notes) }));
+    writeFileSync(path, joinPsd({ ...parts, ...(looksTheSame ? {} : this.finished(parts, notes)) }));
     return { path, notes };
   }
   /** The flattened picture and the small preview, which other programs show. */
@@ -501,6 +510,10 @@ export class Doc {
 
 const matches = (text: string, pattern: RegExp): boolean => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text);
 const recordsOf = (layer: Layer): LayerRecord[] => (layer.inside ? [layer.end!, ...layer.inside.flatMap(recordsOf), layer.record] : [layer.record]);
+
+/** All of a record but its name, label and number, which nobody sees in the picture. */
+const lookOf = ({ blend, blocks, channels, clipping, flags, mask, opacity, ranges, rect }: LayerRecord): readonly unknown[] =>
+  [rect.left, rect.top, rect.right, rect.bottom, blend, clipping, flags, opacity, mask, ranges, ...channels.map(({ data }) => data), ...blocks.filter(({ key }) => !['luni', 'lnsr', 'lyid', 'lclr'].includes(key)).map(({ data }) => data)];
 
 /** Lists with one entry for each layer, and choices by number, follow the layers. */
 function keptResources(resources: readonly Resource[], before: readonly LayerRecord[], now: readonly LayerRecord[], notes: string[]): Resource[] {
@@ -545,10 +558,22 @@ const assertFree = (path: string, replace: boolean): void => {
 export function openFile(path: string): Doc {
   assertAllowedPath(path);
   if (!existsSync(path)) throw new Error(`There is no file ${path}.`);
-  if (/\.ps[db]$/iu.test(path)) return new Doc(splitPsd(new Uint8Array(readFileSync(path))), path);
+  if (/\.ps[db]$/iu.test(path)) {
+    const bytes = new Uint8Array(readFileSync(path)), doc = new Doc(splitPsd(bytes), path);
+    const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(bytes, { useImageData: true, skipThumbnail: true }).imageData : undefined;
+    // A file without layers is its finished picture, which Photoshop calls Background too.
+    if (flat) doc.lay({ width: flat.width, height: flat.height, left: 0, top: 0, data: new Uint8ClampedArray(flat.data) }, 'Background');
+    return doc;
+  }
   const picture = readPicture(path), doc = newFile({ width: picture.width, height: picture.height });
   doc.add(picture, { name: 'Background' });
   return doc;
+}
+/** Text or bytes as they are: a table, a list, the file of a smart object. */
+export function saveFile(content: string | Uint8Array, path: string, { replace = false }: { replace?: boolean } = {}): void {
+  if (typeof content !== 'string' && !(content instanceof Uint8Array)) throw new Error('saveFile writes a text or bytes. For pictures use savePicture, for layers doc.saveCopy.');
+  assertFree(path, replace);
+  writeFileSync(path, content);
 }
 export function newFile({ height, width }: { width: number; height: number }): Doc {
   const { data } = blankPicture(width, height), parts = records.makeParts({ version: 1, width, height }, { width, height, imageData: { width, height, data } });
@@ -570,4 +595,3 @@ export async function savePicture(picture: Picture, path: string, { quality, rep
   }
   await saveHandImage(path, picture.width, picture.height, data, quality === undefined ? {} : { quality });
 }
-export { boxOf };
