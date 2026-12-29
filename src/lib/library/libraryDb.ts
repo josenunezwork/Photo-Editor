@@ -169,7 +169,9 @@ const DB_NAME = 'gimpshop-library';
 // Version 11 moves large sets of linked-file handles into their own store on the next project write.
 // Version 12 adds the list of pictures each project uses (see projectPictureLists). It starts empty and fills as projects are read.
 // An installed database cannot be reopened by an earlier-version editor.
-const DB_VERSION = 12;
+/** `public/theme.js` reads ahead for this version only; change both together. */
+export const LIBRARY_DB_VERSION = 12;
+const DB_VERSION = LIBRARY_DB_VERSION;
 const PROJECTS_STORE = 'projects';
 const PROJECT_ROW_STORES = [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE, PROJECT_FILE_HANDLES_STORE, PROJECT_PICTURES_STORE];
 const PROJECT_STORAGE_REVISION_INDEX = 'byStorageRevision';

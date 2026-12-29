@@ -9,3 +9,12 @@
   root.style.colorScheme = theme;
   document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) { meta.content = theme === 'light' ? '#ececec' : '#1c1c1e'; });
 })(document.documentElement);
+/* Fetches the projects from the disk while the app loads; libraryReadAhead.test.ts says why, and pins the version. */
+if (window.indexedDB && indexedDB.databases) indexedDB.databases().then(function (all) {
+  if (!all.some(function (db) { return db.name === 'gimpshop-library' && db.version === 12; })) return;
+  indexedDB.open('gimpshop-library').onsuccess = function (event) {
+    var db = event.target.result;
+    db.transaction('projects').objectStore('projects').getAll();
+    db.close();
+  };
+}).catch(function () {});
