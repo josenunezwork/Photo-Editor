@@ -8,7 +8,7 @@ import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo } from 
 import { PSD_TO_EDITOR_BLEND } from '@/lib/project/photoshopMixing';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, splitPsd, type LayerRecord, type PsdParts, type Resource } from './container';
+import { joinPsd, type LayerRecord, type PsdParts, type Resource } from './container';
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
 import { giveResult, type KitFolder } from './folder';
 import { blankPicture, checkedPicture as checked, colorText, fill, inRange, readColor, resize, type Box, type Picture } from './pictures';

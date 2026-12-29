@@ -1,5 +1,5 @@
-/** How the runner and Electron speak over their socket: one byte that says what it is, four of length, then the bytes. */
-export const BOX_OPS = { start: 1, step: 2, end: 3, frame: 4, failed: 5 } as const;
+/** How the runner and Electron speak over its standard input and output: one byte that says what it is, four of length, then the bytes. */
+export const BOX_OPS = { start: 1, step: 2, end: 3, frame: 4, failed: 5, ready: 6 } as const;
 
 export function packed(op: number, bytes: Uint8Array = new Uint8Array()): Uint8Array {
   const out = new Uint8Array(5 + bytes.byteLength);
