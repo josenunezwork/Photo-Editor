@@ -34,7 +34,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `tests/runner/qualify.mjs` | `test:runner:qualify` | Checks fresh Node/DOM worker isolation and native-load refusal for a candidate runner runtime (add `-- --two-source-workers` for the concurrent isolation probe); does not replace full-suite or coverage acceptance. |
 | *(build compositions)* | `hosted:build`, `agentic:build` | Creates the hosted or agentic artifact with its required boundary checks. |
 | *(external tools)* | `hosted:functions:verify`, `hosted:test:db`, `hosted:test:capacity` | Verifies Edge Functions or runs the Supabase database and admission-capacity checks. |
-| *(Windows wrappers)* | `automation:planning-contracts:win`, `automation:ai-companion:win`, `automation:agent-companion:win`, `automation:mcp-companion:win` | Supplies the Windows environment-variable spelling for the matching base alias. |
+| *(Windows wrappers)* | `automation:ai-companion:win`, `automation:agent-companion:win`, `automation:mcp-companion:win` | Supplies the Windows environment-variable spelling for the matching base alias. |
 
 ## Build, verify, and release gates
 
@@ -93,7 +93,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `sw-build.ts` | *(imported by `vite.config.ts`)* | Service-worker build helpers. |
 | `offline-plan.ts` | *(imported by `sw-build.ts` and `check-bundle-budget.ts`)* | Decides, file by file, whether each worker, WASM file and lazy part installs with the app, is stored in the background, needs a connection once, or is unused; the bundle check fails on a file with no decision. Method: [draft ADR](../docs/adr/0287-what-works-offline-the-first-time-decided-file-by-file.md). |
 | `brand/cli.ts` | `brand` | Carries the name (`src/lib/brand.ts`) and the logo (`src/lib/brandDrawing.ts`) into the page head, manifest, desktop package, link picture and icons; `-- --check` reports a stale copy, `-- --docs "Old Name" "Old" [--write]` renames the README and help pages. |
-| `render-og-image.ts` | `docs:og-image` | Renders the social card `public/og-image.jpg` from `public/og-image.svg`; run it after changing its words or its design. |
+| `render-og-image.ts` | `brand` | Renders the social card `public/og-image.jpg` from `public/og-image.svg`; after changing its design by hand, run `npx vite-node scripts/render-og-image.ts`. |
 | `offline-dead-code.ts` | *(imported by `check-bundle-budget.ts`)* | Finds code that every install stores but only on-demand chunks can run. |
 | `source-map-segments.ts` | *(imported by `check-bundle-budget.ts` and `offline-dead-code.ts`)* | Decodes source-map segments. |
 | `roundedBundleBaseline.ts` | *(imported by `check-bundle-budget.ts`)* | Writes and reads `bundle-baseline.json`: three totals rounded to 1 kB. |
@@ -135,14 +135,14 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `automation-task-pack.ts` | `automation:task-pack` | Prepares a task pack. |
 | `automation-job-sheet.ts` | `automation:job-sheet` | Prepares a job sheet. |
 | `automation-tool-call.ts` | `automation:tool-call` | Converts an LLM function call into visible Agent Command JSON. |
-| `evaluate-planning-contracts.ts` | `automation:planning-contracts` (+`:win`) | Evaluates the planning-contract corpus. |
+| `evaluate-planning-contracts.ts` | `automation:planning-contracts` | Evaluates the planning-contract corpus. |
 | `local-planning-harness-contract.ts` | *(imported)* | Closed, provider-neutral planner policy shared by the loopback route and the tests. |
 
 ## Automation: provider CLIs (mock by default; `--live` needs the photo-editor key wrapper)
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `openai-automation-edit.ts` | `automation:ai-edit` = `automation:openai-edit`; `automation:gemini-edit` (`--provider gemini`) | Instruction (+ image) → validated Agent Command JSON. `ai-edit` is the documented name; `openai-edit` is its identical compatibility alias. |
+| `openai-automation-edit.ts` | `automation:ai-edit`; `automation:gemini-edit` (`--provider gemini`) | Instruction (+ image) → validated Agent Command JSON. |
 | `openai-automation-smoke.ts` | `automation:ai-smoke` = `automation:openai-smoke`; `automation:gemini-smoke` | Provider smoke: capability discovery only. The two aliases are identical. |
 | `openai-automation-image.ts` | *(imported)* | Image encoding shared by the CLIs. |
 | `ai-treatment-run.ts` | `automation:ai-treatment-run` | AI Treatment planning and the guarded local runner. |

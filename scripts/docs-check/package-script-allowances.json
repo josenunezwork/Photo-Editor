@@ -150,6 +150,24 @@
       "from": "vite-node scripts/gemini-work-judge-cli.ts",
       "to": null,
       "reason": "xcommands: nobody calls it; the script it started had no test and no importer and went with it."
+    },
+    {
+      "script": "automation:openai-edit",
+      "from": "vite-node scripts/openai-automation-edit.ts",
+      "to": null,
+      "reason": "xcommands: a second name for a command that stays; nobody calls it."
+    },
+    {
+      "script": "docs:og-image",
+      "from": "vite-node scripts/render-og-image.ts",
+      "to": null,
+      "reason": "xcommands: a second name for a command that stays; nobody calls it."
+    },
+    {
+      "script": "automation:planning-contracts:win",
+      "from": "set PLANNING_CONTRACT_CLI=1&& vite-node scripts/evaluate-planning-contracts.ts",
+      "to": null,
+      "reason": "xcommands: a second name for a command that stays; nobody calls it."
     }
   ]
 }
