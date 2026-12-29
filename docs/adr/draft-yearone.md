@@ -20,7 +20,9 @@ conversations and the Delivered marks of 28 projects without a word.
 - `public/theme.js` reads the projects while the app loads. The first read of the Library takes them once and reads again
   every row whose `storageRevision` has changed since. The Projects page is drawn once, with them. After 120 ms it is drawn
   without them, as before.
-- The check of every project against the stored pictures runs when the projects are on the screen.
+- The check of every project against the stored pictures runs when the projects are on the screen. For those few seconds an
+  import at week 52 is slower, and no slower after it.
+- Covers are read 24 at a time, so the first cards do not wait for the last.
 
 **No limit drops what a person made or marked.** One row for each photo or project, no shared list:
 

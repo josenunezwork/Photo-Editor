@@ -13,6 +13,7 @@ lose.
 | --- | --- |
 | Photos you open from your computer | Stay where they are, unchanged. You edit a copy |
 | Projects, their photos, versions and looks | In this browser, on this computer |
+| What you said to Ask, and which photos are **Delivered** | In this browser, for as long as you keep the photo or project |
 | Unsaved work | A recovery copy in this browser, a few seconds after each change |
 | Exported photos | Where you save them |
 
