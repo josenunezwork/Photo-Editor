@@ -91,6 +91,13 @@ describe('exact native RGBA8 PNG decoding', () => {
     await expect(decodeRgba8Png(normal(chunk('IDAT', changed)))).rejects.toThrow();
   });
 
+  it('opens a photo with bytes left behind its end, which the archive reader still refuses', async () => {
+    const cropped = Uint8Array.from([...encoded, ...chunk('iCCP', Uint8Array.of(0)), 1, 2, 3]);
+    expect(canDecodePngWithoutColorConversion(cropped)).toBe(true);
+    expect(await decodePngPixels(cropped)).toEqual(pixels);
+    await expect(decodeRgba8Png(cropped)).rejects.toThrow('Invalid PNG end');
+  });
+
   it('only bypasses browser color and orientation conversion for compatible PNGs', () => {
     expect(canDecodePngWithoutColorConversion(encoded)).toBe(true);
     for (const type of ['iCCP', 'gAMA', 'cHRM', 'cICP', 'eXIf', 'acTL']) {
