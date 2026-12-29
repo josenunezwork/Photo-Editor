@@ -1,6 +1,7 @@
 import type { DesktopSegmentRequest } from '@/lib/platform/host/desktopBridgeContract';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { findNamedThing, type LookForWords, type NamedPlace, type NamedThing } from '@/lib/segmentation/findNamedThing';
+import { hasFinderByName } from '@/lib/segmentation/finderByName';
 import { deepestPoint } from '@/lib/segmentation/sam2EdgeRefine';
 import type { Document } from '@/model/Document';
 import type { ReadPhoto } from './armClickOnPhoto';
@@ -53,8 +54,7 @@ function thingOf({ alpha, box, area }: NamedPlace, name: string, at: number, wid
 export async function findOnPhoto(document: Document, name: string, takesOut: boolean, signal: AbortSignal, onLooking: () => void, host: PlatformHost = getPlatformHost()): Promise<FoundOnPhoto | null> {
   const { models } = host;
   if (!models) return null;
-  const status = await models.status({}).catch(() => null);
-  if (signal.aborted || !status?.ok || !status.value.available.includes('sam31')) return null;
+  if (!await hasFinderByName(host) || signal.aborted) return null;
   onLooking();
   const photo = await readOpenPhoto(document)(LOOK_EDGE, signal);
   if (!photo) return null;

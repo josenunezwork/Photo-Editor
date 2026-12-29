@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -14,9 +14,13 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askUnmetClauses } from './AskConversation';
 import type { AskInputMeta, AskMessage } from './askPresentationTypes';
 import { wordingsOfLatest } from './askRequestParts';
-import { clearAskMarkedArea, setAskMarkedArea } from './area/askAreaState';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { hasFinderByName } from '@/lib/segmentation/finderByName';
+import { clearAskMarkedArea, isEngineAskAreaRequest, setAskMarkedArea, type AskPendingAreaRequest } from './area/askAreaState';
 
 const AskTapQuestion = retryableSurface(async () => ({ default: (await import('./AskTapQuestion')).AskTapQuestion }), 'Tap Question', 'inline');
+
+const AskNamedArea = retryableSurface(async () => ({ default: (await import('./AskNamedArea')).AskNamedArea }), 'Find by Name', 'inline');
 
 /** More questions than this after one message are a chore. */
 const MOST = 2;
@@ -120,6 +124,23 @@ export function useAskTap({ view, messages, ready, bare, drafted, settled, marke
     },
     skip: () => { set({ over: [...mine.over, wish.wording], missed: false }); },
   };
+}
+
+/**
+ * The seat of the search for a named thing while Ask waits for a click on it; empty where this app finds nothing by name.
+ * `arm` is the button that starts that wait. Where the thing can be looked for, it is pressed once for the person.
+ */
+export function AskNamedAreaSeat({ pending, request, words, arm }: Readonly<{ pending: AskPendingAreaRequest | null; request: string; words: string; arm: (() => void) | null }>) {
+  const { models } = getPlatformHost(), armed = useRef<string | null>(null), armRef = useRef(arm), ready = arm !== null && models !== null;
+  armRef.current = arm;
+  useEffect(() => { if (pending) armed.current = pending.key; }, [pending]);
+  useEffect(() => {
+    if (!ready || armed.current === request || !readTapWish(words)?.thing) return undefined;
+    let over = false;
+    void hasFinderByName().then(finds => { if (!finds || over) return; armed.current = request; armRef.current?.(); });
+    return () => { over = true; };
+  }, [ready, request, words]);
+  return pending && !pending.pointTarget && !isEngineAskAreaRequest(pending.key) && models ? <Suspense fallback={null}><AskNamedArea key={pending.key} pending={pending} /></Suspense> : null;
 }
 
 /** The question's seat under the draft. */

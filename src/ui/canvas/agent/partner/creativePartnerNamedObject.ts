@@ -3,6 +3,7 @@ import type { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agen
 import {
   namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, readNamedObjectRequestV1, type NamedObjectRequestV1,
 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
+import { hasFinderByName } from '@/lib/segmentation/finderByName';
 import type { createCreativePartnerSubjectBackground } from './creativePartnerSubjectBackground';
 
 /*
@@ -54,6 +55,8 @@ async function photoPeople({ width, height, data }: Sample, signal: AbortSignal)
 export async function checkNamedObjectV1({ named, preparation, sample, source, signal }: Readonly<{
   named: NamedObjectRequestV1; preparation: ReturnType<typeof createCreativePartnerSubjectBackground>; sample: Sample | null;
   source: Readonly<{ width: number; height: number }>; signal: AbortSignal }>): Promise<'ask' | 'ordinary' | 'clear'> {
+  // Where this computer finds things by their name, the photo itself says which one is meant (AskNamedArea).
+  if (await hasFinderByName()) return 'ask';
   const { width, height } = source;
   const people = sample && await photoPeople(sample, signal);
   const subject = (await preparation.resolvePrepared('subject', signal, false))?.alpha8 ?? null;

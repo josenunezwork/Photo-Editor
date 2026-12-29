@@ -1726,6 +1726,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskSetScopeLine.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx': ['agent-ask-surfaces', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskNamedArea.tsx': ['agent-ask-numbers', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskTakeOutByClick.tsx': ['agent-ask-numbers', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskTapQuestion.tsx': ['agent-ask-numbers', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskThingNumbers.tsx': ['agent-ask-numbers', 'agent-run'],
