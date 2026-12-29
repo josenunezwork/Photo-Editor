@@ -1519,7 +1519,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
     // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
     'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
-    'CatalogueNeedYouRuns.tsx',
+    'CatalogueNeedYouRuns.tsx', 'HeldOutlinesLine.tsx', 'useSampleOutlines.tsx',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   // The first row, the look-through and Details' spot-check counts: reached through `import()` from the project page.
   // The hooks, the walk order and the copy they share stay unpinned: the page imports them statically.

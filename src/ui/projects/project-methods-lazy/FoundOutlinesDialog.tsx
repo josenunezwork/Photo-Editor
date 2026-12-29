@@ -6,6 +6,10 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { OUTLINES_PER_PAGE, type FoundOutline } from './foundOutlines';
 import { FOUND_OUTLINES_COPY as COPY } from './foundOutlinesCopy';
 
+const ACROSS = 5;
+/** A window lower than this shows two rows, so that no picture waits unseen under the button. */
+const THREE_ROWS = 860;
+
 function Tile({ outline, wrong, onPress }: { readonly outline: FoundOutline; readonly wrong: boolean; readonly onPress: () => void }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => { const made = URL.createObjectURL(outline.blob); setUrl(made); return () => URL.revokeObjectURL(made); }, [outline.blob]);
@@ -37,7 +41,8 @@ export interface FoundOutlinesDialogProps {
 /** Found outlines as pages of small pictures on the look's background. The person presses the wrong ones; one button takes the rest. */
 export function FoundOutlinesDialog({ found, finding, samples = 0, onLooked, onClose }: FoundOutlinesDialogProps) {
   // Only whole pages are shown, so no picture comes under the button after the person has looked.
-  const whole = found.length >= OUTLINES_PER_PAGE || !finding, page = whole ? found.slice(0, OUTLINES_PER_PAGE) : [];
+  const [size] = useState(() => window.innerHeight < THREE_ROWS ? OUTLINES_PER_PAGE - ACROSS : OUTLINES_PER_PAGE);
+  const whole = found.length >= size || !finding, page = whole ? found.slice(0, size) : [];
   const [turned, setTurned] = useState<ReadonlySet<string>>(new Set());
   const isWrong = ({ id, torn }: FoundOutline) => torn !== turned.has(id);
   const right = page.filter(one => !isWrong(one)), wrong = page.filter(isWrong), tooFew = right.length < samples;
@@ -51,7 +56,7 @@ export function FoundOutlinesDialog({ found, finding, samples = 0, onLooked, onC
       <button className={GHOST} onClick={onClose} type="button">{COPY.close}</button>
       <button className={`${PRIMARY} ${BUSY_REFUSED_CLASS}`} data-found-outlines-use="true" type="button"
         {...busyRefusal(!page.length || tooFew, () => onLooked(right, wrong, !finding && found.length <= page.length), tooFew ? COPY.needThree : COPY.finding)}>
-        {samples ? COPY.takeAsSamples(right.length) : COPY.take(right.length, wrong.length === 0)}</button>
+        {COPY.take(right.length, wrong.length === 0)}</button>
     </div>}>
     {page.length ? <ul className="grid grid-cols-5 gap-2.5">{page.map(one => <Tile key={one.id} onPress={() => press(one.id)} outline={one} wrong={isWrong(one)} />)}</ul>
       : <p className="flex h-64 items-center justify-center gap-2 text-[12px] text-secondary" role="status"><BusyMark size={14} />{COPY.finding}</p>}

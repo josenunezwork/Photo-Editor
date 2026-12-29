@@ -6,12 +6,15 @@ import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
-import { OUTLINES_PER_PAGE, useFoundOutlines, type FoundOutline, type OutlineCandidate } from '@/ui/projects/project-methods-lazy/foundOutlines';
+import { useFoundOutlines, type FoundOutline, type OutlineCandidate } from '@/ui/projects/project-methods-lazy/foundOutlines';
 import { FOUND_OUTLINES_COPY as COPY } from '@/ui/projects/project-methods-lazy/foundOutlinesCopy';
 import { openShowProduct } from '@/ui/projects/project-methods-lazy/showProductSession';
 import type { useCatalogueLookProposal } from './useCatalogueLookProposal';
 
 const FoundOutlinesDialog = lazy(() => import('@/ui/projects/project-methods-lazy/FoundOutlinesDialog'));
+
+/** Twice the samples a look is tried on at most: enough to choose from, and soon there. */
+const MOST = 10;
 
 /**
  * The way on for a look with fewer than three samples: outlines of other photos, which the person checks on one page.
@@ -31,7 +34,7 @@ export function useSampleOutlines(project: LibraryProject, { authoring, step, ch
     // Two copies of one photo cannot both be samples.
     const files = new Set(options.filter(({ sample }) => passed.has(sample.id)).map(({ sample }) => sample.originalByteDigest));
     return options.filter(({ sample }) => !passed.has(sample.id) && !used.has(sample.id) && !files.has(sample.originalByteDigest) && Boolean(files.add(sample.originalByteDigest)))
-      .slice(0, OUTLINES_PER_PAGE).map(({ sample: { id } }): OutlineCandidate => ({
+      .slice(0, MOST).map(({ sample: { id } }): OutlineCandidate => ({
         id, title: documentById.get(id)?.title ?? id,
         open: async signal => {
           const source = await readProjectMethodSource(project, id, { ensureReadPermission }), witness = await methodSampleWitness(id, source);

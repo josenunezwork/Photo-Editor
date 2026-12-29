@@ -64,16 +64,17 @@ export function HeldOutlinesLine({ project, jobId, held, waiting, onShow }: {
     // The pressed ones first; those without an outline follow only when the window opens anyway.
     if (wrongIds.length || outlines.asked.some(id => pressed.current.has(id))) show([...wrongIds, ...outlines.asked]);
   };
-  const still = work.still.filter(id => showable.some(({ documentRefId }) => documentRefId === id));
+  // Held for its size now, say, a photo stands under that reason with its own answers.
+  const still = work.still.filter(id => held.some(({ documentRefId }) => documentRefId === id)), mendable = still.filter(id => inputs.has(id));
   const { found, finding } = outlines;
   if (!found.length && !work.running && !still.length && !(finding && finder) && !open) return null;
-  return <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-0.5 text-[12px] text-secondary" data-held-outlines="true">
+  return <div className="my-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-0.5 text-[12px] text-secondary" data-held-outlines="true">
     {work.running ? <p className="flex items-center gap-1.5" role="status"><BusyMark size={14} />{COPY.applying(work.running)}</p> : null}
     {found.length ? <><p>{COPY.ready(found.length, finding)}</p>
       <button className={SECONDARY_LIFTED} data-held-outlines-check="true" disabled={waiting} onClick={() => setOpen(true)} type="button">{COPY.check}</button></>
       : finding && !work.running ? <p className="flex items-center gap-1.5"><BusyMark size={14} />{COPY.finding}</p> : null}
     {still.length && !work.running ? <><p role="status">{work.notSaved ? COPY.notSaved : COPY.still(still.length)}</p>
-      <button className={TEXT_LINK} disabled={waiting} onClick={() => show(still)} type="button">{COPY.show}</button></> : null}
+      {mendable.length ? <button className={TEXT_LINK} disabled={waiting} onClick={() => show(mendable)} type="button">{COPY.show}</button> : null}</> : null}
     {open ? <Suspense fallback={null}><FoundOutlinesDialog finding={finding} found={found} onClose={() => setOpen(false)} onLooked={looked} /></Suspense> : null}
   </div>;
 }
