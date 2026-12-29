@@ -23,12 +23,12 @@ export function jpegCutAt(bytes: Uint8Array): number | null {
   let at = 2;
   let inScan = false;
   while (at < bytes.length) {
-    const mark = inScan ? bytes.indexOf(0xff, at) : at;
+    const mark: number = inScan ? bytes.indexOf(0xff, at) : at;
     if (mark < 0) return bytes.length;
     if (bytes[mark] !== 0xff) return null;
     let code = mark + 1;
     while (bytes[code] === 0xff) code += 1;
-    const marker: number | undefined = bytes[code];
+    const marker = bytes[code];
     if (marker === MARKER.end) return null;
     if (inScan && (marker === 0 || (marker !== undefined && marker >= MARKER.firstRestart && marker <= MARKER.lastRestart))) {
       at = code + 1;
