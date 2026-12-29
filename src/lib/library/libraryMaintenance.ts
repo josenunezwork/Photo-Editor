@@ -1,5 +1,5 @@
 /** Deferred local maintenance. The Library opener owns and injects every storage capability. */
-import { askPhotoConversationKey, clearAskPhotoConversation } from './askPhotoConversations';
+import { askPhotoConversationKey } from './askPhotoConversations';
 import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
 import { finishProjectRemovals, journalProjectRemoval, rememberRemovedOriginals, removePhotoPrep } from './projectLeftovers';
 import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
@@ -309,7 +309,6 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     await finishProjectRemovals(port.openLibrary);
     for (const photo of project.documents) {
       const key = askPhotoConversationKey(project.id, project.createdAt, photo.id);
-      clearAskPhotoConversation(key);
       clearAskPhotoEditMemory(key);
     }
     // The deletion is committed and journaled. Report it as the same typed
@@ -390,7 +389,6 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     if (result.status === 'changed') {
       await removePhotoPrep(result.project, [documentId]);
       const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
-      clearAskPhotoConversation(key);
       clearAskPhotoEditMemory(key);
     }
     return result;
@@ -413,7 +411,6 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       await removePhotoPrep(result.project, result.removedIds);
       for (const documentId of result.removedIds) {
         const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
-        clearAskPhotoConversation(key);
         clearAskPhotoEditMemory(key);
       }
     }

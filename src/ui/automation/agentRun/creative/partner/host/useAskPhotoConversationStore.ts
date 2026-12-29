@@ -1,27 +1,50 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isAskPhotoConversationLoaded, loadAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { restoreAskPhotoMessages } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 
+/** The photo's conversation row: `key` is null until its stored words are in this window, and stays null when they cannot be read. */
+export interface AskPhotoConversationRow { readonly key: string | null; readonly reading: string | null; readonly unreadable: boolean }
+
+export function useAskPhotoConversationRow(storageKey: string | null): AskPhotoConversationRow {
+  const [read, setRead] = useState<{ readonly key: string; readonly ok: boolean } | null>(null);
+  const isLoaded = storageKey !== null && isAskPhotoConversationLoaded(storageKey);
+  useEffect(() => {
+    if (!storageKey || isLoaded) return;
+    let live = true;
+    void loadAskPhotoConversation(storageKey).then(ok => { if (live) setRead({ key: storageKey, ok }); });
+    return () => { live = false; };
+  }, [storageKey, isLoaded]);
+  const unreadable = read !== null && read.key === storageKey && !read.ok;
+  return { key: isLoaded ? storageKey : null, reading: isLoaded || unreadable ? null : storageKey, unreadable };
+}
+
 /** Keeps what was said about a project's photo on this device, and brings it back with the photo. True when it could not be kept. */
 export function useAskPhotoConversationStore(
-  key: string | null, messages: readonly AskMessage[], projectThreadVisible: boolean, restore: (messages: readonly AskMessage[]) => void,
+  { key, reading, unreadable }: AskPhotoConversationRow, messages: readonly AskMessage[], projectThreadVisible: boolean, restore: (messages: readonly AskMessage[]) => void,
 ): boolean {
   const [failed, setFailed] = useState(false);
-  const shown = useRef(false);
   const previousKey = useRef(key);
+  const latest = useRef<symbol | null>(null);
   useLayoutEffect(() => {
     const changed = previousKey.current !== key;
     previousKey.current = key;
-    if (changed && key && messages.length === 0) {
+    if (changed && key) {
       const restored = restoreAskPhotoMessages(key);
-      if (restored.length) { restore(restored); return; }
+      if (restored.length) {
+        // Words said while the row was being read come after it, under ids of their own.
+        restore([...restored, ...messages.map(message => ({ ...message, id: `${message.id}-${restored.length}` }))]);
+        return;
+      }
     }
     if (projectThreadVisible) return;
-    const now = key ? !writeAskPhotoConversation(key, messages) : false;
-    // Set only when it changes. While an update of `messages` waits its turn, React gives every render a new list; setting
-    // the same value here would render again at once, the waiting update would never get its turn, and Ask would stop working.
-    if (now !== shown.current) { shown.current = now; setFailed(now); }
+    const turn = latest.current = Symbol('write');
+    if (!key) { setFailed(false); return; }
+    void writeAskPhotoConversation(key, messages).then(ok => { if (latest.current === turn) setFailed(!ok); });
   }, [messages, key, projectThreadVisible, restore]);
-  return failed;
+  const unwritten = useRef<(() => void) | null>(null);
+  unwritten.current = reading && messages.length && !projectThreadVisible ? () => { void writeAskPhotoConversation(reading, messages); } : null;
+  // Ask can close before the row is read: what was said meanwhile joins it.
+  useEffect(() => () => { latest.current = null; unwritten.current?.(); }, []);
+  return failed || unreadable;
 }
