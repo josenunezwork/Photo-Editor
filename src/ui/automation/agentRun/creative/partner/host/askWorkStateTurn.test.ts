@@ -72,6 +72,13 @@ it('leaves a step that is under others, and says which words take it back', asyn
   expect(pressed).toBe(0);
 });
 
+it('never takes back what the same words want to keep', async () => {
+  expect(await say('undo the brightening but keep the sharpening')).toBe('Nothing was undone. “sharper” on 2 photos came after “brighter” on 3 photos, and Undo goes back in order, so it would go too. Say “undo the last 2”, then ask for “sharper” again.');
+  expect(pressed).toBe(0);
+  expect(await say('undo the sharpening but keep the brightening')).toBe('“sharper” undone.');
+  expect(left()).toEqual(['brighter', 'Rating']);
+});
+
 it('answers that no photo is held also when something else waits', async () => {
   expect(await say('are any held back', { unsavedIds: ['b'] })).toBe('Not saved: Photo b. No photo is held for a check.');
   expect(await say('are any held back', { heldIds: ['b'] })).not.toContain('No photo is held');

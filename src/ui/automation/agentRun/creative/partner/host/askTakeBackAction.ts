@@ -167,6 +167,7 @@ function runNamedTakeBack(input: AskTakeBackInput, asked: ReturnType<typeof find
   const gone = asked ? null : namesOldBackground(input.text);
   if (gone !== null) return { kind: 'plain-reply', reply: NAMED_TAKE_BACK_COPY.noStepFor(gone) };
   if (!asked || !top || openTextEditRefusesUndo()) return null;
+  if (asked.stays && asked.others.includes(asked.stays)) return { kind: 'plain-reply', reply: NAMED_TAKE_BACK_COPY.cannotStay(madeStep(asked.from), madeStep(asked.stays)) };
   const steps = asked.all.map(madeStep), others = [...(input.hasOpenDraft ? [{ label: NAMED_TAKE_BACK_COPY.theDraft }] : []), ...asked.others.map(madeStep)];
   return { kind: 'go-back', atOnce: others.length === 0, goBack: { to: new WeakRef(asked.from), top: new WeakRef(top), steps },
     reply: others.length === 0 ? NAMED_TAKE_BACK_COPY.tookBack(steps) : NAMED_TAKE_BACK_COPY.alsoTakesBack(asked.named, others) };

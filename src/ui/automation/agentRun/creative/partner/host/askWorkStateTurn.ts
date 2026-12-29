@@ -39,6 +39,7 @@ const COPY = {
   wholeOnly: (step: string) => `Nothing was undone. ${step} can only be undone for all its photos.`,
   oneStep: (step: string) => `Nothing was undone. ${step} was kept as one step, so Undo takes all of it back. Say “undo that” for the whole step.`,
   under: (step: string, above: string, count: number) => `Nothing was undone. ${step} is under ${above}, which Undo takes back first. Say “undo the last ${count}” to take back ${count === 2 ? 'both' : 'all of them'}.`,
+  cannotStay: (step: string, stays: ProjectWorkStep, count: number) => `Nothing was undone. ${stepOn(stays)} came after ${step}, and Undo goes back in order, so it would go too. Say “undo the last ${count}”, then ask for ${stepName(stays)} again.`,
   mixed: (count: number) => `Nothing was undone. Steps of your own are in between and would go too. Say “undo the last ${count}” to take them all back.`,
   onlySoMany: (count: number) => `Only ${countNoun(count, 'step')} ${count === 1 ? 'was' : 'were'} there.`,
   notReached: (count: number) => `${countNoun(count, 'older step')} ${count === 1 ? 'was' : 'were'} not undone.`,
@@ -202,6 +203,8 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState, progres
   } else {
     const at = placeOfNamedStep(wish.steps, can), step = can[at];
     if (!step) return `Nothing was undone. ${sentence([COPY.noneNamed(wish.steps.said.replace(/^(?:the|that) /u, '')), `The newest is ${stepOn(newest)}.`])}`;
+    const { keeps } = wish.steps, kept = keeps ? placeOfNamedStep({ said: keeps, brings: false }, can) : -1;
+    if (kept >= 0 && kept < at) return COPY.cannotStay(stepOn(step), can[kept]!, at + 1);
     if (at > 0) return COPY.under(stepOn(step), list(can.slice(0, at).map(stepOn)), at + 1);
     // "Brighter and warmer" was one Keep: Undo cannot take only the warmth out of it.
     const { steps: named } = wish;

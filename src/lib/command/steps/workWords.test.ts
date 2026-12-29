@@ -24,4 +24,8 @@ describe('taking work back by words', () => {
     expect(readWorkQuestion('how many did you sharpen')).toMatchObject({ about: 'named', sent: false });
     for (const wish of ['export the photos', 'make the ones that are left brighter', 'show me a warmer version', 'which photos are too dark', 'what about a white background']) expect(readWorkQuestion(wish)).toBeNull();
   });
+
+  it('hears the open photo however it is called', () => {
+    for (const photo of ['this', 'this one', 'this photo', 'this picture']) expect(readWorkQuestion(`what did you do to ${photo}`)).toEqual({ about: 'one-photo', photo: 'selected', sent: false });
+  });
 });

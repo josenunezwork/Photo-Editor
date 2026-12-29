@@ -1,5 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
-import type { NamedTakeBack } from './namedTakeBack';
+import { whatStays, type NamedTakeBack } from './namedTakeBack';
 
 /**
  * The words people use to ask Ask about its own work and to take part of it back. Both lists are closed and read whole
@@ -30,7 +30,7 @@ const countOf = (word: string): number => word.startsWith('couple') ? 2 : COUNTS
 
 const PIC = '(?:photos?|pictures?|images?|pics?|shots?|ones?)';
 const PHOTOS = `(?:${PIC} )?(?:#|number |no\\.? ?)?\\d{1,4}(?:(?:, ?| and |, and | & )#?\\d{1,4})*|(?:the |only the |just the )?${NTH}(?:(?:, | and |, and )(?:the )?${NTH})*(?: ${PIC})?`;
-const SELECTED = `(?:these|those|this one|that one|this|(?:the |my )?(?:selected|chosen|marked|picked)(?: ${PIC})?|the ones? (?:i )?(?:selected|chose|picked|marked)|(?:these|those) (?:${COUNT} ?)?${PIC})`;
+const SELECTED = `(?:these|those|this (?:one|photo|picture|image)|that one|this|(?:the |my )?(?:selected|chosen|marked|picked)(?: ${PIC})?|the ones? (?:i )?(?:selected|chose|picked|marked)|(?:these|those) (?:${COUNT} ?)?${PIC})`;
 const WHOLE = new RegExp(`^(?:${PHOTOS})$`, 'u'), IS_SELECTED = new RegExp(`^${SELECTED}$`, 'u');
 
 function photosNamed(text: string): NamedPhotos | null {
@@ -147,6 +147,8 @@ export function readWorkTakeBack(text: string): WorkTakeBack | null {
   if (own) return { kind: 'undo', steps: 1, only: false, photos: own, except: null };
   const part = FOR.exec(said)?.groups, chosen = part?.photos ? photosNamed(part.photos) : null, head = part?.head ? stepsNamed(part.head) : null;
   if (chosen && head) return { kind: 'undo', ...head, photos: chosen, except: null };
+  const halves = whatStays(said), goes = halves && stepsNamed(halves.goes);
+  if (goes && typeof goes.steps === 'object') return { kind: 'undo', ...goes, steps: { ...goes.steps, keeps: halves.stays }, photos: 'all', except: null };
   const steps = stepsNamed(said);
   return steps ? { kind: 'undo', ...steps, photos: 'all', except: null } : null;
 }

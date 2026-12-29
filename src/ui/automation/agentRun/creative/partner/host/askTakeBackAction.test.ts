@@ -67,6 +67,21 @@ describe('askTakeBackAction', () => {
     expect(store().history.undoStack).toHaveLength(1);
   });
 
+  it('takes back a named step only when the one that must stay is not above it', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    store().addEffectToActiveLayer('vignette');
+    store().addEffectToActiveLayer('sepia');
+    const say = (text: string) => runAskTakeBackAction({ text, hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false });
+    expect(say('undo the vignette but keep the sepia')).toEqual({ kind: 'plain-reply',
+      reply: 'Nothing was undone. Sepia came after Vignette, and Undo goes back in order, so it would go too. To lose only Vignette, go back to before it in History, then do Sepia again.' });
+    // A thing in the photo is no step: Ask does not promise that it stays.
+    expect(say('undo the sepia but keep the face')).toBeNull();
+    expect(store().history.undoStack).toHaveLength(2);
+    expect(say('undo the sepia but keep the vignette')).toMatchObject({ kind: 'history-undo', reply: 'Took back Sepia.' });
+    expect(store().history.undoStack).toHaveLength(1);
+  });
+
   it('takes a kept draft for no open one once a button has changed the photo after it', () => {
     const view = { currentDraft: {}, publication: 'none', sourceStatus: 'changed' };
     expect(hasDraftOnPhoto(view, [{ id: 'm1', role: 'user', text: 'make it warmer', unkept: false }])).toBe(false);
