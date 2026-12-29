@@ -70,6 +70,9 @@ function readWanted(args: string[]): Wanted {
   return { input: values.in, out: values.out, least: Number(values['at-least']), straighten: values.straighten, concurrency: values.concurrency === undefined ? undefined : Number(values.concurrency) };
 }
 
+/** Copies a photo; when it left the folder meanwhile, returns the reason instead, so that the answers for all others are still given. */
+const copyListed = (from: string, to: string): Promise<string | null> => copyFile(from, to).then(() => null, (error: unknown) => { if (missing(error)) return message(error); throw error; });
+
 async function checkFolder(wanted: Wanted): Promise<number> {
   const input = await batchInput(wanted.input).catch((error: unknown) => { throw missing(error) ? new Error(`There is no folder ${wanted.input}.`) : error; }), { images, skipped } = await scanCatalogueFolder(input);
   if (images.length === 0 && !skipped.some(({ photo }) => photo)) throw new Error(NO_ORIGINALS.replace(' (or pass --recursive for subfolders)', ''));
@@ -97,13 +100,13 @@ async function checkFolder(wanted: Wanted): Promise<number> {
         thumbs.set(photo, turned.thumb!);
         return { photo, ...answerPhoto({ measures: { ...one.measures, ...turned.size } }, wanted.least, { same, turned: lean }), straightened: lean, file };
       }
-      await copyFile(source, join(out, 'photos', photo));
-      return { photo, ...answer, file: `photos/${photo}` };
+      const left = await copyListed(source, join(out, 'photos', photo));
+      return left ? { photo, ...answerPhoto({ unread: left }, 0) } : { photo, ...answer, file: `photos/${photo}` };
     });
     for (const { photo, source } of skipped) {
       if (!photo || source.endsWith('/')) continue;
-      if (out && wanted.straighten) await copyFile(join(input, source), join(out, 'photos', source));
-      rows.push({ photo: source, ...answerPhoto({ unread: `it is a ${extname(source).slice(1).toUpperCase()} file` }, 0), ...(out && wanted.straighten ? { file: `photos/${source}` } : {}) });
+      const copied = out !== undefined && wanted.straighten, left = copied ? await copyListed(join(input, source), join(out, 'photos', source)) : null;
+      rows.push({ photo: source, ...answerPhoto({ unread: left ?? `it is a ${extname(source).slice(1).toUpperCase()} file` }, 0), ...(copied && !left ? { file: `photos/${source}` } : {}) });
     }
     const lines = rows.map((row) => `${JSON.stringify(row)}\n`).join('');
     process.stdout.write(lines);

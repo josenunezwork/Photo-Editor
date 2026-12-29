@@ -24,9 +24,9 @@ import {
 import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
-const BRIEF_SAVE_DELAY_MS = 600;
 const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);
 
+import { typedWordsSaveDelay } from '@/ui/projects/typedWordsSaveDelay';
 import {
   readProjectBriefDraftStatus,
   subscribeProjectBriefDrafts,
@@ -214,6 +214,8 @@ export function AgentProjectBriefEditor({
     readonly onClose: () => void;
   }> | null>(null);
   const saveTimer = useRef<number | null>(null);
+  /** When the oldest words came that no save has taken up yet. */
+  const waitingSince = useRef<number | null>(null);
   const saveInFlight = useRef<Promise<boolean> | null>(null);
   const pendingSave = useRef<Readonly<{
     readonly draft: ProjectBriefDraftV1;
@@ -236,6 +238,7 @@ export function AgentProjectBriefEditor({
     }
     const pending = pendingSave.current;
     pendingSave.current = null;
+    waitingSince.current = null;
     if (!pending) return saveInFlight.current ?? Promise.resolve(true);
 
     const prior = saveInFlight.current;
@@ -316,9 +319,10 @@ export function AgentProjectBriefEditor({
     }
     retainProjectBriefDraft(projectId, next, 'queued');
     pendingSave.current = { draft: next, projectId, revision };
+    waitingSince.current ??= Date.now();
     saveTimer.current = window.setTimeout(() => {
       void flushBrief();
-    }, BRIEF_SAVE_DELAY_MS);
+    }, typedWordsSaveDelay(waitingSince.current));
   };
 
   const invalidCopy = evaluation.storageError

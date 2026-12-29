@@ -43,7 +43,7 @@ import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary'
 import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { downloadBlob } from '@/lib/export/exportFormats';
+import { saveToDownloads } from '@/lib/export/saveToDownloads';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { FIELD_CLASS, TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
@@ -95,7 +95,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   const [initialWorker] = useState(() => initialStatus && pairingAddress ? createGeneralImageCollectionWorkerClient(pairingAddress) : null);
   const worker = useRef(initialWorker);
   const registry = useRef(new CollectionSourceRegistry());
-  const [delivery] = useState(() => createCollectionDeliveryActions({ filesystem: createCollectionFilesystem(typeof window === 'undefined' ? undefined : window), store, handoff: downloadBlob }));
+  const [delivery] = useState(() => createCollectionDeliveryActions({ filesystem: createCollectionFilesystem(typeof window === 'undefined' ? undefined : window), store, handoff: saveToDownloads }));
   const [methods, setMethods] = useState<readonly GeneralImageMethodVersion[]>([]);
   const [methodKey, setMethodKey] = useState('');
   const [values, setValues] = useState<Readonly<Record<string, GeneralImageMethodScalar>>>({});

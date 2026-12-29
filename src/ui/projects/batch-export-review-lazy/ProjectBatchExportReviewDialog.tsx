@@ -35,7 +35,6 @@ import {
   addBatchExportPreset,
   applyPresetToDraft,
   batchExportPresetsCanSave,
-  checkPresetName,
   presetDiffersFromDraft,
   readBatchExportPresets,
   unreadableBatchExportPresets,
@@ -298,11 +297,10 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
   const changed = chosen ? presetDiffersFromDraft(chosen, draft) : false;
   if (!canSave && presets.length === 0) return null;
 
+  // Each change starts from the list as it is stored now: another window may have saved a preset since this one opened.
   const commit = (next: BatchExportPreset[]) => { setPresets(next); writeBatchExportPresets(next); onPresetsChange(next); };
   const trySave = () => {
-    const checked = checkPresetName(name, presets);
-    if (!checked.ok) { setProblem(COPY.presets.problems[checked.problem]); return; }
-    const added = addBatchExportPreset(presets, checked.name, draft);
+    const added = addBatchExportPreset(readBatchExportPresets(), name, draft);
     if (!added.ok) { setProblem(COPY.presets.problems[added.problem]); return; }
     commit(added.presets);
     setChosenId(added.preset.id);
@@ -314,7 +312,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
   const cancelDelete = () => { setConfirmingId(null); refocusDelete.current = true; };
   const confirmDelete = () => {
     if (!chosen) return;
-    commit(removeBatchExportPreset(presets, chosen.id));
+    commit(removeBatchExportPreset(readBatchExportPresets(), chosen.id));
     setChosenId(''); setConfirmingId(null);
     setStatus(COPY.presets.deleted(chosen.name));
     selectRef.current?.focus();
@@ -356,7 +354,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
               aria-label={COPY.presets.updateLabel(chosen.name)}
               className={SECONDARY}
               onClick={() => {
-                commit(updateBatchExportPreset(presets, chosen.id, draft)); setStatus(null);
+                commit(updateBatchExportPreset(readBatchExportPresets(), chosen.id, draft)); setStatus(null);
                 // Updating removes this button; the picker beside it keeps the focus.
                 selectRef.current?.focus();
               }}

@@ -2755,7 +2755,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   // documentTabs byte policy whether the pure after-model still fits before any resource-bridge
   // call or history entry exists. A refusal is never a silent early-return — it publishes a
   // one-time warning on the HistoryMemoryWarning toast channel and reports `false` to the caller.
-  const { historyStepError, tellGraphicsMemoryRefusal, tellHistoryStepRefusal, tellOverLimit, tellRefusedEdit } = createMemoryRefusalNotices(get, set);
+  const { historyStepError, tellGraphicsMemoryRefusal, tellHistoryStepRefusal, tellOverLimit, tellRefusedEdit, tellStepsUnread } = createMemoryRefusalNotices(get, set);
   const admitDocumentGrowthOrWarn = (beforeDocument: Document, afterDocument: Document): boolean => {
     const verdict = admitDocumentByteGrowth({
       beforeDocument,
@@ -2982,14 +2982,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
     void Promise.all(
       commands.map((command) => (command.spill?.needsHydration() ? command.spill.hydrate() : Promise.resolve(true))),
-    ).then((outcomes) => {
+    ).then((outcomes) => outcomes.every(Boolean), () => false).then((isLoaded) => {
       settled = true;
       if (requestEpoch !== pendingHistoryHydrationEpoch) {
         abort('superseded');
-        return;
-      }
-      if (!outcomes.every(Boolean)) {
-        abort('load-failed');
         return;
       }
       const current = get();
@@ -3005,10 +3001,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         abort('superseded');
         return;
       }
+      // Asked last, so that nobody reads about steps of a photo they have left or edited since.
+      if (!isLoaded) {
+        abort('load-failed');
+        return;
+      }
       resume(releaseUnreplayed);
-    }, () => {
-      settled = true;
-      abort('load-failed');
     });
     return isCurrent;
   };
@@ -3018,6 +3016,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     step: (direction, request) => { get()[direction](request); },
     jumpToHistory: (entryIndex, whenLoaded) => get().jumpToHistory(entryIndex, whenLoaded),
     scheduleSpilledReplayContinuation,
+    tellStepsUnread,
   });
 
   const historyContainsFollowUp = (

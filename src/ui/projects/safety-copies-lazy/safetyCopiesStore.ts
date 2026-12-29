@@ -14,7 +14,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { BroughtBack } from './bringBackProject';
 import { SAFETY_COPIES_COPY as COPY } from './safetyCopiesCopy';
 import {
-  loadCopiedProjects, loadDeviceId, loadRememberedFolder, loadSeenFiles, saveCopiedAt, saveCopiedProject, saveRememberedFolder, saveSeenFiles,
+  loadCopiedProjects, loadCopyRecords, loadDeviceId, loadRememberedFolder, loadSeenFiles, saveCopiedAt, saveCopiedProject, saveRememberedFolder, saveSeenFiles,
   type RememberedFolder,
 } from './safetyCopiesDb';
 
@@ -47,13 +47,17 @@ interface SafetyCopiesState {
   readonly problem: SafetyCopiesProblem | null;
   /** The folder had lost its mark in this visit, and got it again. */
   readonly mended: boolean;
+  /** What the device stored of the chosen folder is damaged. Nothing is copied until the person chooses it again. */
+  readonly folderLost: boolean;
+  /** Projects copied anew in this visit, because what the device remembered of their copies was damaged. */
+  readonly renewed: readonly string[];
   /** Photos whose present state has no copy, over all projects. */
   readonly uncopied: readonly UncopiedHere[];
 }
 
 export type UncopiedHere = UncopiedPhoto & { readonly project: string };
 
-export const useSafetyCopies = create<SafetyCopiesState>(() => ({ folder: undefined, copying: null, looking: false, problem: null, mended: false, uncopied: [] }));
+export const useSafetyCopies = create<SafetyCopiesState>(() => ({ folder: undefined, copying: null, looking: false, problem: null, mended: false, folderLost: false, renewed: [], uncopied: [] }));
 const set = useSafetyCopies.setState;
 const get = useSafetyCopies.getState;
 
@@ -71,6 +75,12 @@ let windows: BroadcastChannel | null = null;
 class NotRememberedError extends Error {}
 const remembered = <T>(work: Promise<T>): Promise<T> =>
   work.catch((cause: unknown) => { throw new NotRememberedError('This browser could not remember what was copied.', { cause }); });
+
+async function readFolder(): Promise<RememberedFolder | null> {
+  const found = await loadRememberedFolder();
+  set({ folderLost: found === 'damaged' });
+  return found === 'damaged' ? null : found;
+}
 
 export function problemOf(error: unknown): SafetyCopiesProblem {
   const name = (error as { name?: unknown } | null)?.name;
@@ -121,7 +131,7 @@ const tellWindows = (): void => { windows?.postMessage('changed'); };
 
 /** Another window ended a round, chose another folder or turned the copies off: this one goes by the same. */
 async function followOtherWindow(): Promise<void> {
-  const [folder, known] = await Promise.all([loadRememberedFolder(), loadCopiedProjects()]);
+  const [folder, known] = await Promise.all([readFolder(), loadCopiedProjects()]);
   const before = get().folder;
   const other = folder?.pick !== before?.pick || folder?.on !== before?.on;
   if (other) await endRound();
@@ -133,7 +143,7 @@ async function followOtherWindow(): Promise<void> {
 /** Reads what the device remembers and, where the person picked a folder, starts to copy. */
 export async function loadSafetyCopies(): Promise<void> {
   if (get().folder !== undefined) return;
-  const [folder, known] = await Promise.all([loadRememberedFolder(), loadCopiedProjects()]);
+  const [folder, known] = await Promise.all([readFolder(), loadCopiedProjects()]);
   if (get().folder !== undefined) return;
   set({ folder, uncopied: uncopiedOf(known) });
   follow();
@@ -180,7 +190,7 @@ export async function copyNowForPerson(): Promise<void> {
 
 /** Answers when to look again, or null when only the person can go on. */
 async function copyRound(signal: AbortSignal): Promise<number | null> {
-  const folderNow = await loadRememberedFolder();
+  const folderNow = await readFolder();
   set({ folder: folderNow });
   if (!folderNow?.on) return null;
   // An empty list while the Library is still being read must not look like "nothing to copy".
@@ -193,7 +203,7 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
     import('@/lib/library/projectDocuments'), import('@/lib/library/syncArchive'), import('@/lib/export/encoderWorker')]);
   const folder = await openSafetyCopyFolder(folderNow.handle, COPY.readMe, signal);
   if (folder.mended) set({ mended: true });
-  const [known, seen, deviceId] = await remembered(Promise.all([loadCopiedProjects(), loadSeenFiles(), loadDeviceId()]));
+  const [{ known, damaged }, seen, deviceId] = await remembered(Promise.all([loadCopyRecords(), loadSeenFiles(), loadDeviceId()]));
   const byProject = new Map(known.map(row => [row.projectId, row]));
   let otherFolder = false;
   const remember = async (row: CopiedProject) => {
@@ -229,6 +239,7 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
           ...(isQuiet ? {} : { onPhoto: (done: number, total: number) => set({ copying: { name: project.name, done, total } }) }),
         });
         if (JSON.stringify(next) !== JSON.stringify(byProject.get(project.id))) await remember(next);
+        if (damaged.has(project.id)) set({ renewed: [...get().renewed, project.name] });
       } catch (error) {
         if (signal.aborted) return null;
         if (otherFolder) return 0;
@@ -258,7 +269,7 @@ async function photoOpens(file: File): Promise<boolean> {
 async function rememberFolder(folder: RememberedFolder, forgetProjects = false): Promise<void> {
   await saveRememberedFolder(folder, forgetProjects);
   rememberSafetyCopiesOn(folder.on);
-  set({ folder, ...(forgetProjects ? { uncopied: [], mended: false } : {}) });
+  set({ folder, folderLost: false, ...(forgetProjects ? { uncopied: [], mended: false, renewed: [] } : {}) });
   tellWindows();
 }
 
@@ -275,7 +286,7 @@ async function endRound(): Promise<void> {
 
 /** The folder as every window sees it now. */
 async function folderInUse(): Promise<RememberedFolder | null> {
-  const folder = await loadRememberedFolder();
+  const folder = await readFolder();
   set({ folder });
   return folder;
 }

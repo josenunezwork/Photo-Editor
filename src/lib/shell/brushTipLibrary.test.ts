@@ -20,6 +20,18 @@ describe('brush tip library persistence', () => {
     storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, JSON.stringify([tip(), tip(), { ...tip('bad'), id: 'not-custom' }]));
     expect(loadBrushTipLibrary(storage)).toEqual([tip()]);
   });
+  it('keeps a tip or a whole list that only a newer version can read', () => {
+    const storage = memoryStorage();
+    const newer = { id: 'custom:newer', name: 'Newer', format: 'svg', paths: [1.50] };
+    storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, JSON.stringify([tip(), newer]));
+    expect(persistBrushTipLibrary([...loadBrushTipLibrary(storage), tip('custom:two')], storage)).toBe(true);
+    expect(JSON.parse(storage.getItem(BRUSH_TIP_LIBRARY_STORAGE_KEY)!)).toEqual([tip(), tip('custom:two'), newer]);
+
+    const envelope = JSON.stringify({ version: 2, tips: [newer] });
+    storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, envelope);
+    expect(persistBrushTipLibrary([tip()], storage)).toBe(false);
+    expect(storage.getItem(BRUSH_TIP_LIBRARY_STORAGE_KEY)).toBe(envelope);
+  });
   it('fails soft when storage quota rejects a write', () => {
     const storage: BrushTipStorage = { getItem: () => null, setItem: () => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); } };
     expect(persistBrushTipLibrary([tip()], storage)).toBe(false);

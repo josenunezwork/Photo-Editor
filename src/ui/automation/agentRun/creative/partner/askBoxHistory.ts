@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { redoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { redoCanvasDraft, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -40,7 +40,7 @@ function askSessionAllowsDocumentHistory(): boolean {
 
 /**
  * Runs the photo's Undo or Redo from Ask's empty box under the same safety guards as the global keymap:
- * Undo only when no draft stands open; Redo even while an unchanged draft stands.
+ * what is open or running goes first, and no older step goes from under a draft that is not registered for Undo.
  * Non-text Ask controls and the draft bar route through `shortcutBoundaries.ts` and `keymap.ts` instead.
  */
 export function runAskEmptyBoxHistory<C extends { readonly id: string; readonly enabled: boolean; readonly run: () => unknown }>(
@@ -50,12 +50,13 @@ export function runAskEmptyBoxHistory<C extends { readonly id: string; readonly 
   hasOpenDraft: boolean,
 ): boolean {
   const history = askEmptyBoxHistory(event, box);
-  if (!history || (history === 'undo' && hasOpenDraft)) return false;
+  if (!history) return false;
   if (!askSessionAllowsDocumentHistory() || fullResolutionBlockReason(useEditorStore.getState().document?.id) !== null) return false;
-  if (history === 'redo' && redoCanvasDraft()) {
+  if (history === 'redo' ? redoCanvasDraft() : undoCanvasDraft()) {
     event.preventDefault();
     return true;
   }
+  if (history === 'undo' && hasOpenDraft) return false;
   const command = commands?.find(entry => entry.id === `editor.edit.${history}` && entry.enabled);
   if (!command) return false;
   event.preventDefault();

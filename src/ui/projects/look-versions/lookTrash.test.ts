@@ -84,6 +84,17 @@ it('is not a saved look anywhere while it is deleted, so nothing can run it', as
   expect((await readSavedProjectMethods('project'))?.methods[0]?.versions).toHaveLength(2);
 });
 
+it('names the earlier versions this editor no longer runs, once the look was tried again', async () => {
+  const [v1, v2] = await twoVersions();
+  expect((await readProjectLookLabels(['project'])).get('project')![0]).not.toHaveProperty('outdatedDigests');
+  await runImageMethodTransaction('project', 'readwrite', (_incarnation, rows, store) => {
+    const row = structuredClone(rows.find(item => (item as { id: string }).id.includes(v1.contentDigest))) as unknown as { version: { definition: { artifact: { helpers: { digest: string }[] } } } };
+    for (const helper of row.version.definition.artifact.helpers) helper.digest = '0'.repeat(64);
+    store.put(row);
+  });
+  expect((await readProjectLookLabels(['project'])).get('project')).toEqual([expect.objectContaining({ stale: false, contentDigest: v2.contentDigest, outdatedDigests: [v1.contentDigest] })]);
+});
+
 it('refuses a save prepared before the delete, also after Undo', async () => {
   const versions = await twoVersions();
   const { fence } = await ready();

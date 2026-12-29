@@ -121,17 +121,19 @@ export interface ResolvedProjectWaitingReview extends ProjectWaitingReviewSelect
   readonly ledgers: ReadonlyMap<string, { readonly items: readonly AutomationJobItem[]; readonly corruptCount: number }>;
 }
 
+function runLookDigest(job: AutomationJobRecord): string | undefined {
+  try {
+    const version = JSON.parse(job.plan.projectMethod?.versionJson ?? 'null') as { contentDigest?: unknown } | null;
+    if (typeof version?.contentDigest === 'string' && version.contentDigest) return version.contentDigest;
+  } catch { /* An unreadable look cannot establish that two runs are compatible. */ }
+}
+
 function reviewLookKey(job: AutomationJobRecord): string | undefined {
   const { recipeId, recipeVersion, projectMethod } = job.plan;
   if (!recipeId || !recipeVersion) return;
-  const versionJson = projectMethod?.versionJson;
-  if (versionJson === undefined) return JSON.stringify([recipeId, recipeVersion]);
-  try {
-    const version = JSON.parse(versionJson) as { contentDigest?: unknown } | null;
-    if (typeof version?.contentDigest === 'string' && version.contentDigest) {
-      return JSON.stringify([recipeId, recipeVersion, version.contentDigest]);
-    }
-  } catch { /* An unreadable look cannot establish that two runs are compatible. */ }
+  if (projectMethod?.versionJson === undefined) return JSON.stringify([recipeId, recipeVersion]);
+  const digest = runLookDigest(job);
+  return digest && JSON.stringify([recipeId, recipeVersion, digest]);
 }
 
 /**
@@ -387,6 +389,11 @@ function readWaitingRun(
   // After an update of the editor Keep refuses everything this look made: the look waits, not its drafts and checks.
   const setBack = ready + held + checkPhotoIds.length > 0 ? looks?.find(look => look.stale && look.methodId === job.plan.recipeId) : undefined;
   if (setBack) return { waiting: projectStaleLookWaiting([setBack]), checkPhotoIds: [], settledPhotoIds, stalePhotoIds: [] };
+  // The look was tried again since: what this run left can neither be kept nor resumed, and its photos wait for the new version.
+  const digest = runLookDigest(job);
+  if (digest && looks?.some(look => look.methodId === job.plan.recipeId && look.outdatedDigests?.includes(digest))) {
+    return { waiting: null, checkPhotoIds: [], settledPhotoIds, stalePhotoIds: [] };
+  }
   // A run Review can resume is shown as stopped or paused even when photos are ready; the ready count rides in the label.
   if (!blockedByStaleLook && (paused || stopped) && projectMethodReviewResumable(job) && (ready > 0 || held > 0)) {
     const reason = COPY.holdReasons[holdReason ?? ''];

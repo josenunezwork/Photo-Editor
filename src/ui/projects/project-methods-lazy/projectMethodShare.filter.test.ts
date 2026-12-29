@@ -7,7 +7,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import * as methodFlow from './projectMethodFlow';
 import { saveProvenProjectMethod } from './projectMethodFlow';
 import { handBuiltMethodVersion } from './projectMethodHandBuilt';
-import { hasOtherProjectMethods, readOtherProjectMethods } from './projectMethodShare';
+import { hasOtherProjectMethods, prepareImportedProjectLook, readOtherProjectMethods } from './projectMethodShare';
 
 const project = (id: string, extra: Partial<LibraryProject> = {}): LibraryProject => ({
   id,
@@ -159,4 +159,12 @@ it('shows only the latest version\'s sample picture: a newer version without one
 
   expect(await pictureOf([older])).toEqual([olderPicture]);
   expect(await pictureOf([older, { version, proof, stale: false }])).toEqual([null]);
+});
+
+it('says that a copied look leaves its lighting match behind, and only then', async () => {
+  const settings = { name: 'Matched', request: 'White', margin: 0.1, background: '#ffffff', shadow: 'keep' as const, size: { width: 45, height: 45 } };
+  const matched = await handBuiltMethodVersion({ ...settings, referenceTone: { profileDigest: 'a'.repeat(64),
+    tone: { mode: 'reference', evidence: 'project-photo', photoId: 'photo', luminance: 0.3, linearRgb: null } } });
+  expect((await prepareImportedProjectLook(matched.definition))?.lightingLeftOut).toBe(true);
+  expect((await prepareImportedProjectLook((await handBuiltMethodVersion(settings)).definition))?.lightingLeftOut).toBeUndefined();
 });

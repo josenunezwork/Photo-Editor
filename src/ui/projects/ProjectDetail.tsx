@@ -143,7 +143,7 @@ import { openLinkedProjectPhoto } from '@/ui/canvas/openLinkedProjectPhoto';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
-import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { ConfirmDialogRefusal, refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
@@ -1959,9 +1959,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       setDeleteOpen(false);
       onDeleted?.({ deletedProjectId: project.id });
       onBack();
-    } catch {
-      const message = PROJECT_CLEANUP_COPY.deleteFailed;
-      throw new Error(message);
     } finally {
       setDeleteBusy(false);
     }
@@ -2230,7 +2227,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       });
       if (!mayRestore()) return { status: 'retired' };
       if (typeof outcome === 'string') return { status: outcome === 'editor-busy' ? 'busy' : outcome };
-      return outcome;
+      return await import('./openPhotoFollowsProject').then(m => m.followProjectPhotos(projectId, new Set([target.ref.id]))).then(() => outcome, () => outcome);
     } catch {
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
       return { status: 'unconfirmed' };
@@ -3581,7 +3578,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const archiveAction: ProjectOptionsAction = {
     key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
     detail: shopReadyRefusal ?? (working || ingestBusy ? PROJECT_BUSY_REFUSAL : undefined), refused: shopReadyRunning || working || ingestBusy,
-    onSelect: () => { if (!isProjectShopReadyRunning(project.id)) void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(unreadableRefusal ?? PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+    onSelect: () => { if (!isProjectShopReadyRunning(project.id)) void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch((error: unknown) => actions?.showToast(unreadableRefusal ?? refusedChangeWords(error, PROJECT_LIFECYCLE_COPY.failure), 'error')); },
   };
   const addMenuItems: ProjectAddAction[] = [
     {
@@ -5277,7 +5274,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           actionLabel={archive.receipt.requestStatus === 'ready' ? PROJECT_ARCHIVE_RECEIPT_COPY.request
             : archive.receipt.requestStatus === 'uncertain' ? PROJECT_ARCHIVE_RECEIPT_COPY.retry : PROJECT_ARCHIVE_RECEIPT_COPY.again}
           receipt={archive.receipt}
-          onAction={() => { if (archive.receipt) archive.request(archive.receipt); }}
+          onAction={() => { if (archive.receipt) void archive.request(archive.receipt); }}
           onOpenChange={open => { if (!open) archive.close(); }}
           open
           title={archive.receipt.includedCount === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle
