@@ -18,6 +18,7 @@ const NAME_FROM_CALLER: Readonly<Record<string, string>> = {
   'src/lib/automation/generalImage/collection/collectionFilesystem.ts: .getDirectoryHandle(name': 'a folder the person picked on disk',
   'src/lib/automation/generalImage/collection/collectionRevisionSource.ts: .getDirectoryHandle(written.groupDirectoryName': 'a folder the person picked on disk',
   'src/lib/library/safetyCopies/safetyCopyFolder.ts: .getDirectoryHandle(name': 'a folder the person picked on disk',
+  'src/lib/library/exportRecord/exportFolderStand.ts: .getDirectoryHandle(part': 'a folder the person picked on disk',
   'src/ui/hub/pickFolderAsProject.ts: .getDirectoryHandle(entry.name': 'a folder the person picked on disk',
   'src/lib/export/pngSizePack/browserDirectory.ts: .getDirectoryHandle(name': 'a folder the person picked on disk',
   'src/lib/export/pngSizePack/delivery.ts: .getDirectoryHandle(directoryName': 'a folder the person picked on disk',

@@ -1,5 +1,5 @@
 /**
- * Asking the browser to keep this origin's storage. Imports nothing: the library store loads it at
+ * Asking the browser to keep this origin's storage. Imports the shared writer alone: the library store loads it at
  * start, and reaching `storageUsage` from there makes the built chunks wait on each other and the page stay blank.
  */
 import { storeText } from '@/lib/platform/storedList';

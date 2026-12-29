@@ -4,6 +4,7 @@ import { familyIdOf, photoShotId, readProductSheet, type ProductRow } from '@/li
 import type { PhotoNaming } from './productEdits';
 import { compactCode } from './productListTable';
 import { foldSearchText } from '@/lib/library/searchFold';
+import { storeText } from '@/lib/platform/storedList';
 
 export const DEFAULT_NAME_PATTERN = '{code}_{shot}_{n}';
 export const PRODUCT_RENAME_PATTERN_KEY = 'gimpshop.productRenamePattern.v1';
@@ -18,7 +19,7 @@ export function readSavedRenamePattern(): string | null {
 export function saveRenamePattern(pattern: string): void {
   const trimmed = pattern.trim();
   if (!trimmed || trimmed.length > 200) return;
-  try { globalThis.localStorage?.setItem(PRODUCT_RENAME_PATTERN_KEY, pattern); } catch { /* Storage unavailable: keep going. */ }
+  storeText(PRODUCT_RENAME_PATTERN_KEY, pattern);
 }
 export const NAME_PARTS = ['code', 'name', 'variant', 'shot', 'n'] as const;
 type NamePart = (typeof NAME_PARTS)[number];

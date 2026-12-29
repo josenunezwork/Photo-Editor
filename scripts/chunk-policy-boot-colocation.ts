@@ -80,7 +80,6 @@ export const EDITOR_BOOT_COLOCATION_DOMAIN_SOURCE_PATHS = Object.freeze([
   'src/lib/recent/hiddenRecentWork.ts',
   'src/lib/recent/recentColors.ts',
   'src/lib/selection/savedSelectionCopy.ts',
-  'src/lib/platform/storedList.ts',
   'src/lib/shell/agentWorkspaceLayout.ts',
   'src/lib/shell/annotations.ts',
   'src/lib/shell/askEntryRouting.ts',

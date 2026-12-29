@@ -4,6 +4,7 @@
  * device.
  */
 import { isRecord } from '@/lib/guards';
+import { storeText } from '@/lib/platform/storedList';
 import { localStorageOrNull } from './localRecordList';
 import { projectStartKey } from './projectsHomePrefs';
 
@@ -38,9 +39,8 @@ export function writeProjectBrandKit(
   storage: Pick<Storage, 'getItem' | 'setItem'> | null = localStorageOrNull(),
 ): void {
   if (!storage || !projectId || !kitId || kitId.length > MAX_KIT_ID_CHARS || readRow(projectId, storage) === 'newer') return;
-  try {
-    storage.setItem(PROJECT_BRAND_KIT_KEY_PREFIX + projectId, JSON.stringify({ v: 1, kitId }));
-  } catch { /* No room must not stop placing the logo. */ }
+  // No room must not stop placing the logo.
+  storeText(PROJECT_BRAND_KIT_KEY_PREFIX + projectId, JSON.stringify({ v: 1, kitId }), false, storage);
 }
 
 /**

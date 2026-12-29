@@ -142,6 +142,7 @@ import { setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenT
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { getProjectSyncBackend, refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { canvasIsHere } from '@/ui/canvas/earlyCanvasActions';
 import { openLinkedProjectPhoto } from '@/ui/canvas/openLinkedProjectPhoto';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
@@ -2313,7 +2314,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       });
       if (request.current()) {
         setRemoveRejectsOpen(false);
-        if (result.failed.length > 0 || result.stopped || !actions) setRejectRemovalResult(result);
+        if (result.failed.length > 0 || result.stopped || !actions || !canvasIsHere()) setRejectRemovalResult(result);
         else actions.showToast(rejectRemovalSummary(result), 'success');
         // With no reject left, their filter would show an empty page in place of the photos that stay.
         if (result.failed.length === 0 && !result.stopped && photoQuery.query.flag === 'reject') photoQueryChangeRef.current({ flag: 'any' });
