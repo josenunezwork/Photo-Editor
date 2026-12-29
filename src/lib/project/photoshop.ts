@@ -12,7 +12,7 @@ import {
   canUnpack, clearReader, countUnpackedBytes, fillReader, freeDecodedBytes, groupMaskReader, layerReader, maskHasPixels, PhotoshopLimitError, readPackedComposite, readPsdFailure,
   reserveDecodedBytes, reservePixelBytes, unpackLayer, usedMask, valueReader, type UnpackBudget,
 } from './photoshopUnpacking';
-import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, type MixingLoss } from './photoshopMixing';
+import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, isSavedWithOwnMixing, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, savedMixingNames, type MixingLoss } from './photoshopMixing';
 import { effectsLoss, maskLoss, maskSettingsLoss } from './photoshopReadingLoss';
 import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
@@ -31,7 +31,6 @@ import {
 } from 'ag-psd';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { APP_NAME } from '@/lib/brand';
 import {
   MAX_RGBA8_BUFFER_BYTES,
   checkedRgba8BufferByteLength,
@@ -254,6 +253,8 @@ interface ImportContext extends UnpackBudget {
   nextStyleId: number;
   layerAssets: Record<string, PhotoshopPixelAsset>;
   maskAssets: Record<string, PhotoshopMaskAsset>;
+  /** This editor saved the file with its own way of mixing layers, so they keep their modes. */
+  mixesOwnWay: boolean;
   nextLayerId: number;
   warnings: PhotoshopWarning[];
   /** Group and one-colour masks, built by `importPendingMasks` once every pixel buffer is admitted. */
@@ -695,6 +696,7 @@ export async function readPhotoshopHandleSummary(
     layerAssets: {},
     maskAssets: {},
     maxDecodedBytes,
+    mixesOwnWay: isSavedWithOwnMixing(psd.imageResources?.versionInfo),
     nextLayerId: 1,
     outputBytes: 0,
     largestPixelBytes: 0,
@@ -819,6 +821,7 @@ export function parsePhotoshopBuffer(
     layerAssets: {},
     maskAssets: {},
     maxDecodedBytes,
+    mixesOwnWay: isSavedWithOwnMixing(psd.imageResources?.versionInfo),
     nextLayerId: 1,
     outputBytes: 0,
     largestPixelBytes: 0,
@@ -1094,8 +1097,7 @@ export function createPhotoshopDocument({
       versionInfo: {
         fileVersion: 1,
         hasRealMergedData: Boolean(composite),
-        readerName: APP_NAME,
-        writerName: APP_NAME,
+        ...savedMixingNames(document.layers),
       },
       xmpMetadata: aiMark ? exportMetadataXmp(aiMark) : undefined,
     },
@@ -1289,13 +1291,13 @@ function appendImportedSiblings(
       noteMaskLosses(stored, context.warnings, group);
 
       noteUnsupportedLayerMetadata(stored, context.warnings, group, true);
-      mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity, null, null), context.warnings);
+      if (!context.mixesOwnWay) mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity, null, null), context.warnings);
       const isPassThrough = group.blendMode === 'pass-through';
       output.push(group);
       const firstChild = output.length;
       appendImportedSiblings(stored.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`,
         isPassThrough && group.visible ? backdrop : new PhotoshopBackdrop({ width: documentWidth, height: documentHeight }), depth + 1);
-      if (!isPassThrough) {
+      if (!isPassThrough && !context.mixesOwnWay) {
         const shown = output.slice(firstChild).filter((layer) => layer.visible && context.layerAssets[layer.id]);
         const place = (layers: readonly Layer[]) => layers.map((layer) => placedPixels(layer, context.layerAssets[layer.id]!));
         mixAsPhotoshop(group, backdrop.add(group, place(shown), hidesBelow(group) && !groupMask ? place(shown.filter((layer) => hidesBelow(layer) && isPaintedPlainly(layer))) : []), context.warnings);
@@ -1419,8 +1421,10 @@ function appendImportedSiblings(
     noteMaskLosses(source, context.warnings, raster);
 
     noteUnsupportedLayerMetadata(source, context.warnings, raster, false);
-    mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity, pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
-    mixAsPhotoshop(raster, backdrop.add(raster, [placedPixels(raster, pixels)], hidesBelow(raster) && !maskSource ? [placedPixels(raster, layerAsset)] : []), context.warnings);
+    if (!context.mixesOwnWay) {
+      mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity, pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
+      mixAsPhotoshop(raster, backdrop.add(raster, [placedPixels(raster, pixels)], hidesBelow(raster) && !maskSource ? [placedPixels(raster, layerAsset)] : []), context.warnings);
+    }
     output.push(raster);
     context.layerAssets[raster.id] = layerAsset;
 

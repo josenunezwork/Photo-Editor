@@ -1351,7 +1351,21 @@ describe('Photoshop PSD common-subset export', () => {
 
     const imported = parsePhotoshopBuffer(result.data, { documentName: 'Round trip' });
     expect(imported.document.layers.map((layer) => layer.name)).toEqual(['Bottom', 'Clipped', 'Group', 'Title']);
-    expect(imported.document.layers[1]).toMatchObject({ clipToBelow: true, blendMode: 'legacy-multiply' });
+    expect(imported.document.layers[1]).toMatchObject({ clipToBelow: true, blendMode: 'multiply' });
+  });
+
+  it.each(['Creative Gates', 'GIMPshop Web'])('opens a file it saved itself as it looked here, unless a layer in it is mixed as in Photoshop (%s)', (writerName) => {
+    const savedAndRead = (blendModes: readonly ('multiply' | 'legacy-multiply' | 'normal')[]) => {
+      const layers = blendModes.map((blendMode, index) => ({ ...createRasterLayer({ id: `layer-${index.toString()}`, name: blendMode, width: 2, height: 1 }), blendMode, opacity: index === 0 ? 1 : 0.5 }));
+      const psd = readPsd(createPhotoshopDocument({ document: createDocument({ width: 2, height: 1, layers }), readLayerPixels: () => pixels(2, 1) }).data, { useImageData: true });
+      const names = psd.imageResources!.versionInfo!;
+      if (names.readerName === names.writerName) names.readerName = writerName;
+      names.writerName = writerName;
+      const read = parsePhotoshopBuffer(writePsdUint8Array(psd, { noBackground: true }));
+      return { modes: read.document.layers.map(({ blendMode }) => blendMode), told: read.warnings.map(({ code }) => code) };
+    };
+    expect(savedAndRead(['normal', 'multiply', 'normal'])).toEqual({ modes: ['normal', 'multiply', 'normal'], told: [] });
+    expect(savedAndRead(['normal', 'legacy-multiply', 'normal']).modes).toEqual(['normal', 'legacy-multiply', 'legacy-normal']);
   });
 
   it('mixes see-through layers as Photoshop does, and writes them back as they were', () => {

@@ -87,12 +87,15 @@ export function maskHasPixels({ mask: userMask, rawData }: PsdLayer, mask: PsdLa
   return Boolean(mask.imageData) || (boxArea(mask) > 0 && rawData?.channels.some(({ data, id }) => id === channel && data) === true);
 }
 
+/** ag-psd makes a new bitmap for every channel that says it is this mask, however many there are. */
+const maskArea = ({ mask, rawData, realMask }: PsdLayer): number => rawData!.channels.reduce((sum, { data, id }) =>
+  sum + (!data ? 0 : id === -2 && mask ? boxArea(mask) : id === -3 && !mask && realMask ? boxArea(realMask) : 0), 0);
+
 /** `stored` with its pixels and those of the mask in use. ag-psd checks no size here, so this does it first. */
 export function unpackLayer(stored: PsdLayer, name: string, context: UnpackBudget): PsdLayer {
   if (!stored.rawData) return stored;
   const { mask, rawData, realMask, ...layer } = stored;
-  const used = usedMask(stored);
-  countUnpackedBytes(context, (boxArea(stored) + (maskHasPixels(stored, used) ? boxArea(used!) : 0)) * 4 * Math.max(1, rawData.bitsPerChannel / 8), `PSD layer "${name}"`);
+  countUnpackedBytes(context, (boxArea(stored) + maskArea(stored)) * 4 * Math.max(1, rawData.bitsPerChannel / 8), `PSD layer "${name}"`);
   try {
     return {
       ...layer,
