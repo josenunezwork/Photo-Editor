@@ -1,0 +1,6 @@
+{
+  "lane": "whitedone",
+  "files": ["src/lib/automation/generalImage/layerProgramAdjustments.ts"],
+  "kind": "identity-change",
+  "reason": "Shadows-Highlights: an area above white is divided by its own light before the Highlights correction, as the editor's shader now does, instead of ending black. The surroundings are read as the editor stores them (red, green and blue blurred and cut to half floats apart; the edge-stopping area cut to a half float), which moves single pixels by a level below white too."
+}
