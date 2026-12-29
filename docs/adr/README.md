@@ -489,4 +489,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2167 | [A cut-out is drawn on the photo's own edge at full size](2167-a-cut-out-is-drawn-on-the-photos-own-edge-at-full-size.md) |
 | 2168 | ["Replace it" replaces only what the app wrote there itself](2168-replace-it-replaces-only-what-the-app-wrote-there.md) |
 | 2169 | [Draft ADR: A Photoshop file opens as Photoshop shows it, one layer in memory at a time](2169-draft-adr-a-photoshop-file-opens-as-photoshop-shows-it-one.md) |
-| 2174 | [ADR 2174 — A linked file must be the one its photo was added from](2174-a-linked-file-must-be-the-one-its-photo-was-added-from.md) |
+| 2174 | [A linked file must be the one its photo was added from](2174-a-linked-file-must-be-the-one-its-photo-was-added-from.md) |

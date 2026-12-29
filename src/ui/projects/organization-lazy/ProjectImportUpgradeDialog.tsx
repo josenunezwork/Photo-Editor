@@ -175,7 +175,6 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                           pair.incomingHeight,
                         )}
                         checked={checked}
-                        className="!flex min-w-0 flex-1"
                         disabled={replacing !== null}
                         label={
                           <span className="block min-w-0 leading-normal">

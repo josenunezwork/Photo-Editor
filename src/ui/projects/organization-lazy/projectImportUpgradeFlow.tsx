@@ -1,3 +1,4 @@
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { ProjectImportUpgradeUndoReceipt } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
 import { replaceProjectImportUpgrades, undoProjectImportUpgrades } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
 import { PROJECT_IMPORT_UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
@@ -8,9 +9,11 @@ import {
   type ImportUpgradeMatchPair,
 } from '@/lib/library/organization-lazy/projectImportUpgradeMatch';
 import { compareThumbnailsLookDifferent } from '@/lib/library/organization-lazy/projectImportUpgradeVisual';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { projectExportOriginalSource } from '@/ui/projects/projectEditExport';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import type { ProjectImportResult, ProjectImportUpgradeState } from '@/ui/projects/projectImportResultModel';
 import type {
@@ -43,6 +46,13 @@ function selectRetryablePairs(
   return selectedPairs.filter(pair => retryableIds.has(pair.existingId));
 }
 
+/** The file an edited photo was made from, without asking for permission. */
+async function readOwnFile(ref: LibraryDocumentRef): Promise<File | null> {
+  const source = projectExportOriginalSource(ref);
+  const read = source ? await readLinkedFile(source, { mustBe: ref, prompt: false }) : null;
+  return read?.ok ? read.file : null;
+}
+
 export async function detectImportUpgradeState(
   input: FindImportUpgradeMatchesInput & { readonly signal: AbortSignal },
 ): Promise<ProjectImportUpgradeState | null> {
@@ -52,7 +62,7 @@ export async function detectImportUpgradeState(
     written: input.written,
     attemptedSourceNames: input.attemptedSourceNames,
     evaluateVisualMismatches: input.evaluateVisualMismatches
-      ?? (candidates => compareThumbnailsLookDifferent(candidates, input.documents, input.signal)),
+      ?? (candidates => compareThumbnailsLookDifferent(candidates, input.documents, input.signal, readOwnFile)),
     signal: input.signal,
   });
   if (input.signal.aborted || pairs.length === 0) return null;
