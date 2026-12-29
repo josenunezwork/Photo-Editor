@@ -3,6 +3,10 @@ import type { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agen
 import {
   namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, readNamedObjectRequestV1, type NamedObjectRequestV1,
 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
+import { isSubjectNameV1, thingToFindV1, wordsAtPlaceV1 } from '@/lib/automation/agent/creativePartner/tapWish';
+import { hasFinderByName } from '@/lib/segmentation/finderByName';
+import type { Document } from '@/model/Document';
+import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import type { createCreativePartnerSubjectBackground } from './creativePartnerSubjectBackground';
 
 /*
@@ -54,6 +58,8 @@ async function photoPeople({ width, height, data }: Sample, signal: AbortSignal)
 export async function checkNamedObjectV1({ named, preparation, sample, source, signal }: Readonly<{
   named: NamedObjectRequestV1; preparation: ReturnType<typeof createCreativePartnerSubjectBackground>; sample: Sample | null;
   source: Readonly<{ width: number; height: number }>; signal: AbortSignal }>): Promise<'ask' | 'ordinary' | 'clear'> {
+  // Where this computer finds things by their name, the photo itself says which one is meant (AskNamedArea).
+  if (await hasFinderByName()) return 'ask';
   const { width, height } = source;
   const people = sample && await photoPeople(sample, signal);
   const subject = (await preparation.resolvePrepared('subject', signal, false))?.alpha8 ?? null;
@@ -71,6 +77,40 @@ export function namedRecolorCheckV1(sample: Sample | null, subject: Uint8Array, 
   const look = sample && { sample, product: namedProductV1(sample, subject, width, height) };
   return (prepared: Readonly<{ alpha8: Uint8Array }> | null): boolean =>
     prepared !== null && (!look || namedRecolorShowsV1({ prepared, destination, ...look, width, height }));
+}
+
+type NamedWish = Readonly<{ request: Parameters<typeof readNamedObjectStepV1>[0]; document: Document | null }>;
+/** The thing a wish for the open photo names, where this computer can look for it; '' otherwise, and once a place is marked. */
+async function thingToLookForV1({ request, document }: NamedWish): Promise<string> {
+  const thing = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && document && !resolveActiveAskArea(document).hasArea ? thingToFindV1(request.text) : '';
+  return thing && await hasFinderByName() ? thing : '';
+}
+
+/**
+ * Where this computer finds things by their name, a wish for "the bottle" or "the dog" is for that thing, never for the
+ * photo's main subject in its stead: the words with which it waits for its place, which Ask then looks for. Else null.
+ */
+export async function namedWishWaitsV1(wish: NamedWish): Promise<string | null> {
+  const thing = await thingToLookForV1(wish);
+  return thing && isSubjectNameV1(thing) ? wordsAtPlaceV1(wish.request.text) : null;
+}
+
+/**
+ * The same for every other thing: `step` reads the wish, or leaves it waiting with the words it is given. All of the photo
+ * is not brightened in the thing's stead. What the app's own readers serve (sky, face, hair, backdrop, a scene) stays.
+ */
+export async function namedThingFirstV1<T extends Interpreted>({ request, document, signal, step }: NamedWish & Readonly<{ signal: AbortSignal; step: (waitingWords?: string) => Promise<T> }>): Promise<T> {
+  const drafted = await step(), thing = await thingToLookForV1({ request, document });
+  if (!document || !thing || signal.aborted) return drafted;
+  const words = wordsAtPlaceV1(request.text);
+  if (drafted.code === 'interpreted') {
+    const own = drafted.brief.clauses.filter(({ clauseId }) => drafted.submittedClauseIds.includes(clauseId)), served = own.filter(({ support }) => support === 'executable');
+    if (served.length > 0) {
+      const brightensAll = served.every(({ operation, scope }) => operation?.kind === 'exposure' && scope.kind === 'whole-photo');
+      if (!brightensAll || !await (await import('@/ui/automation/agentRun/creative/partner/namedThingOnPhoto')).standsInPhoto(document, thing, signal).catch(() => false)) return drafted;
+    } else if (words === request.text && own.some(({ support }) => support === 'needs-target')) return drafted;
+  }
+  return signal.aborted ? drafted : step(words);
 }
 
 /** The brief without the question this request answers. */

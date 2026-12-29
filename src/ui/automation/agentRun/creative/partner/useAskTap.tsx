@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -6,7 +6,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { sayWishesByPlaceV1 } from '@/lib/automation/agent/creativePartner/clearWishes';
-import { readTapWish, type TapWish } from '@/lib/automation/agent/creativePartner/tapWish';
+import { readTapWish, thingToFindV1, type TapWish } from '@/lib/automation/agent/creativePartner/tapWish';
 import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
 import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { useEditorStore } from '@/state/editorStore';
@@ -14,9 +14,13 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askUnmetClauses } from './AskConversation';
 import type { AskInputMeta, AskMessage } from './askPresentationTypes';
 import { wordingsOfLatest } from './askRequestParts';
-import { clearAskMarkedArea, setAskMarkedArea } from './area/askAreaState';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { hasFinderByName } from '@/lib/segmentation/finderByName';
+import { clearAskMarkedArea, isEngineAskAreaRequest, setAskMarkedArea, type AskPendingAreaRequest } from './area/askAreaState';
 
 const AskTapQuestion = retryableSurface(async () => ({ default: (await import('./AskTapQuestion')).AskTapQuestion }), 'Tap Question', 'inline');
+
+const AskNamedArea = retryableSurface(async () => ({ default: (await import('./AskNamedArea')).AskNamedArea }), 'Find by Name', 'inline');
 
 /** More questions than this after one message are a chore. */
 const MOST = 2;
@@ -52,7 +56,8 @@ function wishesToTap(view: CreativeAssignmentViewV1, words: string, unmet: reado
   const takes = !graph || !graph.protection && graph.operations.every(({ kind }) => kind === 'mark-removal' || CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(kind));
   const read = (wording: string): readonly AskTapWish[] => { const wish = readTapWish(wording); return wish && (takes || !wish.takesOut) ? [{ ...wish, wording }] : []; };
   // The message as Ask read it, wish by wish.
-  const steps = sayWishesByPlaceV1(words) ?? readCreativeAssignmentCompoundStepsV1(words).steps, said = steps.flatMap(read), isOf = (one: AskTapWish) => said.findIndex(other => other.thing === one.thing && other.takesOut === one.takesOut);
+  // "The person with the umbrella" is one thing to take out, not two wishes.
+  const whole = readTapWish(words), steps = whole?.takesOut && / with /iu.test(whole.thing) ? [words] : sayWishesByPlaceV1(words) ?? readCreativeAssignmentCompoundStepsV1(words).steps, said = steps.flatMap(read), isOf = (one: AskTapWish) => said.findIndex(other => other.thing === one.thing && other.takesOut === one.takesOut);
   // Where nothing could be drafted, the first tap starts the draft, and the message is no longer Ask's brief after it.
   // A whole sentence that already names a dedicated editor tool (such as Hide Private Details) is never a tap-to-heal wish.
   if (bare) {
@@ -120,6 +125,23 @@ export function useAskTap({ view, messages, ready, bare, drafted, settled, marke
     },
     skip: () => { set({ over: [...mine.over, wish.wording], missed: false }); },
   };
+}
+
+/**
+ * The seat of the search for a named thing while Ask waits for a click on it; empty where this app finds nothing by name.
+ * `arm` is the button that starts that wait. Where the thing can be looked for, it is pressed once for the person.
+ */
+export function AskNamedAreaSeat({ pending, request, words, arm }: Readonly<{ pending: AskPendingAreaRequest | null; request: string; words: string; arm: (() => void) | null }>) {
+  const { models } = getPlatformHost(), armed = useRef<string | null>(null), armRef = useRef(arm), ready = arm !== null && models !== null;
+  armRef.current = arm;
+  useEffect(() => { if (pending) armed.current = pending.key; }, [pending]);
+  useEffect(() => {
+    if (!ready || armed.current === request || !thingToFindV1(words)) return undefined;
+    let over = false;
+    void hasFinderByName().then(finds => { if (!finds || over) return; armed.current = request; armRef.current?.(); });
+    return () => { over = true; };
+  }, [ready, request, words]);
+  return pending && !pending.pointTarget && !isEngineAskAreaRequest(pending.key) && models ? <Suspense fallback={null}><AskNamedArea key={pending.key} pending={pending} /></Suspense> : null;
 }
 
 /** The question's seat under the draft. */

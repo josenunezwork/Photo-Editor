@@ -17,6 +17,8 @@ import { readBackgroundFrameCompoundV1 } from '@/lib/automation/agent/creativePa
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
+import { thingToFindV1 } from '@/lib/automation/agent/creativePartner/tapWish';
+import { knowsFinderByName } from '@/lib/segmentation/finderByName';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import {
   describeAlreadySatisfiedReplyV1,
@@ -90,6 +92,8 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   }
   // Only the session has the numbers that say why the photo is gray or dark.
   if (isUndressingWish(words) || readWhyQuestionV1(words)) return { kind: 'admit-first' };
+  // A thing this computer can look for is looked for before anything on the photo changes.
+  if (knowsFinderByName() && thingToFindV1(words) !== '') return { kind: 'admit-first' };
   const { document, photoStatistics } = input;
   if (readSubjectCorrectionV1(words)?.replacement || readBackgroundFrameCompoundV1(words)) return { kind: 'admit-first' };
   const compound = readCreativeAssignmentCompoundStepsV1(words, document);

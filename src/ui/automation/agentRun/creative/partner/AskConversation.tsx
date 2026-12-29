@@ -200,6 +200,8 @@ export interface AskConversationProps {
    * path; this component only places them, directly after Ask's line.
    */
   readonly followUps?: ReactNode;
+  /** The search for the thing a wish names; it goes on beside the line that asks for a click. */
+  readonly areaSearch?: ReactNode;
   readonly showDraftDetails?: boolean;
   /**
    * E1-3: a question from Ask about the latest request, said as Ask's line in the conversation (after the request,
@@ -561,7 +563,7 @@ function AskEngineTurnRoute({ on, reveal }: Readonly<{ on: 'engine' | 'device'; 
     className={ASK_CONTROL_CLASS} aria-label={ASK_ENGINE_TURN_COPY.showName[on]} onClick={event => show(event.currentTarget)}>{ASK_ENGINE_TURN_COPY.show}</button>} />;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, asked, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, unsentEngineTurn = null, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, onePicture = false, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, asked, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, areaSearch = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, unsentEngineTurn = null, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, onePicture = false, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
   // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
@@ -751,7 +753,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.productEditNext(productEditNeedsFlatPhotoV1(view.currentDraft.graph, view.photoNeedsFlattening)) : ASK_SUPPORT_COPY[clause.support],
         earlier: latestRequestWords !== null && wordingsOfLatest([clause.wording], latestRequestWords).length === 0,
         onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
-    {waiting ? null : followUps}
+    {waiting ? null : followUps}{areaSearch}
     {/* Here before its words are, so they are heard: focus goes to the box, past the button they name. */}
     <p aria-live="polite" data-ask-unsent-status="true" className="sr-only">{unsentEngineTurn && unsentEngineTurn.messageId === latestRequestId && working === null && !seatTaken ? ASK_STEP_COPY.askAgainCard : null}</p>
   </div>;
