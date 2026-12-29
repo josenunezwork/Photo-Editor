@@ -14,11 +14,11 @@ type Dark = readonly [number, number, number, number];
 const THING: Dark = [60, 40, 90, 70];
 const scene = (...things: readonly Dark[]): Pixels => { const out = blank(W, H); for (let p = 0; p < W * H; p += 1) { const x = p % W, y = (p - x) / W; out.data.set(things.some(([l, t, r, b]) => x >= l && x < r && y >= t && y < b) ? [30, 30, 40, 255] : [190, 170, 140, 255], p * 4); } return out; };
 const CUT = { from: 's0', doneWhen: [{ kind: 'gone', words: 'The thing is gone' }], do: 'cutout', of: 'photo', box: [40, 20, 93, 90], thing: 'the thing', as: 'thing' }, FILL = { do: 'fill', of: 'photo', masks: ['thing'], as: 'without' }, FINISH = { do: 'finish', picture: 'without', say: 'Done.' };
-const SAYS = { steer: { do: 'stop', say: 'no more' }, mask: { whole: true, only: true, solid: true, shadow: 'none', see: '' }, result: { lines: [{ is: 'yes', see: '' }], other: null }, hunt: { pairs: [], faults: [] } };
+const SAYS = { changes: { places: [] }, steer: { do: 'stop', say: 'no more' }, mask: { whole: true, only: true, solid: true, shadow: 'none', see: '' }, result: { lines: [{ is: 'yes', see: '' }], other: null }, hunt: { pairs: [], faults: [] } };
 
 interface Run { readonly end: ChainEnd; readonly asked: ModelAsk[]; readonly paints: PaintAsk[] }
 async function run(steers: readonly unknown[], { ask, hunts = [], limits, paint, photos = [{ name: 'photo', pixels: scene(THING) }], usd = 0.001 }: { ask?: ChainPorts['ask']; hunts?: unknown[]; limits?: Partial<ChainLimits>; paint?: (one: PaintAsk, n: number) => Promise<Painted>; photos?: { name: string; pixels: Pixels }[]; usd?: number } = {}): Promise<Run> {
-  const asked: ModelAsk[] = [], paints: PaintAsk[] = [], left = { steer: [...steers], hunt: [...hunts], mask: [], result: [] as unknown[] };
+  const asked: ModelAsk[] = [], paints: PaintAsk[] = [], left = { steer: [...steers], hunt: [...hunts], mask: [], changes: [], result: [] as unknown[] };
   const end = await runChain({ wish: 'Take it away', pictures: photos, texts: new Map() }, {
     ask: ask ?? ((one) => { asked.push(one); return Promise.resolve({ text: JSON.stringify(left[one.for].shift() ?? SAYS[one.for]), usd, ms: 1 }); }),
     cutout: (part) => Promise.resolve(new Uint8Array(part.width * part.height).map((_, p) => (part.data[p * 4]! < 100 ? 255 : 0))),
@@ -42,8 +42,8 @@ it('spends nothing past the limit of a job: no last look, no further step of a r
   const over = await run([CUT, FILL, FINISH], { limits: { usd: 0.0031 } });
   expect(over.end.usd).toBeLessThanOrEqual(0.0041);
   const outline = (n: number): unknown => ({ do: 'paint', of: 'photo', outline: line(10 + n, 80, 40 + n, 100), words: 'Clean it.', as: `p${n.toString()}` });
-  const row = await run([{ doneWhen: CUT.doneWhen, do: 'several', steps: [outline(0), outline(5), outline(9)] }], { limits: { usd: 0.15 } });
-  expect([row.paints.length, row.end.usd <= 0.15]).toEqual([2, true]);
+  const row = await run([{ doneWhen: CUT.doneWhen, do: 'several', steps: [outline(0), outline(5), outline(9)] }], { limits: { usd: 0.18 } });
+  expect([row.paints.length, row.end.usd <= 0.18]).toEqual([2, true]);
 });
 
 it.each([['of another size', blank(120, 160)], ['of the same size', scene([20, 20, 50, 50])]])('judges a second photo %s against itself', async (_, other) => {

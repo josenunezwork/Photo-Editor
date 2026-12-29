@@ -14,6 +14,30 @@ const GAP = 4;
 /** More than this many holes, or this share of the part: it drew another picture, and nothing says where to stop. */
 const MOST_HOLES = 2.5, MOST_SHARE = 0.7;
 
+/** Of a picture that was sent whole: more than this changed, and it is another picture. */
+const MOST_CHANGED = 0.75;
+/** Past the weakest change that counts, something in it must be this much stronger, over so many pixels. */
+const STRONGER = 1.5, LEAST_STRONG = 12, LEAST_PLACE = 40;
+
+/** What the model really changed of a picture it was given whole, 1 where it did; null when that is nearly all. */
+export function changesOf(now: Uint8Array, was: Uint8Array, width: number, height: number): Uint8Array | null {
+  const by = Math.max(2, Math.round(Math.max(width, height) / 350)), change = changeOf(now, was, width, height, by), some: number[] = [];
+  for (let p = 0; p < change.length; p += 7) some.push(change[p]!);
+  some.sort((one, other) => one - other);
+  const least = Math.min(MOST_LEAST, Math.max(LEAST, (some[some.length >> 1] ?? 0) * 2)), all = new Uint8Array(change.length), seen = new Uint8Array(change.length);
+  for (let start = 0; start < change.length; start += 1) {
+    if (seen[start] || change[start]! <= least) continue;
+    const place = [start];
+    let strong = 0;
+    seen[start] = 1;
+    for (let n = 0; n < place.length; n += 1) { const p = place[n]!, x = p % width; if (change[p]! > least * STRONGER) strong += 1; for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < change.length && !seen[q] && change[q]! > least) { seen[q] = 1; place.push(q); } }
+    if (strong >= LEAST_STRONG && place.length >= LEAST_PLACE) for (const p of place) all[p] = 1;
+  }
+  const edge = stepsTo((p) => all[p] === 1, width, height, by + 3), out = all.map((_, p) => (edge[p]! <= by + 2 ? 1 : 0));
+  enclosed(out, width, out.length * 0.01, () => false);
+  return out.reduce((sum, is) => sum + is, 0) > out.length * MOST_CHANGED ? null : out;
+}
+
 export interface Reached { readonly hole: Uint8Array; /** Pixels beyond the hole that was asked for. */ readonly more: number }
 
 /** The mean of `of` in a window of `by` pixels to every side. */
@@ -31,13 +55,30 @@ function grain(of: Uint8Array, width: number, height: number, by: number): Float
   return meant((p) => { const x = p % width; return x === 0 || x === width - 1 || p < width || p >= width * (height - 1) ? 0 : Math.abs(4 * light(of, p) - light(of, p - 1) - light(of, p + 1) - light(of, p - width) - light(of, p + width)); }, width, height, by);
 }
 
-/** The hole with what was changed on from it, never into `keep`. The hole as it was when the change has no end. */
-export function reachOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, keep: Uint8Array | undefined, width: number, height: number): Reached {
-  const by = Math.max(2, Math.round(Math.max(width, height) / 350)), all = Uint8Array.from(hole, (is) => (is ? 1 : 0)), asked = all.reduce((sum, is) => sum + is, 0), isKept = (p: number): boolean => keep?.[p] === 1;
-  // Signed first: grain, and an edge half a pixel off, cancel out.
-  const change = new Float32Array(hole.length);
+/** How much each place changed, in the channel that changed most. Signed first: grain, and an edge half a pixel off, cancel out. */
+function changeOf(now: Uint8Array, was: Uint8Array, width: number, height: number, by: number): Float32Array {
+  const change = new Float32Array(width * height);
   for (let c = 0; c < 3; c += 1) meant((p) => now[p * 4 + c]! - was[p * 4 + c]!, width, height, by).forEach((mean, p) => { change[p] = Math.max(change[p]!, Math.abs(mean)); });
-  const fineNow = grain(now, width, height, by * 3), fineWas = grain(was, width, height, by * 3), isOther = (p: number): boolean => { const a = fineNow[p]!, b = fineWas[p]!; return Math.abs(a - b) > FINER_BY && (a > b * FINER || b > a * FINER); };
+  return change;
+}
+
+/** Of a change, where it begins to count at all, and how fine a surface may be on which one sees where it ends. */
+const FAINTEST = 5, SMOOTH = 2.4;
+/** Light falls off slowly: on a smooth wall a change has no edge, and one that ends where it is half as strong shows as a line. 0 to 1: how much of the new is laid on beside the hole. */
+export function fadeOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, width: number, height: number): Float32Array {
+  const by = Math.max(4, Math.round(Math.max(width, height) / 100)), change = changeOf(now, was, width, height, by), fine = grain(was, width, height, by), fade = new Float32Array(hole.length), isSmooth = (p: number): boolean => fine[p]! < SMOOTH && change[p]! > FAINTEST;
+  // How strong the change is where the hole ends there tells what counts as all of it.
+  const front: number[] = [], full = new Float32Array(hole.length);
+  for (let p = 0; p < hole.length; p += 1) if (!hole[p]) { const x = p % width; for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < hole.length && hole[q] && isSmooth(p)) { full[p] = Math.max(FAINTEST + 1, change[p]!); front.push(p); break; } }
+  for (let n = 0; n < front.length; n += 1) { const p = front[n]!, x = p % width; fade[p] = Math.min(1, (change[p]! - FAINTEST) / (full[p]! - FAINTEST)); for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < hole.length && !hole[q] && full[q] === 0 && isSmooth(q)) { full[q] = full[p]!; front.push(q); } }
+  // On a smooth surface it is full up to the last pixel of the hole; elsewhere the hole has an edge of its own.
+  return meant((p) => (hole[p] ? (fine[p]! < SMOOTH ? 1 : 0) : fade[p]!), width, height, by);
+}
+
+/** The hole with what was changed on from it, never into `keep`. The hole as it was when the change has no end. */
+export function reachOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, keep: Uint8Array | undefined, width: number, height: number, isWhole = false): Reached {
+  const by = Math.max(2, Math.round(Math.max(width, height) / 350)), all = Uint8Array.from(hole, (is) => (is ? 1 : 0)), asked = all.reduce((sum, is) => sum + is, 0), isKept = (p: number): boolean => keep?.[p] === 1;
+  const change = changeOf(now, was, width, height, by), fineNow = grain(now, width, height, by * 3), fineWas = grain(was, width, height, by * 3), isOther = (p: number): boolean => { const a = fineNow[p]!, b = fineWas[p]!; return Math.abs(a - b) > FINER_BY && (a > b * FINER || b > a * FINER); };
   // How much it changed what it was not asked for: a reply that is a little lighter all over has no edge to stop at.
   const far = stepsTo((p) => hole[p] === 1, width, height, 41), rest: number[] = [];
   for (let p = 0; p < hole.length; p += 7) if (!hole[p] && far[p]! > 40 && !isKept(p)) rest.push(change[p]!);
@@ -50,7 +91,8 @@ export function reachOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, keep
   // The soft edge of what went is a little further out.
   const edge = stepsTo((p) => all[p] === 1 && !hole[p], width, height, by + 3), out = all.map((is, p) => (is || (edge[p]! <= by + 2 && !isKept(p)) ? 1 : 0));
   enclosed(out, width, asked * 0.05, isKept);
-  forgotten(out, hole, now, was, width, height, by, asked * 0.05, (p) => isNew(p) && change[p]! > least * 1.4);
+  const near = isWhole ? changeOf(now, was, width, height, 2) : change;
+  forgotten(out, hole, now, was, width, height, by, asked * 0.05, (p) => (isWhole ? !isKept(p) && near[p]! > least * 1.4 : isNew(p) && change[p]! > least * 1.4));
   if (keep) keep.forEach((is, p) => { if (is && !hole[p]) out[p] = 0; });
   const more = out.reduce((sum, is) => sum + is, 0) - asked;
   return more > asked * MOST_HOLES || more + asked > Math.max(asked, hole.length * MOST_SHARE) || more < 40 ? { hole: Uint8Array.from(hole, (is) => (is ? 1 : 0)), more: 0 } : { hole: out, more };
@@ -65,6 +107,8 @@ function stepsAround(place: readonly number[], width: number, height: number, by
   return out;
 }
 
+/** Of 255: less than this against its ground, and it is a vein of the wood. */
+const LEAST_OUT = 12;
 /** A crumb beside the outline: small, near, and it stood out before and does not now. What the model put there anew stands out more, and is not taken. */
 function forgotten(all: Uint8Array, hole: Uint8Array, now: Uint8Array, was: Uint8Array, width: number, height: number, by: number, most: number, isNew: (p: number) => boolean): void {
   let left = width, right = 0, top = height, bottom = 0;
@@ -79,7 +123,7 @@ function forgotten(all: Uint8Array, hole: Uint8Array, now: Uint8Array, was: Uint
     if (place.length < 20 || place.length > most) continue;
     // Against the ground around it: a crumb is as even in itself as the wood.
     const ring = stepsAround(place, width, height, by * 3), mean = (of: Uint8Array, list: readonly number[]): number => list.reduce((sum, p) => sum + light(of, p), 0) / Math.max(1, list.length), apart = (of: Uint8Array): number => Math.abs(mean(of, place) - mean(of, ring));
-    if (apart(was) > apart(now) * 1.6) for (const p of place) for (let j = -by - 1; j <= by + 1; j += 1) for (let i = -by - 1; i <= by + 1; i += 1) { const q = p + j * width + i; if (q >= 0 && q < all.length && Math.abs(q % width - p % width) <= by + 1) all[q] = 1; }
+    if (apart(was) > Math.max(LEAST_OUT, apart(now) * 1.6)) for (const p of place) for (let j = -by - 1; j <= by + 1; j += 1) for (let i = -by - 1; i <= by + 1; i += 1) { const q = p + j * width + i; if (q >= 0 && q < all.length && Math.abs(q % width - p % width) <= by + 1) all[q] = 1; }
   }
 }
 

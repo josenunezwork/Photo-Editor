@@ -260,3 +260,26 @@ describe('a hole that was drawn too small', () => {
     expect(got === null || clear(got, (p) => !half[p]) === 1).toBe(true);
   });
 });
+
+describe('a photo that was sent whole', () => {
+  const whole = (more: Partial<PaintAsk> = {}): PaintAsk => ask({ hole: new Uint8Array(W * H).fill(1), whole: true, ...more });
+  it('takes what the model really changed for the hole, wherever that is, also when it lies a little off', async () => {
+    for (const [reply, off] of [[truth, 0], [moved(wall, 2, -1), 3]] as const) {
+      const { patch, placed } = await paint(answers(reply), newFolder())(whole(), on), at = (x: number, y: number): number => patch.data[(y * W + x) * 4 + 3]!;
+      expect([placed, at(170, 120), at(20, 20), at(300, 230)]).toEqual(['known', 255, 0, 0]);
+      expect(Math.abs(patch.data[(120 * W + 170) * 4]! - truth.data[(120 * W + 170) * 4]!)).toBeLessThan(24 + off);
+    }
+  });
+  it('says when it is another picture, and when nothing was done', async () => {
+    const other = await paint(answers(draw((x, y) => [20 + x % 60, 200 - y % 90, 240])), newFolder())(whole(), on);
+    expect([other.placed, other.patch.data[3]]).toEqual(['other', 255]);
+    await expect(paint(answers(part), newFolder())(whole(), on)).rejects.toThrow('Nothing was done');
+  });
+  it('is another question with another photo beside it, and sends that photo', async () => {
+    const send = answers(truth), folder = newFolder(), small = draw(wall, 40, 30);
+    await paint(send, folder)(whole({ others: [small] }), on);
+    await paint(send, folder)(whole(), on);
+    await paint(send, folder)(whole({ others: [small] }), on);
+    expect(send.mock.calls.map(([one]) => one.others.length)).toEqual([1, 0]);
+  });
+});

@@ -81,7 +81,7 @@ it('reads a program behind its object, with braces of its own', () => {
   expect(readReply('{"do": "program", "as": "a"}', () => 'none')).toMatchObject({ ok: false, say: expect.stringContaining('```js') as string });
 });
 
-it('offers programs only where there is a box', () => { expect([steerPage(true, true).includes('"do": "program"'), steerPage(true, false).includes('program"'), steerPage(false, true).includes('{')]).toEqual([true, false, true]); });
+it('offers programs only where there is a box', () => { expect([steerPage(true, true).includes('"do": "program"'), steerPage(true, false).includes('"do": "program"'), steerPage(false, true).includes('{')]).toEqual([true, false, true]); });
 
 it('gives a program nothing but what it was handed, and lifts a thing without its ground at the edge', async () => {
   const from = photo(), cover = new Uint8Array(W * H).map((_, p) => (inThing(p % W, Math.floor(p / W)) ? 255 : inThing(p % W + 1, Math.floor(p / W)) ? 140 : 0)), thing = lifted({ name: 't', box: { left: 55, top: 35, right: 95, bottom: 75 }, cover, from: () => from });
@@ -99,6 +99,20 @@ it('tells how much of an edge is the thing by the two colors that meet there, al
   expect([at(10)[3], at(19)[3], at(21)[3]]).toEqual([255, 255, 0]);
   expect(at(20)[3]! / 255).toBeCloseTo(0.5, 1);
   expect(at(20).slice(0, 3)).toEqual([180, 80, 40]);
+});
+
+it('lets a name be used again for the newer thing, never for what was given, and shows the picture it took for another', async () => {
+  const twice = await run([on('photo'), on('photo'), FINISH], [(ask) => made(W, H, [layer('photo', ask.pictures.get('photo')!()), layer('A', even(9, 9, [1, 1, 1]))]), (ask) => made(W, H, [layer('photo', ask.pictures.get('photo')!()), layer('B', even(9, 9, [2, 2, 2]))])]);
+  expect([twice.end.did, twice.saved.length, twice.end.picture!.stack[1]!.name, twice.saved[1]!.pictures.get('made')!.stack[1]!.name]).toEqual(['done', 3, 'B', 'A']);
+  const given = await run([on('photo', 'photo')], []);
+  expect(news(given, 1)).toContain('“photo” was given');
+  const other = await run([on('', 'large'), { ...CUT, on: 1 }], [() => made(300, 200, [layer('Ground', even(300, 200, [240, 240, 240])), layer('A', even(20, 20, [1, 1, 1]), 30, 30)])]);
+  expect([news(other, 2).includes('Picture 1 shows large, not photo'), news(other, 2).includes('Picture 2: photo, whole')]).toEqual([true, true]);
+});
+
+it('has everything at hand that was made on another way, and knows a thing by the name of its layer', async () => {
+  const seen: string[][] = [], back = await run([CUT, on('', 'large'), { ...JSON.parse(on('', 'x').split('\n')[0]!) as object, from: 's0', do: 'mask', of: 'photo', outline: [[60, 40], [89, 40], [89, 69]], as: 'half' }, { from: 's0', do: 'fill', of: 'large', masks: ['mug'], as: 'made' }], [(ask) => { seen.push(ask.things.map(({ name }) => name)); return made(300, 200, [layer('Ground', even(300, 200, [240, 240, 240])), layer('Mug', even(30, 30, [9, 9, 9]), 50, 50)]); }], { fill: (whole) => Promise.resolve(even(whole.width, whole.height, [240, 240, 241])) });
+  expect([seen, [...back.saved.at(-1)!.masks.keys()].sort(), back.saved.length, news(back, 4)]).toEqual([[['thing']], ['half', 'thing'], 4, expect.stringContaining('fault of the tool')]);
 });
 
 it('has a kit that is a program itself', () => { expect(() => new Function(`return async () => {${PRELUDE}{}}`)).not.toThrow(); });

@@ -63,11 +63,16 @@ function outlinesIn(raw: Record<string, unknown>, of: string, find: FindView, gi
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}$/u, KINDS = ['gone', 'there', 'unchanged', 'text', 'size', 'look'] as const;
 function stepFrom(raw: unknown, find: FindView, programs: string[]): Step | string {
   if (!isRecord(raw)) return 'A step is a JSON object with "do".';
-  const kind = text(raw.do), of = text(raw.of), as = text(raw.as);
+  // Without a name it is called what it is.
+  const kind = text(raw.do), of = text(raw.of), as = text(raw.as) || text(raw.thing).slice(0, 40) || kind;
   if (kind === 'program') {
     const program = text(raw.program) || (programs.shift() ?? '');
     if (!NAME.test(as)) return '"program" needs "as": a new name of letters and digits.';
     return program ? { do: kind, of, program, as } : 'After the JSON object the program comes in a block that begins with ```js and ends with ```.';
+  }
+  if (kind === 'draw') {
+    const words = text(raw.words);
+    return !of ? '"draw" needs "of": the photo that is to be changed.' : !NAME.test(as) ? '"draw" needs "as": a new name of letters and digits.' : words ? { do: kind, of, see: names(raw.see), keep: names(raw.keep), words: words.slice(0, 800), as } : '"draw" needs "words": what is to be done, in one to three sentences.';
   }
   if (kind !== 'cutout' && kind !== 'mask' && kind !== 'fill' && kind !== 'paint') return `There is no step "${kind}". There are only those on the page, and the ends finish, ask, stop.`;
   if (!of) return `"${kind}" needs "of": the name of a picture.`;
@@ -109,8 +114,8 @@ export function readReply(answer: string, find: FindView): Crossed<Reply> {
   const kind = text(last.do), isEnd = kind === 'finish' || kind === 'ask' || kind === 'stop';
   for (const one of isEnd ? parts.slice(0, -1) : isLook ? [] : parts) {
     const step = stepFrom(one, findNow, programs);
-    if (typeof step === 'string') return back(step);
-    if (step.do === 'fill' || step.do === 'paint') from0.set(step.as, from0.get(step.of) ?? step.of);
+    if (typeof step === 'string') return { ...refused('model to step', step), ...(isRecord(one) && text(one.of) ? { of: text(one.of) } : {}) };
+    if (step.do === 'fill' || step.do === 'paint' || step.do === 'draw') from0.set(step.as, from0.get(step.of) ?? step.of);
     steps.push(step);
   }
   const say = text(last.say);
@@ -141,6 +146,13 @@ function complaintIn(raw: unknown): Seen | null | undefined {
   if (!isRecord(raw)) return undefined;
   const own = ['see', 'issue', 'fault', 'what', 'problem', 'description'].map((name) => raw[name]).find((one) => typeof one === 'string'), see = complaint(own);
   return see ? { see, at: seenAt(raw) } : own !== undefined || !Object.values(raw).some((one) => typeof one === 'string' && complaint(one)) ? null : undefined;
+}
+/** Of each changed place: whether it was wanted. Null when not all were answered. */
+export function readChanges(answer: string, asked: number): { readonly see: string; readonly isWanted: boolean }[] | null {
+  const raw = jsonIn(answer);
+  if (!isRecord(raw) || !Array.isArray(raw.places) || raw.places.length < asked) return null;
+  const all = (raw.places as unknown[]).slice(0, asked).map((one) => (isRecord(one) && isYes(one.wanted) !== null ? { see: text(one.see).slice(0, 160), isWanted: isYes(one.wanted)! } : null));
+  return all.includes(null) ? null : all as { see: string; isWanted: boolean }[];
 }
 /** The faults of a hunt; an empty list when it found none, null when it did not answer that. */
 export function readHunt(answer: string): Seen[] | null {

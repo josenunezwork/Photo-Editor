@@ -84,17 +84,19 @@ export type Step =
   | { readonly do: 'fill'; readonly of: string; readonly masks: readonly string[]; readonly outlines: Outlines; /** Areas in which small things lie about: they go, their ground stays. */ readonly bits: Outlines; readonly keep: readonly string[]; readonly as: string }
   /** `words`: what an image model is to do there. */
   | { readonly do: 'paint'; readonly of: string; readonly masks: readonly string[]; readonly outlines: Outlines; readonly keep: readonly string[]; readonly words: string; readonly as: string }
+  /** The whole photo goes to an image model with the wish; of what comes back only what was wanted is laid over the photo. `see`: other pictures it must see. */
+  | { readonly do: 'draw'; readonly of: string; readonly see: readonly string[]; readonly keep: readonly string[]; readonly words: string; readonly as: string }
   /** `of`: the picture it goes on from; empty when it makes a new one. */
   | { readonly do: 'program'; readonly of: string; readonly program: string; readonly as: string };
 export type StepKind = Step['do'];
 
 /** What crosses a joint, or why it does not, with the step that would mend it. */
-export interface Refused { readonly ok: false; readonly joint: string; readonly say: string }
+export interface Refused { readonly ok: false; readonly joint: string; readonly say: string; /** The picture it was about. */ readonly of?: string }
 export type Crossed<T> = { readonly ok: true; readonly value: T; readonly say?: string } | Refused;
 export const refused = (joint: string, say: string): Refused => ({ ok: false, joint, say });
 export const crossed = <T>(value: T, say?: string): Crossed<T> => ({ ok: true, value, ...(say ? { say } : {}) });
 
-export type AskFor = 'steer' | 'mask' | 'result' | 'hunt';
+export type AskFor = 'steer' | 'mask' | 'changes' | 'result' | 'hunt';
 export interface ModelAsk { readonly for: AskFor; readonly model: 'small' | 'large'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 export interface ModelAnswer { readonly text: string; readonly usd: number; readonly ms: number }
 
@@ -102,9 +104,9 @@ export interface ModelAnswer { readonly text: string; readonly usd: number; read
 export class NoAnswer extends Error {}
 
 /** What goes to an image model: a part of a picture, never all of a large one; what of it may change (1 in `hole`); words. A new `attempt` is a new, paid question. */
-export interface PaintAsk { readonly part: Pixels; readonly hole: Uint8Array; /** 1 where nothing may change, whatever the model drew there. It ends a little inside of what stays: the edge of a mask is off by some pixels, and light from what goes lies on it. */ readonly keep?: Uint8Array; readonly words: string; readonly attempt: number; /** Width to height of `part`, as the model names it. */ readonly shape: string }
+export interface PaintAsk { readonly part: Pixels; readonly hole: Uint8Array; /** 1 where nothing may change, whatever the model drew there. It ends a little inside of what stays: the edge of a mask is off by some pixels, and light from what goes lies on it. */ readonly keep?: Uint8Array; readonly words: string; readonly attempt: number; /** Width to height of `part`, as the model names it. */ readonly shape: string; /** All of `part` was sent with a wish and not with a place: what the model really changed is the hole. */ readonly whole?: boolean; /** Other photos the model must see. */ readonly others?: readonly Pixels[] }
 /** Its answer, laid over `part`: of the same size, clear outside of the hole, except where the model's change goes on from it (the finger the outline forgot), and never in `keep`. `placed`: whether enough points told how it lies. */
-export interface Painted { readonly patch: Pixels; readonly placed: 'known' | 'unknown'; readonly shift: number; readonly usd: number; readonly isNew: boolean }
+export interface Painted { readonly patch: Pixels; readonly placed: 'known' | 'unknown' | /** Nothing of the part is as it was: another picture, and all of it. */ 'other'; readonly shift: number; readonly usd: number; readonly isNew: boolean }
 
 /** A thing that was cut out before, for a program: what `cover` holds of a picture. */
 export interface ProgramThing { readonly name: string; readonly box: Box; readonly cover: Uint8Array; readonly from: () => Pixels }

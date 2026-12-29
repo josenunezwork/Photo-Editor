@@ -87,8 +87,8 @@ export function madeUp(answers: Readonly<Partial<Record<ModelAsk['for'], readonl
 const MOST_PICTURE = 0.16;
 /** The image model through a command: {png, words, ratio, size} on stdin, {raw, picture, mime, usd} or {none, notSent} back. Everything paid lies in `folder`. */
 export function paintBy(painter: string, folder: string, env: NodeJS.ProcessEnv, purse: Purse): NonNullable<ChainPorts['paint']> {
-  const send: SendPicture = async ({ height, png, shape, width, words }, signal) => {
-    const hold = purse.hold('pictures', MOST_PICTURE), said = JSON.parse(await commandSays('node', [painter], JSON.stringify({ png: Buffer.from(png).toString('base64'), words, ratio: shape, size: Math.max(width, height) > 1100 ? '2K' : '1K' }), signal, env)) as { raw?: string; picture?: string; mime?: string; usd?: number; none?: string; notSent?: boolean };
+  const send: SendPicture = async ({ height, others, png, shape, width, words }, signal) => {
+    const hold = purse.hold('pictures', MOST_PICTURE), said = JSON.parse(await commandSays('node', [painter], JSON.stringify({ pictures: [png, ...others].map((one) => ({ mime: 'image/png', data: Buffer.from(one).toString('base64') })), words, ratio: shape, size: Math.max(width, height) > 1100 ? '2K' : '1K' }), signal, env)) as { raw?: string; picture?: string; mime?: string; usd?: number; none?: string; notSent?: boolean };
     if (said.raw !== undefined || said.notSent) hold.settle(said.usd ?? 0, { shape });
     if (said.raw === undefined) throw Object.assign(new NoAnswer(said.none ?? 'The image model gave no answer.'), { notSent: said.notSent === true });
     return { raw: Buffer.from(said.raw), image: said.picture ? { bytes: Buffer.from(said.picture, 'base64'), mimeType: said.mime ?? 'image/jpeg' } : null, usd: said.usd ?? 0 };

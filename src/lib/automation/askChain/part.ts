@@ -34,3 +34,10 @@ export function partFor(hole: Box, { height, width }: Size): { readonly box: Box
   }
   return null;
 }
+
+/** The largest part of all of it in one of the shapes, in the middle; `by`: how much smaller it is sent when it is larger than what the model draws. */
+export function wholePart({ height, width }: Size): { readonly box: Box; readonly shape: PartShape; readonly by: number } {
+  const [first] = PART_SHAPES.map((shape) => { const ratio = ratioOf(shape), wide = Math.min(width, Math.round(height * ratio)), high = Math.min(height, Math.round(wide / ratio)), left = Math.floor((width - wide) / 2), top = Math.floor((height - high) / 2); return { shape, box: { left, top, right: left + wide, bottom: top + high }, area: wide * high }; }).sort((one, other) => other.area - one.area);
+  const { box, shape } = first!;
+  return { box, shape, by: Math.min(1, MOST_PART / Math.max(box.right - box.left, box.bottom - box.top)) };
+}

@@ -26,7 +26,7 @@ const inThing = (p: number): boolean => p % W >= 60 && p % W < 90 && p >= 40 * W
 const photo = (): Pixels => { const out = blank(W, H); for (let p = 0; p < W * H; p += 1) out.data.set(inThing(p) ? [30, 30, 40, 255] : [190 + Math.floor(p % W / 8), 180, 150, 255], p * 4); return out; };
 const CUT = { from: 's0', doneWhen: [{ kind: 'gone', words: 'The spoon is gone' }, { kind: 'unchanged', words: 'The rest is as before' }], do: 'cutout', of: 'photo', box: [40, 20, 110, 90], thing: 'the spoon', as: 'spoon' };
 const FILL = { do: 'fill', of: 'photo', masks: ['spoon'], as: 'without' }, FINISH = { do: 'finish', picture: 'without', say: 'The spoon is gone.' };
-const LOOKS = { mask: { whole: true, only: true, solid: true, shadow: 'none', see: '' }, result: { lines: [{ is: 'yes', see: '' }, { is: 'yes', see: '' }], other: '' }, hunt: { pairs: ['wood'], faults: [] } };
+const LOOKS = { changes: { places: [{ see: 'gone', wanted: true }] }, mask: { whole: true, only: true, solid: true, shadow: 'none', see: '' }, result: { lines: [{ is: 'yes', see: '' }, { is: 'yes', see: '' }], other: '' }, hunt: { pairs: ['wood'], faults: [] } };
 
 const before = useEditorStore.getState();
 let opened: Document, asked: ModelAsk[], reads: number;

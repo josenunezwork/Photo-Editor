@@ -87,3 +87,15 @@ export function printOf(...parts: readonly ArrayLike<number>[]): string {
   for (const part of parts) for (let i = 0; i < part.length; i += 1) { a = Math.imul(a ^ part[i]!, 0x01000193); b = Math.imul(b ^ part[i]!, 0x5bd1e995) ^ (b >>> 15); }
   return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
 }
+
+/** To a larger size, soft between the pixels; color counts as much as it is there. */
+export function enlarged(from: Pixels, { height, width }: Size): Pixels {
+  const out = blank(width, height), dx = from.width / width, dy = from.height / height;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const u = Math.min(from.width - 1, Math.max(0, (x + 0.5) * dx - 0.5)), v = Math.min(from.height - 1, Math.max(0, (y + 0.5) * dy - 0.5)), x0 = Math.floor(u), y0 = Math.floor(v), at = (y * width + x) * 4;
+    let all = 0, r = 0, g = 0, b = 0;
+    for (let j = 0; j < 2; j += 1) for (let i = 0; i < 2; i += 1) { const p = (Math.min(from.height - 1, y0 + j) * from.width + Math.min(from.width - 1, x0 + i)) * 4, a = from.data[p + 3]! * (i ? u - x0 : 1 - u + x0) * (j ? v - y0 : 1 - v + y0); all += a; r += from.data[p]! * a; g += from.data[p + 1]! * a; b += from.data[p + 2]! * a; }
+    if (all > 0) { out.data[at] = r / all; out.data[at + 1] = g / all; out.data[at + 2] = b / all; out.data[at + 3] = all; }
+  }
+  return out;
+}

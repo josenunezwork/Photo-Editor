@@ -15,14 +15,14 @@ import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { blendZoneEdgeMembrane } from './composePaidCarrierResult';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
-import { reachOf } from './chainReach';
+import { changesOf, fadeOf, reachOf } from './chainReach';
 import { createGeminiFrameMapping, GEMINI_FRAME_LIMITS, GEMINI_REGISTRATION_LIMITS, geminiPasteWeights, mapGeminiFullFrame, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiCarrierRegistrationResult } from './geminiFrameMapping';
 import { decodeGeminiJpeg, readGeminiJpegGeometry } from './geminiJpegDecode';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 import { isBlankReply } from './paidCarrierFrameCheck';
 
 /** Sends one picture question and gives back the reply as it came. An error with `notSent: true` says for sure that nothing left. */
-export type SendPicture = (ask: { readonly png: Uint8Array; readonly width: number; readonly height: number; readonly words: string; readonly shape: string; readonly key: string }, signal: AbortSignal) => Promise<{ readonly raw: Uint8Array; readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null; readonly usd: number }>;
+export type SendPicture = (ask: { readonly png: Uint8Array; readonly width: number; readonly height: number; readonly words: string; readonly shape: string; readonly key: string; /** Other photos it must see, as PNG. */ readonly others: readonly Uint8Array[] }, signal: AbortSignal) => Promise<{ readonly raw: Uint8Array; readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null; readonly usd: number }>;
 
 const MOST_EDGE = 2048;
 /** Width to height of the reply against the part: past this the model drew another picture. */
@@ -50,9 +50,11 @@ function checked({ attempt, hole, part, words }: PaintAsk): void {
   if (!hole.some(Boolean)) throw new Error('The hole is empty: there is nothing to paint.');
   if (!words.trim() || !Number.isSafeInteger(attempt)) throw new Error('A picture question needs words and a whole number as its attempt.');
 }
-function keyOf({ attempt, hole, part, shape, words }: PaintAsk): string {
-  const hash = createHash('sha256').update(JSON.stringify(['chain-paint-1', part.width, part.height, words, shape, attempt]));
-  return hash.update(bytesOf(part)).update(hole.map((is) => (is ? 1 : 0))).digest('hex');
+function keyOf({ attempt, hole, others = [], part, shape, whole, words }: PaintAsk): string {
+  const hash = createHash('sha256').update(JSON.stringify(['chain-paint-1', part.width, part.height, words, shape, attempt, ...(whole ? ['whole', others.map(({ height, width }) => [width, height])] : [])]));
+  hash.update(bytesOf(part)).update(hole.map((is) => (is ? 1 : 0)));
+  for (const one of others) hash.update(bytesOf(one));
+  return hash.digest('hex');
 }
 
 // ── The journal ──
@@ -121,7 +123,7 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
   wanted();
   let reply: Reply;
   // Never the signal of who asks: what has left is paid, so its reply is waited for and kept.
-  try { reply = await send({ png, width, height, words, shape: ask.shape, key }, new AbortController().signal); } catch (error) {
+  try { reply = await send({ png, width, height, words, shape: ask.shape, key, others: (ask.others ?? []).map((one) => encodeRgba8PngFastBytes({ width: one.width, height: one.height, data: bytesOf(one) })) }, new AbortController().signal); } catch (error) {
     const say = error instanceof Error ? error.message : String(error);
     if (!isRecord(error) || error.notSent !== true) throw new NoAnswer(`The picture question may have reached the model, but no reply came: ${say} It counts as paid; only a new attempt is sent.`, { cause: error });
     await rm(join(folder, `${key}.json`), { force: true });
@@ -191,8 +193,10 @@ function shiftOver(hole: Uint8Array, width: number, height: number, { scaleX, sc
   return Math.hypot(Math.max(off(left, width, scaleX, shiftX), off(right, width, scaleX, shiftX)), Math.max(off(top, height, scaleY, shiftY), off(bottom, height, scaleY, shiftY)));
 }
 
+const maskOf = (hole: Uint8Array): Uint8Array => { const mask = new Uint8Array(hole.length * 4); hole.forEach((is, p) => { if (is) mask[p * 4 + 3] = 255; }); return mask; };
+
 /** Free, and the same again from the same reply. */
-async function laidOver({ hole: asked, keep, part }: PaintAsk, image: NonNullable<Reply['image']>, signal: AbortSignal): Promise<Pick<Painted, 'patch' | 'placed' | 'shift'>> {
+async function laidOver({ hole: given, keep, part, whole: isWhole }: PaintAsk, image: NonNullable<Reply['image']>, signal: AbortSignal): Promise<Pick<Painted, 'patch' | 'placed' | 'shift'>> {
   const { height, width } = part, source = bytesOf(part);
   let reply = await decoded(image, signal);
   if (Math.abs(reply.width / reply.height / (width / height) - 1) > MOST_OFF_SHAPE) throw new Error(`The reply has another shape: ${reply.width.toString()}x${reply.height.toString()} for a part of ${width.toString()}x${height.toString()}.`);
@@ -201,20 +205,28 @@ async function laidOver({ hole: asked, keep, part }: PaintAsk, image: NonNullabl
   const mapping = createGeminiFrameMapping(width, height, reply.width, reply.height);
   if (!mapping) throw new Error(`The reply is too small: ${reply.width.toString()}x${reply.height.toString()} for a part of ${width.toString()}x${height.toString()}.`);
 
-  const mask = new Uint8Array(source.length);
-  asked.forEach((is, p) => { if (is) mask[p * 4 + 3] = 255; });
   // The reply went through one change of size and back; what it is held against goes through the same, or softness reads as a shift.
   const reference = reply.width === width && reply.height === height ? source : mapGeminiFullFrame(prepareGeminiFullFrame(source, mapping), mapping);
-  const found = registerGeminiCarrierFrame({ candidate: reply.data, candidateWidth: reply.width, candidateHeight: reply.height, reference, mask, targetWidth: width, targetHeight: height, mapping, requireFarAgreement: true });
+  const lie = (over: Uint8Array, requireFarAgreement: boolean): GeminiCarrierRegistrationResult => registerGeminiCarrierFrame({ candidate: reply.data, candidateWidth: reply.width, candidateHeight: reply.height, reference, mask: over, targetWidth: width, targetHeight: height, mapping, requireFarAgreement });
+  let asked = given;
+  if (isWhole) {
+    // What it changed is found by where it lies, and where it lies is told best by what it did not change.
+    const first = lie(new Uint8Array(source.length), false).pixels, changed = changesOf(first, reference, width, height);
+    if (isBlankReply(first, source, maskOf(given), width * height)) throw new Error('The reply is blank: one color and no picture.');
+    if (!changed) return { patch: { width, height, data: new Uint8ClampedArray(mapGeminiFullFrame(reply.data, mapping)) }, placed: 'other', shift: 0 };
+    if (!changed.some(Boolean)) throw new Error('Nothing was done: the reply is the same as the photo.');
+    asked = changed;
+  }
+  const mask = maskOf(asked), found = lie(mask, true);
   // `anchorCount` only says that there were points. When no place suits them the reply comes back as it lay, with a high loss.
   const isPlaced = found.anchorCount >= GEMINI_REGISTRATION_LIMITS.minAnchors && found.lossAfter < GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss;
   if (isBlankReply(found.pixels, source, mask, width * height)) throw new Error('The reply is blank: one color and no picture.');
   // Without a known place every edge would look changed.
-  const { hole, more } = isPlaced ? reachOf(found.pixels, reference, asked, keep, width, height) : { hole: asked, more: 0 };
+  const { hole, more } = isPlaced ? reachOf(found.pixels, reference, asked, keep, width, height, isWhole) : { hole: asked, more: 0 };
   if (more) hole.forEach((is, p) => { if (is) mask[p * 4 + 3] = 255; });
   if (hole.some((is, p) => is && found.pixels[p * 4 + 3]! < 255)) throw new Error('The reply is see-through inside the hole.');
 
-  const tone = correctGenerativeDrift(source, found.pixels, mask, width, height, { ringOnly: true, maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE, newContent: true });
+  const tone = correctGenerativeDrift(source, found.pixels, mask, width, height, { ringOnly: !isWhole, maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE, newContent: true });
   const { driftDeltaEOutsideBefore: off, driftSkipCode: code } = tone.measurements;
   const shift = found.reRegistered ? shiftOver(hole, width, height, found) : 0, rim = Math.ceil(shift) + 2;
   // What a true copy differs by is seen outside of the hole, away from the edge the shift left empty. Capped, or a reply that changed everything would count as a copy.
@@ -226,8 +238,9 @@ async function laidOver({ hole: asked, keep, part }: PaintAsk, image: NonNullabl
 
   // Where one tone for all does not fit, the step at the rim is faded into the hole.
   const isMatched = code === DRIFT_SKIP_CODE.applied || code === DRIFT_SKIP_CODE.localShift || code === DRIFT_SKIP_CODE.noGain && off <= GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE;
-  const colors = isMatched ? tone.pixels : blendZoneEdgeMembrane(source, tone.pixels, hole, width, height, Math.max(12, Math.round(Math.max(width, height) / 32))).pixels;
+  const colors = isMatched || isWhole ? tone.pixels : blendZoneEdgeMembrane(source, tone.pixels, hole, width, height, Math.max(12, Math.round(Math.max(width, height) / 32))).pixels;
   const soft = geminiPasteWeights(mask, width, height, Math.max(2, Math.min(6, Math.round(Math.max(width, height) / 256)))), data = new Uint8ClampedArray(source.length);
+  if (isWhole) fadeOf(colors, reference, hole, width, height).forEach((weight, p) => { if (weight > soft[p]! && !keep?.[p]) soft[p] = weight; });
   soft.forEach((weight, p) => { if (weight > 0) { data.set(colors.subarray(p * 4, p * 4 + 3), p * 4); data[p * 4 + 3] = Math.round(weight * 255); } });
   return { patch: { width, height, data }, placed: isPlaced ? 'known' : 'unknown', shift: isPlaced ? shift : 0 };
 }

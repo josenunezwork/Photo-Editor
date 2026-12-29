@@ -12,16 +12,16 @@ const CUT = { from: 's0', doneWhen: [{ kind: 'gone', words: 'The thing is gone' 
 const FILL = { do: 'fill', of: 'photo', masks: ['thing'], as: 'without' }, FINISH = { do: 'finish', picture: 'without', say: 'It is gone.' };
 const RIGHT = { whole: true, only: true, solid: true, shadow: 'none', see: '' }, PASSED = { lines: [{ is: 'yes', see: '' }, { is: 'yes', see: '' }], other: '' };
 
-const NONE = { pairs: ['wood'], faults: [] };
+const NONE = { pairs: ['wood'], faults: [] }, WANTED = { places: [{ see: 'the thing is gone', wanted: true }] };
 
 const cutout = (part: Pixels): Uint8Array => { const cover = new Uint8Array(part.width * part.height); for (let p = 0; p < cover.length; p += 1) cover[p] = part.data[p * 4]! < 100 ? 255 : 0; return cover; };
 const fill = (whole: Pixels, hole: Uint8Array): Pixels => { const out = { ...whole, data: new Uint8ClampedArray(whole.data) }; hole.forEach((is, p) => { if (is) out.data.set([200, 180, 150, 255], p * 4); }); return out; };
 
 interface Run { readonly end: ChainEnd; readonly asked: ModelAsk[]; readonly saved: State[]; readonly given: Pixels }
-async function run(steers: readonly unknown[], { hunts = [], looks = [], masks = [], ports = {}, signal = new AbortController().signal, job }: { hunts?: unknown[]; looks?: unknown[]; masks?: unknown[]; ports?: Partial<ChainPorts>; signal?: AbortSignal; job?: Partial<ChainJob> } = {}): Promise<Run> {
-  const asked: ModelAsk[] = [], saved: State[] = [], left = { steer: [...steers], mask: [...masks], result: [...looks], hunt: [...hunts] }, given = photo();
+async function run(steers: readonly unknown[], { changes = [], hunts = [], looks = [], masks = [], ports = {}, signal = new AbortController().signal, job }: { changes?: unknown[]; hunts?: unknown[]; looks?: unknown[]; masks?: unknown[]; ports?: Partial<ChainPorts>; signal?: AbortSignal; job?: Partial<ChainJob> } = {}): Promise<Run> {
+  const asked: ModelAsk[] = [], saved: State[] = [], left = { steer: [...steers], mask: [...masks], changes: [...changes], result: [...looks], hunt: [...hunts] }, given = photo();
   const end = await runChain({ wish: 'Take the thing away', pictures: [{ name: 'photo', pixels: given }], texts: new Map(), ...job }, {
-    ask: (one) => { asked.push(one); const said = left[one.for].shift() ?? { steer: { do: 'stop', say: 'no more' }, mask: RIGHT, result: PASSED, hunt: NONE }[one.for]; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0.001, ms: 1 }); },
+    ask: (one) => { asked.push(one); const said = left[one.for].shift() ?? { steer: { do: 'stop', say: 'no more' }, mask: RIGHT, changes: WANTED, result: PASSED, hunt: NONE }[one.for]; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0.001, ms: 1 }); },
     cutout: (part) => Promise.resolve(cutout(part)), fill: (whole, hole) => Promise.resolve(fill(whole, hole)), ...ports,
   }, { save: (state) => { saved.push(state); return Promise.resolve(); }, note: () => Promise.resolve() }, { signal, limits: { ...CHAIN_LIMITS, askMs: 60 } });
   return { end, asked, saved, given };
@@ -113,7 +113,7 @@ it('makes a box larger by itself when the thing runs out of it, and takes the ph
 });
 
 it('closes no way because of a wrong name, and lets a wrong mask be mended', async () => {
-  const early = await run([CUT, { ...FILL, from: 's0' }, FILL, FINISH]);
+  const early = await run([CUT, { ...FILL, masks: ['another'] }, FILL, FINISH]);
   expect([early.end.did, early.end.refusals]).toEqual(['done', { 'mask to fill': 1 }]);
   const mended = await run([{ ...CUT, thing: 'a part of it' }, { do: 'mask', of: 'photo', plus: ['thing'], outline: [[60, 40], [90, 40], [90, 70], [60, 70]], thing: 'the thing', as: 'all of it' }, { ...FILL, masks: ['all of it'] }, FINISH], { masks: [{ ...RIGHT, whole: 'no' }, { ...RIGHT, whole: 'yes' }] });
   expect([mended.end.did, mended.end.refusals]).toEqual(['done', {}]);
@@ -144,9 +144,9 @@ it('shows next the picture it works on, and a list as far as it says', async () 
 });
 
 /** What the runs above ask, answered from a list; `at` breaks one answer. */
-const ANSWERS = { steer: [CUT, FILL, FINISH], mask: [RIGHT], result: [PASSED], hunt: [NONE] };
+const ANSWERS = { steer: [CUT, FILL, FINISH], mask: [RIGHT], changes: [], result: [PASSED], hunt: [NONE] };
 function listed(at = -1, breaks: (signal: AbortSignal) => Promise<ModelAnswer> = () => Promise.reject(new Error('killed'))): { readonly ask: ChainPorts['ask']; readonly count: () => number } {
-  const left = { steer: [...ANSWERS.steer], mask: [...ANSWERS.mask], result: [...ANSWERS.result], hunt: [...ANSWERS.hunt] };
+  const left = { steer: [...ANSWERS.steer], mask: [...ANSWERS.mask], changes: [], result: [...ANSWERS.result], hunt: [...ANSWERS.hunt] };
   let n = 0;
   return { count: () => n, ask: (one, signal) => { n += 1; return n - 1 === at ? breaks(signal) : Promise.resolve({ text: JSON.stringify(left[one.for].shift()), usd: 0.001, ms: 1 }); } };
 }
