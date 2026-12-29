@@ -103,6 +103,7 @@ export interface AskSetReviewSurfaceProps {
   /** The answers to the first three of a large set; the review shows those photos while `view.sample.three` is set. */
   readonly onGoOn?: () => void;
   readonly onChangeWish?: () => void;
+  readonly onStopFirstThree?: () => void;
   readonly onUndoAll?: () => void;
   readonly onToggleSkipTile: (tileId: string) => void;
   /** Sends a photo the engine stopped on back to the engine queue. */
@@ -2247,7 +2248,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         )}
       </div>
 
-      {three ? <AskSetFirstThreeActions rest={three.rest} ready={view.sample?.ready === true && !busy} onGoOn={() => props.onGoOn?.()} onChangeWish={() => props.onChangeWish?.()} onStop={onClose} /> : null}
+      {three ? <AskSetFirstThreeActions rest={three.rest} ready={view.sample?.ready === true && !busy} onGoOn={() => props.onGoOn?.()} onChangeWish={() => props.onChangeWish?.()} onStop={props.onStopFirstThree ?? onClose} /> : null}
 
       {view.inspection ? (
         <InspectionOverlay

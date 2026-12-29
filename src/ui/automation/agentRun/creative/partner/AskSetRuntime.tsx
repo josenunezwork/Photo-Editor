@@ -125,7 +125,7 @@ export function AskSetRuntime(props: {
   return <AskSetTileCorrections set={controller} engineCost={props.engineCost}
     group={!group.locked ? null : group.card?.phase === 'rest-sending' ? 'rest' : 'first'}>{!props.visible || !inScope ? null : <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
-    onKeepAll={() => { void controller.keepAll(); }} onGoOn={controller.finishSample}
+    onKeepAll={() => { void controller.keepAll(); }} onGoOn={controller.finishSample} onStopFirstThree={controller.stopFirstThree}
     onChangeWish={() => { const words = view.intent?.originalText ?? ''; controller.close(); props.onChangeWish?.(words); }} onUndoAll={() => { void controller.undoAll(); }} onToggleSkipTile={group.locked ? () => undefined : controller.toggleSkipTile}
     onRetryTile={controller.retryTile} onSendTileToEngine={controller.sendTileToEngine}
     onUndoTile={id => { void controller.undoTile(id); }} onInspectTile100={id => { void controller.inspectTile100(id); }}

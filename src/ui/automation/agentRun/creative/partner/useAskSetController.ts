@@ -15,7 +15,7 @@ import { askSetPreparedCount, askSetToneSummary, countAskSetOutcomes, isAskSetSe
 import { openAskSetProjectLooks } from './askSetOpenProjectLooks';
 import { ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
-import { carrySetWords, readFirstThreeAnswer } from './pickFirstThree';
+import { carrySetWords, FIRST_THREE_COPY, readFirstThreeAnswer } from './pickFirstThree';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import {
   askSetProjectLookCandidates,
@@ -977,6 +977,9 @@ export function useAskSetController(options: {
     return answer && { answer, act: answer === 'go-on' ? finishSample : close };
   };
 
+  /** Stop, pressed beside the first three: the line that asked to go on then says what became of it. */
+  const stopFirstThree = useCallback(() => { sample?.reply(FIRST_THREE_COPY.answered.stop, false); close(); }, [close, sample]);
+
   const settled = isAskSetSettled({
     open,
     preparing,
@@ -1188,6 +1191,7 @@ export function useAskSetController(options: {
     forgetScope: () => { chosenScopeRef.current = null; },
     // The project's Looks… dialog; the runtime only passes it to the review.
     openProjectLooks: openAskSetProjectLooks,
+    stopFirstThree,
     repeatKeptFix,
     setFidelity,
     stop,
