@@ -30,5 +30,6 @@ export interface UnsavedFile { readonly result: ProgramBoxResult; readonly from:
 
 /** Files of a window that went away without a question, because its photo was closed or the app left the place. The next window offers them. */
 let leftBehind: readonly UnsavedFile[] = [];
-export const leaveBehind = (files: readonly UnsavedFile[]): void => { leftBehind = files; };
-export const takeLeftBehind = (): readonly UnsavedFile[] => { const files = leftBehind; leftBehind = []; return files; };
+export const filesLeftBehind = (): readonly UnsavedFile[] => leftBehind;
+/** They belong to no photo or files of the next window, so nothing there takes their place. */
+export const leaveBehind = (files: readonly UnsavedFile[]): void => { leftBehind = files.map(one => ({ ...one, subject: 'a window before' })); };

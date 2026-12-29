@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkle, X } from 'lucide-react';
 
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
-import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { isFull, PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { askConnected, consentToWrite, programWriters, writeProgram, WriterError, type ProgramWriter } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
+import { touchedBy } from '@/lib/automation/programBox/manyNames';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
@@ -24,7 +25,7 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_CHIP, BUTTON_ICON, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
-import { FinishedFiles, leaveBehind, takeLeftBehind, type UnsavedFile } from './finishedFiles';
+import { filesLeftBehind, FinishedFiles, leaveBehind, type UnsavedFile } from './finishedFiles';
 import { picturePacker } from './packedPictures';
 import { failureWords, plainSay, PROGRAM_BOX_COPY as COPY, writerName, writerTrouble } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
@@ -46,7 +47,7 @@ const page = Object.values(import.meta.glob<string>('/src/lib/automation/program
 const close = (): void => useProgramBoxWindow.setState({ open: false });
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 /** What a run left: its results, what is said about them, and the program, which may still run on all files or become a button. */
-interface Ended { readonly run: number; readonly over: readonly File[]; readonly program: string; readonly results: readonly ProgramBoxResult[]; readonly said: readonly string[]; readonly asks: string | null; readonly isFirstThree: boolean; readonly isRight: boolean; /** The wish it answers, and about what: other words, or the same about another photo, may be sent again. */ readonly wish: string; readonly subject: Subject }
+interface Ended { readonly run: number; readonly over: readonly File[]; readonly program: string; readonly results: readonly ProgramBoxResult[]; readonly said: readonly string[]; readonly asks: string | null; readonly isFirstThree: boolean; readonly isRight: boolean; /** The files a run that was stopped had not come to: the same program can go on with them. */ readonly others?: readonly File[]; /** The wish it answers, and about what: other words, or the same about another photo, may be sent again. */ readonly wish: string; readonly subject: Subject }
 
 const SMALL = 'text-[12px] leading-4';
 /** So often a file at which the program does not come on is left out, and the program begins again; then it is the program. */
@@ -71,7 +72,7 @@ function ProgramBoxSheet() {
   const [glanced, setGlanced] = useState<{ readonly at: typeof about; readonly look: Glance } | null>(null), glance = glanced?.at === about ? glanced.look : null;
   const [program, setProgram] = useState(''), [busy, setBusy] = useState(false), [trouble, setTrouble] = useState<string | null>(null), [mistake, setMistake] = useState<string | null>(null);
   const [ended, setEnded] = useState<Ended | null>(null), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
-  const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null), [inDownloads, setInDownloads] = useState<ReadonlySet<ProgramBoxResult>>(new Set()), [earlier, setEarlier] = useState(takeLeftBehind), [leaves, setLeaves] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null), [inDownloads, setInDownloads] = useState<ReadonlySet<ProgramBoxResult>>(new Set()), [earlier, setEarlier] = useState(filesLeftBehind), [leaves, setLeaves] = useState(false);
   const [buttons, setButtons] = useState(programButtons), [naming, setNaming] = useState<string | null>(null), [gone, setGone] = useState<ProgramButton | null>(null);
   const runRef = useRef<AbortController | null>(null), runs = useRef(0), tries = useRef(new FinishedFiles()), [live, sendLive] = useAskLive(), liveRef = useRef<ProgramLive | null>(null), [liveOn, setLiveOn] = useState<string | null>(null), isGone = useRef(false);
   const sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => smallPhoto(file)])), [files]);
@@ -81,11 +82,11 @@ function ProgramBoxSheet() {
   /** The files of a run that lie nowhere but here. The first three of many are made again with all of them. */
   const unsavedIn = (run: Ended | null): readonly UnsavedFile[] => (run && !run.isFirstThree ? run.results.flatMap(result => (result.kind === 'layer' || inDownloads.has(result) ? [] : [{ result, from: result.kind === 'move' ? run.over.find(({ name }) => name === result.from) ?? null : null, subject: run.subject }])) : []);
   const earlierUnsaved = earlier.filter(({ result }) => !inDownloads.has(result));
-  /** What would be lost with the window. A later try over the same files took the place of an earlier one. */
-  const unsaved = [...unsavedIn(ended), ...earlierUnsaved.filter(one => one.subject !== subject)], unsavedRef = useRef(unsaved);
+  /** What would be lost with the window. Results of a later try over the same files took the place of the earlier ones. */
+  const mine = unsavedIn(ended), unsaved = [...mine, ...earlierUnsaved.filter(one => ended === null || ended.results.length === 0 || one.subject !== ended.subject)], unsavedRef = useRef(unsaved);
   useEffect(() => { unsavedRef.current = unsaved; });
   /** Another run, other files or another photo take the place of what is shown: its files stay within reach. */
-  const putAside = (): void => { const mine = unsavedIn(ended); if (mine.length > 0) setEarlier(all => [...all.filter(one => one.subject !== ended?.subject), ...mine]); };
+  const putAside = (): void => { if (mine.length > 0) setEarlier(all => [...all.filter(one => one.subject !== ended?.subject), ...mine]); };
 
   // Its photo was closed, or the app went elsewhere: nobody was asked, so the next window offers the files. Stop comes first, for it brings what is finished so far.
   useEffect(() => () => { runRef.current?.abort(); leaveBehind(unsavedRef.current); }, []);
@@ -163,27 +164,31 @@ function ProgramBoxSheet() {
   };
 
   /** `work` gives the program that ended and what came of it; all it leaves is shown here. */
-  const begin = async (over: readonly File[] | null, isFirstThree: boolean, isWish: boolean, work: (port: ProgramBoxPort, stop: AbortSignal, runIt: (text: string) => Promise<ProgramBoxOutcome>) => Promise<{ readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts?: readonly string[] }>) => {
+  const begin = async (over: readonly File[] | null, isFirstThree: boolean, isWish: boolean, /** The run this one goes on with: its files count, too. */ goesOn: Ended | null, work: (port: ProgramBoxPort, stop: AbortSignal, runIt: (text: string) => Promise<ProgramBoxOutcome>) => Promise<{ readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts?: readonly string[] }>) => {
     const port = programBoxPort();
     if (!port || !actions || busy || (!over && !document)) return;
     const stop = new AbortController(), record: Record = { looked: new Set(), unread: new Set(), stoppedAt: new Set() };
     runRef.current = stop; tries.current = new FinishedFiles();
     // What was there is only put aside: Stop, or a run that fails, gives it back, the new layers of the last program and the person's answer with it. What was said of a photo is not brought to another.
-    const giveBack = (): void => { if (!over && useEditorStore.getState().document !== document) return; setEnded(ended); setShowsBefore(false); setAnswered(answered); setReply(reply); };
+    const giveBack = (): void => { if (!over && useEditorStore.getState().document !== document) return; setEnded(ended); setShowsBefore(false); setAnswered(answered); setReply(reply); setEarlier(earlier); };
+    const before = goesOn?.results ?? [], all = goesOn?.over ?? over ?? [];
+    /** A run that went on shows its files together with those from before. */
+    const together = (): void => { if (before.length > 0) setEarlier(some => some.filter(({ result }) => !before.includes(result))); };
     /** What was finished before the run ended is shown in its place. False when there is nothing, or the program lied about its results. */
-    const showFinished = (text: string): boolean => {
+    const showFinished = (text: string, canGoOn: boolean): boolean => {
       const made = tries.current.forPerson(over?.map(({ name }) => name) ?? []);
       if (made.length === 0) return false;
-      const left: Ended = { run: (runs.current += 1), over: over ?? [], program: text, results: made, said: [COPY.stoppedEarly(made.length), ...recordOf(over ?? [], record.looked, record.unread, made, '', record.stoppedAt)], asks: null, isFirstThree: false, isRight: false, wish, subject };
-      putAside(); setEnded(left); unsavedRef.current = [...unsavedRef.current, ...unsavedIn(left)];
+      const touched = touchedBy(made, over?.map(({ name }) => name) ?? []), others = canGoOn ? (over ?? []).filter(({ name }) => !touched.has(name) && !record.unread.has(name) && !record.stoppedAt.has(name)) : [];
+      const left: Ended = { run: (runs.current += 1), over: all, program: text, results: [...before, ...made], said: [COPY.stoppedEarly(before.length + made.length), ...(record.unread.size + record.stoppedAt.size > 0 ? recordOf([], record.looked, record.unread, made, '', record.stoppedAt) : [])], asks: null, isFirstThree: false, isRight: false, others, wish, subject };
+      setEnded(left); together(); unsavedRef.current = [...unsavedRef.current, ...unsavedIn(left)];
       return true;
     };
     let latest = '';
-    setSaved(null); setEnded(null); setTrouble(null); setMistake(null); setShowsBefore(draft !== null); setNaming(null); setGone(null); setLeaves(false); setBusy(true);
+    putAside(); setSaved(null); setEnded(null); setTrouble(null); setMistake(null); setShowsBefore(draft !== null); setNaming(null); setGone(null); setLeaves(false); setBusy(true);
     const seen = programLive(sendLive, { who: isWish && writer ? writerName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree && files ? files.length : null });
     liveRef.current = seen; setLiveOn(over ? null : document?.id ?? null);
     // In the click on Stop itself: what still ends behind it is nobody's news any more.
-    stop.signal.addEventListener('abort', () => { liveRef.current = null; sendLive({ kind: 'done', how: 'stopped' }); if (!showFinished(latest)) giveBack(); }, { once: true });
+    stop.signal.addEventListener('abort', () => { liveRef.current = null; sendLive({ kind: 'done', how: 'stopped' }); if (!showFinished(latest, true)) giveBack(); }, { once: true });
     try {
       const { doubts = [], outcome, program: text } = await work(port, stop.signal, async (one) => {
         latest = one;
@@ -195,7 +200,7 @@ function ProgramBoxSheet() {
       const said = [answer ? plainSay(answer.say) : printed, ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], record.looked, record.unread, results, answer?.say, record.stoppedAt))].filter(Boolean);
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
       if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
-      setDraft(typeof opened === 'string' ? null : opened); setShowsBefore(false); putAside();
+      setDraft(typeof opened === 'string' ? null : opened); setShowsBefore(false);
       if (typeof opened === 'string') {
         // The program's own “done” is not true now. Files it made beside the layers are there all the same.
         const made = results.filter(({ kind }) => kind !== 'layer');
@@ -205,11 +210,14 @@ function ProgramBoxSheet() {
       }
       if (answer?.did === 'ask') sendLive({ kind: 'asks', question: answer.say }); else if (answer?.did === 'refuse') sendLive({ kind: 'done', how: 'gave up', words: plainSay(answer.say) }); else { seen.made({ ...outcome, results }); sendLive({ kind: 'done', how: 'finished', doubts: doubts.map(why => ({ why })) }); }
       if (results.length === 0 && said.length === 0) setTrouble(COPY.nothing);
-      setEnded({ run: (runs.current += 1), over: over ?? [], program: text, results, said: answer?.did === 'ask' ? said.slice(1) : said, asks: answer?.did === 'ask' ? answer.say : null, isFirstThree, isRight: answer?.did !== 'ask' && answer?.did !== 'refuse', wish, subject });
+      together();
+      setEnded({ run: (runs.current += 1), over: all, program: text, results: [...before, ...results], said: answer?.did === 'ask' ? said.slice(1) : said, asks: answer?.did === 'ask' ? answer.say : null, isFirstThree, isRight: answer?.did !== 'ask' && answer?.did !== 'refuse', wish, subject });
     } catch (error) {
       if (stop.signal.aborted) return;
       sendLive({ kind: 'done', how: 'gave up' });
-      if (error instanceof ProgramBoxError && (error.code === 'result' || error.code === 'reply') || !showFinished(latest)) giveBack();
+      // A program that lies about one result is believed in none.
+      const lied = error instanceof ProgramBoxError && ['result', 'reply'].includes(error.code) && !isFull(error);
+      if (lied || !showFinished(latest, !isWish)) giveBack();
       const failure = error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed'), isMistake = failure.code === 'program' || failure.code === 'result';
       // The person did not write it, so where it stopped is said beside the program and not to them.
       if (isWish && isMistake) setMistake(failureWords(failure));
@@ -219,9 +227,9 @@ function ProgramBoxSheet() {
     }
   };
 
-  const play = (text: string, over: readonly File[] | null, isAll = false) => {
+  const play = (text: string, over: readonly File[] | null, isAll = false, goesOn: Ended | null = null) => {
     const first = over && !isAll ? firstThree(over) : null;
-    void begin(first ?? over, first !== null, false, async (_port, _stop, runIt) => ({ program: text, outcome: await runIt(text) }));
+    void begin(first ?? over, first !== null, false, goesOn, async (_port, _stop, runIt) => ({ program: text, outcome: await runIt(text) }));
   };
   const send = (pictures: readonly SeenPicture[]) => {
     const { ai } = getPlatformHost();
@@ -230,7 +238,7 @@ function ProgramBoxSheet() {
     const consent = consentToWrite(writer, document?.id ?? 'files'), photo = files ? null : document, given = three ?? files ?? [];
     const leaving = fixWhatMayLeave(photo, glance.open, pictures.length > 0, askConnected(ai, consent, piece => liveRef.current?.piece(piece)));
     setAnswered({ subject, all: said }); setReply('');
-    void begin(three ?? files, three !== null, true, (port, signal, runIt) => writeProgram({
+    void begin(three ?? files, three !== null, true, null, (port, signal, runIt) => writeProgram({
       ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, given, port, signal), page, pictures, signal, task: task(pictures.length), run: (text) => {
         setProgram(text);
         // Another photo is open now: no mend can help, and the same program may run on this one without a model.
@@ -259,7 +267,7 @@ function ProgramBoxSheet() {
   const shut = (): void => { isGone.current = true; unsavedRef.current = []; close(); };
   /** Cancel, the cross and Escape. While a program works they stop it first when it has finished files; files that lie nowhere else are asked about. */
   const leave = (): void => {
-    if (busy && tries.current.most().length > 0) runRef.current?.abort();
+    if (busy && !runRef.current?.signal.aborted && tries.current.most().length > 0) runRef.current?.abort();
     else if (leaves) setLeaves(false);
     else if (unsaved.length > 0) setLeaves(true);
     else shut();
@@ -316,6 +324,7 @@ function ProgramBoxSheet() {
         {ended && ended.said.length > 0 ? <div className={`${SMALL} flex max-h-40 flex-col gap-1 overflow-y-auto whitespace-pre-wrap text-primary [overflow-wrap:anywhere]`} role="status">{ended.said.map((words, index) => <p key={index}>{words}</p>)}</div> : null}
         {ended ? <ResultPictures files={ended.over} key={ended.run} results={ended.results} /> : null}
         {ended?.isFirstThree && files && ended.isRight ? <div className="flex flex-wrap items-center gap-2"><p className={`${SMALL} text-primary`}>{COPY.three(files.length)}</p><button className={BUTTON_PRIMARY} disabled={!canRun} onClick={() => play(ended.program, files, true)} type="button">{COPY.doAll(files.length)}</button></div> : null}
+        {ended?.others && ended.others.length > 0 && files && ended.subject === subject ? <button className={`${BUTTON_PRIMARY} self-start`} disabled={!canRun} onClick={() => play(ended.program, ended.others ?? [], true, ended)} type="button">{COPY.doOthers(ended.others.length)}</button> : null}
         {ended && ended.results.length > 0 && !ended.isFirstThree ? (
           <ul aria-label={COPY.results} className={`${SMALL} flex max-h-48 flex-col gap-1 overflow-y-auto text-primary`}>
             {ended.results.map((result, index) => (

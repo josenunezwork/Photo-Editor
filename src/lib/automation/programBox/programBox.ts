@@ -156,6 +156,10 @@ export function plainBoxText(value: unknown, length: number = PROGRAM_BOX_LIMITS
 export const plainBoxWords = (value: unknown, length: number): string => (typeof value === 'string' ? value : '')
   .slice(0, length * 2).split('\n').map(line => line.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, ' ').trimEnd()).join('\n').slice(0, length).trimEnd();
 
+/** The app has no room for one more result. No lie of the program: what came before it is as good as ever. */
+const NO_ROOM = 'no room for more results';
+export const isFull = ({ code, detail }: ProgramBoxError): boolean => code === 'result' && detail.startsWith(NO_ROOM);
+
 const isWhole = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 const refuse = (detail: string): never => { throw new ProgramBoxError('result', detail); };
 
@@ -221,14 +225,14 @@ export class ProgramBoxResults {
   /** The result, when this was its last piece. */
   add(header: Rec, payload: Uint8Array): ProgramBoxResult | null {
     if (!this.open) {
-      if (this.done.length >= PROGRAM_BOX_LIMITS.results) refuse(`more than ${PROGRAM_BOX_LIMITS.results.toString()} results`);
+      if (this.done.length >= PROGRAM_BOX_LIMITS.results) refuse(`${NO_ROOM}: ${PROGRAM_BOX_LIMITS.results.toString()} at most`);
       const length = header.length;
       if (!isWhole(length, 0, PROGRAM_BOX_LIMITS.itemBytes)) return refuse('too large');
       const head = checkResultHead(header.result, length);
       if (head.kind === 'layer' && !this.takesLayers) refuse('a layer, but no picture is open');
       if (head.kind === 'move' && (!this.given.includes(head.from) || this.done.some(one => one.kind === 'move' && one.from === head.from))) refuse('a new name for a file that was not handed in');
       this.total += length;
-      if (this.total > PROGRAM_BOX_LIMITS.heldBytes) refuse('too large together');
+      if (this.total > PROGRAM_BOX_LIMITS.heldBytes) refuse(`${NO_ROOM}: they are too large together`);
       this.open = { head, bytes: new Uint8Array(length), at: 0 };
     }
     const { open } = this;
