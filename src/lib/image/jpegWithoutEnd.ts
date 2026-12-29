@@ -26,7 +26,7 @@ export function jpegCutAt(bytes: Uint8Array): number | null {
     const mark: number = inScan ? bytes.indexOf(0xff, at) : at;
     if (mark < 0) return bytes.length;
     if (bytes[mark] !== 0xff) return null;
-    let code = mark + 1;
+    let code: number = mark + 1;
     while (bytes[code] === 0xff) code += 1;
     const marker: number | undefined = bytes[code];
     if (marker === MARKER.end) return null;
@@ -35,7 +35,7 @@ export function jpegCutAt(bytes: Uint8Array): number | null {
       continue;
     }
     // A table or scan header that the cut goes through is left out: its length would swallow the end mark.
-    const next = code + 1 + ((bytes[code + 1] ?? 0) << 8 | (bytes[code + 2] ?? 0));
+    const next: number = code + 1 + ((bytes[code + 1] ?? 0) << 8 | (bytes[code + 2] ?? 0));
     if (marker === undefined || code + 2 >= bytes.length || next >= bytes.length) return inScan ? mark : null;
     inScan ||= marker === MARKER.scan;
     at = next;
