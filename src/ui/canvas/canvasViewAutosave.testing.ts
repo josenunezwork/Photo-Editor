@@ -37,7 +37,7 @@ export function mountCanvasViewAutosave({ tabId, newCompositor, strokeIsActive =
   const store = () => useEditorStore.getState();
   const tabsRef = { current: [] as DocumentTabSession[] }, activeTabRef = { current: tabId };
   const heldSession = createLostCardSessionHolder(), cleanup = createRecoveryDeferredCleanup();
-  const compositorRef = { current: newCompositor() }, haltedRef = { current: false };
+  const compositorRef = { current: newCompositor() }, haltedRef = { current: false }, pendingRef = { current: false };
   const no = () => false, nothing = () => {}, later = () => Promise.resolve();
   /** Puts the photo in front, as the store has it, into the tab list. */
   const syncTab = () => {
@@ -46,7 +46,8 @@ export function mountCanvasViewAutosave({ tabId, newCompositor, strokeIsActive =
     tabsRef.current = tabsRef.current.some((open) => open.id === id) ? tabsRef.current.map((open) => (open.id === id ? tab : open)) : [...tabsRef.current, tab];
   };
   const scope = {
-    compositorRef, documentTabsRef: tabsRef, resourceCheckpointRef: heldSession, renderHaltedRef: haltedRef, contextRestorePendingRef: { current: false },
+    compositorRef, documentTabsRef: tabsRef, resourceCheckpointRef: heldSession, renderHaltedRef: haltedRef, contextRestorePendingRef: pendingRef,
+    canvasRef: { current: { getContext: () => ({ isContextLost: () => false }) } }, setCanvasGeneration: () => { bringDisplayBack(); },
     tabTransitionRef: { current: false }, activeDocumentTabIdRef: activeTabRef, useEditorStore, useDocumentTabsStore,
     contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextRestoreStoreBusy, resourceCheckpointSignature, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES: 1,
     loadPaging: () => Promise.resolve({ copyPhotosLeftLoaded: later, acquireDocumentResourceVisit: () => Promise.resolve(nothing), hydrateDocumentResources: later, pageOtherDocuments: later }),
@@ -58,9 +59,8 @@ export function mountCanvasViewAutosave({ tabId, newCompositor, strokeIsActive =
     deferredRecoveryCleanupRef: { current: cleanup }, runDeferredRecoveryCleanup: (entry: DeferredRecoveryCleanupEntry) => { void cleanupRecoveryCheckpoint(entry.tabId, entry.witness); },
   };
 
-  /** The display is lost and comes back; a refused restore leaves rendering halted, as in CanvasView. */
-  const loseDisplay = () => {
-    syncTab();
+  /** A refused restore leaves rendering halted and the restore pending, as in CanvasView. */
+  const bringDisplayBack = () => {
     const outcome = restoreContextFromCheckpoint({
       checkpoint: heldSession.current, resourceOwner: { pagedResourceSignature: () => '' },
       target: { restoreResourceSnapshot: nothing, adoptPagedResources: nothing, clearRestoredResources: nothing },
@@ -70,9 +70,11 @@ export function mountCanvasViewAutosave({ tabId, newCompositor, strokeIsActive =
       publishTabs: (tabs) => { tabsRef.current = tabs; },
     });
     compositorRef.current = newCompositor();
-    haltedRef.current = outcome.kind === 'none';
+    haltedRef.current = pendingRef.current = outcome.kind === 'none';
     return outcome.kind;
   };
+  /** The display is lost and comes back. */
+  const loseDisplay = () => { syncTab(); return bringDisplayBack(); };
   return {
     activeTabRef, cleanup, haltedRef, heldSession, loseDisplay, syncTab, tabsRef,
     ports: fill(portsText, scope) as Ports,

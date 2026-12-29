@@ -37,7 +37,7 @@ function mountAutosave() {
     resources: { pagedResourceSignature: () => '', isLayerResourcePaged: () => false },
     captureResidentResourceSnapshotAsync: (_bytes: number, _signal: AbortSignal, onRewrite: () => void) => gpu.capture(onRewrite),
   });
-  const { autosaveDeferMs, autosaveWith, heldSession, loseDisplay: lose, ports, syncTab, tabsRef } = mountCanvasViewAutosave({ tabId: TAB, newCompositor, strokeIsActive: () => gpu.strokeActive, textIsOpen: () => gpu.textOpen });
+  const { autosaveDeferMs, autosaveWith, haltedRef, heldSession, loseDisplay: lose, ports, syncTab, tabsRef } = mountCanvasViewAutosave({ tabId: TAB, newCompositor, strokeIsActive: () => gpu.strokeActive, textIsOpen: () => gpu.textOpen });
   const { beforeLanding } = ports;
   let copyOnly = null as unknown as ReturnType<typeof useRecoveryCopies>['writeCopies'];
   renderToStaticMarkup(createElement(() => {
@@ -55,7 +55,7 @@ function mountAutosave() {
     await autosave();
     expect(heldSession.current).not.toBeNull();
   };
-  return { autosave, autosaveDeferMs, checkpoint: () => heldSession.current, copyOnly, dropped, firstAutosave, gpu, loseDisplay, paint, syncTab, tab: () => tabsRef.current[0]! };
+  return { autosave, autosaveDeferMs, checkpoint: () => heldSession.current, copyOnly, dropped, firstAutosave, gpu, isHalted: () => haltedRef.current, loseDisplay, paint, syncTab, tab: () => tabsRef.current[0]! };
 }
 
 beforeEach(() => {
@@ -210,6 +210,18 @@ it('a copy refused at its very end puts the older session back, unless a new che
   await autosave;
   second.mockRestore();
   expect(canvas.checkpoint()).toBeNull();
+});
+
+it('the display that is back before the copy is refused resumes from the older session once it is there again', async () => {
+  const canvas = mountAutosave();
+  await canvas.firstAutosave();
+  store().addLayer();
+  let atReturn = '';
+  const refused = refuseRecord(() => { atReturn ||= canvas.loseDisplay(); });
+  await canvas.copyOnly();
+  refused.mockRestore();
+  expect(atReturn).toBe('none');
+  expect([layerCount(), store().dirty, canvas.isHalted()]).toEqual([1, true, false]);
 });
 
 it('a copy that was read before the older session came back does not land over what is done since', async () => {

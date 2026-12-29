@@ -4830,7 +4830,11 @@ export function CanvasView() {
     viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
     editIsHeld: () => photoEditIsActive(false, true) || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
     beforeLanding: resourceCheckpointRef.beforeLanding,
-    afterLanding: resourceCheckpointRef.afterLanding,
+    afterLanding: (landed) => {
+      // The display may have come back while the session was set aside. That restore found none, and the browser does not tell again.
+      if (resourceCheckpointRef.afterLanding(landed) && contextRestorePendingRef.current
+        && canvasRef.current?.getContext('webgl2')?.isContextLost() === false) setCanvasGeneration((generation) => generation + 1);
+    },
     onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
   });
   photoComesBackRef.current = comesBack;
