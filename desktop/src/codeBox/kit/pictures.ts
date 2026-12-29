@@ -34,9 +34,11 @@ export function readColor(color: string): Rgb {
 }
 export const colorText = (rgb: readonly number[]): string => `#${rgb.map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
 
-/** A picture of one color. */
+/** A picture of one color, or a clear one to paint on. */
 export function fill(width: number, height: number, color: string): Picture {
-  const picture = blankPicture(width, height), [r, g, b] = readColor(color);
+  const picture = blankPicture(width, height);
+  if (color === 'transparent') return picture;
+  const [r, g, b] = readColor(color);
   new Uint32Array(picture.data.buffer).fill((255 << 24 | b << 16 | g << 8 | r) >>> 0);
   return picture;
 }

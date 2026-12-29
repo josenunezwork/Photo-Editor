@@ -37,7 +37,11 @@ export function promptFor(page: string, { about, allFiles, answers = [], hasPict
   ].join('\n\n');
 }
 
-export const programIn = (text: string): string => (/```(?:js|javascript|ts|typescript)?[^\S\n]*\n([\s\S]*?)```/u.exec(text)?.[1] ?? text).trim();
+/** Empty when the answer is only words: a sentence is never run. */
+export function programIn(text: string): string {
+  const block = /```(?:js|javascript|ts|typescript)?[^\S\n]*\n([\s\S]*?)```/u.exec(text)?.[1];
+  return (block ?? (/\banswer\(|\bawait \w+\(/u.test(text) ? text : '')).trim();
+}
 
 /** What a failure or a look says to the writer: the kit's own sentence and what the program printed. Who may read it: docs/adr/draft-askharness.md. */
 export function happenedIn(error: ProgramBoxError | null, printed: string): string {

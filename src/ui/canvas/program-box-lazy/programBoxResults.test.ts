@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { packBoxFrame } from '@/lib/automation/generalImage/capability/programBox';
+import { packBoxFrame, ProgramBoxError } from '@/lib/automation/generalImage/capability/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
 
-import { saveResults } from './programBoxResults';
+import { leavingOutUnread, saveResults } from './programBoxResults';
 
 const downloads = vi.hoisted(() => ({ open: 0, most: 0, names: [] as string[] }));
 vi.mock('@/lib/export/saveToDownloads', () => ({
@@ -21,6 +21,16 @@ it('saves many files one after the other, and says when one did not arrive', asy
   await saveResults(Array.from({ length: 30 }, (_, at) => file(`${String(at)}.psd`)), given, () => undefined);
   expect(downloads).toMatchObject({ most: 1, names: { length: 30 } });
   await expect(saveResults([file('lost.psd'), file('after.psd')], given, () => undefined)).rejects.toThrow('not there');
+});
+
+it('runs again without the files nobody can read, and gives up when none is left', async () => {
+  const unread = new Set<string>(), run = async (names: readonly string[]) => {
+    const bad = names.find(name => name.startsWith('bad'));
+    if (bad) { unread.add(bad); throw new ProgramBoxError('program', 'It cannot be read.'); }
+    return Promise.resolve(names);
+  };
+  expect(await leavingOutUnread(['a', 'bad1', 'b', 'bad2'], unread, run)).toEqual(['a', 'b']);
+  await expect(leavingOutUnread(['bad3'], unread, run)).rejects.toThrow();
 });
 
 describe('a program on the open photo', () => {

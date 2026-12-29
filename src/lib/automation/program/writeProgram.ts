@@ -15,7 +15,7 @@ import { happenedIn, programIn, PROGRAMS_FOR_A_WISH, promptFor, type EarlierTry,
 
 export { desktopCliProviderSourcesV1 as programWriters, type DesktopCliSourceV1 as ProgramWriter };
 
-export type WriterTrouble = 'consent' | 'too-long' | 'timeout' | 'cancelled' | 'failed';
+export type WriterTrouble = 'consent' | 'too-long' | 'timeout' | 'cancelled' | 'no-program' | 'failed';
 export class WriterError extends Error {
   constructor(readonly code: WriterTrouble) { super(`program-writer:${code}`); this.name = 'WriterError'; }
 }
@@ -61,6 +61,7 @@ export async function writeProgram({ ai, consent, onStep, page, picture, run, si
   for (let left = PROGRAMS_FOR_A_WISH; ; left -= 1) {
     onStep(earlier.length > 0 ? 'mending' : 'writing');
     const program = programIn(await askOnce(ai, consent, promptFor(page, task, earlier, left), picture, signal));
+    if (program === '') throw new WriterError('no-program');
     onStep('running');
     try {
       const outcome = await run(program);

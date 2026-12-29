@@ -6,7 +6,7 @@ import { joinPsd, splitPsd, type LayerRecord } from './container';
 import type { KitFolder } from './folder';
 import { widen } from './ground';
 import type { Doc } from './kit';
-import { areas, change, fill, measure, turn, type Picture } from './pictures';
+import { areas, change, cut, fill, measure, turn, type Picture } from './pictures';
 
 const pixels = (color: string) => { const { data, height, width } = fill(20, 10, color); return { width, height, data }; };
 const style = (name: string, g = 0) => ({ font: { name }, fontSize: 12, fillColor: { r: 0, g, b: 0 } });
@@ -103,8 +103,12 @@ it('goes on with even ground past the edges, and refuses an edge that a thing re
   const wide = widen(photo, { left: 60, bottom: 40 }), at = (x: number, y: number): number => wide.data[((y - wide.top) * wide.width + x - wide.left) * 4]!;
   expect([wide.width, wide.height, wide.left, wide.top]).toEqual([260, 160, -60, 0]);
   expect([at(100, 60), at(5, 5), at(199, 119)]).toEqual([20, photo.data[(5 * 200 + 5) * 4], photo.data[(119 * 200 + 199) * 4]]);
-  for (const [x, y] of [[-1, 60], [-60, 10], [-30, 150]] as const) expect(Math.abs(at(x, y) - 231)).toBeLessThan(6);
+  for (const [x, y] of [[-1, 60], [-60, 10], [-30, 150]] as const) expect(Math.abs(at(x, y) - (232 - x / 5))).toBeLessThan(6);
   for (const x of [10, 190]) expect(Math.abs(at(x, 155) - (232 - x / 5))).toBeLessThan(10);
+  // A thing near the edge does not come again beside the photo.
+  const near = widen(change(ground, (r, g, b, a, x, y) => (x > 25 && x < 60 && y > 40 && y < 80 ? [20, 20, 20, a] : [r, g, b, a])), { left: 60 });
+  expect(measure(cut(near, { left: -60, top: 0, right: 0, bottom: 120 })).brightness).toBeGreaterThan(0.88);
+  expect(areas(cut(near, { left: -60, top: 0, right: 0, bottom: 120 }), r => r < 215)).toEqual([]);
   expect(() => widen(change(photo, (r, g, b, a, x, y) => (y > 90 && x > 90 && x < 130 ? [20, 20, 20, a] : [r, g, b, a])), { bottom: 40 })).toThrow('Something reaches the bottom edge');
 });
 

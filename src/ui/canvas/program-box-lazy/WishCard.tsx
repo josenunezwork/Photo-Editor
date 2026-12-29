@@ -13,7 +13,7 @@ import type { ProgramGlance } from './programGlance';
  * leave; until the photos have been looked at, and while anything runs, the button is off.
  */
 export function WishCard({ busy, files, glance, label, onSend, onWriter, prompt, ready, writer, writers }: Readonly<{
-  busy: boolean; /** How many files it is about; 0 for the open photo. */ files: number; glance: ProgramGlance | null; label: string;
+  busy: boolean; /** The files it is about; null for the open photo. */ files: readonly File[] | null; glance: ProgramGlance | null; label: string;
   onSend: (picture: Uint8Array | null) => void; onWriter: (id: string) => void; prompt: (hasPicture: boolean) => string; ready: boolean; writer: ProgramWriter; writers: readonly ProgramWriter[];
 }>) {
   const [ticked, setTicked] = useState(true), [url, setUrl] = useState<string | null>(null), picture = glance?.picture ?? null, sends = ticked && picture !== null;

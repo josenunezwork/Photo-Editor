@@ -20,7 +20,7 @@ import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClas
 
 import { failureWords, PROGRAM_BOX_COPY as COPY, writerTrouble } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { firstThree, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults } from './programBoxResults';
+import { firstThree, leavingOutUnread, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults } from './programBoxResults';
 import { changeProgramButtons, programButtons, type ProgramButton } from './programButtons';
 import { glanceAtFiles, glanceAtOpen, type ProgramGlance } from './programGlance';
 import { ResultPictures } from './ResultPictures';
@@ -51,7 +51,7 @@ function ProgramBoxSheet() {
   const [wish, setWish] = useState(() => useProgramBoxWindow.getState().wish), [answers, setAnswers] = useState<NonNullable<ProgramTask['answers']>>([]), [reply, setReply] = useState('');
   /** Null: the open photo. */
   const [files, setFiles] = useState<readonly File[] | null>(null), [glance, setGlance] = useState<ProgramGlance | null>(null);
-  const [program, setProgram] = useState(''), [progress, setProgress] = useState<string | null>(null), [trouble, setTrouble] = useState<string | null>(null);
+  const [program, setProgram] = useState(''), [progress, setProgress] = useState<string | null>(null), [trouble, setTrouble] = useState<string | null>(null), [mistake, setMistake] = useState<string | null>(null);
   const [ended, setEnded] = useState<Ended | null>(null), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
   const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null);
   const [buttons, setButtons] = useState(programButtons), [naming, setNaming] = useState<string | null>(null), [gone, setGone] = useState<ProgramButton | null>(null);
@@ -81,36 +81,36 @@ function ProgramBoxSheet() {
   const task = (hasPicture: boolean): ProgramTask => ({ words: wish.trim(), about: glance?.words ?? '', hasPicture, answers, ...(three && files ? { allFiles: files.length } : {}) });
 
   /** One program over the open photo (`over` null) or over files; what it looked at is written down by the app. */
-  const runOver = async (port: ProgramBoxPort, text: string, over: readonly File[] | null, signal: AbortSignal, looked: Set<string>, unread: string[]): Promise<ProgramBoxOutcome> => {
+  const runOver = async (port: ProgramBoxPort, text: string, over: readonly File[] | null, signal: AbortSignal, looked: Set<string>, unread: Set<string>): Promise<ProgramBoxOutcome> => {
     const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
     let reads = 0;
-    looked.clear(); unread.length = 0;
-    return runProgramInBox(port, {
-      folder: { files: [...chosen.keys()], open }, program: text,
+    looked.clear(); unread.clear();
+    return leavingOutUnread([...chosen.keys()], unread, names => runProgramInBox(port, {
+      folder: { files: names, open }, program: text,
       readFile: async (name) => {
         const file = chosen.get(name);
         looked.add(name);
         setProgress(`${String(looked.size)} of ${String(chosen.size)}`);
         const given = file && file.size <= PROGRAM_BOX_LIMITS.itemBytes ? await readForProgram(file) : null;
-        if (!given) unread.push(name);
+        if (!given) unread.add(name);
         return given;
       },
       readLayer: async (id) => {
         const layer = at.get(id), read = document && layer ? await readLayerPixels(document, { ...layer, visible: true }, (reads += 1), signal) : null;
         return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
       },
-    }, signal);
+    }, signal));
   };
 
   /** `work` gives the program that ended and what came of it; all it leaves is shown here. */
-  const begin = async (over: readonly File[] | null, isFirstThree: boolean, work: (port: ProgramBoxPort, stop: AbortSignal, runIt: (text: string) => Promise<ProgramBoxOutcome>) => Promise<{ readonly program: string; readonly outcome: ProgramBoxOutcome }>) => {
+  const begin = async (over: readonly File[] | null, isFirstThree: boolean, isWish: boolean, work: (port: ProgramBoxPort, stop: AbortSignal, runIt: (text: string) => Promise<ProgramBoxOutcome>) => Promise<{ readonly program: string; readonly outcome: ProgramBoxOutcome }>) => {
     const port = programBoxPort();
     if (!port || !actions || busy || (!over && !document)) return;
-    const stop = new AbortController(), looked = new Set<string>(), unread: string[] = [];
+    const stop = new AbortController(), looked = new Set<string>(), unread = new Set<string>();
     runRef.current = stop;
     // Here and not at the end: by then another run may have the box.
     stop.signal.addEventListener('abort', () => port.end(), { once: true });
-    setDraft(null); setSaved(null); setEnded(null); setTrouble(null); setShowsBefore(false); setNaming(null); setGone(null); setProgress(COPY.running);
+    setDraft(null); setSaved(null); setEnded(null); setTrouble(null); setMistake(null); setShowsBefore(false); setNaming(null); setGone(null); setProgress(COPY.running);
     try {
       const { outcome, program: text } = await work(port, stop.signal, one => runOver(port, one, over, stop.signal, looked, unread));
       setProgram(text);
@@ -122,7 +122,11 @@ function ProgramBoxSheet() {
       if (results.length === 0 && said.length === 0) setTrouble(COPY.nothing);
       setEnded({ run: (runs.current += 1), over: over ?? [], program: text, results, said: answer?.did === 'ask' ? said.slice(1) : said, asks: answer?.did === 'ask' ? answer.say : null, isFirstThree, isRight: answer?.did !== 'ask' && answer?.did !== 'refuse', wish });
     } catch (error) {
-      if (!stop.signal.aborted) setTrouble(error instanceof WriterError ? writerTrouble(error.code) : failureWords(error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed')));
+      if (stop.signal.aborted) return;
+      const failure = error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed'), isMistake = failure.code === 'program' || failure.code === 'result';
+      // The person did not write it, so where it stopped is said beside the program and not to them.
+      if (isWish && isMistake) setMistake(failureWords(failure));
+      setTrouble(error instanceof WriterError ? writerTrouble(error.code) : over && unread.size === over.length ? COPY.unreadable(over.length) : isWish && isMistake ? COPY.notMended : failureWords(failure));
     } finally {
       if (!stop.signal.aborted) port.end();
       if (runRef.current === stop) setProgress(null);
@@ -131,7 +135,7 @@ function ProgramBoxSheet() {
 
   const play = (text: string, over: readonly File[] | null, isAll = false) => {
     const first = over && !isAll ? firstThree(over) : null;
-    void begin(first ?? over, first !== null, async (_port, _stop, runIt) => ({ program: text, outcome: await runIt(text) }));
+    void begin(first ?? over, first !== null, false, async (_port, _stop, runIt) => ({ program: text, outcome: await runIt(text) }));
   };
   const send = (picture: Uint8Array | null) => {
     const { ai } = getPlatformHost();
@@ -140,8 +144,8 @@ function ProgramBoxSheet() {
     // In the click itself: the consent is for these words, this writer and this photo.
     const consent = consentToWrite(writer, document?.id ?? 'files');
     setAnswers(said); setReply('');
-    void begin(three ?? files, three !== null, (_port, signal, runIt) => writeProgram({
-      ai, consent, page, picture, signal, task: { ...task(picture !== null), answers: said }, run: runIt,
+    void begin(three ?? files, three !== null, true, (_port, signal, runIt) => writeProgram({
+      ai, consent, page, picture, signal, task: { ...task(picture !== null), answers: said }, run: (text) => { setProgram(text); return runIt(text); },
       onStep: step => setProgress(step === 'writing' ? COPY.writing : step === 'mending' ? COPY.mending : COPY.running),
     }));
   };
@@ -191,7 +195,7 @@ function ProgramBoxSheet() {
         {writer && writers ? <>
           <textarea aria-label={COPY.wish} className={`${TEXT_AREA_CLASS.panel} min-h-[56px] resize-y`} maxLength={2_000} onChange={(event) => { setWish(event.target.value); setAnswers([]); }} placeholder={COPY.wish} readOnly={busy} ref={wishRef} value={wish} />
           {ended?.asks ? <label className={`${SMALL} grid gap-1 text-primary`}>{ended.asks}<input aria-label={COPY.answer} className={TEXT_FIELD_CLASS.panel} maxLength={500} onChange={event => setReply(event.target.value)} value={reply} /></label> : null}
-          {ended && !ended.asks && ended.wish === wish ? null : <WishCard busy={busy} files={files?.length ?? 0} glance={glance} label={ended?.asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}
+          {ended && !ended.asks && ended.wish === wish ? null : <WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={ended?.asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}
             ready={canRun && wish.trim() !== '' && (!ended?.asks || reply.trim() !== '')} writer={writer} writers={writers} />}
         </> : null}
         {busy ? <div className="flex items-center gap-2"><button className={BUTTON_SECONDARY} onClick={() => runRef.current?.abort()} type="button">{COPY.stop}</button><span className={`${SMALL} flex items-center gap-2 text-secondary`} role="status"><BusyMark />{progress}</span></div> : null}
@@ -219,6 +223,7 @@ function ProgramBoxSheet() {
           <details className={`${SMALL} text-secondary`} open={writers.length === 0 || undefined}>
             <summary className="focus-ring cursor-pointer rounded hover:text-primary">{program ? COPY.showProgram : COPY.ownProgram}</summary>
             <div className="mt-2 flex flex-col gap-2">
+              {mistake ? <p className="[overflow-wrap:anywhere]">{mistake}</p> : null}
               <textarea aria-label={COPY.program} className={`${TEXT_AREA_CLASS.panel} min-h-[176px] resize-y font-mono`} onChange={event => setProgram(event.target.value)} placeholder={COPY.program} readOnly={busy} spellCheck={false} value={program} />
               <button className={`${BUTTON_SECONDARY} self-start`} disabled={!canRun || program.trim() === ''} onClick={() => play(program, files)} type="button">{COPY.run}</button>
             </div>

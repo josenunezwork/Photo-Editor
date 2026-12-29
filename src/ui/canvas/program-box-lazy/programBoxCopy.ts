@@ -12,25 +12,29 @@ export const PROGRAM_BOX_COPY = {
   buttonFull: 'There is no room for one more button. Remove one first.', removeButton: (name: string) => `Remove “${name}”`, buttonGone: (name: string) => `“${name}” is removed.`, undo: 'Undo', before: 'Before', after: 'After',
   saved: 'Saved in Downloads.', notSaved: 'This could not be saved. Try again.', saving: (at: number, of: number) => `Saving ${String(at + 1)} of ${String(of)}`,
   changed: 'The photo has changed. Run the program again.', failed: 'The new layers could not be shown. They may be too large.',
-  occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.',
+  occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.', unreadable: (count: number) => (count === 1 ? 'This file cannot be read here. It may be damaged.' : 'None of these files can be read here. They may be damaged.'), notMended: 'It did not work, and mending it did not help. Nothing has changed. Say it in other words, then try again.',
 } as const;
 
 const SHORT_NAMES: Readonly<Record<string, string>> = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
 export const writerName = ({ id, label }: ProgramWriter): string => SHORT_NAMES[id] ?? label;
 
 /** The sentence over the button that sends. */
-export function sentWords(writer: ProgramWriter, files: number, hasPicture: boolean): string {
-  const what = `your words${files > 0 ? `, the names${files > 1 ? ' and layers of the files' : ' and layers of the file'}` : ', the names of the layers'}${hasPicture ? ' and the small picture below' : ''}`;
+export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, hasPicture: boolean): string {
+  const has = (kind: RegExp): boolean => files?.some(({ name }) => kind.test(name)) ?? false;
+  const parts = ['your words', files ? `the file ${files.length === 1 ? 'name' : 'names'}` : 'the names of the layers', ...(has(/\.ps[db]$/iu) ? ['the layers and the words in them'] : []), ...(has(/\.(?:csv|txt|json)$/iu) ? ['the first lines of your lists'] : []), ...(hasPicture ? ['the small picture below'] : [])];
+  const what = `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
   if (writer.kind === 'local') return `${writerName(writer)} reads ${what}. All of it stays on this Mac.`;
-  return `${writerName(writer)} gets ${what}, with your own sign-in. The ${files > 0 ? 'files stay' : 'photo itself stays'} on this Mac. If the program has a mistake, what it printed goes back too, at most twice.`;
+  return `${writerName(writer)} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac. If the program has a mistake, what it printed goes back too, at most twice.`;
 }
 
 const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {
   consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.',
-  timeout: 'No answer came in two minutes. Nothing has changed.', cancelled: 'Stopped.', failed: 'No program came back. Check in Accounts that you are signed in, then try again.',
+  timeout: 'No answer came in two minutes. Nothing has changed.', cancelled: 'Stopped.', 'no-program': 'No program came back. Say it in other words, then try again.', failed: 'There was no answer. Check in Accounts that you are signed in, then try again.',
 };
 export const writerTrouble = (code: WriterTrouble): string => WRITER_TROUBLES[code];
 
+/** The sentence of a command stands alone; what JavaScript puts before it is no help. */
+const plain = (detail: string): string => detail.replace(/^(?:Uncaught )?Error: /u, '');
 const FAILURES: Readonly<Record<ProgramBoxError['code'], string>> = {
   program: 'The program has a mistake', time: 'The program took too long and was stopped.', memory: 'The program needed too much memory and was stopped.',
   crashed: 'The box closed unexpectedly. Nothing has changed.', reply: 'The box closed unexpectedly. Nothing has changed.',
@@ -40,5 +44,5 @@ const FAILURES: Readonly<Record<ProgramBoxError['code'], string>> = {
 
 export function failureWords({ code, detail, line }: ProgramBoxError): string {
   if (code !== 'program' && code !== 'result') return FAILURES[code];
-  return `${FAILURES[code]}${line ? ` in line ${String(line)}` : ''}${detail ? `: ${detail}` : '.'}`;
+  return `${FAILURES[code]}${line ? ` in line ${String(line)}` : ''}${detail ? `: ${plain(detail)}` : '.'}`;
 }

@@ -1,5 +1,5 @@
 /** What a program is handed of the chosen files, and its results that are no layers: named by `ProgramBoxResults`, never like a file that was handed in, and saved by a press. */
-import type { ProgramBoxGiven, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 import { decodeBlobToImageData, type ExportFormat } from '@/lib/export/exportFormats';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
 import { saveToDownloads } from '@/lib/export/saveToDownloads';
@@ -52,13 +52,25 @@ export function notesOf(results: readonly ProgramBoxResult[]): string[] {
   return [...files].map(([note, names]) => `${names.length > 1 ? `${names[0]!} and ${String(names.length - 1)} more` : names[0]!}: ${note}`);
 }
 
+/** A program ends at the first file nobody can read. The others still get theirs: it runs again without that one, and `recordOf` names it. */
+export async function leavingOutUnread<T>(names: readonly string[], unread: ReadonlySet<string>, run: (names: readonly string[]) => Promise<T>): Promise<T> {
+  for (let left = names; ;) {
+    try { return await run(left); }
+    catch (error) {
+      const readable = left.filter(name => !unread.has(name));
+      if (!(error instanceof ProgramBoxError) || error.code !== 'program' || readable.length === left.length || readable.length === 0) throw error;
+      left = readable;
+    }
+  }
+}
+
 /** What happened, from the app's own record and not from the program's words: what it made, and which files it never looked at. */
-export function recordOf(over: readonly File[], looked: ReadonlySet<string>, unread: readonly string[], results: readonly ProgramBoxResult[]): string[] {
+export function recordOf(over: readonly File[], looked: ReadonlySet<string>, unread: ReadonlySet<string>, results: readonly ProgramBoxResult[]): string[] {
   const some = (names: readonly string[]): string => `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${String(names.length - 3)} more` : ''}`;
   const made = results.filter(({ kind }) => kind !== 'layer').length, moved = new Set(results.flatMap(one => (one.kind === 'move' ? [one.from] : []))), left = over.map(({ name }) => name).filter(name => !looked.has(name) && !moved.has(name));
   return [
     ...(over.length > 0 && made > 0 ? [`${made === 1 ? 'One new file' : `${String(made)} new files`}. The files you chose are as they were.`] : []),
     ...(over.length > 0 && looked.size > 0 && left.length > 0 ? [`Not looked at: ${some(left)}.`] : []),
-    ...(unread.length > 0 ? [`Could not be read: ${some(unread)}.`] : []),
+    ...(unread.size > 0 ? [`Could not be read and left out: ${some([...unread])}.`] : []),
   ];
 }
