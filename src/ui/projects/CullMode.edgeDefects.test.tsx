@@ -333,8 +333,8 @@ describe('CullMode edge cases: single photo, odd titles, compare pinning, and re
     expect(currentId()).toBe('b');
 
     const reject = document.querySelector<HTMLButtonElement>('[data-cull-flag-reject="true"]')!;
-    reject.focus();
-    fireEvent.click(reject, { detail: 1 });
+    if (fireEvent.mouseDown(reject)) reject.focus(); // as a browser does
+    fireEvent.click(reject);
     expect(currentId()).toBe('c');
     expect(document.activeElement).not.toBe(reject);
     fireEvent.keyDown(document.activeElement!, { key: ' ' });

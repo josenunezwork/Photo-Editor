@@ -1645,12 +1645,14 @@ export function CullMode() {
       // Focus rests here between keys, so no ring: P or X would otherwise frame the whole screen.
       className="absolute inset-0 z-cover flex flex-col bg-app outline-none"
       data-cull-mode="true"
-      // A mouse click leaves focus on its button, where Space (next photo) would press it again on the next photo.
-      // Buttons reached with Tab (detail 0), and those that open a list, keep focus; the photo itself pans with it.
-      onClick={(event) => {
-        if (event.detail === 0 || !(event.target instanceof Element) || event.target.closest('[data-cull-pane]')) return;
+      // A button pressed with the mouse would hold focus, and Space (next photo) would press it again on the next photo.
+      // Buttons that open a list keep focus, and so does the photo itself, which pans with it.
+      onMouseDown={(event) => {
+        if (!(event.target instanceof Element) || event.target.closest('[data-cull-pane]')) return;
         const button = event.target.closest('button:not([aria-haspopup], [role="combobox"])');
-        if (button && button === document.activeElement && rootRef.current?.contains(button)) rootRef.current.focus();
+        if (!button || !rootRef.current?.contains(button)) return;
+        event.preventDefault();
+        rootRef.current.focus();
       }}
       // Seal: the overlay lives inside #canvas-workspace, whose pointer handlers
       // run while a document is live; without this, real pointerdowns reach the
