@@ -1408,7 +1408,8 @@ export function CullMode() {
       event.stopPropagation();
 
       setNote(null);
-      if (event.repeat && (action.type === 'compare' || action.type === 'switch-side' || action.type === 'swap' || action.type === 'filter' || action.type === 'lock-zoom' || action.type === 'info')) return;
+      // A mark moves on at once, so a key held a moment too long would mark the photos behind it, unseen.
+      if (event.repeat && (action.type === 'flag' || action.type === 'rate' || action.type === 'compare' || action.type === 'switch-side' || action.type === 'swap' || action.type === 'filter' || action.type === 'lock-zoom' || action.type === 'info')) return;
 
       if (action.type === 'close') {
         if (shortcutsOpen) {
@@ -1644,6 +1645,13 @@ export function CullMode() {
       // Focus rests here between keys, so no ring: P or X would otherwise frame the whole screen.
       className="absolute inset-0 z-cover flex flex-col bg-app outline-none"
       data-cull-mode="true"
+      // A mouse click leaves focus on its button, where Space (next photo) would press it again on the next photo.
+      // Buttons reached with Tab (detail 0), and those that open a list, keep focus; the photo itself pans with it.
+      onClick={(event) => {
+        if (event.detail === 0 || !(event.target instanceof Element) || event.target.closest('[data-cull-pane]')) return;
+        const button = event.target.closest('button:not([aria-haspopup], [role="combobox"])');
+        if (button && button === document.activeElement && rootRef.current?.contains(button)) rootRef.current.focus();
+      }}
       // Seal: the overlay lives inside #canvas-workspace, whose pointer handlers
       // run while a document is live; without this, real pointerdowns reach the
       // canvas pointer-capture path and swallow the button clicks below.
