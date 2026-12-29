@@ -3996,7 +3996,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useCropPutAway({ activeTool, containerRef, document, interactionRef, setInteraction });
   // After the other tools' cleanups, so a path coming back is not cleared by them.
-  usePenPutAway({ activeTool, containerRef, documentId: document?.id ?? null, interactionRef, setInteraction, showToast });
+  usePenPutAway({ activeTool, cloneAlignedOffsetRef, containerRef, documentId: document?.id ?? null, interactionRef, setInteraction, showToast });
 
   // Outside Direct Selection no anchor is selected.
   useEffect(() => {
