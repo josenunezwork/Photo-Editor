@@ -47,10 +47,6 @@ export class GeneralImageDeliveryGateStatusError extends Error {
   }
 }
 
-export function isRepairableGeneralImageModelTurnFailure(reason: GeneralImageModelTurnFailureReason): boolean {
-  return reason === 'output-incomplete' || reason === 'invalid-json' || reason === 'invalid-proposal' || reason === 'wrong-role';
-}
-
 /** Why a model turn was refused, in terms the person can act on; a closed set, never provider text. */
 export const GENERAL_IMAGE_MODEL_REFUSAL_CAUSES = Object.freeze(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth', 'provider-rate-limited', 'provider-quota', 'provider-unavailable', 'turn-deadline', 'model-replaced'] as const);
 export type GeneralImageModelRefusalCause = typeof GENERAL_IMAGE_MODEL_REFUSAL_CAUSES[number];

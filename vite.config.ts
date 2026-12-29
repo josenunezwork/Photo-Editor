@@ -2258,7 +2258,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/deliveryGateCopy.ts',
     'src/lib/automation/generalImage/diagnosticCandidateProtocol.ts',
     'src/lib/automation/generalImage/diagnosticCandidateTypes.ts',
-    'src/lib/automation/generalImage/diagnosticRasterDigest.ts',
     'src/lib/automation/generalImage/diagnosticRasterProtocol.ts',
     'src/lib/automation/generalImage/diagnosticRasterTypes.ts',
     'src/lib/automation/generalImage/editScope.ts',

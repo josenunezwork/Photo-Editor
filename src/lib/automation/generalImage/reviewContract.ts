@@ -1720,43 +1720,6 @@ export function parseCandidateRankResponse(
   });
 }
 
-export type CandidateRankTransport = (
-  payload: CandidateRankPromptPayload,
-  contactSheet: Raster,
-) => Promise<unknown>;
-
-/**
- * Ranks 2–4 rendered candidates using ONE contact-sheet reviewer call; fails safe to the top measured-score
- * candidate on any transport error or malformed model reply.
- */
-export async function rankCandidatesWithReviewer(
-  input: CandidateRankInput,
-  transport: CandidateRankTransport,
-): Promise<Readonly<{ decision: CandidateRankDecision; usedReviewer: boolean }>> {
-  const allowedLabels = input.candidates.map(c => c.label);
-  const byMeasured = [...input.candidates].sort((a, b) => b.measuredScore - a.measuredScore);
-  const fallbackDecision: CandidateRankDecision = Object.freeze({
-    winner: byMeasured[0]!.label,
-    ranking: Object.freeze(byMeasured.map(c => c.label)),
-    reason: 'Selected highest $0 measured-score candidate.',
-    defectBox: null,
-  });
-  if (allowedLabels.length <= 1) {
-    return Object.freeze({ decision: fallbackDecision, usedReviewer: false });
-  }
-  const payload = buildCandidateRankPromptPayload(input);
-  try {
-    const raw = await transport(payload, input.contactSheet);
-    const parsed = parseCandidateRankResponse(raw, allowedLabels);
-    if (parsed) {
-      return Object.freeze({ decision: parsed, usedReviewer: true });
-    }
-  } catch {
-    // Fail safe to measured winner.
-  }
-  return Object.freeze({ decision: fallbackDecision, usedReviewer: false });
-}
-
 /**
  * Adds a person-choosable fix where a repair rung can address the finding's scope.
  */

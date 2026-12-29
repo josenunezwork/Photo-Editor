@@ -1,8 +1,7 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { digestDiagnosticRaster } from './diagnosticRasterDigest';
 import { parseGeneralImagePixels } from './protocol';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImagePixels } from './types';
-import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_LIMITS as LIMITS, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_DIGEST_DOMAIN, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_MAP_PREFIX, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_OUTPUT_PREFIX, type GeneralImageDiagnosticCandidateSelection, type GeneralImageDiagnosticCandidateTarget, type GeneralImageDiagnosticCandidateBasis, type GeneralImageDiagnosticCandidateCapability, type GeneralImageDiagnosticCandidateProposal, type GeneralImageDiagnosticCandidateDescriptor } from './diagnosticCandidateTypes';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect } from './types';
+import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_LIMITS as LIMITS, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_MAP_PREFIX, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_OUTPUT_PREFIX, type GeneralImageDiagnosticCandidateSelection, type GeneralImageDiagnosticCandidateTarget, type GeneralImageDiagnosticCandidateBasis, type GeneralImageDiagnosticCandidateCapability, type GeneralImageDiagnosticCandidateProposal, type GeneralImageDiagnosticCandidateDescriptor } from './diagnosticCandidateTypes';
 
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
@@ -51,7 +50,4 @@ export function parseGeneralImageDiagnosticCandidateDescriptor(value: unknown): 
   if (!v || !basis || v.version !== SCHEMA || !mapId(v.id) || !id(v.taskId) || !count(v.intentEpoch) || !hash(v.sourceDigest) || !grid(v.sourceWidth, v.sourceHeight) || v.permissionDigest !== null && !hash(v.permissionDigest)
     || !rect || rect.x + rect.width > v.sourceWidth || rect.y + rect.height > (v.sourceHeight as number) || v.width !== rect.width || v.height !== rect.height || !hash(v.rasterDigest) || !text(v.label, LIMITS.maxLabelCharacters) || !text(v.encoding, LIMITS.maxEncodingCharacters)) return null;
   return Object.freeze({ ...v, rect, basis }) as unknown as GeneralImageDiagnosticCandidateDescriptor;
-}
-export function digestGeneralImageDiagnosticCandidateRaster(pixels: GeneralImagePixels): Promise<string> {
-  return digestDiagnosticRaster(pixels, LIMITS.maxCropEdge, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_DIGEST_DOMAIN);
 }

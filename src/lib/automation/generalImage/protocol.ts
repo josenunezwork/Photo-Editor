@@ -58,7 +58,7 @@ import { parseGeneralImageCompositionPlan } from './compositionProtocol';
 import { GENERAL_IMAGE_METHOD_LIMITS } from './methodTypes';
 import { GENERAL_IMAGE_REGION_LIMITS } from './regionTypes';
 import { GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, type GeneralImageRegionChainProposal, type GeneralImageRegionChainRequest } from './types';
-import { parseGeneralImageRegionOperation, parseGeneralImageRegionPrompt, parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
+import { parseGeneralImageRegionOperation, parseGeneralImageRegionPrompt, parseGeneralImageRegionReference } from './regionProtocol';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, GENERAL_IMAGE_PREVIEW_EDGE, GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT, GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, type GeneralImageBrowserGeometryMeasurement, type GeneralImageInspectionRect, type GeneralImageLocalRepairScope, type GeneralImageOpenFindingBox, type GeneralImagePriorOpenFinding, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageImageEditDispatch, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageRegionMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePartialPreview, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementProof, type GeneralImageMethodRequirement, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageVerifiedFacts, type GeneralImageWorkerStatus } from './types';
 
@@ -793,20 +793,6 @@ export function parseGeneralImageRegionRequest(value: unknown): import('./region
   if (v?.currentRegionInput !== undefined && (!currentRegionInput || !assets || !operation || !validCurrentRegionAssets(assets, currentRegionInput.pixels) || operation.kind === 'segment' && operation.sourceAssetId !== 'CURRENT')) return null;
   if (operation?.kind === 'segment' && operation.sourceAssetId === 'CURRENT' && !currentRegionInput) return null;
   return v && v.version === VERSION && id(v.taskId) && typeof v.intentEpoch === 'number' && Number.isSafeInteger(v.intentEpoch) && v.intentEpoch >= 0 && assets && operation ? { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, assets, operation, ...(currentRegionInput ? { currentRegionInput } : {}) } : null;
-}
-export function parseGeneralImageRegionResult(value: unknown): import('./regionTypes').GeneralImageRegionResult | null {
-  const v = readExactDataRecord(value, { required: ['regions', 'outcome'], optional: ['evictedRegionIds'] });
-  const regions = v ? readDenseDataArray(v.regions, 4)?.map(parseGeneralImageRegionResource) : null;
-  const evicted = v?.evictedRegionIds === undefined ? undefined : readDenseDataArray(v.evictedRegionIds, 12);
-  if (evicted !== undefined && (!evicted || evicted.length === 0 || evicted.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) || new Set(evicted).size !== evicted.length || regions?.some(region => region && evicted.includes(region.id)))) return null;
-  const outcome = v ? readExactDataRecord(v.outcome, { required: ['kind', 'matchedCount', 'returnedCount', 'hasMore'] }) : null;
-  if (!v || !regions || regions.some(region => region === null) || !outcome || !['alternatives', 'instances', 'derived'].includes(String(outcome.kind)) || !count(outcome.matchedCount, 4_194_304) || !count(outcome.returnedCount, 4) || typeof outcome.hasMore !== 'boolean' || outcome.returnedCount !== regions.length || outcome.matchedCount < outcome.returnedCount || outcome.hasMore !== (outcome.matchedCount > outcome.returnedCount)) return null;
-  const result = regions as NonNullable<typeof regions[number]>[];
-  const first = result[0];
-  if (first && result.some(region => region.taskId !== first.taskId || region.sourceAssetId !== first.sourceAssetId || region.sourceSha256 !== first.sourceSha256 || region.width !== first.width || region.height !== first.height)) return null;
-  if (outcome.kind === 'derived' && (outcome.matchedCount !== 1 || outcome.returnedCount !== 1 || outcome.hasMore || result[0]?.provenance !== 'derived')) return null;
-  if (outcome.kind !== 'derived' && result.some(region => region.provenance !== 'model')) return null;
-  return { regions: result, outcome: { kind: outcome.kind as 'alternatives' | 'instances' | 'derived', matchedCount: outcome.matchedCount, returnedCount: outcome.returnedCount, hasMore: outcome.hasMore }, ...(evicted ? { evictedRegionIds: Object.freeze(evicted as string[]) } : {}) };
 }
 export function parseGeneralImageRegionChainRequest(value: unknown): GeneralImageRegionChainRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'assets'] });
