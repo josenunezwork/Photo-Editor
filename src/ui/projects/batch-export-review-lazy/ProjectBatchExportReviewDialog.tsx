@@ -1717,7 +1717,7 @@ export function ProjectBatchExportReviewDialog({
           type="button"
         >
           <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform duration-150 ease-pro ${alsoWriteOpen ? 'rotate-90' : ''}`} strokeWidth={2} />
-          <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
+          <span className={`${GROUP_LABEL_CLASS} shrink-0 whitespace-nowrap`}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
             {COPY.moreOptionsSummary(
               null,
