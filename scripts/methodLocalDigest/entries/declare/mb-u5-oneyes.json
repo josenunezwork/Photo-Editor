@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-oneyes",
+  "files": [
+    "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only sample trials read it: a sample whose outline the person showed is now tried with that outline, as the run (projectMethodPhotoPrepare) already does. A photo without a shown outline takes the same path as before, and no run code changed."
+}
