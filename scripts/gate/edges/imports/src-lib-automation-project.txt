@@ -3,7 +3,6 @@ type src/lib/automation/project/aiTreatmentCanary.ts -> src/lib/automation/agent
 type src/lib/automation/project/aiTreatmentCanary.ts -> src/lib/automation/recipe/recipeTypes.ts
 type src/lib/automation/project/aiTreatmentRun.ts -> src/lib/automation/recipe/recipeTypes.ts
 type src/lib/automation/project/lookPresetSnapshots.ts -> src/lib/automation/recipe/recipeTypes.ts
-type src/lib/automation/project/memory/procedureSkillInstantiation.ts -> src/lib/automation/procedure/agentProcedureV3.ts
 type src/lib/automation/project/memory/procedureSkillRetrieval.ts -> src/lib/automation/procedure/agentProcedureV3.ts
 type src/lib/automation/project/projectBatchActionPolicy.ts -> src/lib/automation/recipe/recipeTypes.ts
 type src/lib/automation/project/projectIntentPlan.ts -> src/lib/automation/recipe/recipeTypes.ts
@@ -20,8 +19,6 @@ value src/lib/automation/project/aiTreatmentPlan.ts -> src/lib/automation/recipe
 value src/lib/automation/project/aiTreatmentPlanningContract.ts -> src/lib/automation/recipe/recipeTypes.ts
 value src/lib/automation/project/aiTreatmentRun.ts -> src/lib/automation/recipe/recipeValidation.ts
 value src/lib/automation/project/memory/maintenance.ts -> src/lib/automation/spatial/spatialMaskStore.ts
-value src/lib/automation/project/memory/procedureSkillInstantiation.ts -> src/lib/automation/agent/agentDocumentGraph.ts
-value src/lib/automation/project/memory/procedureSkillInstantiation.ts -> src/lib/automation/procedure/agentProcedureVersionedWorkspacePolicy.ts
 value src/lib/automation/project/memory/ranking.ts -> src/lib/automation/agent/agentDocumentGraph.ts
 value src/lib/automation/project/memory/types.ts -> src/lib/automation/agent/agentDocumentGraph.ts
 value src/lib/automation/project/memory/types.ts -> src/lib/automation/agent/capability/agentCapabilityCatalog.ts

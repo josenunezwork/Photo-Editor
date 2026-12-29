@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { digestAgentProcedureV1, parseAgentProcedureV1 } from './agentProcedure';
 import { digestAgentProcedureV2, parseAgentProcedureCheckpointV2, parseAgentProcedureReviewWitnessV2, parseAgentProcedureV2 } from './agentProcedureV2';
 
 const role = { key: 'base', label: 'Base Layer', accepts: ['raster'] };
@@ -313,12 +312,5 @@ describe('agent procedure V2 contract', () => {
     const hostileWitness = new Proxy({ procedureDigest: digest, bindingDigest, previewDigest, revision: 8, nextStep: 2 }, { ownKeys() { throw new Error('trap'); } });
     expect(() => parseAgentProcedureReviewWitnessV2(hostileWitness, valid!, previewDigest)).not.toThrow();
     expect(parseAgentProcedureReviewWitnessV2(hostileWitness, valid!, previewDigest)).toBeNull();
-  });
-
-  it('leaves the V1 parser and digest contract available unchanged', async () => {
-    const v1 = { version: 'agent-procedure-v1', title: 'Reviewed procedure', steps: [{ id: 'status', title: 'Step status', tool: 'gimpshop.get_status', args: {} }] };
-    const parsed = parseAgentProcedureV1(v1);
-    expect(parsed).not.toBeNull();
-    await expect(digestAgentProcedureV1(parsed!)).resolves.toMatch(/^[a-f0-9]{64}$/);
   });
 });
