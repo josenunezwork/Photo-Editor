@@ -88,12 +88,12 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
     setSaving(null);
     if (refusal === null) onClose(true); else setTrouble(refusal);
   };
-  const close = () => { if (isDone) setCloses(true); else if (phase === 'works') run.current?.stop(); else if (phase === 'say') onClose(false); else back(); };
+  const close = () => { if (isDone && now.keeps?.length === 0) onClose(false); else if (isDone) setCloses(true); else if (phase === 'works') run.current?.stop(); else if (phase === 'say') onClose(false); else back(); };
   const enter = (act: () => void) => (event: KeyboardEvent) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!event.repeat) act(); } };
   const choose = (chosen: readonly File[]) => { if (chosen.length > 0) setFiles(namedApart(chosen).files); };
   if (!host) return null;
 
-  const did = now.did.length > 0 ? now.did.join(' ') : live.line, count = live.tiles.filter(({ is, name }) => is === 'made' && !left.has(name)).length, field = (label: string, button: string, act: () => void) => (
+  const did = now.did.length > 0 ? now.did.join(' ') : live.line, count = now.keeps ? now.keeps.filter(from => from === null || !left.has(from)).length : live.tiles.filter(({ is, name }) => is === 'made' && !left.has(name)).length, /** An answer in words: there is nothing to keep or to lose. */ isOnlySaid = now.keeps?.length === 0, field = (label: string, button: string, act: () => void) => (
     <div className="flex items-center gap-2 rounded bg-inset py-1 pl-2.5 pr-1">
       <input aria-label={label} className={FIELD} data-ask-face-first={phase === 'asks' || undefined} maxLength={500} onChange={event => setReply(event.target.value)} onKeyDown={enter(act)} placeholder={label} value={reply} />
       <button className={reply.trim() === '' ? BUTTON_SECONDARY : BUTTON_ASK} disabled={reply.trim() === ''} onClick={act} type="button">{button}</button>
@@ -102,7 +102,7 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
   // Escape goes one step back wherever the keyboard stands in it: on the bar, in the close look, on the files.
   const escape = (event: KeyboardEvent) => { if (event.key !== 'Escape') return; event.stopPropagation(); event.preventDefault(); if (closes) setCloses(false); else close(); };
   return <div className="contents" onKeyDown={escape}>{createPortal(<>
-    {hasTable ? <AskFaceTable bottom={height} doubts={isDone ? open : []} left={left} onAnswer={(index, isFine) => { const one = open[index]; if (!one) return; setAnswered(all => new Set([...all, one.at])); if (!isFine && one.name !== undefined) setLeft(all => new Set([...all, one.name!])); }} sources={sources} tiles={live.tiles} />
+    {hasTable ? <AskFaceTable bottom={height} doubts={isDone ? open : []} isOver={isDone} left={left} onAnswer={(index, isFine) => { const one = open[index]; if (!one) return; setAnswered(all => new Set([...all, one.at])); if (!isFine && one.name !== undefined) setLeft(all => new Set([...all, one.name!])); }} sources={sources} tiles={live.tiles} />
       : phase === 'say' || isDone || phase === 'ended' ? null : <AskFaceLights documentId={about} named={phase === 'plans'} onLeave={phase === 'plans' && places.length > 1 ? name => still(COPY.stays(name)) : undefined} places={places} />}
     {isDone && !hasTable && !open[0] ? <AskLivePlaces documentId={about} isOver places={live.places} /> : null}
     {isDone && !closes && !hasTable && open[0] ? <>
@@ -147,8 +147,8 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
       {isDone && !closes ? <>
         <div className="flex items-center gap-2">
           <p className={`${LINE} flex-1`} role="status">{did}</p>
-          {hasTable ? null : <HoldBefore onHold={shows => run.current?.before(shows)} />}
-          <button className={open.length > 0 ? BUTTON_SECONDARY : BUTTON_PRIMARY} aria-disabled={saving !== null || undefined} data-ask-face-first={open.length === 0 || undefined} onClick={() => void keep()} type="button">{saving ? saving : hasTable ? COPY.save(count) : open.length > 0 ? COPY.keepAnyway : COPY.keep}</button>
+          {hasTable || isOnlySaid ? null : <HoldBefore onHold={shows => run.current?.before(shows)} />}
+          {isOnlySaid ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(false)} type="button">{COPY.okay}</button> : <button className={open.length > 0 ? BUTTON_SECONDARY : BUTTON_PRIMARY} aria-disabled={saving !== null || undefined} data-ask-face-first={open.length === 0 || undefined} onClick={() => void keep()} type="button">{saving ? saving : hasTable ? COPY.save(count) : open.length > 0 ? COPY.keepAnyway : COPY.keep}</button>}
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={close} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </div>
         {field(COPY.still, COPY.send, () => still(reply))}

@@ -28,7 +28,7 @@ import { programLive, type ProgramLive } from '@/ui/canvas/program-box-lazy/prog
 
 const COPY = {
   short: (who: string, pictures: number) => `${who} gets your words and ${pictures > 1 ? 'small pictures' : pictures === 1 ? 'a small picture' : 'the names'}, with your own sign-in.`,
-  three: 'These three first. Do they look right?', rest: (count: number) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.`,
+  originals: 'Your originals have not changed.', three: 'These three first. Do they look right?', rest: (count: number) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.`,
   lastAgain: 'That did not work. This is the result from before.', notThis: 'Ask does not do this to a picture of a person.', wrong: 'Your program ran, and the person looked at its result. What is still wrong with it? Your program was:',
 } as const;
 
@@ -50,6 +50,12 @@ interface Result { readonly program: string; readonly over: readonly File[] | nu
 const taskFor = ({ files, look }: Seen, { pictures, words }: AskWish, answers: NonNullable<ProgramTask['answers']>): ProgramTask => {
   const sent = pictures ? look.pictures.length : 0;
   return { words, about: look.words, pictures: sent, answers, ...(sent === 0 && look.pictures.length > 0 ? { keepsPictures: true } : {}), ...(files && firstThree(files) ? { allFiles: files.length } : {}) };
+};
+
+/** The chosen file each result was made from; null for a layer, a list, and a picture made of several. */
+const fromWhich = ({ over, results }: Pick<Result, 'over' | 'results'>): (string | null)[] => {
+  const from = sourcesOf(results.map(({ name }) => name), (over ?? []).map(({ name }) => name), { anyKind: true });
+  return results.map(one => (one.kind === 'layer' ? null : one.kind === 'move' ? one.from : from(one.name) ?? null));
 };
 
 export function programRoad(actions: CanvasActions): AskRoad {
@@ -92,7 +98,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     if (isChanged()) { lose(); return; }
     says?.made({ ...one.outcome, results: one.results });
     if (one.isFirstThree && wish.files) { send({ kind: 'plans', plan: { words: note ?? COPY.three, aboutUsd: 0, mostUsd: 0, gets: COPY.rest(wish.files.length - (one.over?.length ?? 0)), files: wish.files.length - (one.over?.length ?? 0) } }); return; }
-    send({ kind: 'did', lines: [...(note ? [note] : []), ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts.map(why => ({ why })) });
+    send({ kind: 'did', lines: [...(note ? [note] : []), ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts.map(why => ({ why })), keeps: fromWhich(one) });
     send({ kind: 'done', how: 'finished' });
     stands = true;
   };
@@ -126,7 +132,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       const { results } = written.outcome, layers = results.filter((one): one is LayerResult => one.kind === 'layer'), draft = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, signal, hinder) : null;
       if (signal.aborted) { if (draft && typeof draft !== 'string') draft.drop(); return; }
       if (typeof draft === 'string') { fail(draftWords(draft), mine); return; }
-      const lines = [answer ? plainSay(answer.say) : printed, ...notesOf(results), ...recordOf(over ?? [], looked, unread, results, answer?.say)].filter(Boolean);
+      const lines = [answer ? plainSay(answer.say) : printed, ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), unread, [], answer?.say) : []), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);
       before?.draft?.drop();
       show({ program: written.program, over, results, outcome: written.outcome, lines: results.length === 0 && lines.length === 0 ? [NOTHING_CAME] : lines, doubts: written.doubts, draft, isFirstThree }, null, false);
     } catch (error) {
@@ -155,8 +161,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     before(shows) { last?.draft?.show(!shows); },
     async keep(leaveOut, onStep) {
       if (!last) return NOTHING_CAME;
-      const { draft, over, results } = last, given = new Map((over ?? []).map(file => [file.name, file])), from = sourcesOf(results.map(({ name }) => name), [...given.keys()], { anyKind: true });
-      const wanted = results.filter(one => one.kind !== 'layer' && !leaveOut.includes((one.kind === 'move' ? one.from : from(one.name)) ?? ''));
+      const { draft, over, results } = last, given = new Map((over ?? []).map(file => [file.name, file])), from = fromWhich(last);
+      const wanted = results.filter((one, at) => one.kind !== 'layer' && !leaveOut.includes(from[at] ?? ''));
       const refusal = draft?.keep() ?? null;
       if (refusal) return draftWords(refusal);
       try { await saveResults(wanted, name => given.get(name), at => onStep(PROGRAM_BOX_COPY.saving(at, wanted.length))); } catch (error) { return error instanceof Error ? error.message : PROGRAM_BOX_COPY.notSaved; }

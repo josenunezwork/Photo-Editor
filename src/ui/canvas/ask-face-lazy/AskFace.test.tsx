@@ -61,7 +61,7 @@ it('makes the pair in doubt before the rest of three hundred, and never reads a 
   const read: string[] = [], waits: (() => void)[] = [];
   const load = (name: string) => () => new Promise<ImageBitmap>((_, reject) => { read.push(name); waits.push(() => reject(new Error('no picture here'))); });
   const names = Array.from({ length: 300 }, (_, at) => `${String(at)}.jpg`), sources = new Map(names.map(name => [name, load(name)])), tiles = names.map(name => ({ name, is: 'waiting' as const }));
-  const table = (now: typeof tiles, doubts: { name: string; why: string }[]) => <AskFaceTable bottom={0} doubts={doubts.map(doubt => ({ ...doubt, at: 1 }))} left={new Set()} onAnswer={() => undefined} sources={sources} tiles={now} />;
+  const table = (now: typeof tiles, doubts: { name: string; why: string }[]) => <AskFaceTable bottom={0} doubts={doubts.map(doubt => ({ ...doubt, at: 1 }))} isOver={false} left={new Set()} onAnswer={() => undefined} sources={sources} tiles={now} />;
   const next = () => act(async () => { waits.shift()!(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
   const { rerender } = render(table(tiles, []));
   expect(read).toEqual(['0.jpg']);
@@ -70,4 +70,23 @@ it('makes the pair in doubt before the rest of three hundred, and never reads a 
   expect(read[1]).toBe('290.jpg');
   await next();
   expect(read[2]).toBe('200.jpg');
+});
+
+it('puts what was not touched apart, counts what is saved, and has nothing to keep after an answer in words', async () => {
+  const onClose = vi.fn(), names = ['a', 'b', 'c', 'd', 'e'].map(name => `${name}.csv`);
+  render(<AskFace firstWish="Sort them" onClose={onClose} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => {
+    send({ kind: 'started', who: 'Claude', files: names }); for (const name of names) send({ kind: 'touching', places: [{ file: name }] });
+    for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name });
+    send({ kind: 'did', lines: ['Two are sorted.'], keeps: ['a.csv', 'b.csv', null] }); send({ kind: 'done', how: 'finished' });
+  });
+  expect(screen.getByRole('list', { name: 'Nothing was done with these 3' }).children).toHaveLength(3);
+  expect(screen.getByRole('list', { name: 'Done: 2' }).children).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Save 3 Files' })).toBeTruthy();
+  act(() => { send({ kind: 'started', who: 'Claude', files: names }); send({ kind: 'did', lines: ['Three of them have empty rows.'], keeps: [] }); send({ kind: 'done', how: 'finished' }); });
+  expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  expect(onClose).toHaveBeenCalledWith(false);
 });
