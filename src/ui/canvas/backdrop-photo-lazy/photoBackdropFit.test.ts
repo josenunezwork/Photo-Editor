@@ -7,17 +7,29 @@ import { createDocument } from '@/model/Document';
 import { createId, createRasterLayer } from '@/model/Layer';
 import { createLutAsset } from '@/model/LutAsset';
 import { backdropUnder, findCutOutPhoto } from '@/ui/canvas/photoMask';
-import type { Picture } from '@/ui/dialogs/add-from-photo-lazy/fitToPlace';
+import { partOf, type Picture } from '@/ui/dialogs/add-from-photo-lazy/fitToPlace';
+import type { OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto';
 
 import {
   buildSpreadEdgeTilesAsync,
   clampBackdropPan,
-  computePhotoBackdropFit,
+  computeBackdropFitFromOtherPhoto,
   coverPlacement,
   DEFAULT_PHOTO_BACKDROP_OPTIONS,
   planPhotoBackdropDocument,
   spreadEdgeColors,
 } from './photoBackdropFit';
+
+function otherPhotoFromPicture(bgPhoto: Picture): OtherPhoto {
+  const readPart: OtherPhoto['readPart'] = async (box, outW, outH) =>
+    partOf(bgPhoto, box, Math.min(1, outW / Math.max(1, box.w), outH / Math.max(1, box.h)));
+  return {
+    fullWidth: bgPhoto.width,
+    fullHeight: bgPhoto.height,
+    look: bgPhoto,
+    readPart,
+  } as unknown as OtherPhoto;
+}
 
 function solidPicture(width: number, height: number, r: number, g: number, b: number, a = 255): Picture {
   const data = new Uint8Array(width * height * 4);
@@ -53,9 +65,10 @@ describe('photo backdrop geometry, fit, edge spread and layer plan', () => {
     });
   });
 
-  it('produces a standing shadow without double-transforming offset/scaled/rotated layers and omits shadow at the lower edge', () => {
+  it('produces a standing shadow without double-transforming offset/scaled/rotated layers and omits shadow at the lower edge', async () => {
     const canvas = { w: 400, h: 300 };
-    const bgPhoto = solidPicture(400, 300, 210, 190, 160);
+    const other = otherPhotoFromPicture(solidPicture(400, 300, 210, 190, 160));
+    const signal = new AbortController().signal;
 
     // Subject standing at y=80..250 in document coordinates (above bottom edge -> casts shadow)
     const standing = solidPicture(200, 150, 220, 220, 220, 0);
@@ -66,16 +79,15 @@ describe('photo backdrop geometry, fit, edge spread and layer plan', () => {
       }
     }
     const baseLayer = createRasterLayer({ name: 'Subject', width: 400, height: 300 });
-    const grounded = computePhotoBackdropFit({
+    const grounded = await computeBackdropFitFromOtherPhoto({
       bgName: 'Table',
-      bgPhoto,
       bgRect: { x: 0, y: 0, w: 400, h: 300 },
       canvas,
       layer: baseLayer,
       thingBox: { x: 140, y: 80, w: 120, h: 170 },
       thingNear: solidPicture(128, 128, 60, 80, 120, 255),
       thingWhole: standing,
-    });
+    }, other, signal);
     expect(grounded.shadow).not.toBeNull();
     expect(grounded.lightCube.size).toBe(2);
 
@@ -86,16 +98,15 @@ describe('photo backdrop geometry, fit, edge spread and layer plan', () => {
       size: { w: 800, h: 600 },
       rotation: 0.4,
     };
-    const transformed = computePhotoBackdropFit({
+    const transformed = await computeBackdropFitFromOtherPhoto({
       bgName: 'Table',
-      bgPhoto,
       bgRect: { x: 0, y: 0, w: 400, h: 300 },
       canvas,
       layer: transformedLayer,
       thingBox: { x: 140, y: 80, w: 120, h: 170 },
       thingNear: solidPicture(128, 128, 60, 80, 120, 255),
       thingWhole: standing,
-    });
+    }, other, signal);
     expect(transformed.shadow?.at).toEqual(grounded.shadow?.at);
 
     // Subject cut off at the frame's lower edge (y=60..298 -> no shadow)
@@ -106,16 +117,15 @@ describe('photo backdrop geometry, fit, edge spread and layer plan', () => {
         cutOff.data[o] = 60; cutOff.data[o + 1] = 80; cutOff.data[o + 2] = 120; cutOff.data[o + 3] = 255;
       }
     }
-    const noShadow = computePhotoBackdropFit({
+    const noShadow = await computeBackdropFitFromOtherPhoto({
       bgName: 'Lake',
-      bgPhoto,
       bgRect: { x: 0, y: 0, w: 400, h: 300 },
       canvas,
       layer: baseLayer,
       thingBox: { x: 140, y: 60, w: 120, h: 238 },
       thingNear: solidPicture(128, 128, 60, 80, 120, 255),
       thingWhole: cutOff,
-    });
+    }, other, signal);
     expect(noShadow.shadow).toBeNull();
   });
 

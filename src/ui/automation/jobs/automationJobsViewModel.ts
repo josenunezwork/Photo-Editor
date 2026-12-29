@@ -145,18 +145,6 @@ export function automationJobDisplayName(
   return name.replace(/ · [0-9a-f]{8}$/u, '');
 }
 
-export function automationJobControlError(
-  status: 'missing' | 'corrupt' | 'fenced' | 'invalid-transition',
-): string {
-  if (status === 'missing')
-    return 'This run no longer exists. Refresh Activity.';
-  if (status === 'corrupt')
-    return 'This run cannot be safely changed because its local record is unreadable.';
-  if (status === 'fenced')
-    return 'Another runner now owns this run. Refresh Activity before trying again.';
-  return 'That action is no longer safe for this run. Review its current state.';
-}
-
 /**
  * When a run ended, or last changed while it has not. Pinning or acknowledging rewrites `updatedAt`, so reading
  * that here would make an old finished run look like the newest one.
