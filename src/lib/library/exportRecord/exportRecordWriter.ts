@@ -40,13 +40,15 @@ export type ExportContentKeys = (
 export const NO_EXPORT_CONTENT_KEYS: ExportContentKeys = async (_project, photos) => new Map(photos.map(ref => [ref.id, null]));
 
 const CONTENT_KEY_DOMAIN = 'gimpshop.record.export-content-key.v2';
+const HEAD_KEY_DOMAIN = 'gimpshop.record.export-head-key.v1';
 
 /**
  * A photo's key stands for the file an export would write from it: its kept result's output digest bound to the
  * photo's head as it is now (`photoDeliveredWitness`). A hand retouch, a re-keep, a replacement or an export of the
  * original all move the head, so the key differs and the photo stays "changed"; only a photo whose head is the one
- * last written can match. Null when exactly one kept row with a digest cannot be found, or any row in the read is
- * unreadable: what would be written is then unknown, and an unknown key never matches.
+ * last written can match. A photo without exactly one kept result (edited by hand, or an original) is keyed by its
+ * head alone, which is what the delivery ledger goes by. Null when any row in the read is unreadable: what would be
+ * written is then unknown, and an unknown key never matches.
  */
 export function exportContentKeysFromRecord(db: () => Promise<Pick<ProjectRecordDb, 'readPhotoLatest'>>): ExportContentKeys {
   return async (project, photos, signal) => {
@@ -64,8 +66,10 @@ export function exportContentKeysFromRecord(db: () => Promise<Pick<ProjectRecord
     for (const ref of photos) {
       if (signal?.aborted) return keys;
       const found = digests.get(ref.id);
-      if (found?.length !== 1) continue;
-      keys.set(ref.id, await sha256Text(`${found[0]!}\u0000${photoDeliveredWitness(ref)}`, { domain: CONTENT_KEY_DOMAIN }));
+      const head = photoDeliveredWitness(ref);
+      keys.set(ref.id, found?.length === 1
+        ? await sha256Text(`${found[0]!}\u0000${head}`, { domain: CONTENT_KEY_DOMAIN })
+        : await sha256Text(head, { domain: HEAD_KEY_DOMAIN }));
     }
     return keys;
   };

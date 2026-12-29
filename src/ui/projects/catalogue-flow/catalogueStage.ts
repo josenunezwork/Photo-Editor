@@ -129,6 +129,8 @@ export interface CatalogueStageInputs {
     readonly interrupted?: boolean;
     /** Of `changed`, the originals the person chose that no export has sent yet. */
     readonly originalsToSend?: number;
+    /** With `changed` 0: what to say of folders written before the last export, in place of "No changes since". */
+    readonly foldersNote?: string;
     /** Of `changed`, untouched `todo` photos left out on purpose when the last export sent finished photos. */
     readonly untouched?: number;
     /** Chosen photos changed in the editor and not saved here yet, so no other count holds the change. */
@@ -423,7 +425,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
         delivery.originalsToSend && !originalsOnly ? COPY.originalsAmong(delivery.originalsToSend) : null, last].filter(Boolean).join(' · '));
     }
     return result('delivered', last, 'quiet', { kind: 'export', label: COPY.exportAgain },
-      importNote ?? (delivery.unsaved ? COPY.unsavedSince(delivery.unsaved) : delivery.changed === 0 ? COPY.upToDate : undefined));
+      importNote ?? (delivery.unsaved ? COPY.unsavedSince(delivery.unsaved) : delivery.changed === 0 ? delivery.foldersNote ?? COPY.upToDate : undefined));
   }
   const allSettled = photoCount > 0 && (inputs.setAside ?? 0) === 0 && leftAlone === 0 && settledTotal >= photoCount;
   if (allSettled) {

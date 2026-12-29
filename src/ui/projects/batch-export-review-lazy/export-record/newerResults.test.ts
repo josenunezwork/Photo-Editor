@@ -32,7 +32,7 @@ it('names a kept photo that goes out with its earlier look until the newer resul
 
   await keepProjectMethodResults('again', [0], { database, ...publication });
   expect(await readPhotosWithNewerResult(project, database)).toEqual(new Set([alsoAgain!.id]));
-  // Going back to the earlier look as a whole is an answer: the rest of that run no longer waits.
+  // Undo of that Keep: both results wait again, as before it.
   expect(await undoProjectMethodResult('again', 0, { database, ...publication })).toBe('undone');
-  expect(await readPhotosWithNewerResult(project, database)).toEqual(new Set());
+  expect(await readPhotosWithNewerResult(project, database)).toEqual(new Set([again!.id, alsoAgain!.id]));
 });

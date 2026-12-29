@@ -53,6 +53,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
   // The app's own tools as a stroke of the hand uses them. Only such a stroke loads it.
   'menu-rare-hand-exact': ['src/lib/hand/exactRun.ts', 'src/ui/canvas/hand/handExact.ts'],
+  // What of a project lies in which export folder: read when a folder is picked, and by the project's band after an
+  // export into a folder, which must not load the export window for it.
+  'menu-rare-export-folders': [
+    'src/lib/library/exportReceipts.ts',
+    'src/lib/library/exportRecord/exportFolderStand.ts',
+    'src/ui/projects/export-record/exportFolderReading.ts',
+  ],
   // The last look at a cut-out, which Ask and the head start of Select Subject load when a cut-out is there.
   'menu-rare-cutout-finish': ['src/ui/canvas/segmentation-lazy/askCutoutFinish.ts'],
   // What a fill asks the models on this device, and the question about their download.

@@ -25,6 +25,7 @@ import {
 import { withoutSameContent, type ExportWrittenNames, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
+import { useFolderBehind } from '@/ui/projects/export-record/useFolderBehind';
 
 import { Tooltip } from '@/ui/primitives';
 import { BEFORE_COPY, BEFORE_HOLD_MS } from '@/ui/primitives/beforeCompare';
@@ -71,6 +72,8 @@ export interface CatalogueDelivery {
   readonly sameContent?: ReadonlySet<string>;
   /** Photo ids recorded as exported under each receipt id (from the project record). */
   readonly writtenByReceipt?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** With nothing changed since the last export: what to say of folders written before it. */
+  readonly foldersNote?: string;
   /** Remaining deliverable photos when the newest export was interrupted; absent otherwise. */
   readonly interruptedRemaining?: readonly LibraryDocumentRef[];
   /** Photos recorded in the project record for this interrupted export that may not be in the ledger yet. */
@@ -136,6 +139,7 @@ export function catalogueDeliveryStageInput(
     changed: delivery.changed?.length ?? null,
     ...(delivery.interruptedRemaining?.length ? { interrupted: true } : {}),
     originalsToSend: delivery.originalsToSend,
+    ...(delivery.foldersNote ? { foldersNote: delivery.foldersNote } : {}),
     ...(untouched ? { untouched } : {}),
     unsaved,
   };
@@ -179,6 +183,10 @@ export function useCatalogueDelivery(
   // An interrupted export leaves no record of its files, so the newest record is an earlier export's.
   const record = receipt?.outcome === 'interrupted' ? null : exportRecord.last;
   const { sameContent, writtenNames, writtenByReceipt } = exportRecord;
+  const folderExports = receipts.filter(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt
+    && entry.delivery === 'folder' && entry !== rawReceipt).length;
+  const behind = useFolderBehind(project, documents, folderExports > 0 && changed?.length === 0 && record !== null, exportRecord);
+  const foldersNote = behind === 'unknown' ? COPY.foldersUnknown : behind ? COPY.folderBehind(behind.name, behind.count) : undefined;
   return useMemo(() => receipt ? {
     receipt,
     status: projectExportReceiptStatus(receipt),
@@ -188,9 +196,10 @@ export function useCatalogueDelivery(
     ...(writtenNames?.size ? { writtenNames } : {}),
     ...(sameContent.size ? { sameContent } : {}),
     ...(writtenByReceipt.size ? { writtenByReceipt } : {}),
+    ...(foldersNote ? { foldersNote } : {}),
     ...(interrupted?.remaining.length ? { interruptedRemaining: interrupted.remaining } : {}),
     ...(interrupted?.writtenRefs.length ? { interruptedWritten: interrupted.writtenRefs } : {}),
-  } : null, [changed, interrupted, originalsToSend, receipt, record, sameContent, writtenByReceipt, writtenNames]);
+  } : null, [changed, foldersNote, interrupted, originalsToSend, receipt, record, sameContent, writtenByReceipt, writtenNames]);
 }
 
 // In the export review's chunk: it loads when the person asks for the list, never with the band.

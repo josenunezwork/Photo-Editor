@@ -74,7 +74,9 @@ it('counts distinct current photos per saved look using the run and Keep ledgers
   expect(await readKept()).toEqual(new Map([[kept!.id, [JSON.stringify([version.methodId, String(version.version)])]]]));
   expect((await read()).get('another-look')?.newPhotoIds).toEqual([kept!.id, prepared!.id, failed!.id, 'new-import']);
   expect(await undoProjectMethodResult('method-job', 0, { database, ...publication })).toBe('undone');
+  // Taking the Keep back leaves the photo as it was before it: its result is ready.
   expect((await readProjectPhotoLooks(project, database)).states).toEqual(new Map([
+    [kept!.id, 'ready'],
     [prepared!.id, 'ready'],
     [failed!.id, 'needs-check'],
   ]));
@@ -1023,7 +1025,7 @@ it('keeps pre-rename prepared drafts counted as prepared when currentVersion is 
   expect(changedCoverage).toEqual({ kept: 0, prepared: 0, total: 3, newPhotoIds: project.documents.map(doc => doc.id) });
 });
 
-it('surfaces newer ready drafts and holds over kept photos across page states, held-run lookup, and hub waiting, and clears them after going back', async () => {
+it('surfaces newer ready drafts and holds over kept photos across page states, held-run lookup, and hub waiting, and again once their Keep is undone', async () => {
   const { project, database, coordinator, version, publication, sources } = await methodJobTestSetup();
   await coordinator.runNext();
   expect(await keepProjectMethodResults('method-job', [0, 1], { database, ...publication })).toEqual(['kept', 'kept']);
@@ -1059,14 +1061,39 @@ it('surfaces newer ready drafts and holds over kept photos across page states, h
   expect(waiting.waiting?.destination).toEqual({ kind: 'review', jobId: 'run-v2', section: 'ready' });
   expect(waiting.secondaryWaiting?.destination).toEqual({ kind: 'review', jobId: 'run-v2', section: 'checks' });
 
-  // After keeping and undoing the newer run (going back as a whole), earlier kept photos return to Kept with nothing waiting.
+  // Keep and Undo of the newer result: both photos stand as they did before that Keep.
   expect(await keepProjectMethodResults('run-v2', [0], { database, ...publication })).toEqual(['kept']);
   expect(await undoProjectMethodResult('run-v2', 0, { database, ...publication })).toBe('undone');
   const afterUndo = await readProjectPhotoLooks(project, database);
-  expect(afterUndo.states.get(readyOverKept!.id)).toBe('kept');
-  expect(afterUndo.states.get(heldOverKept!.id)).toBe('kept');
-  expect(await readProjectHeldPhotoRun(project, heldOverKept!.id, database)).toBeNull();
+  expect(afterUndo.states).toEqual(looks.states);
+  expect((await readProjectHeldPhotoRun(project, heldOverKept!.id, database))?.jobId).toBe('run-v2');
   const afterItems = new Map(await Promise.all(jobs.map(async job => [job.id, (await database.listItems(job.id)).items] as const)));
-  const afterWaiting = selectProjectWaitingReview(jobs, afterItems, undefined, project);
-  expect(afterWaiting.waiting?.destination.kind === 'review' ? afterWaiting.waiting.destination.jobId : null).not.toBe('run-v2');
+  expect(selectProjectWaitingReview(jobs, afterItems, undefined, project)).toEqual(waiting);
+});
+
+it('leaves a photo to the later look once the Keep of an earlier one is undone, before or after that look was made', async () => {
+  let clock = 1_000;
+  const { project, database, coordinator, version, publication, sources } = await methodJobTestSetup(() => clock);
+  await coordinator.runNext();
+  expect(await keepProjectMethodResults('method-job', [0, 1, 2], { database, ...publication })).toEqual(['kept', 'kept', 'kept']);
+  for (const ordinal of [0, 1]) expect(await undoProjectMethodResult('method-job', ordinal, { database, ...publication })).toBe('undone');
+
+  const [again, held, over] = project.documents;
+  publication.readSource.mockImplementation(async (_project, id) => {
+    if (id === held!.id) throw new Error('Unavailable');
+    return sources.find(source => source.identity === id)!;
+  });
+  const v2 = { ...version, methodId: 'light-gray' };
+  clock += 1_000;
+  await database.submit(await createProjectMethodSubmission({ id: 'run-v2', dedupeKey: 'run-v2', project, version: v2, proof: (await sampleTestProof(v2)).proof,
+    targets: await Promise.all([again!, held!, over!].map(async (photo, index) =>
+      ({ documentRefId: photo.id, source: (await methodSampleWitness(photo.id, sources[index]!))! }))) }));
+  await coordinator.runNext();
+  // The later look was made from the kept picture, so neither look has a result for the photo as it is now.
+  expect(await undoProjectMethodResult('method-job', 2, { database, ...publication })).toBe('undone');
+  const { states, openRuns } = await readProjectPhotoLooks(project, database);
+  expect(states.get(again!.id)).toBe('ready');
+  expect(states.get(held!.id)).toBe('needs-check');
+  expect(states.has(over!.id)).toBe(false);
+  expect([again, held].map(photo => openRuns.get(photo!.id)?.map(run => run.jobId).sort())).toEqual([['method-job', 'run-v2'], ['method-job', 'run-v2']]);
 });
