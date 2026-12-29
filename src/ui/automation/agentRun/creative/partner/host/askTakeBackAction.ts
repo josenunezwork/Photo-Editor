@@ -20,6 +20,7 @@ import type { Command } from '@/state/history';
 import type { GeneralImageKeptUndoOutcome, GeneralImageKeptUndoSettled } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { findAskedStep } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
+import { askKeepInHistory } from './askDocumentConversations';
 import { CREATIVE_PARTNER_HOST_COPY } from './creativePartnerHostCopy';
 import { hasEngineKeepCommand } from './useAskTakesUpPhoto';
 
@@ -52,7 +53,6 @@ export interface AskTakeBackInput {
   readonly openDraftPendingSteps: readonly string[];
   readonly keptUndoAvailable: boolean;
   readonly hasEarlierKeep: boolean;
-  readonly hasBuriedAskKeep: boolean;
   readonly lastPressed?: PressedCommand | null;
   /** What the newest step of History kept, when that is a Keep of Ask's. */
   readonly newestKeep?: CreativeAssignmentRestorableKeepV1 | null;
@@ -266,7 +266,11 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
   if (!named && input.hasEarlierKeep && follow.keepOpen === null) return null;
 
   if (undoStack.length > 0) {
-    if (!named && (input.hasBuriedAskKeep || (!input.keptUndoAvailable && hasEngineKeepCommand(undoStack))) && !pressedCommandMovedLast()) return null;
+    // "That" may be the Keep or the step made by hand above it: neither goes on a guess, and the words get an answer.
+    const isKept = (steps: readonly Command[]) => !input.keptUndoAvailable && (askKeepInHistory(steps) || hasEngineKeepCommand(steps));
+    if (!named && isKept(undoStack) && !pressedCommandMovedLast()) {
+      return isKept(undoStack.slice(-1)) ? null : { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.newestIsYours(takeBackStepName(undoStack.at(-1)!.label)) };
+    }
     if (openTextEditRefusesUndo()) {
       return { kind: 'plain-reply', reply: nothingToTakeBack(input.text, follow.keepOpen) };
     }

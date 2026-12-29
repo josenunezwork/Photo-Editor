@@ -2009,7 +2009,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if ((input.type === 'submit' || input.type === 'steer') && takeOffEarlierKeep(live, input)) return { code: 'accepted' as const };
     if ((input.type === 'submit' || input.type === 'steer') && tryAskTakeBackTurn(
       { text: input.text, hasOpenDraft: hasDraftOnPhoto(live.client.getView(), messages), openDraftPendingSteps: conversation.pending,
-        keptUndoAvailable: keptUndo.available, hasEarlierKeep: readEarlierKeep() !== null, hasBuriedAskKeep: askKeepInHistory(useEditorStore.getState().history.undoStack) && !keptUndo.available,
+        keptUndoAvailable: keptUndo.available, hasEarlierKeep: readEarlierKeep() !== null,
         newestKeep: refersToKeepWord(live, 'undo') ? live.peekRestorableKeep?.() ?? null : null },
       { isMounted: () => mounted.current, dropDraft: () => dropOpenDraft(live), redraft: (requests, reply) => { retireInitialRequest(); changeDraft({ text: '', context: null }); void preparePhotoRequests(requests, true, input.text, { replyOverride: reply }); },
         startKeepUndo: () => { setEngineKeepState(null); return keptUndo.undoOutcome(); },
