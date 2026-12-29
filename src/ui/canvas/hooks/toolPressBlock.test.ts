@@ -52,6 +52,9 @@ describe('toolPressBlock', () => {
     const text = { ...raster(), text: createTextContent(20, 10) };
     expect(toolPressBlock(input(text))).toMatchObject({ kind: 'text', reason: expect.stringMatching(/Text layers/) });
     expect(toolPressBlock(input({ ...raster(), vector: {} as Layer['vector'] }))?.kind).toBe('shape');
+    // Ask, waiting for what should go, takes the photo's layer by itself; a spot it marks for healing does not.
+    expect(toolPressBlock(input(text, { activeTool: 'heal', spotPointArmed: true, askTakesStroke: true }))).toBeNull();
+    expect(toolPressBlock(input(text, { activeTool: 'heal', spotPointArmed: true }))?.kind).toBe('text');
     expect(toolPressBlock(input({ ...raster(), smartObject: {} as Layer['smartObject'] }))?.kind).toBe('smart-object');
   });
 

@@ -29,6 +29,8 @@ export interface ToolPressBlockInput {
    * instead of healing. Read from `askSpotPointActive`; absent means not armed.
    */
   readonly spotPointArmed?: boolean;
+  /** Ask waits for what should go, and finds the photo's layer for it: words, a shape or a Smart Object in front refuse nothing. */
+  readonly askTakesStroke?: boolean;
   /**
    * The Move tool's Auto-select mode. Only 'off' makes the press target the
    * active layer for certain; absent means unknown, and a move press is not blocked.
@@ -92,6 +94,7 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
     return MASK_REFUSING_TOOLS.has(activeTool) ? block('mask') : null;
   }
   if (layer.type !== 'raster') return sourcePress ? null : block('not-pixels');
+  if (activeTool === 'heal' && input.askTakesStroke) return null;
   if (layer.smartObject) return block('smart-object');
   if (layer.text) return block('text');
   if (layer.vector) return block('shape');

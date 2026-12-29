@@ -1853,7 +1853,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // whenever the edit target leaves the layer, so a render-time read is current
   // wherever it matters (a Healing press on a mask).
   const spotPointArmed = activeTool === 'heal' && ports.askSpotPointActive?.() === true;
-  const healSampled = activeTool === 'heal' && toolOptions.healAutomatic === false;
+  const askTakesStroke = spotPointArmed && ports.askTakesStroke?.() === true, healSampled = activeTool === 'heal' && toolOptions.healAutomatic === false;
   const readsSource = activeTool === 'clone' || healSampled;
   const cloneSourceSet = useEditorStore((state) => readsSource && cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const moveAutoSelect = toolOptions.moveAutoSelect;
@@ -1861,9 +1861,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const historyRefusal = useHistoryBrushRefusal();
   const pressBlock = useMemo(() => toolPressBlock({
     activeTool, document, activeEditTarget, quickMaskActive, settingSource, altKey: modifierKeys.altKey,
-    pickerSampleMerged: toolOptions.pickerSampleMerged, spotPointArmed,
+    pickerSampleMerged: toolOptions.pickerSampleMerged, spotPointArmed, askTakesStroke,
     moveAutoSelect, guidesShown: showGuides, cloneSourceSet: readsSource ? cloneSourceSet : undefined, healSampled, selectedLayerIds, historyRefusal,
-  }), [activeEditTarget, activeTool, cloneSourceSet, document, healSampled, historyRefusal, modifierKeys.altKey, moveAutoSelect, readsSource, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
+  }), [activeEditTarget, activeTool, askTakesStroke, cloneSourceSet, document, healSampled, historyRefusal, modifierKeys.altKey, moveAutoSelect, readsSource, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   // A resize drag shows its ring even where a press would be refused: it changes the brush, not the photo.
@@ -5181,7 +5181,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (protectedTarget?.kind === 'layer') {
+      if (protectedTarget?.kind === 'layer' && !(activeTool === 'heal' && ports.askTakesStroke?.())) {
         if (protectedTarget.layer.smartObject) {
           refuseSmartObjectGesture(protectedTarget.layer.smartObject.name);
           event.preventDefault();
