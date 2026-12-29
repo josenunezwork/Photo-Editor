@@ -89,3 +89,19 @@ export function away(is: (p: number) => boolean, width: number, height: number, 
   for (let y = height - 1; y >= 0; y -= 1) for (let x = width - 1; x >= 0; x -= 1) { const p = y * width + x; if (x < width - 1) near(p, p + 1, 1); if (y < height - 1) { near(p, p + width, 1); if (x < width - 1) near(p, p + width + 1, D); if (x) near(p, p + width - 1, D); } }
   return far;
 }
+
+/** A quarter of the size, each pixel the mean of sixteen: enough for what changes slowly, and sixteen times as fast. */
+export function shrunk({ height, of, width }: Plane): Plane {
+  const out = plane(Math.ceil(width / 4), Math.ceil(height / 4));
+  for (let y = 0; y < out.height; y += 1) for (let x = 0; x < out.width; x += 1) { let sum = 0, n = 0; for (let v = y * 4; v < Math.min(height, y * 4 + 4); v += 1) for (let u = x * 4; u < Math.min(width, x * 4 + 4); u += 1) { sum += of[v * width + u]!; n += 1; } out.of[y * out.width + x] = sum / n; }
+  return out;
+}
+/** Back to `to`, soft between the pixels. */
+export function grown({ height, of, width }: Plane, to: Size): Plane {
+  const out = plane(to.width, to.height);
+  for (let y = 0; y < to.height; y += 1) {
+    const v = Math.min(height - 1, Math.max(0, (y - 1.5) / 4)), y0 = Math.floor(v), y1 = Math.min(height - 1, y0 + 1), fy = v - y0;
+    for (let x = 0; x < to.width; x += 1) { const u = Math.min(width - 1, Math.max(0, (x - 1.5) / 4)), x0 = Math.floor(u), x1 = Math.min(width - 1, x0 + 1), fx = u - x0; out.of[y * to.width + x] = (of[y0 * width + x0]! * (1 - fx) + of[y0 * width + x1]! * fx) * (1 - fy) + (of[y1 * width + x0]! * (1 - fx) + of[y1 * width + x1]! * fx) * fy; }
+  }
+  return out;
+}

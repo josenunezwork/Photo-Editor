@@ -3,13 +3,15 @@
  * it lays the drawing over the photo, finds what really changed, leaves out what nobody asked for, and gives a layer
  * that is clear wherever the photo stays. Free, and the same again from the same reply.
  */
-import { blank, cut, isEmpty, within } from '@/lib/automation/askChain/picture';
+import { blank, isEmpty, within } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { coverOf } from './blend';
 import { changeOf } from './changed';
 import { lieOf } from './lay';
+import { drawnLetters } from './letters';
+import { movedIn, type From } from './moved';
 import { closed, placesIn } from './places';
-import { between, made, planesOf, sharply, under, type Plane, type Planes } from './plane';
+import { between, made, planesOf, sharply, type Plane, type Planes } from './plane';
 import { realIn, relit, type Real } from './real';
 import { evened, SAME_TONE, toneOf } from './tone';
 
@@ -25,13 +27,14 @@ export interface TakeAsk {
 }
 export interface TakenPlace { readonly n: number; readonly box: Box; readonly taken: boolean; readonly why: string }
 export type Taken =
-  | { readonly ok: true; readonly left: number; readonly top: number; readonly layer: Pixels; readonly places: readonly TakenPlace[]; readonly covers: number; readonly enlarged: number; readonly say: readonly string[] }
+  | { readonly ok: true; readonly left: number; readonly top: number; readonly layer: Pixels; readonly places: readonly TakenPlace[]; /** Lettering of a thing that stayed which the image model drew: it may say something else. */ readonly letters: readonly Box[]; readonly covers: number; readonly enlarged: number; readonly say: readonly string[] }
   | { readonly ok: false; readonly why: 'same' | 'other' | 'shape' | 'blank'; readonly say: string };
 
 /** Everything is compared at this long edge; the layer itself has the photo's own size. */
 const EDGE = 1400, COARSE = 320;
 const MOST_OFF_SHAPE = 0.05, MOST_CHANGED = 0.985, MOST_PLACES = 12;
 
+const told = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].join(', ')}]`;
 const smaller = ({ height, width }: Size, edge: number): Size => { const by = Math.min(1, edge / Math.max(width, height)); return { width: Math.max(1, Math.round(width * by)), height: Math.max(1, Math.round(height * by)) }; };
 const pixelsOf = (of: Planes): Pixels => { const out = blank(of[0].width, of[0].height); for (let p = 0; p < of[0].of.length; p += 1) { for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = of[c]!.of[p]!; out.data[p * 4 + 3] = 255; } return out; };
 
@@ -54,32 +57,52 @@ export function takeOver({ drawn, keep, photo, at }: TakeAsk): Taken {
   });
   const isTaken = [false, ...verdict.map(({ taken }) => taken)], real = realIn(was, now, () => true);
   const wanted = closed(places.at.map((n) => (isTaken[n] ? 1 : 0)), width, width * height * 0.05, (place) => { if (place.length < width * height * 0.0015) return false; let fits = 0; for (const p of place) if (real.weight.of[p]! > 0.5) fits += 1; return fits > place.length * 0.3 || place.length > width * height * 0.004 && place.every((p) => change.much.of[p]! < 0.7); });
-  (globalThis as { peek?: (of: object) => void }).peek?.({ size, was, now, change, places, wanted, real });
+  const from = movedIn(was, now, (p) => wanted[p] === 1 && real.fits.of[p]! < 0.5), reals: Laid[] = [{ real }];
+  if (from) { const seen = was.map((of) => made(of, (p) => { const x = p % width, to = from(x, (p - x) / width); return to ? sharply(of.of, width, height, 1, 0, to[0], to[1]) : 0; })) as unknown as Planes; reals.push({ from, real: realIn(seen, now, (p) => { const x = p % width; return wanted[p] === 1 && from(x, (p - x) / width) !== null; }) }); }
+  (globalThis as { peek?: (of: object) => void }).peek?.({ size, was, now, change, places, wanted, real, moved: reals[1] });
   const cover = coverOf(wanted, change, isKept);
-  const { box, layer } = laidOn({ photo, drawn, size, cover, real, tone: (c, v, x, y) => tone(c, v, x, y), at: lie.at });
+  const { box, layer } = laidOn({ photo, drawn, size, cover, reals, tone: (c, v, x, y) => tone(c, v, x, y), at: lie.at });
   let covered = 0;
   for (let p = 3; p < layer.data.length; p += 4) if (layer.data[p]) covered += 1;
-  return { ok: true, left: box.left, top: box.top, layer, places: verdict, covers: covered / (photo.width * photo.height), enlarged: Math.max(1, photo.width / drawn.width), say: [] };
+  const large = (one: Box): Box => within({ left: one.left * kx, top: one.top * ky, right: one.right * kx, bottom: one.bottom * ky }, photo), letters = drawnLetters(was, now, wanted, reals.map((one) => one.real.weight)).map(large), enlarged = Math.max(1, photo.width / drawn.width);
+  const say = [
+    ...(verdict.some(({ taken }) => !taken) ? [`Left as it was, though the image model had drawn it anew: ${verdict.filter(({ taken }) => !taken).map(({ box: one, why }) => `${told(one)} (${why})`).join(', ')}.`] : []),
+    ...(from ? ['A thing stands elsewhere now; where its lines were found again, its pixels are the photo\'s own.'] : []),
+    ...(letters.length ? [`Lettering at ${letters.map(told).join(', ')} was drawn by the image model, not taken from the photo: compare it.`] : []),
+    ...(enlarged > 1.3 ? [`The photo is larger than what the model draws: what is new is ${Math.round(100 / enlarged).toString()} % as sharp. Naming a place ("at") sends only that part, as sharp as the photo.`] : []),
+  ];
+  return { ok: true, left: box.left, top: box.top, layer, places: verdict, letters, covers: covered / (photo.width * photo.height), enlarged, say };
 }
 
+/** Real pixels at their place, or, with `from`, of a thing that stands elsewhere now. */
+interface Laid { readonly real: Real; readonly from?: From }
 /** The layer in the photo's own size: the drawing where it was wanted, with the photo's pixels in it where a thing stayed. */
-function laidOn({ at, cover, drawn, photo, real, size, tone }: { photo: Pixels; drawn: Pixels; size: Size; cover: Plane; real: Real; tone: (c: number, v: number, x: number, y: number) => number; at: (x: number, y: number) => readonly [number, number] }): { box: Box; layer: Pixels } {
+function laidOn({ at, cover, drawn, photo, reals, size, tone }: { photo: Pixels; drawn: Pixels; size: Size; cover: Plane; reals: readonly Laid[]; tone: (c: number, v: number, x: number, y: number) => number; at: (x: number, y: number) => readonly [number, number] }): { box: Box; layer: Pixels } {
   const { height, width } = size, kx = photo.width / width, ky = photo.height / height;
   let left = width, right = 0, top = height, bottom = 0;
   cover.of.forEach((much, p) => { if (much > 0) { const x = p % width, y = (p - x) / width; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); } });
-  const box = within({ left: (left - 1) * kx, top: (top - 1) * ky, right: (right + 1) * kx, bottom: (bottom + 1) * ky }, photo), layer = blank(Math.max(1, box.right - box.left), Math.max(1, box.bottom - box.top)), own = cut(photo, box);
+  const box = within({ left: (left - 1) * kx, top: (top - 1) * ky, right: (right + 1) * kx, bottom: (bottom + 1) * ky }, photo), layer = blank(Math.max(1, box.right - box.left), Math.max(1, box.bottom - box.top));
   // A drawing larger than the photo is made smaller first, or its finest lines would flicker.
-  const from = drawn.width > photo.width * 1.05 ? planesOf(drawn, photo) : planesOf(drawn, drawn), here = [0, 0, 0], fw = from[0].width, fh = from[0].height, gx = fw / width, gy = fh / height;
+  const from = drawn.width > photo.width * 1.05 ? planesOf(drawn, photo) : planesOf(drawn, drawn), here = [0, 0, 0], drew = [0, 0, 0], own = [0, 0, 0], sum = [0, 0, 0], fw = from[0].width, fh = from[0].height, gx = fw / width, gy = fh / height;
   for (let y = 0; y < layer.height; y += 1) for (let x = 0; x < layer.width; x += 1) {
     const u = (x + box.left + 0.5) / kx - 0.5, v = (y + box.top + 0.5) / ky - 0.5, much = Math.round(between(cover.of, width, height, 1, 0, u, v) * 255);
     if (!much) continue;
-    const [s, t] = at(u, v), p = (y * layer.width + x) * 4, keeps = between(real.weight.of, width, height, 1, 0, u, v), xs = u / width, ys = v / height, drew = [0, 0, 0];
+    const [s, t] = at(u, v), p = (y * layer.width + x) * 4, xs = u / width, ys = v / height;
     for (let c = 0; c < 3; c += 1) drew[c] = tone(c, sharply(from[c]!.of, fw, fh, 1, 0, (s + 0.5) * gx - 0.5, (t + 0.5) * gy - 0.5), xs, ys);
-    if (keeps > 0.004) { const [wr, wg, wb] = light(real.was, u, v), [nr, ng, nb] = light(real.now, u, v); relit(here, own.data[p]!, own.data[p + 1]!, own.data[p + 2]!, wr, wg, wb, nr, ng, nb); }
-    for (let c = 0; c < 3; c += 1) layer.data[p + c] = Math.round(keeps > 0.004 ? drew[c]! * (1 - keeps) + here[c]! * keeps : drew[c]!);
+    let left = 1;
+    for (const one of reals) {
+      const keeps = Math.min(left, between(one.real.weight.of, width, height, 1, 0, u, v)), to = keeps > 0.004 && one.from ? one.from(u, v) : null;
+      if (keeps <= 0.004 || one.from && !to) continue;
+      for (let c = 0; c < 3; c += 1) own[c] = to ? sharply(photo.data, photo.width, photo.height, 4, c, (to[0] + 0.5) * kx - 0.5, (to[1] + 0.5) * ky - 0.5) : photo.data[((y + box.top) * photo.width + x + box.left) * 4 + c]!;
+      const [wr, wg, wb] = light(one.real.was, u, v), [nr, ng, nb] = light(one.real.now, u, v);
+      relit(here, own[0]!, own[1]!, own[2]!, wr, wg, wb, nr, ng, nb);
+      const rest = light(one.real.rest, u, v);
+      for (let c = 0; c < 3; c += 1) sum[c]! += Math.min(255, Math.max(0, here[c]! + rest[c]!)) * keeps;
+      left -= keeps;
+    }
+    for (let c = 0; c < 3; c += 1) { layer.data[p + c] = Math.round(drew[c]! * left + sum[c]!); sum[c] = 0; }
     layer.data[p + 3] = much;
   }
   return { box, layer };
 }
 const light = (of: Planes, x: number, y: number): [number, number, number] => of.map((one) => between(one.of, one.width, one.height, 1, 0, x, y)) as [number, number, number];
-export const noiseOf = (of: Plane): number => under(of.of.map(Math.abs), 0.3);

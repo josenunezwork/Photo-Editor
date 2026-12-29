@@ -4,7 +4,7 @@
  * the lines of the photo lie on the lines of the drawing, the photo's own pixels are used, and of the drawing only the
  * light on them. So lettering stays the real one.
  */
-import { linesOf, lightOf, made, soft, softer, type Plane, type Planes } from './plane';
+import { grown, linesOf, lightOf, made, shrunk, soft, softer, type Plane, type Planes } from './plane';
 
 /** How well lines must lie on each other: from here on some, and from there on all of the photo's own. */
 const SOME = 0.62, ALL = 0.8;
@@ -21,6 +21,8 @@ export interface Real {
   readonly weight: Plane;
   /** The slow light of both, by which the photo's pixels are lit anew. */
   readonly was: Planes; readonly now: Planes;
+  /** What is then still missing to the drawing over a few pixels, for each color. */
+  readonly rest: Planes;
   /** How well the lines fit, -1 to 1, and whether both have any. */
   readonly fits: Plane; readonly lined: Uint8Array;
 }
@@ -31,7 +33,8 @@ export function realIn(was: Planes, now: Planes, isThere: (p: number) => boolean
   const aa = soft(made(a, (p) => a.of[p]! ** 2), by), bb = soft(made(b, (p) => b.of[p]! ** 2), by), ab = soft(made(a, (p) => a.of[p]! * b.of[p]!), by), floor = FAINT * FAINT, lined = new Uint8Array(width * height);
   const fits = made(a, (p) => { if (aa.of[p]! > floor && bb.of[p]! > floor) lined[p] = 1; return ab.of[p]! / Math.sqrt((aa.of[p]! + floor / 2) * (bb.of[p]! + floor / 2)); });
   const raw = made(a, (p) => (lined[p] && isThere(p) ? Math.min(1, Math.max(0, (fits.of[p]! - SOME) / (ALL - SOME))) : 0));
-  let weight = raw, light = lightsOf(was, now, weight, by);
+  const asked = askedOf(was, now);
+  let weight = raw, light = lightsOf(asked, weight, by);
   // A strong edge fits for all that lies near it, also for the bricks behind a drum. Lit alike they must look alike, pixel by pixel; what does not gives no light either.
   for (let n = 0; n < 2; n += 1) {
     const out = [0, 0, 0], [wr, wg, wb] = light.was, [nr, ng, nb] = light.now, hair = made(a, (p) => { const x = p % width, l = lights[1].of; return Math.max(Math.abs(l[x < width - 1 ? p + 1 : p]! - l[x ? p - 1 : p]!), Math.abs(l[p + width < l.length ? p + width : p]! - l[p >= width ? p - width : p]!)) / 2; });
@@ -39,27 +42,35 @@ export function realIn(was: Planes, now: Planes, isThere: (p: number) => boolean
     const close = Math.max(3, Math.round(long / 350)), own = linesOf(soft(bright, fine), close * 2), drew = linesOf(lights[1], close * 2), power = (of: (p: number) => number): Plane => soft(made(a, (p) => of(p) ** 2), close), left = power((p) => own.of[p]! - drew.of[p]!), most = power((p) => own.of[p]!), other = power((p) => drew.of[p]!);
     const grain = (p: number): number => (left.of[p]! < GRAIN * GRAIN ? 1 : Math.min(1, Math.max(0, (LEFT_ALL - Math.sqrt(left.of[p]! / (Math.max(most.of[p]!, other.of[p]!) + 0.01))) / (LEFT_ALL - LEFT))));
     weight = made(raw, (p) => raw.of[p]! * Math.min(1, Math.max(0, (OTHER - near.of[p]!) / (OTHER - ALIKE))) * grain(p));
-    if (n === 0) light = lightsOf(was, now, weight, by);
+    if (n === 0) light = lightsOf(asked, weight, by);
   }
-  settled(was, now, weight, lights);
-  light = lightsOf(was, now, weight, by);
+  settled(was, now, weight, lights, raw);
+  light = lightsOf(asked, weight, by);
+  const lit = [0, 1, 2].map(() => made(a, () => 0)), full = shrunk(made(weight, (p) => weight.of[p]! + 0.0005));
+  for (let p = 0; p < weight.of.length; p += 1) if (weight.of[p]! > 0) { relit(OUT, was[0].of[p]!, was[1].of[p]!, was[2].of[p]!, light.was[0].of[p]!, light.was[1].of[p]!, light.was[2].of[p]!, light.now[0].of[p]!, light.now[1].of[p]!, light.now[2].of[p]!); for (let c = 0; c < 3; c += 1) lit[c]!.of[p] = (now[c]!.of[p]! - OUT[c]!) * weight.of[p]!; }
+  const near = Math.max(2, Math.round(by / 4)), all = softer(full, near), rest = lit.map((one) => { const sum = softer(shrunk(one), near); return grown(made(sum, (p) => held(sum.of[p]! / all.of[p]!, -MOST_REST, MOST_REST)), weight); }) as unknown as Planes;
   // A soft rim to the inside: one step further out lies what was refused.
   const rim = Math.max(2, Math.round(by / 3)), eased = softer(made(weight, (p) => (weight.of[p]! > 0.5 ? 1 : 0)), rim);
-  return { weight: made(weight, (p) => Math.min(weight.of[p]!, Math.max(0, eased.of[p]! * 2 - 1))), was: light.was, now: light.now, fits, lined };
+  return { weight: made(weight, (p) => Math.min(weight.of[p]!, Math.max(0, eased.of[p]! * 2 - 1))), was: light.was, now: light.now, rest, fits, lined };
 }
 /** The slow light. How much brighter each place became is asked of every pixel alike, and over a wide place, or a bright strip of old ground beside a black thing would speak for both. */
-function lightsOf(was: Planes, now: Planes, weight: Plane, by: number): { was: Planes; now: Planes } {
-  const far = Math.round(by * 2.5), much = made(weight, (p) => weight.of[p]! + 0.0005), all = softer(much, far), mean = (value: (p: number) => number): Plane => { const sum = softer(made(weight, (p) => value(p) * much.of[p]!), far); return made(weight, (p) => sum.of[p]! / all.of[p]!); };
-  const old = was.map((one) => mean((p) => one.of[p]!)), more = was.map((one, c) => { const a = soft(one, 2), b = soft(now[c]!, 2); return mean((p) => held((b.of[p]! + 4) / (a.of[p]! + 4), 0.33, 3)); });
-  return { was: old as unknown as Planes, now: old.map((one, c) => made(one, (p) => (one.of[p]! + 4) * more[c]!.of[p]! - 4)) as unknown as Planes };
+function lightsOf({ more, was }: Asked, weight: Plane, by: number): { was: Planes; now: Planes } {
+  const far = Math.max(2, Math.round(by * 2.5 / 4)), much = shrunk(weight), all = softer(made(much, (p) => much.of[p]! + 0.0005), far), mean = (of: Plane): Plane => { const sum = softer(made(much, (p) => of.of[p]! * (much.of[p]! + 0.0005)), far); return made(much, (p) => sum.of[p]! / all.of[p]!); };
+  const old = was.map(mean), now = old.map((one, c) => { const by = mean(more[c]!); return made(one, (p) => (one.of[p]! + 4) * by.of[p]! - 4); });
+  return { was: old.map((one) => grown(one, weight)) as unknown as Planes, now: now.map((one) => grown(one, weight)) as unknown as Planes };
 }
+/** What `lightsOf` needs, small: the photo, and how many times brighter each place is in the drawing. */
+interface Asked { readonly was: readonly Plane[]; readonly more: readonly Plane[] }
+const askedOf = (was: Planes, now: Planes): Asked => { const old = was.map(shrunk), to = now.map(shrunk); return { was: old, more: old.map((one, c) => made(one, (p) => held((to[c]!.of[p]! + 4) / (one.of[p]! + 4), 0.33, 3))) }; };
 /** Fainter than this what the drawing has there is no new thing but something invented; a photo with stronger lines than that is no blank sheet; and of what lies around it so much must have stayed. */
 const INVENTED = 26, BLANK = 4, AROUND = 0.6, MOST_BLANK = 0.05;
+/** The strokes of a letter drawn a hair beside their place differ much, but they lie in the middle of what fits. */
+const INSIDE = 0.85, MOST_STROKE = 0.004;
 /** Blank places in the middle of a thing that stayed count as the thing: an image model likes to print something on an empty sheet. And a few pixels that fit by chance, alone in what is new, are no thing. */
-function settled(was: Planes, now: Planes, weight: Plane, lights: readonly [Plane, Plane]): void {
+function settled(was: Planes, now: Planes, weight: Plane, lights: readonly [Plane, Plane], fits: Plane): void {
   const { height, width } = weight, count = width * height, seen = new Uint8Array(count), change = made(weight, (p) => Math.max(Math.abs(was[0].of[p]! - now[0].of[p]!), Math.abs(was[1].of[p]! - now[1].of[p]!), Math.abs(was[2].of[p]! - now[2].of[p]!))), alike = soft(change, 3), [own, drew] = lights.map((of) => { const lines = linesOf(of, 5); return made(of, (p) => lines.of[p]! ** 2); }) as [Plane, Plane];
-  const isThing = (p: number): boolean => weight.of[p]! >= 0.5, isBlank = (p: number): boolean => !isThing(p) && alike.of[p]! < INVENTED;
-  for (const is of [isThing, isBlank]) for (let start = 0; start < count; start += 1) {
+  const isThing = (p: number): boolean => weight.of[p]! >= 0.5, isBlank = (p: number): boolean => !isThing(p) && alike.of[p]! < INVENTED, isStroke = (p: number): boolean => !isThing(p) && fits.of[p]! > 0;
+  for (const is of [isThing, isStroke, isBlank]) { seen.fill(0); for (let start = 0; start < count; start += 1) {
     if (seen[start] || !is(start)) continue;
     const place = [start];
     let edge = 0, thing = 0, mine = 0, theirs = 0;
@@ -69,10 +80,11 @@ function settled(was: Planes, now: Planes, weight: Plane, lights: readonly [Plan
       mine += own.of[p]!; theirs += drew.of[p]!;
       for (const q of [x ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) { if (q < 0 || q >= count) continue; if (is(q)) { if (!seen[q]) { seen[q] = 1; place.push(q); } } else { edge += 1; if (isThing(q)) thing += 1; } }
     }
-    if (is === isThing) { if (place.length < count * 0.0004) for (const p of place) weight.of[p] = 0; } else if (place.length < count * MOST_BLANK && thing > edge * AROUND && mine < place.length * BLANK * BLANK && mine < theirs * 1.5) for (const p of place) weight.of[p] = 1;
-  }
+    if (is === isThing) { if (place.length < count * 0.0004) for (const p of place) weight.of[p] = 0; } else if (is === isStroke) { if (place.length < count * MOST_STROKE && thing > edge * INSIDE) for (const p of place) weight.of[p] = 1; } else if (place.length < count * MOST_BLANK && thing > edge * AROUND && mine < place.length * BLANK * BLANK && mine < theirs * 1.5) for (const p of place) weight.of[p] = 1;
+  } }
 }
 
+const OUT = [0, 0, 0], MOST_REST = 12;
 const brightness = (r: number, g: number, b: number): number => r * 0.3 + g * 0.59 + b * 0.11 + 4;
 const held = (v: number, least: number, most: number): number => (v < least ? least : v > most ? most : v);
 /** Into `out`: the photo's color `r g b` under the drawing's light; `w…` and `n…` are the slow light of photo and drawing there. */
