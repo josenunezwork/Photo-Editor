@@ -1,4 +1,5 @@
 /** The names a program finds, besides those of files and layers (kit.ts). `PAGE.md` is all a writer is told of them. */
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { ProgramBoxFacts } from '@/lib/automation/programBox/programBox';
 
 import { Doc } from './kit';
@@ -152,7 +153,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (typeof value === 'string') return value;
     if (value instanceof Error) return `${value.name}: ${value.message}`;
     try {
-      return JSON.stringify(value, (_key, own: unknown) => (own instanceof Doc ? own.list() : own !== null && typeof own === 'object' && 'data' in own && 'width' in own ? `picture ${String((own as Picture).width)}x${String((own as Picture).height)}`
+      return JSON.stringify(value, (_key, own: unknown) => (own instanceof Doc ? own.list() : own !== null && typeof own === 'object' && 'data' in own && 'width' in own ? `picture ${dimensionText((own as Picture).width, (own as Picture).height, '')}`
         : own !== null && typeof own === 'object' && 'record' in own && 'path' in own ? own.path : own instanceof Map || own instanceof Set ? [...own] as unknown : own)) ?? String(value);
     } catch { return String(value); }
   };

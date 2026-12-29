@@ -2,6 +2,7 @@
  * Signs that a program did something else than it says, told by our own code from the files it made, for no tokens. A sign is
  * no verdict: its writer is shown it and decides, because a complete set, a hidden price or an emptied file can be wanted.
  */
+import { countNoun } from '@/lib/shell/copyFormat';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 import type { Doc, Layer } from './kit';
 
@@ -31,7 +32,7 @@ export function signsInFile(name: string, before: Doc | null, now: Doc): string[
   return [
     ...(unseen.length ? [`in ${name} the new words of ${some(unseen)} cannot be seen: the layer or a group around it is hidden. If the person wants it seen, set hidden = false on the layer and on each group around it.`] : []),
     ...(over.length ? [`in ${name} this runs off the page now: ${some(over)}.`] : []),
-    ...(had > 1 && has * 2 <= had ? [`of ${had.toString()} layers that were seen, ${name} has ${has.toString()} left. Removing a group removes all that is in it.`] : []),
+    ...(had > 1 && has * 2 <= had ? [`of ${countNoun(had, 'layer')} that were seen, ${name} has ${has.toString()} left. Removing a group removes all that is in it.`] : []),
   ];
 }
 

@@ -2,6 +2,7 @@
  * The few commands an agent needs to work on a Photoshop file or a picture in code; `PAGE.md` is all it is told.
  * A command does what its name says or refuses with what to do instead. Layers nobody touched keep their bytes.
  */
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import jpeg from 'jpeg-js';
 import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo } from 'ag-psd';
 
@@ -415,9 +416,9 @@ const inOrder = (layers: readonly Layer[]): Layer[] => layers.flatMap((layer) =>
 const topFirst = (layers: readonly Layer[]): Layer[] => [...layers].reverse().flatMap((layer) => [layer, ...topFirst(layer.inside ?? [])]);
 
 const SHOWN = ['place', 'text', 'fonts', 'color', 'look', 'effects'] as const;
-/** What a person should know about the copy. The box tells them, too, whatever the program does with it. */
 /** How the note of a layer ends whose new words only Photoshop can draw. */
 export const OLD_WORDS = ': the words are changed, but the file still shows the old ones until Photoshop opens it and updates the text.';
+/** What a person should know about the copy. The box tells them, too, whatever the program does with it. */
 export interface SaveReport { readonly notes: string[] }
 
 export class Doc {
@@ -491,7 +492,7 @@ export class Doc {
   }
   one(wanted: Wanted): Layer {
     const found = this.find(wanted), names = (found.length ? found : this.all()).map(({ path }) => path);
-    if (found.length !== 1) throw new Error(`${found.length ? `${found.length.toString()} layers fit` : 'No layer fits'} ${String(typeof wanted === 'object' && !(wanted instanceof RegExp) ? JSON.stringify(wanted) : wanted)}. Use the whole path, or find() for several. ${found.length ? 'They are' : 'There are'}: ${quoted(names)}.`);
+    if (found.length !== 1) throw new Error(`${found.length ? `${countNoun(found.length, 'layer')} fit` : 'No layer fits'} ${String(typeof wanted === 'object' && !(wanted instanceof RegExp) ? JSON.stringify(wanted) : wanted)}. Use the whole path, or find() for several. ${found.length ? 'They are' : 'There are'}: ${quoted(names)}.`);
     return found[0]!;
   }
 
@@ -504,7 +505,7 @@ export class Doc {
       const { kind, name, opacity } = layer, effects = has('effects') && layer.effects ? Object.keys(layer.effects).filter((key) => key !== 'scale') : [];
       const parts = [`${wanted ? '' : '  '.repeat(depth)}${kind} "${wanted ? layer.path : name}"`];
       if (layer.hidden) parts.push('hidden');
-      if (has('place')) parts.push(`${layer.left.toString()},${layer.top.toString()} ${layer.width.toString()}x${layer.height.toString()}`);
+      if (has('place')) parts.push(`${layer.left.toString()},${layer.top.toString()} ${dimensionText(layer.width, layer.height, '')}`);
       if (has('text') && layer.text !== null) parts.push(JSON.stringify(layer.text));
       if (has('fonts') && layer.fonts.length) parts.push(`${layer.fonts.join('+')} ${String(layer.fontSize)}px`);
       if (has('color') && layer.colors.length) parts.push(layer.colors.join('+'));
@@ -518,7 +519,7 @@ export class Doc {
       if (effects.length) parts.push(effects.join('+'));
       return [...(!wanted || wanted.has(layer.record) ? [parts.join(' ')] : []), ...layer.layers.flatMap((child) => line(child, depth + 1))];
     };
-    return [`${this.width.toString()}x${this.height.toString()}${this.dpi && has('place') ? ` ${this.dpi.toString()} dpi` : ''}`, ...this.layers.flatMap((layer) => line(layer, 0))].join('\n');
+    return [`${dimensionText(this.width, this.height, '')}${this.dpi && has('place') ? ` ${this.dpi.toString()} dpi` : ''}`, ...this.layers.flatMap((layer) => line(layer, 0))].join('\n');
   }
 
   /** On top of everything. It lies where the picture says it does. */

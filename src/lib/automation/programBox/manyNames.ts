@@ -1,4 +1,5 @@
 /** Folders of more files than anyone reads one by one, in words: which result comes from which file, files that are alike as a group, and what was left alone. Used in the closed box and around it. */
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { ProgramBoxResult } from './programBox';
 
 /** More pictures than this are shown small, forty on a sheet, each with its number. */
@@ -40,7 +41,7 @@ export function movesInWords(moves: readonly Move[]): string[] {
   if (moves.length <= MANY) return moves.map(({ from, name }) => `${from} is called ${name} now.`);
   return groupsOf(moves, ({ from, name }) => (last(from) === last(name) ? name.split('/').slice(0, -1).join('/') : ''))
     .map(([folder, some]) => (folder ? `Now in the folder ${folder} (${some.length.toString()}): ${namesOf(some.map(({ from }) => last(from)), 400)}.`
-      : `${some.length.toString()} files have a new name, like ${some.slice(0, 8).map(({ from, name }) => `${from} → ${name}`).join('; ')}.`));
+      : `${countNoun(some.length, 'file')} got a new name, like ${some.slice(0, 8).map(({ from, name }) => `${from} → ${name}`).join('; ')}.`));
 }
 
 /** The given files that results came from. */
@@ -54,5 +55,5 @@ export function leftAlone(given: readonly string[], results: readonly ProgramBox
   const touched = touchedBy(results, given), kind = (name: string): string => (PHOTOSHOP.test(name) ? 'photoshop' : PHOTO.test(name) ? 'picture' : 'other'), kinds = new Set([...touched].map(kind));
   const about = given.filter(name => kind(name) !== 'other' && kinds.has(kind(name))), left = about.filter(name => !touched.has(name));
   if (about.length <= MANY || left.length === 0 || left.length * 2 >= about.length || left.every(name => say.includes(bare(name)))) return null;
-  return `Nothing was done with ${left.length === 1 ? 'this file' : `these ${left.length.toString()} files`}: ${namesOf(left, 200)}.`;
+  return `Nothing was done with ${left.length === 1 ? 'this file' : `these ${countNoun(left.length, 'file')}`}: ${namesOf(left, 200)}.`;
 }

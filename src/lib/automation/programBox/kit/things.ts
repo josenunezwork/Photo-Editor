@@ -2,6 +2,7 @@
  * The separate things on a photo. Ground is what can be reached from the edge of the photo without crossing a sharp step, so
  * a soft shadow belongs to it and a gray thing on a gray ground does not. What a thing is called stays the writer's word.
  */
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { checkedPicture, colorText, cut, measure, resize, type Box, type Picture } from './pictures';
 
 export interface Thing extends Box {
@@ -390,4 +391,4 @@ export function numbered(picture: Picture, all: readonly (Pick<Thing, 'left' | '
 
 /** The things in words: number, place, size, color; what lies on them after that. */
 export const thingsInWords = (all: readonly Thing[]): string => all.map(({ color, height, left, name, number, parts, top, width }) =>
-  `${number.toString()}: ${name} ${color}, ${left.toString()},${top.toString()} ${width.toString()}x${height.toString()}${parts.length ? `; on it ${parts.map((part) => `${part.name} ${part.left.toString()},${part.top.toString()} ${part.width.toString()}x${part.height.toString()}`).join(', ')}` : ''}`).join('\n');
+  `${number.toString()}: ${name} ${color}, ${left.toString()},${top.toString()} ${dimensionText(width, height, '')}${parts.length ? `; on it ${parts.map((part) => `${part.name} ${part.left.toString()},${part.top.toString()} ${dimensionText(part.width, part.height, '')}`).join(', ')}` : ''}`).join('\n');

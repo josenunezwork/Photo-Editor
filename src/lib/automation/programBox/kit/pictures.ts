@@ -1,4 +1,5 @@
 /** Pictures as the kit hands them round: straight RGBA bytes that know where on the canvas they lie. */
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { resample, type Rgba } from './resample';
 import { nearestBackgroundColourLabel } from '@/lib/selection/subjectBackgroundColours';
 
@@ -24,7 +25,7 @@ function whatItIs(value: unknown): string {
   const { data, height, picture, width, ...rest } = value as Record<string, unknown>;
   if (picture instanceof Function) return 'a layer: use layer.picture() or layer.draw()';
   if (picture) return 'a thing: its picture is thing.picture';
-  if (data !== undefined) return `made by hand, and does not fit: data must be a Uint8ClampedArray of width x height x 4 (${String(width)} x ${String(height)} x 4). fill(width, height, color) gives one to write into`;
+  if (data !== undefined) return `made by hand, and does not fit: data must be a Uint8ClampedArray of width × height × 4 (${dimensionText(String(width), String(height), '')} × 4). fill(width, height, color) gives one to write into`;
   return 'left' in rest && 'right' in rest ? 'a box: cut(picture, box) gives the picture in it' : 'something else';
 }
 export function checkedPicture(picture: Picture): Picture {
@@ -91,7 +92,6 @@ function cutRound(picture: Picture, box: Box | null, round: 'inside' | 'around')
   return out;
 }
 
-/** A new size. One side alone keeps the shape; with both, `fit` is 'inside' (all of it), 'cover' (cut at the edges) or 'stretch'. */
 /** Every new pixel is the average of all that it covers. Four pixels out of many would be chance: the same photo in two sizes would not look the same when small. */
 function averaged({ data, height, width }: { readonly data: Uint8Array; readonly height: number; readonly width: number }, toWidth: number, toHeight: number): { width: number; height: number; data: Uint8Array } {
   const out = new Uint8Array(toWidth * toHeight * 4), across = width / toWidth, down = height / toHeight, line = new Float64Array(toWidth * 4), sum = new Float64Array(toWidth * 4);
@@ -117,6 +117,7 @@ function averaged({ data, height, width }: { readonly data: Uint8Array; readonly
   return { width: toWidth, height: toHeight, data: out };
 }
 
+/** A new size. One side alone keeps the shape; with both, `fit` is 'inside' (all of it), 'cover' (cut at the edges) or 'stretch'. */
 export function resize(picture: Picture, to: { readonly width?: number; readonly height?: number; readonly fit?: 'inside' | 'cover' | 'stretch' }): Picture {
   if (!checkedPicture(picture).width || !picture.height) throw new Error('This picture is empty: there is nothing to resize.');
   for (const side of ['width', 'height'] as const) if (to?.[side] !== undefined) inRange(to[side], 1, 30_000, side, 'It is in pixels, no share.');

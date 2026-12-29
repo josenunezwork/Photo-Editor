@@ -119,7 +119,7 @@ it('says what was handed over instead of a picture', () => {
   const take = (what: unknown) => () => cut(what as Picture);
   expect(take(Promise.resolve())).toThrow('put `await` before it');
   expect(take({ left: 0, top: 0, right: 2, bottom: 2 })).toThrow('cut(picture, box)');
-  expect(take({ width: 2, height: 2, left: 0, top: 0, data: new Uint8ClampedArray(4) })).toThrow('2 x 2 x 4');
+  expect(take({ width: 2, height: 2, left: 0, top: 0, data: new Uint8ClampedArray(4) })).toThrow('2 × 2 × 4');
 });
 
 it('gives a sign of copies without a change, of new words nobody sees, of what runs off the page, and of a file that lost its layers', async () => {
@@ -311,7 +311,7 @@ it('shows every one of many photos with its number, up to five sheets, and names
   await showGiven(tools(57));
   expect(sheets).toHaveLength(2);
   expect(told[0]).toContain('It is the number in the name of its file');
-  expect(told[0]).toContain('57 shelf 57.jpg 40x30');
+  expect(told[0]).toContain('57 shelf 57.jpg 40 × 30');
   expect(printed.join('\n')).toContain('price: empty in 1 rows');
   sheets.length = 0; printed.length = 0;
   await showGiven(tools(230));

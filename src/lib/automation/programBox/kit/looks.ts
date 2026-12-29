@@ -3,6 +3,7 @@
  * like any program, called by the app and by the runner that measures models (src/lib/automation/program/programLook.ts), so
  * that a measured writer sees what a person's own writer sees. `PAGE.md` does not name them.
  */
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { beginningOf } from '@/lib/automation/programBox/seenWords';
 import { groupsOf, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET } from '@/lib/automation/programBox/manyNames';
@@ -40,7 +41,7 @@ const MOST_OF_MANY = 10_000;
 const MOST_WORDS = PROGRAM_BOX_LIMITS.printedLength - 300;
 const SHOW = { show: ['place', 'text', 'fonts', 'color', 'look', 'effects'] } as const;
 
-const sizeOf = ({ height, width }: Picture): string => `${width.toString()}x${height.toString()}`;
+const sizeOf = ({ height, width }: Picture): string => dimensionText(width, height, '');
 export const smaller = (picture: Picture, edge: number): Picture => resize(picture, { width: Math.min(edge, picture.width), height: Math.min(edge, picture.height) });
 /** The finished picture, or null when the kit cannot draw it. */
 export function drawn(doc: Doc): Picture | null { try { return doc.draw(); } catch { return null; } }
@@ -135,7 +136,7 @@ async function showMany({ names, openFile, print, readPicture, readText, saveFil
       else if (PHOTOSHOP.test(name)) {
         const doc = await openFile(name);
         docs.push({ name, layers: doc.all().map(({ kind, name: called, path }) => `${path} ${called} ${kind}`).join('\n'), words: doc.list(LAYERS) });
-        see(drawn(doc), name, `${doc.width.toString()}x${doc.height.toString()}`);
+        see(drawn(doc), name, dimensionText(doc.width, doc.height, ''));
       } else lists.push([name, listOf(await readText(name))]);
     } catch (error) { troubles.push(`${name}: ${PHOTO.test(name) ? 'cannot be read' : why(error)}`); }
   }

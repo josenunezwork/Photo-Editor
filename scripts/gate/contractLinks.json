@@ -336,6 +336,25 @@
       "include": ["^\\.github/workflows/", "^\\.github/actions/"],
       "exclude": [],
       "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/lib/automation/programBox/place.test.ts",
+      "reason": "Follows every import of the program box's shared place to prove that it reaches no window, page, store or platform.",
+      "include": [
+        "^src/lib/automation/programBox/",
+        "^src/engine/blend(?:Modes|Reference)\\.ts$",
+        "^src/lib/(?:brand|mathUtils)\\.ts$",
+        "^src/lib/(?:color|marketplace)/color\\.ts$",
+        "^src/lib/project/photoshop(?:ColorModes|Mixing|StoredPicture)\\.ts$",
+        "^src/lib/selection/subjectBackgroundColours\\.ts$",
+        "^src/lib/library/products-lazy/listTable\\.ts$",
+        "^src/lib/shell/copyFormat\\.ts$",
+        "^src/lib/automation/generalImage/(?:detailTransfer|capability/capability(?:BrowserSandbox|Protocol))\\.ts$"
+      ],
+      "scopes": [
+        "fast",
+        "gate"
+      ]
     }
   ],
   "nonScanners": [
