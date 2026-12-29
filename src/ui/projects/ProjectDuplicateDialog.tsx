@@ -60,7 +60,8 @@ export function ProjectDuplicateDialog({ view, close, openCopy }: {
   const pending = view.phase === 'pending';
   const text = pending ? COPY.duplicatePending(view.source.name)
     : view.phase === 'created' ? COPY.duplicateCreated(view.source.name, view.copy.name, view.copy.count)
-    : view.phase === 'unavailable' ? COPY.duplicateUnavailable(view.source.name) : view.reason ?? COPY.duplicateUnconfirmed;
+    : view.phase === 'unavailable' ? COPY.duplicateUnavailable(view.source.name) 
+    : view.phase === 'unconfirmed' && view.reason ? view.reason : COPY.duplicateUnconfirmed;
   const copyTarget = view.phase === 'created' ? view.copy : null;
   return <Dialog description={COPY.duplicateSemantics} descriptionClassName="sr-only" dismissable={false} icon={Copy} initialFocusRef={status}
     onOpenChange={() => {}} open role="alertdialog" showCloseButton={false} subtitle={view.source.name} title={COPY.duplicateTitle} tone="tool">
