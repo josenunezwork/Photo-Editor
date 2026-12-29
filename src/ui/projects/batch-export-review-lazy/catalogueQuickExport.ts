@@ -9,14 +9,10 @@ import {
 } from '@/lib/library/batchExportNamePlanner';
 import type { ExportWrittenNames } from '@/lib/library/exportRecord/exportChanged';
 import { parseFolderTemplate, parseNameTemplate } from '@/lib/library/batchExportNameTemplate';
-import {
-  readBatchExportPresets,
-  readRememberedSeveralPresetIds,
-  resolveRememberedSeveralPresets,
-  type BatchExportPreset,
-} from '@/lib/library/batchExportPresets';
+import type { BatchExportPreset } from '@/lib/library/batchExportPresets';
 import {
   altTextTemplateNeedsLook,
+  DEFAULT_BATCH_EXPORT_SETTINGS,
   INDIVIDUAL_BATCH_EXPORT_LIMIT,
   parseAltTextTemplate,
   readRememberedBatchExportSettings,
@@ -33,10 +29,11 @@ import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exp
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
 import { exportGap } from './export-record/exportGap';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
+import { projectExportStart } from './projectExportStart';
 import { exportEdgeOf, secondEdgeOf, twoSizePresets, writtenEdge } from './twoSizeExport';
 
 /**
- * The project band's one-click export: the settings the export dialog remembered last, always from the saved
+ * The project band's one-click export: the settings this project's own last export ran with, always from the saved
  * project appearance. It sits in this lazy folder so it loads with the export chunk, not with Projects (ADR 0148);
  * moved out, its static imports of export settings and naming break the install-precache fence.
  *
@@ -50,14 +47,25 @@ export function catalogueExportSettings(remembered: BatchExportSettings = readRe
 }
 
 /**
- * What this project's last export ran with when it was more than one: its two sizes, or its several presets that are
- * still saved (at least two, in list order). Two sizes that have become the same are one export.
+ * The band's settings for this project. A `first` export without any of its own goes with the app's plain ones, which the
+ * band names. One that went out before, nobody knows how, gets null: then the press opens the window.
  */
-export function catalogueExportPresets(projectId: string): readonly BatchExportPreset[] {
-  const ids = readRememberedSeveralPresetIds(projectId);
-  const secondEdge = secondEdgeOf(ids);
-  if (secondEdge === null) return resolveRememberedSeveralPresets(readBatchExportPresets(), ids);
-  const settings = catalogueExportSettings();
+export function catalogueOwnExportSettings(projectId: string, first = false): BatchExportSettings | null {
+  const own = projectExportStart(projectId).settings ?? (first ? DEFAULT_BATCH_EXPORT_SETTINGS : null);
+  return own && catalogueExportSettings(own);
+}
+
+/**
+ * What this project's last export ran with when it was more than one: its two sizes, or its several presets (in list
+ * order). Two sizes that have become the same are one export. Null when a preset is no longer what the project went out
+ * with: then the press opens the window, which says what is different.
+ */
+export function catalogueExportPresets(projectId: string): readonly BatchExportPreset[] | null {
+  const { secondEdge, presets, changed } = projectExportStart(projectId);
+  if (changed.length > 0) return null;
+  if (secondEdge === null) return presets;
+  const settings = catalogueOwnExportSettings(projectId);
+  if (!settings) return [];
   const edge = writtenEdge(secondEdge, settings);
   return edge === exportEdgeOf(settings) ? [] : twoSizePresets(settings, edge);
 }
@@ -112,7 +120,16 @@ export function catalogueExportLeftOut({ documents, project, decisions: { lookSt
     ? notInExport.filter(photo => photo.why === 'need-you' || photo.why === 'ready-not-kept') : notInExport);
 }
 
+/** The band's words for what one press would send, or null when it opens the window. */
+export function catalogueProjectExportSummary(projectId: string, count: number, first = false): string | null {
+  const presets = catalogueExportPresets(projectId);
+  const settings = presets && (catalogueOwnExportSettings(projectId, first) ?? presets[0]?.settings);
+  return settings ? catalogueExportSummary(settings, count, presets) : null;
+}
+
 export interface CatalogueQuickExportRequest {
+  /** The project never went out before. */
+  readonly first?: boolean;
   readonly documents: readonly LibraryDocumentRef[];
   /** Every exportable photo of the project, in page order, so names match what the dialog would plan. */
   readonly namingUniverse: readonly LibraryDocumentRef[];
@@ -206,6 +223,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
     ...(fixKinds?.size ? { fixKinds } : {}),
   });
   const activePresets = request.presets ?? (request.projectId ? catalogueExportPresets(request.projectId) : []);
+  if (!activePresets) return null;
   if (activePresets.length >= MIN_PRESET_BATCH) {
     const folders = presetFolderNames(activePresets.map(preset => preset.name));
     const twoSizes = isTwoSizes(activePresets);
@@ -238,7 +256,8 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
       ...(auditContext ? { auditContext } : {}),
     };
   }
-  const settings = request.settings ?? catalogueExportSettings();
+  const settings = request.settings ?? (request.projectId ? catalogueOwnExportSettings(request.projectId, request.first) : catalogueExportSettings());
+  if (!settings) return null;
   const names = planSingleQuickExportNames(
     exportable, namingUniverse, projectName, settings, preserveCatalogueSequence, request.lastExportedNames,
   );
@@ -253,3 +272,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
     ...(auditContext ? { auditContext } : {}),
   };
 }
+
+export { LastUsedExportOffer } from './ExportStartNotes';
+export { lastUsedElsewhere } from './projectExportStart';
+export { watchProjectExportSettings, writeProjectExportSettings } from '@/lib/library/projectExportSettings';

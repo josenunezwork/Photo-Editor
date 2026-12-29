@@ -27,6 +27,7 @@ import * as nodePath from 'node:path';
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
+import { sweepStaleTempFolders } from '../staleTempFolders';
 
 export const MAX_IN_FLIGHT = 2;
 /** Raw stdout a run may produce (claude's stream-json is wordier than its reply). */
@@ -317,6 +318,7 @@ export function createSection(_context: SectionContext, overrides: Partial<AiDep
         return null;
       },
     },
+    start: () => { sweepStaleTempFolders(tmpdir(), TEMP_PREFIX); },
     stop: () => {
       for (const handle of active.values()) handle.stop('shutdown');
     },

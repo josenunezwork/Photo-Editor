@@ -1,8 +1,8 @@
 import { PARTIAL_CLIP_MIN, stopsToWhite as sharedStopsToWhite } from '@/lib/color/photoLightFaults';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { whiteBalanceOf, type MeasuredWish } from './namedProblems';
-import { linear, type PhotoStatistics } from './photoStatistics';
-import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection, safePositiveExposureMilliEv, safeNegativeExposureMilliEv } from './photoCorrection';
+import { isStudioLightBackground, linear, type PhotoStatistics } from './photoStatistics';
+import { linearToSrgbUnit, solveSafeContrast, autoCorrection, safePositiveExposureMilliEv, safeNegativeExposureMilliEv } from './photoCorrection';
 
 const LIGHT_STEP = 350;
 /** How far the shadows come up where one side of a photo lies in shade; more turns them gray before it evens the light. */

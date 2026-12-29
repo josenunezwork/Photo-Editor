@@ -57,6 +57,8 @@ describe('Ask photo conversations', () => {
     expect(askPhotoReuseRequest('same for all the open photos')).toBe('all');
     expect(askPhotoReuseRequest('do the same to the other photos')).toBe('others');
     expect(askPhotoReuseRequest('same for the others')).toBe('others');
+    expect(askPhotoReuseRequest('put this price sign and logo on all my other photos')).toBe('others');
+    expect(askPhotoReuseRequest('put a mug on the other photos')).toBeNull();
     expect(askPhotoReuseRequest('same for all the others')).toBe('others');
     expect(askPhotoReuseRequest('same adjustments for the others')).toBe('others');
     expect(askPhotoReuseRequest('same treatment for the others')).toBe('others');

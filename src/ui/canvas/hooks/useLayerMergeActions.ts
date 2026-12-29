@@ -53,12 +53,17 @@ function withExactMergeReadback<T>(compositor: Compositor, fn: () => T): T {
 /** Two 8-bit roundings, the merged pixels and then the photo made from them, move a channel this far at most. */
 const MERGE_ROUNDING = 3;
 
-/** Whether two documents composite to visibly different pixels. A photo too large to read at once is taken to differ. */
+/** The longest edge a photo too large to read at once is compared at. */
+const MERGE_COMPARE_EDGE = 2000;
+
+/** Whether two documents composite to visibly different pixels. */
 function compositesDiffer(compositor: Compositor, before: EditorDocument, after: EditorDocument): boolean {
-  if (before.width * before.height > ASYNC_LAYER_MERGE_MIN_PIXELS) return true;
+  const large = before.width * before.height > ASYNC_LAYER_MERGE_MIN_PIXELS;
   const read = (target: EditorDocument) => {
     compositor.invalidate();
-    return Uint8Array.from(withExactMergeReadback(compositor, () => compositor.readCompositePixelsSrgb(target)).data);
+    return Uint8Array.from(withExactMergeReadback(compositor, () => (large
+      ? compositor.captureCompositeSample(target, MERGE_COMPARE_EDGE)
+      : compositor.readCompositePixelsSrgb(target))).data);
   };
   const [first, second] = [read(before), read(after)];
   return first.some((value, index) => Math.abs(value - second[index]!) > MERGE_ROUNDING);

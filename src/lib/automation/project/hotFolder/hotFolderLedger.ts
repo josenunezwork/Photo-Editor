@@ -3,7 +3,7 @@ export const HOT_FOLDER_LEDGER_VERSION = 1 as const;
 /**
  * `queued`: added to the project, waiting for (or in) a Method run, or waiting for its result to be kept.
  * `done`: its kept result was written to the output subfolder.
- * `failed`: could not be read, added or run; tried again only when the file changes.
+ * `failed`: could not be read, added or run; tried again when the file changes or the person starts the folder again.
  */
 export type HotFolderLedgerState = 'queued' | 'done' | 'failed';
 
