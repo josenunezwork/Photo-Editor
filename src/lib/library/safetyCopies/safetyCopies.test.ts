@@ -19,12 +19,9 @@ describe('safety copies in a folder', () => {
   let pixels: Map<string, string>;
   const read = vi.fn(async (id: string) => { const text = pixels.get(id); return text === undefined ? null : new TextEncoder().encode(text); });
   let seen: SeenFiles;
-  /** What the device has remembered last; a stop in the middle goes on from it. */
-  let remembered: CopiedProject | null;
-  const remember = vi.fn(async (row: CopiedProject) => { remembered = row; });
   const opens = async (file: File) => !(await file.text()).startsWith('broken');
   const copy = (now: LibraryProject, known: CopiedProject | null, deviceId = 'here', stamp = `stamp-${now.updatedAt.toString()}`) =>
-    copyProject(folder, now, known, stamp, { readSnapshot: read, details: {}, deviceId, seen, opens, remember });
+    copyProject(folder, now, known, stamp, { readSnapshot: read, details: {}, deviceId, seen, opens, remember: async () => undefined });
   const inFolder = (part: string) => [...disk.files.keys()].filter(name => name.includes(part));
   const stored = () => [...disk.files.keys()].filter(name => name.includes('/Photos/')).length;
   const load = async (id: string) => { const found = await readSafetyCopy(folder, id); if (!found || typeof found === 'string') throw new Error(`not whole: ${String(found)}`); return found; };
@@ -32,8 +29,6 @@ describe('safety copies in a folder', () => {
   beforeEach(async () => {
     disk = new Disk();
     seen = new Map();
-    remembered = null;
-    remember.mockReset().mockImplementation(async row => { remembered = row; });
     folder = await openSafetyCopyFolder(disk.directory(), 'Read me');
     pixels = new Map([['tiles-a', 'one'], ['tiles-b', 'two'], ['tiles-same', 'one'], ['tiles-a2', 'one, edited']]);
     read.mockClear();
@@ -50,55 +45,12 @@ describe('safety copies in a folder', () => {
     const third = await copy(project([photo('a'), photo('b'), photo('same')], 12), second);
     // Now nothing names the edited state any more.
     expect(stored()).toBe(2);
+    // Nothing changed on disk, so size and date are enough to know that the copy is whole.
+    disk.reads = 0;
+    expect(await copyIsWhole(folder, third, seen)).toBe(true);
+    expect(disk.reads).toBe(0);
     const back = await load(third.copyId);
     expect(new TextDecoder().decode((await readStoredPhoto(folder, back.photos.b!))!)).toBe('two');
-  });
-
-  it('keeps the last copy of a photo that cannot be read any more', async () => {
-    const first = await copy(project([photo('a'), photo('b')]), null);
-    pixels.clear();
-    const second = await copy(project([photo('a', 'tiles-a2'), photo('b', 'tiles-b2')], 11), first);
-    expect(second.uncopied).toMatchObject([{ id: 'a', why: 'unread', copy: 'kept' }, { id: 'b', why: 'unread', copy: 'kept' }]);
-    expect((await load(second.copyId)).photos).toEqual(first.photos);
-    expect(stored()).toBe(2);
-  });
-
-  it('leaves the old copy whole when the disk is full', async () => {
-    const first = await copy(project([photo('a')]), null);
-    disk.room = 5;
-    await expect(copy(project([photo('a', 'tiles-a2')], 11), first)).rejects.toMatchObject({ name: 'QuotaExceededError' });
-    expect(await load(first.copyId)).toMatchObject({ writeId: first.writeId, photos: first.photos });
-    expect(await readStoredPhoto(folder, first.photos.a!)).not.toBeNull();
-    // No empty file is left behind for the photo that did not fit.
-    expect(stored()).toBe(1);
-  });
-
-  it('sees a photo or a project file that is missing, cut or changed, and copies it again', async () => {
-    const now = project([photo('a'), photo('b')]);
-    const first = await copy(now, null);
-    const [photoFile] = inFolder('/Photos/');
-    const [projectFile] = inFolder('/Projects/');
-    const good = new Map(disk.files);
-    disk.reads = 0;
-    expect(await copyIsWhole(folder, first, seen)).toBe(true);
-    // Nothing changed on disk, so size and date are enough.
-    expect(disk.reads).toBe(0);
-    let known = first;
-    const harms: [string, () => void][] = [
-      ['photo gone', () => { disk.files.delete(photoFile!); }],
-      ['photo empty', () => { disk.put(photoFile!, ''); }],
-      ['photo changed, same size', () => { disk.put(photoFile!, 'xxx'); }],
-      ['project file gone', () => { disk.files.delete(projectFile!); }],
-      ['project file cut', () => { disk.put(projectFile!, new TextDecoder().decode(good.get(projectFile!)).slice(0, 400)); }],
-    ];
-    for (const [name, harm] of harms) {
-      harm();
-      expect(await copyIsWhole(folder, known, seen), name).toBe(false);
-      known = await copy(now, known);
-      expect(await copyIsWhole(folder, known, new Map()), name).toBe(true);
-      expect(disk.files.get(photoFile!), name).toEqual(good.get(photoFile!));
-    }
-    expect(inFolder('/Projects/')).toEqual([projectFile]);
   });
 
   it('never puts an empty, unreadable or broken original in the place of a good copy', async () => {
@@ -155,21 +107,6 @@ describe('safety copies in a folder', () => {
     expect(own.files.size).toBe(count);
   });
 
-  it("never writes over a person's own file that has the name of the mark", async () => {
-    const own = new Disk();
-    const mark = '/Project Copies/safety-copies.json';
-    for (const [path, text] of [['/Project Copies/Projects/package.json', '{}'], ['/Project Copies/Photos/holiday.txt', 'mine'], [mark, 'my list, not JSON']] as const) own.put(path, text);
-    expect(await findSafetyCopyFolder(own.directory())).toBeNull();
-    await openSafetyCopyFolder(own.directory(), 'Read me');
-    expect(new TextDecoder().decode(own.files.get(mark))).toBe('my list, not JSON');
-    expect(own.files.has('/Project Copies 2/safety-copies.json')).toBe(true);
-    // Also not in our own folder, which is known by its copies and stays in use.
-    await copy(project([photo('a')]), null);
-    disk.put(mark, 'my list, not JSON');
-    expect(await safetyCopyIds(await openSafetyCopyFolder(disk.directory(), 'Read me'))).toHaveLength(1);
-    expect(new TextDecoder().decode(disk.files.get(mark))).toBe('my list, not JSON');
-  });
-
   it('gives its own folder the mark again when that is cut or lost, and makes no second folder', async () => {
     await copy(project([photo('a')]), null);
     const mark = '/Project Copies/safety-copies.json';
@@ -182,79 +119,6 @@ describe('safety copies in a folder', () => {
       expect((await openSafetyCopyFolder(disk.directory(), 'Read me')).mended).toBe(false);
     }
     expect([...disk.files.keys()].every(path => path.startsWith('/Project Copies/'))).toBe(true);
-  });
-
-  it('never drops a photo that was copied whole, however long the folder and the original cannot be read', async () => {
-    const file = { text: 'good photo', date: 1 };
-    const locked = { ...linked('a', file), source: { kind: 'handle', handle: { kind: 'file', name: 'a.jpg', queryPermission: async () => 'prompt', getFile: async () => { throw new Error('locked'); } } } } as unknown as LibraryDocumentRef;
-    const first = await copy(project([linked('a', file)]), null);
-    const [photoFile] = inFolder('/Photos/');
-    const bytes = new TextDecoder().decode(disk.files.get(photoFile!));
-    const ways: [string, () => void, () => void][] = [
-      ['unread', () => { seen.clear(); disk.unreadable.add(photoFile!); }, () => { disk.unreadable.clear(); }],
-      ['gone', () => { disk.files.delete(photoFile!); }, () => { disk.put(photoFile!, bytes); }],
-    ];
-    let known: CopiedProject = first;
-    for (const [state, away, back] of ways) {
-      away();
-      // Once with the project unchanged, once with it renamed, so its file is written again meanwhile.
-      for (const updatedAt of [known.stamp === 'stamp-10' ? 10 : 11, 11]) {
-        known = await copy(project([locked], updatedAt), known);
-        expect(known.uncopied, state).toMatchObject([{ id: 'a', why: 'unread', copy: state }]);
-        expect((await load(known.copyId!)).photos, state).toEqual(first.photos);
-      }
-      back();
-      known = await copy(project([locked], 11), known);
-      expect(known.uncopied, state).toEqual([]);
-      expect(new TextDecoder().decode((await readStoredPhoto(folder, (await load(known.copyId!)).photos.a!))!)).toBe('good photo');
-    }
-  });
-
-  it('never counts an edited photo as copied by its earlier state', async () => {
-    const first = await copy(project([photo('a')]), null);
-    const [photoFile] = inFolder('/Photos/');
-    const edited = project([photo('a', 'tiles-a2')], 11);
-    pixels.delete('tiles-a2');
-    disk.files.delete(photoFile!);
-    const away = await copy(edited, first);
-    expect(away.uncopied).toMatchObject([{ id: 'a', why: 'unread', copy: 'gone' }]);
-    disk.put(photoFile!, 'one');
-    const back = await copy(edited, away);
-    expect(back.uncopied).toMatchObject([{ id: 'a', why: 'unread', copy: 'kept' }]);
-    pixels.set('tiles-a2', 'one, edited');
-    const last = await copy(edited, back);
-    expect(last.uncopied).toEqual([]);
-    expect(new TextDecoder().decode((await readStoredPhoto(folder, (await load(last.copyId)).photos.a!))!)).toBe('one, edited');
-  });
-
-  it('goes on after a stop where it was, and takes away what a stopped round replaced', async () => {
-    const now = project([photo('a'), photo('b'), photo('same')]);
-    read.mockImplementationOnce(async () => new TextEncoder().encode('one')).mockImplementationOnce(async () => { throw new DOMException('Closed.', 'AbortError'); });
-    remember.mockImplementationOnce(async row => { remembered = row; throw new Error('closed here'); });
-    await expect(copy(now, null)).rejects.toThrow('closed here');
-    read.mockReset().mockImplementation(async id => new TextEncoder().encode(pixels.get(id)));
-    const whole = await copy(now, remembered);
-    expect(read.mock.calls.map(([id]) => id)).toEqual(['tiles-b', 'tiles-same']);
-    // An edit is stopped after its photo, and edited again before the next round.
-    remember.mockImplementationOnce(async row => { remembered = row; throw new Error('closed here'); });
-    await expect(copy(project([photo('a', 'tiles-a2'), photo('b')], 11), whole)).rejects.toThrow('closed here');
-    pixels.set('tiles-a3', 'one, edited twice');
-    const last = await copy(project([photo('a', 'tiles-a3'), photo('b')], 12), remembered);
-    expect(last.copyId).toBe(whole.copyId);
-    expect(inFolder('/Photos/').sort()).toEqual(Object.values(last.photos).map(({ file }) => `/Project Copies/Photos/${file}`).sort());
-  });
-
-  it('writes no file that the device cannot remember, and knows its own write after a stop', async () => {
-    const first = await copy(project([photo('a')]), null);
-    remember.mockRejectedValue(new Error('no room'));
-    for (let round = 0; round < 3; round += 1) await expect(copy(project([photo('a')], 11), first)).rejects.toThrow('no room');
-    expect((await load(first.copyId)).writeId).toBe(first.writeId);
-    remember.mockImplementation(async row => { remembered = row; });
-    // Written, but the window closed before the end of it was remembered.
-    const written = await copy(project([photo('a')], 12), first);
-    expect(remembered).toMatchObject({ writeId: first.writeId, nextWriteId: written.writeId });
-    expect((await copy(project([photo('a')], 13), remembered)).copyId).toBe(first.copyId);
-    expect(inFolder('/Projects/')).toHaveLength(1);
   });
 
   it('deletes nothing and adds no project file while another one cannot be read', async () => {

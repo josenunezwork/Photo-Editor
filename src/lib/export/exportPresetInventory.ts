@@ -3,7 +3,7 @@ import {
   createExportWorkspacePreset, EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, MAX_EXPORT_PRESETS,
   MAX_EXPORT_QUEUE_ITEMS, type ExportWorkspacePreset,
 } from './exportSizePresets';
-import { topLevelElementTexts } from '@/lib/library/unreadableStoredRows';
+import { topLevelElementTexts } from '@/lib/platform/storedList';
 import { parseExportDeliveryPreset } from './exportDeliveryPreset';
 
 export type ScopedExportPreset = ExportWorkspacePreset & { scope: 'document' | 'selection' | 'active-layer' };

@@ -125,6 +125,8 @@ export interface PlatformFilesSection {
   readonly takeOpened: Call<'files.takeOpened'>;
   /** Shows in Finder a file this session saved to Downloads or opened from Finder, by file name; anything else is `not-found`. */
   readonly reveal: Call<'files.reveal'>;
+  /** Whether a download just asked for lies whole in Downloads. Use `saveToDownloads`, which asks this. */
+  readonly arrived: Call<'files.arrived'>;
   /** Opens again, by name, a file once opened from Finder; it arrives as any opened file does. */
   readonly reopen: Call<'files.reopen'>;
   /** Tells the shell which names Recents lists; it forgets the others and answers which it can open again. */

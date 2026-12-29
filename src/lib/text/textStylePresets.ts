@@ -1,4 +1,4 @@
-import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
+import { readStoredList, type StoredList } from '@/lib/platform/storedList';
 import { parseTextAlign, type TextCaps, type TextContent } from '@/model/Layer';
 
 import { DEFAULT_TEXT_FONT_FAMILY, TEXT_FONT_OPTIONS } from './textOptions';
@@ -248,36 +248,8 @@ function parseStoredTextStylePreset(value: unknown): TextStylePreset | null {
     ? { id: candidate.id, label: candidate.label, patch } : null;
 }
 
+export const CUSTOM_TEXT_STYLE_PRESET_LIST: StoredList<TextStylePreset> = { key: CUSTOM_TEXT_STYLE_PRESETS_KEY, parse: parseStoredTextStylePreset };
+
 export function loadCustomTextStylePresets(): TextStylePreset[] {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CUSTOM_TEXT_STYLE_PRESETS_KEY) : null;
-
-    if (!raw) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
-    return parsed.map(parseStoredTextStylePreset).filter((preset): preset is TextStylePreset => preset !== null);
-  } catch {
-    return [];
-  }
-}
-
-export type TextStylePresetStorageResult = Readonly<{ code: 'stored' }>
-  | Readonly<{ code: 'refused'; reason: 'storage-unavailable' | 'storage-write-failed' }>;
-
-export function persistCustomTextStylePresets(presets: TextStylePreset[]): TextStylePresetStorageResult {
-  try {
-    if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
-    localStorage.setItem(CUSTOM_TEXT_STYLE_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_TEXT_STYLE_PRESETS_KEY), parseStoredTextStylePreset));
-    return { code: 'stored' };
-  } catch {
-    return { code: 'refused', reason: 'storage-write-failed' };
-  }
+  return readStoredList(CUSTOM_TEXT_STYLE_PRESET_LIST);
 }
