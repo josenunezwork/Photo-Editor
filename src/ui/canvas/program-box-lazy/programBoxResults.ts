@@ -29,3 +29,10 @@ export function nameOfResult(result: ProgramBoxResult): string {
   if (result.kind === 'move') return `${result.from} as ${result.name}`;
   return result.kind === 'layer' || result.kind === 'picture' ? `${result.name}, ${String(result.width)} × ${String(result.height)}` : result.name;
 }
+
+/** What a person must know about the changed copies: the same sentence for many files is said once. */
+export function notesOf(results: readonly ProgramBoxResult[]): string[] {
+  const files = new Map<string, string[]>();
+  for (const one of results) if (one.kind === 'photoshop') for (const note of one.notes) files.set(note, [...files.get(note) ?? [], one.name]);
+  return [...files].map(([note, names]) => `${names.length > 1 ? `${names[0]!} and ${String(names.length - 1)} more` : names[0]!}: ${note}`);
+}

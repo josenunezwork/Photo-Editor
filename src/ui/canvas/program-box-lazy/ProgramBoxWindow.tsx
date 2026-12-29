@@ -17,7 +17,7 @@ import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { failureWords, PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { nameOfResult, PROGRAM_BOX_FILES, readForProgram, saveResult } from './programBoxResults';
+import { nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, saveResult } from './programBoxResults';
 
 export function ProgramBoxWindow() {
   return useProgramBoxWindow(state => state.open) ? <ProgramBoxSheet /> : null;
@@ -64,7 +64,7 @@ function ProgramBoxSheet() {
         },
       }, stop.signal);
       found = outcome.results;
-      const words = [outcome.answer?.say ?? outcome.printed, ...found.flatMap(one => (one.kind === 'photoshop' ? one.notes.map(note => `${one.name}: ${note}`) : []))].filter(Boolean);
+      const words = [outcome.answer?.say ?? outcome.printed, ...notesOf(found)].filter(Boolean);
       setSaid(words);
       const layers = found.filter((one): one is LayerResult => one.kind === 'layer');
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;

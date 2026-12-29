@@ -508,7 +508,7 @@ export class Doc {
     const looks = (list: readonly LayerRecord[]): readonly unknown[] => list.flatMap((record) => [...lookOf(record), null]), before = looks(original.records), after = looks(now);
     const looksTheSame = before.length === after.length && before.every((part, index) => part === after[index]) && file.width === original.width && file.height === original.height;
     if (!isChanged) return save({ ...file, records: original.records });
-    for (const layer of this.all()) if (staleRecords.has(layer.record)) notes.push(`“${layer.name}”: the words are changed, but its picture still shows the old ones until Photoshop opens the file and updates the text. Other programs show the old words.`);
+    for (const layer of this.all()) if (staleRecords.has(layer.record)) notes.push(`“${layer.name}”: the words are changed, but the file still shows the old ones until Photoshop opens it and updates the text.`);
     const parts: PsdParts = { ...file, records: now, resources: keptResources(file.resources, original.records, now, notes) };
     return save({ ...parts, ...(looksTheSame ? {} : this.finished(parts, notes)) });
   }
@@ -525,7 +525,7 @@ export class Doc {
     const isResized = this.width !== this.original.width || this.height !== this.original.height;
     if (reasons.length) {
       if (isResized) throw new Error(`The canvas has a new size, so the file needs a new finished picture, and it cannot be drawn here because ${reasons.slice(0, 5).join('; ')}. Hide those layers, or crop in Photoshop.`);
-      notes.push(`The flattened picture inside the file is still the old one, because ${reasons.slice(0, 5).join('; ')}. Photoshop draws it anew when it saves; programs that show only that picture show the old look.`);
+      notes.push(`The finished picture inside the file is the old one, because ${reasons.slice(0, 5).join('; ')}. Previews show it until Photoshop saves the file again.`);
       return { resources: parts.resources.filter(({ id }) => id !== 1036).map((resource) => (resource.id === 1057 && resource.data.length > 4 ? { ...resource, data: Uint8Array.from(resource.data, (value, at) => (at === 4 ? 0 : value)) } : resource)) };
     }
     const picture = this.draw(), { width, height, data } = picture, made = records.makeParts(parts, { width, height, imageData: { width, height, data } });

@@ -73,7 +73,7 @@ export function resize(picture: Picture, to: { readonly width?: number; readonly
   if (!Number.isFinite(Math.min(across, down)) || Math.min(across, down) <= 0) throw new Error('resize needs a width, a height or both, in pixels.');
   const both = Number.isFinite(across) && Number.isFinite(down), scale = both && fit === 'cover' ? Math.max(across, down) : Math.min(across, down);
   const width = Math.max(1, Math.round(picture.width * (both && fit === 'stretch' ? across : scale))), height = Math.max(1, Math.round(picture.height * (both && fit === 'stretch' ? down : scale)));
-  let now: { width: number; height: number; data: Uint8ClampedArray } = { width: picture.width, height: picture.height, data: picture.data };
+  let now: Parameters<typeof resampleRgbaCatmullRom>[0] = { width: picture.width, height: picture.height, data: new Uint8Array(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength) };
   // The resampler looks at four pixels, so a large step down goes by halves.
   while (now.width > width * 2 || now.height > height * 2) now = resampleRgbaCatmullRom(now, Math.max(width, Math.ceil(now.width / 2)), Math.max(height, Math.ceil(now.height / 2)));
   now = resampleRgbaCatmullRom(now, width, height);
