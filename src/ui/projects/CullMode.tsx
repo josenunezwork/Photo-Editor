@@ -26,6 +26,7 @@ import { documentFlag, documentRating, orderCullDocuments } from './browserModel
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { useCullPreviewCache, useCullPreviewPrefetch, useCullPreviewWorkflow } from './useCullPreviewWorkflow';
 import { CullPreviewPane } from './CullPreviewPane';
+import { CullRejectOthersButton, undoCullBatchReject } from './CullRejectOthersButton';
 import { CullFilmstrip } from './CullFilmstrip';
 import { applyCullZoomPosition, readCullZoomPosition } from './CullPreviewCanvas';
 import { useCullPaneZoom } from './useCullPaneZoom';
@@ -1206,6 +1207,7 @@ export function CullMode() {
   const undoLastSessionMark = useCallback(() => {
     const request = cullRequestRef.current;
     if (!request || persistenceFailureRef.current !== null || closingRef.current) return;
+    if (activeWriteRef.current === null && writeQueueRef.current.length === 0 && undoCullBatchReject(request, actionsRef.current?.showToast, setLiveStatus)) return;
     while (sessionUndoStackRef.current.length > 0) {
       const mark = sessionUndoStackRef.current.pop()!;
       if (mark.request !== request || mark.failed || mark.before === mark.after) continue;
@@ -2015,6 +2017,7 @@ export function CullMode() {
                 {CULL_GO_TO_UNFLAGGED_LABEL}
               </button>
             ) : null}
+            {projectId && cullRequest ? <CullRejectOthersButton disabled={filmstripBlocked} documents={displayDocuments} onDone={setLiveStatus} projectId={projectId} request={cullRequest} /> : null}
             {tally.rejects > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}

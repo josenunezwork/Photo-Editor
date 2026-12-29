@@ -1610,6 +1610,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/projects/CullPreviewCanvas.tsx',
     'src/ui/projects/CullPreviewPane.tsx',
+    'src/ui/projects/CullRejectOthersButton.tsx',
     'src/ui/projects/cullModeCopy.ts',
     'src/ui/projects/cullPersistenceCopy.ts',
     'src/ui/projects/cullPreviewCache.ts',
