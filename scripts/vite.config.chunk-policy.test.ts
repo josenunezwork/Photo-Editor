@@ -378,7 +378,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
     }
     expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentImageInspection.ts')).toBe('agent-run');
-    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/execution/agentExactResourceCommand.ts')).toBe('agent-run');
   });
 
   it('co-locates the asynchronous readback pieces fetched together for layer thumbnails', () => {

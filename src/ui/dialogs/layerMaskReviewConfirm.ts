@@ -1,7 +1,7 @@
 import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import type { Document } from '@/model/Document';
 import { useEditorStore, commandPublishedForDocument } from '@/state/editorStore';
-import type { HistoryState } from '@/state/history';
+import { retainedUndoStackAfterSinglePush, type HistoryState } from '@/state/history';
 import { LAYER_MASK_REVIEW_COPY as COPY } from '@/ui/dialogs/layerMaskReviewCopy';
 import { useLayerMaskReviewStore, owner, dispatch, current, retireLayerMaskReview, sameEnvironment, maskPostimage, sameTarget, stopWatching, capture, watch, type LayerMaskReview, openingIntent, reviewGeneration, releaseOpening, requestLayerMaskReview } from '@/ui/dialogs/layerMaskReviewStore';
 
@@ -46,11 +46,9 @@ export function confirmLayerMaskReview(visit: object): void {
   const label = 'Apply layer mask';
   let postDocument: Document | null = null, postHistory: HistoryState | null = null;
   const historyMatches = (history: HistoryState): boolean => {
-    const newest = history.undoStack.at(-1), prefix = history.undoStack.slice(0, -1);
-    return newest !== undefined && newest.label === label && !before.history.undoStack.includes(newest)
-      && !before.history.redoStack.includes(newest) && history.redoStack.length === 0
-      && prefix.length <= before.history.undoStack.length
-      && prefix.every((command, index) => command === before.history.undoStack[before.history.undoStack.length - prefix.length + index]);
+    const newest = history.undoStack.at(-1);
+    return newest !== undefined && newest.label === label
+      && retainedUndoStackAfterSinglePush(before.history, history, newest) !== null;
   };
   dispatch.departed = false;
   dispatch.guard = (state, previous) => {

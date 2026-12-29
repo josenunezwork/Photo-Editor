@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type ComponentType, type RefObject }
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { commandPublishedForDocument, documentsSharePublishedLineage, useEditorStore, type ActiveEditTarget, type LayerResourceBridge } from '@/state/editorStore';
-import type { Command, HistoryState } from '@/state/history';
+import { retainedUndoStackAfterSinglePush, type Command, type HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
 import { arrowText } from '@/lib/shell/copyFormat';
 import type { MaskReuseWorkspaceProps } from '@/ui/panels/mask-reuse-lazy/MaskReuseWorkspace';
@@ -94,11 +94,8 @@ function sameFields<T extends object>(before: T, after: T, changed: readonly (ke
 }
 function freshHistory(before: HistoryState, after: HistoryState, label: string): boolean {
   const newest = after.undoStack[after.undoStack.length - 1];
-  const prefix = after.undoStack.slice(0, -1);
   return after !== before && newest !== undefined && newest.label === label
-    && !before.undoStack.includes(newest) && !before.redoStack.includes(newest) && after.redoStack.length === 0
-    && prefix.length <= before.undoStack.length
-    && prefix.every((command, index) => command === before.undoStack[before.undoStack.length - prefix.length + index]);
+    && retainedUndoStackAfterSinglePush(before, after, newest) !== null;
 }
 function unlocked(document: Document, layer: Layer): boolean {
   const seen = new Set<string>();

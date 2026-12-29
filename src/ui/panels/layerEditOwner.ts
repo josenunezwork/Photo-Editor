@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { ActiveEditTarget, EditorState, LayerResourceBridge } from '@/state/editorStore';
-import { planPushCommand, type Command, type HistoryState } from '@/state/history';
+import { planPushCommand, retainedUndoStackAfterSinglePush, type Command, type HistoryState } from '@/state/history';
 
 /** What the editor was when a layer review opened. Weak, so a review left open keeps no pixels alive. */
 export interface LayerEditOwner {
@@ -82,14 +82,15 @@ export function layerEditOwnerIsCurrent(owner: LayerEditOwner | null, state: Edi
     && owner.undo.every((command, index) => command.deref() === state.history.undoStack[index])
     && owner.redo.every((command, index) => command.deref() === state.history.redoStack[index]);
 }
-/** One new step called `label` on top of the old ones; the oldest may have been let go for room. */
+/** One new step called `label` on top of the old ones, keeping whatever History's own push kept. */
 export function historyGainedOneStep(owner: LayerEditOwner, history: HistoryState, label: string): boolean {
-  const newest = history.undoStack.at(-1), prefix = history.undoStack.slice(0, -1);
-  return history !== owner.history.deref() && newest !== undefined && newest.label === label
+  const before = owner.history.deref(), newest = history.undoStack.at(-1);
+  return before !== undefined && history !== before && newest !== undefined && newest.label === label
+    && before.undoStack.length === owner.undo.length && before.redoStack.length === owner.redo.length
+    && owner.undo.every((command, index) => command.deref() === before.undoStack[index])
+    && owner.redo.every((command, index) => command.deref() === before.redoStack[index])
     && history.maxDepth === owner.maxDepth && history.maxMemoryBytes === owner.maxMemoryBytes
-    && !owner.undo.some((command) => command.deref() === newest) && !owner.redo.some((command) => command.deref() === newest)
-    && history.redoStack.length === 0 && prefix.length <= owner.undo.length
-    && prefix.every((command, index) => command === owner.undo[owner.undo.length - prefix.length + index]?.deref());
+    && retainedUndoStackAfterSinglePush(before, history, newest) !== null;
 }
 /** As above, and every other field of History is what pushing that one step gives. */
 export function historyIsExactlyOneStepOn(owner: LayerEditOwner, history: HistoryState, label: string): boolean {
