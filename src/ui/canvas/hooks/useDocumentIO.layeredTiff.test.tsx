@@ -253,6 +253,7 @@ it.each(ways)('%s keeps the layers of a linked file, or saves no copy of it', as
     'layers the reader refuses': tiff(damagedBytes, 'poster.tif'),
     'a file broken off before its layers': tiff(layeredBytes.slice(0, Buffer.from(layeredBytes).indexOf('Adobe Photoshop Document Data Block')), 'poster.tif'),
     'an adjustment layer the editor has not': psd(photo, { name: 'Warmer', adjustment: { type: 'hue/saturation', master: { a: 0, b: 0, c: 0, d: 0, hue: 8, saturation: 20, lightness: 0 } } }),
+    'a layer that Photoshop mixes otherwise': psd({ ...photo, blendMode: 'hue' }),
     'a mask made of a path': psd({ ...photo, vectorMask: { paths: [{ open: false, fillRule: 'non-zero', operation: 'combine', knots: [[0, 0], [2, 0], [2, 2]].map(([x, y]) => ({ linked: true, points: [x!, y!, x!, y!, x!, y!] })) }] } }),
     'a blend mode the editor has not': layeredFile(zipSync({
       mimetype: [strToU8('image/openraster'), { level: 0 }], 'mergedimage.png': png, 'Thumbnails/thumbnail.png': png, 'data/photo.png': png,

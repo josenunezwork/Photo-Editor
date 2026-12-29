@@ -1011,6 +1011,23 @@ export const DESKTOP_CHANNELS = Object.freeze({
     ),
     response: nothing,
   },
+  // Whether a download the page has just asked for lies in Downloads with all its bytes, named by its own blob address.
+  // Answers once the download has ended. It says nothing of any other file, and never a path.
+  'files.arrived': {
+    section: 'files',
+    request: (input: unknown): { readonly url: string; readonly bytes: number } | undefined => (
+      hasExactKeys(input, ['url', 'bytes']) && typeof input.url === 'string' && input.url.startsWith('blob:') && input.url.length <= 300
+        && typeof input.bytes === 'number' && Number.isSafeInteger(input.bytes) && input.bytes >= 0
+        ? { url: input.url, bytes: input.bytes }
+        : undefined
+    ),
+    response: (input: unknown): { readonly state: 'saved' | 'stopped' | 'missing' | 'incomplete' | 'unknown' } | undefined => (
+      hasExactKeys(input, ['state'])
+        && (input.state === 'saved' || input.state === 'stopped' || input.state === 'missing' || input.state === 'incomplete' || input.state === 'unknown')
+        ? { state: input.state }
+        : undefined
+    ),
+  },
   // Opens again a file the system once opened with the app, by its file name only. It arrives through `files.opened`.
   'files.reopen': {
     section: 'files',

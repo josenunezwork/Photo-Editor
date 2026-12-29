@@ -87,7 +87,7 @@ export function teeProjectExport(
     wrapped = { ...deps, resolveFile, delivery: { kind: delivery.kind, open: async () => wrapWriter(await delivery.open()) } };
   } else {
     const download = deps.download;
-    wrapped = { ...deps, resolveFile, download: (file, fileName) => { download(file, fileName); handedOff(file, fileName); } };
+    wrapped = { ...deps, resolveFile, download: async (file, fileName) => { await download(file, fileName); handedOff(file, fileName); } };
   }
 
   return {

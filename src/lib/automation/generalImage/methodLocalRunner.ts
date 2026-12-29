@@ -56,8 +56,7 @@ import {
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
   judgeGivenBackPlates,
-  outlineWasSeen,
-  PERSON_OUTLINE_ROUTE,
+  outlineWasSeen, PERSON_OUTLINE_ROUTE,
   localMethodWorkingSource,
   methodRequiresSubject,
   resampleAlphaArea,
@@ -1729,7 +1728,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const outline = requiresSubject && subject && subject.route !== STUDIO_GLASS_SUBJECT_ROUTE && subject.route !== 'source-alpha' && !subject.trimmedCutout
       && artifact.helpers.some(h => h.op === 'background-fill')
       ? checkedOutlineAnswer(cleanSource, mask, parseHexBackgroundColor(target.background), outlineWasSeen(subject.route), cleanedPixels ? undefined : input.evidence?.outline, input.evidence?.places) : null;
-    if (outline && outline.mask !== mask) mask.set(outline.mask);
+    const edge = outline && await import('@/lib/marketplace/outlineAtFullSize');
+    if (outline && edge) mask.set(edge.outlineAtFullSize(cleanSource, outline.mask, subject?.route === PERSON_OUTLINE_ROUTE ? edge.SHOWN_ON : edge.FOUND_ON) ?? outline.mask);
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };

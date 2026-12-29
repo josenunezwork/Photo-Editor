@@ -47,6 +47,7 @@ export const PROJECT_BACKUP_COPY = {
   unreadableLooks: (count: number) => `${countNoun(count, 'saved look')} could not be included, because this version of ${APP_SHORT_NAME} can’t read ${count === 1 ? 'it' : 'them'}. ${count === 1 ? 'It is' : 'They are'} still in this project.`,
   looksUnread: 'Some saved looks could not be read, so they are not in this backup.',
   lookLeftOut: (name: string) => `The look “${name}” could not be included.`,
+  lookLightingLeftOut: (name: string) => `The lighting match of the look “${name}” could not be included. After you restore the project, choose the photo to match again.`,
   fieldsLeftOut: 'Some project or photo details could not be included.',
   contents: 'Also in the backup',
   leftOut: 'Not included',

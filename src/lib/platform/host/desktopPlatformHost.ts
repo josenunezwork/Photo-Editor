@@ -123,6 +123,7 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
         dragOut: call('files.dragOut'),
         takeOpened: call('files.takeOpened'),
         reveal: call('files.reveal'),
+        arrived: call('files.arrived'),
         reopen: call('files.reopen'),
         keepOpened: call('files.keepOpened'),
         share: call('files.share'),
