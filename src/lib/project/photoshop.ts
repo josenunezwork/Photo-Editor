@@ -1,8 +1,7 @@
 import { photoshopEmbeddedSourceProofs, type PhotoshopEmbeddedSourceProof } from './photoshopEmbeddedSourceEnvelope';
 import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
-import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
+import { importPhotoshopAdjustment, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { beginPsdInflate } from './psdCompressionAdapter';
-import { photoshopExportCopy, photoshopImportCopy } from './photoshopCopy';
 import { assertReadableColorMode, colorModeNote, isCmykMode, readPhotoshopFile } from './photoshopColorModes';
 import { paintFill, plainFillColor } from './photoshopFillLayer';
 import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from './interchangeLossWarnings';
@@ -10,12 +9,13 @@ import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { ReadingLoss } from './layersLeftOut';
 import {
-  canUnpack, clearReader, countUnpackedBytes, fillReader, freeDecodedBytes, groupMaskReader, layerReader, maskHasPixels, PhotoshopLimitError, readPackedComposite, readPsdFailure,
+  canUnpack, clearReader, countUnpackedBytes, fillReader, freeDecodedBytes, maskReader, layerReader, maskHasPixels, PhotoshopLimitError, readPackedComposite, readPsdFailure,
   reserveDecodedBytes, reservePixelBytes, unpackLayer, usedMask, valueReader, type UnpackBudget,
 } from './photoshopUnpacking';
-import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, type MixingLoss } from './photoshopMixing';
+import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, isSavedWithOwnMixing, isSoft, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, savedMixingNames, type MixingLoss } from './photoshopMixing';
 import { losesMaskSettings, photoshopMask } from './photoshopMaskExport';
-import { effectsLoss, importedMaskProperties, isFillLikeOpacity, maskLoss, maskSettingsLoss, shareOfThinMask } from './photoshopReadingLoss';
+import { effectsLoss, importedMaskProperties, isFillLikeOpacity, maskLoss, maskSettingsLoss, photoshopExportCopy, photoshopImportCopy, shareOfThinMask } from './photoshopReadingLoss';
+import { hasClippingBase, isLeftOut, photoshopSpecialLayerKind } from './photoshopSpecialLayers';
 import { drawShownPhotoshopLayer, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
@@ -32,7 +32,6 @@ import {
 } from 'ag-psd';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { APP_NAME } from '@/lib/brand';
 import {
   MAX_RGBA8_BUFFER_BYTES,
   checkedRgba8BufferByteLength,
@@ -223,7 +222,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Clipping', import: 'full', export: 'full', note: 'Same-parent clipping runs are preserved and invalid runs are normalized by the document model.' },
   { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
   { area: 'Text', import: 'partial', export: 'partial', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, color, weight, italic, stretch, and tracking. Original unsupported character styling, text geometry, paragraph layout, or per-run leading keeps the supplied raster preview without editable text; unsupported text without a preview is rejected. Mapped mixed character runs remain editable. Plain single-line point text in supported standard font faces exports editable metadata with its raster preview. Rich, boxed, transformed, or unsupported text stays raster-only; external font substitution and redraw can change layout.' },
-  { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Non-clipped RGB 8-bit composite Levels with identity color channels, Normal blending, full Fill and no unsupported masks or special features import as editable perceptual adjustments. A color fill layer is painted in its color. Other special layers use available raster previews; their source semantics are not reconstructed.' },
+  { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'In RGB 8-bit files Levels, Curves, Invert, Posterize and Channel Mixer without a constant import as editable adjustment layers with their bitmap mask and clipping, given Normal blending, full Fill and no special features. Where a see-through one would be mixed otherwise, its opacity is worked into its values. Other adjustments are left out. A color fill layer is painted in its color. Other special layers use available raster previews; their source semantics are not reconstructed.' },
   { area: 'Layer effects', import: 'partial', export: 'partial', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, color overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-color stroke fills are reported, not approximated. On export the same eight styles are written back as real Photoshop effects, reproducing what this renderer drew rather than Photoshop\'s authoring conventions: styles composite src-over here, so they are written Normal where Photoshop would customarily use Multiply or Screen, and that divergence is reported. Photoshop keeps one slot each for outer glow, inner glow, and bevel, so a second instance of those is dropped with a warning; disabled styles are omitted.' },
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-color result can differ.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB, applying embedded matrix/TRC ICC profiles (such as Display P3, Adobe RGB, and ProPhoto RGB) and converting 16/32-bit data to 8-bit sRGB; unsupported profiles fall back to sRGB with a warning, and embedded ICC profiles are omitted on PSD export.' },
@@ -254,10 +253,12 @@ interface ImportContext extends UnpackBudget {
   nextStyleId: number;
   layerAssets: Record<string, PhotoshopPixelAsset>;
   maskAssets: Record<string, PhotoshopMaskAsset>;
+  /** This editor saved the file with its own way of mixing layers, so they keep their modes. */
+  mixesOwnWay: boolean;
   nextLayerId: number;
   warnings: PhotoshopWarning[];
   /** Group and one-colour masks, built by `importPendingMasks` once every pixel buffer is admitted. */
-  pendingMasks: Array<{ layer: Layer; read: () => PsdLayerMask }>;
+  pendingMasks: Array<{ layer: Layer; read: () => PsdLayerMask; differsWhenSoft?: boolean }>;
   pendingSources: Array<{ layer: Layer; id: string | undefined }>;
 }
 
@@ -289,7 +290,9 @@ export function photoshopWarningSummary(warnings: readonly PhotoshopWarning[]): 
 
   // A fidelity loss outranks a compatibility note: it is the one the user may
   // want to undo the export over.
-  const lead = warnings.find((warning) => warning.severity === 'lossy') ?? warnings[0];
+  const lossy = warnings.filter((warning) => warning.severity === 'lossy');
+  // What is missing from the picture comes before what only can no longer be edited.
+  const lead = lossy.find(({ loses }) => loses === 'part') ?? lossy.find(({ loses }) => loses === 'look') ?? lossy[0] ?? warnings[0];
   // PSD warning messages carry no layer name of their own — `layerName` is the
   // discarded half of the record, and it is the thing being acted on.
   const message = lead.layerName ? `“${lead.layerName}”: ${lead.message}` : lead.message;
@@ -688,6 +691,7 @@ export async function readPhotoshopHandleSummary(
     layerAssets: {},
     maskAssets: {},
     maxDecodedBytes,
+    mixesOwnWay: isSavedWithOwnMixing(psd.imageResources?.versionInfo),
     nextLayerId: 1,
     outputBytes: 0,
     largestPixelBytes: 0,
@@ -732,7 +736,7 @@ function countSummaryLayers(
   let raster = 0;
   let adjustment = 0;
 
-  for (const source of siblings) {
+  for (const [sourceIndex, source] of siblings.entries()) {
     if (!source) {
       continue;
     }
@@ -746,15 +750,12 @@ function countSummaryLayers(
       continue;
     }
 
-    if (source.adjustment?.type === 'levels' && importPhotoshopLevels(source, header.colorMode, header.bitsPerChannel).node) {
+    if (importPhotoshopAdjustment(source, header.colorMode, header.bitsPerChannel, hasClippingBase(siblings, sourceIndex))?.effects) {
       adjustment += 1;
       continue;
     }
 
-    const specialKind = photoshopSpecialLayerKind(source);
-    const hasLayerBounds = (source.right ?? 0) > (source.left ?? 0) && (source.bottom ?? 0) > (source.top ?? 0);
-
-    if (specialKind !== null && !source.text && !hasLayerBounds && !plainFillColor(source)) {
+    if (isLeftOut(source)) {
       continue;
     }
 
@@ -817,6 +818,7 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
     layerAssets: {},
     maskAssets: {},
     maxDecodedBytes,
+    mixesOwnWay: isSavedWithOwnMixing(psd.imageResources?.versionInfo),
     nextLayerId: 1,
     outputBytes: 0,
     largestPixelBytes: 0,
@@ -1093,8 +1095,7 @@ export function createPhotoshopDocument({
       versionInfo: {
         fileVersion: 1,
         hasRealMergedData: Boolean(composite),
-        readerName: APP_NAME,
-        writerName: APP_NAME,
+        ...savedMixingNames(document.layers),
       },
       xmpMetadata: aiMark ? exportMetadataXmp(aiMark) : undefined,
     },
@@ -1290,18 +1291,18 @@ function appendImportedSiblings(
       const groupMask = usedMask(stored);
       group.maskEnabled = groupMask?.disabled !== true;
       if (maskHasPixels(stored, groupMask) || isUniformMask(groupMask)) {
-        context.pendingMasks.push({ layer: group, read: groupMaskReader(stored, name, context) });
+        context.pendingMasks.push({ layer: group, read: maskReader(stored, name, context) });
       }
       noteMaskLosses(stored, context.warnings, group);
 
       noteUnsupportedLayerMetadata(stored, context.warnings, group, true);
-      mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity * shareOfThinMask(groupMask), null, null), context.warnings);
+      if (!context.mixesOwnWay) mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity * shareOfThinMask(groupMask), null, null), context.warnings);
       const isPassThrough = group.blendMode === 'pass-through';
       output.push(group);
       const firstChild = output.length;
       appendImportedSiblings(stored.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`,
         isPassThrough && group.visible ? backdrop : new PhotoshopBackdrop({ width: documentWidth, height: documentHeight }), depth + 1);
-      if (!isPassThrough) {
+      if (!isPassThrough && !context.mixesOwnWay) {
         const shown = output.slice(firstChild).filter((layer) => layer.visible && context.layerAssets[layer.id]);
         const place = (layers: readonly Layer[]) => layers.map((layer) => placedPixels(layer, context.layerAssets[layer.id]!));
         mixAsPhotoshop(group, backdrop.add(group, place(shown), hidesBelow(group) && !groupMask ? place(shown.filter((layer) => hidesBelow(layer) && isPaintedPlainly(layer))) : []), context.warnings);
@@ -1309,27 +1310,29 @@ function appendImportedSiblings(
       continue;
     }
 
-    const source = unpackLayer(stored, name, context);
-
-    if (source.adjustment?.type === 'levels') {
-      const result = importPhotoshopLevels(source, context.header.colorMode, context.header.bitsPerChannel);
-      if (result.node) {
-        const adjustment = createAdjustmentLayer({
-          id, name, width: documentWidth, height: documentHeight,
-          effects: [result.node], parentId,
-          clipToBelow: false,
-          adjustmentScope: 'backdrop',
-          adjustmentSelection: 'ignore',
-          colorLabel: importLayerColor(source.layerColor),
-          locked: importLocked(source, context.warnings, { id, name }),
-          opacity: clampOpacity(source.opacity, context.warnings, { id, name }),
-          visible: source.hidden !== true,
-        });
-        output.push(adjustment);
-        continue;
-      }
-      addWarning(context.warnings, 'levels-editable-import-refused', photoshopAdjustmentImportCopy.rejected(result.reason), 'lossy', { id, name });
+    const imported = importPhotoshopAdjustment(stored, context.header.colorMode, context.header.bitsPerChannel, hasClippingBase(siblings, sourceIndex));
+    if (imported?.effects) {
+      const adjustment = createAdjustmentLayer({
+        id, name, width: documentWidth, height: documentHeight,
+        effects: imported.effects, parentId,
+        clipToBelow: stored.clipping === true,
+        adjustmentSelection: 'ignore',
+        colorLabel: importLayerColor(stored.layerColor),
+        locked: importLocked(stored, context.warnings, { id, name }),
+        opacity: imported.opacity,
+        visible: stored.hidden !== true,
+      });
+      if (imported.opacity !== (stored.opacity ?? 1)) addWarning(context.warnings, 'adjustment-opacity-worked-in', photoshopAdjustmentImportCopy.opacityWorkedIn, 'lossy', adjustment, 'editing');
+      adjustment.maskEnabled = stored.mask?.disabled !== true;
+      // Photoshop gives every adjustment an all-white mask, which would only take memory.
+      if (maskHasPixels(stored, stored.mask) || (isUniformMask(stored.mask) && stored.mask.defaultColor !== 255)) context.pendingMasks.push({ layer: adjustment, read: maskReader(stored, name, context), differsWhenSoft: imported.differsUnderSoftMask });
+      noteMaskLosses(stored, context.warnings, adjustment);
+      output.push(adjustment);
+      continue;
     }
+    if (imported) addWarning(context.warnings, 'adjustment-editable-import-refused', photoshopAdjustmentImportCopy.rejected(imported.reason), 'lossy', { id, name });
+
+    const source = unpackLayer(stored, name, context);
 
     const specialKind = photoshopSpecialLayerKind(source);
     const fill = plainFillColor(source);
@@ -1427,8 +1430,10 @@ function appendImportedSiblings(
     noteUnsupportedLayerMetadata(source, context.warnings, raster, false);
     if (isFillLikeOpacity(source)) raster.opacity *= source.fillOpacity!;
     if (mask) raster.maskProperties = importedMaskProperties(maskSource);
-    mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity * shareOfThinMask(maskSource), pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
-    mixAsPhotoshop(raster, backdrop.add(raster, [placedPixels(raster, pixels)], hidesBelow(raster) && !maskSource ? [placedPixels(raster, layerAsset)] : []), context.warnings);
+    if (!context.mixesOwnWay) {
+      mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity * shareOfThinMask(maskSource), pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
+      mixAsPhotoshop(raster, backdrop.add(raster, [placedPixels(raster, pixels)], hidesBelow(raster) && !maskSource ? [placedPixels(raster, layerAsset)] : []), context.warnings);
+    }
     output.push(raster);
     context.layerAssets[raster.id] = layerAsset;
 
@@ -1672,18 +1677,24 @@ function noteMaskLosses(source: PsdLayer, warnings: PhotoshopWarning[], layer: P
  * masks can each be canvas-sized, and one that does not fit is left out rather than refusing the file.
  */
 function importPendingMasks(context: ImportContext): void {
-  for (const { layer, read } of context.pendingMasks) {
+  for (const { differsWhenSoft, layer, read } of context.pendingMasks) {
     const { w, h } = layer.sourceSize;
 
     if (w * h * Float32Array.BYTES_PER_ELEMENT > freeDecodedBytes(context)) {
       addWarning(context.warnings, 'mask-memory-limit-omitted', 'The mask was left out because this file is too large to hold it in memory.', 'lossy', layer, 'part');
+      // Without its mask an adjustment would change the whole picture.
+      if (layer.type === 'adjustment') layer.visible = false;
       continue;
     }
 
     const source = read();
-    context.maskAssets[layer.id] = importMask(source, w, h, layer.offset.x, layer.offset.y, context, layer);
+    const mask = importMask(source, w, h, layer.offset.x, layer.offset.y, context, layer);
+    context.maskAssets[layer.id] = mask;
     layer.maskProperties = importedMaskProperties(source);
     layer.hasMask = true;
+    if (differsWhenSoft && layer.maskEnabled && isSoft(mask.data, 0, 1, 1)) {
+      addWarning(context.warnings, 'adjustment-soft-mask-approximated', photoshopAdjustmentImportCopy.softMask, 'lossy', layer, 'look');
+    }
   }
 }
 
@@ -3294,22 +3305,6 @@ function importLayerColor(value: PsdLayer['layerColor']): LayerColorLabel {
 
 function exportLayerColor(value: LayerColorLabel): PsdLayer['layerColor'] {
   return value === 'purple' ? 'violet' : value;
-}
-
-function photoshopSpecialLayerKind(layer: PsdLayer): 'adjustment' | 'smart-object' | 'vector' | null {
-  if (layer.adjustment) {
-    return 'adjustment';
-  }
-
-  if (layer.placedLayer) {
-    return 'smart-object';
-  }
-
-  if (layer.vectorMask || layer.vectorFill) {
-    return 'vector';
-  }
-
-  return null;
 }
 
 function importTextAlignment(value: string | undefined): TextContent['align'] {

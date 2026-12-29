@@ -1,8 +1,10 @@
 import type { Color, Layer } from 'ag-psd';
 
 /** Photoshop keeps no pixels for a layer of one color, only the color; one cut by a path without pixels is left to the reader. */
-export function plainFillColor({ imageData, mask, text, vectorFill, vectorMask }: Layer): Color | null {
-  if (imageData || text || vectorFill?.type !== 'color' || (vectorMask && !mask?.imageData)) return null;
+export function plainFillColor({ imageData, mask, rawData, text, vectorFill, vectorMask }: Layer): Color | null {
+  // The mask may still be packed.
+  const hasMaskPixels = mask?.imageData !== undefined || rawData?.channels.some(({ data, id }) => id === -2 && data) === true;
+  if (imageData || text || vectorFill?.type !== 'color' || (vectorMask && !hasMaskPixels)) return null;
   return vectorFill.color;
 }
 
