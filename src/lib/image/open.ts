@@ -17,6 +17,7 @@ import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 import { decodeForeignImageSurface, toBrowserDecodableImageFile, type ForeignImageSurface } from './foreignImageFormat';
 import type { Rgba8Pixels } from '@/lib/export/pngWriter';
+import type { JpegWithoutEnd } from './jpegWithoutEnd';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
@@ -81,6 +82,11 @@ interface DecodedDocument {
   fullResolutionReady?: Promise<OpenedFullResolutionImage | null>;
 }
 const warmedOpens = new WeakMap<File, Promise<OpenedImage>>();
+/**
+ * JPEGs without their end that a person opened and was told about. Revert and a lost graphics context read the
+ * same `File` again and must get the same picture; a batch reads its own `File` and still gets the refusal.
+ */
+const openedWithoutEnd = new WeakMap<File, JpegWithoutEnd>();
 
 /**
  * The result of {@link probePlacedImageSourceSize}, bound to the exact `File`
@@ -137,6 +143,8 @@ export interface OpenImageOptions {
   /**
    * Uploads a screen-resolution preview first for large JPEGs, WebPs and PNGs and resolves
    * `fullResolutionReady` after the next paint so the editor opens without blocking on full decode.
+   * Only a person opening a photo on the screen asks for this, so it also opens a JPEG whose end is missing,
+   * with a warning that says so. Batches leave it out and get the refusal.
    */
   progressive?: boolean;
   uploadPreviewToLayer?: ScaledLayerUploader;
@@ -238,7 +246,7 @@ async function openImageFileInternal(
   const foreign = options.decodeSurface ? null : keptSurfaceFor(pickedFile, options) ?? await decodeForeignImageSurface(pickedFile, options.maxTextureSize);
   if (foreign) return openedForeignImage(pickedFile, foreign, sourceImportMode);
   // Otherwise HEIC arrives here as a lossless PNG of the same name; every other file (TIFF included) is unchanged.
-  const file = await toBrowserDecodableImageFile(pickedFile);
+  const file = openedWithoutEnd.get(pickedFile)?.closed ?? await toBrowserDecodableImageFile(pickedFile);
   // An admission probe for this exact File already read the natural size through
   // the same `<img>` path, so re-loading it would decode the header twice for one
   // gesture. The identity check is on the File object itself: dimensions from any
@@ -508,6 +516,34 @@ export async function decodeToDocument(
   resources: ResourceManager,
   uploadToLayer: LayerUploader,
   options: OpenImageOptions = {},
+): Promise<DecodedDocument> {
+  let withoutEnd = openedWithoutEnd.get(file) ?? null;
+  if (!withoutEnd) {
+    try {
+      return await decodeWholeFileToDocument(file, resources, uploadToLayer, options);
+    } catch (error) {
+      withoutEnd = options.progressive
+        ? await import('./jpegWithoutEnd').then(({ readJpegWithoutEnd }) => readJpegWithoutEnd(file)).catch(() => null)
+        : null;
+      if (!withoutEnd) throw error;
+    }
+  }
+  openedWithoutEnd.set(file, withoutEnd);
+  try {
+    // At full size at once: the preview's own reader would meet the file without its end again.
+    const decoded = await decodeWholeFileToDocument(file, resources, uploadToLayer, { ...options, progressive: false });
+    return { ...decoded, warning: [withoutEnd.note, decoded.warning].filter(Boolean).join(' ') };
+  } catch (error) {
+    openedWithoutEnd.delete(file);
+    throw error;
+  }
+}
+
+async function decodeWholeFileToDocument(
+  file: File,
+  resources: ResourceManager,
+  uploadToLayer: LayerUploader,
+  options: OpenImageOptions,
 ): Promise<DecodedDocument> {
   const uploadPreview = options.uploadPreviewToLayer;
   if (
