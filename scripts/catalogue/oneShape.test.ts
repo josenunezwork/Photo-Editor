@@ -1,5 +1,5 @@
 // The promise of catalogue:one-shape: nothing invented and nothing cut is reported as fine.
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -109,6 +109,12 @@ describe('catalogue one shape', () => {
       expect(await oneShapeCatalogue(input, out, { policy: { ...policy, margin: 0.2 }, format: 'png', concurrency: 1, continuing: { resume: true } })).toMatchObject({ pass: 1 });
       expect(await readFile(join(out, 'images/000001.png'))).not.toEqual(before);
       expect(await readFile(join(out, '.replaced-outputs/images/000001.png'))).toEqual(before);
+      // A photo taken out of the folder: its picture does not stay among the finished ones, and is not deleted.
+      const last = await readFile(join(out, 'images/000001.png'));
+      await rm(join(input, 'a.png'));
+      expect(await oneShapeCatalogue(input, out, { policy: { ...policy, margin: 0.2 }, format: 'png', concurrency: 1 })).toMatchObject({ images: 1 });
+      expect(await readdir(join(out, 'images'))).toEqual([]);
+      expect(await readFile(join(out, '.replaced-outputs/images/000001 (2).png'))).toEqual(last);
     } finally {
       await Promise.all([root, input].map(path => rm(path, { recursive: true, force: true })));
     }
