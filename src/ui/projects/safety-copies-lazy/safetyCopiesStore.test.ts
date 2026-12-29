@@ -133,9 +133,9 @@ describe('safety copies in open windows', () => {
     expect(one.useSafetyCopies.getState().problem).toBe('silent');
     // Bring Back in another window does not wait for the round that hangs, and ends with the drive's silence.
     await hang();
-    const back = two.bringBackCopies(folder, found, copies.flatMap(({ copy }) => copy ? [copy] : []), new AbortController().signal, () => undefined);
+    const back = two.bringBackCopies(folder, found, copies.flatMap(({ copy }) => copy ? [{ copy }] : []), [], new AbortController().signal, () => undefined);
     await vi.advanceTimersByTimeAsync(9_000);
-    expect(await back).toHaveLength(1);
+    expect((await back).projects).toHaveLength(1);
     await hang();
     await one.turnOffSafetyCopies();
     expect(one.useSafetyCopies.getState().folder).toMatchObject({ on: false });
@@ -184,8 +184,7 @@ describe('safety copies in open windows', () => {
     const { copyId, writeId, ...row } = [...shared.rows.values()][0] as CopiedProject;
     shared.rows.set('p2', { ...row, projectId: 'p2', copyId: null, writeId: '', cameFrom: { copyId, writeId }, stamp: '' });
     change(inTrash, project('Mugs', 30, { id: 'p2' }));
-    expect((await one.findCopies(folder))!.copies).toMatchObject([{ state: 'here' }]);
-    await one.copyNow();
+    // Looking copies what is new here first, so the project has its own copy beside the one it came from.
     expect((await one.findCopies(folder))!.copies).toMatchObject([{ state: 'here' }, { state: 'here' }]);
     // On a new computer only the later one of the two is offered.
     shared.rows.clear();
