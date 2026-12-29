@@ -295,6 +295,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/lib/shell/toneAdjustmentEntry.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/layer/lutEffect.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/layer/repairLayerNames.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/layer/repairLayers.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/effect/untouchedEffect.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/text/textLinePlace.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/shell/canvasDraftUndo.ts', mode)).toBe('editor-core');

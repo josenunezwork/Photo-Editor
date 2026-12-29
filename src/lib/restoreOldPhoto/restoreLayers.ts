@@ -6,7 +6,7 @@ import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/La
 import { createSavedSelection } from '@/model/SavedSelection';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { RESTORE_FAULTS } from '@/lib/repairChoices';
-import { REPAIR_LAYER_NAMES } from '@/lib/layer/repairLayers';
+import { REPAIR_LAYER_NAMES } from '@/lib/layer/repairLayerNames';
 import type { Point } from '@/model/types';
 
 import type { Rect } from './patches';

@@ -4,10 +4,7 @@ import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, type Layer } from '@/model/Layer';
 import { insertionIndexAboveClippingRun } from '@/model/LayerClipping';
 
-/** The layers that lie over a photo and hold repaired pieces of it, by the names the app gives them. */
-export const REPAIR_LAYER_NAMES = {
-  dust: 'Dust and specks', lines: 'Scratches and folds', faintLines: 'Faint lines', torn: 'Torn corner', stainEdges: 'Stain Edges', removal: 'Mark Removal',
-} as const;
+import { REPAIR_LAYER_NAMES } from './repairLayerNames';
 
 const NAMES: ReadonlySet<string> = new Set(Object.values(REPAIR_LAYER_NAMES));
 const isRepair = (layer: Layer): boolean => layer.type === 'raster' && !layer.text && !layer.vector && NAMES.has(layer.name);

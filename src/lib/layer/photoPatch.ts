@@ -1,6 +1,6 @@
 import type { Layer } from '@/model/Layer';
 
-import { REPAIR_LAYER_NAMES } from './repairLayers';
+import { REPAIR_LAYER_NAMES } from './repairLayerNames';
 
 /** The layer Ask lays over the place where it took something out. */
 export const MARK_REMOVAL_LAYER_NAME = REPAIR_LAYER_NAMES.removal;

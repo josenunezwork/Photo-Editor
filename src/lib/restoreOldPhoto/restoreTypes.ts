@@ -1,6 +1,6 @@
 import type { QuadCorners } from '@/lib/homography';
 import { RESTORE_FAULTS } from '@/lib/repairChoices';
-import { REPAIR_LAYER_NAMES } from '@/lib/layer/repairLayers';
+import { REPAIR_LAYER_NAMES } from '@/lib/layer/repairLayerNames';
 import type { Point } from '@/model/types';
 
 import type { Patch, Rect } from './patches';

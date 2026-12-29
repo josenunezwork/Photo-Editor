@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getPreset } from '@/engine/ops/presets';
 import { lookSeenOn } from '@/lib/effect/lookOnLayer';
 import { putLookOn } from '@/lib/effect/putLookOn';
-import { REPAIR_LAYER_NAMES } from '@/lib/layer/repairLayers';
+import { REPAIR_LAYER_NAMES } from '@/lib/layer/repairLayerNames';
 import { replaceLayers } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 
