@@ -2583,8 +2583,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     try {
       set((state) => {
         recordIsolationDocument(state, isolationToken, document);
-        const mutation = { ...savedSelectionPatch?.(state), ...setDocumentForLayerMutation(document,
-          activeEditTarget === undefined ? state : { ...state, activeEditTarget }, selectedLayerIds) };
+        const mutation = { ...savedSelectionPatch?.(state), ...setDocumentForLayerMutation(document, activeEditTarget === undefined ? state : { ...state, activeEditTarget }, selectedLayerIds) };
         // Record the exact native edge after preparation, before subscribers
         // can replace either endpoint. This grants no History ownership.
         linkCommandFileLineage(state, document);
@@ -5816,8 +5815,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Resource callers may already have performed a GPU mutation before
       // publication. Their established recovery/retirement path owns that
       // case, so the model-only exact-predecessor fence is not applicable.
-      const witness = pushCompletedCommand(command, options, after, undefined, afterSelectedLayerIds,
-        undefined, undefined, undefined, undefined, movedSavedSelections);
+      const witness = pushCompletedCommand(command, options, after, undefined, afterSelectedLayerIds, undefined, undefined, undefined, undefined, movedSavedSelections);
       if (witness) forgetMovedSelection();
       return witness;
     },
