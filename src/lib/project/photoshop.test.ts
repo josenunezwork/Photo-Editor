@@ -479,9 +479,9 @@ describe('Photoshop PSD import', () => {
     new DataView(cmyk16.buffer).setUint16(22, 16, false);
     expect(() => readPhotoshopHeader(cmyk16)).toThrow(/color mode that can’t be read here/);
 
-    const indexed = source.slice();
-    new DataView(indexed.buffer).setUint16(24, 2, false);
-    expect(() => readPhotoshopHeader(indexed)).toThrow(/Indexed/);
+    const multichannel = source.slice();
+    new DataView(multichannel.buffer).setUint16(24, 7, false);
+    expect(() => readPhotoshopHeader(multichannel)).toThrow(/color mode that can’t be read here/);
 
     const oversized = source.slice();
     new DataView(oversized.buffer).setUint32(18, 20_000, false);
