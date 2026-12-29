@@ -88,8 +88,8 @@ it('names the earlier versions this editor no longer runs, once the look was tri
   const [v1, v2] = await twoVersions();
   expect((await readProjectLookLabels(['project'])).get('project')![0]).not.toHaveProperty('outdatedDigests');
   await runImageMethodTransaction('project', 'readwrite', (_incarnation, rows, store) => {
-    const row = structuredClone(rows.find(item => (item as { id: string }).id.includes(v1.contentDigest))) as unknown as { version: { definition: { artifact: { helpers: { implementationDigest: string }[] } } } };
-    for (const helper of row.version.definition.artifact.helpers) helper.implementationDigest = '0'.repeat(64);
+    const row = structuredClone(rows.find(item => (item as { id: string }).id.includes(v1.contentDigest))) as unknown as { version: { definition: { artifact: { helpers: { digest: string }[] } } } };
+    for (const helper of row.version.definition.artifact.helpers) helper.digest = '0'.repeat(64);
     store.put(row);
   });
   expect((await readProjectLookLabels(['project'])).get('project')).toEqual([expect.objectContaining({ stale: false, contentDigest: v2.contentDigest, outdatedDigests: [v1.contentDigest] })]);
