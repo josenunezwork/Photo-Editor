@@ -24,7 +24,7 @@ export function LastUsedExportOffer({ projectId, onUse, band = false }: {
   const words = `${used ? 'Now using the settings' : band ? 'Export settings last used' : 'Last used'} ${from ? `${used ? 'from' : 'in'} ${from}` : `${used ? 'last used ' : ''}on this device`}: ${settingsInWords(offer.settings)}`;
   return (
     <div className={band ? BAND_LINE_PACKED : `${NOTE_CLASS} flex items-center justify-between gap-3`} data-last-used-export="true">
-      <p className={band ? 'min-w-0 truncate' : 'min-w-0 break-words focus:outline-none'} ref={line} tabIndex={-1} title={band ? words : undefined}>{words}</p>
+      <p className="min-w-0 break-words focus:outline-none" ref={line} tabIndex={-1}>{words}</p>
       {used ? null : <button className={SECONDARY} type="button" onClick={() => {
         // The button goes with its press; the line that says what now counts takes the focus.
         if (!band) { setUsed(offer); line.current?.focus(); }
