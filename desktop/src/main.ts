@@ -47,6 +47,7 @@ import {
   applyRestrictedPickPolicy,
   createAppProtocolHandler,
   createWebPreferences,
+  failedSaveMessage,
   isAppPageAlone,
   isAppUrl,
   refusedPickMessage,
@@ -434,7 +435,10 @@ async function run(): Promise<void> {
       void dialog.showMessageBox(window, { type: 'info', buttons: ['OK'], ...refusedPickMessage(isDirectory) }).catch(() => undefined);
     },
   });
-  applyDownloadPolicy(appSession, () => app.getPath('downloads'), existsSync);
+  applyDownloadPolicy(appSession, () => app.getPath('downloads'), existsSync, (names) => {
+    if (isSmoke || window === null || window.isDestroyed()) return;
+    void dialog.showMessageBox(window, { type: 'warning', buttons: ['OK'], ...failedSaveMessage(names) }).catch(() => undefined);
+  });
 
   const context = {
     getWindow,
