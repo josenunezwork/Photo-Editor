@@ -65,8 +65,9 @@ function lossOnReading({ document, report }: PreparedReopenLayers): LossOnReadin
 
 export async function readLayers(layered: LayeredFile, maxTextureSize: number): Promise<ReadLayers> {
   // The reader refuses it too, but only after the whole file is in memory.
-  if (layered.kind === 'photoshop' && !layered.layeredTiff && layered.file.size > (await loadPhotoshop()).MAX_PHOTOSHOP_FILE_BYTES) {
-    throw new FileOpenRefusal(DOCUMENT_IO_ERROR_COPY.largePhotoshop);
+  if (layered.kind === 'photoshop' && !layered.layeredTiff) {
+    const { MAX_PHOTOSHOP_FILE_BYTES: limit } = await loadPhotoshop();
+    if (layered.file.size > limit) throw new FileOpenRefusal(DOCUMENT_IO_ERROR_COPY.largePhotoshop(limit));
   }
   const prepared = await prepareContextReopen(layered, { maxTextureSize });
   if (prepared.kind !== 'layers') throw new Error('The file did not open as layers.');

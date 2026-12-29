@@ -165,3 +165,20 @@ it('still saves the whole photo to a project file while the card refuses', async
   const file = unzipSync(new Uint8Array(await vi.mocked(downloadBlob).mock.calls[0]![0].arrayBuffer()));
   expect(Object.keys(file).filter(name => name.endsWith('.png'))).toHaveLength(1);
 });
+
+it('says that a photo is too large for its layers, and does not blame the graphics card', async () => {
+  const layers = ['a', 'b', 'c', 'd'].map(id => createRasterLayer({ id, name: id, width: 8660, height: 5773 }));
+  document = createDocument({ id: 'photo', name: 'Photo', width: 8660, height: 5773, layers });
+  useEditorStore.getState().setDocument(document, { dirty: true });
+  const { card, save, showToast } = app();
+  card.refuses = false;
+  expect(await save()).toBe(false);
+  expect(showToast.mock.lastCall!.slice(0, 2)).toEqual([COPY.tooLargeWithLayers, 'error']);
+  expect(await photos()).toEqual([]);
+
+  // Its small picture is still drawn: without one the save ends as a refusal of the graphics card.
+  const captureCompositeSample = vi.fn(() => pixels(1));
+  capturePhotoAtSave(document, { compositor: { captureCompositeSample } as unknown as Compositor, savedSelections: undefined, tabId: 'source',
+    holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast });
+  expect(captureCompositeSample).toHaveBeenCalledOnce();
+});
