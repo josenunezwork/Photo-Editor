@@ -32,8 +32,8 @@ export function realIn(was: Planes, now: Planes, isThere: (p: number) => boolean
   const { height, width } = was[0], long = Math.max(width, height), fine = Math.max(1, Math.round(long / 1400)), by = Math.max(6, Math.round(long / 110)), lights = [was, now].map((of) => soft(lightOf(of), fine)) as [Plane, Plane], [a, b] = lights.map((of) => linesOf(of, by)) as [Plane, Plane];
   const aa = soft(made(a, (p) => a.of[p]! ** 2), by), bb = soft(made(b, (p) => b.of[p]! ** 2), by), ab = soft(made(a, (p) => a.of[p]! * b.of[p]!), by), floor = FAINT * FAINT, lined = new Uint8Array(width * height);
   const fits = made(a, (p) => { if (aa.of[p]! > floor && bb.of[p]! > floor) lined[p] = 1; return ab.of[p]! / Math.sqrt((aa.of[p]! + floor / 2) * (bb.of[p]! + floor / 2)); });
-  const raw = made(a, (p) => (lined[p] && isThere(p) ? Math.min(1, Math.max(0, (fits.of[p]! - SOME) / (ALL - SOME))) : 0));
-  const asked = askedOf(was, now);
+  const asked = askedOf(was, now), other = grown(recolored(was, now), a);
+  const raw = made(a, (p) => (lined[p] && isThere(p) ? Math.min(1, Math.max(0, (fits.of[p]! - SOME) / (ALL - SOME))) * Math.min(1, Math.max(0, (OTHER_COLOR - other.of[p]!) / (OTHER_COLOR - SAME_COLOR))) : 0));
   let weight = raw, light = lightsOf(asked, weight, by);
   // A strong edge fits for all that lies near it, also for the bricks behind a drum. Lit alike they must look alike, pixel by pixel; what does not gives no light either.
   for (let n = 0; n < 2; n += 1) {
@@ -44,7 +44,7 @@ export function realIn(was: Planes, now: Planes, isThere: (p: number) => boolean
     weight = made(raw, (p) => raw.of[p]! * Math.min(1, Math.max(0, (OTHER - near.of[p]!) / (OTHER - ALIKE))) * grain(p));
     if (n === 0) light = lightsOf(asked, weight, by);
   }
-  settled(was, now, weight, lights, raw);
+  settled(was, now, weight, lights, raw, light, isThere);
   light = lightsOf(asked, weight, by);
   const calm = made(weight, (p) => (Math.abs(a.of[p]!) + Math.abs(b.of[p]!) < CALM ? weight.of[p]! : 0)), lit = [0, 1, 2].map(() => made(a, () => 0)), full = shrunk(made(calm, (p) => calm.of[p]! + 0.0005));
   for (let p = 0; p < calm.of.length; p += 1) if (calm.of[p]! > 0) { relit(OUT, was[0].of[p]!, was[1].of[p]!, was[2].of[p]!, light.was[0].of[p]!, light.was[1].of[p]!, light.was[2].of[p]!, light.now[0].of[p]!, light.now[1].of[p]!, light.now[2].of[p]!); for (let c = 0; c < 3; c += 1) lit[c]!.of[p] = (now[c]!.of[p]! - OUT[c]!) * calm.of[p]!; }
@@ -62,14 +62,20 @@ function lightsOf({ more, was }: Asked, weight: Plane, by: number): { was: Plane
 /** What `lightsOf` needs, small: the photo, and how many times brighter each place is in the drawing. */
 interface Asked { readonly was: readonly Plane[]; readonly more: readonly Plane[] }
 const askedOf = (was: Planes, now: Planes): Asked => { const old = was.map(shrunk), to = now.map(shrunk); return { was: old, more: old.map((one, c) => made(one, (p) => held((to[c]!.of[p]! + 4) / (one.of[p]! + 4), 0.33, 3))) }; };
+/** How far the color itself went to another one, of 255 and apart from brighter and darker: a yellow ground that is gray now is another ground, whatever lines run over it. */
+function recolored(was: Planes, now: Planes): Plane {
+  const old = was.map(shrunk), to = now.map(shrunk);
+  return made(old[0]!, (p) => { const more = brightness(to[0]!.of[p]!, to[1]!.of[p]!, to[2]!.of[p]!) / brightness(old[0]!.of[p]!, old[1]!.of[p]!, old[2]!.of[p]!); return Math.max(...old.map((one, c) => Math.abs(to[c]!.of[p]! - one.of[p]! * more))); });
+}
+const SAME_COLOR = 26, OTHER_COLOR = 42;
 /** Fainter than this what the drawing has there is no new thing but something invented; a photo with stronger lines than that is no blank sheet; and of what lies around it so much must have stayed. */
 const INVENTED = 26, BLANK = 4, AROUND = 0.6, MOST_BLANK = 0.05;
 /** The strokes of a letter drawn a hair beside their place differ much, but they lie in the middle of what fits. */
 const INSIDE = 0.85, MOST_STROKE = 0.004;
 /** Blank places in the middle of a thing that stayed count as the thing: an image model likes to print something on an empty sheet. And a few pixels that fit by chance, alone in what is new, are no thing. */
-function settled(was: Planes, now: Planes, weight: Plane, lights: readonly [Plane, Plane], fits: Plane): void {
-  const { height, width } = weight, count = width * height, seen = new Uint8Array(count), change = made(weight, (p) => Math.max(Math.abs(was[0].of[p]! - now[0].of[p]!), Math.abs(was[1].of[p]! - now[1].of[p]!), Math.abs(was[2].of[p]! - now[2].of[p]!))), alike = soft(change, 3), [own, drew] = lights.map((of) => { const lines = linesOf(of, 5); return made(of, (p) => lines.of[p]! ** 2); }) as [Plane, Plane];
-  const isThing = (p: number): boolean => weight.of[p]! >= 0.5, isBlank = (p: number): boolean => !isThing(p) && alike.of[p]! < INVENTED, isStroke = (p: number): boolean => !isThing(p) && fits.of[p]! > 0;
+function settled(was: Planes, now: Planes, weight: Plane, lights: readonly [Plane, Plane], fits: Plane, slow: { was: Planes; now: Planes }, isThere: (p: number) => boolean): void {
+  const { height, width } = weight, count = width * height, seen = new Uint8Array(count), change = made(weight, (p) => { relit(OUT, was[0].of[p]!, was[1].of[p]!, was[2].of[p]!, slow.was[0].of[p]!, slow.was[1].of[p]!, slow.was[2].of[p]!, slow.now[0].of[p]!, slow.now[1].of[p]!, slow.now[2].of[p]!); return Math.max(Math.abs(OUT[0]! - now[0].of[p]!), Math.abs(OUT[1]! - now[1].of[p]!), Math.abs(OUT[2]! - now[2].of[p]!)); }), alike = soft(change, 3), [own, drew] = lights.map((of) => { const lines = linesOf(of, 5); return made(of, (p) => lines.of[p]! ** 2); }) as [Plane, Plane];
+  const isThing = (p: number): boolean => weight.of[p]! >= 0.5, isBlank = (p: number): boolean => !isThing(p) && isThere(p) && alike.of[p]! < INVENTED, isStroke = (p: number): boolean => !isThing(p) && fits.of[p]! > 0;
   for (const is of [isThing, isStroke, isBlank]) { seen.fill(0); for (let start = 0; start < count; start += 1) {
     if (seen[start] || !is(start)) continue;
     const place = [start];
