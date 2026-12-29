@@ -10,6 +10,7 @@ import {
   type AskSetGridPublication,
 } from './askSetGridResults';
 import { askSetGridResultsFor, askSetHiddenDrafts, askSetTileWord } from '@/ui/projects/askSetGridBridge';
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import type { AskSetTileView } from './useAskSetController';
 
 function tile(ordinal: number, patch: Partial<AskSetTileView> = {}): AskSetTileView {
@@ -101,5 +102,11 @@ describe('the bridge', () => {
     expect(askSetGridResultsFor('other')).toBeNull();
     publishAskSetGrid(null);
     expect(askSetGridResultsFor('project')).toBeNull();
+  });
+
+  it('names the part of a request no draft holds, and nothing when all of it was drafted', () => {
+    const line = ASK_SET_GRID_COPY.panelLine(10, 10, 'brighter');
+    expect(ASK_SET_GRID_COPY.leftOut(line, 'remove my finger')).toContain('remove my finger');
+    expect(ASK_SET_GRID_COPY.leftOut(line, null)).toBe(line);
   });
 });

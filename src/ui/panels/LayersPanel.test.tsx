@@ -1099,6 +1099,8 @@ describe('LayersPanel selection and direct row actions', () => {
       renderPanel({ showToast });
       for (const label of [MASK_COMMAND_COPY.selection, MASK_COMMAND_COPY.add, MASK_COMMAND_COPY.subtract, MASK_COMMAND_COPY.intersect]) {
         showToast.mockClear();
+        // Subtract and Intersect need a selection to work on; without one their rows are off and say so.
+        act(() => useEditorStore.getState().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0]))));
         await openContextMenu(hero.name);
         await openContextSubmenu('Masks');
         fireEvent.click(screen.getByRole('menuitem', { name: label }));

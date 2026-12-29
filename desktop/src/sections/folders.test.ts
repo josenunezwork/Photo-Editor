@@ -479,7 +479,7 @@ describe('watch', () => {
     expect(emitted.at(-1)?.paths).toEqual(['a.jpg']);
   });
 
-  it('closes on unwatch, on forget and when the window closes; a second watch is a no-op', async () => {
+  it('closes on unwatch, on forget, when the window closes and when its page is gone; a second watch is a no-op', async () => {
     const watcher = scripted();
     const { section, window } = makeSection({ watch: watcher.factory });
     const grant = await store.add(root);
@@ -493,6 +493,9 @@ describe('watch', () => {
     for (const handler of window.closeHandlers) handler();
     expect(section.watching()).toEqual([]);
     expect(watcher.closed()).toBe(2);
+    await section.handlers['folders.watch']!({ grantId: grant.id });
+    section.pageGone?.();
+    expect(watcher.closed()).toBe(3);
     await section.handlers['folders.watch']!({ grantId: grant.id });
     await section.handlers['folders.forget']!({ grantId: grant.id });
     expect(section.watching()).toEqual([]);

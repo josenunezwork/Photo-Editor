@@ -290,6 +290,8 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
       // The job exists and may bill. Record the raw name so --collect-batch can find it, then stop: it is never polled here.
       await input.onCreated?.(rawName.slice(0, 200), fileName);
     }
+    // A refusal made no job, so nothing will read the uploaded photos. After a server error one may exist.
+    if (created.status >= 400 && created.status < 500) await dropInput();
     if (!created.ok || !valid) throw new Error('Batch job was not created: HTTP ' + String(created.status));
     jobPath = rawName;
     await input.onCreated?.(jobPath, fileName);
@@ -298,7 +300,8 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
   let failures = 0;
   for (;;) {
     if (input.signal?.aborted) {
-      await deps.fetch(`${API}/v1beta/${jobPath}:cancel`, { method: 'POST', headers: key }).catch(() => undefined);
+      const cancelled = await deps.fetch(`${API}/v1beta/${jobPath}:cancel`, { method: 'POST', headers: key }).catch(() => null);
+      if (cancelled?.ok) await dropInput();
       return { state: 'aborted', jobName, latencyMs: deps.now() - started };
     }
     let body: unknown;

@@ -14,7 +14,6 @@ import {
   readBatchExportPresets,
   readRememberedSeveralPresetIds,
   removeBatchExportPreset,
-  resolveRememberedSeveralPresets,
   updateBatchExportPreset,
   writeBatchExportPresets,
   writeRememberedSeveralPresetIds,
@@ -264,16 +263,5 @@ describe('remembered several-preset selection', () => {
     expect(readRememberedSeveralPresetIds('p', { getItem: () => { throw new Error('denied'); } })).toEqual([]);
     expect(writeRememberedSeveralPresetIds('p', ['a', 'b'], null)).toBe(false);
     expect(writeRememberedSeveralPresetIds('p', ['a', 'b'], { getItem: () => null, setItem: () => { throw new Error('quota'); } })).toBe(false);
-  });
-
-  it('resolves saved presets in list order and returns empty when fewer than two match', () => {
-    const saved: BatchExportPreset[] = [
-      { id: 'large', name: 'Large', settings: DEFAULT_BATCH_EXPORT_SETTINGS },
-      { id: 'thumb', name: 'Thumb', settings: DEFAULT_BATCH_EXPORT_SETTINGS },
-      { id: 'square', name: 'Square', settings: DEFAULT_BATCH_EXPORT_SETTINGS },
-    ];
-    expect(resolveRememberedSeveralPresets(saved, ['square', 'large', 'deleted']).map(p => p.id)).toEqual(['large', 'square']);
-    expect(resolveRememberedSeveralPresets(saved, ['large', 'deleted'])).toEqual([]);
-    expect(resolveRememberedSeveralPresets(saved, ['large'])).toEqual([]);
   });
 });

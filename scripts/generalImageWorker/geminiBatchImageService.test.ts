@@ -375,6 +375,15 @@ it('cancels the job and reports aborted when the run is interrupted', async () =
     sleep: async () => { controller.abort(); }, now: clock() });
   expect(outcome).toMatchObject({ state: 'aborted', jobName: 'batches/job1' });
   expect(calls.some(call => call.url.endsWith('batches/job1:cancel'))).toBe(true);
+  expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: expect.stringMatching(/\/files\/in1$/u) as string });
+});
+
+it.each([[400, true], [503, false]])('after HTTP %i to the job request, deletes the uploaded photos: %s', async (status, deleted) => {
+  const calls: Call[] = [];
+  const answer = jobFetch(calls, () => running());
+  const refusing = async (url: string, init: { method?: string }) => url.endsWith(':batchGenerateContent') ? new Response('{}', { status }) : answer(url, init);
+  await expect(runGeminiBatchJob(base, { fetch: refusing as never, sleep: async () => {}, now: clock() })).rejects.toThrow('HTTP ' + String(status));
+  expect(calls.some(call => call.method === 'DELETE')).toBe(deleted);
 });
 
 it('waits 20 minutes by default, not the 48 hour expiry', async () => {

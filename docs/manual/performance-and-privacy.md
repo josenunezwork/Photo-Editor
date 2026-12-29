@@ -84,7 +84,9 @@ These are the exceptions, and each starts only with you:
 | You use a model with your own key in Ask, in versions that have it | A reduced picture and your words, after you have seen both. When Ask works by hand, close-ups of that photo too, and the card says so | OpenAI or Google, whichever you chose |
 | You use a version with a [sign-in](hosted-access.md) | Your email address and that you are active; a project only if you turn on its cloud backup | The service that runs that version |
 
-Exported photos do not say where and with which camera a photo was taken; the app leaves that out. Your name and copyright are
+Exported photos do not say where and with which camera a photo was taken; the app leaves that out. Two ways keep it:
+**Convert Photos…** if you turn on **Keep place and camera data**, and the [command for retouching one photo by
+hand](automations.md), which always does. Your name and copyright are
 in the file only if you type them into the Export window.
 
 If something goes wrong, press **F8** (or the bell at the bottom right once messages have arrived) for **Copy diagnostics**: a short list of errors without photos, names
