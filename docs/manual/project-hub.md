@@ -236,5 +236,6 @@ Firefox, need **Back Up Project** from time to time.
 | *Permission to read the file was denied* | The browser asks again after a restart. Allow it, or open the project from the same folder |
 | *This photo's saved copy is no longer on this device* | The browser's storage was cleared, or the file moved. Add the file again |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |
+| *Could not add* under **Watch Folder** | Make room or repair the file, then press **Pause** and **Resume**: these photos are tried again |
 
 A project holds up to 5,000 photos. Cloud backup exists only in the [hosted version](hosted-access.md).
