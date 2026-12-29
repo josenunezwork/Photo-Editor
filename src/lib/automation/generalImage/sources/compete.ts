@@ -1272,13 +1272,13 @@ async function competeComponentLocalFill(
     raster = { ...raster, data };
     patch = Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: patchData });
     // The donor's edge replay keeps answering for its region at Keep, so a large photo does not get that region as an
-    // upscaled working-size patch. Any other donor replay: no marker, Keep resamples this mixed patch.
+    // upscaled working-size patch. Any other donor's region is resampled; the specks beside it heal natively either way.
     // `declined` now names the donor's replay, so the heal's own edge replay is not carried: where the native heal
     // declines, the speck cells resample (as the whole mixed patch did before).
     const donorReplay = other.nativeReplay?.kind === 'edge' ? other.nativeReplay : undefined;
-    nativeReplay = donorReplay && nativeReplay?.kind === 'component-local'
-      ? { kind: 'component-local', seed: nativeReplay.seed, excluded: nativeReplay.excluded, declined: donorReplay,
-        donorRegion: region, donorDetail: other.proposal.detail }
+    nativeReplay = nativeReplay?.kind === 'component-local'
+      ? { kind: 'component-local', seed: nativeReplay.seed, excluded: nativeReplay.excluded, donorRegion: region,
+        ...(donorReplay ? { declined: donorReplay, donorDetail: other.proposal.detail } : {}) }
       : undefined;
     scoreMatte = layerSourceVerificationMatte(other.proposal.source, matte, null);
   }
