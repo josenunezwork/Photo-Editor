@@ -1215,17 +1215,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localSpatialReview.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionProvenance.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionalBlurFullResolutionIntegrity.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialCleanup.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialCleanupReceiptExport.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatment.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExport.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExportV3.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExportV4.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV3.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV4.ts' },
   //
   // (C) `agent-provider` — the OpenAI-shaped provider seat. These five modules
   // shipped inside the install-precached `assets/automationMutationExecutor-*.js`

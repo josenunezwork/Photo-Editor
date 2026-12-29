@@ -2504,17 +2504,6 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx',
   'src/ui/automation/jobs/AutomationCurrentRun.tsx',
   'src/lib/automation/project/projectIntentTreatmentHandoff.ts',
-  'src/lib/automation/spatial/localSpatialReview.ts',
-  'src/lib/automation/spatial/regionSuggestionProvenance.ts',
-  'src/lib/automation/spatial/regionalBlurFullResolutionIntegrity.ts',
-  'src/lib/automation/spatial/spatialCleanup.ts',
-  'src/lib/automation/spatial/spatialCleanupReceiptExport.ts',
-  'src/lib/automation/spatial/spatialTreatment.ts',
-  'src/lib/automation/spatial/spatialTreatmentReceiptExport.ts',
-  'src/lib/automation/spatial/spatialTreatmentReceiptExportV3.ts',
-  'src/lib/automation/spatial/spatialTreatmentReceiptExportV4.ts',
-  'src/lib/automation/spatial/spatialTreatmentV3.ts',
-  'src/lib/automation/spatial/spatialTreatmentV4.ts',
 ];
 
 const AGENT_PROVIDER_SOURCES: readonly string[] = [
