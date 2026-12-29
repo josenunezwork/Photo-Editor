@@ -232,7 +232,9 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState, progres
     // A step that stands, or an answer that never came, ends it: the next press would take back something nobody named.
     if (stands || !heard.length) break;
   }
-  return sentence([...said, only ? `${only.size === 1 ? 'Photo' : 'Photos'}: ${titlesOf(state, [...only])}.` : '', said.length < count ? COPY.notReached(count - said.length) : typeof wish.steps === 'number' && wish.steps > can.length ? COPY.onlySoMany(can.length) : '']);
+  // Named are the photos the Keep let go of, never those it was only asked to.
+  const stays = only ? await projectChangesOf(state.projectId)[0]?.kept?.still?.() ?? [] : [], gone = [...only ?? []].filter(id => !stays.includes(id));
+  return sentence([...said, gone.length ? `${gone.length === 1 ? 'Photo' : 'Photos'}: ${titlesOf(state, gone)}.` : '', said.length < count ? COPY.notReached(count - said.length) : typeof wish.steps === 'number' && wish.steps > can.length ? COPY.onlySoMany(can.length) : '']);
 }
 
 /** Ask's answer to words that `readAskWorkWords` took. It sends nothing and asks no model. */

@@ -16,10 +16,12 @@ const place = { projectId: 'shop', documentId: null, drafts: 0 };
 /** Photos that do not go back, as one does that is open with unsaved changes. */
 let open: ReadonlySet<string>;
 let pressed: number;
+/** What the newest Keep holds once Undo has run. */
+let held: readonly string[] | null;
 
 function keep(asked: string, ids: readonly string[]) {
   recordNewest({ projectId: 'shop', createdAt: 1, field: 'photos', changes: ids.map(id => ({ id, before: null, after: 'kept' })),
-    kept: { name: 'Keep', asked, undo: vi.fn(), redo: () => null, still: () => ids } } as unknown as ProjectChange);
+    kept: { name: 'Keep', asked, undo: vi.fn(), redo: () => null, still: () => pressed && held ? held : ids } } as unknown as ProjectChange);
 }
 const rate = (id: string) => recordNewest({ projectId: 'shop', createdAt: 1, field: 'rating', changes: [{ id, before: 0, after: 4 }] } as unknown as ProjectChange);
 
@@ -38,12 +40,12 @@ const left = () => projectChangesOf('shop').map(({ kept }) => kept?.asked ?? 'Ra
 beforeEach(() => {
   clearProjectChanges('shop');
   useLibraryStore.setState({ projects: [PROJECT] });
-  open = new Set(); pressed = 0;
+  open = new Set(); pressed = 0; held = null;
   publishProjectUndoMenu({ projectId: 'shop', createdAt: 1, busy: false, redo: async () => false, undo: async words => {
     pressed += 1;
     const [step] = projectChangesOf('shop');
     const stays = step!.changes.some(({ id }) => open.has(id));
-    if (!stays) retireProjectChange(step!);
+    if (!stays && !words?.only) retireProjectChange(step!);
     words?.answer(stays ? 'One photo is open.' : step!.kept ? 'Keep undone.' : 'Rating undone.');
     return !stays;
   } });
@@ -53,6 +55,13 @@ beforeEach(() => {
 it('presses Undo once for each step that was named, and no more', async () => {
   expect(await say('undo the last two')).toBe('“sharper” undone. “brighter” undone.');
   expect(left()).toEqual(['Rating']);
+});
+
+it('names the photos that went back, and none where Undo refused', async () => {
+  held = ['a'];
+  expect(await say('undo that on photo 2')).toBe('“sharper” undone. Photo: Photo b.');
+  held = ['a', 'b'];
+  expect(await say('undo that on photo 2')).toBe('“sharper” undone.');
 });
 
 it('answers a count of none, and presses nothing', async () => {
