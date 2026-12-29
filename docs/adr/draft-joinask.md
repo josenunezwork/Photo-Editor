@@ -32,3 +32,5 @@ gone on growing unseen.
 - What our own code still finds odd after the one mend is shown to the person before the word “Done”. What the writer was asked
   about and stands by is not shown: in six of six measured wishes the result was right.
 - When only Photoshop can draw new words, the writer is told, on its page and beside the result.
+- When nothing of the new layers can be seen on the open photo, that is a sign like the others: it goes back once, and what still
+  stands is shown before “Done”. Before, the app passed on “moved” while the photo looked as it did.

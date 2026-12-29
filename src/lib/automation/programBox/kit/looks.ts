@@ -214,6 +214,9 @@ function onlyInPhotoshop(notes: readonly string[]): string {
   return layers.length ? `\nThe new words of ${namesOf(layers)} are in the file, but only Photoshop can draw them: until it opens the file, the picture shows the old ones. That is as it should be, and the person is told. Leave them as text; a picture of words in their place would be a mistake.` : '';
 }
 
+/** Layers of the open picture stay where they are, and each is as large as the canvas: moved as a whole, one lies beside it, and the old one still shows. */
+const UNSEEN_LAYERS = `the open photo looks as it did before: nothing of the new layers can be seen. Its own layers stay as they are, each as large as the canvas: \`cut\` what is needed out of one, and give \`doc.add\` a place inside the canvas. If the wish needs a layer moved or taken away, answer with did: 'refuse' and say that this cannot be done on the open photo.`;
+
 /** What a program made, compared with what was given by program and not by the writer's word: sentences, and one sheet of small pictures. Signs come last and are never cut off. */
 export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[], folders: readonly FolderRow[] = []): Promise<void> {
   const others: { readonly name: string; readonly key: string; readonly words: string; readonly picture: Picture }[] = [], looks: [Picture, string][] = [], isMany = rows.length > MANY;
@@ -225,6 +228,7 @@ export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[],
       const from = row.same ?? (!row.layers && row.from !== null && !PHOTOSHOP.test(row.name) && change?.isSame && endingOf(row.from) === endingOf(row.name) ? row.from : null);
       if (from) same.push({ name: row.name, from });
       inFiles.push(...signs);
+      if (row.layers && change?.isSame) inFiles.push(UNSEEN_LAYERS);
       if (row.isLook && after) {
         looks.push([onSquares(smaller(after, LOOK)), row.name]);
         lines.push(`${row.name}: ${sizeOf(after)}, shown${Math.max(after.width, after.height) > LOOK ? ` at ${LOOK.toString()} pixels` : ' as large as it is'}.`);

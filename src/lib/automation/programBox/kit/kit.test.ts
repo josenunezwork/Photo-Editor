@@ -2,6 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { readPsd, writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 
 import { packBoxFrame, readBoxFrame } from '@/lib/automation/programBox/programBox';
+import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd, type LayerRecord } from './container';
@@ -324,6 +325,18 @@ it('tells a writer that only Photoshop can draw the new words, so that it does n
   const tools: LookTools = { names: [], openFile: () => Promise.reject(new Error('none')), readPicture: () => Promise.resolve(fill(4, 4, '#ffffff')), readText: () => Promise.resolve(''), print: (line) => { printed.push(line); }, savePicture: () => undefined, saveFile: () => undefined };
   await showCameOut(tools, [{ name: 'menu-new.png', now: 'now/0.png', before: null, from: null, notes: [note] }]);
   expect(printed[0]).toContain('The new words of “Dish 1” are in the file, but only Photoshop can draw them');
+});
+
+it('gives a sign when nothing of the new layers can be seen on the open photo, and none when one shows', async () => {
+  const told = async (left: number): Promise<string> => {
+    const lines: string[] = [], pictures: Record<string, Picture> = { 'before/open.png': fill(100, 80, '#dddddd'), 'now/layer.png': fill(200, 160, '#aa0000') };
+    const open = kit.newFile({ width: 100, height: 80 }); open.add(pictures['before/open.png']!, { name: 'Open', left: 0, top: 0 });
+    const tools: LookTools = { names: [], readText: () => Promise.reject(new Error('none')), saveFile: () => undefined, readPicture: (name) => Promise.resolve(pictures[name]!), openFile: () => Promise.resolve(open), print: (line) => { lines.push(line); }, savePicture: () => undefined };
+    await showCameOut(tools, [{ name: 'The open picture with “Price”', from: null, now: '', before: 'before/open.png', of: 200, layers: [{ now: 'now/layer.png', left, top: 0, width: 200 }] }]);
+    return lines.join('\n');
+  };
+  expect(signsOf(await told(400)).map(signForPerson)).toEqual(['The open photo looks as it did before: nothing of the new layers can be seen.']);
+  expect(signsOf(await told(150))).toEqual([]);
 });
 
 it('knows a photo that was made smaller, and not one that only looks alike', () => {

@@ -54,7 +54,7 @@ mkdirSync(out, { recursive: true });
 const page = readFileSync(join(KIT, 'PAGE.md'), 'utf8');
 const versions = {
   page: sha(page), commands: sha(...readdirSync(KIT).filter((name) => /(?<!\.test)\.ts$/u.test(name)).sort().map((name) => readFileSync(join(KIT, name)))),
-  way: sha(...['manyNames.ts', 'programLook.ts', 'programTask.ts', 'seenWords.ts', 'writeProgram.ts'].map((name) => readFileSync(join(PROGRAM, name))), ...(args.looker ? ['askLook/done.ts', 'askLook/look.ts', 'askLook/pairs.ts', 'askLook/signs.ts', 'askChain/shown.ts'].map((name) => readFileSync(join(PROGRAM, '..', name))) : [])),
+  way: sha(...['../programBox/manyNames.ts', 'programLook.ts', 'programTask.ts', '../programBox/seenWords.ts', 'writeProgram.ts'].map((name) => readFileSync(join(PROGRAM, name))), ...(args.looker ? ['askLook/done.ts', 'askLook/look.ts', 'askLook/pairs.ts', 'askLook/signs.ts', 'askChain/shown.ts'].map((name) => readFileSync(join(PROGRAM, '..', name))) : [])),
   commit: execFileSync('git', ['-C', TREE, 'rev-parse', '--short=10', 'HEAD'], { encoding: 'utf8' }).trim(),
 };
 
