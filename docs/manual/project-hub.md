@@ -160,7 +160,7 @@ that, **Export Photos…** stands at the top. While the page makes its own offer
 - File names from the photo's name, a number, or product details.
 - One ZIP file, or straight into a folder where the browser allows it.
 
-Location and camera details are always removed. After a change, **Export Again** sends only what changed.
+Location and camera details are always removed. After a change, **Export 3 Changed** sends only what changed; **Export 24 Again** sends every photo once more.
 
 A photo kept from a look and exported as a PNG at full size is the same file the command line writes for it. Once you edit the
 photo, the export shows your edit.

@@ -204,6 +204,29 @@ describe('history bookmark persistence', () => {
     expect(loadHistoryBookmarks('doc-1', storage)).toEqual([]);
   });
 
+  it('keeps documents, bookmarks and fields only a newer version can read, and leaves another envelope alone', () => {
+    const key = 'gimpshop.historyBookmarks.v1';
+    const bookmark = createdBookmark(historyWith(command('Add layer')));
+    const newerBookmark = { id: 'newer', place: 'layer' };
+    const newerDocument = { documentId: 7, places: [1] };
+    const known = { documentId: 'known', updatedAt: 1, bookmarks: [{ ...bookmark, color: 'coral' }, newerBookmark] };
+    const storage = memoryStorage({ [key]: JSON.stringify({ version: 1, sorted: true, documents: [newerDocument, known] }) });
+
+    expect(persistHistoryBookmarks('doc-1', [bookmark], storage, 2)).toEqual({ storageState: 'persistent' });
+    const own = { documentId: 'doc-1', updatedAt: 2, bookmarks: [bookmark] };
+    expect(JSON.parse(storage.getItem(key)!)).toEqual({ version: 1, sorted: true, documents: [own, known, newerDocument] });
+    persistHistoryBookmarks('known', [bookmark], storage, 3);
+    expect(JSON.parse(storage.getItem(key)!)).toEqual({ version: 1, sorted: true, documents: [{ ...known, updatedAt: 3 }, own, newerDocument] });
+    persistHistoryBookmarks('known', [], storage, 4);
+    expect(JSON.parse(storage.getItem(key)!).documents).toContainEqual({ ...known, updatedAt: 4, bookmarks: [newerBookmark] });
+
+    const envelope = JSON.stringify({ version: 2, documents: [known] });
+    storage.setItem(key, envelope);
+    expect(persistHistoryBookmarks('doc-1', [bookmark], storage)).toEqual({ storageState: 'runtime-only' });
+    expect(storage.getItem(key)).toBe(envelope);
+    expect(loadHistoryBookmarks('doc-1', storage)).toEqual([bookmark]);
+  });
+
   it('tolerates blocked storage for both reads and writes', () => {
     const storage = memoryStorage();
     storage.getItem = vi.fn(() => {

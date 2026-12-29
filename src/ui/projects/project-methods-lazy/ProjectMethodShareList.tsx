@@ -1,6 +1,6 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
-import type { OtherProjectSavedLook } from './projectMethodShare';
+import type { LookPartLeftOut, OtherProjectSavedLook } from './projectMethodShare';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { GHOST, PRIMARY, TINTED } from './projectMethodsStyles';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
@@ -53,6 +53,7 @@ export function ProjectMethodImportedBanner({
   settingsSummary,
   maxEnlargementDefaulted,
   lightingLeftOut,
+  partsLeftOut,
   canShowActions,
   canTry,
   canTryDirectly,
@@ -64,6 +65,7 @@ export function ProjectMethodImportedBanner({
   readonly settingsSummary: string;
   readonly maxEnlargementDefaulted?: boolean;
   readonly lightingLeftOut?: boolean;
+  readonly partsLeftOut?: readonly LookPartLeftOut[];
   readonly canShowActions: boolean;
   readonly canTry: boolean;
   readonly canTryDirectly: boolean;
@@ -76,6 +78,7 @@ export function ProjectMethodImportedBanner({
       <p className="text-[11px] text-secondary">{settingsSummary}</p>
       {sourceProjectName ? <p className="text-[11px] text-secondary">{COPY.importedSamplesNeeded}</p> : null}
       {lightingLeftOut ? <p className="text-[11px] text-secondary">{COPY.importedLightingLeftOut}</p> : null}
+      {partsLeftOut ? <p className="text-[11px] text-secondary">{COPY.importedPartsLeftOut(partsLeftOut)}</p> : null}
       {maxEnlargementDefaulted ? <p className="text-[11px] text-secondary" data-project-method-imported-enlargement="true">{COPY.importedEnlargementDefault}</p> : null}
     </div>
     {canShowActions ? <div className="flex flex-wrap gap-2">

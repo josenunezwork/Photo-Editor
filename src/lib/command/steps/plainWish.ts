@@ -14,6 +14,8 @@ export interface PlainJob {
   readonly place: string | null;
   /** What it changes, when it is a change of light, color or sharpness. */
   readonly quality?: Quality;
+  /** Parts named as staying as they are. Said again after the wish, so that whoever drafts it leaves them out or names them. */
+  readonly stays?: readonly string[];
 }
 
 const FIGURES: Readonly<Record<string, string>> = { one: '1', two: '2', three: '3', four: '4', five: '5', ten: '10', fifteen: '15', twenty: '20', thirty: '30', hundred: '100', forty: '40', fifty: '50', sixty: '60', seventy: '70', eighty: '80' };
@@ -45,6 +47,27 @@ const REQUEST = new RegExp(`^${VERB}\\b(?! (?:is|was)\\b)`, 'u');
 /** "Leave the wall alone", "not the cloth under it", "the rest is fine": it says where, which the place says already. */
 const GUARD = /^(?:and |but |or )?(?:not\b|nothing\b|no\b|without\b|leave\b|keep\b|don'?t\b|do not\b|(?:just |only )?(?:the |everything |everybody |anything )?(?:rest|else)\b)/u;
 const GUARD_INSIDE = /\s+(?:without (?:touching|changing|affecting)|and not|but not|not) .*$/u;
+
+/** What a wish leaves alone. `isBare`: only named, as in "keep the sky", which can also ask for something else. */
+export interface Limit { readonly stays: string; readonly isBare: boolean }
+const HELD_PART = String.raw`(?<stays>(?:(?:the|my|our|this|that|its|their|his|her) )?\p{L}[\p{L}'-]*(?: \p{L}[\p{L}'-]*){0,4}?)`;
+const AS_IT_IS = '(?:(?:exactly |just )?(?:as|like|the way) (?:it|they) (?:is|are|was|were)|as is|alone|unchanged|untouched|intact|(?:the )?same|in colou?r|normal|natural|white|bright|dark)';
+const LIMITS: readonly RegExp[] = [
+  new RegExp(`^(?:not|except(?: for)?|excluding|apart from|(?:without|do not|don'?t) (?:chang|affect|touch|alter)(?:e|ing)?) (?:on |to |in )?${HELD_PART}$`, 'u'),
+  new RegExp(`^(?:while )?(?:keep|leave|preserve|keeping|leaving|preserving) ${HELD_PART} ${AS_IT_IS}$`, 'u'),
+  new RegExp(`^${HELD_PART} (?:(?:has|have|needs?) to|should|must) (?:stay|remain|be left) ${AS_IT_IS}$`, 'u'),
+];
+const BARE_LIMIT = new RegExp(`^(?:while )?(?:keep|leave|preserve|keeping|leaving|preserving|without) ${HELD_PART}$`, 'u');
+/** The one reading of "not X", "except X", "keep X as it is", "X has to stay white", for every kind of wish. */
+export function readLimit(words: string): Limit | null {
+  const clause = words.replace(/^(?:(?:but|and|just) )+/u, '');
+  for (const form of LIMITS) { const stays = form.exec(clause)?.groups?.stays; if (stays) return { stays, isBare: false }; }
+  const stays = BARE_LIMIT.exec(clause)?.groups?.stays;
+  return stays ? { stays, isBare: true } : null;
+}
+/** "But not crunchy", "nothing crazy", "don't overdo it": how far the wish may go, which is a little of it. */
+const NOT_FAR = /^(?:but |and )?(?:not (?:too|a lot|much|over\w+|to the point|(?:\w+y|fake|harsh|orange|artificial)$)|nothing (?:too )?(?:crazy|wild|extreme|heavy|dramatic)|(?:do not|don'?t|without) (?:over\w+|(?:wash|blow)\w* it out|go(?:ing)? (?:crazy|overboard|too far)))\b/u;
+
 /** Where a new thought starts in dictated words that carry no commas. */
 const NEW_THOUGHT = new RegExp(`[.!?;]+\\s*|,\\s*|\\s+(?:but|(?<!\\b(?:not|looks?|is|are|was|were|feels?|gets?|it's|that's) )so(?! it'?s (?:a |more |really )?(?:bit |little )?[a-z]+(?:y|er)\\b)|because|cuz|cause|since|although|though)\\s+|\\s+(?=(?:can|could|would) (?:you|we) )|\\s+and\\s+(?=(?:also |then |maybe |please |just |can you |could you )*${VERB}\\b|leave\\b|keep\\b|you\\b|i\\b|its?\\b)|(?<!\\b(?:make|makes|making|let|how|of|in|on|at|under|behind|near|by|around|over|above|below|beside|to|from|with))\\s+(?=(?:his|her|its|their|it's|it|they|he|she|i) (?:[a-z]+ ){0,2}(?:is|are|looks?|can't|cant|cannot)\\b)`, 'u');
 
@@ -284,14 +307,19 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
   const speck = found && /^spots?$/u.test(found) && COMPLAINTS.some(([pattern]) => pattern.test(parts.join(', '))) || /\b(?:just|only) (?:that|this) (?:\w+ )?spot\b/u.test(message.toLowerCase()) ? undefined : found;
   if (!goesOn && /\bblack and white\b/u.test(parts.join(' ')) && /\bcolors? back\b|\bback (?:to|in) (?:the )?color\b/u.test(parts.join(' '))) return [{ say: 'undo that', place: null }];
   const jobs: { change: Change; place: string | null; amount: Amount; /** A wish of another kind, in the words its command knows. */ say?: string }[] = [];
-  const remarks: string[] = [];
+  const remarks: string[] = [], stays: string[] = [];
   let about: string | null = null, fronted: string | null = null, points = false;
   for (const [index, spoken] of parts.entries()) {
     const wants = WANTS.exec(spoken);
     if (wants && (jobs.length > 0 || parts.some((other, at) => at !== index && REQUEST.test(other.replace(LEAD, ''))))) continue;
     const part = wants ? spoken.replace(WANTS, 'make $1 ') : spoken.replace(/^i(?: want| need|'d like) (it|them|that|him|her) lifted\b/u, 'lift $1').replace(/^i(?: want| need| would like|'d like) (?=(?:(?:a (?:third|quarter|half|bit|little|lot)|half|much|some|\d+%) )?(?:less|more) (?:colors?|contrast|light|warmth)\b)/u, 'make it ');
     const before = jobs.at(-1), wish = asWish(part.replace(LEAD, ''), part).replace(/^(?:it|that|this) be (?=an? |much |more |less |\w+er\b)/u, 'make it ');
-    if (GUARD.test(part)) { if (before && /^not (?:too much|a lot|much)/u.test(part)) before.amount = joined(before.amount, { size: 'small' }); continue; }
+    const limit = readLimit(part);
+    if (GUARD.test(part) || limit) {
+      if (before && NOT_FAR.test(part)) before.amount = joined(before.amount, { size: 'small' });
+      else if (limit && /^(?:the|my|our|his|her|their|its) (?!(?:rest|others?|whole|photo|picture|image|colou?rs?|light|look|style|mood|shape|size|proportions)\b)/u.test(limit.stays)) stays.push(limit.stays);
+      continue;
+    }
     if (IDIOM.test(wish) || before && isRetold(wish)) continue;
     if (speck && REQUEST.test(wish) && TAKES_AWAY.test(wish) && (wish.includes(speck) || /\b(?:it|that|this|them|those|these|one)\b/u.test(wish))) {
       if (!before?.say) jobs.push({ change: { quality: 'light', up: true }, place: null, amount: {}, say: `remove the ${speck}` });
@@ -354,10 +382,12 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
   }
   if (jobs.length === 0 && speck && /\b(?:just|only|please)\b/u.test(message) && !parts.some(part => GUARD.test(part) || /\b(?:leave|keep)\b/u.test(part) || REQUEST.test(part.replace(LEAD, '')))) return [{ say: `remove the ${speck}`, place: null }];
   if (jobs.length === 0 || jobs.length > 4 || points && jobs.some(({ place }) => place !== null)) return null;
-  return jobs.map(({ change, place, amount, say }): PlainJob => {
+  // A wish for one place leaves the others as they are; one for the whole photo has to be told what stays.
+  const told = stays.length > 0 && jobs.every(({ place, say }) => place === null && !say) ? { stays } : null;
+  return jobs.map(({ change, place, amount, say }, at): PlainJob => {
     if (place && /\bsky\b/u.test(place) && change.quality === 'warmth' && change.up && /\btoo blue\b/u.test(remarks.join(' '))) return { say: sayChange({ quality: 'saturation', up: false }, amount, false), place, quality: 'saturation' };
     if (place && change.quality === 'green') return { say: sayChange({ quality: 'saturation', up: change.up }, amount, false), place, quality: 'saturation' };
-    return { say: say ?? sayChange(change, amount, place === null), place, ...(!say && { quality: change.quality }) };
+    return { say: say ?? sayChange(change, amount, place === null), place, ...(!say && { quality: change.quality }), ...(at === jobs.length - 1 && told) };
   });
 }
 
@@ -402,7 +432,8 @@ const IS_ADJECTIVE = /(?:brighter|darker|warmer|cooler|sharper|softer)$/u;
 /** Ask finds a face or hair by itself, but not which one, nor a part of it: there the person marks it. */
 const ONE_OF_SEVERAL = /\b(?:far|left|right|nearest|closest|ends?|tips?|roots|part|side|edges?) (?:of|side|end|edge|corner)\b|\b(?:ends|tips|roots|part|edges?) of\b|\b(?:far|the) (?:left|right|upper|lower|top|bottom|middle)\b/u;
 /** One job as a sentence Ask's readers take; `readPlacedWish` takes it apart again. "A darker sky" is a range of colors to them, and a gray sky has none. */
-export const sayJob = ({ say, place }: PlainJob): string => (place === null ? say : PEOPLE.test(place) && FINDS_PEOPLE.test(say) ? `make the people ${say}` : IS_ADJECTIVE.test(say) && !/\bsky\b/u.test(place) && !ONE_OF_SEVERAL.test(place) ? `make ${place} ${say}` : `${say} at: ${place}`);
+export const sayJob = ({ stays = [], ...job }: PlainJob): string => [sayWish(job), ...stays.map(part => `keep ${part} as it is`)].join(', ');
+const sayWish = ({ say, place }: PlainJob): string => (place === null ? say : PEOPLE.test(place) && FINDS_PEOPLE.test(say) ? `make the people ${say}` : IS_ADJECTIVE.test(say) && !/\bsky\b/u.test(place) && !ONE_OF_SEVERAL.test(place) ? `make ${place} ${say}` : `${say} at: ${place}`);
 export function readPlacedWish(sentence: string): PlainJob | null {
   const found = ON_A_PLACE.exec(sentence.trim());
   if (!found) return null;
@@ -414,12 +445,34 @@ export function readPlacedWish(sentence: string): PlainJob | null {
 const SIDE_OF_PHOTO = /^(?:the )?(?:(?:very|far) )?(?:(?:top|bottom|upper|lower|left|right|middle|center)[- ]?(?:hand )?)+(?:half|third|quarter|side|corner|edge|part|area)?(?: (?:of|in) (?:the|this|my) (?:photo|picture|image))?$/u;
 /** Every change is for a thing the person has to mark; half of the photo a command selects by itself. */
 export const needsBrush = (sentence: string): boolean => sentence.split(', ').every(part => { const placed = readPlacedWish(part); return !!placed?.place && !SIDE_OF_PHOTO.test(placed.place); });
-/** Short words in one piece are what Ask's own readers were made for; there is nothing to take off them. */
-export const isWrapped = (message: string): boolean => { const plain = plainWords(message).replace(LEAD, ''); return plain.split(' ').length > 8 || plain.split(NEW_THOUGHT).filter(part => part?.trim()).length > 1; };
+const DO_NOT = "(?:please )?(?:do not|don'?t|no need to)";
+/** The wish in a sentence that says first, or only, what is not wanted. */
+const TURNED: readonly (readonly [RegExp, string])[] = [
+  // "Don't remove the shadow, just make it softer": what follows is the wish, for the thing named before it.
+  [new RegExp(`^${DO_NOT} (?!change|touch|affect|alter|mess)[a-z]+ ((?:the|my|his|her|their) (?:[a-z-]+ )?[a-z-]+?),? (?:but )?(?:just|only|instead) (${VERB}) it\\b(.*)$`, 'u'), '$2 $1$3'],
+  [new RegExp(`^${DO_NOT} (?!change|touch|affect|alter|mess)[a-z]+(?: (?:it|this))?,? (?:but )?(?:just|only|instead) (${VERB}\\b.*)$`, 'u'), '$1'],
+  [new RegExp(`^${DO_NOT} make (it|this|(?:the|my|his|her) [a-z]+) (?:so|that|as) ([a-z]+)$`, 'u'), 'make $1 less $2'],
+  [/^((?:[a-z]+ ){1,2}(?:background|bg)) without (?:the |a |any )?shadows?$/u, '$1'],
+  [/^no (shadows?|noise|grain|blur|haze|glare|reflections?|wrinkles?|dust)(?: please)?$/u, 'remove the $1'],
+  [/^no colou?rs?(?: please)?$/u, 'black and white'],
+  [/^(?:remove|delete|erase) everything (?:except(?: for)?|but|apart from) ((?:the|my|his|her) [a-z -]+)$/u, 'cut out $1'],
+  [new RegExp(`^(.+?[a-z]) (?:but )?(?:only|just) (${SMALL_STEP})$`, 'u'), '$1 $2'],
+];
+function sayTurned(message: string, goesOn: boolean): string | null {
+  const plain = plainWords(message).replace(/[.!]+$/u, '');
+  // After a step, "no blur" speaks of that step.
+  const found = goesOn && plain.startsWith('no ') ? undefined : TURNED.find(([form]) => form.test(plain));
+  return found ? plain.replace(found[0], found[1]) : null;
+}
+
+/** Short words in one piece are what Ask's own readers were made for; there is nothing to take off them, unless they say what is not wanted. */
+export const isWrapped = (message: string): boolean => { if (sayTurned(message, false)) return true; const plain = plainWords(message).replace(LEAD, ''); return plain.split(' ').length > 8 || plain.split(NEW_THOUGHT).filter(part => part?.trim()).length > 1; };
 
 /** "Make the whole picture a third brighter": the commands know figures, not shares. */
 const A_SHARE = /\b(?:a|one) (?:third|quarter|half)\b|\b(?:half|twice) as\b/iu;
 export function sayPlainly(message: string, goesOn = false): string | null {
+  const turned = sayTurned(message, goesOn);
+  if (turned) return sayPlainly(turned, goesOn) ?? turned;
   const jobs = readPlainWish(message, goesOn);
   // A side or a corner of the photo alone is a place the commands can select by themselves.
   if (jobs && !isWrapped(message) && !(A_SHARE.test(message) && jobs.every(({ say, place }) => place === null && /\d/u.test(say))) && !jobs.some(({ say, place }) => place !== null && (PEOPLE.test(place) && FINDS_PEOPLE.test(say) || !SIDE_OF_PHOTO.test(place) && /^(?:a little|much)\b|\d/u.test(say)))) return null;

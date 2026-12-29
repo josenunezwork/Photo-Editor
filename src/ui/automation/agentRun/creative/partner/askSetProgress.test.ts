@@ -24,6 +24,9 @@ it('treats a set as settled only when kept tiles exist and no drafts, errors or 
     hasSample: false, hasPendingReference: false, tiles: [kept],
   };
   expect(isAskSetSettled(base)).toBe(true);
+  // Photos that wait for an engine this build does not have: nothing to keep, so an opened photo is not hidden behind them.
+  const waiting = { ...base, tiles: [{ ...kept, status: 'needs-engine', afterUrl: null } as Tile] };
+  expect([isAskSetSettled(waiting), isAskSetSettled({ ...waiting, noEngine: true }), isAskSetSettled({ ...waiting, noEngine: true, tiles: [...waiting.tiles, { ...kept, status: 'ready' }] })]).toEqual([false, true, false]);
   const unsettled: Partial<SettledInput>[] = [
     { open: false }, { preparing: true }, { keepingAll: true }, { undoingAll: true }, { engineRunning: true },
     { engineRepliesRunning: 1 }, { hasSample: true }, { hasPendingReference: true },

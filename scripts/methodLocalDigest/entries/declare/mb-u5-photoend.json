@@ -1,0 +1,9 @@
+{
+  "lane": "mb-u5-photoend",
+  "files": [
+    "src/lib/image/openableImageFile.ts",
+    "src/lib/image/open.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Every file that opened before opens through the same code with the same pixels. Only a person's own opening on the screen (progressive) goes on after a failed decode of a JPEG without its end mark; saved Looks, batches and projects do not ask for that and still refuse it (40 cut photos refused without it, by program). The name list only gains .jfif, which holds an ordinary JPEG."
+}

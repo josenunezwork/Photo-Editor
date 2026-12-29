@@ -4,7 +4,10 @@ import { afterEach, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { formatCataloguePackageSummary, packageCatalogueRelease, parseCataloguePackageArgs } from './cataloguePackage';
 import { hash } from './identity';
-import { combineReleaseReport } from './release';
+import { combineReleaseReport, runCatalogueRelease } from './release';
+import { batchLock } from './batchJournal';
+import { RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA } from './releaseDecisions';
+import { releasedToLook, releaseReady, releaseReadyLines } from './releaseReady';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -26,7 +29,7 @@ async function release(rows: (Record<string, unknown> & { source: string; status
       outputs: row.status === 'released' ? outputs : [], ...(row.status === 'held' ? { draft: { stage: 'method', outputs } } : {}), ...row });
   }
   await writeFile(join(out, 'report.json'), JSON.stringify({ schema: 'catalogue-release-v1', complete: true, skippedPhotos: 0, rows: written }));
-  return { root, out };
+  return { root, out, rows: written };
 }
 
 it('leaves out every picture still marked for review, and says which and why', async () => {
@@ -46,6 +49,30 @@ it('leaves out every picture still marked for review, and says which and why', a
     ['small.jpg', 'needs-review'], ['soft.jpg', 'needs-review'], ['logo.jpg', 'needs-review'], ['held.jpg', 'held']]);
   for (const name of ['small.jpg', 'soft.jpg', 'logo.jpg', 'held.jpg']) expect(formatCataloguePackageSummary(result)).toContain(name);
   expect(await readFile(join(root, 'package', 'plain.png'))).toEqual(Buffer.from(picture(40)));
+});
+
+it('says the number of photos that is packed, before and after a person has answered', async () => {
+  const { root, out, rows } = await release([
+    { source: 'plain.jpg', status: 'released' }, { source: 'bad.jpg', status: 'released' },
+    { source: 'logo.jpg', status: 'released', advisory: 'logo-uncertain' }, { source: 'soft.jpg', status: 'released', overEnlarged: { note: 'enlarged 4x' } },
+    { source: 'good.jpg', status: 'held', reasons: ['not-separated'] }, { source: 'held.jpg', status: 'held', reasons: ['not-separated'] },
+  ].map((row, index) => ({ ...row, sourceSha256: String(index).repeat(64) })));
+  const typed = rows as unknown as Parameters<typeof releaseReady>[1][number]['rows'];
+  const report = { complete: true, released: 4, held: 2, releasedToLook: releasedToLook(typed) };
+  const packed = async (name: string) => (await packageCatalogueRelease({ release: out, dir: join(root, name) })).packagedPhotos;
+  expect(await releaseReady(out, [{ folder: '', path: out, rows: typed }])).toBeUndefined();
+  expect(releaseReadyLines(report, out)[0]).toContain(`  ${await packed('first')} ready for catalogue:package, 2 released but left out`);
+  const answer = (index: number, decision: 'accept' | 'reject') => ({ source: rows[index]!.source, sourceSha256: rows[index]!.sourceSha256,
+    pictures: [hash(picture(40 + index))], decision, decidedAt: '2026-12-29T00:00:00.000Z' });
+  await writeFile(join(out, RELEASE_DECISIONS), JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA, decisions: [answer(1, 'reject'), answer(2, 'accept'), answer(4, 'accept')] }));
+  const ready = await releaseReady(out, [{ folder: '', path: out, rows: typed }]);
+  expect(ready).toEqual({ ready: await packed('second'), toLook: 1, accepted: 1, rejected: 1 });
+});
+
+it('refuses a release that another run holds before it reads a photo', async () => {
+  const { root, out } = await release([{ source: 'plain.jpg', status: 'released' }]);
+  const unlock = await batchLock(out);
+  try { await expect(runCatalogueRelease({ input: join(root, 'not-read'), out })).rejects.toThrow('locked by another run'); } finally { await unlock(); }
 });
 
 it('reports the finished draft of a held photo from the last stage that made one, never as a released output', () => {

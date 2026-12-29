@@ -19,11 +19,9 @@ import type { LibraryDocumentRef } from './types';
 import {
   BATCH_EXPORT_FAILURE_COPY,
   BatchExportRefusal,
-  batchExportFirstFailureDetail,
   PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY,
 } from './batchExportCopy';
 import { isWebpRefusal } from '@/lib/export/exportDeliveryCopy';
-import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 
 export {
@@ -70,50 +68,6 @@ export interface BatchExportSummary {
   total: number;
   succeeded: number;
   failed: BatchExportFailure[];
-}
-
-/**
- * One-line, user-facing summary of a batch export outcome. Pure so the exact
- * copy is pinned by unit tests.
- */
-export function summarizeProjectExport(summary: BatchExportSummary): string {
-  if (summary.total === 0) {
-    return 'This project has no documents to export.';
-  }
-
-  if (summary.failed.length === 0) {
-    return summary.total === 1
-      ? 'Exported 1 document.'
-      : `Exported all ${countNoun(summary.total, 'document')}.`;
-  }
-
-  const firstFailure = summary.failed[0];
-  const failureDetail = firstFailure
-    ? ' ' + batchExportFirstFailureDetail(firstFailure.title, firstFailure.reason, firstFailure.storageFull, undefined, firstFailure.authored)
-    : '';
-
-  if (summary.succeeded === 0) {
-    const message = summary.total === 1
-      ? 'Could not export the document.'
-      : `Could not export any of the ${countNoun(summary.total, 'document')}.`;
-    return message + failureDetail;
-  }
-
-  return `Exported ${countText(summary.succeeded)} of ${countNoun(summary.total, 'document')}. `
-    + `${summary.failed.length.toString()} could not be exported.` + failureDetail;
-}
-
-/** Tone the panel should use for a completed export, derived from the summary. */
-export function projectExportTone(summary: BatchExportSummary): 'success' | 'error' | 'info' {
-  if (summary.total === 0) {
-    return 'info';
-  }
-
-  if (summary.failed.length === 0) {
-    return 'success';
-  }
-
-  return summary.succeeded === 0 ? 'error' : 'info';
 }
 
 /** Injected side effects so the orchestrator stays free of IndexedDB / DOM. */

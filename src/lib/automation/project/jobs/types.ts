@@ -932,6 +932,13 @@ function sanitizeRecipeStep(step: AutomationRecipeStep): AutomationRecipeStep {
         export: {
           fileSuffix: exported.fileSuffix,
           format: exported.format,
+          ...(exported.resize === undefined ? {} : {
+            resize: exported.resize.mode === 'pixels'
+              ? { mode: exported.resize.mode, width: exported.resize.width, height: exported.resize.height }
+              : { mode: exported.resize.mode, value: exported.resize.value },
+          }),
+          ...(exported.preset === undefined ? {} : { preset: exported.preset }),
+          ...(exported.metadataPolicy === undefined ? {} : { metadataPolicy: exported.metadataPolicy }),
           ...(exported.background === undefined ? {} : { background: exported.background }),
           ...(exported.quality === undefined ? {} : { quality: exported.quality }),
           ...(exported.scale === undefined ? {} : { scale: exported.scale }),
