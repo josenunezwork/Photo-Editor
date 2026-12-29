@@ -63,7 +63,7 @@ export function usePickedFolderQuestion(): {
   return {
     async ask(directory, { projectId, chosen, all, runs }) {
       const project = useLibraryStore.getState().projects.find(entry => entry.id === projectId);
-      const picked = project ? await import('../export-record/exportFolderReading')
+      const picked = project ? await import('@/ui/projects/export-record/exportFolderReading')
         .then(({ readPickedFolder }) => readPickedFolder(project, directory, all ?? project.documents, chosen, runs))
         .catch(() => null) : null;
       const names: ExportWrittenNames = picked?.names ?? new Map();
