@@ -2,11 +2,12 @@
  * Takes the pixels of a Photoshop file out one layer at a time, and says no before a file asks for more memory than it may.
  * `photoshop.ts` turns them into layers.
  */
-import { getLayerImageData, getLayerMaskImageData, getLayerRealMaskImageData, readPsd, type Layer as PsdLayer, type LayerMaskData as PsdLayerMask, type PixelData as PsdPixelData } from 'ag-psd';
+import { getLayerMaskImageData, getLayerRealMaskImageData, type Layer as PsdLayer, type LayerMaskData as PsdLayerMask, type PixelData as PsdPixelData } from 'ag-psd';
 
 import { byteSizeText } from '@/lib/shell/byteFormat';
 import { errorMessage } from '@/lib/platform/errors';
 
+import { readLayerPixels, readPhotoshopFile } from './photoshopColorModes';
 import { paintFill } from './photoshopFillLayer';
 import { beginPsdInflate } from './psdCompressionAdapter';
 
@@ -99,7 +100,7 @@ export function unpackLayer(stored: PsdLayer, name: string, context: UnpackBudge
   try {
     return {
       ...layer,
-      imageData: getLayerImageData(stored),
+      imageData: readLayerPixels(stored),
       mask: mask && { ...mask, imageData: getLayerMaskImageData(stored) },
       realMask: realMask && (mask ? realMask : { ...realMask, imageData: getLayerRealMaskImageData(stored) }),
     };
@@ -111,7 +112,7 @@ export function unpackLayer(stored: PsdLayer, name: string, context: UnpackBudge
 /** ag-psd's own `getCompositeImageData` forgets that a file is a PSB or has see-through parts, and checks no size. */
 export function readPackedComposite(bytes: Uint8Array, maxDecodedBytes: number): PsdPixelData | undefined {
   try {
-    return readPsd(bytes, {
+    return readPhotoshopFile(bytes, {
       logMissingFeatures: false,
       skipLayerImageData: true,
       skipLinkedFilesData: true,
@@ -132,5 +133,5 @@ export const maskReader = (stored: PsdLayer, name: string, context: UnpackBudget
 export const layerReader = (stored: PsdLayer) => () => {
   // What the whole file unpacks to was counted while it was read, so each later layer counts on its own.
   beginPsdInflate();
-  return getLayerImageData(stored)!;
+  return readLayerPixels(stored)!;
 };

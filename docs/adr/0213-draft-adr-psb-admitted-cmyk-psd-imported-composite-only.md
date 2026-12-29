@@ -13,6 +13,13 @@ Status: draft (lane compat-r2-psd). Amends the PSD capability contract in `src/l
   documented form as the TIFF decoder, so colours are approximate.
 - 16-bit CMYK, Indexed, Multichannel, Duotone and Lab stay refused.
 
+## Changed on 28 December 2026
+
+8-bit CMYK, Lab and Duotone open with their layers, and Indexed opens as its one picture (`photoshopColorModes.ts`). The mode list
+of ag-psd is still not touched: only its check of the header refuses these modes, so the header says RGB or gray while it reads, and
+each layer is then unpacked by its own mode. If the layers of a CMYK file cannot be read, it comes in as one picture as before.
+CMYK and Lab at 16 bits and Multichannel stay refused.
+
 ## Why composite-only
 
 Mutating a library-internal mode list reaches two different module instances (CJS in Node, ESM in the

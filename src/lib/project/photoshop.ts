@@ -2,6 +2,7 @@ import { photoshopEmbeddedSourceProofs, type PhotoshopEmbeddedSourceProof } from
 import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopAdjustment, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { beginPsdInflate } from './psdCompressionAdapter';
+import { assertReadableColorMode, colorModeNote, isCmykMode, readPhotoshopFile } from './photoshopColorModes';
 import { paintFill, plainFillColor } from './photoshopFillLayer';
 import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from './interchangeLossWarnings';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
@@ -12,13 +13,13 @@ import {
   reserveDecodedBytes, reservePixelBytes, unpackLayer, usedMask, valueReader, type UnpackBudget,
 } from './photoshopUnpacking';
 import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, isSavedWithOwnMixing, isSoft, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, savedMixingNames, type MixingLoss } from './photoshopMixing';
-import { effectsLoss, maskLoss, maskSettingsLoss, photoshopExportCopy, photoshopImportCopy } from './photoshopReadingLoss';
+import { losesMaskSettings, photoshopMask } from './photoshopMaskExport';
+import { effectsLoss, importedMaskProperties, isFillLikeOpacity, maskLoss, maskSettingsLoss, photoshopExportCopy, photoshopImportCopy, shareOfThinMask } from './photoshopReadingLoss';
 import { hasClippingBase, isLeftOut, photoshopSpecialLayerKind } from './photoshopSpecialLayers';
-import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
+import { drawShownPhotoshopLayer, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import {
-  readPsd,
   writePsdUint8Array,
   type BlendMode as PsdBlendMode,
   type Color as PsdColor,
@@ -120,7 +121,6 @@ const PSB_VERSION = 2;
 const MAX_LAYER_COORDINATE = 1_000_000;
 const MAX_GROUP_NESTING_DEPTH = MAX_FILE_GROUP_NESTING;
 const PHOTOSHOP_EXPORT_METADATA_RESERVE_BYTES = 16 * 1024 * 1024;
-const SUPPORTED_COLOR_MODES = new Set([0, 1, 3, 4]);
 
 export type PhotoshopFidelity = 'full' | 'lossy';
 export type PhotoshopWarningSeverity = 'compatibility' | 'lossy';
@@ -343,13 +343,7 @@ export function readPhotoshopHeader(bytes: Uint8Array): PhotoshopHeader {
     throw new Error(`PSD bit depth ${header.bitsPerChannel.toString()} is not supported.`);
   }
 
-  if (header.colorMode === 4 && header.bitsPerChannel !== 8) {
-    throw new Error(`PSD color mode CMYK is only supported at 8 bits per channel, not ${header.bitsPerChannel.toString()}.`);
-  }
-
-  if (!SUPPORTED_COLOR_MODES.has(header.colorMode)) {
-    throw new Error(`PSD color mode ${photoshopColorModeName(header.colorMode)} is not supported by the browser interchange library.`);
-  }
+  assertReadableColorMode(header.colorMode, header.bitsPerChannel);
 
   validateProjectDimension(header.width, 'PSD document width');
   validateProjectDimension(header.height, 'PSD document height');
@@ -432,7 +426,8 @@ function readPsdIccResource(
 }
 
 function psdProfileChannels(colorMode: number): 'rgb' | 'grey' | 'other' {
-  if (colorMode === 3) {
+  // The table of an Indexed file (2) holds RGB colors.
+  if (colorMode === 3 || colorMode === 2) {
     return 'rgb';
   }
 
@@ -671,23 +666,23 @@ export async function readPhotoshopHandleSummary(
 
   const header = readPhotoshopHeader(bytes);
   const iccResolution = resolvePsdIccProfile(bytes, header);
-  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header, maxDecodedBytes) : null;
   let psd: Psd;
 
   try {
-    psd = cmykComposite
-      ? ({ width: header.width, height: header.height, imageData: cmykComposite } as unknown as Psd)
-      : readPsd(bytes, {
-        logMissingFeatures: false,
-        skipLayerImageData: true,
-        skipLinkedFilesData: true,
-        skipThumbnail: true,
-        totalMemoryLimit: maxDecodedBytes,
-        useImageData: true,
-      });
+    psd = readPhotoshopFile(bytes, {
+      logMissingFeatures: false,
+      skipLayerImageData: true,
+      skipLinkedFilesData: true,
+      skipThumbnail: true,
+      totalMemoryLimit: maxDecodedBytes,
+      useImageData: true,
+    });
   } catch (error) {
-    throw readPsdFailure(error);
+    // Such a file still opens as one picture.
+    if (!isCmykMode(header.colorMode)) throw readPsdFailure(error);
+    psd = { width: header.width, height: header.height };
   }
+  if (isCmykMode(header.colorMode)) psd.imageData = decodeCmykComposite(bytes, header, maxDecodedBytes);
 
   const context: ImportContext = {
     colorProfile: iccResolution.profile,
@@ -776,6 +771,16 @@ export function parsePhotoshopBuffer(
   bytes: Uint8Array,
   options: ParsePhotoshopOptions = {},
 ): ParsedPhotoshopDocument {
+  try {
+    return readPhotoshopDocument(bytes, options, false);
+  } catch (error) {
+    // The flattened picture of a CMYK file is read without its layers, so it can still open when they cannot.
+    if (bytes.length > 25 && isCmykMode(bytes[25]!)) return readPhotoshopDocument(bytes, options, true);
+    throw error;
+  }
+}
+
+function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions, isFlat: boolean): ParsedPhotoshopDocument {
   const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
   const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
   beginPsdInflate();
@@ -787,22 +792,17 @@ export function parsePhotoshopBuffer(
   const header = readPhotoshopHeader(bytes);
   const iccResolution = resolvePsdIccProfile(bytes, header);
   let psd: Psd;
-  // ag-psd's reader refuses CMYK documents outright (its admitted-mode list omits CMYK and the list is
-  // not reachable from the package index), so CMYK is imported composite-only: the flattened image is
-  // decoded here and the layers are not read. A warning says so.
-  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header, maxDecodedBytes) : null;
+  const readComposite = isCmykMode(header.colorMode) ? () => decodeCmykComposite(bytes, header, maxDecodedBytes) : () => readPackedComposite(bytes, maxDecodedBytes);
 
   try {
-    psd = cmykComposite
-      ? ({ width: header.width, height: header.height, imageData: cmykComposite } as unknown as Psd)
-      : readPsd(bytes, {
-        logMissingFeatures: false,
-        skipLinkedFilesData: true,
-        skipThumbnail: true,
-        totalMemoryLimit: maxDecodedBytes,
-        useImageData: true,
-        useRawData: true,
-      });
+    psd = isFlat ? { width: header.width, height: header.height } : readPhotoshopFile(bytes, {
+      logMissingFeatures: false,
+      skipLinkedFilesData: true,
+      skipThumbnail: true,
+      totalMemoryLimit: maxDecodedBytes,
+      useImageData: true,
+      useRawData: true,
+    });
   } catch (error) {
     throw readPsdFailure(error);
   }
@@ -838,10 +838,10 @@ export function parsePhotoshopBuffer(
 
   // Unpacked once here although nobody may look at it: a file that was cut off has no whole picture at its end, and its
   // layers would come out empty without a word.
-  const compositeData = psd.imageData ?? readPackedComposite(bytes, maxDecodedBytes);
+  const compositeData = psd.imageData ?? readComposite();
   const composite = compositeData ? normalizePixelData(compositeData, 'PSD composite', header.bitsPerChannel, context) : null;
   const compositeAsset = composite && !psd.imageData
-    ? unpackedOnDemand(composite, 'PSD composite', context, () => readPackedComposite(bytes, maxDecodedBytes)!)
+    ? unpackedOnDemand(composite, 'PSD composite', context, () => readComposite()!)
     : composite;
   importPendingMasks(context);
 
@@ -849,12 +849,13 @@ export function parsePhotoshopBuffer(
     addWarning(warnings, 'artboards-flattened-to-canvas', 'PSD artboard metadata is not represented; layer positions remain in the shared document canvas.', 'lossy');
   }
 
-  if (cmykComposite) {
-    addWarning(warnings, 'cmyk-composite-only', 'CMYK PSDs import as one flattened image: layers, masks and effects were not read, and CMYK was converted to RGB without an ICC profile (R = (255-C)(255-K)/255), so colors are approximate.', 'lossy', undefined, 'part');
+  if (isFlat) {
+    addWarning(warnings, 'cmyk-composite-only', 'The layers of this file could not be read, so it came in as one picture.', 'lossy', undefined, 'part');
   }
 
-  if (header.colorMode !== 3) {
-    addWarning(warnings, 'color-mode-converted', `${photoshopColorModeName(header.colorMode)} pixels were converted to RGB.`, 'lossy');
+  const modeNote = colorModeNote(header.colorMode);
+  if (modeNote) {
+    addWarning(warnings, 'color-mode-converted', modeNote.message, 'lossy', undefined, modeNote.loses);
   }
 
   if (header.bitsPerChannel !== 8) {
@@ -916,7 +917,7 @@ export function parsePhotoshopBuffer(
       input = needsSourceInputCopy ? new Uint8Array(bytes) : bytes;
       context.outputBytes += sourceInputCopyBytes;
       sourceProofs = photoshopEmbeddedSourceProofs(input);
-      sourceFiles = readPsd(input, {
+      sourceFiles = readPhotoshopFile(input, {
         strict: true,
         skipLayerImageData: true,
         skipCompositeImageData: true,
@@ -1158,6 +1159,13 @@ function assertPhotoshopExportWorkingSet(
   );
 
   for (const layer of document.layers) {
+    if (layer.type === 'group' && includeMaskReadbacks && layer.hasMask) {
+      const { h, w } = layerSourceSize(layer);
+      const maskBytes = checkedRgba8BufferByteLength(w, h, `PSD mask "${layer.name}"`);
+      retainedReadbackBytes = checkedByteSum(retainedReadbackBytes, maskBytes, 'PSD export retained-mask estimate');
+      encodedChannelReserveBytes = checkedByteSum(encodedChannelReserveBytes, maskBytes, 'PSD export encoded-mask estimate');
+    }
+
     if (layer.type !== 'raster') {
       continue;
     }
@@ -1290,7 +1298,7 @@ function appendImportedSiblings(
       noteMaskLosses(stored, context.warnings, group);
 
       noteUnsupportedLayerMetadata(stored, context.warnings, group, true);
-      if (!context.mixesOwnWay) mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity, null, null), context.warnings);
+      if (!context.mixesOwnWay) mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity * shareOfThinMask(groupMask), null, null), context.warnings);
       const isPassThrough = group.blendMode === 'pass-through';
       output.push(group);
       const firstChild = output.length;
@@ -1422,8 +1430,10 @@ function appendImportedSiblings(
     noteMaskLosses(source, context.warnings, raster);
 
     noteUnsupportedLayerMetadata(source, context.warnings, raster, false);
+    if (isFillLikeOpacity(source)) raster.opacity *= source.fillOpacity!;
+    if (mask) raster.maskProperties = importedMaskProperties(maskSource);
     if (!context.mixesOwnWay) {
-      mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity, pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
+      mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity * shareOfThinMask(maskSource), pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
       mixAsPhotoshop(raster, backdrop.add(raster, [placedPixels(raster, pixels)], hidesBelow(raster) && !maskSource ? [placedPixels(raster, layerAsset)] : []), context.warnings);
     }
     output.push(raster);
@@ -1679,8 +1689,10 @@ function importPendingMasks(context: ImportContext): void {
       continue;
     }
 
-    const mask = importMask(read(), w, h, layer.offset.x, layer.offset.y, context, layer);
+    const source = read();
+    const mask = importMask(source, w, h, layer.offset.x, layer.offset.y, context, layer);
     context.maskAssets[layer.id] = mask;
+    layer.maskProperties = importedMaskProperties(source);
     layer.hasMask = true;
     if (differsWhenSoft && layer.maskEnabled && isSoft(mask.data, 0, 1, 1)) {
       addWarning(context.warnings, 'adjustment-soft-mask-approximated', photoshopAdjustmentImportCopy.softMask, 'lossy', layer, 'look');
@@ -1740,13 +1752,9 @@ function importMask(
     }
   }
 
-  if (
-    source.userMaskDensity !== undefined
-    || source.userMaskFeather !== undefined
-    || source.vectorMaskDensity !== undefined
-    || source.vectorMaskFeather !== undefined
-  ) {
-    addWarning(context.warnings, 'mask-properties-not-editable', 'Mask density and feather metadata are not represented by the editor mask model.', 'lossy', layer, maskSettingsLoss(source));
+  const settingsLoss = maskSettingsLoss(source);
+  if (settingsLoss) {
+    addWarning(context.warnings, 'mask-properties-not-editable', 'The feather of this mask, or the settings of a mask made from a path, could not be kept.', 'lossy', layer, settingsLoss);
   }
 
   if (source.fromVectorData) {
@@ -2833,7 +2841,8 @@ function noteUnsupportedLayerMetadata(
   group: boolean,
 ): void {
   if (source.fillOpacity !== undefined && source.fillOpacity !== 1) {
-    addWarning(warnings, 'fill-opacity-not-imported', photoshopAdjustmentImportCopy.fillDiscarded(source.fillOpacity), 'lossy', layer, 'look');
+    const isKept = !group && isFillLikeOpacity(source);
+    addWarning(warnings, 'fill-opacity-not-imported', isKept ? photoshopImportCopy.fillInOpacity : photoshopAdjustmentImportCopy.fillDiscarded(source.fillOpacity), 'lossy', layer, isKept ? 'editing' : 'look');
   }
 
   if (source.effects && group) {
@@ -2953,6 +2962,10 @@ function buildExportHierarchy(layers: readonly Layer[], warnings: PhotoshopWarni
   return children;
 }
 
+function noteLostMaskSettings(layer: Layer, warnings: PhotoshopWarning[]): void {
+  addWarning(warnings, 'mask-properties-not-exported', 'Mask invert, feather, and offset settings are not saved to PSD; the mask was exported with its raw pixels at the layer position.', 'lossy', layer);
+}
+
 function exportSiblings(parentId: string | null, context: ExportContext): PsdLayer[] {
   const siblings = context.childrenByParent.get(parentId) ?? [];
   const output: PsdLayer[] = [];
@@ -2990,10 +3003,11 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     };
 
     if (layer.type === 'group') {
-      // Only the raster path below writes `mask`; group masks and group effects never reach the file.
-      if (layer.hasMask) {
-        addWarning(context.warnings, 'group-mask-not-exported', 'Group masks are not written to the PSD; the group exports unmasked.', 'lossy', layer);
+      const maskPixels = layer.hasMask ? context.readMaskPixels?.(layer) ?? null : null;
+      if (layer.hasMask && !maskPixels) {
+        addWarning(context.warnings, 'group-mask-not-exported', 'The mask of this group could not be read, so all of the group shows.', 'lossy', layer);
       }
+      if (maskPixels && losesMaskSettings(layer)) noteLostMaskSettings(layer, context.warnings);
 
       if (layer.effects.some((effect) => effect.enabled)) {
         addWarning(context.warnings, 'adjustments-not-exported', 'Non-destructive editor effects are not written as Photoshop adjustments.', 'lossy', layer);
@@ -3002,6 +3016,8 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       output.push({
         ...common,
         children: exportSiblings(layer.id, context),
+        // The mask of a group lies on the picture, wherever the group was moved.
+        ...(maskPixels ? { mask: photoshopMask(layer, exportPixelData(maskPixels, maskPixels.width, maskPixels.height, `PSD mask "${layer.name}"`), 0, 0) } : {}),
         opened: !layer.collapsed,
       });
       context.exportedLayerIds.add(layer.id);
@@ -3040,25 +3056,10 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       const maskPixels = (shown ? shown.mask : context.readMaskPixels?.(layer)) ?? null;
 
       if (maskPixels) {
-        const maskData = exportPixelData(maskPixels, maskPixels.width, maskPixels.height, `PSD mask "${layer.name}"`);
-        exported.mask = {
-          defaultColor: 255,
-          disabled: !layer.maskEnabled,
-          fromVectorData: false,
-          imageData: maskData,
-          left,
-          positionRelativeToLayer: false,
-          top,
-        };
-        if (hasNonDefaultMaskProperties(written.maskProperties)) {
-          addWarning(
-            context.warnings,
-            'mask-properties-not-exported',
-            'Mask invert, feather, density, and offset settings are not saved to PSD; the mask was exported with its raw pixels at the layer position.',
-            'lossy',
-            layer,
-          );
-        }
+        // Drawn as shown, the layer has its settings in its pixels already.
+        const settings = { maskEnabled: layer.maskEnabled, maskProperties: written.maskProperties };
+        exported.mask = photoshopMask(settings, exportPixelData(maskPixels, maskPixels.width, maskPixels.height, `PSD mask "${layer.name}"`), left, top);
+        if (losesMaskSettings(settings)) noteLostMaskSettings(layer, context.warnings);
       } else {
         addWarning(context.warnings, 'mask-pixels-not-exported', 'The layer declares a mask, but no readable mask pixels were supplied; the mask was omitted.', 'lossy', layer);
       }
@@ -3472,20 +3473,6 @@ function positiveLimit(value: number | undefined, fallback: number, label: strin
   }
 
   return limit;
-}
-
-function photoshopColorModeName(value: number): string {
-  const names: Record<number, string> = {
-    0: 'Bitmap',
-    1: 'Grayscale',
-    2: 'Indexed',
-    3: 'RGB',
-    4: 'CMYK',
-    7: 'Multichannel',
-    8: 'Duotone',
-    9: 'Lab',
-  };
-  return names[value] ?? value.toString();
 }
 
 function addWarning(
