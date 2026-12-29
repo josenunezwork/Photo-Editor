@@ -367,12 +367,35 @@ describe('download policy', () => {
   it('saves into the downloads folder under a unique, sanitised name', () => {
     let listener!: (event: unknown, item: DownloadItemLike) => void;
     const existing = new Set(['/dl/photo.jpg', '/dl/photo (1).jpg']);
-    applyDownloadPolicy({ on: (_name, handler) => { listener = handler; } }, () => '/dl', path => existing.has(path));
+    applyDownloadPolicy({ on: (_name, handler) => { listener = handler; } }, () => '/dl', path => existing.has(path), () => undefined);
+    const once = () => undefined;
     const saved: string[] = [];
-    listener(null, { getFilename: () => 'photo.jpg', setSavePath: path => saved.push(path) });
-    listener(null, { getFilename: () => '../../etc/passwd', setSavePath: path => saved.push(path) });
-    listener(null, { getFilename: () => '', setSavePath: path => saved.push(path) });
+    listener(null, { getFilename: () => 'photo.jpg', setSavePath: path => saved.push(path), once });
+    listener(null, { getFilename: () => '../../etc/passwd', setSavePath: path => saved.push(path), once });
+    listener(null, { getFilename: () => '', setSavePath: path => saved.push(path), once });
     expect(saved).toEqual(['/dl/photo (2).jpg', '/dl/_.._etc_passwd', '/dl/download']);
+  });
+
+  it('gives two saves of one name at once a file each, and tells once about those that fail', () => {
+    vi.useFakeTimers();
+    try {
+      let listener!: (event: unknown, item: DownloadItemLike) => void;
+      const told: (readonly string[])[] = [];
+      applyDownloadPolicy({ on: (_name, handler) => { listener = handler; } }, () => '/dl', () => false, names => told.push(names));
+      const saved: string[] = [];
+      const ends: ((state: string) => void)[] = [];
+      const save = (name: string) => listener(null, {
+        getFilename: () => name,
+        setSavePath: path => saved.push(path),
+        once: (_event, done) => ends.push(state => done(null, state)),
+      });
+      save('IMG_1.jpg'); save('IMG_1.jpg'); save('img_1.JPG');
+      expect(saved).toEqual(['/dl/IMG_1.jpg', '/dl/IMG_1 (1).jpg', '/dl/img_1 (2).JPG']);
+      ends[0]!('completed'); ends[1]!('interrupted'); ends[2]!('interrupted');
+      vi.runAllTimers();
+      expect(told).toEqual([['IMG_1 (1).jpg', 'img_1 (2).JPG']]);
+      expect(sanitizeDownloadName(`${'x'.repeat(300)}.jpg`)).toBe(`${'x'.repeat(196)}.jpg`);
+    } finally { vi.useRealTimers(); }
   });
 
   it.each([

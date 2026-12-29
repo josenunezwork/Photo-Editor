@@ -58,8 +58,8 @@ export interface FilesDeps {
   readonly onOpenPaths: (listener: (paths: readonly string[]) => void) => () => void;
   /** Subscribes to pictures main took from the clipboard; returns an unsubscribe. */
   readonly onOpenPicture: (listener: (picture: DesktopNamedFile) => void) => () => void;
-  /** Says which files could not be opened. */
-  readonly tellRefused: (names: readonly string[]) => void;
+  /** Says which files could not be opened; `tooMany`: they are fine, but were more than one opening takes. */
+  readonly tellRefused: (names: readonly string[], tooMany?: boolean) => void;
   /** Shows the system's Share menu for one file; false when there is no window for it. */
   readonly showShare: (file: string) => boolean;
   /** Starts the native drag of one file; false when the window cannot start it. */
@@ -213,10 +213,10 @@ function realDeps(context: SectionContext): FilesDeps & RevealDeps {
       app.on(OPEN_PICTURE_EVENT as never, wrapped as never);
       return () => { app.removeListener(OPEN_PICTURE_EVENT as never, wrapped as never); };
     },
-    tellRefused: (names) => {
+    tellRefused: (names, tooMany) => {
       const window = context.getWindow();
       if (window === null || window.isDestroyed()) return;
-      void dialog.showMessageBox(window as unknown as BrowserWindow, { type: 'info', buttons: ['OK'], ...refusedFilesMessage(names) }).catch(() => undefined);
+      void dialog.showMessageBox(window as unknown as BrowserWindow, { type: 'info', buttons: ['OK'], ...refusedFilesMessage(names, tooMany) }).catch(() => undefined);
     },
     showShare: (file) => {
       const window = context.getWindow();
@@ -240,12 +240,12 @@ function realDeps(context: SectionContext): FilesDeps & RevealDeps {
 
 const MOST_NAMED = 3;
 
-export function refusedFilesMessage(names: readonly string[]): { readonly message: string; readonly detail: string } {
+export function refusedFilesMessage(names: readonly string[], tooMany = false): { readonly message: string; readonly detail: string } {
   const shown = names.slice(0, MOST_NAMED).map(name => `“${name}”`).join(', ');
   const more = names.length - MOST_NAMED;
   return {
-    message: `${shown}${more > 0 ? ` and ${String(more)} more` : ''} couldn’t be opened`,
-    detail: `The file may be missing, empty, too large, or of a kind ${APP_SHORT_NAME} doesn’t open.`,
+    message: `${shown}${more > 0 ? ` and ${String(more)} more` : ''} ${tooMany ? (names.length === 1 ? 'wasn’t' : 'weren’t') : 'couldn’t be'} opened`,
+    detail: tooMany ? `${APP_SHORT_NAME} takes up to ${String(DESKTOP_MAX_OPENED_FILES)} files from Finder at a time. To work on more, add them to a project.` : `The file may be missing, empty, too large, or of a kind ${APP_SHORT_NAME} doesn’t open.`,
   };
 }
 
@@ -267,18 +267,32 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
     queuedBytes += file.bytes.byteLength;
     return true;
   };
+  let stopped = false;
+  let roomMade = null as (() => void) | null;
+  /** Queues one file, waiting while the files before it fill the queue: the page takes those as soon as it is told. */
+  const enqueueWhenRoom = async (file: DesktopNamedFile): Promise<void> => {
+    while (!stopped && !enqueue(file)) {
+      const taken = new Promise<void>((resolve) => { roomMade = resolve; });
+      context.emit('files.opened', { count: queue.length });
+      await taken;
+    }
+  };
   const accept = async (paths: readonly string[]): Promise<void> => {
     let added = 0;
     const refused: string[] = [];
-    for (const path of paths) {
-      const file = queue.length < DESKTOP_MAX_OPENED_FILES ? await readOpenedFile(path, deps.maxFileBytes) : null;
-      if (file === null || !enqueue(file)) { refused.push(nodePath.basename(path)); continue; }
+    for (const path of paths.slice(0, DESKTOP_MAX_OPENED_FILES)) {
+      if (stopped) return;
+      const file = await readOpenedFile(path, deps.maxFileBytes);
+      if (file === null) { refused.push(nodePath.basename(path)); continue; }
+      await enqueueWhenRoom(file);
       // By the file's own name, which a link may not share.
       try { opened.remember(realpathSync(path)); } catch { /* Gone since it was read: open now, and not again. */ }
       added += 1;
     }
     if (refused.length > 0) deps.tellRefused(refused);
-    if (added > 0) context.emit('files.opened', { count: Math.min(queue.length, DESKTOP_MAX_OPENED_FILES) });
+    const tooMany = paths.slice(DESKTOP_MAX_OPENED_FILES);
+    if (tooMany.length > 0) deps.tellRefused(tooMany.map(path => nodePath.basename(path)), true);
+    if (added > 0 && queue.length > 0) context.emit('files.opened', { count: Math.min(queue.length, DESKTOP_MAX_OPENED_FILES) });
   };
 
   const removeFolders = (): void => {
@@ -321,6 +335,7 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
           total += next.bytes.byteLength;
           files.push(next);
         }
+        roomMade?.();
         return { files };
       },
       'files.reveal': async ({ name }) => {
@@ -375,6 +390,8 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
       stopDownloads?.();
       stopDownloads = null;
       savedDownloads.clear();
+      stopped = true;
+      roomMade?.();
       await chain;
       removeFolders();
     },
