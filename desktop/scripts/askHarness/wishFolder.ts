@@ -33,7 +33,9 @@ export async function openHere(name: string, read: () => Uint8Array): Promise<Do
   return (makeCommands(here).names.openFile as (path: string) => Promise<Doc>)(name);
 }
 
-const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4, MOST_PHOTOS = 12;
+const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4, MOST_PHOTOS = 40;
+/** More photos than a sheet of large ones holds are shown smaller, so that none goes unseen. */
+const ON_A_LARGE_SHEET = 12, OF_VERY_MANY = 192, ACROSS_MANY = 5;
 /** Letters of all layer lists and texts together. */
 const MOST_WORDS = 8000;
 
@@ -47,11 +49,11 @@ export function beginningOf(text: string): string {
 
 /** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. */
 export async function glanceAt(folder: string): Promise<Glance> {
-  const names = filesIn(folder), photos = names.filter((name) => PHOTO.test(name)), isAlone = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length === 1, rows: string[] = [], small: Picture[] = [];
+  const names = filesIn(folder), photos = names.filter((name) => PHOTO.test(name)), isMany = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length > ON_A_LARGE_SHEET, isAlone = names.filter((name) => PHOTO.test(name) || PHOTOSHOP.test(name)).length === 1, rows: string[] = [], small: Picture[] = [];
   /** Puts a picture on the sheet, while there is room, and says where it is. */
   const see = (picture: Picture): string => {
-    if (small.length >= MOST_PHOTOS) return '';
-    small.push(smaller(picture, isAlone ? ONE_PHOTO : OF_MANY));
+    if (small.length >= MOST_PHOTOS) return ', not on the sheet: look at it with a program';
+    small.push(smaller(picture, isAlone ? ONE_PHOTO : isMany ? OF_VERY_MANY : OF_MANY));
     return isAlone ? '' : `, number ${small.length.toString()} on the sheet`;
   };
   for (const name of photos) {
@@ -68,7 +70,7 @@ export async function glanceAt(folder: string): Promise<Glance> {
       say(`${name}${shown ? see(shown) : ''}`, doc.list({ show: ['place', 'text', 'color', 'look', 'effects'] }));
     } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
   }
-  return { words: rows.join('\n'), picture: small.length > 1 ? sheetOf(small) : small[0] ?? null };
+  return { words: rows.join('\n'), picture: small.length > 1 ? isMany ? sheetOf(small, OF_VERY_MANY, ACROSS_MANY) : sheetOf(small) : small[0] ?? null };
 }
 export const asPicture = (width: number, height: number, bytes: Uint8Array): Picture => ({ width, height, left: 0, top: 0, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> });
 export const smaller = (picture: Picture, edge: number): Picture => resize(picture, { width: Math.min(edge, picture.width), height: Math.min(edge, picture.height) });
