@@ -29,7 +29,7 @@ import { SHARED_IMAGE_QUOTA_STORE, deleteProjectImageSetRows } from './sharedIma
 import { IMAGE_COLLECTION_STORE_NAMES, deleteProjectImageCollectionRows, type ImageCollectionRows, type ImageCollectionStores } from './imageCollectionSchema';
 import { collectionRows, collectionStores } from './imageCollectionTransactions';
 import { publishLibraryChangeOnCommit } from './libraryNotifications';
-import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
+import { createIndexedDbEnvelope, idbRequestResult, type IndexedDbEnvelope } from '@/lib/platform/indexedDb';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
@@ -276,7 +276,7 @@ export function isLibraryStorageUnavailableError(error: unknown): boolean {
     || error.message.startsWith(`${LIBRARY_DB_UNAVAILABLE_PREFIX};`);
 }
 
-const libraryEnvelope = createIndexedDbEnvelope({
+const libraryDb = /* @__PURE__ */ namingNewerVersion(/* @__PURE__ */ createIndexedDbEnvelope({
   databaseName: DB_NAME,
   version: DB_VERSION,
   upgrade: (db, tx) => {
@@ -322,7 +322,7 @@ const libraryEnvelope = createIndexedDbEnvelope({
       }
   },
   messages: LIBRARY_DB_MESSAGES,
-});
+}));
 
 /**
  * Every read and write fails until this window reloads, so its callers must not answer with their plain "Try again".
@@ -332,11 +332,9 @@ function nameNewerVersion(error: unknown): never {
   throw error instanceof Error && error.name === 'VersionError'
     ? new ProjectFromNewerVersionError(`A newer version of ${APP_SHORT_NAME} has opened your projects in this browser.`) : error;
 }
-const libraryDb: typeof libraryEnvelope = {
-  ...libraryEnvelope,
-  open: () => libraryEnvelope.open().catch(nameNewerVersion),
-  transact: (...request) => libraryEnvelope.transact(...request).catch(nameNewerVersion),
-};
+function namingNewerVersion(db: IndexedDbEnvelope): IndexedDbEnvelope {
+  return { open: () => db.open().catch(nameNewerVersion), transact: (...request) => db.transact(...request).catch(nameNewerVersion) };
+}
 
 function openDb(): Promise<IDBDatabase> { return libraryDb.open(); }
 
