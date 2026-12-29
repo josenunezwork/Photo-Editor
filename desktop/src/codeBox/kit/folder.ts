@@ -1,0 +1,42 @@
+/** What the kit needs of the place it runs in. The program box hands files over by name and takes results back; nothing here can reach a disk. */
+import type { ProgramBoxOpenPicture, ProgramBoxResultHead } from '../../../../src/lib/automation/generalImage/capability/programBox';
+
+import type { Picture } from './pictures';
+
+export type KitResult = ProgramBoxResultHead & { readonly bytes: Uint8Array };
+export interface Lettering { readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean }
+
+export interface KitFolder {
+  /** Files handed in, as `name` or `folder/name`. */
+  readonly names: readonly string[];
+  readonly open: ProgramBoxOpenPicture | null;
+  /** A photo as pixels, anything else as bytes; null when the app cannot read it. */
+  read(name: string): Promise<Picture | Uint8Array<ArrayBuffer> | null>;
+  readLayer(id: number): Promise<Uint8Array<ArrayBuffer>>;
+  /** Words as a picture, or null when this font is not on the Mac. */
+  letters(text: string, how: Lettering): Picture | null;
+  print(line: string): void;
+  readonly results: KitResult[];
+}
+
+export const quoted = (names: readonly string[]): string => (names.length ? `${names.slice(0, 40).map((name) => `“${name}”`).join(', ')}${names.length > 40 ? ` and ${(names.length - 40).toString()} more` : ''}` : 'none');
+const key = (name: string): string => name.normalize('NFC').toLowerCase();
+export const findName = (names: readonly string[], wanted: string): string | undefined => {
+  const plain = key(wanted.replace(/^\.\//u, ''));
+  return names.find((name) => key(name) === plain);
+};
+
+const isWellNamed = (path: string): boolean => path.split('/').length <= 3 && path.split('/').every((part) => part !== '' && part.length <= 120 && !/^[.\s]|[\\:<>|?*"\p{Cc}\p{Cf}]|[.\s]$/u.test(part));
+
+/** The one place where a result gets its name: files that were handed in stay as they are, and no two results share a name. */
+export function giveResult(folder: KitFolder, result: KitResult, endings: RegExp, writes: string): void {
+  if (result.kind !== 'layer') {
+    const { name } = result, dot = name.lastIndexOf('.');
+    if (typeof name !== 'string' || !isWellNamed(name)) throw new Error(`“${String(name)}” is no name for a file here. Write 'name.ending' or 'folder/name.ending', without \\ : < > | ? * ".`);
+    if (!endings.test(name)) throw new Error(`“${name}”: ${writes}`);
+    const moved = folder.results.flatMap((one) => (one.kind === 'move' ? [one.from] : []));
+    if (findName(folder.names.filter((own) => !moved.includes(own)), name)) throw new Error(result.kind === 'move' ? `“${name}” is there already. Rename that file first, or take another name.` : `“${name}” was handed in and stays as it is. Save under another name, like “${name.slice(0, dot)}-new${name.slice(dot)}”.`);
+    if (findName(folder.results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), name)) throw new Error(`This program has made “${name}” before. Give each file a name of its own.`);
+  }
+  folder.results.push(result);
+}

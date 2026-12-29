@@ -1,5 +1,5 @@
 // Builds the two files that the program box's own window loads (desktop/src/codeBox): its page's preload, and the worker
-// that a program runs in, with ag-psd inside. They lie in the app beside main.js, so the web app carries none of it.
+// that a program runs in, with the kit and ag-psd inside. They lie in the app beside main.js, so the web app carries none of it.
 
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,10 +11,10 @@ export const CODE_BOX_OUT = nodePath.join(DESKTOP, '..', '.tmp', 'desktop-build'
 
 /** `innerWall: false` is for the attacks only: it leaves out the lockdown in worker.ts. */
 export async function buildCodeBox(outdir = CODE_BOX_OUT, { innerWall = true } = {}) {
-  const shared = { bundle: true, minify: true, legalComments: 'none', logLevel: 'warning', outdir, absWorkingDir: DESKTOP };
+  const shared = { bundle: true, minify: true, legalComments: 'none', logLevel: 'warning', logOverride: { 'empty-import-meta': 'silent' }, outdir, absWorkingDir: DESKTOP };
   await Promise.all([
     build({ ...shared, entryPoints: ['src/codeBox/pagePreload.ts'], platform: 'node', format: 'cjs', external: ['electron'] }),
-    build({ ...shared, entryPoints: ['src/codeBox/worker.ts'], platform: 'browser', format: 'iife', target: 'chrome140', define: { PROGRAM_BOX_INNER_WALL: String(innerWall) } }),
+    build({ ...shared, entryPoints: ['src/codeBox/worker.ts'], platform: 'browser', format: 'iife', target: 'chrome140', define: { PROGRAM_BOX_INNER_WALL: String(innerWall), 'import.meta.env.DEV': 'false' }, inject: ['src/codeBox/kit/bytesForJpeg.ts'] }),
   ]);
 }
 

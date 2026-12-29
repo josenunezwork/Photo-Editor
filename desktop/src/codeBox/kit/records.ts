@@ -234,10 +234,11 @@ export function withWords(record: LayerRecord, text: string): { record: LayerRec
   return { record: withEngine(record, found, now.replace(/\r$/u, '')), losesStyle: [...hadShown].some((run) => !shown.has(run)) };
 }
 
-/** Fill colors of the words, one per style. */
-export function withTextColor(record: LayerRecord, color: string): LayerRecord {
-  const found = textBlock(record);
-  found.engine.EngineDict.StyleRun.RunArray = (found.engine.EngineDict.StyleRun.RunArray as { StyleSheet?: { StyleSheetData?: object } }[]).map((run) => ({
+/** Fill colors of the words, one per style: of every style, or only of those that have the color `from`. */
+export function withTextColor(record: LayerRecord, color: string, from: string | null): LayerRecord {
+  interface Run { StyleSheet?: { StyleSheetData?: { FillColor?: { Values?: number[] } } } }
+  const found = textBlock(record), colorOf = (run: Run): string => colorText((run.StyleSheet?.StyleSheetData?.FillColor?.Values ?? [1, 0, 0, 0]).slice(1).map((value) => value * 255));
+  found.engine.EngineDict.StyleRun.RunArray = (found.engine.EngineDict.StyleRun.RunArray as Run[]).map((run) => (from !== null && colorOf(run) !== from ? run : {
     ...run, StyleSheet: { ...run.StyleSheet, StyleSheetData: { ...run.StyleSheet?.StyleSheetData, FillColor: { Type: 1, Values: [1, ...readColor(color).map((value) => value / 255)] } } },
   }));
   return withEngine(record, found);

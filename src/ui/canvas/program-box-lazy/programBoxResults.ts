@@ -1,49 +1,31 @@
-/** A program's results that are no layers: named so that none has the name of a file that was handed in, and saved by a press. */
-import type { ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
-import { downloadBlob } from '@/lib/export/exportFormats';
-import { encodeExactPngInWorker } from '@/lib/export/encoderWorker';
-import { csvCell } from '@/lib/library/products-lazy/productListTable';
+/** What a program is handed of the chosen files, and its results that are no layers: named by `ProgramBoxResults`, never like a file that was handed in, and saved by a press. */
+import type { ProgramBoxGiven, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import { decodeBlobToImageData, downloadBlob, type ExportFormat } from '@/lib/export/exportFormats';
+import { encodeInWorker } from '@/lib/export/encoderWorker';
 
-type Table = Extract<ProgramBoxResult, { readonly kind: 'table' }>;
+export const PROGRAM_BOX_FILES = '.psd,.psb,.png,.jpg,.jpeg,.webp,.csv,.txt';
 
-const withCopy = (name: string): string => name.replace(/(\.[^.]*)?$/u, end => ` copy${end}`);
+/** Photos go in as upright sRGB pixels, all else as its bytes. Null when the file cannot be read. */
+export async function readForProgram(file: File): Promise<ProgramBoxGiven | null> {
+  if (!/\.(?:png|jpe?g|webp)$/iu.test(file.name)) return { bytes: new Uint8Array(await file.arrayBuffer()) };
+  try {
+    const { data, height, width } = await decodeBlobToImageData(file);
+    return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+  } catch { return null; }
+}
 
-/** Adds one file's results to those of the files before it: tables with the same columns become one, with the file's name in front. */
-export function gatherResults(all: ProgramBoxResult[], own: readonly ProgramBoxResult[], fileName: string, handedIn: readonly string[]): void {
-  const taken = new Set([...handedIn, ...all.map(one => ('name' in one ? one.name : ''))].map(name => name.toLowerCase()));
-  for (const result of own) {
-    if (result.kind === 'table') {
-      const columns = ['File', ...result.columns], rows = result.rows.map(row => [fileName, ...row]);
-      const at = all.findIndex(one => one.kind === 'table' && one.columns.join('\n') === columns.join('\n'));
-      if (at < 0) all.push({ ...result, columns, rows });
-      else all[at] = { ...all[at] as Table, rows: [...(all[at] as Table).rows, ...rows] };
-      continue;
-    }
-    let { name } = result;
-    if (result.kind === 'photoshop' && !/\.ps[db]$/iu.test(name)) name += '.psd';
-    while (taken.has(name.toLowerCase())) name = withCopy(name);
-    taken.add(name.toLowerCase());
-    all.push({ ...result, name });
-  }
+const FORMATS: Readonly<Record<string, ExportFormat>> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', webp: 'webp', tif: 'tiff', tiff: 'tiff' };
+
+/** Under the last part of its name: a press saves one file, so a folder the program named is not made. `given` finds the file behind a new name. */
+export async function saveResult(result: ProgramBoxResult, given: (name: string) => File | undefined): Promise<void> {
+  if (result.kind === 'layer') return;
+  const name = result.name.split('/').at(-1)!, format = FORMATS[/[^.]*$/u.exec(name)![0].toLowerCase()];
+  if (result.kind === 'move') { const file = given(result.from); if (file) void downloadBlob(file, name); }
+  else if (result.kind === 'picture') void downloadBlob(await encodeInWorker({ width: result.width, height: result.height, data: result.bytes }, { format: format ?? 'png', quality: (result.quality ?? 92) / 100 }), name);
+  else void downloadBlob(new Blob([result.bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }), name);
 }
 
 export function nameOfResult(result: ProgramBoxResult): string {
-  if (result.kind === 'table') return `Table, ${String(result.rows.length)} ${result.rows.length === 1 ? 'row' : 'rows'}`;
-  return result.kind === 'photoshop' ? result.name : `${result.name}, ${String(result.width)} × ${String(result.height)}`;
-}
-
-/** Words out of a file are never a formula (`csvCell`); a number stays a number, a negative one, too. */
-const cellText = (cell: string | number): string => (typeof cell === 'number' ? String(cell) : csvCell(cell));
-
-export function saveResult(result: ProgramBoxResult): void {
-  if (result.kind === 'layer') return;
-  if (result.kind === 'table') {
-    const lines = [result.columns, ...result.rows].map(row => row.map(cellText).join(','));
-    void downloadBlob(new Blob([`\ufeff${lines.join('\r\n')}\r\n`], { type: 'text/csv' }), 'Table.csv');
-  } else if (result.kind === 'photoshop') void downloadBlob(new Blob([result.bytes as Uint8Array<ArrayBuffer>], { type: 'image/vnd.adobe.photoshop' }), result.name);
-  else void savePicture(result);
-}
-
-async function savePicture({ name, width, height, bytes }: Extract<ProgramBoxResult, { readonly kind: 'picture' }>): Promise<void> {
-  void downloadBlob(new Blob([await encodeExactPngInWorker({ width, height, data: bytes }) as Uint8Array<ArrayBuffer>], { type: 'image/png' }), `${name.replace(/\.(?:png|jpe?g|webp)$/iu, '')}.png`);
+  if (result.kind === 'move') return `${result.from} as ${result.name}`;
+  return result.kind === 'layer' || result.kind === 'picture' ? `${result.name}, ${String(result.width)} × ${String(result.height)}` : result.name;
 }

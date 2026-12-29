@@ -10,6 +10,16 @@ const wholeNumber = (value: number, name: string): number => {
   return Math.round(value);
 };
 
+/** Every number of the kit goes through here: a wrong one is refused with its range, never bent into it. */
+export function inRange(value: unknown, least: number, most: number, name: string, hint = ''): number {
+  if (typeof value !== 'number' || !(value >= least && value <= most)) throw new Error(`${name} goes from ${least.toString()} to ${most.toString()}, not ${String(value)}.${hint ? ` ${hint}` : ''}`);
+  return value;
+}
+export function checkedPicture(picture: Picture): Picture {
+  if (!(picture?.data instanceof Uint8ClampedArray) || picture.data.length !== picture.width * picture.height * 4) throw new Error('This is no picture. Pictures come from await readPicture, fill, words, cut, resize, turn, change, layer.picture() and draw().');
+  return picture;
+}
+
 export function blankPicture(width: number, height: number, left = 0, top = 0): Picture {
   const w = wholeNumber(width, 'width'), h = wholeNumber(height, 'height');
   if (w < 1 || h < 1 || w > 30_000 || h > 30_000) throw new Error(`A picture of ${w.toString()} by ${h.toString()} pixels is not possible: use 1 to 30000.`);
@@ -43,7 +53,7 @@ function inkBox({ data, height, left, top, width }: Picture): Box | null {
 }
 
 /** The part inside `box`, in places of the canvas; without a box, everything clear at the edges goes. */
-export function cut(picture: Picture, box: Box | null = inkBox(picture)): Picture {
+export function cut(picture: Picture, box: Box | null = inkBox(checkedPicture(picture))): Picture {
   if (!box) throw new Error('This picture is empty: there is nothing to cut out. Ask measure(picture).filled first.');
   const out = blankPicture(box.right - box.left, box.bottom - box.top, box.left, box.top);
   const from = Math.max(out.left, picture.left), to = Math.min(out.left + out.width, picture.left + picture.width);
@@ -56,8 +66,9 @@ export function cut(picture: Picture, box: Box | null = inkBox(picture)): Pictur
 
 /** A new size. One side alone keeps the shape; with both, `fit` is 'inside' (all of it), 'cover' (cut at the edges) or 'stretch'. */
 export function resize(picture: Picture, to: { readonly width?: number; readonly height?: number; readonly fit?: 'inside' | 'cover' | 'stretch' }): Picture {
-  if (!picture.width || !picture.height) throw new Error('This picture is empty: there is nothing to resize.');
-  const { fit = 'inside' } = to, across = (to.width ?? Infinity) / picture.width, down = (to.height ?? Infinity) / picture.height;
+  if (!checkedPicture(picture).width || !picture.height) throw new Error('This picture is empty: there is nothing to resize.');
+  for (const side of ['width', 'height'] as const) if (to?.[side] !== undefined) inRange(to[side], 1, 30_000, side, 'It is in pixels, no share.');
+  const { fit = 'inside' } = to ?? {}, across = (to?.width ?? Infinity) / picture.width, down = (to?.height ?? Infinity) / picture.height;
   if (!['inside', 'cover', 'stretch'].includes(fit)) throw new Error(`fit is 'inside', 'cover' or 'stretch', not '${String(fit)}'.`);
   if (!Number.isFinite(Math.min(across, down)) || Math.min(across, down) <= 0) throw new Error('resize needs a width, a height or both, in pixels.');
   const both = Number.isFinite(across) && Number.isFinite(down), scale = both && fit === 'cover' ? Math.max(across, down) : Math.min(across, down);
@@ -74,7 +85,9 @@ export function resize(picture: Picture, to: { readonly width?: number; readonly
 
 /** Every pixel that is not clear, through `paint(r, g, b, a, x, y)`, which gives [r, g, b] or [r, g, b, a]. x and y are places on the canvas. */
 export function change(picture: Picture, paint: (r: number, g: number, b: number, a: number, x: number, y: number) => readonly number[]): Picture {
-  const { data, height, left, top, width } = picture, out = blankPicture(width, height, left, top);
+  const { data, height, left, top, width } = checkedPicture(picture);
+  if (!data.length) return picture;
+  const out = blankPicture(width, height, left, top);
   for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) {
     const a = data[at + 3]!;
     if (a === 0) continue;
@@ -87,9 +100,45 @@ export function change(picture: Picture, paint: (r: number, g: number, b: number
 
 export interface Measured { /** Where something is painted. */ readonly box: Box | null; /** Share of the picture that is painted, 0 to 1. */ readonly filled: number; /** The average color. */ readonly color: string | null; /** 0 black to 1 white. */ readonly brightness: number | null }
 export function measure(picture: Picture): Measured {
-  const { data, height, width } = picture;
+  const { data, height, width } = checkedPicture(picture);
   let weight = 0, r = 0, g = 0, b = 0;
   for (let at = 0; at < data.length; at += 4) { const a = data[at + 3]!; weight += a; r += data[at]! * a; g += data[at + 1]! * a; b += data[at + 2]! * a; }
   const color = weight ? [r / weight, g / weight, b / weight] : null;
   return { box: inkBox(picture), filled: weight / 255 / Math.max(1, width * height), color: color && colorText(color), brightness: color && (color[0]! * 0.2126 + color[1]! * 0.7152 + color[2]! * 0.0722) / 255 };
+}
+
+/** Quarter turns, clockwise. */
+export function turn(picture: Picture, degrees: number): Picture {
+  const { data, height, left, top, width } = checkedPicture(picture);
+  if (![90, 180, 270].includes(degrees)) throw new Error(`turn takes 90, 180 or 270 degrees, clockwise, not ${String(degrees)}. Other turns are not possible here: say so.`);
+  if (!data.length) return picture;
+  const isUpright = degrees === 180, out = blankPicture(isUpright ? width : height, isUpright ? height : width, left, top);
+  const from = new Uint32Array(data.buffer, data.byteOffset, width * height), to = new Uint32Array(out.data.buffer);
+  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) {
+    to[degrees === 90 ? x * height + height - 1 - y : isUpright ? width * height - 1 - at : (width - 1 - x) * height + y] = from[at]!;
+  }
+  return out;
+}
+
+export interface Area extends Box { readonly width: number; readonly height: number; readonly pixels: number; readonly color: string }
+/** Every separate patch of pixels that `isPart(r, g, b, a, x, y)` says yes to, the largest first. Pixels that touch at a corner belong together. */
+export function areas(picture: Picture, isPart: (r: number, g: number, b: number, a: number, x: number, y: number) => unknown, { min = 20 }: { min?: number } = {}): Area[] {
+  const { data, height, left, top, width } = checkedPicture(picture), open = new Uint8Array(width * height), found: Area[] = [], queue: number[] = [];
+  if (typeof isPart !== 'function') throw new Error('areas needs a function that says which pixels belong: areas(picture, (r, g, b, a, x, y) => r > 200).');
+  inRange(min, 1, 1e9, 'min', 'It is the fewest pixels an area must have.');
+  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) if (isPart(data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!, data[at * 4 + 3]!, left + x, top + y)) open[at] = 1;
+  for (let start = 0; start < open.length; start += 1) {
+    if (!open[start]) continue;
+    let first = width, last = 0, high = height, low = 0, pixels = 0, r = 0, g = 0, b = 0;
+    open[start] = 0;
+    queue.push(start);
+    while (queue.length) {
+      const at = queue.pop()!, x = at % width, y = (at - x) / width;
+      if (x < first) first = x; if (x > last) last = x; if (y < high) high = y; if (y > low) low = y;
+      pixels += 1; r += data[at * 4]!; g += data[at * 4 + 1]!; b += data[at * 4 + 2]!;
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny += 1) for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx += 1) if (open[ny * width + nx]) { open[ny * width + nx] = 0; queue.push(ny * width + nx); }
+    }
+    if (pixels >= min) found.push({ left: left + first, top: top + high, right: left + last + 1, bottom: top + low + 1, width: last + 1 - first, height: low + 1 - high, pixels, color: colorText([r / pixels, g / pixels, b / pixels]) });
+  }
+  return found.sort((one, other) => other.pixels - one.pixels);
 }

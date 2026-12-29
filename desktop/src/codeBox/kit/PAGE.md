@@ -1,63 +1,61 @@
-# Working on Photoshop files and pictures in code
+# Working on photos and Photoshop files in code
 
-Write the body of an async JavaScript function. The names below are in scope; import nothing. Places are pixels of the canvas from its top left corner; opacity goes from 0 to 1; colors are '#rrggbb'. Lists of layers are **top first**. A command does what it says or throws a sentence with what to do instead. The opened file never changes; save copies. Print answers with `console.log`.
+Write the body of an async JavaScript function. The names below are in scope; import nothing. Places are pixels from the top left corner of the canvas; opacity goes from 0 to 1; colors are '#rrggbb'. Lists of layers are **top first**. A command does what it says or throws a sentence with what to do instead. Files that were handed in never change; save under new names. End with `answer`.
 
 **Files**
-`openFile(path)` .psd .psb, or a photo as one layer → doc · `newFile({width, height})` → doc
-`doc.saveCopy(path)` → `{notes}`: what a person must know about the copy. Print them.
-`readPicture(path)` → picture · `await savePicture(picture, path, {quality})` .png .jpg .webp .tif · `saveFile(textOrBytes, path)`
-An existing file is only replaced with `{replace: true}` as the last argument.
+`files` → names, like 'a.psd', 'old/b.jpg'
+`await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readPicture(name)` a photo, upright → picture · `await readText(name)`
+`newFile({width, height})` → doc, empty · `doc.saveCopy(name)` · `savePicture(picture, name, {quality: 90})` .png .jpg .webp .tif; quality 1–100 · `saveFile(text, name)` .csv .txt .json
+`rename(name, newName)` 'folder/name' puts it in a folder
+`answer({say, value, did})` once, at the end. `say`: a sentence to the person. `value`: the bare answer to a question. `did`: 'done', or 'ask' (only the person knows something: ask it in `say`), or 'refuse' (wrong or not possible here: `say` why). Never guess what the files cannot show, never help to deceive; then change nothing.
+`console.log(…)` To look first, print and leave out `answer`: you see it and write again.
 
-**Look around**
-`doc.width` `doc.height` `doc.layers` (outermost ones)
-`doc.list({show, where})` → text, a line for each layer. `show` any of 'place','text','fonts','color','look','effects'
-`doc.all()` → every layer, all depths
-`doc.find(what)` → list, `doc.one(what)` → exactly one, or it throws. `what`: a whole name or path ('Prices/Old', any case), a RegExp on the name, `{kind, text, hidden, …}` (values or RegExp), or a function(layer)
+**Look around a doc**
+`doc.width` `doc.height` `doc.dpi` (or null) `doc.layers` (outermost)
+`doc.list({show, where})` → text, a line for each layer. `show`: any of 'place','text','fonts','color','look','effects'
+`doc.all()` every layer, all depths · `doc.find(what)` → list · `doc.one(what)` exactly one, or it throws. `what`: a whole name or path ('Prices/Old', any case), a RegExp on the name, `{kind, text, color, hidden, …}` (values or RegExp), or a function(layer)
 
 **A layer**
-Set: `name hidden opacity fillOpacity blendMode` ('multiply', 'pass through'…) `clipping maskOff layerColor` (label in the panel: 'red', 'none'…)
-Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment') `path parent layers` (of a group) `shown` (it and its groups are not hidden) `left top right bottom width height text fonts fontSize color effects adjustment hasMask embedded` ({name, data} of a smart object). `null` when it has none.
-`move({left | right | centerX | byX, top | bottom | centerY | byY})` one value for each direction; groups move whole
-`put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order · `copy()` → second one right above; `copy(otherDoc)` · `remove()`
-`picture()` stored pixels, 0 by 0 on an empty layer · `setPicture(picture)` · `draw()` as it shows alone, also a group
-`maskPicture()` whole canvas · `setMask(picture)` light shows, dark, clear and outside hides; `setMask(null)`
-`setText(text)` keeps the styles; only Photoshop redraws the words · `setColor(color)` of text, fill, shape
-`setEffects(effects)` all of them, in ag-psd's words; `{...layer.effects, stroke: [...]}` keeps the others; null for none
+Set: `name hidden opacity fillOpacity blendMode clipping maskOff layerColor` (label in the panel)
+Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment') `path parent layers shown` (it and its groups are not hidden) `left top right bottom width height` (0 by 0: nothing painted) `text fonts fontSize color colors effects adjustment hasMask embedded` ({name, data}); null when it has none; `color` is null when there are several `colors`
+`move({left | right | centerX | byX, top | bottom | centerY | byY})` groups move whole
+`put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order · `copy()` second one right above; `copy(otherDoc)` · `remove()`
+`picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
+`maskPicture()` · `setMask(picture)` light shows, dark or clear hides; null for none
+`setText(text)` keeps the styles; only Photoshop redraws the words · `setColor(color, {from})` text, fill, shape; `from`: which of several, or 'all'
+`setEffects(effects)` all of them, in ag-psd's words; `{...layer.effects, stroke: […]}` keeps the others; null for none
 
-**On the file**
-`doc.add(picture, {name, left, top})` → layer on top · `doc.group(layers, name)` → group
-`doc.crop({left, top, right, bottom})` the canvas; beyond its edges makes it larger · `doc.draw()` → the finished picture. Effects, adjustment layers and gradients are refused by name.
+**On the doc**
+`doc.add(picture, {name, left, top})` → layer on top · `doc.group(layers, name)` · `doc.crop({left, top, right, bottom})` beyond the edges makes it larger
+`doc.draw()` → the finished picture. Effects, adjustment layers and gradients are refused by name.
 
 **Pictures** are `{width, height, left, top, data}`, RGBA bytes. These give new ones:
-`fill(width, height, color)` · `cut(picture, {left, top, right, bottom})` in canvas places; without a box: trims clear edges
-`resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
+`fill(width, height, color)` · `words(text, {size, color, font, bold})` size in pixels · `turn(picture, 90 | 180 | 270)` clockwise
+`cut(picture, {left, top, right, bottom})`; without a box: trims clear edges · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `measure(picture)` → `{box, filled, color, brightness}`: painted box or null, painted share 0–1, average color, 0 black–1 white
+`areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: `{left, top, right, bottom, width, height, pixels, color}`
 
-No command exists for: new text layers (copy one, then `setText`), new adjustment layers, turning. Say so instead.
+Not possible: new text or adjustment layers (copy one), other turns.
 
 **Examples**
 ```js
-const doc = openFile('shop.psd');
-console.log(doc.list({show: ['text'], where: {kind: 'text'}}));
-```
-```js
-const logo = doc.one('Logo');
+const doc = await openFile('shop.psd'), logo = doc.one('Logo');
 logo.move({right: doc.width - 40, bottom: doc.height - 40}).put('top');
-console.log(doc.saveCopy('shop-logo.psd').notes);
+doc.saveCopy('shop-new.psd');
+answer({say: 'The logo is in the lower right corner.'});
 ```
 ```js
-const old = doc.one('Product'), box = {width: old.width, height: old.height};
-const photo = resize(readPicture('new.jpg'), {...box, fit: 'cover'});
-old.setPicture({...photo, left: old.left, top: old.top});
+const page = newFile({width: 1200, height: 600});
+page.add(fill(1200, 600, '#ffffff'), {name: 'Paper'});
+for (const [i, name] of files.entries()) page.add(resize(await readPicture(name), {width: 580, height: 580}), {name, left: 10 + i * 600, top: 10});
+savePicture(page.draw(), 'both.jpg');
+answer({say: 'Both photos are side by side.'});
 ```
 ```js
-for (const color of doc.one('Colors').layers) {
-  for (const other of doc.one('Colors').layers) other.hidden = other.path !== color.path;
-  await savePicture(doc.draw(), `${color.name}.png`);
-}
+doc.one('Title').setEffects({dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]});
 ```
 ```js
-doc.one('Title').setEffects({dropShadow: [{color: {r: 0, g: 0, b: 0}, opacity: 0.4, angle: 90,
-  distance: {units: 'Pixels', value: 8}, size: {units: 'Pixels', value: 12}}]});
+const dark = areas(await readPicture('tray.jpg'), (r, g, b) => r + g + b < 200, {min: 400});
+answer({say: `${dark.length} dark spots.`, value: dark.length});
 ```

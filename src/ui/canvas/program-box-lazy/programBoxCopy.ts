@@ -3,10 +3,9 @@ import type { ProgramBoxError } from '@/lib/automation/generalImage/capability/p
 export const PROGRAM_BOX_COPY = {
   title: 'Run a Program', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'The program runs in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
-  program: 'Program', photo: 'This Photo', files: 'Photoshop Files…', results: 'Results', shown: 'New layers shown',
+  program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', unsaved: 'This file could not be saved. Try again.', results: 'Results', shown: 'New layers shown',
   changed: 'The photo has changed. Run the program again.', failed: 'The new layers could not be shown. Run the program again.',
   occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.',
-  full: 'The results fill the memory set aside for them. Save these, then run the other files.',
 } as const;
 
 const FAILURES: Readonly<Record<ProgramBoxError['code'], string>> = {

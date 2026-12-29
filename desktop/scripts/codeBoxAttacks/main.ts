@@ -9,25 +9,25 @@ import * as nodePath from 'node:path';
 import { app, BrowserWindow } from 'electron';
 
 import { ATTACKS } from './attacks.mjs';
-import { ProgramBoxError, type ProgramBoxFile } from '../../../src/lib/automation/generalImage/capability/programBox';
+import { ProgramBoxError, type ProgramBoxFolder } from '../../../src/lib/automation/generalImage/capability/programBox';
 import { runProgramInBox } from '../../../src/lib/automation/generalImage/capability/programBoxRun';
 import { openBoxPage } from '../../src/codeBox/electron';
 import { ProgramBox } from '../../src/codeBox/host';
 
 interface Attack { name: string; program: string; raw?: boolean; edge?: number; layerName?: string; groups?: string[]; through: (answer: unknown) => boolean }
 const [folder, share, of, only] = process.argv.slice(-4) as [string, string, string, string];
-const limits = { seconds: 3, memoryBytes: 3 * 1024 ** 3 };
+const limits = { seconds: 3, secondsPerStep: 0, memoryBytes: 3 * 1024 ** 3 };
 
 async function runOnce(box: ProgramBox, attack: Attack, address: string) {
   const say = (text: string): string => text.replaceAll('URL_', address);
   const edge = attack.edge ?? 4, pixels = new Uint8Array(edge * edge * 4).map((_, at) => at * 31);
-  const file: ProgramBoxFile = {
-    name: 'photo.jpg', kind: 'layers', width: edge, height: edge,
-    layers: [{ id: 1, name: say(attack.layerName ?? 'Photo'), kind: 'pixels', groups: (attack.groups ?? []).map(say), left: 0, top: 0, width: edge, height: edge, opacity: 1, visible: true }],
+  const folder: ProgramBoxFolder = {
+    files: ['photo.jpg'],
+    open: { name: 'photo.jpg', width: edge, height: edge, layers: [{ id: 1, name: say(attack.layerName ?? 'Photo'), groups: (attack.groups ?? []).map(say), left: 0, top: 0, width: edge, height: edge, opacity: 1, visible: true }] },
   };
   try {
-    const results = await runProgramInBox(box, { file, bytes: null, program: say(attack.program), readLayer: () => Promise.resolve(pixels) });
-    return { ok: true, results: results.map(({ bytes, ...head }) => ({ ...head, length: bytes.byteLength })) };
+    const { results, ...rest } = await runProgramInBox(box, { folder, program: say(attack.program), readFile: () => Promise.resolve({ width: edge, height: edge, data: pixels }), readLayer: () => Promise.resolve(pixels) });
+    return { ok: true, ...rest, results: results.map(({ bytes, ...head }) => ({ ...head, length: bytes.byteLength })) };
   } catch (error) {
     return error instanceof ProgramBoxError ? { ok: false, code: error.code, detail: error.detail } : { ok: false, code: 'harness', detail: String(error) };
   }
