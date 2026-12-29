@@ -18,7 +18,6 @@ import {
   normalizeBatchExportSettings,
   altTextTemplateNeedsLook,
   parseAltTextTemplate,
-  readRememberedBatchExportSettings,
   renderBatchExportAltText,
   rememberLookExportChoices,
   writeRememberedBatchExportSettings,
@@ -31,6 +30,7 @@ import {
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
+import { startingExportSettings, writeProjectExportSettings } from '@/lib/library/projectExportSettings';
 import {
   addBatchExportPreset,
   applyPresetToDraft,
@@ -255,9 +255,10 @@ function resumedSeveralPresets(resume: BatchExportResume | undefined): { readonl
 function startingSettings(
   resume: BatchExportResume | undefined,
   initial: BatchExportSettings | undefined,
+  projectId: string | undefined,
   interruptedDestination?: ProjectExportActivityDelivery,
 ): BatchExportSettings {
-  const settings = resume?.settings ?? initial ?? readRememberedBatchExportSettings();
+  const settings = resume?.settings ?? initial ?? startingExportSettings(projectId);
   const base = settings.conflictPolicy === 'replace'
     ? (({ conflictPolicy: _replace, ...rest }) => rest)(settings)
     : settings;
@@ -588,7 +589,7 @@ export function ProjectBatchExportReviewDialog({
   const scopeOptions = useMemo(() => withRejectsLeftOut(suppliedScopeOptions), [suppliedScopeOptions]);
   const lookStatus = suppliedLookStatus ?? 'ready';
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
-    startingSettings(resume, initialSettings, interruptedDestination),
+    startingSettings(resume, initialSettings, projectId, interruptedDestination),
   );
   const [conflictTouched, setConflictTouched] = useState(false);
   const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
@@ -799,7 +800,7 @@ export function ProjectBatchExportReviewDialog({
 
   useEffect(() => {
     if (open) {
-      setDraft(startingSettings(resume, initialSettings, interruptedDestination));
+      setDraft(startingSettings(resume, initialSettings, projectId, interruptedDestination));
       setConflictTouched(false);
       const saved = readBatchExportPresets();
       setSavedPresets(saved);
@@ -1051,6 +1052,12 @@ export function ProjectBatchExportReviewDialog({
     };
   };
 
+  const remember = (settings: BatchExportSettings): BatchExportSettings => {
+    if (!projectId) return writeRememberedBatchExportSettings(settings);
+    writeProjectExportSettings(projectId, settings);
+    return normalizeBatchExportSettings(settings);
+  };
+
   const submit = (destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined) => {
     if (!mayExport) return;
     const lookOnly = lookOnlyMode;
@@ -1060,7 +1067,7 @@ export function ProjectBatchExportReviewDialog({
     const autoSkipForInterrupted = interruptedDestination === 'folder' && !conflictTouched && draft.conflictPolicy === 'skip';
     const settingsToRemember = autoSkipForInterrupted
       ? (() => {
-        const previous = readRememberedBatchExportSettings().conflictPolicy;
+        const previous = startingExportSettings(projectId).conflictPolicy;
         const { conflictPolicy: _auto, ...rest } = draft;
         return previous ? { ...rest, conflictPolicy: previous } : rest;
       })()
@@ -1068,11 +1075,11 @@ export function ProjectBatchExportReviewDialog({
     const exportSettings = lookOnly || (presetRuns && !twoSizes)
       ? normalizeBatchExportSettings(draft)
       : (() => {
-        writeRememberedBatchExportSettings(settingsToRemember);
+        remember(settingsToRemember);
         return normalizeBatchExportSettings(draft);
       })();
     if (lookOnly) {
-      writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
+      remember(rememberLookExportChoices(draft, startingExportSettings(projectId)));
     } else if (projectId) {
       writeRememberedSeveralPresetIds(projectId, presetRuns?.map(run => run.presetId) ?? []);
     }
@@ -1742,12 +1749,13 @@ export function ProjectBatchExportReviewDialog({
           type="button"
         >
           <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform duration-150 ease-pro ${alsoWriteOpen ? 'rotate-90' : ''}`} strokeWidth={2} />
-          <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
+          <span className={`${GROUP_LABEL_CLASS} shrink-0 whitespace-nowrap`}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
             {COPY.moreOptionsSummary(
               null,
               draft.includeExportListCsv === true,
               draft.includeExportAuditCsv === true,
+              draft,
             )}
           </span>
         </button>

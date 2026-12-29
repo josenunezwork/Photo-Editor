@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BatchExportPreset } from '@/lib/library/batchExportPresets';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { writeProjectExportSettings } from '@/lib/library/projectExportSettings';
 import { lastWrittenNamesOf } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
@@ -62,6 +63,23 @@ describe('catalogueExportLeftOut', () => {
 
   it('names only the photos still waiting for the person when it sends just what changed', () => {
     expect(catalogueExportLeftOut({ documents: [photos[0]!], project, decisions, changedOnly: true })).toBe('1 left out: still needs you');
+  });
+});
+
+describe('two customers on one device', () => {
+  it('exports a project again with its own names and copyright, never with those of the project exported last', () => {
+    const elm: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'prefix-seq', customPrefix: 'ELM', fileCopyright: 'Elm' };
+    const again = (projectId: string, first = false) => catalogueQuickExport({
+      projectId, first, documents: photos, namingUniverse: photos, projectName: 'P', scope: 'All photos', lookStates: new Map(),
+    });
+    writeProjectExportSettings('elm', elm);
+    writeProjectExportSettings('birch', { ...elm, customPrefix: 'BIRCH', fileCopyright: 'Birch' });
+    expect(again('elm')?.names[0]?.fileName).toBe('ELM_001.jpg');
+    expect(again('elm')?.settings.fileCopyright).toBe('Elm');
+    // A project that only went to its destinations has no settings of its own: the window opens instead.
+    expect(again('cedar')).toBeNull();
+    expect(again('cedar', true)?.settings).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
+    localStorage.clear();
   });
 });
 

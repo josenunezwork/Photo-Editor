@@ -13,7 +13,8 @@ export function useCatalogueQuickExport(wanted: boolean): QuickExportModule | nu
   useEffect(() => {
     if (!wanted || module) return;
     let active = true;
-    void import('@/ui/projects/batch-export-review-lazy/catalogueQuickExport').then(next => {
+    void import('@/ui/projects/batch-export-review-lazy/catalogueQuickExport').then(async next => {
+      await next.settleOldExportSettings();
       loaded = next;
       if (active) setModule(next);
     }, () => undefined);

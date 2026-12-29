@@ -1943,7 +1943,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
           disabled={proofBusy || trialProgress !== null} onStart={look => applyImportedLook(look, 'list')} projectId={project.id}
           savedNames={saved.map(method => method.name)} /> : null}
         {!reproof && !importedLook && !pendingCandidate && !keptTrials.length && !newPhotoLimit ? <ProjectMethodBrandKitBar disabled={proofBusy || trialProgress !== null}
-          onStart={look => applyImportedLook(look, 'list')} /> : null}
+          onStart={look => applyImportedLook(look, 'list')} projectCreatedAt={project.createdAt} projectId={project.id} /> : null}
         {choosingSizeGroup ? <ProjectMethodMixedSizesPrompt documentById={documentById} onChooseGroup={startWithGroup}
           onUseOneSize={chooseOneSizeForAll} split={sizeSplit} /> : <>
           {sizeChoice?.kind === 'group' && sizeChoice.fromSavedList ? <p className="text-[12px] text-primary">
