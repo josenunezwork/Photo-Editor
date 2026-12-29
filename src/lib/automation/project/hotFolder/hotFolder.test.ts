@@ -1422,7 +1422,7 @@ describe('hotFolder.races', () => {
         isIngestable, projectDeleted: () => false,
         addPhoto: async () => ({ kind: 'failed' }),
         runLook: async () => 'not-turned-on',
-        photoHead: () => null, exportPhoto: async () => null, isOriginal: async () => false,
+        photoHead: () => null, exportPhoto: async () => null, isOriginal: async () => false, keptPhotos: async () => new Set(),
         schedule: () => () => undefined, scheduleCheck: () => () => undefined,
       };
       const denied = createHotFolder(CONFIG, baseDeps);
