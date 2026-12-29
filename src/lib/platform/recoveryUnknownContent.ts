@@ -72,15 +72,16 @@ export function withoutUnknownLayers(session: StoredTiledSession): StoredTiledSe
 }
 
 /**
- * `withoutUnknownLayers` for the read of a copy's pixels, which must cover exactly what `record` lists: the left-out layers'
- * pixels go from the list of this record, which is the read's own copy. The stored one is untouched.
+ * `withoutUnknownLayers` for the read of a copy's pixels, which must cover exactly what `record` lists: what only the
+ * left-out layers use goes from the lists of this record, which is the read's own copy. The stored one is untouched.
  */
 export function readOnlyKnownLayers(record: TileDocumentRecord<unknown>, session: StoredTiledSession): StoredTiledSession {
   const known = withoutUnknownLayers(session);
   if (known === session) return session;
-  const knownIds = new Set(known.document.layers.map(({ id }) => id));
-  const leftOut = session.document.layers.filter(({ id }) => !knownIds.has(id));
-  // A newer kind may store pixels under a name of its own, but every name ends with the layer's id.
-  record.resourceIds = record.resourceIds.filter((resourceId) => !leftOut.some(({ id }) => resourceId.endsWith('/' + id)));
+  const references = [...known.layerResources.flatMap(({ source, mask }) => [source, mask]), known.selectionResource].filter((reference) => reference !== null);
+  const ids = new Set(references.map(({ resourceId }) => resourceId));
+  const hashes = new Set(references.flatMap(({ contentHash, tiles }) => tiles?.map((tile) => tile.contentHash) ?? contentHash ?? []));
+  record.resourceIds = record.resourceIds.filter((id) => ids.has(id));
+  if (record.resourceHashes) record.resourceHashes = record.resourceHashes.filter((hash) => hashes.has(hash));
   return known;
 }

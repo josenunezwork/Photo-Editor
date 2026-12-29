@@ -111,11 +111,11 @@ function canRestore(copy: ListedCopy): copy is StoredSession {
   return !isUnreadable(copy) && !(isTiledRecoverySession(copy) && copy.needsNewerVersion);
 }
 
-const NEEDS_NEWER_VERSION = 'A newer version of the app saved this copy. Update or reload the app, then restore it.';
+const NEEDS_NEWER_VERSION = 'A newer version of the app saved it. Update or reload the app, then restore it.';
 const UNREADABLE_COPY = {
   newer: NEEDS_NEWER_VERSION,
-  empty: 'This copy is empty, so there is nothing to restore. You can delete it.',
-  unknown: 'This copy cannot be read. A newer version of the app may still open it.',
+  empty: 'It is empty, so there is nothing to bring back. You can delete it.',
+  unknown: 'It cannot be read. A newer version of the app may still open it.',
 } as const satisfies Record<UnreadableRecoveryCopy['reason'], string>;
 
 function limitOf(copy: ListedCopy): string | null {
@@ -128,7 +128,7 @@ function limitOf(copy: ListedCopy): string | null {
 /** Said at the start about the copies that Restore leaves out. */
 function heldNote(held: readonly ListedCopy[]): string | null {
   if (held.length === 0) return null;
-  return held.length === 1 ? `The recovery copy of “${held[0]!.name.trim() || 'Untitled'}” cannot be restored here. ${limitOf(held[0]!)!}`
+  return held.length === 1 ? `${held[0]!.name.trim() ? `The recovery copy of “${held[0]!.name.trim()}”` : 'One recovery copy'} cannot be restored here. ${limitOf(held[0]!)!}`
     : `${countNoun(held.length, 'recovery copy', 'recovery copies')} cannot be restored here. The review says why.`;
 }
 
@@ -181,7 +181,7 @@ function rowsFor(
     const limit = limitOf(session);
     return {
       key,
-      summary: isUnreadable(session) ? session.name.trim() || 'Untitled' : recoverySummary(session),
+      summary: isUnreadable(session) ? session.name.trim() || 'Copy without a name' : recoverySummary(session),
       age: recoveryAgeLabel(session.savedAt, now),
       savedAt: exactTimeTitle(session.savedAt),
       mayMissLatestEdits: canRestore(session) && expectedCheckpoints !== undefined
@@ -484,9 +484,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         || row.selected !== controller.selected.has(row.key))) return;
     const rows = presentedRows.flatMap((row, index) => {
       if (scope !== 'all-offered' && !row.selected) return [];
-      const copyListed = controller.offered[index]!;
-      return [isUnreadable(copyListed) ? { key: row.key, summary: row.summary, age: row.age, witness: copyListed.witness, outcome: 'ready' as const }
-        : selectedRecoveryDeletionRow(copyListed, row)];
+      if (isUnreadable(controller.offered[index]!)) return [{ key: row.key, summary: row.summary, age: row.age, witness: controller.offered[index].witness, outcome: 'ready' as const }];
+      return [selectedRecoveryDeletionRow(controller.offered[index]!, row)];
     });
     if (rows.length === 0) return;
     const deletion = { identity: {}, rows };
