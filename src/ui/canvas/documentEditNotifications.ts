@@ -8,17 +8,26 @@ type DocumentEditPredecessor = Pick<EditorState, 'document' | 'history' | 'docum
 
 export const DOCUMENT_EDIT_UNDO_LABEL = 'Undo';
 
+/**
+ * The photo each offered step left. The list of notices outlives a closed photo, so an action holds its step weakly and
+ * finds the photo here: both stay as long as History keeps the step, and leave the memory with it.
+ */
+const photoAfterStep = new WeakMap<Command, Document>();
+
 /** One press undoes `command` only while it is still the newest step of that document and epoch (showing, hiding or
  * folding a layer since is no step, and stays); a pending stroke or slider draft refuses the press, so it never saves and undoes a later edit instead. */
 export function undoNotificationAction(document: Document, epoch: number, command: Command, label = DOCUMENT_EDIT_UNDO_LABEL): NotificationAction {
+  photoAfterStep.set(command, document);
+  const step = new WeakRef(command);
   return {
     label,
     run: () => {
       const live = useEditorStore.getState();
-      if (documentMatchesHistoryCheckpoint(live.document, document) && live.documentReplacementEpoch === epoch && !live.hubOpen
-        && live.history.undoStack.at(-1) === command
+      const offered = step.deref();
+      if (offered && documentMatchesHistoryCheckpoint(live.document, photoAfterStep.get(offered) ?? null) && live.documentReplacementEpoch === epoch && !live.hubOpen
+        && live.history.undoStack.at(-1) === offered
         && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
-        && !live.studioPublicationTransitionQuarantine && !openTextEditRefusesUndo()) live.undoExpectedCommand(command, { refusePendingEdits: true });
+        && !live.studioPublicationTransitionQuarantine && !openTextEditRefusesUndo()) live.undoExpectedCommand(offered, { refusePendingEdits: true });
     },
   };
 }
